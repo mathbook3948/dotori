@@ -1,7 +1,10 @@
 //! The models each coding agent offers, asked of the agent itself.
 
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::BufRead;
 use std::io::BufReader;
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
@@ -22,6 +25,24 @@ use super::run;
 use super::signal_group;
 
 const MODELS: Duration = Duration::from_secs(20);
+const ACP_VERSION: u64 = 1;
+const AGY_APP_DATA_DIR: &str = "antigravity-cli";
+const MAX_PROBE_FILE_BYTES: u64 = 2 << 20;
+
+const AGY_PROBE_FILES: &[&[&str]] = &[
+    &["antigravity-unified-session"],
+    &["config", "config.json"],
+    &["antigravity-cli", "settings.json"],
+    &["antigravity-cli", "installation_id"],
+    &["antigravity-cli", "antigravity-oauth-token"],
+    &["antigravity-cli", "antigravity-oauth-token-unified"],
+    &["antigravity-cli", "antigravity-oauth-token-unified-session"],
+    &[
+        "antigravity-cli",
+        "cache",
+        "antigravity-keyring-unavailable",
+    ],
+];
 
 const LIST_MODELS: &str = concat!(
     "{\"type\":\"control_request\",\"request_id\":\"dotori-models\",",
@@ -49,7 +70,8 @@ pub(crate) fn models(
         RunnerKind::Codex => codex_models(program(agent, typed), account, hidden),
         RunnerKind::OpenCode => open_code_models(program(agent, typed), account, hidden),
         RunnerKind::Pi => pi_models(program(agent, typed), account, hidden),
-        RunnerKind::Gemini | RunnerKind::Antigravity => Vec::new(),
+        RunnerKind::Antigravity => antigravity_models(program(agent, typed), account, hidden),
+        RunnerKind::Gemini => Vec::new(),
     }
 }
 
@@ -328,6 +350,257 @@ fn listed_codex_models(result: &serde_json::Value) -> (Vec<Model>, Option<String
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
     (models, cursor)
+}
+
+struct AntigravityProbe {
+    root: PathBuf,
+    cwd: PathBuf,
+    gemini: PathBuf,
+}
+
+impl AntigravityProbe {
+    fn prepare(source_gemini: Option<&Path>) -> std::io::Result<Self> {
+        let root = std::env::temp_dir().join(format!(
+            "dotori-agy-models-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        private_dir(&root)?;
+        let probe = Self {
+            cwd: root.join("cwd"),
+            gemini: root.join("gemini"),
+            root,
+        };
+        private_dir(&probe.cwd)?;
+        private_dir(&probe.gemini)?;
+        private_dir(&probe.gemini.join(AGY_APP_DATA_DIR))?;
+        private_dir(&probe.gemini.join("config"))?;
+        if let Some(source) = source_gemini {
+            for segments in AGY_PROBE_FILES {
+                let from = join_segments(source, segments);
+                let to = join_segments(&probe.gemini, segments);
+                copy_probe_file(&from, &to);
+            }
+        }
+        Ok(probe)
+    }
+}
+
+impl Drop for AntigravityProbe {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn join_segments(root: &Path, segments: &[&str]) -> PathBuf {
+    segments
+        .iter()
+        .fold(root.to_path_buf(), |path, segment| path.join(segment))
+}
+
+fn private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn copy_probe_file(from: &Path, to: &Path) {
+    let Ok(file) = File::open(from) else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        return;
+    };
+    if !meta.is_file() || meta.len() > MAX_PROBE_FILE_BYTES {
+        return;
+    }
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_PROBE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_PROBE_FILE_BYTES
+    {
+        return;
+    }
+    if let Some(parent) = to.parent()
+        && private_dir(parent).is_err()
+    {
+        return;
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let Ok(mut target) = options.open(to) else {
+        return;
+    };
+    if target.write_all(&bytes).is_err() {
+        let _ = std::fs::remove_file(to);
+        return;
+    }
+    if let Ok(modified) = meta.modified() {
+        let _ = target.set_modified(modified);
+    }
+}
+
+fn user_gemini_home(hidden: &[String]) -> Option<PathBuf> {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    if hidden.iter().any(|name| name == variable) {
+        return None;
+    }
+    std::env::var_os(variable)
+        .filter(|value| !value.is_empty())
+        .map(|home| PathBuf::from(home).join(".gemini"))
+}
+
+fn antigravity_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    antigravity_models_from(
+        program,
+        account,
+        hidden,
+        user_gemini_home(hidden).as_deref(),
+    )
+}
+
+fn antigravity_models_from(
+    program: PathBuf,
+    account: Option<&Path>,
+    hidden: &[String],
+    source_gemini: Option<&Path>,
+) -> Vec<Model> {
+    let Ok(probe) = AntigravityProbe::prepare(source_gemini) else {
+        return Vec::new();
+    };
+    let mut command = account_command(RunnerKind::Antigravity, &program, account, hidden);
+    command
+        .arg("acp")
+        .arg("--gemini-dir")
+        .arg(&probe.gemini)
+        .arg("--app-data-dir")
+        .arg(AGY_APP_DATA_DIR)
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    let cwd = probe.cwd.to_string_lossy().into_owned();
+    let models = converse(command, move |stdin, answers, deadline| {
+        ask_acp(stdin, answers, deadline, &cwd)
+    });
+    drop(probe);
+    models
+}
+
+fn ask_acp(
+    stdin: &mut ChildStdin,
+    answers: &mpsc::Receiver<serde_json::Value>,
+    deadline: Instant,
+    cwd: &str,
+) -> Option<Vec<Model>> {
+    let mut next = 0_u64;
+    let mut ask = |stdin: &mut ChildStdin, method: &str, params: serde_json::Value| {
+        next += 1;
+        let id = next;
+        let request = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        stdin.write_all(format!("{request}\n").as_bytes()).ok()?;
+        loop {
+            let left = deadline.checked_duration_since(Instant::now())?;
+            let answer = answers.recv_timeout(left).ok()?;
+            if answer.get("method").is_none()
+                && answer.get("id").and_then(serde_json::Value::as_u64) == Some(id)
+            {
+                return answer.get("result").cloned();
+            }
+        }
+    };
+    let started = ask(
+        stdin,
+        "initialize",
+        serde_json::json!({
+            "protocolVersion": ACP_VERSION,
+            "clientCapabilities": {
+                "fs": { "readTextFile": false, "writeTextFile": false },
+                "terminal": false,
+            },
+            "clientInfo": {
+                "name": "dotori",
+                "version": env!("CARGO_PKG_VERSION"),
+            },
+        }),
+    )?;
+    if started
+        .get("protocolVersion")
+        .and_then(serde_json::Value::as_u64)
+        != Some(ACP_VERSION)
+    {
+        return None;
+    }
+    let opened = ask(
+        stdin,
+        "session/new",
+        serde_json::json!({
+            "cwd": cwd,
+            "mcpServers": [],
+        }),
+    )?;
+    Some(listed_acp_models(&opened))
+}
+
+fn listed_acp_models(result: &serde_json::Value) -> Vec<Model> {
+    let Some(options) = result
+        .get("configOptions")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let Some(option) = options
+        .iter()
+        .find(|option| option.get("category").and_then(serde_json::Value::as_str) == Some("model"))
+    else {
+        return Vec::new();
+    };
+    let Some(offered) = option.get("options").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    let mut models: Vec<Model> = Vec::new();
+    for entry in offered {
+        let choices: Vec<&serde_json::Value> = match entry.get("options") {
+            Some(serde_json::Value::Array(grouped)) => grouped.iter().collect(),
+            _ => vec![entry],
+        };
+        for choice in choices {
+            let Some(value) = choice
+                .get("value")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                continue;
+            };
+            if models.iter().any(|kept| kept.value == value) {
+                continue;
+            }
+            let label = choice
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .unwrap_or(value);
+            models.push(Model {
+                value: value.to_owned(),
+                label: label.to_owned(),
+            });
+        }
+    }
+    models
 }
 
 #[cfg(test)]
