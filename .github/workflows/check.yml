@@ -191,7 +191,10 @@ jobs:
   report:
     name: Open an issue while main fails, and close it once main passes again
     needs: [scope, check]
-    if: ${{ github.event_name == 'push' && (needs.check.result == 'failure' || (needs.check.result == 'success' && needs.scope.outputs.full == 'true')) }}
+    if: >-
+      always() && github.event_name == 'push'
+      && (needs.scope.result == 'failure' || needs.check.result == 'failure'
+      || (needs.scope.result == 'success' && needs.check.result == 'success' && needs.scope.outputs.full == 'true'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -200,7 +203,7 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.check.result }}
+          RESULT: ${{ (needs.scope.result == 'failure' || needs.check.result == 'failure') && 'failure' || 'success' }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SUBJECT: ${{ github.event.head_commit.message }}
           TITLE: The check workflow fails on main
