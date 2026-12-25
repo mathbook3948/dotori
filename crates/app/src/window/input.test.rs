@@ -868,35 +868,3 @@ fn a_password_field_takes_dead_keys_and_refuses_what_an_input_method_writes(
     cx.simulate_input("1");
     assert_eq!(text(&input, cx), "pwê's1");
 }
-
-#[gpui::test]
-fn dictated_words_land_at_the_caret_with_spaces_around_them_and_undo_as_one(
-    cx: &mut TestAppContext,
-) {
-    let (input, cx) = focused_field(cx);
-    let (content, range) = marked("내일|오후에");
-    input.update(cx, |input, cx| {
-        input.set_text(&content, cx);
-        input.selected_range = range;
-        input.put_dictated("세 시", cx);
-    });
-    let after = input.read_with(cx, |input, _| {
-        marks(input.text(), input.selected_range.clone())
-    });
-    assert_eq!(after, "내일 세 시 |오후에");
-
-    cx.simulate_keystrokes("secondary-z");
-    assert_eq!(text(&input, cx), "내일오후에");
-}
-
-#[gpui::test]
-fn dictated_words_next_to_spaces_add_none(cx: &mut TestAppContext) {
-    let (input, cx) = focused_field(cx);
-    let (content, range) = marked("내일 | 오후에");
-    input.update(cx, |input, cx| {
-        input.set_text(&content, cx);
-        input.selected_range = range;
-        input.put_dictated("세 시", cx);
-    });
-    assert_eq!(text(&input, cx), "내일 세 시 오후에");
-}

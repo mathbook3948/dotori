@@ -248,6 +248,7 @@ fn shared_chat_agent(connection: &Connection) -> rusqlite::Result<()> {
 }
 
 pub(super) fn without_old_sub_sessions(mut parts: Map<String, Value>) -> Map<String, Value> {
+    parts.remove("dictation");
     let Some(sessions) = parts.get_mut("sub_sessions").and_then(Value::as_object_mut) else {
         return parts;
     };

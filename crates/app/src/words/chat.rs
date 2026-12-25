@@ -119,12 +119,6 @@ pub(crate) struct Chat {
     pub(crate) welcome: &'static str,
     /// The composer's button that picks files to send.
     pub(crate) attach: &'static str,
-    /// The composer's microphone button, held to speak or pressed to start and again to send.
-    pub(crate) dictate: &'static str,
-    /// The line under the composer when the microphone could not be used.
-    pub(crate) microphone_failed: &'static str,
-    /// The line under the composer when what the owner said could not be written down.
-    pub(crate) dictation_failed: &'static str,
     /// The button that opens the search of the conversation, and its field while nothing is typed.
     pub(crate) find: &'static str,
     pub(crate) find_none: &'static str,
@@ -423,9 +417,6 @@ pub(crate) const KOREAN: Chat = Chat {
     },
     welcome: "무엇을 도와드릴까요?",
     attach: "파일 첨부",
-    dictate: "음성 입력",
-    microphone_failed: "마이크를 사용하지 못했어요. 시스템 설정에서 마이크 권한을 확인해 보세요.",
-    dictation_failed: "음성을 글로 옮기지 못했어요. 다시 시도해 보세요.",
     find: "대화 검색",
     find_none: "일치하는 대화가 없어요",
     find_failed: "지난 대화를 불러오지 못했어요",
@@ -718,9 +709,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     },
     welcome: "What can I help with?",
     attach: "Attach files",
-    dictate: "Dictate",
-    microphone_failed: "Couldn't use the microphone. Check the microphone permission in your system settings.",
-    dictation_failed: "Couldn't turn your speech into text. Try again.",
     find: "Search messages",
     find_none: "No matches",
     find_failed: "Couldn't load past messages.",

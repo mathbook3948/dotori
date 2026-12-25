@@ -53,7 +53,6 @@ use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
 
-use crate::dictation::Ears;
 use crate::home::Home;
 use crate::link;
 use crate::link::Link;
@@ -105,7 +104,6 @@ use crate::window::wheel::Wheels;
 use crate::worded::drawer::Held;
 use crate::worded::drawer::Keeper;
 use crate::words::words;
-use dictation::Dictating;
 use earlier::Earlier;
 use form_card::FormCard;
 use header::cover;
@@ -223,9 +221,6 @@ pub(crate) struct ChatView {
     jump: Option<Jump>,
     latest_fade: Option<Fold>,
     watched_sent: Option<bool>,
-    ears: Option<Ears>,
-    dictating: Dictating,
-    _typed: Subscription,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -305,7 +300,6 @@ impl ChatView {
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
         view.keeper = home.as_ref().map(|home| side::keeper(home, cx));
-        view.ears = home.clone().map(Ears::of);
         view.home = home;
         if settings_first {
             view.open_settings(None, window, cx);
@@ -447,7 +441,7 @@ impl ChatView {
 
     fn status(&self) -> Option<String> {
         let LinkState::Down(reason) = &self.link else {
-            return self.dictating.failure().map(String::from);
+            return None;
         };
         let chat = &words().chat;
         Some(if reason == link::OTHER_BUILD {
@@ -771,7 +765,6 @@ impl Render for WorkingView {
 
 mod ask_card;
 mod composer;
-mod dictation;
 mod earlier;
 mod events;
 mod files;

@@ -37,8 +37,6 @@ mod delegated;
 mod desktop;
 mod desktop_apps;
 mod desktop_spot;
-#[cfg(feature = "window")]
-mod dictation;
 mod document;
 mod door;
 mod episode;

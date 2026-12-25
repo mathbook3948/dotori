@@ -138,7 +138,6 @@ impl SettingsView {
                 text(&self.discord_token),
             ),
             "memory" => self.shown_search(cx),
-            "dictation" => self.shown_dictation(cx),
             "assistant" => text(&self.name),
             "browser" => browser_file(&text(&self.browser_path)),
             "pc" => self.pcs.read(cx).typed_name(cx),

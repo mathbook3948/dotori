@@ -114,7 +114,7 @@ jobs:
         shell: bash
         run: echo "::warning::no build cache of main matched this job exactly, so it builds some or all dependencies again"
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev bubblewrap dbus
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev bubblewrap dbus
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: mise run check
@@ -159,7 +159,7 @@ jobs:
           cache: false
           install_args: rust
       - if: runner.os == 'Linux' && !matrix.server
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
       - shell: bash
         run: cargo build --release --locked --package dotori $FEATURES
       - name: Write the notices of what the program is built from
