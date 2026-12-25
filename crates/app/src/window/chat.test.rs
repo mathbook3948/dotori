@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use dotori_core::llm::Failure;
 use dotori_link::quote::SpeakerForm;
+use dotori_link::window::JobEnd;
 use dotori_link::window::Spot;
 use gpui::Modifiers;
 use gpui::TestAppContext;
@@ -5170,4 +5171,115 @@ fn a_phone_reads_the_foot_of_an_allowed_card_worded_as_the_window_draws_it() {
             tone: RanTone::Warn,
         })
     );
+}
+
+#[gpui::test]
+async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 100 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Owner {
+            text: String::from("조사해 줘"),
+            files: Vec::new(),
+            quote: None,
+            at: 100,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 110,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 120,
+                steps: Vec::new(),
+                count: 1,
+                ended: Some(JobEnd {
+                    at: 200,
+                    finished: true,
+                }),
+            },
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Owner {
+            text: String::from("일요일도 봐 줘"),
+            files: Vec::new(),
+            quote: None,
+            at: 250,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::new(),
+            brief: String::from("일요일도 같이"),
+            at: 260,
+            ended: None,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        let jobs: Vec<_> = chat
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(n, line)| match line {
+                ToWindow::Job {
+                    id,
+                    title,
+                    brief,
+                    ended,
+                    ..
+                } => Some((n, id.as_str(), title.as_str(), brief.as_str(), *ended)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            jobs,
+            vec![(1, "job-1", "날씨 조사", "일요일도 같이", None)],
+            "resuming updates the original card in place"
+        );
+        assert_eq!(chat.going("job-1", None), job_card::Going::Waiting);
+    });
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 270,
+                steps: Vec::new(),
+                count: 0,
+                ended: None,
+            },
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(matches!(
+            chat.going("job-1", None),
+            job_card::Going::Running(now) if now.started == 270
+        ));
+    });
 }

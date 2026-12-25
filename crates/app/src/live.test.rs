@@ -153,8 +153,8 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
 struct Idle;
 
 impl SubSessionRunner for Idle {
-    fn run(&self, _: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-        Box::pin(async { SubSessionOutcome::Finished(String::new()) })
+    fn run(&self, _: SubSessionSpec) -> BoxFuture<'_, dotori_core::sub_session::SubSessionReply> {
+        Box::pin(async { SubSessionOutcome::Finished(String::new()).into() })
     }
 }
 

@@ -83,7 +83,18 @@ pub(crate) struct Setup<'a> {
 
 /// Runs a conversation with a fake agent that answers with `answer`, and gives the outcome and
 /// every message dotori sent.
-pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOutcome, Vec<Value>) {
+pub(crate) async fn talk(setup: Setup<'_>, answer: Answer) -> (SubSessionOutcome, Vec<Value>) {
+    let (reply, heard) = talk_reply(setup, None, answer).await;
+    (reply.outcome, heard)
+}
+
+/// Runs a fresh or resumed conversation with a fake agent and gives the full reply, including
+/// any resumable session id, along with every message dotori sent.
+pub(crate) async fn talk_reply(
+    setup: Setup<'_>,
+    resume: Option<&str>,
+    mut answer: Answer,
+) -> (dotori_core::sub_session::SubSessionReply, Vec<Value>) {
     let (ours, theirs) = tokio::io::duplex(1 << 16);
     let (ours_read, ours_write) = tokio::io::split(ours);
     let (theirs_read, mut theirs_write) = tokio::io::split(theirs);
@@ -112,6 +123,7 @@ pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOut
             model: setup.model,
             system: Some("Be a sub-session."),
             only: None,
+            resume,
         },
         brief: String::from("# Tidy\n\nTidy the folder."),
         asker: setup.approver,
@@ -120,8 +132,8 @@ pub(crate) async fn talk(setup: Setup<'_>, mut answer: Answer) -> (SubSessionOut
     let answered = job
         .run(setup.protocol, BufReader::new(ours_read), ours_write)
         .await;
-    let outcome = job.outcome(answered);
+    let reply = job.reply(answered);
     agent.abort();
     let heard = heard.lock().expect("unpoisoned").clone();
-    (outcome, heard)
+    (reply, heard)
 }

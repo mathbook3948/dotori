@@ -28,6 +28,7 @@ use dotori_core::record::RecordStore;
 use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Returns;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::sub_session::open_here;
@@ -126,8 +127,17 @@ impl Handoff {
         self.current.lock().expect("unpoisoned").clone()
     }
 
-    async fn settle(&self, id: u64, spec: SubSessionSpec, outcome: SubSessionOutcome) {
-        self.delegated.settled(&spec, &outcome);
+    async fn settle(
+        &self,
+        id: u64,
+        spec: SubSessionSpec,
+        outcome: SubSessionOutcome,
+        session: Option<String>,
+        notify_card: bool,
+    ) {
+        if notify_card {
+            self.delegated.settled(&spec, &outcome);
+        }
         let mut recorded = false;
         loop {
             if self.quitting.load(Ordering::SeqCst) {
@@ -135,7 +145,7 @@ impl Handoff {
             }
             if let Some(returns) = self.current() {
                 match returns
-                    .deliver(spec.clone(), outcome.clone(), !recorded)
+                    .deliver(spec.clone(), outcome.clone(), session.clone(), !recorded)
                     .await
                 {
                     Delivered::Taken | Delivered::NotOpen => {
@@ -151,6 +161,7 @@ impl Handoff {
                     let entry = Entry::SubSessionReturned {
                         spec: spec.clone(),
                         outcome: outcome.clone(),
+                        session: session.clone(),
                     };
                     let at = SystemTime::now();
                     if records.append(vec![Record { at, entry }]).await.is_ok() {
@@ -161,7 +172,9 @@ impl Handoff {
                 if recorded
                     && let Some(main) = linked.main_pc()
                     && main != linked.own
-                    && linked.hub.send(&main, message(&spec, &outcome))
+                    && linked
+                        .hub
+                        .send(&main, message(&spec, &outcome, session.as_deref()))
                 {
                     return;
                 }
@@ -172,18 +185,28 @@ impl Handoff {
 
     /// Shows a result another PC recorded to the agent running the main session, here or on the
     /// PC that runs it now, for a while.
-    pub(crate) async fn show(&self, spec: SubSessionSpec, outcome: SubSessionOutcome) {
+    pub(crate) async fn show(
+        &self,
+        spec: SubSessionSpec,
+        outcome: SubSessionOutcome,
+        session: Option<String>,
+    ) {
         self.delegated.settled(&spec, &outcome);
         for _ in 0..FORWARD_TRIES {
             if let Some(returns) = self.current() {
-                match returns.deliver(spec.clone(), outcome.clone(), false).await {
+                match returns
+                    .deliver(spec.clone(), outcome.clone(), session.clone(), false)
+                    .await
+                {
                     Delivered::Taken | Delivered::NotOpen => return,
                     Delivered::Gone => {}
                 }
             } else if let Some((linked, _)) = self.peers.get()
                 && let Some(main) = linked.main_pc()
                 && main != linked.own
-                && linked.hub.send(&main, message(&spec, &outcome))
+                && linked
+                    .hub
+                    .send(&main, message(&spec, &outcome, session.as_deref()))
             {
                 return;
             }
@@ -209,6 +232,7 @@ impl Handoff {
                 entry: Entry::SubSessionReturned {
                     spec,
                     outcome: SubSessionOutcome::Failed(String::from(STOPPED)),
+                    session: None,
                 },
             })
             .collect();
@@ -220,6 +244,19 @@ impl Handoff {
 
     fn fail(self: &Arc<Self>, spec: SubSessionSpec, why: String) {
         self.start(spec, Arc::new(Failing(why)));
+    }
+
+    fn fail_quietly(self: &Arc<Self>, spec: SubSessionSpec, why: String) {
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let handoff = Arc::clone(self);
+        let running = spec.clone();
+        let mut held = self.running.lock().expect("unpoisoned");
+        let outcome = SubSessionOutcome::Failed(why);
+        let task = tokio::spawn(async move {
+            handoff.settle(id, spec, outcome, None, false).await;
+        });
+        let handle = task.abort_handle();
+        held.push((id, running, [handle.clone(), handle]));
     }
 
     fn offer(self: &Arc<Self>, key: String, spec: SubSessionSpec) {
@@ -279,11 +316,13 @@ impl Handoff {
         };
         let stops = work.abort_handle();
         let task = tokio::spawn(async move {
-            let outcome = work.await.unwrap_or_else(|error| {
-                SubSessionOutcome::Failed(format!("the sub-session broke down: {error}"))
+            let reply = work.await.unwrap_or_else(|error| {
+                SubSessionOutcome::Failed(format!("the sub-session broke down: {error}")).into()
             });
-            handoff.delegated.ended(&spec, &outcome);
-            handoff.settle(id, spec, outcome).await;
+            handoff.delegated.ended(&spec, &reply.outcome);
+            handoff
+                .settle(id, spec, reply.outcome, reply.session, true)
+                .await;
         });
         held.push((id, running, [task.abort_handle(), stops]));
     }
@@ -404,7 +443,16 @@ impl HandedOff {
 }
 
 impl SubSessionRunner for HandedOff {
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
+        if spec.job.is_some() && spec.session.is_none() {
+            self.handoff.fail_quietly(
+                spec,
+                String::from(
+                    "cannot continue that job: either it is still running or its session cannot be resumed",
+                ),
+            );
+            return Box::pin(std::future::pending());
+        }
         self.handoff.delegated.handed(&spec);
         match self.fleet.place(spec.provider.as_deref()) {
             Place::Here => self.handoff.start(spec, self.inner()),
@@ -418,9 +466,9 @@ impl SubSessionRunner for HandedOff {
 struct Failing(String);
 
 impl SubSessionRunner for Failing {
-    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         let why = self.0.clone();
-        Box::pin(async move { SubSessionOutcome::Failed(why) })
+        Box::pin(async move { SubSessionOutcome::Failed(why).into() })
     }
 }
 
@@ -432,6 +480,8 @@ fn spec_json(spec: &SubSessionSpec) -> Value {
         "folder": spec.folder,
         "provider": spec.provider,
         "pc": spec.pc,
+        "job": spec.job,
+        "session": spec.session,
     })
 }
 
@@ -444,11 +494,17 @@ fn spec_of(sent: &Value) -> Option<SubSessionSpec> {
         folder: text("folder"),
         provider: text("provider"),
         pc: text("pc"),
+        job: text("job"),
+        session: text("session"),
     })
 }
 
 /// The message that carries a result to another PC.
-pub(crate) fn message(spec: &SubSessionSpec, outcome: &SubSessionOutcome) -> Value {
+pub(crate) fn message(
+    spec: &SubSessionSpec,
+    outcome: &SubSessionOutcome,
+    session: Option<&str>,
+) -> Value {
     let (finished, text) = match outcome {
         SubSessionOutcome::Finished(text) => (true, text),
         SubSessionOutcome::Failed(text) => (false, text),
@@ -457,11 +513,16 @@ pub(crate) fn message(spec: &SubSessionSpec, outcome: &SubSessionOutcome) -> Val
     message["kind"] = json!(RETURNED);
     message["finished"] = json!(finished);
     message["text"] = json!(text);
+    if let Some(session) = session {
+        message["returned_session"] = json!(session);
+    }
     message
 }
 
 /// The result a message from another PC carries, if it is one.
-pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionOutcome)> {
+pub(crate) fn heard(
+    message: &Value,
+) -> Option<(SubSessionSpec, SubSessionOutcome, Option<String>)> {
     if message.get("kind").and_then(Value::as_str) != Some(RETURNED) {
         return None;
     }
@@ -472,7 +533,11 @@ pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionOutcom
     } else {
         SubSessionOutcome::Failed(said)
     };
-    Some((spec, outcome))
+    let session = message
+        .get("returned_session")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Some((spec, outcome, session))
 }
 
 #[cfg(test)]

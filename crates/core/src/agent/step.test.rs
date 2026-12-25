@@ -150,6 +150,7 @@ impl Harness {
         self.feed(Event::SubSessionDone {
             sub_session,
             outcome: SubSessionOutcome::Finished(String::from("booked")),
+            session: None,
         });
     }
 
@@ -1475,6 +1476,7 @@ fn sub_session_outcome_joins_the_next_call() {
     h.feed(Event::SubSessionDone {
         sub_session,
         outcome: SubSessionOutcome::Finished(String::from("booked")),
+        session: None,
     });
 
     assert!(h.cancelled().is_empty());

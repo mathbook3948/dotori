@@ -131,3 +131,45 @@ async fn a_job_never_heard_from_still_ends() {
     );
     assert!(app.jobs_now()[0].ended.expect("ended").finished);
 }
+
+#[tokio::test]
+async fn resuming_a_job_replaces_its_ended_state_on_the_same_card_id() {
+    speak(Language::English);
+    let (delegated, app) = served();
+    let first = spec("job-1");
+    delegated.handed(&first);
+    delegated.started(&first);
+    delegated
+        .steps(&first)
+        .step(Step::Read(String::from("a.md")));
+    delegated.ended(&first, &SubSessionOutcome::Finished(String::from("ok")));
+    let first_end = app.jobs_now()[0].ended.expect("first ended");
+    let first_started = app.jobs_now()[0].started;
+
+    let resumed = SubSessionSpec {
+        id: String::from("job-2"),
+        job: Some(String::from("job-1")),
+        session: Some(String::from("sess-1")),
+        title: String::from("Weather"),
+        brief: String::from("Also check Sunday."),
+        ..SubSessionSpec::default()
+    };
+    delegated.handed(&resumed);
+    assert!(
+        app.jobs_now().is_empty(),
+        "handing out a resumed run clears the stale ended status"
+    );
+    delegated.started(&resumed);
+    let now = app.jobs_now();
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].id, "job-1");
+    assert!(now[0].started > first_started);
+    assert!(now[0].started > first_end.at);
+    assert!(now[0].ended.is_none());
+    delegated
+        .steps(&resumed)
+        .step(Step::Read(String::from("b.md")));
+    assert_eq!(app.jobs_now()[0].count, 1);
+    delegated.ended(&resumed, &SubSessionOutcome::Finished(String::from("done")));
+    assert!(app.jobs_now()[0].ended.expect("second ended").finished);
+}

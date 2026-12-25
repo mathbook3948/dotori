@@ -366,3 +366,60 @@ async fn each_item_the_agent_starts_is_heard_as_a_step() {
         ]
     );
 }
+
+#[tokio::test]
+async fn resuming_a_thread_calls_thread_resume_with_the_saved_id() {
+    let answer: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(&id, json!({}))],
+            "thread/resume" => vec![reply(&id, json!({ "thread": { "id": "thr-old" } }))],
+            "turn/start" => vec![
+                reply(
+                    &id,
+                    json!({ "turn": { "id": "u2", "status": "inProgress" } }),
+                ),
+                told(
+                    "item/completed",
+                    json!({
+                        "threadId": "thr-old",
+                        "turnId": "u2",
+                        "item": { "type": "agentMessage", "id": "m2", "text": "Continued.", "phase": "final_answer" },
+                    }),
+                ),
+                told(
+                    "turn/completed",
+                    json!({ "threadId": "thr-old", "turn": { "id": "u2", "status": "completed" } }),
+                ),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (reply, heard) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Codex,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        Some("thr-old"),
+        answer,
+    )
+    .await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Finished(String::from("Continued."))
+    );
+    assert_eq!(reply.session.as_deref(), Some("thr-old"));
+    let resumed = heard
+        .iter()
+        .find(|message| method(message) == "thread/resume")
+        .expect("thread/resume called");
+    assert_eq!(resumed["params"]["threadId"], "thr-old");
+    assert!(
+        !heard
+            .iter()
+            .any(|message| method(message) == "thread/start")
+    );
+}

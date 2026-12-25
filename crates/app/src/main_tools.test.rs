@@ -437,6 +437,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_memory() {
             ..SubSessionSpec::default()
         },
         outcome: SubSessionOutcome::Finished(String::from("remember this")),
+        session: None,
     };
     assert!(!asked(&[owner.clone(), sub_session]));
     assert!(asked(&[
@@ -1536,5 +1537,156 @@ async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
     tools.turn.heard(&[heard(Role::Owner)]);
     tools.run(tie()).await.expect("tied");
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_continuations() {
+    struct Reply(Mutex<Vec<Action>>);
+
+    impl Model for Reply {
+        fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+            let actions = self.0.lock().expect("unpoisoned").clone();
+            Box::pin(async move {
+                Ok(ModelReply {
+                    actions,
+                    trace: None,
+                    unsent: None,
+                })
+            })
+        }
+
+        fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+    }
+
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let settings = folder.join("settings.sqlite3");
+    let reply = Arc::new(Reply(Mutex::new(Vec::new())));
+    let instructions = Arc::new(Attach::new(settings));
+    let model = MainModel {
+        judge: Arc::new(crate::judge::Judge::new(
+            Arc::clone(&reply) as Arc<dyn Model>,
+            Arc::clone(&instructions),
+            dotori_reach::Reach::here(None),
+            folder.clone(),
+        )),
+        model: Arc::clone(&reply) as Arc<dyn Model>,
+        turn: Arc::new(OwnerTurn::default()),
+        instructions,
+        skills: Skills::new(
+            folder.join("skills.sqlite3"),
+            folder.join("skills"),
+            folder.join("skills.lock"),
+        ),
+        recall: Arc::new(Recall::new(
+            Arc::new(|_| Box::pin(async { Ok(Vec::new()) })),
+            Arc::new(|| Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) })),
+        )),
+        routines: Routines::new(folder.join("routines.sqlite3"), folder.join("routines")),
+        activity: Activity::new(),
+        fleet: Arc::default(),
+        heed: Arc::default(),
+    };
+
+    let original = SubSessionSpec {
+        id: String::from("job-1"),
+        title: String::from("Refactor parser"),
+        brief: String::from("Clean up tokenizer"),
+        folder: Some(String::from("/repo/app")),
+        provider: Some(String::from("prov-1")),
+        pc: Some(String::from("pc-work")),
+        job: None,
+        session: None,
+    };
+    let still_open = SubSessionSpec {
+        id: String::from("job-open"),
+        title: String::from("Build"),
+        brief: String::from("Run cargo build"),
+        folder: Some(String::from("/repo/app")),
+        provider: Some(String::from("prov-1")),
+        pc: Some(String::from("pc-work")),
+        job: None,
+        session: None,
+    };
+    let conversation = vec![
+        heard(Role::Owner),
+        Entry::Acted {
+            actions: vec![
+                Action::Delegate(original.clone()),
+                Action::Delegate(still_open),
+            ],
+            answered: 0,
+            trace: None,
+        },
+        Entry::SubSessionReturned {
+            spec: original,
+            outcome: SubSessionOutcome::Finished(String::from("done")),
+            session: Some(String::from("sess-1")),
+        },
+    ];
+    *reply.0.lock().expect("unpoisoned") = vec![
+        Action::Delegate(SubSessionSpec {
+            id: String::new(),
+            title: String::new(),
+            brief: String::from("Also add tests"),
+            folder: Some(String::from("/ignored")),
+            provider: Some(String::from("ignored")),
+            pc: None,
+            job: Some(String::from("job-1")),
+            session: None,
+        }),
+        Action::Delegate(SubSessionSpec {
+            id: String::new(),
+            title: String::new(),
+            brief: String::from("Second simultaneous continuation"),
+            folder: None,
+            provider: None,
+            pc: None,
+            job: Some(String::from("job-1")),
+            session: None,
+        }),
+        Action::Delegate(SubSessionSpec {
+            id: String::new(),
+            title: String::new(),
+            brief: String::from("Continue still running job"),
+            folder: None,
+            provider: None,
+            pc: None,
+            job: Some(String::from("job-open")),
+            session: None,
+        }),
+    ];
+    let out = model
+        .complete(ModelRequest {
+            conversation,
+            tools: Vec::new(),
+            context: None,
+            attached: Vec::new(),
+            time_zone: None,
+        })
+        .await
+        .expect("completed");
+
+    let [
+        Action::Delegate(first),
+        Action::Delegate(dup),
+        Action::Delegate(open),
+    ] = out.actions.as_slice()
+    else {
+        panic!("expected three delegated actions: {:?}", out.actions);
+    };
+    assert!(!first.id.is_empty());
+    assert_ne!(first.id, "job-1");
+    assert_eq!(first.job.as_deref(), Some("job-1"));
+    assert_eq!(first.title, "Refactor parser");
+    assert_eq!(first.folder.as_deref(), Some("/repo/app"));
+    assert_eq!(first.provider.as_deref(), Some("prov-1"));
+    assert_eq!(first.pc.as_deref(), Some("pc-work"));
+    assert_eq!(first.session.as_deref(), Some("sess-1"));
+    assert_eq!(dup.session, None);
+    assert_eq!(open.session, None);
     let _ = std::fs::remove_dir_all(folder);
 }

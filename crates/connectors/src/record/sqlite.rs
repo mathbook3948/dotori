@@ -532,7 +532,7 @@ impl Columns {
                 kind: Cow::Borrowed("tool_returned"),
                 ..Self::default()
             },
-            Entry::SubSessionReturned { spec, outcome } => Self {
+            Entry::SubSessionReturned { spec, outcome, .. } => Self {
                 kind: Cow::Borrowed("sub_task_returned"),
                 text: Some(match outcome {
                     SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => {

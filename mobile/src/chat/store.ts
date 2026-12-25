@@ -15,6 +15,7 @@ import {
   type Room,
 } from "../link/link";
 import { daysOf } from "./days";
+import { going } from "./jobs";
 import { quoteOf } from "./quote";
 import { tokens } from "../theme.gen";
 
@@ -105,7 +106,16 @@ function jobId(id: string): string {
 export const JOB_TICK_MS = 1000;
 
 function runs(job: Job, now: JobNow | undefined): boolean {
-  return job.ended === null && now !== undefined && now.ended === null;
+  return going(job, now, 0).running;
+}
+
+function withoutJob(
+  jobs: ReadonlyMap<string, JobNow>,
+  id: string,
+): ReadonlyMap<string, JobNow> {
+  const next = new Map(jobs);
+  next.delete(id);
+  return next;
 }
 
 function formId(id: number): string {
@@ -347,7 +357,23 @@ export function chatStore(
     const id = jobId(job.id);
     const known = card(id);
     if (known?.kind === "job") {
-      changed(id, () => ({ ...known, job }));
+      const knownNow = chat.jobs.get(job.id);
+      const jobs =
+        job.ended === null && knownNow !== undefined && knownNow.ended !== null
+          ? withoutJob(chat.jobs, job.id)
+          : chat.jobs;
+      const next: Job = {
+        ...job,
+        title: job.title === "" ? known.job.title : job.title,
+      };
+      change({
+        ...chat,
+        cards: chat.cards.map((card) =>
+          card.id === id ? { ...known, job: next } : card,
+        ),
+        jobs,
+        clock: pcClock(),
+      });
       return;
     }
     const handing: Card = { kind: "job", id, job, after: chat.lines.length };

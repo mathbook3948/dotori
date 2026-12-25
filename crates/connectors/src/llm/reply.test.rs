@@ -187,6 +187,29 @@ fn a_delegation_may_name_the_folder_it_is_about() {
 }
 
 #[test]
+fn continuing_a_job_needs_only_job_and_brief_while_a_new_job_still_needs_a_title() {
+    let decided = decide(vec![
+        call(
+            "a",
+            DELEGATE,
+            r#"{"job":" job-1 ","brief":"Also change the button color."}"#,
+        ),
+        call("b", DELEGATE, r#"{"brief":"Missing both title and job."}"#),
+    ]);
+
+    assert_eq!(decided.rejected.len(), 1);
+    assert_eq!(decided.rejected[0].id, "b");
+    match decided.actions.as_slice() {
+        [Action::Delegate(spec)] => {
+            assert_eq!(spec.job.as_deref(), Some("job-1"));
+            assert_eq!(spec.title, "");
+            assert_eq!(spec.brief, "Also change the button color.");
+        }
+        other => panic!("unexpected actions: {other:?}"),
+    }
+}
+
+#[test]
 fn say_sends_files_by_their_paths_and_needs_text_or_files() {
     let folder = std::env::temp_dir().join(format!("dotori-say-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");

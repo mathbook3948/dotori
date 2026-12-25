@@ -142,6 +142,7 @@ impl Returns {
         &self,
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
+        session: Option<String>,
         record: bool,
     ) -> Delivered {
         let (waiting, taken) = oneshot::channel();
@@ -155,6 +156,7 @@ impl Returns {
             .send(Event::SubSessionReturned {
                 spec,
                 outcome,
+                session,
                 record,
                 ack,
             })

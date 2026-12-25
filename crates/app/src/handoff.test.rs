@@ -18,10 +18,10 @@ fn spec(title: &str) -> SubSessionSpec {
 struct Quick(Arc<AtomicBool>);
 
 impl SubSessionRunner for Quick {
-    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         Box::pin(async move {
             self.0.store(true, Ordering::SeqCst);
-            SubSessionOutcome::Finished(String::from("done"))
+            SubSessionOutcome::Finished(String::from("done")).into()
         })
     }
 }
@@ -29,7 +29,7 @@ impl SubSessionRunner for Quick {
 struct Broken;
 
 impl SubSessionRunner for Broken {
-    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         Box::pin(async move { panic!("the runner broke") })
     }
 }
@@ -63,15 +63,23 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[test]
 fn a_result_reads_back_the_same_on_the_other_pc() {
+    let resumed = SubSessionSpec {
+        id: String::from("run-2"),
+        job: Some(String::from("job-1")),
+        session: Some(String::from("sess-1")),
+        ..spec("build")
+    };
     let sent = message(
-        &spec("build"),
+        &resumed,
         &SubSessionOutcome::Failed(String::from("no disk")),
+        Some("sess-2"),
     );
 
-    let (heard_spec, heard_outcome) = heard(&sent).expect("a result");
+    let (heard_spec, heard_outcome, heard_session) = heard(&sent).expect("a result");
 
-    assert_eq!(heard_spec, spec("build"));
+    assert_eq!(heard_spec, resumed);
     assert!(matches!(heard_outcome, SubSessionOutcome::Failed(text) if text == "no disk"));
+    assert_eq!(heard_session.as_deref(), Some("sess-2"));
     assert!(heard(&json!({ "kind": "linked" })).is_none());
 }
 
@@ -165,11 +173,11 @@ async fn a_runner_that_breaks_still_ends_with_a_result() {
 struct Slow(Arc<AtomicBool>);
 
 impl SubSessionRunner for Slow {
-    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(300)).await;
             self.0.store(true, Ordering::SeqCst);
-            SubSessionOutcome::Finished(String::from("done"))
+            SubSessionOutcome::Finished(String::from("done")).into()
         })
     }
 }
@@ -260,10 +268,13 @@ mod linked {
     struct On(&'static str);
 
     impl SubSessionRunner for On {
-        fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-            Box::pin(
-                async move { SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)) },
-            )
+        fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
+            Box::pin(async move {
+                SubSessionReply {
+                    outcome: SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)),
+                    session: Some(format!("sess-{}", self.0)),
+                }
+            })
         }
     }
 
@@ -271,7 +282,7 @@ mod linked {
         linked: Linked,
         fleet: Arc<Fleet>,
         runner: Arc<HandedOff>,
-        returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionOutcome)>,
+        returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionOutcome, Option<String>)>,
         folder: PathBuf,
     }
 
@@ -403,20 +414,24 @@ mod linked {
         };
 
         drop(started(&a.runner, job.clone()));
-        let (spec, outcome) = time::timeout(Duration::from_secs(30), a.returned.recv())
+        let (spec, outcome, session) = time::timeout(Duration::from_secs(30), a.returned.recv())
             .await
             .expect("the result comes back in time")
             .expect("a result");
 
         assert_eq!(spec, job);
         assert!(matches!(outcome, SubSessionOutcome::Finished(text) if text == "report on work"));
+        assert_eq!(session.as_deref(), Some("sess-work"));
         let kept = SqliteStore::new(b.folder.join("record"), "pc")
             .load()
             .await
             .expect("loaded");
         assert!(
-            kept.iter()
-                .any(|record| matches!(&record.entry, Entry::SubSessionReturned { spec, .. } if *spec == job)),
+            kept.iter().any(|record| matches!(
+                &record.entry,
+                Entry::SubSessionReturned { spec, session, .. }
+                    if *spec == job && session.as_deref() == Some("sess-work")
+            )),
             "the PC that ran it recorded the result"
         );
         let _ = std::fs::remove_dir_all(&a.folder);

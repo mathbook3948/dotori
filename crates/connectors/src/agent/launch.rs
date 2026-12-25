@@ -238,6 +238,7 @@ pub(crate) fn work_arguments(
     system: &str,
     address: Option<&McpAddress>,
     model: Option<&str>,
+    resume: Option<&str>,
 ) -> Vec<String> {
     let mut arguments: Vec<String> = Vec::new();
     match agent {
@@ -261,6 +262,10 @@ pub(crate) fn work_arguments(
                 ]
                 .map(String::from),
             );
+            if let Some(session) = resume {
+                arguments.push(String::from("--resume"));
+                arguments.push(session.to_owned());
+            }
             if let Some(model) = model {
                 arguments.push(String::from("--model"));
                 arguments.push(model.to_owned());

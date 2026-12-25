@@ -219,3 +219,39 @@ async fn each_tool_the_agent_calls_is_heard_as_a_step() {
         vec![Step::Search(String::from("seoul weather")), Step::Run]
     );
 }
+
+#[tokio::test]
+async fn a_finished_run_keeps_the_session_id_for_resuming() {
+    let answer: Answer = Box::new(|message| {
+        if kind(message) != "user" {
+            return Vec::new();
+        }
+        vec![
+            json!({ "type": "system", "subtype": "init", "session_id": "claude-s1" }),
+            json!({
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "session_id": "claude-s1",
+                "result": "All set.",
+            }),
+        ]
+    });
+    let (reply, _) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Claude,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        None,
+        answer,
+    )
+    .await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Finished(String::from("All set."))
+    );
+    assert_eq!(reply.session.as_deref(), Some("claude-s1"));
+}

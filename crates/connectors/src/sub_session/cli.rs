@@ -9,6 +9,7 @@ use dotori_core::BoxFuture;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::Steps;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_reach::Private;
@@ -65,17 +66,31 @@ impl std::fmt::Debug for CliRunner {
 }
 
 impl CliRunner {
-    async fn work(&self, spec: SubSessionSpec) -> SubSessionOutcome {
+    async fn work(&self, spec: SubSessionSpec) -> SubSessionReply {
         match self.attempt(&spec).await {
-            Ok(outcome) => outcome,
-            Err(error) => SubSessionOutcome::Failed(error),
+            Ok(reply) => reply,
+            Err(error) => SubSessionOutcome::Failed(error).into(),
         }
     }
 
-    async fn attempt(&self, spec: &SubSessionSpec) -> Result<SubSessionOutcome, String> {
+    async fn attempt(&self, spec: &SubSessionSpec) -> Result<SubSessionReply, String> {
+        if spec.job.is_some() && spec.session.is_none() {
+            return Ok(SubSessionOutcome::Failed(String::from(
+                "that job has no saved session to continue",
+            ))
+            .into());
+        }
+        let protocol = self.agent.protocol();
+        if spec.session.is_some() && protocol.is_none() {
+            return Ok(SubSessionOutcome::Failed(format!(
+                "{} cannot resume a previous session",
+                self.agent.program()
+            ))
+            .into());
+        }
         let folder = match working_folder(&self.private, spec.folder.as_deref()) {
             Ok(folder) => folder,
-            Err(refused) => return Ok(SubSessionOutcome::Failed(refused)),
+            Err(refused) => return Ok(SubSessionOutcome::Failed(refused).into()),
         };
         let address = match &self.mcp {
             Some(mcp) => Some(
@@ -86,10 +101,20 @@ impl CliRunner {
             None => None,
         };
         let folder = folder.path();
-        let brief = format!("# {}\n\n{}", spec.title, spec.brief);
-        let protocol = self.agent.protocol();
+        let brief = if spec.session.is_some() {
+            spec.brief.clone()
+        } else {
+            format!("# {}\n\n{}", spec.title, spec.brief)
+        };
         let model = self.model.as_deref();
-        let mut arguments = work_arguments(self.agent, SUB_SESSION_SYSTEM, address.as_ref(), model);
+        let resume = spec.session.as_deref();
+        let mut arguments = work_arguments(
+            self.agent,
+            SUB_SESSION_SYSTEM,
+            address.as_ref(),
+            model,
+            resume,
+        );
         if protocol.is_none() {
             arguments.push(String::from("--"));
             arguments.push(brief.clone());
@@ -108,12 +133,12 @@ impl CliRunner {
         .start()
         .await?;
         let Some(protocol) = protocol else {
-            return Ok(self.once(running.output(self.limit).await?));
+            return Ok(self.once(running.output(self.limit).await?).into());
         };
         let Some((reader, writer)) = running.talk() else {
-            return Ok(SubSessionOutcome::Failed(String::from(
-                "the agent has no input or output",
-            )));
+            return Ok(
+                SubSessionOutcome::Failed(String::from("the agent has no input or output")).into(),
+            );
         };
         let asking = Asking {
             approver: self.approver.as_ref(),
@@ -128,16 +153,21 @@ impl CliRunner {
                 model: protocol_model(self.agent, model),
                 system: (protocol != crate::agent::Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
                 only: None,
+                resume,
             },
             brief,
             asker: &asking,
             limit: self.limit,
         };
         let answer = job.run(protocol, reader, writer).await;
-        Ok(match job.outcome(answer) {
-            SubSessionOutcome::Failed(why) => SubSessionOutcome::Failed(running.failed(why).await),
-            outcome => outcome,
-        })
+        let mut reply = job.reply(answer);
+        if let SubSessionOutcome::Failed(why) = reply.outcome {
+            reply.outcome = SubSessionOutcome::Failed(running.failed(why).await);
+        }
+        if spec.folder.is_none() {
+            reply.session = None;
+        }
+        Ok(reply)
     }
 
     fn once(&self, output: std::process::Output) -> SubSessionOutcome {
@@ -183,7 +213,7 @@ impl Asker for Asking<'_> {
 }
 
 impl SubSessionRunner for CliRunner {
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         Box::pin(self.work(spec))
     }
 }

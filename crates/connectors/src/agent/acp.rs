@@ -136,20 +136,56 @@ impl Session {
                 "content": [{ "type": "text", "text": text }],
             });
         }
-        let opened = wire
-            .call(&mut heard, "session/new", session)
-            .await?
-            .map_err(|refused| match refused.code {
-                AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
-                _ => format!("{agent} could not open a session: {}", refused.message),
-            })?;
-        let id = opened
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{agent} opened a session without an id"))?
-            .to_owned();
+        let (opened, id) = if let Some(resume) = opening.resume {
+            let can_resume = capabilities
+                .pointer("/sessionCapabilities/resume")
+                .is_some_and(Value::is_object);
+            let can_load = capabilities.get("loadSession") == Some(&Value::Bool(true));
+            let method = if can_resume {
+                "session/resume"
+            } else if can_load {
+                heard.replaying = true;
+                "session/load"
+            } else {
+                return Err(Ended::Failed(format!(
+                    "{agent} cannot resume a previous session"
+                )));
+            };
+            system = None;
+            session["sessionId"] = json!(resume);
+            let opened = wire
+                .call(&mut heard, method, session)
+                .await?
+                .map_err(|refused| match refused.code {
+                    AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
+                    _ => format!("{agent} could not resume the session: {}", refused.message),
+                })?;
+            heard.replaying = false;
+            let id = opened
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or(resume)
+                .to_owned();
+            (opened, id)
+        } else {
+            let opened = wire
+                .call(&mut heard, "session/new", session)
+                .await?
+                .map_err(|refused| match refused.code {
+                    AUTH_REQUIRED => format!("{agent} is not signed in: {}", refused.message),
+                    _ => format!("{agent} could not open a session: {}", refused.message),
+                })?;
+            let id = opened
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("{agent} opened a session without an id"))?
+                .to_owned();
+            (opened, id)
+        };
         heard.id = Some(id.clone());
-        if let Some(model) = opening.model {
+        if let Some(model) = opening.model
+            && (opening.resume.is_none() || opened.get("configOptions").is_some())
+        {
             let config = model_option(&opened, model).map_err(|why| format!("{agent} {why}"))?;
             wire.call(
                 &mut heard,
@@ -165,6 +201,10 @@ impl Session {
             })?;
         }
         Ok(Self { id, system, images })
+    }
+
+    pub(crate) fn id(&self) -> Option<&str> {
+        Some(&self.id)
     }
 
     /// Sends `prompt`, answers what the agent asks until the turn ends, and gives the agent's
@@ -221,6 +261,7 @@ struct Heard<'a> {
     asker: &'a dyn Asker,
     reply: Reply,
     id: Option<String>,
+    replaying: bool,
 }
 
 impl<'a> Heard<'a> {
@@ -229,6 +270,7 @@ impl<'a> Heard<'a> {
             asker,
             reply: Reply::default(),
             id,
+            replaying: false,
         }
     }
 }
@@ -242,7 +284,9 @@ impl Listener for Heard<'_> {
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let params = message.get("params").unwrap_or(&Value::Null);
         if method == "session/update" {
-            if let Some(update) = params.get("update") {
+            if !self.replaying
+                && let Some(update) = params.get("update")
+            {
                 self.reply.heard(update);
                 if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call")
                     && let Some(step) = steps::of_acp(update)

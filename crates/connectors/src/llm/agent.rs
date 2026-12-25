@@ -444,6 +444,7 @@ impl Live {
                 model: protocol_model(agent, model.as_deref()),
                 system: (protocol == Protocol::Codex).then_some(system.as_str()),
                 only: (protocol != Protocol::Acp).then_some(&server),
+                resume: None,
             };
             let mut session = match Session::open(protocol, &mut wire, &opening, &Refuse).await {
                 Ok(session) => session,

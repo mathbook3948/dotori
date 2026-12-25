@@ -920,6 +920,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Finished(String::from("All good.")),
+            session: None,
         },
         summarized("move it to 3pm & tell Mina", "old"),
     ];
@@ -984,6 +985,7 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Failed(long.clone()),
+            session: None,
         },
     ];
 

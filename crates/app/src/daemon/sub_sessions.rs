@@ -10,6 +10,7 @@ use dotori_connectors::sub_session::Approver;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 
@@ -62,10 +63,10 @@ impl Providers {
         }
     }
 
-    async fn work(&self, spec: SubSessionSpec) -> SubSessionOutcome {
+    async fn work(&self, spec: SubSessionSpec) -> SubSessionReply {
         let provider = match self.chosen(spec.provider.as_deref()) {
             Ok(provider) => provider,
-            Err(error) => return SubSessionOutcome::Failed(error),
+            Err(error) => return SubSessionOutcome::Failed(error).into(),
         };
         let agent = provider.kind.agent();
         CliRunner {
@@ -97,7 +98,7 @@ impl Providers {
 }
 
 impl SubSessionRunner for Providers {
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         Box::pin(self.work(spec))
     }
 }

@@ -443,6 +443,14 @@ impl AppChannel {
     /// Shows every window a job dotori handed to a sub-session, where it sits in the
     /// conversation.
     pub fn job(&self, id: String, title: String, brief: String) {
+        self.hub.jobs.send_if_modified(|jobs| {
+            if jobs.get(&id).is_some_and(|known| known.ended.is_some()) {
+                jobs.remove(&id);
+                true
+            } else {
+                false
+            }
+        });
         self.hub.publish(&ToWindow::Job {
             id,
             title,
@@ -459,9 +467,11 @@ impl AppChannel {
     pub fn job_now(&self, now: JobNow) {
         self.hub.jobs.send_if_modified(|jobs| {
             if jobs.get(&now.id).is_some_and(|known| {
-                known.ended.is_some()
-                    || (now.ended.is_none() && known.count > now.count)
-                    || *known == now
+                now.started < known.started
+                    || (now.started == known.started
+                        && (known.ended.is_some()
+                            || (now.ended.is_none() && known.count > now.count)
+                            || *known == now))
             }) {
                 return false;
             }

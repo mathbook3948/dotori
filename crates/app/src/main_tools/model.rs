@@ -1,9 +1,11 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
 use dotori_core::llm::Branch;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
@@ -61,6 +63,7 @@ impl Model for MainModel {
         self.turn.heard(&request.conversation);
         self.heed.asked(&request.conversation);
         self.judge.heard(&request.conversation);
+        let mut jobs = ResumableJobs::from_conversation(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;
@@ -70,7 +73,23 @@ impl Model for MainModel {
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
                         spec.id = uuid::Uuid::now_v7().to_string();
-                        spec.pc = self.fleet.runs_on(spec.provider.as_deref());
+                        if let Some(root) = spec.job.clone() {
+                            if let Some(found) = jobs.take(&root) {
+                                if spec.title.trim().is_empty() {
+                                    spec.title = found.title;
+                                }
+                                spec.folder = found.folder;
+                                spec.provider = found.provider;
+                                spec.pc = found
+                                    .pc
+                                    .or_else(|| self.fleet.runs_on(spec.provider.as_deref()));
+                                spec.session = Some(found.session);
+                            } else {
+                                spec.session = None;
+                            }
+                        } else {
+                            spec.pc = self.fleet.runs_on(spec.provider.as_deref());
+                        }
                     }
                 }
             }
@@ -112,5 +131,70 @@ impl Model for MainModel {
 
     fn measure(&self) -> BoxFuture<'_, ()> {
         self.model.measure()
+    }
+}
+
+struct Resumable {
+    title: String,
+    folder: Option<String>,
+    provider: Option<String>,
+    pc: Option<String>,
+    session: String,
+}
+
+#[derive(Default)]
+struct ResumableJobs {
+    open: HashMap<String, usize>,
+    saved: HashMap<String, Resumable>,
+}
+
+impl ResumableJobs {
+    fn from_conversation(conversation: &[Entry]) -> Self {
+        let mut jobs = Self::default();
+        for entry in conversation {
+            match entry {
+                Entry::Acted { actions, .. } => {
+                    for action in actions {
+                        if let Action::Delegate(spec) = action {
+                            let card = spec.card_id();
+                            if !card.is_empty() {
+                                *jobs.open.entry(card.to_owned()).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+                Entry::SubSessionReturned { spec, session, .. } => {
+                    let card = spec.card_id();
+                    if !card.is_empty() {
+                        if let Some(count) = jobs.open.get_mut(card) {
+                            *count = count.saturating_sub(1);
+                        }
+                        if let Some(session) = session {
+                            jobs.saved.insert(
+                                card.to_owned(),
+                                Resumable {
+                                    title: spec.title.clone(),
+                                    folder: spec.folder.clone(),
+                                    provider: spec.provider.clone(),
+                                    pc: spec.pc.clone(),
+                                    session: session.clone(),
+                                },
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        jobs
+    }
+
+    fn take(&mut self, root: &str) -> Option<Resumable> {
+        if self.open.get(root).copied().unwrap_or(0) > 0 {
+            return None;
+        }
+        let found = self.saved.remove(root)?;
+        *self.open.entry(root.to_owned()).or_default() += 1;
+        Some(found)
     }
 }

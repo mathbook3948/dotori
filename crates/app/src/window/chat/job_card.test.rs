@@ -30,4 +30,13 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
     assert_eq!(going, Going::Ended(Some(told.clone()), end));
     assert_eq!(going.took(999_999).as_deref(), Some("1:00"));
     assert_eq!(Going::Running(now).took(10_000).as_deref(), Some("0:09"));
+    let resumed = JobNow {
+        id: String::from("j"),
+        started: 62_000,
+        ..JobNow::default()
+    };
+    assert_eq!(
+        Going::of(Some(&resumed), Some(end)),
+        Going::Running(resumed)
+    );
 }

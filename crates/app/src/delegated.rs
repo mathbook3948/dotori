@@ -34,6 +34,7 @@ pub(crate) struct Delegated {
     app: OnceLock<Arc<AppChannel>>,
     linked: OnceLock<Linked>,
     running: Mutex<HashMap<String, JobNow>>,
+    last_at: Mutex<HashMap<String, i64>>,
 }
 
 impl Delegated {
@@ -49,45 +50,69 @@ impl Delegated {
 
     /// Shows every window the job the main session here just handed out.
     pub(crate) fn handed(&self, spec: &SubSessionSpec) {
-        if spec.id.is_empty() {
+        let id = spec.card_id();
+        if id.is_empty() {
             return;
         }
         if let Some(app) = self.app.get() {
-            app.job(spec.id.clone(), spec.title.clone(), spec.brief.clone());
+            app.job(id.to_owned(), spec.title.clone(), spec.brief.clone());
         }
     }
 
     /// Starts telling how the job `spec`, which runs here now, goes.
     pub(crate) fn started(&self, spec: &SubSessionSpec) {
-        if spec.id.is_empty() {
+        let id = spec.card_id();
+        if id.is_empty() {
             return;
         }
+        let known = self
+            .app
+            .get()
+            .and_then(|app| app.jobs_now().into_iter().find(|now| now.id == id))
+            .map_or(0, |now| now.started.max(now.ended.map_or(0, |end| end.at)));
+        let after = self
+            .last_at
+            .lock()
+            .expect("unpoisoned")
+            .get(id)
+            .copied()
+            .unwrap_or(0)
+            .max(known);
+        let started = now_ms().max(after.saturating_add(1));
+        self.last_at
+            .lock()
+            .expect("unpoisoned")
+            .insert(id.to_owned(), started);
         let now = JobNow {
-            id: spec.id.clone(),
-            started: now_ms(),
+            id: id.to_owned(),
+            started,
             ..JobNow::default()
         };
-        self.change(&spec.id, Some(now), |_| {});
+        self.change(id, Some(now), |_| {});
     }
 
     /// What hears the steps of the job `spec`, which runs here.
     pub(crate) fn steps(self: &Arc<Self>, spec: &SubSessionSpec) -> Arc<dyn Steps> {
         Arc::new(Heeding {
             delegated: Arc::clone(self),
-            id: spec.id.clone(),
+            id: spec.card_id().to_owned(),
         })
     }
 
     /// Tells how the job `spec`, which ran here, ended.
     pub(crate) fn ended(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+        let id = spec.card_id();
         let finished = matches!(outcome, SubSessionOutcome::Finished(_));
-        self.change(&spec.id, None, |now| {
-            now.ended = Some(JobEnd {
-                at: now_ms(),
-                finished,
-            });
+        let mut ended_at = now_ms();
+        self.change(id, None, |now| {
+            let at = now_ms().max(now.started);
+            ended_at = at;
+            now.ended = Some(JobEnd { at, finished });
         });
-        self.running.lock().expect("unpoisoned").remove(&spec.id);
+        let mut last_at = self.last_at.lock().expect("unpoisoned");
+        let entry = last_at.entry(id.to_owned()).or_insert(0);
+        *entry = (*entry).max(ended_at);
+        self.running.lock().expect("unpoisoned").remove(id);
     }
 
     /// Ends the job `spec` as its outcome reached this PC, wherever it ran, unless it already
@@ -96,23 +121,28 @@ impl Delegated {
         let Some(app) = self.app.get() else {
             return;
         };
-        if spec.id.is_empty() {
+        let id = spec.card_id();
+        if id.is_empty() {
             return;
         }
-        let known = app.jobs_now().into_iter().find(|now| now.id == spec.id);
+        let known = app.jobs_now().into_iter().find(|now| now.id == id);
         if known.as_ref().is_some_and(|now| now.ended.is_some()) {
             return;
         }
         let at = now_ms();
         let mut now = known.unwrap_or_else(|| JobNow {
-            id: spec.id.clone(),
+            id: id.to_owned(),
             started: at,
             ..JobNow::default()
         });
+        let at = at.max(now.started);
         now.ended = Some(JobEnd {
             at,
             finished: matches!(outcome, SubSessionOutcome::Finished(_)),
         });
+        let mut last_at = self.last_at.lock().expect("unpoisoned");
+        let entry = last_at.entry(id.to_owned()).or_insert(0);
+        *entry = (*entry).max(at);
         self.tell(&now);
     }
 

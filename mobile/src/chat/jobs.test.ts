@@ -51,6 +51,13 @@ test("a job says its latest step while it runs, and how it ended after", () => {
   });
   const recorded = { ...JOB, ended: { at: 5, finished: true } };
   expect(going(recorded, undefined, 0).took).toBeNull();
+  const resumed = { ...NOW, started: 2000, ended: null };
+  expect(going(recorded, resumed, 5000)).toEqual({
+    said: "Wrote notes.md",
+    took: "0:03",
+    ink: "muted",
+    running: true,
+  });
 });
 
 test("the steps run from handing to the end, and steps left out show as a gap", () => {

@@ -28,7 +28,13 @@ export function clock(span: number): string {
 }
 
 function endOf(job: Job, now: JobNow | undefined): JobEnd | null {
-  return now?.ended ?? job.ended;
+  if (now !== undefined && now.ended !== null) {
+    return now.ended;
+  }
+  if (now !== undefined && job.ended !== null && now.started > job.ended.at) {
+    return null;
+  }
+  return job.ended;
 }
 
 export function going(job: Job, now: JobNow | undefined, at: number): Going {

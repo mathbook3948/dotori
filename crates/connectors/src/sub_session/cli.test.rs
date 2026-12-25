@@ -62,12 +62,12 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         pc: None,
         ..SubSessionSpec::default()
     };
-    let done = runner.run(spec("hi")).await;
+    let done = runner.run(spec("hi")).await.outcome;
     assert!(
         matches!(&done, SubSessionOutcome::Finished(text) if text == "hi from secret"),
         "{done:?}"
     );
-    let failed = runner.run(spec("fail")).await;
+    let failed = runner.run(spec("fail")).await.outcome;
     assert!(
         matches!(&failed, SubSessionOutcome::Failed(text) if text.contains("broken")),
         "{failed:?}"
@@ -86,7 +86,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
     let script = folder.join("fake-pi");
     dotori_testing::program(
         &script,
-        "#!/bin/sh\nread first\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"%s\"}\\n' \"$(pwd)\"\ncat >/dev/null\n",
+        "#!/bin/sh\nread first\nprintf '{\"type\":\"result\",\"session_id\":\"sess-1\",\"is_error\":false,\"result\":\"%s\"}\\n' \"$(pwd)\"\ncat >/dev/null\n",
     );
     let runner = CliRunner {
         agent: CodingAgent::ClaudeCode,
@@ -119,16 +119,25 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
 
     let canonical = |path: &Path| path.canonicalize().expect("exists").display().to_string();
     assert!(
-        matches!(&there, SubSessionOutcome::Finished(text) if *text == canonical(&project)),
+        matches!(&there.outcome, SubSessionOutcome::Finished(text) if *text == canonical(&project)),
         "{there:?}"
     );
+    assert_eq!(
+        there.session.as_deref(),
+        Some("sess-1"),
+        "a job with a real folder keeps its resumable session id"
+    );
     assert!(
-        matches!(&here, SubSessionOutcome::Finished(text)
+        matches!(&here.outcome, SubSessionOutcome::Finished(text)
             if !text.starts_with(&canonical(&folder)) && text.contains("dotori-sub-session")),
         "a job naming no folder works outside dotori's folder: {here:?}"
     );
+    assert_eq!(
+        here.session, None,
+        "a job in a temporary folder drops its session id because the folder is removed"
+    );
     assert!(
-        matches!(&dotori, SubSessionOutcome::Failed(text) if text.contains("not a folder a sub-session may work in")),
+        matches!(&dotori.outcome, SubSessionOutcome::Failed(text) if text.contains("not a folder a sub-session may work in")),
         "{dotori:?}"
     );
     let _ = std::fs::remove_dir_all(&folder);
@@ -173,7 +182,8 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
             pc: None,
             ..SubSessionSpec::default()
         })
-        .await;
+        .await
+        .outcome;
     assert!(
         matches!(&outcome, SubSessionOutcome::Failed(text) if text.contains("did not finish")),
         "{outcome:?}"
@@ -217,7 +227,8 @@ async fn pi_gives_its_last_text() {
                 pc: None,
                 ..SubSessionSpec::default()
             })
-            .await;
+            .await
+            .outcome;
         assert!(
             matches!(&outcome, SubSessionOutcome::Finished(text) if text == "done"),
             "{outcome:?}"
@@ -280,7 +291,8 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
             pc: None,
             ..SubSessionSpec::default()
         })
-        .await;
+        .await
+        .outcome;
     assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
     let said = std::fs::read_to_string(&said).expect("the agent heard dotori");
     let methods: Vec<String> = said
@@ -355,7 +367,8 @@ async fn codex_runs_one_thread_over_its_app_server() {
             pc: None,
             ..SubSessionSpec::default()
         })
-        .await;
+        .await
+        .outcome;
     assert_eq!(outcome, SubSessionOutcome::Finished(String::from("done")));
     let said = std::fs::read_to_string(&said).expect("the agent heard dotori");
     let methods: Vec<String> = said
@@ -412,7 +425,8 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
             pc: None,
             ..SubSessionSpec::default()
         })
-        .await;
+        .await
+        .outcome;
     assert!(
         matches!(&outcome, SubSessionOutcome::Failed(text) if text.contains("it crashed")),
         "{outcome:?}"
@@ -477,7 +491,8 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
             pc: None,
             ..SubSessionSpec::default()
         })
-        .await;
+        .await
+        .outcome;
 
     assert!(
         matches!(&outcome, SubSessionOutcome::Finished(text) if text == "hidden"),
