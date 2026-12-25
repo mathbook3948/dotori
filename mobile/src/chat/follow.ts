@@ -218,7 +218,7 @@ export function handleContentSize(
   if (shownItems.length === 0) {
     track.settled = false;
     track.offset = Number.POSITIVE_INFINITY;
-    port.setOnScreen(false);
+    port.setOnScreen(thinking && over > 0 && under > 0);
     port.setTop(null);
     return;
   }

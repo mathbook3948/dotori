@@ -1785,6 +1785,260 @@ fn allowing_a_call_while_dotori_works_makes_room_for_the_thinking_mark(cx: &mut 
     });
 }
 
+#[gpui::test]
+fn scrolling_up_slightly_keeps_the_working_row_in_view_and_wheel_back_down_restores_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..80 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    let (center, at_end) = view.read_with(cx, |view, _| {
+        (
+            view.scroll.bounds().center(),
+            view.working_top().expect("drawn at the end"),
+        )
+    });
+
+    cx.simulate_event(ScrollWheelEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(10.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let nudged = view
+            .working_top()
+            .expect("ten pixels up still leaves most of the working row in view");
+        assert!(nudged > at_end, "the row moved down with the conversation");
+    });
+
+    cx.simulate_event(ScrollWheelEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(200.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.working_top(),
+            None,
+            "far above the end the working row is off screen"
+        );
+    });
+
+    for _ in 0..8 {
+        cx.simulate_event(ScrollWheelEvent {
+            position: center,
+            delta: gpui::ScrollDelta::Lines(point(0., -3.)),
+            ..Default::default()
+        });
+    }
+    settle(cx, crate::window::motion::WHEEL);
+    view.read_with(cx, |view, _| {
+        assert!(view.at_bottom());
+        assert_eq!(view.working_top(), Some(at_end));
+    });
+}
+
+#[gpui::test]
+fn reconnecting_while_dotori_works_still_draws_the_working_row(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..80 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("working").is_some(),
+        "working row is drawn before reconnect"
+    );
+
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..80 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let (viewport, top) = view.read_with(cx, |view, _| (view.scroll.bounds(), view.working_top()));
+    let drawn = cx
+        .debug_bounds("working")
+        .expect("working row is still drawn right after reconnecting while busy");
+    let top = top.expect("working_top is present after reconnect");
+    assert!(
+        (drawn.top() - (viewport.top() + top)).abs() <= px(crate::window::motion::RISE + 1.),
+        "drawn working row aligns with the bottom of the transcript"
+    );
+}
+
+#[gpui::test]
+fn composer_growing_while_dotori_works_keeps_the_working_row_inside_the_conversation(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..80 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(crate::window::motion::MESSAGE_ENTER.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| {
+        view.input.update(cx, |input, cx| {
+            input.set_text("첫 줄\n둘째 줄\n셋째 줄\n넷째 줄\n다섯째 줄", cx);
+        });
+    });
+    cx.run_until_parked();
+
+    let (viewport, top) = view.read_with(cx, |view, _| {
+        (
+            view.scroll.bounds(),
+            view.working_top().expect("working row is in view"),
+        )
+    });
+    let drawn = cx
+        .debug_bounds("working")
+        .expect("working row stays drawn as the composer grows");
+    assert!(
+        drawn.bottom() <= viewport.bottom() + px(1.),
+        "working row stays inside the conversation above the taller composer: drawn={drawn:?} viewport={viewport:?}"
+    );
+    assert!(
+        (drawn.top() - (viewport.top() + top)).abs() <= px(1.),
+        "working row tracks the new bottom in the same frame: drawn={drawn:?} expected_top={:?}",
+        viewport.top() + top
+    );
+}
+
+#[gpui::test]
+fn working_started_while_on_settings_still_makes_room_on_returning_to_chat(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, _, wired) = open_at_home_wired(cx, "working-settings");
+    for n in 0..80 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
+    cx.simulate_event(ScrollWheelEvent {
+        position: center,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(4.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+
+    open_settings(cx);
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    click(cx, "back-to-chat");
+    let (viewport, top) = view.read_with(cx, |view, _| {
+        assert!(view.shows_working());
+        assert!(view.at_bottom(), "room for the working row is kept");
+        (
+            view.scroll.bounds(),
+            view.working_top().expect("the working row shows"),
+        )
+    });
+    let drawn = cx
+        .debug_bounds("working")
+        .expect("the working row is drawn right after leaving settings");
+    assert!(
+        (drawn.top() - (viewport.top() + top)).abs() <= px(crate::window::motion::RISE + 1.),
+        "drawn working row matches the laid-out bottom"
+    );
+}
+
+#[gpui::test]
+fn working_breathing_keeps_rows_cached(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..40 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Working { busy: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(crate::window::motion::MESSAGE_ENTER.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let before = view.read_with(cx, |view, _| view.selection.pens());
+    let _ = crate::window::motion::seen::take();
+    for _ in 0..4 {
+        cx.executor().advance_clock(Duration::from_millis(60));
+        view.update(cx, |view, cx| {
+            view.working.update(cx, |_, cx| cx.notify());
+        });
+        cx.run_until_parked();
+    }
+    let after = view.read_with(cx, |view, _| view.selection.pens());
+    let moved = crate::window::motion::seen::take();
+    assert_eq!(
+        after, before,
+        "breathing dots must not rebuild the cached transcript rows"
+    );
+    assert!(
+        !moved.contains(&"message-enter"),
+        "settled working row must not replay message-enter while breathing: {moved:?}"
+    );
+    assert!(
+        cx.debug_bounds("working").is_some(),
+        "working row stays drawn while breathing"
+    );
+}
+
 fn asks(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> &'static str {
     view.read_with(cx, |view, cx| match view.browser_ask(cx) {
         None => "nothing",

@@ -15,18 +15,25 @@ use dotori_link::window::ToWindow;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
+use gpui::AvailableSpace;
+use gpui::Bounds;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
+use gpui::ContentMask;
 use gpui::Context;
 use gpui::Div;
+use gpui::Element;
 use gpui::ElementId;
 use gpui::Entity;
 use gpui::ExternalPaths;
 use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::GlobalElementId;
 use gpui::Hsla;
+use gpui::InspectorElementId;
 use gpui::KeyBinding;
+use gpui::LayoutId;
 use gpui::ListState;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -34,10 +41,12 @@ use gpui::MouseMoveEvent;
 use gpui::MouseUpEvent;
 use gpui::Pixels;
 use gpui::Point;
+use gpui::Position;
 use gpui::RenderImage;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::Stateful;
+use gpui::Style;
 use gpui::StyleRefinement;
 use gpui::Subscription;
 use gpui::Task;
@@ -47,8 +56,10 @@ use gpui::WindowHandle;
 use gpui::actions;
 use gpui::div;
 use gpui::list;
+use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
+use gpui::size;
 use gpui::svg;
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc;
@@ -404,9 +415,6 @@ impl ChatView {
                 if view.menu.take().is_some() {
                     cx.notify();
                 }
-                if view.shows_working() {
-                    cx.notify();
-                }
             }));
         let today = today(&self.zone);
         match &mut self.earlier {
@@ -563,23 +571,14 @@ impl Render for ChatView {
             return frame.resizable(root).into_any_element();
         }
         let working = self.shows_working();
-        if working && !self.working_shown {
-            if self.follow == Follow::Off && self.at_bottom() {
-                self.follow = Follow::Kept;
-                self.scroll.scroll_to_bottom();
-            }
-            window.request_animation_frame();
+        let showing_working = working && self.showing == Showing::Chat && self.earlier.is_none();
+        if showing_working && !self.working_shown && self.follow == Follow::Off && self.at_bottom()
+        {
+            self.follow = Follow::Kept;
+            self.scroll.scroll_to_bottom();
         }
-        self.working_shown = working;
+        self.working_shown = showing_working;
         self.head.update(cx, |head, _| head.work(working, now));
-        let working_at = if working && self.earlier.is_none() {
-            if !self.scroll.laid_out() {
-                window.request_animation_frame();
-            }
-            self.working_top()
-        } else {
-            None
-        };
         let column = COLUMN;
         let conversation = div()
             .flex_1()
@@ -604,13 +603,12 @@ impl Render for ChatView {
                                 AnyView::from(self.rows.clone())
                                     .cached(StyleRefinement::default().size_full()),
                             )
-                            .children(working_at.map(|top| {
-                                div()
-                                    .absolute()
-                                    .left(px(EDGE))
-                                    .top(top)
-                                    .child(self.working.clone())
-                            })),
+                            .when(working && self.earlier.is_none(), |column| {
+                                column.child(WorkingSlot::new(
+                                    self.scroll.list(),
+                                    self.working.clone(),
+                                ))
+                            }),
                     )
                     .child(self.turning().bar(Track::Own)),
             )
@@ -748,6 +746,7 @@ impl Render for WorkingView {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
         div()
+            .debug_selector(|| String::from("working"))
             .flex()
             .items_center()
             .h(px(WORKING_ROW))
@@ -760,6 +759,91 @@ impl Render for WorkingView {
                     .child(thinking(theme.muted, "working-dots")),
             )
             .animate("working", MESSAGE_ENTER.animation(), entering)
+    }
+}
+
+struct WorkingSlot {
+    list: ListState,
+    child: AnyElement,
+}
+
+impl WorkingSlot {
+    fn new(list: ListState, working: Entity<WorkingView>) -> Self {
+        Self {
+            list,
+            child: working.into_any_element(),
+        }
+    }
+}
+
+impl IntoElement for WorkingSlot {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for WorkingSlot {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Bounds<Pixels>>;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(ElementId::Name(SharedString::new_static("working-slot")))
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let style = Style {
+            position: Position::Absolute,
+            ..Default::default()
+        };
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let top = follow::working_top(&self.list)?;
+        let viewport = self.list.viewport_bounds();
+        let origin = point(viewport.left() + px(EDGE), viewport.top() + top);
+        let space = size(AvailableSpace::MinContent, AvailableSpace::MinContent);
+        window.with_content_mask(Some(ContentMask { bounds: viewport }), |window| {
+            self.child.prepaint_as_root(origin, space, window, cx);
+        });
+        Some(viewport)
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        viewport: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(viewport) = *viewport {
+            window.with_content_mask(Some(ContentMask { bounds: viewport }), |window| {
+                self.child.paint(window, cx);
+            });
+        }
     }
 }
 

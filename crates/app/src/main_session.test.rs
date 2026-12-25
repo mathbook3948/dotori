@@ -506,6 +506,35 @@ mod two_pcs {
     }
 
     #[tokio::test]
+    async fn a_pc_that_still_holds_main_keeps_a_peers_working_word_for_after_it_yields() {
+        let later_app = app();
+        let later_config = config("later", true);
+        let (later_apps, later_watch) = watch::channel(Arc::clone(&later_app));
+        let (later, later_route) = start(later_config, &[MAIN_JOB], later_watch).await;
+        until("the PC holds the main session alone", || later.runs_main()).await;
+        let _keep = later_apps;
+
+        let peer = String::from("peer-that-will-win");
+        let heard = Heard {
+            public_key: peer.clone(),
+            device: String::from("peer"),
+            line: 1,
+            message: json!({ "kind": "working", "busy": true }),
+        };
+        assert!(hear(&later, &later_app, &later_route, &heard).await);
+        assert!(
+            !later_app.is_working(),
+            "while this PC answers, another PC's work does not show here"
+        );
+
+        later_app.answerer_changed(Answerer::Pc(peer));
+        assert!(
+            later_app.is_working(),
+            "once this PC yields to that peer, what the peer told already shows"
+        );
+    }
+
+    #[tokio::test]
     async fn lines_a_pc_showed_while_it_answered_apart_reach_every_window() {
         let main_app = app();
         let later_app = app();
