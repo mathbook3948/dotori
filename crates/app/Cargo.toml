@@ -14,7 +14,7 @@ publish = false
 [features]
 default = ["window"]
 # The tray and the windows. Without it, the build is the one for a Linux server without a desktop.
-window = ["dep:dotori-voice", "dep:gpui", "dep:qrcode", "dep:raw-window-handle", "dep:rfd", "dep:tray-icon"]
+window = ["dep:gpui", "dep:qrcode", "dep:raw-window-handle", "dep:rfd", "dep:tray-icon"]
 
 [dependencies]
 dotori-connectors = { path = "../connectors" }
@@ -28,7 +28,6 @@ dotori-memory = { path = "../memory" }
 dotori-native = { path = "../native" }
 dotori-reach = { path = "../reach" }
 dotori-secret = { path = "../secret" }
-dotori-voice = { path = "../voice", optional = true }
 chacha20poly1305 = "0.11.0"
 getrandom = "0.4"
 mimalloc = "0.1.48"

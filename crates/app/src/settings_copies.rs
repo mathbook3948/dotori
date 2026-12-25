@@ -1,6 +1,6 @@
 //! Keeps the settings that mean the same on every PC the same on all of them: the model and the
 //! kind of coding agent that carries the conversation, whether commands ask first, Slack,
-//! Telegram, Discord, memory search, dictation, the assistant's name and icon, the owner's instructions, the
+//! Telegram, Discord, memory search, the assistant's name and icon, the owner's instructions, the
 //! language, and the connectors. What belongs to one machine, such as how other PCs reach it, its
 //! browser, its coding agent, and a connector started as a program or reached on that PC, stays
 //! with it. Each of the parts goes by its own time, and the one changed last wins. Connectors go
@@ -25,7 +25,6 @@ use crate::main_session::Linked;
 use crate::settings::Ask;
 use crate::settings::AssistantSettings;
 use crate::settings::COMMANDS_ASK;
-use crate::settings::DictationSettings;
 use crate::settings::DiscordSettings;
 use crate::settings::MemorySettings;
 use crate::settings::ModelSettings;
@@ -54,8 +53,6 @@ pub(crate) struct Shared {
     pub(crate) slack: Option<SlackSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<MemorySettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) dictation: Option<DictationSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) telegram: Option<TelegramSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,8 +87,6 @@ pub(crate) struct Times {
     #[serde(default)]
     pub(crate) memory: i64,
     #[serde(default)]
-    pub(crate) dictation: i64,
-    #[serde(default)]
     pub(crate) telegram: i64,
     #[serde(default)]
     pub(crate) discord: i64,
@@ -112,7 +107,6 @@ impl Times {
             commands_ask: time(COMMANDS_ASK),
             slack: time("slack"),
             memory: time("memory"),
-            dictation: time("dictation"),
             telegram: time("telegram"),
             discord: time("discord"),
             assistant: time("assistant"),
@@ -129,7 +123,6 @@ impl Times {
             commands_ask: changed(self.commands_ask),
             slack: changed(self.slack),
             memory: changed(self.memory),
-            dictation: changed(self.dictation),
             telegram: changed(self.telegram),
             discord: changed(self.discord),
             assistant: changed(self.assistant),
@@ -146,7 +139,6 @@ impl Times {
             commands_ask: dated(self.commands_ask),
             slack: dated(self.slack),
             memory: dated(self.memory),
-            dictation: dated(self.dictation),
             telegram: dated(self.telegram),
             discord: dated(self.discord),
             assistant: dated(self.assistant),
@@ -236,7 +228,6 @@ impl Shared {
             commands_ask: settings.commands_ask,
             slack: settings.slack.clone(),
             memory: settings.memory.clone(),
-            dictation: settings.dictation.clone(),
             telegram: settings.telegram.clone(),
             discord: settings.discord.clone(),
             assistant: settings.assistant.clone(),
@@ -319,10 +310,6 @@ impl SettingsCopies {
             if times.memory > mine.memory && shared.memory != settings.memory {
                 settings.memory = shared.memory;
                 taken.push(("memory", times.memory));
-            }
-            if times.dictation > mine.dictation && shared.dictation != settings.dictation {
-                settings.dictation = shared.dictation;
-                taken.push(("dictation", times.dictation));
             }
             if times.telegram > mine.telegram && shared.telegram != settings.telegram {
                 settings.telegram = shared.telegram;

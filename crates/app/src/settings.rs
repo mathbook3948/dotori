@@ -68,13 +68,10 @@ pub(crate) const MODEL_KEY: &str = "DOTORI_MODEL_API_KEY";
 /// The name an embedding API key is kept under in the vault. The API is sent no key while none
 /// is kept.
 pub(crate) const EMBEDDING_KEY: &str = "DOTORI_EMBEDDING_API_KEY";
-/// The name a transcription API key is kept under in the vault. The API is sent no key while
-/// none is kept.
-pub(crate) const DICTATION_KEY: &str = "DOTORI_DICTATION_API_KEY";
-/// Whether the key kept under `name` may be missing, as the key of a server, an embedding API or
-/// a transcription API that may take none.
+/// Whether the key kept under `name` may be missing, as the key of a server or an embedding API
+/// that may take none.
 pub(crate) fn optional_key(name: &str) -> bool {
-    [MODEL_KEY, EMBEDDING_KEY, DICTATION_KEY].contains(&name)
+    [MODEL_KEY, EMBEDDING_KEY].contains(&name)
 }
 
 /// The largest context window the settings window takes, in tokens.
@@ -145,8 +142,6 @@ pub(crate) struct Settings {
     pub(crate) sub_sessions: Option<SubSessionSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<MemorySettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) dictation: Option<DictationSettings>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) mcp: Vec<RelaySettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,23 +483,6 @@ pub(crate) struct EmbeddingSettings {
     pub(crate) model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) dimensions: Option<u32>,
-}
-
-/// What turns what the owner dictates into text. Without it, the speech model on this PC does.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct DictationSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) api: Option<TranscriptionSettings>,
-}
-
-/// A transcription API in the OpenAI `/audio/transcriptions` shape, such as OpenAI's, Groq's or
-/// OpenRouter's. What the owner dictates is sent to it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct TranscriptionSettings {
-    pub(crate) base_url: String,
-    pub(crate) model: String,
 }
 
 /// One way to run a sub-session. The main session names it by `id`, a UUIDv7 this PC gave it

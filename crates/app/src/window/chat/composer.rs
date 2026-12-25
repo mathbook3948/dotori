@@ -3,8 +3,6 @@
 use std::path::PathBuf;
 
 use dotori_link::window::FromWindow;
-use gpui::AnyElement;
-use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::ElementId;
@@ -90,18 +88,7 @@ impl ChatView {
         self.screen_changed(cx);
     }
 
-    /// Whether the button at the end of the composer is the microphone: while nothing is written
-    /// or waiting to be sent, and for as long as dictation runs.
-    pub(super) fn offers_microphone(&self, cx: &App) -> bool {
-        self.ears.is_some()
-            && (self.dictating.on()
-                || (self.input.read(cx).text().trim().is_empty() && self.drafts.is_empty()))
-    }
-
-    fn microphone_or_send(&self, ready: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        if self.offers_microphone(cx) {
-            return self.microphone(theme, cx).into_any_element();
-        }
+    fn send_button(&self, ready: bool, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("send")
             .debug_selector(|| String::from("send"))
@@ -122,7 +109,6 @@ impl ChatView {
             .child("↑")
             .in_tab_order(theme)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.send(cx)))
-            .into_any_element()
     }
 
     pub(super) fn composer(
@@ -173,9 +159,7 @@ impl ChatView {
                         }),
                     )
                     .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" && view.cancel_dictating(cx) {
-                            cx.stop_propagation();
-                        } else if event.keystroke.key == "escape" && view.replying.is_some() {
+                        if event.keystroke.key == "escape" && view.replying.is_some() {
                             view.stop_replying(window, cx);
                             cx.stop_propagation();
                         }
@@ -264,7 +248,7 @@ impl ChatView {
                                     .py(px(6.))
                                     .child(self.input.clone()),
                             )
-                            .child(self.microphone_or_send(ready, theme, cx)),
+                            .child(self.send_button(ready, theme, cx)),
                     ),
             ))
             .children(status.map(|status| {
