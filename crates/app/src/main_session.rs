@@ -87,6 +87,7 @@ impl Said {
             "at": at,
             "id": self.incoming.id.as_str(),
             "phone": self.incoming.pc.is_none(),
+            "topic": self.incoming.topic,
         })
     }
 }
@@ -153,7 +154,7 @@ impl Route {
 
     fn spoke(&self, incoming: &Incoming) {
         if let Some(heed) = self.heed.get() {
-            heed.spoke(incoming.id.as_str());
+            heed.spoke(incoming.topic.as_deref(), incoming.id.as_str());
         }
     }
 
@@ -220,19 +221,21 @@ impl Route {
         *self.retries.lock().expect("unpoisoned") = Some(retries);
     }
 
-    /// Asks the agent here to call the model again after it failed, or the PC that runs the
-    /// main session if this one does not.
-    pub(crate) async fn retry(&self) {
+    /// Asks the agent here to call the model again after it failed in `topic`, or the PC that
+    /// runs the main session if this one does not.
+    pub(crate) async fn retry(&self, topic: Option<String>) {
         let here = self.retries.lock().expect("unpoisoned").clone();
         if let Some(retries) = here {
-            retries.retry().await;
+            retries.retry(topic).await;
             return;
         }
         let Some(linked) = &self.linked else {
             return;
         };
         if let Some(main) = linked.main_pc().filter(|main| *main != linked.own) {
-            linked.hub.send(&main, json!({ "kind": "retry" }));
+            linked
+                .hub
+                .send(&main, json!({ "kind": "retry", "topic": topic }));
         }
     }
 
@@ -422,21 +425,27 @@ impl AppWindow for AgentApp {
         self.app.show(traffic)
     }
 
-    fn working(&self, busy: bool) {
-        self.app.working(busy);
+    fn working(&self, topic: Option<&str>, busy: bool) {
+        self.app.working(topic, busy);
     }
 
-    fn failed(&self, failure: Failure, detail: String, origin: Option<Origin>) {
+    fn failed(
+        &self,
+        topic: Option<&str>,
+        failure: Failure,
+        detail: String,
+        origin: Option<Origin>,
+    ) {
         if still_main(self.linked.as_ref()).is_err() {
             return;
         }
-        self.app.failed(failure, detail, origin.clone());
+        self.app.failed(topic, failure, detail, origin.clone());
         self.rooms.failed(origin, failure);
     }
 
-    fn retried(&self) {
+    fn retried(&self, topic: Option<&str>) {
         if still_main(self.linked.as_ref()).is_ok() {
-            self.app.retried();
+            self.app.retried(topic);
         }
     }
 
@@ -487,7 +496,8 @@ struct Heeded {
 
 impl Inbox for Heeded {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
-        self.heed.spoke(incoming.id.as_str());
+        self.heed
+            .spoke(incoming.topic.as_deref(), incoming.id.as_str());
         self.inbox.push(incoming)
     }
 }
@@ -580,17 +590,27 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .map(|ms| UNIX_EPOCH + Duration::from_millis(ms));
             let id = heard.message.get("id").and_then(Value::as_str);
             let phone = heard.message.get("phone").and_then(Value::as_bool);
+            let topic = heard
+                .message
+                .get("topic")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             let pc = (phone != Some(true)).then_some(on);
-            let incoming = app.incoming(id.map(str::to_owned), content, at, pc);
+            let incoming = app.incoming(id.map(str::to_owned), content, at, pc, topic);
             route
                 .take_said(app, linked.runs_main(), incoming, origin)
                 .await;
             true
         }
         Some("retry") => {
+            let topic = heard
+                .message
+                .get("topic")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             let here = route.retries.lock().expect("unpoisoned").clone();
             if let Some(retries) = here.filter(|_| linked.runs_main()) {
-                retries.retry().await;
+                retries.retry(topic).await;
             }
             true
         }
@@ -598,7 +618,12 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             if heard.public_key != linked.own
                 && let Some(busy) = heard.message.get("busy").and_then(Value::as_bool)
             {
-                app.working_elsewhere(&heard.public_key, busy);
+                let topic = heard
+                    .message
+                    .get("topic")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                app.working_elsewhere(&heard.public_key, topic, busy);
             }
             true
         }
@@ -607,6 +632,7 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 heard.message.get("origin").and_then(Value::as_str) == Some(linked.own.as_str());
             let run = heard.message.get("run").and_then(Value::as_str);
             let seq = heard.message.get("seq").and_then(Value::as_u64);
+            let topic = heard.message.get("topic").and_then(Value::as_str);
             if let Some(id) = heard.message.get("said").and_then(Value::as_str) {
                 app.shown_elsewhere(id.to_owned());
             }
@@ -614,22 +640,23 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
                 && let (Some(run), Some(seq)) = (run, seq)
-                && app.show_line(line, &heard.public_key, run, seq) == Followed::Behind
-                && !linked.hub.send(&heard.public_key, backlog_ask(app))
+                && app.show_line(topic, line, &heard.public_key, run, seq) == Followed::Behind
+                && !linked.hub.send(&heard.public_key, backlog_ask(app, topic))
             {
-                app.ask_failed();
+                app.ask_failed(topic);
             }
             true
         }
         Some(BACKLOG_ASK) => {
+            let topic = heard.message.get("topic").and_then(Value::as_str);
             let lines = heard
                 .message
                 .get("lines")
                 .cloned()
                 .and_then(|lines| serde_json::from_value::<Vec<String>>(lines).ok())
                 .unwrap_or_default();
-            let added = app.add_lines(lines);
-            let backlog = json!({ "kind": BACKLOG, "backlog": app.backlog() });
+            let added = app.add_lines(topic, lines);
+            let backlog = json!({ "kind": BACKLOG, "backlog": app.backlog(topic) });
             if added {
                 linked.hub.broadcast(&backlog);
             } else {
@@ -650,7 +677,8 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 {
                     app.take_backlog(&heard.public_key, backlog);
                 }
-                _ => app.ask_failed(),
+                Some(backlog) => app.ask_failed(backlog.topic.as_deref()),
+                None => app.ask_failed(None),
             }
             true
         }
@@ -681,12 +709,19 @@ pub(crate) fn ask_backlog(linked: &Linked, app: &AppChannel) {
     if let Some(main) = linked.main_pc()
         && main != linked.own
     {
-        linked.hub.send(&main, backlog_ask(app));
+        linked.hub.send(&main, backlog_ask(app, None));
+        for topic in app.own_topics().into_iter().flatten() {
+            linked.hub.send(&main, backlog_ask(app, Some(&topic)));
+        }
     }
 }
 
-fn backlog_ask(app: &AppChannel) -> Value {
-    json!({ "kind": BACKLOG_ASK, "lines": app.own_lines() })
+fn backlog_ask(app: &AppChannel, topic: Option<&str>) -> Value {
+    json!({
+        "kind": BACKLOG_ASK,
+        "topic": topic,
+        "lines": app.own_lines(topic),
+    })
 }
 
 /// Asks for the backlog again when the PC that runs the main session links again, since lines
@@ -700,14 +735,23 @@ pub(crate) fn hear_link(linked: &Linked, app: &AppChannel, heard: &Heard) {
         ask_backlog(linked, app);
     }
     if linked.runs_main() {
-        linked
-            .hub
-            .send(&heard.public_key, working_message(app.is_working()));
+        let active = app.working_changes().borrow().clone();
+        linked.hub.send(
+            &heard.public_key,
+            working_message(None, active.get(&None).copied().unwrap_or(false)),
+        );
+        for (topic, busy) in active {
+            if topic.is_some() && busy {
+                linked
+                    .hub
+                    .send(&heard.public_key, working_message(topic.as_deref(), true));
+            }
+        }
     }
 }
 
-fn working_message(busy: bool) -> Value {
-    json!({ "kind": "working", "busy": busy })
+fn working_message(topic: Option<&str>, busy: bool) -> Value {
+    json!({ "kind": "working", "topic": topic, "busy": busy })
 }
 
 /// Sends what the windows here show to the other PCs while this PC runs the main session.
@@ -716,6 +760,7 @@ fn working_message(busy: bool) -> Value {
 pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
     let mut published = app.published();
     let mut working = app.working_changes();
+    let mut prev_working = working.borrow().clone();
     let mut holder = linked.keeper.watch(MAIN_JOB);
     loop {
         tokio::select! {
@@ -729,6 +774,7 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                             "run": app.run_id(),
                             "seq": published.seq,
                             "said": published.said,
+                            "topic": published.topic,
                         }));
                     }
                 }
@@ -739,14 +785,34 @@ pub(crate) async fn mirror(linked: Linked, app: Arc<AppChannel>) {
                 if changed.is_err() {
                     return;
                 }
-                let busy = *working.borrow_and_update();
+                let now = working.borrow_and_update().clone();
                 if linked.runs_main() {
-                    linked.hub.broadcast(&working_message(busy));
+                    for (topic, busy) in &now {
+                        if prev_working.get(topic) != Some(busy) {
+                            linked.hub.broadcast(&working_message(topic.as_deref(), *busy));
+                        }
+                    }
+                    for topic in prev_working.keys() {
+                        if !now.contains_key(topic) {
+                            linked.hub.broadcast(&working_message(topic.as_deref(), false));
+                        }
+                    }
                 }
+                prev_working = now;
             }
             () = moved(&mut holder) => {
                 if linked.runs_main() {
-                    linked.hub.broadcast(&working_message(*working.borrow()));
+                    let now = working.borrow().clone();
+                    linked.hub.broadcast(&working_message(
+                        None,
+                        now.get(&None).copied().unwrap_or(false),
+                    ));
+                    for (topic, busy) in &now {
+                        if topic.is_some() && *busy {
+                            linked.hub.broadcast(&working_message(topic.as_deref(), true));
+                        }
+                    }
+                    prev_working = now;
                 }
             }
         }

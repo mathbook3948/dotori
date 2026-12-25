@@ -216,10 +216,16 @@ async fn nothing_is_pushed_while_the_owner_sees_the_conversation_on_another_pc()
     assert_eq!(main.asleep(), std::slice::from_ref(&key));
 
     let line = open(&tablet, &other).await;
-    assert!(line.say(&FromWindow::Watched { watched: true }));
+    assert!(line.say(&FromWindow::Watched {
+        watched: true,
+        topic: None,
+    }));
     until("the main PC holds its pushes", || main.asleep().is_empty()).await;
 
-    assert!(line.say(&FromWindow::Watched { watched: false }));
+    assert!(line.say(&FromWindow::Watched {
+        watched: false,
+        topic: None,
+    }));
     until("the main PC pushes again", || {
         main.asleep() == [key.clone()]
     })

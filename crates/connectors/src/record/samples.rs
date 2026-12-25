@@ -35,7 +35,11 @@ pub(crate) fn record(mut entry: Entry) -> Record {
     if let Entry::Heard { message, .. } = &mut entry {
         message.at = Some(at);
     }
-    Record { at, entry }
+    Record {
+        at,
+        topic: None,
+        entry,
+    }
 }
 
 fn spec() -> SubSessionSpec {
@@ -48,6 +52,7 @@ fn spec() -> SubSessionSpec {
         pc: Some(String::from("work-pc-key")),
         job: Some(String::from("0192f0c8-0000-7000-8000-000000000099")),
         session: Some(String::from("sess-prev")),
+        topic: None,
     }
 }
 

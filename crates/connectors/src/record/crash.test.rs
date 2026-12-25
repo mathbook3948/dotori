@@ -44,6 +44,7 @@ fn batch(number: u64) -> Vec<Record> {
                 failure: Failure::Other,
                 detail: format!("{number}:{index}/{size}:{}", "x".repeat(300)),
             },
+            topic: None,
         })
         .collect()
 }

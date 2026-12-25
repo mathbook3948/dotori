@@ -4,6 +4,7 @@
 //! changed always waits for the owner on a card that shows all of it. A card opens at any point
 //! of the owner's turn, since the owner answers it themselves.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -22,6 +23,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_core::tool::topic as current_topic;
 use dotori_memory::EntityName;
 use dotori_memory::FactSource;
 use dotori_memory::Memory;
@@ -45,6 +47,8 @@ use crate::room_reading;
 use crate::room_reading::RoomReading;
 use crate::routines;
 use crate::routines::Routines;
+use crate::topics;
+use crate::topics::TopicTools;
 use dotori_mcp::routine::Web;
 
 pub(crate) const ADD_FACT: &str = "add_fact";
@@ -92,22 +96,28 @@ struct Turn {
     outside: bool,
 }
 
-/// Whether the owner spoke last, as the main session's model last read the conversation.
+/// Whether the owner spoke last in each topic, as the main session's model last read it.
 #[derive(Debug, Default)]
-pub(crate) struct OwnerTurn(Mutex<Option<Turn>>);
+pub(crate) struct OwnerTurn(Mutex<HashMap<Option<String>, Turn>>);
 
 impl OwnerTurn {
-    fn allowed(spoke: Spoke) -> Self {
-        Self(Mutex::new(Some(Turn {
-            spoke,
-            outside: false,
-        })))
+    fn allowed(topic: Option<String>, spoke: Spoke) -> Self {
+        let mut map = HashMap::new();
+        map.insert(
+            topic,
+            Turn {
+                spoke,
+                outside: false,
+            },
+        );
+        Self(Mutex::new(map))
     }
 
-    fn heard(&self, conversation: &[Entry]) {
+    pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
+        let key = topic.map(str::to_owned);
         let mut held = self.held();
-        let before = held.take();
-        *held = owner_turn(conversation).map(|(message, outside)| {
+        let before = held.remove(&key);
+        if let Some((message, outside)) = owner_turn(conversation) {
             let channel = message.address.channel.as_str().to_owned();
             let id = message.id.as_str().to_owned();
             let spoke = match before {
@@ -120,26 +130,28 @@ impl OwnerTurn {
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
-            Turn { spoke, outside }
-        });
+            held.insert(key, Turn { spoke, outside });
+        }
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Option<Turn>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Turn>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn current(&self) -> Option<Turn> {
+        self.held().get(&current_topic()).cloned()
+    }
+
     fn after_outside(&self) -> Option<Spoke> {
-        self.held()
-            .clone()
+        self.current()
             .filter(|turn| turn.outside)
             .map(|turn| turn.spoke)
     }
 
     fn spoke(&self) -> Result<Spoke, String> {
-        self.held()
-            .clone()
+        self.current()
             .filter(|turn| !turn.outside)
             .map(|turn| turn.spoke)
             .ok_or_else(|| {
@@ -150,8 +162,8 @@ impl OwnerTurn {
             })
     }
 
-    fn owners(&self) -> Result<(), String> {
-        self.held().as_ref().map(drop).ok_or_else(|| {
+    pub(crate) fn owners(&self) -> Result<(), String> {
+        self.current().map(drop).ok_or_else(|| {
             String::from(
                 "this card opens only in the owner's turn, not on a routine's run or after \
                  someone else spoke",
@@ -221,6 +233,8 @@ pub(crate) struct MainTools {
     pub(crate) checks: Arc<dyn CheckToolbox>,
     /// The chat rooms the model can read back, where chat channels run.
     pub(crate) rooms: Option<Arc<RoomReading>>,
+    /// The conversation topic tools (`list_topics`, `read_topic`, `add_topic`, `remove_topic`).
+    pub(crate) topics: Option<Arc<TopicTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -414,9 +428,13 @@ impl Toolbox for MainTools {
         if self.rooms.is_some() {
             specs.extend(RoomReading::specs());
         }
+        if self.topics.is_some() {
+            specs.extend(TopicTools::specs());
+        }
         specs.extend(self.shared.specs().into_iter().filter(|spec| {
             !OWN_TOOLS.contains(&spec.name.as_str())
                 && !room_reading::TOOLS.contains(&spec.name.as_str())
+                && !topics::TOOLS.contains(&spec.name.as_str())
         }));
         specs
     }
@@ -425,20 +443,23 @@ impl Toolbox for MainTools {
         if OWN_TOOLS.contains(&call.name.as_str()) {
             return self.asks_after_outside(call).is_some();
         }
-        !room_reading::TOOLS.contains(&call.name.as_str()) && self.shared.waits_for_owner(call)
+        !room_reading::TOOLS.contains(&call.name.as_str())
+            && !topics::TOOLS.contains(&call.name.as_str())
+            && self.shared.waits_for_owner(call)
     }
 
     fn holds_words(&self, call: &ToolCall) -> bool {
         CHANGES.contains(&call.name.as_str())
             || (!OWN_TOOLS.contains(&call.name.as_str())
                 && !room_reading::TOOLS.contains(&call.name.as_str())
+                && !topics::TOOLS.contains(&call.name.as_str())
                 && self.shared.holds_words(call))
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if let Some((asking, spoke)) = self.asks_after_outside(&call) {
             let allowed = Self {
-                turn: Arc::new(OwnerTurn::allowed(spoke)),
+                turn: Arc::new(OwnerTurn::allowed(current_topic(), spoke)),
                 ..self.clone()
             };
             return Box::pin(async move { asking.ask(call, Arc::new(allowed)).await });
@@ -461,6 +482,21 @@ impl Toolbox for MainTools {
                         detail: format!("the input is not JSON: {error}"),
                     })?;
                 rooms
+                    .run(&call.name, &input)
+                    .await
+                    .map(ToolOutput::from)
+                    .map_err(|detail| ToolError { detail })
+            });
+        }
+        if topics::TOOLS.contains(&call.name.as_str())
+            && let Some(topic_tools) = self.topics.clone()
+        {
+            return Box::pin(async move {
+                let input: Value =
+                    serde_json::from_str(&call.input).map_err(|error| ToolError {
+                        detail: format!("the input is not JSON: {error}"),
+                    })?;
+                topic_tools
                     .run(&call.name, &input)
                     .await
                     .map(ToolOutput::from)

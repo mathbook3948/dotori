@@ -67,6 +67,7 @@ fn said(text: &str, ms: u64) -> Record {
                 pc: None,
             },
         },
+        topic: None,
     }
 }
 
@@ -201,6 +202,7 @@ fn result_carrying(id: &str, ms: u64) -> Record {
                 "[record {id}] 내 카드 번호는 1234야"
             ))),
         },
+        topic: None,
     }
 }
 

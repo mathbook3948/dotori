@@ -176,6 +176,7 @@ pub struct Origin {
 
 tokio::task_local! {
     static ORIGIN: Option<Origin>;
+    static TOPIC: Option<String>;
 }
 
 /// Where the owner asked for the tool call that is running now, or `None` outside a tool call.
@@ -187,6 +188,18 @@ pub fn origin() -> Option<Origin> {
 /// Runs `run` as the tool call that `origin` asked for.
 pub async fn asked_from<T>(origin: Option<Origin>, run: impl Future<Output = T>) -> T {
     ORIGIN.scope(origin, run).await
+}
+
+/// The topic of the tool call running now, or `None` for the default conversation or outside a
+/// tool call.
+pub fn topic() -> Option<String> {
+    TOPIC.try_with(Clone::clone).ok().flatten()
+}
+
+/// Runs `run` inside `topic`, so tools know which topic invoked them even when two topics run at
+/// the same time.
+pub async fn in_topic<T>(topic: Option<String>, run: impl Future<Output = T>) -> T {
+    TOPIC.scope(topic, run).await
 }
 
 #[derive(Clone, Debug)]

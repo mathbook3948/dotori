@@ -1,0 +1,772 @@
+//! Conversation topics: per-topic storage in `topics.sqlite3`, LWW peer sync across linked PCs,
+//! window topic action handling, and the main session's topic tools (`list_topics`, `read_topic`,
+//! `add_topic`, `remove_topic`).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
+
+use dotori_connectors::channel::app::APP;
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::TopicAction;
+use dotori_connectors::channel::app::TopicMeta;
+use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::record::sqlite::Numbered;
+use dotori_connectors::record::sqlite::Past;
+use dotori_connectors::versioned;
+use dotori_core::clock::now_ms;
+use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::message::Audience;
+use dotori_core::message::Role;
+use dotori_core::tool::ToolName;
+use dotori_core::tool::ToolSpec;
+use dotori_core::tool::origin;
+use dotori_core::tool::topic as current_topic;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use rusqlite::Connection;
+use rusqlite::OptionalExtension;
+use rusqlite::params;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use tokio::sync::Notify;
+use tokio::sync::mpsc;
+
+use crate::home::Home;
+use crate::main_tools::OwnerTurn;
+use crate::routines::Routines;
+
+pub(crate) const LIST: &str = "list_topics";
+pub(crate) const READ: &str = "read_topic";
+pub(crate) const ADD: &str = "add_topic";
+pub(crate) const REMOVE: &str = "remove_topic";
+pub(crate) const TOOLS: [&str; 4] = [LIST, READ, ADD, REMOVE];
+pub(crate) const MAX_NAME_CHARS: usize = 60;
+
+const DEFAULT_LIMIT: usize = 20;
+const MAX_LIMIT: usize = 50;
+const MESSAGE_CHARS: usize = 1500;
+const PAGE_CHARS: usize = 12_000;
+const PEER_KIND: &str = "topics";
+
+const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS topics (\
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL, \
+    changed_ms INTEGER NOT NULL, removed INTEGER NOT NULL); \
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
+
+const UPGRADES: &[versioned::Upgrade<'static>] = &[];
+
+/// One topic row as synced across linked PCs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TopicCopy {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) created_ms: i64,
+    pub(crate) changed_ms: i64,
+    pub(crate) removed: bool,
+}
+
+/// Persistent LWW store of named conversation topics.
+#[derive(Debug)]
+pub(crate) struct Topics {
+    path: PathBuf,
+    connection: Mutex<Option<Connection>>,
+    changed: Notify,
+}
+
+impl Topics {
+    pub(crate) fn new(path: PathBuf) -> Arc<Self> {
+        Arc::new(Self {
+            path,
+            connection: Mutex::new(None),
+            changed: Notify::new(),
+        })
+    }
+
+    pub(crate) fn of(home: &Home) -> Arc<Self> {
+        Self::new(home.topics())
+    }
+
+    fn held<T>(&self, work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+        let mut held = self
+            .connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if held.is_none() {
+            *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
+        }
+        let opened = held.as_ref().ok_or_else(|| String::from("no connection"))?;
+        let done = work(opened);
+        if done.is_err() {
+            *held = None;
+        }
+        done
+    }
+
+    /// Active (non-removed) topics ordered newest-created first.
+    pub(crate) fn list(&self) -> Result<Vec<TopicMeta>, String> {
+        self.held(|connection| {
+            let mut query = connection
+                .prepare(
+                    "SELECT id, name, created_ms FROM topics \
+                     WHERE removed = 0 ORDER BY created_ms DESC, id ASC",
+                )
+                .map_err(|error| error.to_string())?;
+            let rows = query
+                .query_map([], |row| {
+                    Ok(TopicMeta {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        created_ms: row.get(2)?,
+                    })
+                })
+                .map_err(|error| error.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// All rows, including soft-deleted tombstones, for LWW peer sync.
+    pub(crate) fn all(&self) -> Result<Vec<TopicCopy>, String> {
+        self.held(|connection| {
+            let mut query = connection
+                .prepare("SELECT id, name, created_ms, changed_ms, removed FROM topics ORDER BY id")
+                .map_err(|error| error.to_string())?;
+            let rows = query
+                .query_map([], |row| {
+                    Ok(TopicCopy {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        created_ms: row.get(2)?,
+                        changed_ms: row.get(3)?,
+                        removed: row.get::<_, i64>(4)? != 0,
+                    })
+                })
+                .map_err(|error| error.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// Creates a new topic with `name` and notifies listeners.
+    pub(crate) fn add(&self, name: &str, now: i64) -> Result<TopicMeta, String> {
+        let name = clean_name(name)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        let meta = TopicMeta {
+            id: id.clone(),
+            name: name.clone(),
+            created_ms: now,
+        };
+        self.held(|connection| {
+            connection
+                .execute(
+                    "INSERT INTO topics (id, name, created_ms, changed_ms, removed) \
+                     VALUES (?1, ?2, ?3, ?4, 0)",
+                    params![id, name, now, now],
+                )
+                .map_err(|error| error.to_string())?;
+            let _ = versioned::bump(connection);
+            Ok(())
+        })?;
+        self.changed.notify_one();
+        Ok(meta)
+    }
+
+    /// Soft-deletes a topic by `id`. Returns `true` if an active topic was removed.
+    pub(crate) fn remove(&self, id: &str, now: i64) -> Result<bool, String> {
+        let removed = self.held(|connection| {
+            let existing: Option<(i64, i64)> = connection
+                .query_row(
+                    "SELECT changed_ms, removed FROM topics WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            let Some((prev_changed, prev_removed)) = existing else {
+                return Ok(false);
+            };
+            if prev_removed != 0 {
+                return Ok(false);
+            }
+            let changed_ms = now.max(prev_changed.saturating_add(1));
+            connection
+                .execute(
+                    "UPDATE topics SET removed = 1, changed_ms = ?1 WHERE id = ?2",
+                    params![changed_ms, id],
+                )
+                .map_err(|error| error.to_string())?;
+            let _ = versioned::bump(connection);
+            Ok(true)
+        })?;
+        if removed {
+            self.changed.notify_one();
+        }
+        Ok(removed)
+    }
+
+    /// Finds an active topic by exact id or exact name (case-insensitive fallback if unique).
+    pub(crate) fn find(&self, query: &str) -> Result<Option<TopicMeta>, String> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(None);
+        }
+        let list = self.list()?;
+        if let Some(exact_id) = list.iter().find(|topic| topic.id == query) {
+            return Ok(Some(exact_id.clone()));
+        }
+        if let Some(exact_name) = list.iter().find(|topic| topic.name == query) {
+            return Ok(Some(exact_name.clone()));
+        }
+        let lowered = query.to_lowercase();
+        let mut matches = list
+            .into_iter()
+            .filter(|topic| topic.name.to_lowercase() == lowered);
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(format!(
+                "more than one topic is called `{query}`; pass its `id` from `list_topics`"
+            ));
+        }
+        Ok(first)
+    }
+
+    /// Merges topic rows received from a linked PC using LWW (`changed_ms`).
+    pub(crate) fn take(&self, copies: Vec<TopicCopy>) -> Result<bool, String> {
+        if copies.is_empty() {
+            return Ok(false);
+        }
+        let changed = self.held(|connection| {
+            let mut changed = false;
+            for copy in copies {
+                if copy.id.trim().is_empty() || copy.name.trim().is_empty() {
+                    continue;
+                }
+                let existing: Option<(i64, i64)> = connection
+                    .query_row(
+                        "SELECT changed_ms, removed FROM topics WHERE id = ?1",
+                        [&copy.id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(|error| error.to_string())?;
+                let wins = match existing {
+                    None => true,
+                    Some((local_changed, local_removed)) => {
+                        copy.changed_ms > local_changed
+                            || (copy.changed_ms == local_changed
+                                && copy.removed
+                                && local_removed == 0)
+                    }
+                };
+                if wins {
+                    connection
+                        .execute(
+                            "INSERT INTO topics (id, name, created_ms, changed_ms, removed) \
+                             VALUES (?1, ?2, ?3, ?4, ?5) \
+                             ON CONFLICT(id) DO UPDATE SET \
+                                 name = excluded.name, \
+                                 created_ms = excluded.created_ms, \
+                                 changed_ms = excluded.changed_ms, \
+                                 removed = excluded.removed",
+                            params![
+                                copy.id,
+                                copy.name,
+                                copy.created_ms,
+                                copy.changed_ms,
+                                i64::from(copy.removed)
+                            ],
+                        )
+                        .map_err(|error| error.to_string())?;
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = versioned::bump(connection);
+            }
+            Ok(changed)
+        })?;
+        if changed {
+            self.changed.notify_one();
+        }
+        Ok(changed)
+    }
+
+    /// Resolves once a topic was added, removed, or merged here.
+    pub(crate) async fn wake(&self) {
+        self.changed.notified().await;
+    }
+
+    /// Pushes the active topic list to `app`.
+    pub(crate) fn sync_to(&self, app: &AppChannel) {
+        match self.list() {
+            Ok(list) => app.set_topics(list),
+            Err(error) => eprintln!("dotori: topics could not be read: {error}"),
+        }
+    }
+}
+
+fn clean_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(String::from("`name` is empty"));
+    }
+    if trimmed.contains(['\n', '\r']) {
+        return Err(String::from("`name` must be a single line"));
+    }
+    if trimmed.chars().count() > MAX_NAME_CHARS {
+        return Err(format!(
+            "`name` is too long (at most {MAX_NAME_CHARS} characters)"
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Takes topic sync messages from another PC. Returns whether the message was handled exclusively.
+pub(crate) fn hear(
+    topics: &Arc<Topics>,
+    app: &Arc<AppChannel>,
+    hub: &Arc<Hub>,
+    heard: &Heard,
+) -> bool {
+    match heard.message.get("kind").and_then(Value::as_str) {
+        Some("linked") => {
+            let (topics, hub, key) = (
+                Arc::clone(topics),
+                Arc::clone(hub),
+                heard.public_key.clone(),
+            );
+            tokio::task::spawn_blocking(move || {
+                if let Ok(copies) = topics.all() {
+                    hub.send(&key, json!({ "kind": PEER_KIND, "topics": copies }));
+                }
+            });
+            false
+        }
+        Some(PEER_KIND) => {
+            let copies = heard
+                .message
+                .get("topics")
+                .and_then(|value| serde_json::from_value::<Vec<TopicCopy>>(value.clone()).ok());
+            if let Some(copies) = copies {
+                let (topics, app, device) =
+                    (Arc::clone(topics), Arc::clone(app), heard.device.clone());
+                tokio::task::spawn_blocking(move || match topics.take(copies) {
+                    Ok(true) => topics.sync_to(&app),
+                    Ok(false) => {}
+                    Err(error) => {
+                        eprintln!("dotori: topics from {device} were not kept: {error}");
+                    }
+                });
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Broadcasts topic updates to linked PCs whenever local topics change.
+pub(crate) async fn share(topics: Arc<Topics>, hub: Arc<Hub>) {
+    let mut sent = tokio::task::spawn_blocking({
+        let topics = Arc::clone(&topics);
+        move || topics.all().ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    loop {
+        topics.wake().await;
+        let copies = tokio::task::spawn_blocking({
+            let topics = Arc::clone(&topics);
+            move || topics.all().ok()
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(copies) = copies
+            && sent.as_ref() != Some(&copies)
+        {
+            hub.broadcast(&json!({ "kind": PEER_KIND, "topics": copies }));
+            sent = Some(copies);
+        }
+    }
+}
+
+/// Handles `AddTopic` and `RemoveTopic` requests from connected windows.
+pub(crate) async fn handle_actions(
+    mut actions: mpsc::UnboundedReceiver<TopicAction>,
+    topics: Arc<Topics>,
+    app: Arc<AppChannel>,
+) {
+    while let Some(action) = actions.recv().await {
+        let topics = Arc::clone(&topics);
+        let app = Arc::clone(&app);
+        let _ = tokio::task::spawn_blocking(move || match action {
+            TopicAction::Add { window, name } => match topics.add(&name, now_ms()) {
+                Ok(meta) => {
+                    topics.sync_to(&app);
+                    app.open_topic_for(window, Some(meta.id));
+                }
+                Err(error) => eprintln!("dotori: could not add topic: {error}"),
+            },
+            TopicAction::Remove { id } => match topics.remove(&id, now_ms()) {
+                Ok(true) => topics.sync_to(&app),
+                Ok(false) => {}
+                Err(error) => eprintln!("dotori: could not remove topic: {error}"),
+            },
+        })
+        .await;
+    }
+}
+
+/// The main session's tools for reading and managing conversation topics.
+pub(crate) struct TopicTools {
+    pub(crate) topics: Arc<Topics>,
+    pub(crate) app: Arc<AppChannel>,
+    pub(crate) record_folder: PathBuf,
+    pub(crate) routines: Arc<Routines>,
+    pub(crate) turn: Arc<OwnerTurn>,
+}
+
+impl TopicTools {
+    pub(crate) fn specs() -> [ToolSpec; 4] {
+        [
+            ToolSpec {
+                name: ToolName::own(LIST),
+                description: String::from(
+                    "Lists the owner's conversation topics in dotori, including the default \
+                     conversation and any named topics, and marks which topic you are currently \
+                     answering in.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: ToolName::own(READ),
+                description: String::from(
+                    "Reads recent messages from another conversation topic in dotori (or the \
+                     default conversation when `topic` is omitted or `default`). Use it when the \
+                     owner refers to something discussed in another topic. Only available when \
+                     answering the owner privately. Pass `before` from the result to read older \
+                     messages.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "topic": {
+                            "type": "string",
+                            "description": "Topic id or name from `list_topics`, or `default` for the default conversation."
+                        },
+                        "before": {
+                            "type": "string",
+                            "description": "Record id; read messages older than this id."
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": MAX_LIMIT,
+                            "description": "How many messages to read (default 20)."
+                        }
+                    },
+                    "additionalProperties": false
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: ToolName::own(ADD),
+                description: String::from(
+                    "Creates a new named conversation topic when the owner asks to start or add \
+                     a topic.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "maxLength": MAX_NAME_CHARS,
+                            "description": "Short topic name."
+                        }
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: ToolName::own(REMOVE),
+                description: String::from(
+                    "Removes a named conversation topic by its id or name when the owner asks to \
+                     delete it.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "topic": {
+                            "type": "string",
+                            "description": "Topic id or name from `list_topics`."
+                        }
+                    },
+                    "required": ["topic"],
+                    "additionalProperties": false
+                })
+                .to_string(),
+            },
+        ]
+    }
+
+    pub(crate) async fn run(&self, tool: &str, input: &Value) -> Result<String, String> {
+        let asked_from = origin();
+        let owner_only = asked_from
+            .as_ref()
+            .is_some_and(|asked| asked.audience == Some(Audience::Owner));
+        match tool {
+            LIST => {
+                if !owner_only {
+                    return Err(String::from(
+                        "topics are private to the owner and cannot be listed in a shared room",
+                    ));
+                }
+                let here = current_topic();
+                let topics = Arc::clone(&self.topics);
+                let list = tokio::task::spawn_blocking(move || topics.list())
+                    .await
+                    .map_err(|error| error.to_string())??;
+                let items: Vec<Value> = list
+                    .into_iter()
+                    .map(|topic| {
+                        json!({
+                            "id": topic.id,
+                            "name": topic.name,
+                            "current": here.as_deref() == Some(topic.id.as_str()),
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "current": here,
+                    "default_current": here.is_none(),
+                    "topics": items,
+                })
+                .to_string())
+            }
+            READ => {
+                if !owner_only {
+                    return Err(String::from(
+                        "topics are private to the owner and cannot be read in a shared room",
+                    ));
+                }
+                let raw_topic = input
+                    .get("topic")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
+                let (target_id, target_name) = match raw_topic {
+                    None | Some("default") => (None, String::from("default")),
+                    Some(query) => {
+                        let topics = Arc::clone(&self.topics);
+                        let owned = query.to_owned();
+                        let found = tokio::task::spawn_blocking(move || topics.find(&owned))
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        match found {
+                            Some(meta) => (Some(meta.id), meta.name),
+                            None => return Err(format!("there is no topic `{query}`")),
+                        }
+                    }
+                };
+                let before = input
+                    .get("before")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned);
+                let limit = match input.get("limit") {
+                    None | Some(Value::Null) => DEFAULT_LIMIT,
+                    Some(value) => value
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .filter(|n| (1..=MAX_LIMIT).contains(n))
+                        .ok_or_else(|| {
+                            format!("`limit` must be a whole number from 1 to {MAX_LIMIT}")
+                        })?,
+                };
+                let folder = self.record_folder.clone();
+                let routines = Arc::clone(&self.routines);
+                let query_topic = target_id.clone();
+                let (stretch, zone) = tokio::task::spawn_blocking(move || {
+                    let past = Past::open(&folder).map_err(|error| error.detail)?;
+                    let stretch = past
+                        .topic_recent(query_topic.as_deref(), before.as_deref(), limit)
+                        .map_err(|error| error.detail)?;
+                    let zone = routines.zone();
+                    Ok::<_, String>((stretch, zone))
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                Ok(topic_page(
+                    target_id.as_deref(),
+                    &target_name,
+                    stretch.records,
+                    stretch.more.is_some(),
+                    &zone,
+                ))
+            }
+            ADD => {
+                self.turn.owners()?;
+                let name = input
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or("`name` is required")?
+                    .to_owned();
+                let topics = Arc::clone(&self.topics);
+                let app = Arc::clone(&self.app);
+                let meta = tokio::task::spawn_blocking(move || {
+                    let meta = topics.add(&name, now_ms())?;
+                    topics.sync_to(&app);
+                    Ok::<_, String>(meta)
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                Ok(json!({
+                    "id": meta.id,
+                    "name": meta.name,
+                })
+                .to_string())
+            }
+            REMOVE => {
+                self.turn.owners()?;
+                let query = input
+                    .get("topic")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or("`topic` is required")?
+                    .to_owned();
+                let topics = Arc::clone(&self.topics);
+                let app = Arc::clone(&self.app);
+                let removed = tokio::task::spawn_blocking(move || {
+                    let Some(meta) = topics.find(&query)? else {
+                        return Err(format!("there is no topic `{query}`"));
+                    };
+                    topics.remove(&meta.id, now_ms())?;
+                    topics.sync_to(&app);
+                    Ok::<_, String>(meta)
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                Ok(json!({
+                    "removed": true,
+                    "id": removed.id,
+                    "name": removed.name,
+                })
+                .to_string())
+            }
+            _ => Err(format!("unknown topic tool `{tool}`")),
+        }
+    }
+}
+
+fn topic_page(
+    topic: Option<&str>,
+    name: &str,
+    rows: Vec<Numbered>,
+    mut older: bool,
+    zone: &TimeZone,
+) -> String {
+    let mut kept = Vec::new();
+    let mut spent = 0;
+    for Numbered { id, record } in rows.into_iter().rev() {
+        let at_ms = record
+            .at
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|since| i64::try_from(since.as_millis()).ok());
+        let items = record_messages(&id, &record.entry, at_ms, zone);
+        for item in items.into_iter().rev() {
+            let cost = item["text"].as_str().map_or(0, |text| text.chars().count());
+            if spent + cost > PAGE_CHARS && !kept.is_empty() {
+                older = true;
+                break;
+            }
+            spent += cost;
+            kept.push(item);
+        }
+    }
+    kept.reverse();
+    let mut out = json!({
+        "topic": topic.unwrap_or("default"),
+        "name": name,
+        "messages": kept,
+    });
+    if older && let Some(first) = out["messages"][0]["id"].as_str() {
+        out["older_before"] = json!(first);
+    }
+    out.to_string()
+}
+
+fn record_messages(id: &str, entry: &Entry, at_ms: Option<i64>, zone: &TimeZone) -> Vec<Value> {
+    let mut out = Vec::new();
+    match entry {
+        Entry::Heard { message, .. } if message.address.channel.as_str() == APP => {
+            let mut item = json!({
+                "id": id,
+                "role": match message.sender.role {
+                    Role::Owner => "owner",
+                    Role::Other => "other",
+                },
+                "text": clipped(message.content.as_str()),
+            });
+            if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+                item["time"] = json!(time);
+            }
+            out.push(item);
+        }
+        Entry::Acted { actions, .. } => {
+            for action in actions {
+                if let Action::Say { content, .. } = action
+                    && !content.as_str().trim().is_empty()
+                {
+                    let mut item = json!({
+                        "id": id,
+                        "role": "you",
+                        "text": clipped(content.as_str()),
+                    });
+                    if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+                        item["time"] = json!(time);
+                    }
+                    out.push(item);
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn clipped(text: &str) -> String {
+    if text.chars().count() <= MESSAGE_CHARS {
+        return text.to_owned();
+    }
+    let mut kept: String = text.chars().take(MESSAGE_CHARS).collect();
+    kept.push('…');
+    kept
+}
+
+fn local_time(ms: i64, zone: &TimeZone) -> Option<String> {
+    let time = Timestamp::from_millisecond(ms)
+        .ok()?
+        .to_zoned_datetime(zone.clone());
+    Some(time.strftime("%Y-%m-%d %H:%M").to_string())
+}
+
+#[cfg(test)]
+#[path = "topics.test.rs"]
+mod tests;

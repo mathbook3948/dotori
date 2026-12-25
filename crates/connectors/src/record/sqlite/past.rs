@@ -160,17 +160,67 @@ impl Past {
         })
     }
 
-    /// Where `thread` was, as the last message heard in it up to the record `id` says.
-    pub fn address(&self, thread: ThreadRef, id: &str) -> Result<Option<Address>, RecordError> {
+    /// The last `count` records of `topic` (`None` for the default conversation) before `before`
+    /// (or the newest of all) that say something or return a sub-session result, oldest first.
+    pub fn topic_recent(
+        &self,
+        topic: Option<&str>,
+        before: Option<&str>,
+        count: usize,
+    ) -> Result<Stretch, RecordError> {
+        let before = before.unwrap_or(LAST);
+        let mut found = Vec::new();
+        for year in self.years.iter().rev() {
+            let need = count - found.len();
+            if need == 0 {
+                break;
+            }
+            let rows: Vec<(String, String)> = year
+                .prepare_cached(
+                    "SELECT id, line FROM records \
+                     WHERE id < ?1 AND topic IS ?2 AND text IS NOT NULL \
+                     AND kind IN ('heard', 'acted', 'sub_task_returned') \
+                     ORDER BY id DESC LIMIT ?3",
+                )
+                .and_then(|mut query| {
+                    query
+                        .query_map(
+                            params![before, topic, i64::try_from(need).unwrap_or(i64::MAX)],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )?
+                        .collect()
+                })
+                .map_err(fail)?;
+            found.extend(rows);
+            if found.len() == count {
+                break;
+            }
+        }
+        let more = last_of(&found, count);
+        found.reverse();
+        Ok(Stretch {
+            records: read(found),
+            more,
+        })
+    }
+
+    /// Where `thread` was, as the last message heard in it up to the record `id` in `topic` says.
+    pub fn address(
+        &self,
+        thread: ThreadRef,
+        id: &str,
+        topic: Option<&str>,
+    ) -> Result<Option<Address>, RecordError> {
         for year in self.years.iter().rev() {
             let line: Option<String> = year
                 .prepare_cached(
                     "SELECT line FROM records WHERE id <= ?1 AND kind = 'heard' \
-                     AND json_extract(line, '$.entry.thread') = ?2 ORDER BY id DESC LIMIT 1",
+                     AND topic IS ?3 AND json_extract(line, '$.entry.thread') = ?2 \
+                     ORDER BY id DESC LIMIT 1",
                 )
                 .and_then(|mut query| {
                     query
-                        .query_row(params![id, thread.get()], |row| row.get(0))
+                        .query_row(params![id, thread.get(), topic], |row| row.get(0))
                         .optional()
                 })
                 .map_err(fail)?;
@@ -198,11 +248,14 @@ impl Past {
             let lines: Vec<String> = year
                 .prepare_cached(
                     "SELECT line FROM records \
-                     WHERE id > ?1 AND id < ?2 AND kind = 'delivery_failed'",
+                     WHERE id > ?1 AND id < ?2 AND kind = 'delivery_failed' AND topic IS ?3",
                 )
                 .and_then(|mut query| {
                     query
-                        .query_map([&said.id, &until], |row| row.get(0))?
+                        .query_map(
+                            params![&said.id, &until, said.record.topic.as_deref()],
+                            |row| row.get(0),
+                        )?
                         .collect()
                 })
                 .map_err(fail)?;

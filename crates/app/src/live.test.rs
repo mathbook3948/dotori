@@ -53,6 +53,7 @@ fn request() -> ModelRequest {
         context: None,
         attached: Vec::new(),
         time_zone: None,
+        topic: None,
     }
 }
 

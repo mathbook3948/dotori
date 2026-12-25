@@ -223,6 +223,7 @@ fn said(text: &str) -> Record {
                 pc: None,
             },
         },
+        topic: None,
     }
 }
 

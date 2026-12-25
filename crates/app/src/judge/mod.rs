@@ -12,6 +12,7 @@ mod command;
 mod history;
 mod shell;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,6 +33,7 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
+use dotori_core::tool::topic as current_topic;
 use dotori_reach::Bases;
 use dotori_reach::Reach;
 use serde::Deserialize;
@@ -73,15 +75,15 @@ struct Stops {
     in_all: u32,
 }
 
-/// Judges the calls of the main session.
+/// Judges the calls of the main session, keeping each topic's history and stop counts apart.
 pub(crate) struct Judge {
     model: Arc<dyn Model>,
     instructions: Arc<Attach>,
     reach: Reach,
     home: Option<PathBuf>,
     work: PathBuf,
-    history: Mutex<History>,
-    stops: Mutex<Stops>,
+    history: Mutex<HashMap<Option<String>, History>>,
+    stops: Mutex<HashMap<Option<String>, Stops>>,
 }
 
 #[derive(Deserialize)]
@@ -121,19 +123,24 @@ impl Judge {
         }
     }
 
-    /// The assistant is asked what to do with `conversation`.
-    pub(crate) fn heard(&self, conversation: &[Entry]) {
-        *held(&self.history) = History::of(conversation);
+    /// The assistant is asked what to do with `conversation` in `topic`.
+    pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
+        held(&self.history).insert(topic.map(str::to_owned), History::of(conversation));
     }
 
-    /// The assistant decided on `actions`, none of which ran yet.
-    pub(crate) fn acts(&self, actions: &[Action]) {
-        held(&self.history).acts(actions);
+    /// The assistant decided on `actions` in `topic`, none of which ran yet.
+    pub(crate) fn acts(&self, topic: Option<&str>, actions: &[Action]) {
+        held(&self.history)
+            .entry(topic.map(str::to_owned))
+            .or_default()
+            .acts(actions);
     }
 
-    /// The owner allowed a call this judge had not let run.
-    pub(crate) fn owner_allowed(&self) {
-        held(&self.stops).in_a_row = 0;
+    /// The owner allowed a call in `topic` this judge had not let run.
+    pub(crate) fn owner_allowed(&self, topic: Option<&str>) {
+        if let Some(stops) = held(&self.stops).get_mut(&topic.map(str::to_owned)) {
+            stops.in_a_row = 0;
+        }
     }
 
     /// What comes of `call`, to a tool described as `described`.
@@ -143,7 +150,8 @@ impl Judge {
             Rule::Never(why) => return Verdict::Stopped(why.to_owned()),
             Rule::Unsure => {}
         }
-        let Some(input) = self.input(call, described) else {
+        let topic = current_topic();
+        let Some(input) = self.input(&topic, call, described) else {
             return Verdict::Asks;
         };
         let asked = self.model.task(TaskRequest {
@@ -162,10 +170,12 @@ impl Judge {
                 verdict: Decided::Allow,
                 ..
             }) => {
-                held(&self.stops).in_a_row = 0;
+                if let Some(stops) = held(&self.stops).get_mut(&topic) {
+                    stops.in_a_row = 0;
+                }
                 Verdict::Runs
             }
-            Ok(Answer { why, .. }) => self.stopped(why),
+            Ok(Answer { why, .. }) => self.stopped(topic, why),
             Err(error) => {
                 eprintln!(
                     "dotori: a call of {} was not judged, so the owner is asked: {error}",
@@ -176,8 +186,9 @@ impl Judge {
         }
     }
 
-    fn stopped(&self, why: String) -> Verdict {
-        let mut stops = held(&self.stops);
+    fn stopped(&self, topic: Option<String>, why: String) -> Verdict {
+        let mut all_stops = held(&self.stops);
+        let stops = all_stops.entry(topic).or_default();
         stops.in_a_row += 1;
         stops.in_all += 1;
         if stops.in_all >= IN_ALL {
@@ -216,7 +227,12 @@ impl Judge {
         }
     }
 
-    fn input(&self, call: &ToolCall, described: Option<&str>) -> Option<String> {
+    fn input(
+        &self,
+        topic: &Option<String>,
+        call: &ToolCall,
+        described: Option<&str>,
+    ) -> Option<String> {
         if call.input.len() > LONGEST {
             return None;
         }
@@ -230,7 +246,9 @@ impl Judge {
         if let Some(instructions) = self.instructions.context() {
             lines.push(json!({ "owner_instructions": instructions }));
         }
-        lines.extend(held(&self.history).lines(&call.id));
+        if let Some(history) = held(&self.history).get(topic) {
+            lines.extend(history.lines(&call.id));
+        }
         lines.push(json!({
             "review": {
                 "tool": call.name,

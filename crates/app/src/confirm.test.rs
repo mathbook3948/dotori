@@ -362,6 +362,7 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
         call: None,
         tool: String::from("mail__send"),
         text: String::from("The owner declined this call, so it did not run."),
+        topic: None,
     };
 
     let incoming = incoming(&outcome).expect("a message");
@@ -536,6 +537,7 @@ fn a_decision_names_the_card_and_the_call_it_tells_about() {
         call: Some(ToolCallId::new("toolu-9")),
         tool: String::from("mail__send"),
         text: String::from("The owner declined this call, so it did not run."),
+        topic: None,
     };
 
     let incoming = incoming(&outcome).expect("a message");

@@ -158,13 +158,18 @@ impl Handoff {
                 && !linked.runs_main()
             {
                 if !recorded {
+                    let topic = spec.topic.clone();
                     let entry = Entry::SubSessionReturned {
                         spec: spec.clone(),
                         outcome: outcome.clone(),
                         session: session.clone(),
                     };
                     let at = SystemTime::now();
-                    if records.append(vec![Record { at, entry }]).await.is_ok() {
+                    if records
+                        .append(vec![Record { at, entry, topic }])
+                        .await
+                        .is_ok()
+                    {
                         recorded = true;
                         self.done(id);
                     }
@@ -229,13 +234,17 @@ impl Handoff {
         let at = SystemTime::now();
         let stopped: Vec<Record> = open_here(&marked, Some(own))
             .into_iter()
-            .map(|spec| Record {
-                at,
-                entry: Entry::SubSessionReturned {
-                    spec,
-                    outcome: SubSessionOutcome::Failed(String::from(STOPPED)),
-                    session: None,
-                },
+            .map(|spec| {
+                let topic = spec.topic.clone();
+                Record {
+                    at,
+                    entry: Entry::SubSessionReturned {
+                        spec,
+                        outcome: SubSessionOutcome::Failed(String::from(STOPPED)),
+                        session: None,
+                    },
+                    topic,
+                }
             })
             .collect();
         if stopped.is_empty() {
@@ -498,6 +507,7 @@ fn spec_json(spec: &SubSessionSpec) -> Value {
         "pc": spec.pc,
         "job": spec.job,
         "session": spec.session,
+        "topic": spec.topic,
     })
 }
 
@@ -512,6 +522,7 @@ fn spec_of(sent: &Value) -> Option<SubSessionSpec> {
         pc: text("pc"),
         job: text("job"),
         session: text("session"),
+        topic: text("topic"),
     })
 }
 

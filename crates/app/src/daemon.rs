@@ -124,6 +124,9 @@ use crate::skill_tools::Shelf;
 use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
+use crate::topics;
+use crate::topics::TopicTools;
+use crate::topics::Topics;
 use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
@@ -516,8 +519,9 @@ pub(crate) async fn serve(
         let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
         Arc::new(move || asking.cards_wait() || forms.waits())
     });
+    let topics = Topics::of(&home);
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
-        turn,
+        turn: Arc::clone(&turn),
         memory: Arc::clone(&memory),
         store: records.clone(),
         settings: home.settings(),
@@ -527,6 +531,13 @@ pub(crate) async fn serve(
         rooms: Some(Arc::new(RoomReading {
             chats: slots.all(),
             routines: Arc::clone(&routines),
+        })),
+        topics: Some(Arc::new(TopicTools {
+            topics: Arc::clone(&topics),
+            app: Arc::clone(&app),
+            record_folder: home.record(),
+            routines: Arc::clone(&routines),
+            turn,
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -549,9 +560,19 @@ pub(crate) async fn serve(
         }),
     });
     match records.load().await {
-        Ok(earlier) => app.show_earlier(&history::lines(&earlier)),
+        Ok(earlier) => {
+            for (topic, lines) in history::lines_by_topic(&earlier) {
+                app.show_earlier(topic.as_deref(), &lines);
+            }
+        }
         Err(error) => eprintln!("dotori: the earlier conversation cannot be shown: {error}"),
     }
+    topics.sync_to(&app);
+    tokio::spawn(topics::handle_actions(
+        app.topic_actions(),
+        Arc::clone(&topics),
+        Arc::clone(&app),
+    ));
     tokio::spawn(room_names::follow(
         Arc::clone(&app),
         slots.all(),
@@ -664,6 +685,7 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
+        tokio::spawn(topics::share(Arc::clone(&topics), Arc::clone(&linked.hub)));
         tokio::spawn(usage::share(Arc::clone(&usage), Arc::clone(&linked.hub)));
         let (words_tx, words) = mpsc::unbounded_channel::<Heard>();
         tokio::spawn(hearing::pass_on(
@@ -704,6 +726,7 @@ pub(crate) async fn serve(
                 seats,
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
+                topics,
                 usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,

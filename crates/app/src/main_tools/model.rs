@@ -59,20 +59,22 @@ impl MainModel {
 
 impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        let topic = request.topic.clone();
         self.activity.moved();
-        self.turn.heard(&request.conversation);
-        self.heed.asked(&request.conversation);
-        self.judge.heard(&request.conversation);
+        self.turn.heard(topic.as_deref(), &request.conversation);
+        self.heed.asked(topic.as_deref(), &request.conversation);
+        self.judge.heard(topic.as_deref(), &request.conversation);
         let mut jobs = ResumableJobs::from_conversation(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
-                self.judge.acts(&reply.actions);
+                self.judge.acts(topic.as_deref(), &reply.actions);
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
                         spec.id = uuid::Uuid::now_v7().to_string();
+                        spec.topic = topic.clone();
                         if let Some(root) = spec.job.clone() {
                             if let Some(found) = jobs.take(&root) {
                                 if spec.title.trim().is_empty() {

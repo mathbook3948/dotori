@@ -126,6 +126,7 @@ impl Window {
             carried: Vec::new(),
             text: text.to_owned(),
             id: None,
+            topic: None,
         })
         .await;
     }

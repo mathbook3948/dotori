@@ -36,6 +36,7 @@ fn failed_at(ms: u64, detail: &str) -> Record {
             failure: Failure::Other,
             detail: detail.to_owned(),
         },
+        topic: None,
     }
 }
 
@@ -289,7 +290,10 @@ async fn a_year_file_without_records_still_counts_as_empty() {
     std::fs::create_dir_all(&folder).expect("made");
     Connection::open(folder.join("2026.sqlite3"))
         .expect("made")
-        .execute_batch(&format!("{SCHEMA} PRAGMA user_version = 1;"))
+        .execute_batch(&format!(
+            "{SCHEMA} PRAGMA user_version = {};",
+            1 + UPGRADES.len()
+        ))
         .expect("schema");
     let store = SqliteStore::new(folder, "pc-1");
 
@@ -428,6 +432,7 @@ async fn a_line_kept_unread_gets_its_columns_once_a_dotori_reads_it() {
         entry: Entry::Unsent {
             text: String::from("b"),
         },
+        topic: None,
     }))
     .expect("written");
     let year = Connection::open(folder.join("2025.sqlite3")).expect("opened");
@@ -569,6 +574,7 @@ fn summarized_at(ms: u64, text: &str) -> Record {
             },
             text: text.to_owned(),
         },
+        topic: None,
     }
 }
 
@@ -847,6 +853,7 @@ async fn what_carries_a_forgotten_number_goes_with_it_and_a_wrong_maker_is_refus
                     call: dotori_core::tool::ToolCallId::new("search"),
                     result: Ok(ToolOutput::from(format!("[record {id}] card 1234"))),
                 },
+                topic: None,
             },
             failed_at(JAN_1_2026 + 2, &format!("I said {id} once")),
         ])

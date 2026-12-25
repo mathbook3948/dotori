@@ -132,7 +132,7 @@ impl SqliteStore {
                     .and_then(|line| {
                         let at_ms = line.at_ms();
                         line.into_record()
-                            .map(|record| (at_ms, Columns::of(&record.entry)))
+                            .map(|record| (at_ms, Columns::of(&record)))
                     });
                 let (at_ms, columns) =
                     read.unwrap_or_else(|_| (made_at(number), Columns::unread()));

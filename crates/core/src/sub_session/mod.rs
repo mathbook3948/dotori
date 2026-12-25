@@ -24,6 +24,8 @@ pub struct SubSessionSpec {
     pub job: Option<String>,
     /// The coding agent's own session id to resume, taken from the earlier run's result.
     pub session: Option<String>,
+    /// The topic that delegated this job, or `None` for the default conversation.
+    pub topic: Option<String>,
 }
 
 impl SubSessionSpec {

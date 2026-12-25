@@ -44,6 +44,7 @@ use dotori_link::window::RanFace;
 use dotori_link::window::STILL;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
+use dotori_link::window::TopicInfo;
 use dotori_link::window::build;
 use dotori_secret::Secret;
 use serde::Deserialize;
@@ -62,7 +63,7 @@ use serving::serve_window;
 
 /// The channel id of the app. Everyone who reaches it is the owner.
 pub const APP: &str = "app";
-/// The only place in the app. Every window shows the same conversation.
+/// The default place in the app, used for the unnamed default conversation.
 pub const MAIN: &str = "main";
 const OWNER: &str = "owner";
 const BACKLOG: usize = 500;
@@ -71,6 +72,37 @@ const WINDOWS: usize = 32;
 const PHONES: usize = 8;
 const JOBS: usize = 32;
 const REVEAL_FOR: Duration = Duration::from_secs(30);
+const PREVIEW_CHARS: usize = 80;
+
+/// Maps an app channel [`Place`] to its topic id (`None` for the default conversation).
+pub fn topic_of_place(place: &Place) -> Option<String> {
+    let raw = place.as_str();
+    if raw == MAIN {
+        None
+    } else {
+        Some(raw.to_owned())
+    }
+}
+
+/// Maps a topic id (`None` for the default conversation) to an app channel [`Place`].
+pub fn place_of_topic(topic: Option<&str>) -> Place {
+    Place::new(topic.unwrap_or(MAIN))
+}
+
+/// One named topic known to the daemon, without runtime preview or unread state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TopicMeta {
+    pub id: String,
+    pub name: String,
+    pub created_ms: i64,
+}
+
+/// A topic action requested by a connected window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TopicAction {
+    Add { window: u64, name: String },
+    Remove { id: String },
+}
 
 /// What the owner splits apart on the memory page, by its number.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +163,7 @@ impl Named {
 }
 
 /// Which PC answers the owner.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Answerer {
     /// No PC is settled as the one that answers.
     Nobody,
@@ -144,30 +176,45 @@ pub enum Answerer {
 
 #[derive(Debug, Default)]
 struct Work {
-    told: BTreeMap<Answerer, bool>,
+    told: HashMap<(Answerer, Option<String>), bool>,
     answerer: Answerer,
     last: Answerer,
 }
 
+#[derive(Debug, Default)]
+struct TopicsState {
+    initialized: bool,
+    known: Vec<TopicMeta>,
+    last: HashMap<Option<String>, (String, i64)>,
+    unread: HashSet<Option<String>>,
+}
+
 #[derive(Debug)]
 struct Hub {
-    shown: Mutex<Shown>,
+    shown: Mutex<HashMap<Option<String>, Shown>>,
+    rooms: Mutex<HashMap<(String, String), String>>,
+    answering: AtomicBool,
     live: broadcast::Sender<Published>,
     browser: watch::Sender<Option<String>>,
     persona: watch::Sender<Option<String>>,
-    working: watch::Sender<bool>,
+    topics_line: watch::Sender<Option<String>>,
+    topics_state: Mutex<TopicsState>,
+    topic_actions: Mutex<Option<mpsc::UnboundedSender<TopicAction>>>,
+    switchers: Mutex<HashMap<u64, mpsc::UnboundedSender<Option<String>>>>,
+    window_topics: Mutex<HashMap<u64, Option<String>>>,
+    working: watch::Sender<BTreeMap<Option<String>, bool>>,
     work: Mutex<Work>,
     jobs: watch::Sender<BTreeMap<String, JobNow>>,
     decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
-    retries: Mutex<Option<mpsc::UnboundedSender<()>>>,
+    retries: Mutex<Option<mpsc::UnboundedSender<Option<String>>>>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
-    again: watch::Sender<u64>,
+    again: watch::Sender<BTreeMap<Option<String>, u64>>,
     quitting: watch::Sender<bool>,
     quit_asked: watch::Sender<bool>,
-    watching: Mutex<HashSet<u64>>,
+    watching: Mutex<HashMap<u64, Option<String>>>,
     watched: watch::Sender<bool>,
     next_window: AtomicU64,
     reveals: Mutex<Reveals>,
@@ -211,12 +258,10 @@ struct Revealed {
 
 #[derive(Debug, Default)]
 struct Shown {
-    rooms: HashMap<(String, String), String>,
     lines: VecDeque<String>,
     seq: u64,
     taken: Option<Taken>,
     behind: bool,
-    answering: bool,
     apart: VecDeque<String>,
 }
 
@@ -227,13 +272,15 @@ struct Taken {
     seq: u64,
 }
 
-/// The lines every window shows, the run of the daemon that showed them, and the number of the
-/// last one, for another PC to show instead of its own.
+/// The lines every window shows for a topic, the run of the daemon that showed them, and the
+/// number of the last one, for another PC to show instead of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backlog {
     pub run: String,
     pub lines: Vec<String>,
     pub seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 /// What came of a line from another PC.
@@ -251,7 +298,7 @@ pub enum Followed {
 /// it off.
 pub type Filled = (u64, Option<BTreeMap<String, Secret<String>>>);
 
-/// One line every window shows, and the other PC whose window it came from, if it did.
+/// One line windows show for a topic, and the other PC whose window it came from, if it did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Published {
     pub line: String,
@@ -260,6 +307,8 @@ pub struct Published {
     pub seq: u64,
     /// The id of the owner's message the line shows, if it shows one.
     pub said: Option<String>,
+    /// The topic the line belongs to (`None` for the default conversation).
+    pub topic: Option<String>,
 }
 
 impl AppChannel {
@@ -277,11 +326,18 @@ impl AppChannel {
             doorway: Mutex::new(Some(doorway)),
             windows: Mutex::new(None),
             hub: Arc::new(Hub {
-                shown: Mutex::new(Shown::default()),
+                shown: Mutex::new(HashMap::new()),
+                rooms: Mutex::new(HashMap::new()),
+                answering: AtomicBool::new(false),
                 live,
                 browser: watch::channel(None).0,
                 persona: watch::channel(None).0,
-                working: watch::channel(false).0,
+                topics_line: watch::channel(None).0,
+                topics_state: Mutex::new(TopicsState::default()),
+                topic_actions: Mutex::new(None),
+                switchers: Mutex::new(HashMap::new()),
+                window_topics: Mutex::new(HashMap::new()),
+                working: watch::channel(BTreeMap::new()).0,
                 work: Mutex::default(),
                 jobs: watch::channel(BTreeMap::new()).0,
                 decisions: Mutex::new(None),
@@ -290,10 +346,10 @@ impl AppChannel {
                 retries: Mutex::new(None),
                 fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
-                again: watch::channel(0).0,
+                again: watch::channel(BTreeMap::new()).0,
                 quitting: watch::channel(false).0,
                 quit_asked: watch::channel(false).0,
-                watching: Mutex::new(HashSet::new()),
+                watching: Mutex::new(HashMap::new()),
                 watched: watch::channel(false).0,
                 next_window: AtomicU64::new(0),
                 reveals: Mutex::new(Reveals::default()),
@@ -324,12 +380,70 @@ impl AppChannel {
         self.hub.watched.subscribe()
     }
 
+    /// Whether some window here is currently watching `topic`.
+    pub fn watched_topic(&self, topic: Option<&str>) -> bool {
+        self.hub.is_watched_topic(&topic.map(str::to_owned))
+    }
+
+    /// Topic additions and removals asked for by windows, from now on. Only the last caller hears.
+    pub fn topic_actions(&self) -> mpsc::UnboundedReceiver<TopicAction> {
+        let (actions, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .topic_actions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(actions);
+        heard
+    }
+
+    /// Replaces the known named topics and broadcasts the updated list to every window. Any
+    /// window currently viewing a topic that no longer exists is returned to the default topic.
+    pub fn set_topics(&self, topics: Vec<TopicMeta>) {
+        let valid: HashSet<String> = topics.iter().map(|topic| topic.id.clone()).collect();
+        {
+            let mut state = self.hub.topics_state();
+            state.initialized = true;
+            state.known = topics;
+            state
+                .unread
+                .retain(|topic| topic.as_ref().is_none_or(|id| valid.contains(id)));
+            self.hub.broadcast_topics(&state);
+        }
+        let stranded: Vec<u64> = self
+            .hub
+            .window_topics()
+            .iter()
+            .filter_map(|(window, topic)| {
+                topic
+                    .as_ref()
+                    .filter(|id| !valid.contains(*id))
+                    .map(|_| *window)
+            })
+            .collect();
+        for window in stranded {
+            self.open_topic_for(window, None);
+        }
+    }
+
+    /// Switches `window` to `topic` (`None` for the default conversation).
+    pub fn open_topic_for(&self, window: u64, topic: Option<String>) {
+        if let Some(switcher) = self
+            .hub
+            .switchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&window)
+        {
+            let _ = switcher.send(topic);
+        }
+    }
+
     /// Brings every window here to `at` once. With a window connected it is sent to them now.
     /// With none, the first window that connects within a short while takes it once it is
     /// caught up, so a window that comes later, or the same one again, is not moved. It is not
     /// kept in the conversation and no other PC hears it.
-    pub fn reveal(&self, at: Spot) {
-        let Ok(line) = serde_json::to_string(&ToWindow::Reveal { at }) else {
+    pub fn reveal(&self, at: Spot, topic: Option<String>) {
+        let Ok(line) = serde_json::to_string(&ToWindow::Reveal { at, topic }) else {
             return;
         };
         let mut reveals = self.hub.reveals();
@@ -346,21 +460,27 @@ impl AppChannel {
         }
     }
 
-    /// Whether dotori is at work, as windows are told it, from now on. The main session's PC
-    /// passes this to the other PCs.
-    pub fn working_changes(&self) -> watch::Receiver<bool> {
+    /// Which topics dotori is at work in, as windows are told it, from now on. The main session's
+    /// PC passes this to the other PCs.
+    pub fn working_changes(&self) -> watch::Receiver<BTreeMap<Option<String>, bool>> {
         self.hub.working.subscribe()
     }
 
-    /// Whether dotori is at work now, as windows are told it.
-    pub fn is_working(&self) -> bool {
-        *self.hub.working.borrow()
+    /// Whether dotori is at work now in `topic`, as windows are told it.
+    pub fn is_working(&self, topic: Option<&str>) -> bool {
+        self.hub
+            .working
+            .borrow()
+            .get(&topic.map(str::to_owned))
+            .copied()
+            .unwrap_or(false)
     }
 
-    /// Takes whether dotori is at work from the PC `pc`. It shows while that PC answers the
-    /// owner, whichever of the two this PC learns first.
-    pub fn working_elsewhere(&self, pc: &str, busy: bool) {
-        self.hub.tell_working(Answerer::Pc(pc.to_owned()), busy);
+    /// Takes whether dotori is at work in `topic` from the PC `pc`. It shows while that PC
+    /// answers the owner, whichever of the two this PC learns first.
+    pub fn working_elsewhere(&self, pc: &str, topic: Option<String>, busy: bool) {
+        self.hub
+            .tell_working(Answerer::Pc(pc.to_owned()), topic, busy);
     }
 
     /// Says which PC answers the owner now. The windows are shown what that PC told, and no
@@ -369,7 +489,7 @@ impl AppChannel {
         let mut work = self.hub.work();
         if answerer != Answerer::Nobody && answerer != work.last {
             let left = std::mem::replace(&mut work.last, answerer.clone());
-            work.told.remove(&left);
+            work.told.retain(|(by, _), _| *by != left);
         }
         work.answerer = answerer;
         self.hub.show_working(&work);
@@ -440,9 +560,9 @@ impl AppChannel {
         &self.run
     }
 
-    /// Shows every window a job dotori handed to a sub-session, where it sits in the
-    /// conversation.
-    pub fn job(&self, id: String, title: String, brief: String) {
+    /// Shows every window viewing `topic` a job dotori handed to a sub-session, where it sits in
+    /// the conversation.
+    pub fn job(&self, topic: Option<&str>, id: String, title: String, brief: String) {
         self.hub.jobs.send_if_modified(|jobs| {
             if jobs.get(&id).is_some_and(|known| known.ended.is_some()) {
                 jobs.remove(&id);
@@ -451,13 +571,16 @@ impl AppChannel {
                 false
             }
         });
-        self.hub.publish(&ToWindow::Job {
-            id,
-            title,
-            brief,
-            at: now_ms(),
-            ended: None,
-        });
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::Job {
+                id,
+                title,
+                brief,
+                at: now_ms(),
+                ended: None,
+            },
+        );
     }
 
     /// Tells every window, now and as each joins, how the job `now.id` goes. News that comes
@@ -494,36 +617,44 @@ impl AppChannel {
         self.hub.jobs.borrow().values().cloned().collect()
     }
 
-    /// Shows every window a call dotori wants the owner to allow first, with the card worded for
-    /// windows that do not word it themselves.
-    pub fn ask(&self, id: u64, tool: String, input: String, face: AskFace) {
-        self.hub.publish(&ToWindow::Ask {
-            id,
-            tool,
-            input,
-            at: now_ms(),
-            face: Some(face),
-        });
+    /// Shows every window viewing `topic` a call dotori wants the owner to allow first, with the
+    /// card worded for windows that do not word it themselves.
+    pub fn ask(&self, topic: Option<&str>, id: u64, tool: String, input: String, face: AskFace) {
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::Ask {
+                id,
+                tool,
+                input,
+                at: now_ms(),
+                face: Some(face),
+            },
+        );
     }
 
-    /// Shows every window what the owner decided about the call `id`.
-    pub fn decided(&self, id: u64, ok: bool) {
-        self.hub.publish(&ToWindow::Decided { id, ok });
+    /// Shows every window viewing `topic` what the owner decided about the call `id`.
+    pub fn decided(&self, topic: Option<&str>, id: u64, ok: bool) {
+        self.hub
+            .publish(topic.map(str::to_owned), &ToWindow::Decided { id, ok });
     }
 
-    /// Shows every window what came of the call `id`, in the words the main session hears, with
-    /// the card's foot worded for windows that do not word it themselves.
-    pub fn ran(&self, id: u64, text: String, face: RanFace) {
-        self.hub.publish(&ToWindow::Ran {
-            id,
-            text,
-            face: Some(face),
-        });
+    /// Shows every window viewing `topic` what came of the call `id`, in the words the main
+    /// session hears, with the card's foot worded for windows that do not word it themselves.
+    pub fn ran(&self, topic: Option<&str>, id: u64, text: String, face: RanFace) {
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::Ran {
+                id,
+                text,
+                face: Some(face),
+            },
+        );
     }
 
-    /// Shows every window that the call `id` no longer waits for the owner.
-    pub fn lapsed(&self, id: u64) {
-        self.hub.publish(&ToWindow::Lapsed { id });
+    /// Shows every window viewing `topic` that the call `id` no longer waits for the owner.
+    pub fn lapsed(&self, topic: Option<&str>, id: u64) {
+        self.hub
+            .publish(topic.map(str::to_owned), &ToWindow::Lapsed { id });
     }
 
     /// Takes what the owner decided about the call `id` somewhere other than a window here, such
@@ -599,8 +730,8 @@ impl AppChannel {
     }
 
     /// What the owner asks to try again in the windows here, or in a chat room's card, from now
-    /// on. Only the last caller hears.
-    pub fn retries(&self) -> mpsc::UnboundedReceiver<()> {
+    /// on, with the topic to retry. Only the last caller hears.
+    pub fn retries(&self) -> mpsc::UnboundedReceiver<Option<String>> {
         let (retries, heard) = mpsc::unbounded_channel();
         *self
             .hub
@@ -622,31 +753,37 @@ impl AppChannel {
         heard
     }
 
-    /// Shows every window a form card that asks the owner to type something dotori keeps,
-    /// with the card worded for windows that do not word it themselves.
-    pub fn form(&self, id: u64, form: Form, face: FormFace) {
-        self.hub.publish(&ToWindow::Form {
-            id,
-            form,
-            at: now_ms(),
-            face: Some(face),
-        });
+    /// Shows every window viewing `topic` a form card that asks the owner to type something
+    /// dotori keeps, with the card worded for windows that do not word it themselves.
+    pub fn form(&self, topic: Option<&str>, id: u64, form: Form, face: FormFace) {
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::Form {
+                id,
+                form,
+                at: now_ms(),
+                face: Some(face),
+            },
+        );
     }
 
-    /// Shows every window that the form card `id` no longer waits, how it ended, and how it
-    /// reads now for windows that do not word it themselves.
-    pub fn form_closed(&self, id: u64, closed: Closed, said: String) {
-        self.hub.publish(&ToWindow::FormClosed {
-            id,
-            closed,
-            said: Some(said),
-        });
+    /// Shows every window viewing `topic` that the form card `id` no longer waits, how it ended,
+    /// and how it reads now for windows that do not word it themselves.
+    pub fn form_closed(&self, topic: Option<&str>, id: u64, closed: Closed, said: String) {
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::FormClosed {
+                id,
+                closed,
+                said: Some(said),
+            },
+        );
     }
 
     /// Takes the owner's ask to try again somewhere other than a window here, such as a chat
     /// room's card, as if they asked in a window.
-    pub fn retry(&self) {
-        self.hub.retry();
+    pub fn retry(&self, topic: Option<String>) {
+        self.hub.retry(topic);
     }
 
     /// Tells every window that dotori is quitting, and every window that connects from now on,
@@ -673,17 +810,25 @@ impl AppChannel {
         }) else {
             return;
         };
-        let mut shown = self.hub.held();
-        shown.rooms.insert((channel, place), line.clone());
-        if shown.rooms.len() > BACKLOG {
-            let places = places(&shown.lines);
-            shown.rooms.retain(|place, _| places.contains(place));
-        }
+        let seq = {
+            let shown = self.hub.shown_map();
+            let mut rooms = self.hub.rooms();
+            rooms.insert((channel, place), line.clone());
+            if rooms.len() > BACKLOG {
+                let mut active = HashSet::new();
+                for topic_shown in shown.values() {
+                    active.extend(places(&topic_shown.lines));
+                }
+                rooms.retain(|place, _| active.contains(place));
+            }
+            shown.get(&None).map_or(0, |default| default.seq)
+        };
         let _ = self.hub.live.send(Published {
             line,
             origin: None,
-            seq: shown.seq,
+            seq,
             said: None,
+            topic: None,
         });
     }
 
@@ -699,15 +844,16 @@ impl AppChannel {
 
     /// What the owner said in a window on another PC, ready to hand to the agent. `id` is the
     /// message's own, or a new one for a message from a PC that tells none, `at` is when the
-    /// owner said it, and `pc` is the PC they typed it on.
+    /// owner said it, `pc` is the PC they typed it on, and `topic` is the topic it belongs to.
     pub fn incoming(
         &self,
         id: Option<String>,
         content: Content,
         at: Option<SystemTime>,
         pc: Option<String>,
+        topic: Option<String>,
     ) -> Incoming {
-        self.hub.incoming(id, content, at, pc)
+        self.hub.incoming(id, content, at, pc, topic)
     }
 
     /// Shows what the owner said in a window on the PC `origin` as if said in a window here,
@@ -754,14 +900,14 @@ impl Hub {
         }
     }
 
-    fn retry(&self) {
+    fn retry(&self, topic: Option<String>) {
         if let Some(retries) = self
             .retries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .as_ref()
         {
-            let _ = retries.send(());
+            let _ = retries.send(topic);
         }
     }
 
@@ -787,20 +933,120 @@ impl Hub {
         }
     }
 
-    fn publish(&self, event: &ToWindow) {
+    fn topic_action(&self, action: TopicAction) {
+        if let Some(actions) = self
+            .topic_actions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = actions.send(action);
+        }
+    }
+
+    fn publish(&self, topic: Option<String>, event: &ToWindow) {
         let Some(event) = self.shaped(event.clone()) else {
             return;
         };
         let Ok(line) = serde_json::to_string(&event) else {
             return;
         };
-        self.publish_line(line, None, None);
+        self.note_event(&topic, &event, true);
+        self.publish_line(topic, line, None, None);
     }
 
     fn publish_said(&self, incoming: &Incoming, origin: Option<String>) {
-        if let Ok(line) = serde_json::to_string(&owner_line(&incoming.content)) {
-            self.publish_line(line, origin, Some(incoming.id.as_str().to_owned()));
+        let event = owner_line(&incoming.content);
+        if let Ok(line) = serde_json::to_string(&event) {
+            self.note_event(&incoming.topic, &event, false);
+            self.publish_line(
+                incoming.topic.clone(),
+                line,
+                origin,
+                Some(incoming.id.as_str().to_owned()),
+            );
         }
+    }
+
+    fn note_event(&self, topic: &Option<String>, event: &ToWindow, may_unread: bool) {
+        let preview = preview_of(event);
+        let mark_unread = may_unread && marks_unread(event) && !self.is_watched_topic(topic);
+        if preview.is_none() && !mark_unread {
+            return;
+        }
+        let mut state = self.topics_state();
+        let mut changed = false;
+        if let Some((text, at)) = preview {
+            let replace = state.last.get(topic).is_none_or(|(prev_text, prev_at)| {
+                at > *prev_at || (at == *prev_at && text != *prev_text)
+            });
+            if replace {
+                state.last.insert(topic.clone(), (text, at));
+                changed = true;
+            }
+        }
+        if mark_unread && state.unread.insert(topic.clone()) {
+            changed = true;
+        }
+        if changed {
+            self.broadcast_topics(&state);
+        }
+    }
+
+    fn broadcast_topics(&self, state: &TopicsState) {
+        if !state.initialized {
+            return;
+        }
+        let mut list: Vec<(i64, TopicInfo)> = state
+            .known
+            .iter()
+            .map(|meta| {
+                let key = Some(meta.id.clone());
+                let (preview, last_at) = state
+                    .last
+                    .get(&key)
+                    .map(|(text, at)| (Some(text.clone()), Some(*at)))
+                    .unwrap_or((None, None));
+                let unread = state.unread.contains(&key);
+                let sort_at = last_at.unwrap_or(meta.created_ms);
+                (
+                    sort_at,
+                    TopicInfo {
+                        id: meta.id.clone(),
+                        name: meta.name.clone(),
+                        preview,
+                        last_at,
+                        unread,
+                    },
+                )
+            })
+            .collect();
+        list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+        let event = ToWindow::Topics {
+            list: list.into_iter().map(|(_, info)| info).collect(),
+            default_unread: state.unread.contains(&None),
+        };
+        if let Ok(line) = serde_json::to_string(&event) {
+            self.topics_line.send_if_modified(|kept| {
+                let changed = kept.as_ref() != Some(&line);
+                if changed {
+                    *kept = Some(line);
+                }
+                changed
+            });
+        }
+    }
+
+    fn topics_state(&self) -> std::sync::MutexGuard<'_, TopicsState> {
+        self.topics_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn window_topics(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Option<String>>> {
+        self.window_topics
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn work(&self) -> std::sync::MutexGuard<'_, Work> {
@@ -809,17 +1055,26 @@ impl Hub {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn tell_working(&self, by: Answerer, busy: bool) {
+    fn tell_working(&self, by: Answerer, topic: Option<String>, busy: bool) {
         let mut work = self.work();
-        work.told.insert(by, busy);
+        if busy {
+            work.told.insert((by, topic), true);
+        } else {
+            work.told.remove(&(by, topic));
+        }
         self.show_working(&work);
     }
 
     fn show_working(&self, work: &Work) {
-        let busy = work.told.get(&work.answerer).copied().unwrap_or(false);
+        let mut active = BTreeMap::new();
+        for ((by, topic), busy) in &work.told {
+            if *by == work.answerer && *busy {
+                active.insert(topic.clone(), true);
+            }
+        }
         self.working.send_if_modified(|shown| {
-            let changed = *shown != busy;
-            *shown = busy;
+            let changed = *shown != active;
+            *shown = active;
             changed
         });
     }
@@ -837,34 +1092,70 @@ impl Hub {
         content: Content,
         at: Option<SystemTime>,
         pc: Option<String>,
+        topic: Option<String>,
     ) -> Incoming {
         Incoming {
             id: id.map_or_else(message_id, ExternalMessageId::new),
-            place: Place::new(MAIN),
+            place: place_of_topic(topic.as_deref()),
             sender_id: ExternalUserId::new(OWNER),
             sender_name: String::from(OWNER),
             content,
             audience: Audience::Owner,
             at,
             pc,
+            topic,
         }
     }
 
-    fn watch(&self, window: u64, watched: bool) {
-        let mut watching = self
-            .watching
+    fn is_watched_topic(&self, topic: &Option<String>) -> bool {
+        self.watching
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if watched {
-            watching.insert(window);
-        } else {
-            watching.remove(&window);
-        }
-        self.watched.send_replace(!watching.is_empty());
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .any(|watched_topic| watched_topic == topic)
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Shown> {
+    fn watch(&self, window: u64, watched: bool, topic: Option<String>) {
+        {
+            let mut watching = self
+                .watching
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if watched {
+                watching.insert(window, topic.clone());
+            } else {
+                watching.remove(&window);
+            }
+            self.watched.send_replace(!watching.is_empty());
+        }
+        if watched {
+            let mut state = self.topics_state();
+            if state.unread.remove(&topic) {
+                self.broadcast_topics(&state);
+            }
+        }
+    }
+
+    fn set_window_topic(&self, window: u64, topic: Option<String>) {
+        self.window_topics().insert(window, topic);
+    }
+
+    fn register_switcher(&self, window: u64, tx: mpsc::UnboundedSender<Option<String>>) {
+        self.switchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(window, tx);
+        self.window_topics().insert(window, None);
+    }
+
+    fn shown_map(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Shown>> {
         self.shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn rooms(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), String>> {
+        self.rooms
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -877,19 +1168,28 @@ impl Hub {
         shown(event)
     }
 
-    fn publish_line(&self, line: String, origin: Option<String>, said: Option<String>) {
-        let mut held = self.held();
-        if held.answering && origin.is_none() {
+    fn publish_line(
+        &self,
+        topic: Option<String>,
+        line: String,
+        origin: Option<String>,
+        said: Option<String>,
+    ) {
+        let answering = self.answering.load(std::sync::atomic::Ordering::Relaxed);
+        let mut map = self.shown_map();
+        let held = map.entry(topic.clone()).or_default();
+        if answering && origin.is_none() {
             if held.apart.len() == BACKLOG {
                 held.apart.pop_front();
             }
             held.apart.push_back(line.clone());
         }
-        self.publish_held(&mut held, line, origin, said);
+        self.publish_held(topic, held, line, origin, said);
     }
 
     fn publish_held(
         &self,
+        topic: Option<String>,
         shown: &mut Shown,
         line: String,
         origin: Option<String>,
@@ -906,6 +1206,7 @@ impl Hub {
             origin,
             seq: shown.seq,
             said,
+            topic,
         });
     }
 
@@ -918,6 +1219,7 @@ impl Hub {
     fn join(
         &self,
         window: u64,
+        topic: &Option<String>,
         reveals: Option<&mpsc::UnboundedSender<String>>,
     ) -> (Vec<String>, broadcast::Receiver<Published>, Option<String>) {
         let revealed = reveals.and_then(|reveals| {
@@ -928,13 +1230,25 @@ impl Hub {
                 .filter(|revealed| Instant::now() < revealed.until)
                 .map(|revealed| revealed.line)
         });
-        let shown = self.held();
-        let first = shown.rooms.values().chain(&shown.lines).cloned().collect();
+        let map = self.shown_map();
+        let rooms = self.rooms();
+        let mut first = Vec::new();
+        if topic.is_none() {
+            first.extend(rooms.values().cloned());
+        }
+        if let Some(shown) = map.get(topic) {
+            first.extend(shown.lines.iter().cloned());
+        }
         (first, self.live.subscribe(), revealed)
     }
 
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
+        self.switchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&window);
+        self.window_topics().remove(&window);
         let mut phones = self.phones();
         phones.remove(&window);
         self.staying_changed(&phones);
@@ -1065,47 +1379,85 @@ impl Channel for AppChannel {
         Place::new(MAIN)
     }
 
-    fn deliver(&self, _place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
-        self.hub.publish(&ToWindow::Reply {
-            text: content.as_str().to_owned(),
-            files: content
-                .attachments()
-                .iter()
-                .map(|attachment| attachment.path.clone())
-                .collect(),
-            at: now_ms(),
-        });
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        self.hub.publish(
+            topic_of_place(&place),
+            &ToWindow::Reply {
+                text: content.as_str().to_owned(),
+                files: content
+                    .attachments()
+                    .iter()
+                    .map(|attachment| attachment.path.clone())
+                    .collect(),
+                at: now_ms(),
+            },
+        );
         Box::pin(async { Ok(()) })
     }
 }
 
 impl AppWindow for AppChannel {
-    fn working(&self, busy: bool) {
-        self.hub.tell_working(Answerer::Here, busy);
+    fn working(&self, topic: Option<&str>, busy: bool) {
+        self.hub
+            .tell_working(Answerer::Here, topic.map(str::to_owned), busy);
     }
 
-    fn failed(&self, failure: Failure, detail: String, _: Option<Origin>) {
-        self.hub.publish(&ToWindow::ModelFailed {
-            failure,
-            detail,
-            at: now_ms(),
-        });
+    fn failed(&self, topic: Option<&str>, failure: Failure, detail: String, _: Option<Origin>) {
+        self.hub.publish(
+            topic.map(str::to_owned),
+            &ToWindow::ModelFailed {
+                failure,
+                detail,
+                at: now_ms(),
+            },
+        );
     }
 
-    fn retried(&self) {
-        self.hub.publish(&ToWindow::Retried);
+    fn retried(&self, topic: Option<&str>) {
+        self.hub
+            .publish(topic.map(str::to_owned), &ToWindow::Retried);
     }
 
     fn show(&self, traffic: Traffic) -> BoxFuture<'_, Result<(), ChannelError>> {
-        self.hub.publish(&ToWindow::Traffic {
-            channel: traffic.address.channel.as_str().to_owned(),
-            place: traffic.address.place.as_str().to_owned(),
-            who: traffic.who,
-            text: traffic.text,
-            at: now_ms(),
-        });
+        self.hub.publish(
+            traffic.topic,
+            &ToWindow::Traffic {
+                channel: traffic.address.channel.as_str().to_owned(),
+                place: traffic.address.place.as_str().to_owned(),
+                who: traffic.who,
+                text: traffic.text,
+                at: now_ms(),
+            },
+        );
         Box::pin(async { Ok(()) })
     }
+}
+
+fn marks_unread(event: &ToWindow) -> bool {
+    matches!(
+        event,
+        ToWindow::Reply { .. }
+            | ToWindow::Ask { .. }
+            | ToWindow::Form { .. }
+            | ToWindow::ModelFailed { .. }
+            | ToWindow::Traffic { .. }
+    )
+}
+
+fn preview_of(event: &ToWindow) -> Option<(String, i64)> {
+    let (text, at) = match event {
+        ToWindow::Reply { text, at, .. }
+        | ToWindow::Owner { text, at, .. }
+        | ToWindow::Traffic { text, at, .. } => (text.as_str(), *at),
+        _ => return None,
+    };
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let preview: String = line.chars().take(PREVIEW_CHARS).collect();
+    Some((preview, at))
 }
 
 fn places(lines: &VecDeque<String>) -> HashSet<(String, String)> {

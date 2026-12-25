@@ -442,7 +442,7 @@ async fn a_model_that_fails_tells_the_window_and_answers_when_the_owner_tries_ag
         })
         .await;
     assert!(detail.contains("404"), "{detail}");
-    window.send(&FromWindow::Retry).await;
+    window.send(&FromWindow::Retry { topic: None }).await;
     window
         .until("the retry", |event| {
             matches!(event, ToWindow::Retried).then_some(())
@@ -844,6 +844,7 @@ async fn two_pcs_linked_only_through_a_third_see_each_others_conversation() {
         carried: Vec::new(),
         quote: Some(quote.clone()),
         id: None,
+        topic: None,
     })
     .await;
     let shown = there

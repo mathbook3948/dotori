@@ -207,27 +207,32 @@ pub(crate) enum Aim {
     Spot(Spot),
 }
 
-/// Whether the owner said anything the model has not read yet. Acts the model asked for before it
-/// read the owner's new words are not done, so the owner can stop them by saying so. Words count
-/// as read once a request to the model holds them, or holds words the owner said after them, so
-/// words that reach the agent late still stop the acts of a request made without them.
+/// Whether the owner said anything in a topic the model has not read yet. Acts the model asked
+/// for before it read the owner's new words in that topic are not done, so the owner can stop
+/// them by saying so. Words count as read once a request to the model holds them, or holds words
+/// the owner said after them, so words that reach the agent late still stop the acts of a request
+/// made without them.
 #[derive(Debug, Default)]
-pub(crate) struct Heed(Mutex<VecDeque<String>>);
+pub(crate) struct Heed(Mutex<HashMap<Option<String>, VecDeque<String>>>);
 
 impl Heed {
-    /// The owner said the message with `id`, in the chat window or a chat room, and it went on to
-    /// the agent.
-    pub(crate) fn spoke(&self, id: &str) {
-        let mut unread = self.0.lock().expect("unpoisoned");
+    /// The owner said the message with `id` in `topic`, in the chat window or a chat room, and it
+    /// went on to the agent.
+    pub(crate) fn spoke(&self, topic: Option<&str>, id: &str) {
+        let mut map = self.0.lock().expect("unpoisoned");
+        let unread = map.entry(topic.map(str::to_owned)).or_default();
         if unread.len() == KEPT_UNREAD {
             unread.pop_front();
         }
         unread.push_back(id.to_owned());
     }
 
-    /// The model is asked what to do with `conversation`.
-    pub(crate) fn asked(&self, conversation: &[Entry]) {
-        let mut unread = self.0.lock().expect("unpoisoned");
+    /// The model is asked what to do with `conversation` in `topic`.
+    pub(crate) fn asked(&self, topic: Option<&str>, conversation: &[Entry]) {
+        let mut map = self.0.lock().expect("unpoisoned");
+        let Some(unread) = map.get_mut(&topic.map(str::to_owned)) else {
+            return;
+        };
         let read = unread.iter().rposition(|id| {
             conversation.iter().any(
                 |entry| matches!(entry, Entry::Heard { message, .. } if message.id.as_str() == id),
@@ -239,7 +244,12 @@ impl Heed {
     }
 
     pub(crate) fn spoke_since(&self) -> bool {
-        !self.0.lock().expect("unpoisoned").is_empty()
+        let topic = dotori_core::tool::topic();
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .get(&topic)
+            .is_some_and(|unread| !unread.is_empty())
     }
 }
 

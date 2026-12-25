@@ -21,6 +21,8 @@ pub struct ModelRequest {
     pub attached: Vec<Attached>,
     /// The IANA name of the time zone message times are shown in, or `None` for the connector's own PC.
     pub time_zone: Option<String>,
+    /// The topic whose conversation this request carries, or `None` for the default conversation.
+    pub topic: Option<String>,
 }
 
 /// Words the app adds right after one heard message. They are not part of the message.

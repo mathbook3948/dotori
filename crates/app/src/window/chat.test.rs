@@ -42,7 +42,7 @@ impl Said {
     fn watched(&mut self) -> Vec<bool> {
         let mut said = Vec::new();
         while let Ok(line) = self.0.try_recv() {
-            if let FromWindow::Watched { watched } = line {
+            if let FromWindow::Watched { watched, .. } = line {
                 said.push(watched);
             }
         }
@@ -165,6 +165,7 @@ fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext
             carried: Vec::new(),
             text: String::from("안녕"),
             id: None,
+            topic: None,
         })
     );
     view.read_with(cx, |view, cx| assert_eq!(view.input.read(cx).text(), ""));
@@ -2484,6 +2485,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
             carried: Vec::new(),
             text: String::from("내일 일정도 알려 줘"),
             id: None,
+            topic: None,
         })
     );
     assert_eq!(
@@ -2531,6 +2533,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
             files: Vec::new(),
             carried: Vec::new(),
             id: None,
+            topic: None,
         })
     );
     assert_eq!(
@@ -3135,10 +3138,13 @@ fn trying_again_keeps_the_card_until_the_model_is_called_again(cx: &mut TestAppC
     cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
 
-    assert_eq!(wired.said.try_recv().ok(), Some(FromWindow::Retry));
     assert_eq!(
         wired.said.try_recv().ok(),
-        Some(FromWindow::Retry),
+        Some(FromWindow::Retry { topic: None })
+    );
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Retry { topic: None }),
         "a second click asks again, and the agent takes only the first"
     );
     assert_eq!(
@@ -4098,6 +4104,7 @@ fn files_the_owner_drops_go_with_the_message_and_alone_are_enough_to_send(cx: &m
             ],
             carried: Vec::new(),
             id: None,
+            topic: None,
         })
     );
     view.read_with(cx, |view, _| assert!(view.drafts.is_empty()));
@@ -4527,6 +4534,7 @@ fn a_right_click_answers_dotoris_reply_and_the_message_carries_it(cx: &mut TestA
             carried: Vec::new(),
             quote: Some(quote),
             id: None,
+            topic: None,
         })
     );
     view.read_with(cx, |view, _| assert_eq!(view.replying, None));
@@ -4622,6 +4630,7 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
             carried: Vec::new(),
             quote: None,
             id: None,
+            topic: None,
         })
     );
 }
@@ -5031,7 +5040,7 @@ fn ask_card_then_a_long_conversation(
 fn reveal(wired: &Wired, at: Spot) {
     wired
         .updates
-        .send(Update::Event(ToWindow::Reveal { at }))
+        .send(Update::Event(ToWindow::Reveal { at, topic: None }))
         .expect("sent");
 }
 
