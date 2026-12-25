@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.11
+
+- On a Mac, dotori stays running when opened from its app bundle (0.1.10 exited on start because the bundle already hid it from the Dock).
+- Voice dictation is removed from the chat window and settings; the composer always shows the send button, and settings saved by an earlier version still load.
+- Pressing a picture in the chat or composer opens it large inside the window, where you can zoom, drag, step through the other pictures in the message, or open it in another app. Pictures are turned the way their camera held them.
+- You can tell dotori to fix what belongs to what in memory, and the memory graph keeps a whole visible alongside its parts.
+- A PC or phone that links while dotori is mid-reply now shows that dotori is at work, instead of looking idle until the next turn.
+- Settings lists the models offered by Antigravity when picking a coding-agent model.
+- Anthropic requests cache the stable prompt separately from changing app context, standalone summaries stay bounded, and Claude Haiku defaults to a 100k context window.
+- Stand-alone Korean jamo are drawn smaller in a font made from Kakao Small Sans.
+- Focused text fields show their caret without an extra outline, the chat header pill shows only the assistant's name, and the vault unlink note appears only for the first linked account.
+- On the phone, you can open chat pictures large, search messages and jump to recent items from the panel, drag sheets down to close them, and see each skill's site icon.
+- PCs on 0.1.10 stay linked.
+
 ## 0.1.10
 
 - dotori runs on a Linux server without a desktop. Install the server package, run `dotori join` and paste the code from a PC that already runs dotori. The server keeps dotori running and answers your phone and other PCs while your PCs are off. `dotori update` installs a new version there.
