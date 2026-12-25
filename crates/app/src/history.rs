@@ -39,6 +39,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
     let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
+    let mut cards: HashMap<&str, usize> = HashMap::new();
     for record in records {
         let at = millis(record);
         match &record.entry {
@@ -102,7 +103,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     .or_insert_with(|| message.address.clone());
                 lines.push(Some(heard(message, at)));
             }
-            Entry::SubSessionReturned { spec, outcome } => {
+            Entry::SubSessionReturned { spec, outcome, .. } => {
                 if let Some(n) = handed.iter().position(|(handed, _)| *handed == spec) {
                     let (_, line) = handed.remove(n);
                     if let Some(ToWindow::Job { ended, .. }) = &mut lines[line] {
@@ -116,12 +117,40 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
             Entry::Acted { actions, .. } => {
                 for action in actions {
                     if let Action::Delegate(spec) = action {
-                        handed.push((spec, lines.len()));
+                        if spec.job.is_some() && spec.session.is_none() {
+                            continue;
+                        }
+                        let card_id = spec.card_id();
+                        if spec.job.is_some()
+                            && !card_id.is_empty()
+                            && let Some(&line) = cards.get(card_id)
+                        {
+                            handed.push((spec, line));
+                            if let Some(ToWindow::Job {
+                                title,
+                                brief,
+                                ended,
+                                ..
+                            }) = &mut lines[line]
+                            {
+                                if !spec.title.is_empty() {
+                                    *title = spec.title.clone();
+                                }
+                                *brief = spec.brief.clone();
+                                *ended = None;
+                            }
+                            continue;
+                        }
+                        let line = lines.len();
+                        handed.push((spec, line));
+                        if !card_id.is_empty() {
+                            cards.insert(card_id, line);
+                        }
                         lines.push(Some(ToWindow::Job {
-                            id: if spec.id.is_empty() {
-                                format!("recorded-{}", lines.len())
+                            id: if card_id.is_empty() {
+                                format!("recorded-{line}")
                             } else {
-                                spec.id.clone()
+                                card_id.to_owned()
                             },
                             title: spec.title.clone(),
                             brief: spec.brief.clone(),

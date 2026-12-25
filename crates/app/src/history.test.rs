@@ -418,6 +418,7 @@ fn returned(seconds: u64, spec: &SubSessionSpec, outcome: SubSessionOutcome) -> 
         entry: Entry::SubSessionReturned {
             spec: spec.clone(),
             outcome,
+            session: None,
         },
     }
 }
@@ -481,6 +482,114 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 }),
             },
         ]
+    );
+}
+
+#[test]
+fn a_resumed_job_reuses_its_original_card_in_place() {
+    let first = SubSessionSpec {
+        id: String::from("job-a"),
+        title: String::from("Weather"),
+        brief: String::from("Check Saturday."),
+        ..SubSessionSpec::default()
+    };
+    let resumed = SubSessionSpec {
+        id: String::from("job-a-2"),
+        job: Some(String::from("job-a")),
+        session: Some(String::from("sess-1")),
+        title: String::from("Weather"),
+        brief: String::from("Check Sunday too."),
+        ..SubSessionSpec::default()
+    };
+    let open = lines(&[
+        handed(10, &first),
+        returned(
+            20,
+            &first,
+            SubSessionOutcome::Finished(String::from("sunny")),
+        ),
+        heard(25, 0, "app", "main", "owner", "일요일도 봐줘"),
+        handed(30, &resumed),
+    ]);
+    assert_eq!(
+        open,
+        vec![
+            ToWindow::Job {
+                id: String::from("job-a"),
+                title: String::from("Weather"),
+                brief: String::from("Check Sunday too."),
+                at: 10_000,
+                ended: None,
+            },
+            ToWindow::Owner {
+                text: String::from("일요일도 봐줘"),
+                files: Vec::new(),
+                quote: None,
+                at: 25_000,
+            },
+        ]
+    );
+    let closed = lines(&[
+        handed(10, &first),
+        returned(
+            20,
+            &first,
+            SubSessionOutcome::Finished(String::from("sunny")),
+        ),
+        handed(30, &resumed),
+        returned(
+            40,
+            &resumed,
+            SubSessionOutcome::Finished(String::from("rainy")),
+        ),
+    ]);
+    assert_eq!(
+        closed,
+        vec![ToWindow::Job {
+            id: String::from("job-a"),
+            title: String::from("Weather"),
+            brief: String::from("Check Sunday too."),
+            at: 10_000,
+            ended: Some(JobEnd {
+                at: 40_000,
+                finished: true,
+            }),
+        }]
+    );
+    let rejected = SubSessionSpec {
+        id: String::from("job-a-3"),
+        job: Some(String::from("job-a")),
+        session: None,
+        title: String::from("Weather"),
+        brief: String::from("Should not replace"),
+        ..SubSessionSpec::default()
+    };
+    let untouched = lines(&[
+        handed(10, &first),
+        returned(
+            20,
+            &first,
+            SubSessionOutcome::Finished(String::from("sunny")),
+        ),
+        handed(30, &rejected),
+        returned(
+            31,
+            &rejected,
+            SubSessionOutcome::Failed(String::from("cannot resume")),
+        ),
+    ]);
+    assert_eq!(
+        untouched,
+        vec![ToWindow::Job {
+            id: String::from("job-a"),
+            title: String::from("Weather"),
+            brief: String::from("Check Saturday."),
+            at: 10_000,
+            ended: Some(JobEnd {
+                at: 20_000,
+                finished: true,
+            }),
+        }]
     );
 }
 

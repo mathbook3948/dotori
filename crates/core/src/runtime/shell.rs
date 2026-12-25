@@ -354,13 +354,14 @@ impl Shell {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
                 self.tasks.spawn(asked_from(origin, async move {
-                    let outcome = caught(|| runner.run(spec))
+                    let reply = caught(|| runner.run(spec))
                         .await
-                        .unwrap_or_else(SubSessionOutcome::Failed);
+                        .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into());
                     let _ = tx
                         .send(Event::SubSessionDone {
                             sub_session,
-                            outcome,
+                            outcome: reply.outcome,
+                            session: reply.session,
                         })
                         .await;
                 }));

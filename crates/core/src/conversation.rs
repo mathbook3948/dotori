@@ -68,6 +68,7 @@ pub enum Entry {
     SubSessionReturned {
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
+        session: Option<String>,
     },
     /// An action core could not carry out, such as a reply to a thread it never heard from.
     Refused(Action),

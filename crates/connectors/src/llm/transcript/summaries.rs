@@ -76,7 +76,7 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
             }
             vec![tagged("tool_result", &attributes, &clip(body))]
         }
-        Entry::SubSessionReturned { spec, outcome } => {
+        Entry::SubSessionReturned { spec, outcome, .. } => {
             let (status, text) = sub_session_result(outcome);
             vec![tagged(
                 "sub_session",

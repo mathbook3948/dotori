@@ -331,6 +331,34 @@ impl ChatView {
     }
 
     fn show(&mut self, event: ToWindow, now: Instant) {
+        if let ToWindow::Job {
+            id,
+            title,
+            brief,
+            ended,
+            ..
+        } = &event
+            && !id.is_empty()
+            && let Some(ToWindow::Job {
+                title: known_title,
+                brief: known_brief,
+                ended: known_ended,
+                ..
+            }) = self
+                .lines
+                .iter_mut()
+                .find(|line| matches!(line, ToWindow::Job { id: known, .. } if known == id))
+        {
+            if !title.is_empty() {
+                *known_title = title.clone();
+            }
+            *known_brief = brief.clone();
+            *known_ended = *ended;
+            if ended.is_none() && self.jobs.get(id).is_some_and(|now| now.ended.is_some()) {
+                self.jobs.remove(id);
+            }
+            return;
+        }
         if let ToWindow::Traffic { channel, text, .. } = &event
             && channel == DECISION
             && self.ran.values().any(|ran| ran.trim() == text.trim())

@@ -93,9 +93,9 @@ impl Hearers {
                 }
                 continue;
             }
-            if let Some((spec, outcome)) = handoff::heard(&heard.message) {
+            if let Some((spec, outcome, session)) = handoff::heard(&heard.message) {
                 let handoff = Arc::clone(&self.handoff);
-                tokio::spawn(async move { handoff.show(spec, outcome).await });
+                tokio::spawn(async move { handoff.show(spec, outcome, session).await });
                 continue;
             }
             self.settings_copies.hear(&self.linked, &heard);

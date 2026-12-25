@@ -57,13 +57,18 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             }
             element("message", &attributes, &inner)
         }
-        Entry::SubSessionReturned { spec, outcome } => {
+        Entry::SubSessionReturned {
+            spec,
+            outcome,
+            session,
+        } => {
             let (status, text) = sub_session_result(outcome);
-            tagged(
-                "sub_session",
-                &[("title", &spec.title), ("status", status)],
-                text,
-            )
+            let mut attributes = vec![("title", spec.title.as_str()), ("status", status)];
+            let job = spec.card_id();
+            if session.is_some() && !job.is_empty() {
+                attributes.push(("job", job));
+            }
+            tagged("sub_session", &attributes, text)
         }
         Entry::Refused(Action::Say {
             thread, content, ..

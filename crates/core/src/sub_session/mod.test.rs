@@ -23,6 +23,7 @@ fn returned(spec: SubSessionSpec) -> Entry {
     Entry::SubSessionReturned {
         spec,
         outcome: SubSessionOutcome::Finished(String::from("done")),
+        session: None,
     }
 }
 

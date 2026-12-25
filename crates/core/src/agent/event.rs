@@ -47,6 +47,7 @@ pub(crate) enum Event {
     SubSessionDone {
         sub_session: SubSessionId,
         outcome: SubSessionOutcome,
+        session: Option<String>,
     },
     DeliveryDone {
         thread: ThreadRef,
@@ -61,6 +62,7 @@ pub(crate) enum Event {
     SubSessionReturned {
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
+        session: Option<String>,
         record: bool,
         ack: u64,
     },

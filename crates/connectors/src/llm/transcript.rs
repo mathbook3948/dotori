@@ -388,6 +388,9 @@ impl Builder {
                     if let Some(folder) = &spec.folder {
                         input["folder"] = serde_json::json!(folder);
                     }
+                    if let Some(job) = &spec.job {
+                        input["job"] = serde_json::json!(job);
+                    }
                     (String::from(DELEGATE), input.to_string())
                 }
                 Action::UseTool(call) => (call.name.clone(), call.input.clone()),

@@ -73,7 +73,8 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         Event::SubSessionDone {
             sub_session,
             outcome,
-        } => on_sub_session_done(state, sub_session, outcome),
+            session,
+        } => on_sub_session_done(state, sub_session, outcome, session),
         Event::DeliveryDone {
             thread,
             place,
@@ -84,9 +85,10 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         Event::SubSessionReturned {
             spec,
             outcome,
+            session,
             record,
             ack,
-        } => on_returned(state, spec, outcome, record, ack),
+        } => on_returned(state, spec, outcome, session, record, ack),
         Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
@@ -529,6 +531,7 @@ fn stop(state: &mut AgentState) -> Effect {
             outcome: SubSessionOutcome::Failed(String::from(
                 "stopped: the main session stopped running on this PC",
             )),
+            session: None,
         });
     }
     Effect::Stop

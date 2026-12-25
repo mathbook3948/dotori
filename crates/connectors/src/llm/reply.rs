@@ -64,12 +64,15 @@ struct SayInput {
 
 #[derive(Deserialize)]
 struct DelegateInput {
+    #[serde(default)]
     title: String,
     brief: String,
     #[serde(default)]
     folder: Option<String>,
     #[serde(default)]
     provider: Option<String>,
+    #[serde(default)]
+    job: Option<String>,
 }
 
 pub(crate) fn decide(uses: Vec<Use>) -> Decided {
@@ -117,6 +120,13 @@ fn action_of(call: &Use) -> Result<Action, String> {
             if input.brief.trim().is_empty() {
                 return Err(String::from("`brief` is empty"));
             }
+            let job = input
+                .job
+                .map(|job| job.trim().to_owned())
+                .filter(|job| !job.is_empty());
+            if job.is_none() && input.title.trim().is_empty() {
+                return Err(String::from("`title` is empty"));
+            }
             Ok(Action::Delegate(SubSessionSpec {
                 title: input.title,
                 brief: input.brief,
@@ -128,6 +138,7 @@ fn action_of(call: &Use) -> Result<Action, String> {
                     .provider
                     .map(|provider| provider.trim().to_owned())
                     .filter(|provider| !provider.is_empty()),
+                job,
                 ..SubSessionSpec::default()
             }))
         }
@@ -189,11 +200,13 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  change.\n\
                  Hand off everything else. Once what you do yourself goes past those limits, stop \
                  and hand off the rest, with what you found so far in the brief.\n\
+                 To continue a finished job in the same sub-session context, pass its `job` id \
+                 from `<sub_session>` with only the follow-up `brief`.\n\
                  To choose its PC and provider, call list_providers first and name one by its \
                  id. The folder is on that provider's PC.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job. The owner can read it beside the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."}},"required":["title","brief"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in. Required for a new job; leave it out when continuing a `job`."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job, or the follow-up request when continuing a `job`. The owner can read it beside the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."},"job":{"type":"string","description":"The `job` id from an earlier `<sub_session>` to resume in the same coding-agent session. Leave out title, folder, and provider when continuing."}},"required":["brief"],"additionalProperties":false}"#,
             ),
         },
     ];

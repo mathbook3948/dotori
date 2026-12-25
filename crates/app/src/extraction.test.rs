@@ -191,6 +191,7 @@ impl Setup {
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),
+            session: None,
         })
         .await;
     }

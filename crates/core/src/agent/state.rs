@@ -101,6 +101,7 @@ impl AgentState {
             state.conversation.push(Entry::SubSessionReturned {
                 spec,
                 outcome: SubSessionOutcome::Failed(stopped.clone()),
+                session: None,
             });
         }
         state

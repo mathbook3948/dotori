@@ -30,6 +30,7 @@ const INIT_ID: &str = "dotori-init";
 /// A session with `claude --print`, which takes its instructions and tools on the command line.
 pub(crate) struct Session {
     only: Option<Arc<Server>>,
+    session: Option<String>,
 }
 
 impl Session {
@@ -42,6 +43,7 @@ impl Session {
         W: AsyncWrite + Unpin,
     {
         let only = opening.only.cloned();
+        let session = opening.resume.map(str::to_owned);
         if only.is_some() {
             wire.send(json!({
                 "type": "control_request",
@@ -50,7 +52,11 @@ impl Session {
             }))
             .await?;
         }
-        Ok(Self { only })
+        Ok(Self { only, session })
+    }
+
+    pub(crate) fn id(&self) -> Option<&str> {
+        self.session.as_deref()
     }
 
     /// Writes `prompt` as one user message, answers what the agent asks until its result, and
@@ -84,6 +90,13 @@ impl Session {
         let agent = wire.agent.clone();
         loop {
             let message = wire.receive(&mut turn).await?;
+            if let Some(id) = message
+                .get("session_id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
+                self.session = Some(id.to_owned());
+            }
             match message.get("type").and_then(Value::as_str) {
                 Some("control_request") => {
                     let only = self.only.as_deref();
