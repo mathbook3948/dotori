@@ -325,10 +325,10 @@ export function connectionStore(
           receivers.delete(receive);
         };
       },
-      say: (text, quote, carried, id) =>
-        current?.say(text, quote, carried, id) ?? false,
+      say: (text, quote, carried, id, topic) =>
+        current?.say(text, quote, carried, id, topic) ?? false,
       decide: (id, ok) => current?.decide(id, ok) ?? false,
-      retry: () => current?.retry() ?? false,
+      retry: (topic) => current?.retry(topic) ?? false,
       answerForm: (id, values) => current?.answerForm(id, values) ?? false,
       watchScreen: () => current?.watchScreen() ?? false,
       nextFrame: () => current?.nextFrame() ?? false,
@@ -350,8 +350,11 @@ export function connectionStore(
       setSetting: (part, row, value, was) =>
         current?.setSetting(part, row, value, was) ?? false,
       usage: (span) => current?.usage(span) ?? false,
-      watched: (watched) => current?.watched(watched) ?? false,
+      watched: (watched, topic) => current?.watched(watched, topic) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,
+      openTopic: (topic) => current?.openTopic(topic) ?? false,
+      addTopic: (name) => current?.addTopic(name) ?? false,
+      removeTopic: (id) => current?.removeTopic(id) ?? false,
       close() {
         receivers.clear();
       },

@@ -13,6 +13,7 @@ import {
   type LinkEvent,
   type Quote,
   type Room,
+  type TopicInfo,
 } from "../link/link";
 import { daysOf } from "./days";
 import { going } from "./jobs";
@@ -185,7 +186,32 @@ export type Chat = {
   readonly jobs: ReadonlyMap<string, JobNow>;
   readonly opened: string | null;
   readonly clock: number;
+  readonly topic: string | null;
+  readonly topics: readonly TopicInfo[];
+  readonly defaultUnread: boolean;
+  readonly topicMenu: boolean;
 };
+
+export function activeTopicName(
+  topic: string | null,
+  topics: readonly TopicInfo[],
+): string | null {
+  if (topic === null) {
+    return null;
+  }
+  return topics.find((item) => item.id === topic)?.name ?? null;
+}
+
+export function hasOtherUnreadTopic(
+  topic: string | null,
+  topics: readonly TopicInfo[],
+  defaultUnread: boolean,
+): boolean {
+  if (topic !== null && defaultUnread) {
+    return true;
+  }
+  return topics.some((item) => item.id !== topic && item.unread);
+}
 
 export type ChatStore = {
   readonly subscribe: (listener: () => void) => () => void;
@@ -209,6 +235,10 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
+  readonly toggleTopicMenu: () => void;
+  readonly closeTopicMenu: () => void;
+  readonly openTopic: (topic: string | null) => void;
+  readonly addTopic: (name: string) => boolean;
 };
 
 const EMPTY: Chat = {
@@ -229,6 +259,10 @@ const EMPTY: Chat = {
   jobs: new Map(),
   opened: null,
   clock: 0,
+  topic: null,
+  topics: [],
+  defaultUnread: false,
+  topicMenu: false,
 };
 
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
@@ -249,6 +283,7 @@ type Unheard = {
   readonly text: string;
   readonly quote: Quote | null;
   readonly carried: readonly Carried[];
+  readonly topic: string | null;
 };
 
 export function chatStore(
@@ -488,7 +523,25 @@ export function chatStore(
         rooms: chat.rooms,
         jobs: chat.jobs,
         opened: chat.opened,
+        topic: chat.topic,
+        topics: chat.topics,
+        defaultUnread: chat.defaultUnread,
+        topicMenu: chat.topicMenu,
       });
+    } else if (event.kind === "topics") {
+      const activeGone =
+        chat.topic !== null &&
+        !event.list.some((item) => item.id === chat.topic);
+      change({
+        ...chat,
+        topics: event.list,
+        defaultUnread: event.defaultUnread,
+        topic: activeGone ? null : chat.topic,
+      });
+    } else if (event.kind === "topic") {
+      if (event.topic !== chat.topic) {
+        change({ ...chat, topic: event.topic });
+      }
     } else if (event.kind === "working") {
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
@@ -505,8 +558,8 @@ export function chatStore(
       }
     } else if (event.kind === "closed") {
       carrying = new Map();
-      if (chat.working) {
-        change({ ...chat, working: false });
+      if (chat.working || chat.topic !== null || chat.topicMenu) {
+        change({ ...chat, working: false, topic: null, topicMenu: false });
       }
     }
   }
@@ -516,7 +569,7 @@ export function chatStore(
       unheard = [];
     }
     for (const sent of unheard) {
-      link.say(sent.text, sent.quote, sent.carried, sent.id);
+      link.say(sent.text, sent.quote, sent.carried, sent.id, sent.topic);
     }
   }
 
@@ -552,10 +605,10 @@ export function chatStore(
       keepTicking(chat);
       heard ??=
         back?.addEventListener("hardwareBackPress", () => {
-          if (chat.looked === null && chat.held === null) {
+          if (chat.looked === null && chat.held === null && !chat.topicMenu) {
             return false;
           }
-          change({ ...chat, looked: null, held: null });
+          change({ ...chat, looked: null, held: null, topicMenu: false });
           return true;
         }) ?? null;
       close ??= link.open((event) => {
@@ -610,12 +663,13 @@ export function chatStore(
       ]);
       named += 1;
       const id = `${now().getTime().toString(36)}-${named.toString(36)}-${Math.random().toString(36).slice(2)}`;
-      if (!link.say(said, quote, carried, id)) {
+      const topic = chat.topic;
+      if (!link.say(said, quote, carried, id, topic)) {
         carrying = waiting;
         return false;
       }
       if (names) {
-        unheard = [...unheard, { id, text: said, quote, carried }];
+        unheard = [...unheard, { id, text: said, quote, carried, topic }];
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
         change({ ...chat, replying: null, drafts: [], tooLarge: false });
@@ -656,6 +710,35 @@ export function chatStore(
       if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
+    },
+    toggleTopicMenu() {
+      change({ ...chat, topicMenu: !chat.topicMenu, held: null });
+    },
+    closeTopicMenu() {
+      if (chat.topicMenu) {
+        change({ ...chat, topicMenu: false });
+      }
+    },
+    openTopic(topic) {
+      if (topic === chat.topic) {
+        if (chat.topicMenu) {
+          change({ ...chat, topicMenu: false });
+        }
+        return;
+      }
+      if (link.openTopic(topic)) {
+        change({ ...chat, topic, topicMenu: false, replying: null });
+      } else if (chat.topicMenu) {
+        change({ ...chat, topicMenu: false });
+      }
+    },
+    addTopic(name) {
+      const trimmed = name.trim();
+      if (trimmed === "" || !link.addTopic(trimmed)) {
+        return false;
+      }
+      change({ ...chat, topicMenu: false });
+      return true;
     },
     detach(id) {
       change({
@@ -737,7 +820,7 @@ export function chatStore(
         last.card.kind !== "failed" ||
         last.card.tried !== "no" ||
         last.card.failure === "key" ||
-        !link.retry()
+        !link.retry(chat.topic)
       ) {
         return;
       }

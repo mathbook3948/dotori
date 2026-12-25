@@ -28,9 +28,14 @@ import {
   screenLine,
   WATCH_SCREEN,
   RETRY,
+  addTopicLine,
+  openTopicLine,
+  removeTopicLine,
+  retryLine,
   rustLink,
   rustPairing,
   sayLine,
+  watchedLine,
   type RustCalls,
 } from "./rust";
 import { DEVICE, memoryVault, PC, type Vault } from "./vault";
@@ -1409,5 +1414,91 @@ test("the PCs the phone may open read with where each is, and nonsense is left o
       { key: "b", name: "Laptop", address: null },
     ],
     gone: ["c"],
+  });
+});
+
+test("topic events and commands match the PC wire format", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "topics",
+        list: [
+          {
+            id: "work",
+            name: "업무",
+            preview: "정리했어요",
+            last_at: 100,
+            unread: true,
+          },
+          {
+            id: "life",
+            name: "생활",
+            preview: null,
+            last_at: 0,
+            unread: false,
+          },
+          { id: "", name: "empty" },
+        ],
+        default_unread: true,
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "topics",
+    list: [
+      {
+        id: "work",
+        name: "업무",
+        preview: "정리했어요",
+        lastAt: 100,
+        unread: true,
+      },
+      { id: "life", name: "생활", preview: null, lastAt: 0, unread: false },
+    ],
+    defaultUnread: true,
+  });
+
+  expect(heardEvent('{"kind":"topic","topic":"work"}', "2", read)).toEqual({
+    kind: "topic",
+    topic: "work",
+  });
+  expect(heardEvent('{"kind":"topic"}', "3", read)).toEqual({
+    kind: "topic",
+    topic: null,
+  });
+
+  expect(JSON.parse(openTopicLine("work"))).toEqual({
+    kind: "open_topic",
+    topic: "work",
+  });
+  expect(JSON.parse(openTopicLine(null))).toEqual({
+    kind: "open_topic",
+  });
+  expect(JSON.parse(addTopicLine("여행"))).toEqual({
+    kind: "add_topic",
+    name: "여행",
+  });
+  expect(JSON.parse(removeTopicLine("work"))).toEqual({
+    kind: "remove_topic",
+    id: "work",
+  });
+  expect(JSON.parse(sayLine("hello", null, [], "m1", "work"))).toEqual({
+    kind: "say",
+    text: "hello",
+    id: "m1",
+    topic: "work",
+  });
+  expect(JSON.parse(retryLine("work"))).toEqual({
+    kind: "retry",
+    topic: "work",
+  });
+  expect(JSON.parse(retryLine(null))).toEqual({
+    kind: "retry",
+  });
+  expect(JSON.parse(watchedLine(true, "work"))).toEqual({
+    kind: "watched",
+    watched: true,
+    topic: "work",
   });
 });

@@ -730,6 +730,35 @@ export function fakeLink(
     },
     watched: () => true,
     notices: () => true,
+    openTopic(topic) {
+      setTimeout(() => {
+        tell({ kind: "again" });
+        tell({ kind: "topic", topic });
+        tell({ kind: "live", at: Date.now() });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    addTopic(name) {
+      const trimmed = name.trim();
+      if (trimmed === "") {
+        return false;
+      }
+      const id = `topic-${String(Date.now())}`;
+      setTimeout(() => {
+        tell({
+          kind: "topics",
+          list: [
+            { id, name: trimmed, preview: null, lastAt: null, unread: false },
+          ],
+          defaultUnread: false,
+        });
+        tell({ kind: "again" });
+        tell({ kind: "topic", topic: id });
+        tell({ kind: "live", at: Date.now() });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    removeTopic: () => true,
     splitFact(id) {
       split.add(id);
       const taken = [...SAMPLE_FACTS.values()]
