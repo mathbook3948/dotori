@@ -159,7 +159,10 @@ jobs:
   report:
     name: Open an issue while nightly fails, and close it once nightly passes again
     needs: [mobile-windows, android-windows, ios]
-    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || !(contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped'))) }}
+    if: >-
+      always() && github.event_name == 'schedule'
+      && ((needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.ios.result == 'failure')
+      || (needs.mobile-windows.result == 'success' && needs.android-windows.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -168,7 +171,7 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          RESULT: ${{ (needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.ios.result == 'failure') && 'failure' || 'success' }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TITLE: The nightly workflow fails on main
         run: |

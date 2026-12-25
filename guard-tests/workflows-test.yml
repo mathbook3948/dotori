@@ -20,3 +20,49 @@ invalid:
         uses: "./.github/workflows/publish.yml"
         with:
           tag: v1
+---
+id: needs-result-wildcard
+valid:
+  - |
+    jobs:
+      report:
+        needs: [a, b]
+        if: always() && (needs.a.result == 'failure' || needs.b.result == 'failure')
+invalid:
+  - |
+    jobs:
+      report:
+        needs: [a, b]
+        if: ${{ always() && contains(needs.*.result, 'failure') }}
+  - |
+    steps:
+      - env:
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+---
+id: failure-check-without-status-function
+valid:
+  - |
+    jobs:
+      report:
+        needs: [scope, check]
+        if: >-
+          always() && github.event_name == 'push'
+          && (needs.scope.result == 'failure' || needs.check.result == 'failure')
+  - |
+    jobs:
+      report:
+        needs: [check]
+        if: ${{ failure() && needs.check.result == 'failure' }}
+invalid:
+  - |
+    jobs:
+      report:
+        needs: [scope, check]
+        if: ${{ github.event_name == 'push' && needs.check.result == 'failure' }}
+  - |
+    jobs:
+      report:
+        needs: [scope, check]
+        if: >-
+          github.event_name == 'push'
+          && (needs.check.result == 'failure' || needs.check.result == 'success')

@@ -470,8 +470,11 @@ jobs:
 
   report:
     name: Open an issue while main fails, and close it once main passes again
-    needs: [scope, mobile, native, android, ios]
-    if: ${{ always() && github.event_name == 'push' && (contains(needs.*.result, 'failure') || !(contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped'))) }}
+    needs: [scope, mobile, native, android, turn, ios]
+    if: >-
+      always() && github.event_name == 'push'
+      && ((needs.scope.result == 'failure' || needs.mobile.result == 'failure' || needs.native.result == 'failure' || needs.android.result == 'failure' || needs.turn.result == 'failure' || needs.ios.result == 'failure')
+      || (needs.scope.result == 'success' && needs.mobile.result == 'success' && needs.native.result == 'success' && needs.android.result == 'success' && needs.turn.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -480,7 +483,7 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          RESULT: ${{ (needs.scope.result == 'failure' || needs.mobile.result == 'failure' || needs.native.result == 'failure' || needs.android.result == 'failure' || needs.turn.result == 'failure' || needs.ios.result == 'failure') && 'failure' || 'success' }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SUBJECT: ${{ github.event.head_commit.message }}
           TITLE: The mobile workflow fails on main

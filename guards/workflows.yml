@@ -41,3 +41,35 @@ rule:
     has:
       kind: block_mapping_pair
       regex: secrets:\s*inherit
+---
+id: needs-result-wildcard
+language: yaml
+severity: error
+message: "Check each direct `needs.<job>.result` explicitly; `needs.*.result` includes transitive jobs such as skipped pull-request-only gates."
+files:
+  - .github/workflows/*.yml
+rule:
+  kind: block_mapping_pair
+  has:
+    field: value
+    regex: needs\.\*\.result
+---
+id: failure-check-without-status-function
+language: yaml
+severity: error
+message: "A workflow `if:` that checks `result == 'failure'` must call `always()` or `failure()`, otherwise GitHub Actions prepends `success()` and skips the job on failure."
+files:
+  - .github/workflows/*.yml
+rule:
+  kind: block_mapping_pair
+  all:
+    - has:
+        field: key
+        regex: ^if$
+    - has:
+        field: value
+        regex: \.result\s*==\s*['"]failure['"]
+  not:
+    has:
+      field: value
+      regex: (always|failure)\(\)
