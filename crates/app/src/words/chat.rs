@@ -248,6 +248,10 @@ pub(crate) struct Chat {
     pub(crate) keep_id: &'static str,
     /// The button that opens the drawer of routines, memory, skills and the settings.
     pub(crate) menu: &'static str,
+    /// The action at the bottom of the topic menu that creates a new topic.
+    pub(crate) new_topic: &'static str,
+    /// The placeholder of the inline field for a new topic's name.
+    pub(crate) new_topic_name: &'static str,
     /// The heading of the drawer's routines that run next.
     pub(crate) side_routines: &'static str,
     /// The heading of the drawer's newest remembered facts.
@@ -547,6 +551,8 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_account: |host| format!("{host} 계정을 금고에 저장"),
     keep_id: "저장할 아이디",
     menu: "메뉴",
+    new_topic: "새 주제",
+    new_topic_name: "주제 이름",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
@@ -860,6 +866,8 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_account: |host| format!("Save the {host} account in the vault"),
     keep_id: "Username to save",
     menu: "Menu",
+    new_topic: "New topic",
+    new_topic_name: "Topic name",
     side_routines: "Upcoming routines",
     side_remembered: "Recent memories",
     side_skills: "Recent skills",

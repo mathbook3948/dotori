@@ -18,11 +18,12 @@ impl ChatView {
             return;
         }
         let watched = window.is_window_active() && self.showing == Showing::Chat;
-        if self.watched_sent != Some(watched) {
-            self.watched_sent = Some(watched);
+        let state = (watched, self.topic.clone());
+        if self.watched_sent.as_ref() != Some(&state) {
+            self.watched_sent = Some(state);
             let _ = self.say.send(FromWindow::Watched {
                 watched,
-                topic: None,
+                topic: self.topic.clone(),
             });
         }
     }

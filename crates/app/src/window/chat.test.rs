@@ -5292,3 +5292,164 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
         ));
     });
 }
+
+#[gpui::test]
+fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![
+                TopicInfo {
+                    id: String::from("t1"),
+                    name: String::from("가계부 앱 개발"),
+                    preview: Some(String::from("로그인 화면 고치기를 끝냈어요")),
+                    last_at: None,
+                    unread: true,
+                },
+                TopicInfo {
+                    id: String::from("t2"),
+                    name: String::from("이사 준비"),
+                    preview: None,
+                    last_at: None,
+                    unread: false,
+                },
+            ],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.topic, None);
+        assert_eq!(view.active_topic_name(), None);
+        assert!(view.has_other_unread_topic());
+        assert!(!view.topic_menu);
+    });
+    assert!(cx.debug_bounds("topic-unread").is_some());
+
+    click(cx, "topic-toggle");
+    view.read_with(cx, |view, _| assert!(view.topic_menu));
+    assert!(cx.debug_bounds("topic-menu").is_some());
+    assert!(cx.debug_bounds("topic-row-t1").is_some());
+
+    click(cx, "topic-row-t1");
+    view.read_with(cx, |view, _| {
+        assert!(!view.topic_menu);
+        assert_eq!(view.topic.as_deref(), Some("t1"));
+        assert_eq!(view.active_topic_name(), Some("가계부 앱 개발"));
+        assert!(!view.has_other_unread_topic());
+    });
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::OpenTopic {
+            topic: Some(String::from("t1")),
+        })
+    );
+
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![
+                TopicInfo {
+                    id: String::from("t1"),
+                    name: String::from("가계부 앱 개발"),
+                    preview: Some(String::from("로그인 화면 고치기를 끝냈어요")),
+                    last_at: None,
+                    unread: false,
+                },
+                TopicInfo {
+                    id: String::from("t2"),
+                    name: String::from("이사 준비"),
+                    preview: None,
+                    last_at: None,
+                    unread: false,
+                },
+            ],
+            default_unread: true,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topic {
+            topic: Some(String::from("t1")),
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 2 }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.topic.as_deref(), Some("t1"));
+        assert!(view.has_other_unread_topic());
+    });
+
+    type_and_send(&view, cx, "테스트 돌려 줘");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Say {
+            text: String::from("테스트 돌려 줘"),
+            files: Vec::new(),
+            carried: Vec::new(),
+            quote: None,
+            id: None,
+            topic: Some(String::from("t1")),
+        })
+    );
+
+    wired
+        .updates
+        .send(failed(Failure::Busy, "overloaded"))
+        .expect("sent");
+    cx.run_until_parked();
+    click(cx, "failure-retry");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Retry {
+            topic: Some(String::from("t1")),
+        })
+    );
+}
+
+#[gpui::test]
+fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    click(cx, "topic-toggle");
+    click(cx, "topic-add");
+    view.read_with(cx, |view, _| {
+        assert!(view.topic_menu);
+        assert!(view.topic_adding);
+    });
+
+    cx.simulate_input("일본 여행");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::AddTopic {
+            name: String::from("일본 여행"),
+        })
+    );
+    view.read_with(cx, |view, _| {
+        assert!(!view.topic_menu);
+        assert!(!view.topic_adding);
+    });
+}

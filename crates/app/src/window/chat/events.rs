@@ -167,6 +167,13 @@ impl ChatView {
             jump: None,
             latest_fade: None,
             watched_sent: None,
+            topic: None,
+            topics: Vec::new(),
+            default_unread: false,
+            topic_menu: false,
+            topic_menu_focus: cx.focus_handle(),
+            topic_adding: false,
+            topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
             find: None,
             looking: None,
             finding: None,
@@ -214,6 +221,9 @@ impl ChatView {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
                 self.working_shown = false;
+                self.topic = None;
+                self.topic_menu = false;
+                self.topic_adding = false;
                 return;
             }
             Update::Gone => return,
@@ -257,7 +267,25 @@ impl ChatView {
             }
             ToWindow::Reveal { at, .. } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
-            ToWindow::Topics { .. } | ToWindow::Topic { .. } => {}
+            ToWindow::Topics {
+                list,
+                default_unread,
+            } => {
+                self.topics = list;
+                self.default_unread = default_unread;
+                if let Some(active) = self.topic.as_deref()
+                    && !self.topics.iter().any(|topic| topic.id == active)
+                {
+                    self.topic = None;
+                    self.watched_sent = None;
+                }
+            }
+            ToWindow::Topic { topic } => {
+                if self.topic != topic {
+                    self.topic = topic;
+                    self.watched_sent = None;
+                }
+            }
             ToWindow::JobNow { now } => {
                 self.jobs.insert(now.id.clone(), now);
             }

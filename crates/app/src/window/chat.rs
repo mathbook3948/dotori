@@ -12,6 +12,7 @@ use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
 use dotori_link::window::JobNow;
 use dotori_link::window::ToWindow;
+use dotori_link::window::TopicInfo;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -231,7 +232,14 @@ pub(crate) struct ChatView {
     replying: Option<QuoteForm>,
     jump: Option<Jump>,
     latest_fade: Option<Fold>,
-    watched_sent: Option<bool>,
+    watched_sent: Option<(bool, Option<String>)>,
+    topic: Option<String>,
+    topics: Vec<TopicInfo>,
+    default_unread: bool,
+    topic_menu: bool,
+    topic_menu_focus: FocusHandle,
+    topic_adding: bool,
+    topic_input: Entity<TextInput>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -665,6 +673,8 @@ impl Render for ChatView {
         };
         let drawer = self.drawer_shown(window, now);
         let canvas = Hsla::from(theme.canvas);
+        let active_topic = self.active_topic_name().map(str::to_owned);
+        let other_unread = self.has_other_unread_topic();
         let (strip, body) = match settings {
             Some(settings) => (Some(strip), settings),
             None => (
@@ -676,7 +686,13 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme))
+                    .child(head(
+                        self.head.clone(),
+                        active_topic.as_deref(),
+                        other_unread,
+                        &theme,
+                        cx,
+                    ))
                     .children(self.kept_card())
                     .children(self.find_card())
                     .children(self.looking.clone())
@@ -730,7 +746,8 @@ impl Render for ChatView {
             )
             .children(strip)
             .child(body)
-            .children(self.line_menu(&theme, cx));
+            .children(self.line_menu(&theme, cx))
+            .children(self.topic_menu_view(&theme, window, cx));
         frame.resizable(root).into_any_element()
     }
 }
@@ -893,6 +910,7 @@ mod line_menu;
 mod page_card;
 mod pages;
 mod tool_lines;
+mod topic_menu;
 mod transcript;
 mod watch;
 
