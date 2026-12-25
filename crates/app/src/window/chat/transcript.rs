@@ -333,6 +333,8 @@ impl ChatView {
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
+            | ToWindow::Topics { .. }
+            | ToWindow::Topic { .. }
             | ToWindow::Quitting => {
                 return None;
             }

@@ -45,6 +45,7 @@ fn heard(seconds: u64, thread: u32, channel: &str, place: &str, who: &str, text:
                 pc: None,
             },
         },
+        topic: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn said(seconds: u64, says: &[(u32, &str, bool)]) -> Record {
             answered: 0,
             trace: None,
         },
+        topic: None,
     }
 }
 
@@ -122,6 +124,7 @@ fn failed(seconds: u64, thread: u32, text: &str) -> Record {
             text: text.to_owned(),
             detail: String::from("gone"),
         },
+        topic: None,
     }
 }
 
@@ -196,6 +199,7 @@ fn called(seconds: u64, call: &str, tool: &str) -> [Record; 2] {
                 answered: 0,
                 trace: None,
             },
+            topic: None,
         },
         Record {
             at: at(seconds),
@@ -203,6 +207,7 @@ fn called(seconds: u64, call: &str, tool: &str) -> [Record; 2] {
                 call: ToolCallId::new(call),
                 result: Ok(waiting()),
             },
+            topic: None,
         },
     ]
 }
@@ -353,6 +358,7 @@ fn a_model_failure_comes_back_with_its_cause_and_time() {
                 failure: Failure::Missing,
                 detail: String::from("not found"),
             },
+            topic: None,
         },
     ];
 
@@ -388,6 +394,7 @@ fn a_file_dotori_sent_here_comes_back_with_its_words() {
                 answered: 0,
                 trace: None,
             },
+            topic: None,
         },
     ];
 
@@ -409,6 +416,7 @@ fn handed(seconds: u64, spec: &SubSessionSpec) -> Record {
             answered: 0,
             trace: None,
         },
+        topic: None,
     }
 }
 
@@ -420,6 +428,7 @@ fn returned(seconds: u64, spec: &SubSessionSpec, outcome: SubSessionOutcome) -> 
             outcome,
             session: None,
         },
+        topic: None,
     }
 }
 

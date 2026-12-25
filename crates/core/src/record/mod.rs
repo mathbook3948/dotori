@@ -7,9 +7,11 @@ use crate::conversation::Entry;
 
 /// One line of the main session with the time core recorded it.
 /// The entry carries the channel, place, sender, and role of what was heard.
+/// `topic` is `None` for the default conversation and `Some(id)` for a named topic.
 #[derive(Clone, Debug)]
 pub struct Record {
     pub at: SystemTime,
+    pub topic: Option<String>,
     pub entry: Entry,
 }
 

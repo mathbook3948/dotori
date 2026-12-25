@@ -179,7 +179,10 @@ fn lines(
                     continue;
                 }
                 if !places.contains_key(thread) {
-                    places.insert(*thread, record.address(*thread, &kept.id)?);
+                    places.insert(
+                        *thread,
+                        record.address(*thread, &kept.id, kept.record.topic.as_deref())?,
+                    );
                 }
                 if let Some(Some(address)) = places.get(thread) {
                     told.extend(history::told(address, content, *privately, at));

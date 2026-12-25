@@ -59,12 +59,11 @@ impl Agent {
         let marked = heard_once(
             records
                 .into_iter()
-                .map(|marked| (marked.record.entry, marked.here))
+                .map(|marked| (marked.record.topic, marked.record.entry, marked.here))
                 .collect(),
             config.seen_capacity,
         );
-        let loaded = marked.len();
-        let state =
+        let mut state =
             AgentState::resume(wiring, config.seen_capacity, marked, running, pc.as_deref());
         let (tx, rx) = mpsc::channel(config.queue_capacity.get());
         let acks = Acks::default();
@@ -76,7 +75,12 @@ impl Agent {
             config.gather_for,
             Arc::clone(&acks),
         );
-        shell.record(&state.conversation[loaded..]);
+        for (topic, ts) in &mut state.topics {
+            if ts.flushed < ts.conversation.len() {
+                shell.record(topic, &ts.conversation[ts.flushed..]);
+                ts.flushed = ts.conversation.len();
+            }
+        }
         let _ = tx.send(Event::Resumed).await;
         let done = tokio::spawn(shell.run(state));
         Ok(Self { tx, done, acks })
@@ -190,15 +194,15 @@ impl Forgets {
 }
 
 /// Takes the owner's ask to call the model again into a running agent. It does nothing unless
-/// the model's failure is the last thing in the conversation.
+/// the model's failure is the last thing in that topic's conversation.
 #[derive(Clone, Debug)]
 pub struct Retries {
     tx: mpsc::Sender<Event>,
 }
 
 impl Retries {
-    pub async fn retry(&self) {
-        let _ = self.tx.send(Event::Retry).await;
+    pub async fn retry(&self, topic: Option<String>) {
+        let _ = self.tx.send(Event::Retry { topic }).await;
     }
 }
 

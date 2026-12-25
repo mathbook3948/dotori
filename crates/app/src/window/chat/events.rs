@@ -255,8 +255,9 @@ impl ChatView {
                 self.live = true;
                 self.forms_before.clear();
             }
-            ToWindow::Reveal { at } => self.reveal(at, cx),
+            ToWindow::Reveal { at, .. } => self.reveal(at, cx),
             ToWindow::Working { busy } => self.busy = busy,
+            ToWindow::Topics { .. } | ToWindow::Topic { .. } => {}
             ToWindow::JobNow { now } => {
                 self.jobs.insert(now.id.clone(), now);
             }

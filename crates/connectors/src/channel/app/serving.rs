@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -46,6 +47,7 @@ use super::Hub;
 use super::NAME_LONGEST;
 use super::Published;
 use super::Split;
+use super::TopicAction;
 use super::kept;
 use super::screen::Asked;
 use super::screen::Watch;
@@ -204,6 +206,7 @@ impl In {
                         files,
                         quote,
                         id,
+                        topic,
                         ..
                     } => FromWindow::Say {
                         text,
@@ -211,6 +214,7 @@ impl In {
                         carried: Vec::new(),
                         quote,
                         id,
+                        topic,
                     },
                     said => said,
                 })),
@@ -224,6 +228,7 @@ impl In {
                         carried,
                         quote,
                         id,
+                        topic,
                         ..
                     } => FromWindow::Say {
                         text,
@@ -231,6 +236,7 @@ impl In {
                         carried,
                         quote,
                         id,
+                        topic,
                     },
                     said => said,
                 }))
@@ -268,24 +274,33 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let mut screen: Option<Watch> = None;
     let mut quitting = hub.quitting.subscribe();
-    let watching = Watching::new(Arc::clone(&hub));
+    let watching = Arc::new(Watching::new(Arc::clone(&hub)));
+    let watching_send = Arc::clone(&watching);
+    let window = watching.window;
+    let (switch_tx, mut switch_rx) = mpsc::unbounded_channel::<Option<String>>();
+    hub.register_switcher(window, switch_tx.clone());
     let mut still = time::interval_at(time::Instant::now() + every, every);
     still.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
     let mut browser = hub.browser.subscribe();
     let mut persona = hub.persona.subscribe();
+    let mut topics_line = hub.topics_line.subscribe();
     let mut working = hub.working.subscribe();
     let mut jobs = Jobs::new(&hub);
     let mut again = hub.again.subscribe();
     again.mark_unchanged();
-    let window = watching.window;
     let joining = Arc::clone(&hub);
     let sending = async move {
+        let mut active_topic: Option<String> = None;
+        let mut last_busy: Option<bool> = None;
+        let mut last_again = again.borrow().get(&active_topic).copied().unwrap_or(0);
         let mut live = catch_up(
             &joining,
+            (&active_topic, false),
             (window, reveals.as_ref()),
             &mut write,
-            [&mut browser, &mut persona],
+            [&mut browser, &mut persona, &mut topics_line],
             &mut working,
+            &mut last_busy,
         )
         .await?;
         jobs.send_all(&mut write).await?;
@@ -297,19 +312,46 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     return Ok(());
                 }
                 () = cut_off(&mut cut) => return Ok(()),
+                Some(new_topic) = switch_rx.recv() => {
+                    active_topic = new_topic;
+                    joining.set_window_topic(window, active_topic.clone());
+                    watching_send.set_topic(active_topic.clone());
+                    if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
+                        write.send(&line).await?;
+                    }
+                    last_again = again.borrow_and_update().get(&active_topic).copied().unwrap_or(0);
+                    live = catch_up(
+                        &joining,
+                        (&active_topic, true),
+                        (window, reveals.as_ref()),
+                        &mut write,
+                        [&mut browser, &mut persona, &mut topics_line],
+                        &mut working,
+                        &mut last_busy,
+                    )
+                    .await?;
+                    jobs.send_all(&mut write).await?;
+                }
                 changed = again.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
+                    let now_again = again.borrow_and_update().get(&active_topic).copied().unwrap_or(0);
+                    if now_again == last_again {
+                        continue;
+                    }
+                    last_again = now_again;
                     if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
                         write.send(&line).await?;
                     }
                     live = catch_up(
                         &joining,
+                        (&active_topic, false),
                         (window, reveals.as_ref()),
                         &mut write,
-                        [&mut browser, &mut persona],
+                        [&mut browser, &mut persona, &mut topics_line],
                         &mut working,
+                        &mut last_busy,
                     )
                     .await?;
                     jobs.send_all(&mut write).await?;
@@ -317,7 +359,11 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 Some(line) = revealed.recv() => write.send(&line).await?,
                 Some(line) = own_lines.recv() => write.send(&line).await?,
                 published = live.recv() => match published {
-                    Ok(published) => write.send(&published.line).await?,
+                    Ok(published) => {
+                        if published.topic == active_topic {
+                            write.send(&published.line).await?;
+                        }
+                    }
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {
                         return Ok::<(), io::Error>(());
                     }
@@ -345,13 +391,25 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                         write.send(&line).await?;
                     }
                 }
+                changed = topics_line.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    let now = topics_line.borrow_and_update().clone();
+                    if let Some(line) = now {
+                        write.send(&line).await?;
+                    }
+                }
                 changed = working.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let busy = *working.borrow_and_update();
-                    if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
-                        write.send(&line).await?;
+                    let busy = working.borrow_and_update().get(&active_topic).copied().unwrap_or(false);
+                    if last_busy != Some(busy) {
+                        last_busy = Some(busy);
+                        if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
+                            write.send(&line).await?;
+                        }
                     }
                 }
                 changed = jobs.now.changed() => {
@@ -361,7 +419,8 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     jobs.send_new(&mut write).await?;
                 }
                 _ = still.tick() => {
-                    let busy = *working.borrow_and_update();
+                    let busy = working.borrow_and_update().get(&active_topic).copied().unwrap_or(false);
+                    last_busy = Some(busy);
                     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
                         write.send(&line).await?;
                     }
@@ -374,14 +433,15 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         let mut skills = kept::OpenSkills::new(own_out.clone());
         let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
-            let (text, files, carried, quote, named) = match said {
+            let (text, files, carried, quote, named, topic) = match said {
                 Some(FromWindow::Say {
                     text,
                     files,
                     carried,
                     quote,
                     id,
-                }) => (text, files, carried, quote, id),
+                    topic,
+                }) => (text, files, carried, quote, id, topic),
                 Some(FromWindow::Decide { id, ok, app_wide }) => {
                     hub.decide(Decision { id, ok, app_wide });
                     continue;
@@ -406,16 +466,28 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     hub.split(Split::GroupName(id));
                     continue;
                 }
-                Some(FromWindow::Retry) => {
-                    hub.retry();
+                Some(FromWindow::Retry { topic }) => {
+                    hub.retry(topic);
                     continue;
                 }
                 Some(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
                     continue;
                 }
-                Some(FromWindow::Watched { watched }) => {
-                    watching.set(watched);
+                Some(FromWindow::Watched { watched, topic }) => {
+                    watching.set_watched(watched, topic);
+                    continue;
+                }
+                Some(FromWindow::OpenTopic { topic }) => {
+                    let _ = switch_tx.send(topic);
+                    continue;
+                }
+                Some(FromWindow::AddTopic { name }) => {
+                    hub.topic_action(TopicAction::Add { window, name });
+                    continue;
+                }
+                Some(FromWindow::RemoveTopic { id }) => {
+                    hub.topic_action(TopicAction::Remove { id });
                     continue;
                 }
                 Some(FromWindow::Notices { stays, push }) => {
@@ -573,7 +645,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
             let content = content.quoting(quote.map(QuoteForm::into_quote));
             let id = taking.as_ref().and_then(|taking| taking.id.clone());
             let pc = if on_this_pc { hub.here() } else { None };
-            let incoming = hub.incoming(id, content, Some(SystemTime::now()), pc);
+            let incoming = hub.incoming(id, content, Some(SystemTime::now()), pc, topic);
             let id = incoming.id.as_str().to_owned();
             hub.publish_said(&incoming, None);
             if inbox.push(incoming).await.is_err() {
@@ -645,22 +717,52 @@ impl Drop for Taking {
 struct Watching {
     hub: Arc<Hub>,
     window: u64,
+    state: Mutex<(bool, Option<String>)>,
 }
 
 impl Watching {
     fn new(hub: Arc<Hub>) -> Self {
         let window = hub.next_window.fetch_add(1, Ordering::Relaxed);
-        Self { hub, window }
+        Self {
+            hub,
+            window,
+            state: Mutex::new((false, None)),
+        }
     }
 
-    fn set(&self, watched: bool) {
-        self.hub.watch(self.window, watched);
+    fn set_watched(&self, watched: bool, topic: Option<String>) {
+        let current = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.0 = watched;
+            if let Some(topic) = topic {
+                state.1 = Some(topic);
+            }
+            state.1.clone()
+        };
+        self.hub.watch(self.window, watched, current);
+    }
+
+    fn set_topic(&self, topic: Option<String>) {
+        let watched = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.1 = topic.clone();
+            state.0
+        };
+        if watched {
+            self.hub.watch(self.window, true, topic);
+        }
     }
 }
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        self.hub.watch(self.window, false);
+        self.hub.watch(self.window, false, None);
         self.hub.leave(self.window);
     }
 }
@@ -728,12 +830,14 @@ async fn cut_off(cut: &mut watch::Receiver<bool>) {
 
 async fn catch_up(
     hub: &Hub,
+    (topic, send_topic): (&Option<String>, bool),
     (window, reveals): (u64, Option<&mpsc::UnboundedSender<String>>),
     write: &mut Out,
-    standing: [&mut watch::Receiver<Option<String>>; 2],
-    working: &mut watch::Receiver<bool>,
+    standing: [&mut watch::Receiver<Option<String>>; 3],
+    working: &mut watch::Receiver<BTreeMap<Option<String>, bool>>,
+    last_busy: &mut Option<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
-    let (backlog, live, revealed) = hub.join(window, reveals);
+    let (backlog, live, revealed) = hub.join(window, topic, reveals);
     for line in backlog {
         write.send(&line).await?;
     }
@@ -743,7 +847,19 @@ async fn catch_up(
             write.send(&line).await?;
         }
     }
-    let busy = *working.borrow_and_update();
+    if (send_topic || topic.is_some())
+        && let Ok(line) = serde_json::to_string(&ToWindow::Topic {
+            topic: topic.clone(),
+        })
+    {
+        write.send(&line).await?;
+    }
+    let busy = working
+        .borrow_and_update()
+        .get(topic)
+        .copied()
+        .unwrap_or(false);
+    *last_busy = Some(busy);
     if let Ok(line) = serde_json::to_string(&ToWindow::Working { busy }) {
         write.send(&line).await?;
     }

@@ -327,7 +327,7 @@ async fn revealed(
             .expect("read")
             .expect("a line");
         match serde_json::from_str(&line) {
-            Ok(ToWindow::Reveal { at }) => return Some(at),
+            Ok(ToWindow::Reveal { at, .. }) => return Some(at),
             Ok(ToWindow::Working { .. }) => {}
             other => panic!("not a reveal: {other:?}"),
         }

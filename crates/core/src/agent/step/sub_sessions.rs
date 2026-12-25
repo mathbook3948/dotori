@@ -15,15 +15,21 @@ pub(super) fn on_sub_session_done(
     outcome: SubSessionOutcome,
     session: Option<String>,
 ) -> Vec<Effect> {
-    let Some(spec) = state.sub_sessions.remove(&sub_session) else {
+    let Some(topic) = state.subs.remove(&sub_session) else {
         return Vec::new();
     };
-    state.conversation.push(Entry::SubSessionReturned {
-        spec,
-        outcome,
-        session,
-    });
-    absorb(state, Arrival::Joins)
+    let Some(spec) = state.topic_mut(&topic).sub_sessions.remove(&sub_session) else {
+        return Vec::new();
+    };
+    state
+        .topic_mut(&topic)
+        .conversation
+        .push(Entry::SubSessionReturned {
+            spec,
+            outcome,
+            session,
+        });
+    absorb(state, &topic, Arrival::Joins)
 }
 
 pub(super) fn on_returned(
@@ -34,33 +40,44 @@ pub(super) fn on_returned(
     record: bool,
     ack: u64,
 ) -> Vec<Effect> {
-    let started = state
-        .sub_sessions
-        .iter()
-        .filter(|(_, running)| **running == spec)
-        .map(|(id, _)| *id)
-        .min();
-    if started.is_none() && !still_open(&state.conversation, &spec) {
-        if !record && unanswered(&state.conversation, &spec, &outcome) {
+    let topic = spec.topic.clone();
+    let started = state.topic(&topic).and_then(|ts| {
+        ts.sub_sessions
+            .iter()
+            .filter(|(_, running)| **running == spec)
+            .map(|(id, _)| *id)
+            .min()
+    });
+    let open = state
+        .topic(&topic)
+        .is_some_and(|ts| still_open(&ts.conversation, &spec));
+    if started.is_none() && !open {
+        let needs_answer = !record
+            && state
+                .topic(&topic)
+                .is_some_and(|ts| unanswered(&ts.conversation, &spec, &outcome));
+        if needs_answer {
             let mut effects = vec![Effect::Acknowledge(ack, true)];
-            effects.extend(absorb(state, Arrival::Joins));
+            effects.extend(absorb(state, &topic, Arrival::Joins));
             return effects;
         }
         return vec![Effect::Acknowledge(ack, false)];
     }
     if let Some(id) = started {
-        state.sub_sessions.remove(&id);
+        state.subs.remove(&id);
+        state.topic_mut(&topic).sub_sessions.remove(&id);
     }
-    state.conversation.push(Entry::SubSessionReturned {
+    let ts = state.topic_mut(&topic);
+    ts.conversation.push(Entry::SubSessionReturned {
         spec,
         outcome,
         session,
     });
     if !record {
-        state.unrecorded += 1;
+        ts.flushed = ts.conversation.len();
     }
     let mut effects = vec![Effect::Acknowledge(ack, true)];
-    effects.extend(absorb(state, Arrival::Joins));
+    effects.extend(absorb(state, &topic, Arrival::Joins));
     effects
 }
 

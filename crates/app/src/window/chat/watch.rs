@@ -20,7 +20,10 @@ impl ChatView {
         let watched = window.is_window_active() && self.showing == Showing::Chat;
         if self.watched_sent != Some(watched) {
             self.watched_sent = Some(watched);
-            let _ = self.say.send(FromWindow::Watched { watched });
+            let _ = self.say.send(FromWindow::Watched {
+                watched,
+                topic: None,
+            });
         }
     }
 

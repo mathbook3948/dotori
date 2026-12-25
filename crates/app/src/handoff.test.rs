@@ -223,6 +223,7 @@ async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
                 answered: 0,
                 trace: None,
             },
+            topic: None,
         }])
         .await
         .expect("kept");

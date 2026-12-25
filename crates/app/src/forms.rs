@@ -242,8 +242,13 @@ impl Forms {
             Some(hand) => Some(hand.lock().await),
             None => None,
         };
-        self.app
-            .form(id, form.clone(), crate::asked::form_face(form));
+        let topic = dotori_core::tool::topic();
+        self.app.form(
+            topic.as_deref(),
+            id,
+            form.clone(),
+            crate::asked::form_face(form),
+        );
         drop(still);
         let typed = time::timeout(WAIT, answer).await;
         self.waiting
@@ -260,8 +265,13 @@ impl Forms {
     /// Closes the card `id` in the windows, and gives `said` for the model headed by what came
     /// of the card.
     pub(crate) fn close(&self, id: u64, form: Form, closed: Closed, said: &Told) -> String {
-        self.app
-            .form_closed(id, closed.clone(), crate::asked::form_came(&form, &closed));
+        let topic = dotori_core::tool::topic();
+        self.app.form_closed(
+            topic.as_deref(),
+            id,
+            closed.clone(),
+            crate::asked::form_came(&form, &closed),
+        );
         Came { id, form, closed }.told(&said.text())
     }
 }

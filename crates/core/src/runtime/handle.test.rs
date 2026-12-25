@@ -236,8 +236,8 @@ fn the_window_hears_a_failure_and_a_retry_calls_the_model_again() {
         let origin = origin.expect("the owner spoke in the app");
         assert_eq!(origin.address.place, Place::new("main"));
         assert!(probe.retried.try_recv().is_err(), "not retried yet");
-        retries.retry().await;
-        retries.retry().await;
+        retries.retry(None).await;
+        retries.retry(None).await;
 
         next(&mut probe.retried).await;
         assert_eq!(
@@ -962,6 +962,7 @@ fn message_redelivered_after_a_restart_is_heard_once() {
 fn record(entry: Entry) -> Record {
     Record {
         at: SystemTime::now(),
+        topic: None,
         entry,
     }
 }
@@ -1720,5 +1721,93 @@ fn a_reply_asked_before_the_wait_ends_starts_it_over() {
         agent.shutdown().await;
         assert!(waited >= CACHE - Duration::from_secs(31), "{waited:?}");
         assert!(summaries.try_recv().is_err(), "one summary");
+    });
+}
+
+#[test]
+fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
+    block_on(async {
+        let (app, mut probe) = FakeChannel::new("app");
+        let store = Arc::new(MemoryStore::default());
+        let seen_topics = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+        let seen_in_tool = Arc::clone(&seen_topics);
+        let toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            let topic = crate::tool::topic();
+            seen_in_tool.lock().expect("unpoisoned").push(topic.clone());
+            Box::pin(async move {
+                Ok(ToolOutput::from(
+                    topic.unwrap_or_else(|| String::from("default")),
+                ))
+            })
+        })));
+        let model = Arc::new(FnModel(Box::new(|request: ModelRequest| {
+            let has_tool_result = request
+                .conversation
+                .iter()
+                .any(|entry| matches!(entry, Entry::ToolReturned { .. }));
+            let reply = if has_tool_result {
+                let text = request
+                    .topic
+                    .clone()
+                    .unwrap_or_else(|| String::from("default"));
+                ModelReply {
+                    actions: vec![Action::Say {
+                        thread: ThreadRef::new(0),
+                        content: Content::parse(format!("reply:{text}")).expect("non-empty"),
+                        privately: false,
+                    }],
+                    trace: None,
+                    unsent: None,
+                }
+            } else {
+                ModelReply {
+                    actions: vec![Action::UseTool(ToolCall {
+                        id: ToolCallId::new("c1"),
+                        name: String::from("read_file"),
+                        input: String::from("{}"),
+                    })],
+                    trace: None,
+                    unsent: None,
+                }
+            };
+            Box::pin(async move { Ok(reply) })
+        })));
+        let mut ports = ports(app, Vec::new());
+        ports.model = model;
+        ports.toolbox = toolbox;
+        ports.records = store.clone();
+        let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("spawned");
+
+        let mut dev = incoming("m-dev", "dev", "owner", "build");
+        dev.topic = Some(String::from("dev"));
+        probe.say.send(dev).expect("sent");
+        probe
+            .say
+            .send(incoming("m-main", "main", "owner", "hello"))
+            .expect("sent");
+
+        let mut replies = vec![
+            next(&mut probe.delivered).await,
+            next(&mut probe.delivered).await,
+        ];
+        replies.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        assert_eq!(
+            replies,
+            vec![
+                (Place::new("dev"), String::from("reply:dev")),
+                (Place::new("main"), String::from("reply:default")),
+            ]
+        );
+        agent.shutdown().await;
+
+        let mut topics = seen_topics.lock().expect("unpoisoned").clone();
+        topics.sort();
+        assert_eq!(topics, vec![None, Some(String::from("dev"))]);
+
+        let saved = store.records.lock().expect("unpoisoned");
+        assert!(saved.iter().any(|r| r.topic.is_none()));
+        assert!(saved.iter().any(|r| r.topic.as_deref() == Some("dev")));
     });
 }

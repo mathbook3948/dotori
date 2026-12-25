@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -26,110 +27,171 @@ use crate::sub_session::open_here;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 
-/// Everything the agent knows. Owned by the single consumer of the queue, so it needs no lock.
-pub(crate) struct AgentState {
+/// One topic's independent conversation state: its entries, phase, background summary, thread
+/// table, and running sub-sessions. Multiple topics can think and run tools at the same time.
+pub(crate) struct TopicState {
     pub(crate) conversation: Vec<Entry>,
     pub(crate) phase: Phase,
     pub(crate) summarizing: Summarizing,
-    /// The room of the model that answers next, set before each event.
-    pub(crate) room: Room,
-    pub(crate) wiring: Wiring,
     pub(crate) threads: Threads,
     pub(crate) sub_sessions: HashMap<SubSessionId, SubSessionSpec>,
-    pub(crate) seen: Seen,
-    pub(crate) ids: Ids,
-    pub(crate) handing_off: bool,
-    pub(crate) unrecorded: usize,
+    /// How many entries of `conversation` have already been handed to the record store.
+    pub(crate) flushed: usize,
 }
 
-impl AgentState {
-    /// Resumes a conversation loaded from the raw record. Threads are interned again in
-    /// arrival order, so every recorded `ThreadRef` points at the same place, and recent
-    /// message ids are seen again. Work this PC ran that was running when it stopped never
-    /// returns, so it gets a result that says so, appended after the loaded entries. Each entry
-    /// comes with whether this PC made it; tools another PC started are left to that PC, and so
-    /// are sub-sessions another PC runs, as `open_here` tells. Sub-sessions in `running` still
-    /// run here and are not closed.
-    pub(crate) fn resume(
-        wiring: Wiring,
-        seen_capacity: NonZeroUsize,
-        marked: Vec<(Entry, bool)>,
-        running: Vec<SubSessionSpec>,
-        pc: Option<&str>,
-    ) -> Self {
-        let mut state = Self::new(wiring, seen_capacity);
-        let mut tools = Vec::new();
-        let mut delegated = open_here(&marked, pc);
-        for (entry, mine) in &marked {
-            match entry {
-                Entry::Heard { message, .. } => {
-                    state.threads.intern(message.address.clone());
-                    state.seen.first_time(MessageKey {
-                        channel: message.address.channel.clone(),
-                        message: message.id.clone(),
-                    });
-                }
-                Entry::Acted { actions, .. } if *mine => {
-                    for action in actions {
-                        if let Action::UseTool(call) = action {
-                            tools.push(call.id.clone());
-                        }
-                    }
-                }
-                Entry::ToolReturned { call, .. } if *mine => {
-                    tools.retain(|running| running != call);
-                }
-                _ => {}
-            }
-        }
-        for spec in running {
-            if let Some(index) = delegated.iter().position(|open| *open == spec) {
-                delegated.remove(index);
-            }
-        }
-        state.conversation = marked.into_iter().map(|(entry, _)| entry).collect();
-        let stopped = String::from("stopped by a restart");
-        for call in tools {
-            state.conversation.push(Entry::ToolReturned {
-                call,
-                result: Err(ToolError {
-                    detail: stopped.clone(),
-                }),
-            });
-        }
-        for spec in delegated {
-            state.conversation.push(Entry::SubSessionReturned {
-                spec,
-                outcome: SubSessionOutcome::Failed(stopped.clone()),
-                session: None,
-            });
-        }
-        state
-    }
-
-    pub(crate) fn new(wiring: Wiring, seen_capacity: NonZeroUsize) -> Self {
+impl Default for TopicState {
+    fn default() -> Self {
         Self {
             conversation: Vec::new(),
             phase: Phase::Idle,
             summarizing: Summarizing::Idle,
-            room: Room::DEFAULT,
-            wiring,
             threads: Threads::default(),
             sub_sessions: HashMap::new(),
-            seen: Seen::new(seen_capacity),
-            ids: Ids::default(),
-            handing_off: false,
-            unrecorded: 0,
+            flushed: 0,
         }
     }
 }
 
-impl AgentState {
+impl TopicState {
     pub(crate) fn working(&self) -> bool {
         matches!(
             self.phase,
             Phase::Thinking { .. } | Phase::Replied { .. } | Phase::UsingTools { .. }
         )
+    }
+
+    pub(crate) fn waiting_tools(&self) -> bool {
+        matches!(&self.phase, Phase::Stopping { waiting } if !waiting.is_empty())
+    }
+}
+
+/// Everything the agent knows. Owned by the single consumer of the queue, so it needs no lock.
+pub(crate) struct AgentState {
+    pub(crate) topics: BTreeMap<Option<String>, TopicState>,
+    /// The room of the model that answers next, set before each event.
+    pub(crate) room: Room,
+    pub(crate) wiring: Wiring,
+    pub(crate) seen: Seen,
+    pub(crate) ids: Ids,
+    pub(crate) handing_off: bool,
+    pub(crate) calls: HashMap<CallId, Option<String>>,
+    pub(crate) tools: HashMap<ToolRunId, Option<String>>,
+    pub(crate) subs: HashMap<SubSessionId, Option<String>>,
+    pub(crate) summaries: HashMap<SummaryId, Option<String>>,
+    pub(crate) gathers: HashMap<GatherId, Option<String>>,
+}
+
+impl AgentState {
+    /// Resumes every topic's conversation loaded from the raw record. Each topic interns its
+    /// threads in arrival order so recorded `ThreadRef`s match, while recent message ids are seen
+    /// across all topics. Open tools and sub-sessions this PC started before stopping get a
+    /// stopped result appended in their own topic.
+    pub(crate) fn resume(
+        wiring: Wiring,
+        seen_capacity: NonZeroUsize,
+        marked: Vec<(Option<String>, Entry, bool)>,
+        running: Vec<SubSessionSpec>,
+        pc: Option<&str>,
+    ) -> Self {
+        let mut state = Self::new(wiring, seen_capacity);
+        let mut grouped: BTreeMap<Option<String>, Vec<(Entry, bool)>> = BTreeMap::new();
+        grouped.insert(None, Vec::new());
+        for (topic, entry, mine) in marked {
+            if let Entry::Heard { message, .. } = &entry {
+                state.seen.first_time(MessageKey {
+                    channel: message.address.channel.clone(),
+                    message: message.id.clone(),
+                });
+            }
+            grouped.entry(topic).or_default().push((entry, mine));
+        }
+        let mut running_by_topic: BTreeMap<Option<String>, Vec<SubSessionSpec>> = BTreeMap::new();
+        for spec in running {
+            running_by_topic
+                .entry(spec.topic.clone())
+                .or_default()
+                .push(spec);
+        }
+        let stopped = String::from("stopped by a restart");
+        for (topic, entries) in grouped {
+            let mut ts = TopicState::default();
+            let mut tools = Vec::new();
+            let mut delegated = open_here(&entries, pc);
+            for (entry, mine) in &entries {
+                match entry {
+                    Entry::Heard { message, .. } => {
+                        ts.threads.intern(message.address.clone());
+                    }
+                    Entry::Acted { actions, .. } if *mine => {
+                        for action in actions {
+                            if let Action::UseTool(call) = action {
+                                tools.push(call.id.clone());
+                            }
+                        }
+                    }
+                    Entry::ToolReturned { call, .. } if *mine => {
+                        tools.retain(|running| running != call);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(still_running) = running_by_topic.remove(&topic) {
+                for spec in still_running {
+                    if let Some(index) = delegated.iter().position(|open| *open == spec) {
+                        delegated.remove(index);
+                    }
+                }
+            }
+            ts.conversation = entries.into_iter().map(|(entry, _)| entry).collect();
+            ts.flushed = ts.conversation.len();
+            for call in tools {
+                ts.conversation.push(Entry::ToolReturned {
+                    call,
+                    result: Err(ToolError {
+                        detail: stopped.clone(),
+                    }),
+                });
+            }
+            for spec in delegated {
+                ts.conversation.push(Entry::SubSessionReturned {
+                    spec,
+                    outcome: SubSessionOutcome::Failed(stopped.clone()),
+                    session: None,
+                });
+            }
+            state.topics.insert(topic, ts);
+        }
+        state
+    }
+
+    pub(crate) fn new(wiring: Wiring, seen_capacity: NonZeroUsize) -> Self {
+        let mut topics = BTreeMap::new();
+        topics.insert(None, TopicState::default());
+        Self {
+            topics,
+            room: Room::DEFAULT,
+            wiring,
+            seen: Seen::new(seen_capacity),
+            ids: Ids::default(),
+            handing_off: false,
+            calls: HashMap::new(),
+            tools: HashMap::new(),
+            subs: HashMap::new(),
+            summaries: HashMap::new(),
+            gathers: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn topic(&self, topic: &Option<String>) -> Option<&TopicState> {
+        self.topics.get(topic)
+    }
+
+    pub(crate) fn topic_mut(&mut self, topic: &Option<String>) -> &mut TopicState {
+        self.topics.entry(topic.clone()).or_default()
+    }
+
+    pub(crate) fn any_waiting_tools(&self) -> bool {
+        self.topics.values().any(TopicState::waiting_tools)
     }
 }
 
@@ -138,29 +200,38 @@ impl AgentState {
 /// one message, so an answer to it on either PC is the answer, by the same rule that hears a
 /// redelivered message once while the assistant runs.
 pub(crate) fn heard_once(
-    marked: Vec<(Entry, bool)>,
+    marked: Vec<(Option<String>, Entry, bool)>,
     seen_capacity: NonZeroUsize,
-) -> Vec<(Entry, bool)> {
+) -> Vec<(Option<String>, Entry, bool)> {
     let mut seen = Seen::new(seen_capacity);
-    let mut again: Vec<usize> = Vec::new();
+    let mut indices: HashMap<Option<String>, usize> = HashMap::new();
+    let mut again: HashMap<Option<String>, Vec<usize>> = HashMap::new();
     let mut once = Vec::with_capacity(marked.len());
-    for (index, (mut entry, mine)) in marked.into_iter().enumerate() {
+    for (topic, mut entry, mine) in marked {
+        let index = {
+            let count = indices.entry(topic.clone()).or_insert(0);
+            let current = *count;
+            *count += 1;
+            current
+        };
         match &mut entry {
             Entry::Heard { message, .. } => {
                 if !seen.first_time(MessageKey {
                     channel: message.address.channel.clone(),
                     message: message.id.clone(),
                 }) {
-                    again.push(index);
+                    again.entry(topic).or_default().push(index);
                     continue;
                 }
             }
             Entry::Acted { answered, .. } => {
-                *answered -= again.partition_point(|dropped| *dropped < *answered);
+                if let Some(dropped) = again.get(&topic) {
+                    *answered -= dropped.partition_point(|dropped| *dropped < *answered);
+                }
             }
             _ => {}
         }
-        once.push((entry, mine));
+        once.push((topic, entry, mine));
     }
     once
 }

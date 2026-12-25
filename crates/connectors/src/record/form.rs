@@ -35,6 +35,8 @@ use crate::attachment::MissedForm;
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Line {
     at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    topic: Option<String>,
     entry: EntryForm,
 }
 
@@ -158,6 +160,8 @@ struct SpecForm {
     job: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    topic: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -182,6 +186,7 @@ impl Line {
             .unwrap_or(0);
         Self {
             at_ms,
+            topic: record.topic.clone(),
             entry: entry_form(&record.entry),
         }
     }
@@ -198,7 +203,11 @@ impl Line {
         if let Entry::Heard { message, .. } = &mut entry {
             message.at = Some(at);
         }
-        Ok(Record { at, entry })
+        Ok(Record {
+            at,
+            topic: self.topic,
+            entry,
+        })
     }
 }
 
@@ -341,6 +350,7 @@ fn spec_form(spec: &SubSessionSpec) -> SpecForm {
         pc: spec.pc.clone(),
         job: spec.job.clone(),
         session: spec.session.clone(),
+        topic: spec.topic.clone(),
     }
 }
 
@@ -502,6 +512,7 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
         pc: form.pc,
         job: form.job,
         session: form.session,
+        topic: form.topic,
     }
 }
 

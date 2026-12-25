@@ -52,6 +52,7 @@ pub(crate) fn heard(minute: u64, channel: &str, text: &str) -> Record {
                 pc: None,
             },
         },
+        topic: None,
     }
 }
 
@@ -74,6 +75,7 @@ pub(crate) fn said(minute: u64, channel: &str, texts: &[&str]) -> Record {
             answered: 0,
             trace: None,
         },
+        topic: None,
     }
 }
 
@@ -213,6 +215,7 @@ fn what_never_reached_its_channel_is_not_found() {
                     text: lost.to_owned(),
                     detail: String::from("offline"),
                 },
+                topic: None,
             },
         ],
     );

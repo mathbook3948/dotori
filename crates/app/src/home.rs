@@ -123,6 +123,11 @@ impl Home {
         self.data().join("skills")
     }
 
+    /// The conversation topics the owner created, replicated across linked PCs.
+    pub(crate) fn topics(&self) -> PathBuf {
+        self.data().join("topics.sqlite3")
+    }
+
     /// What belongs to this PC alone and is never copied to the others: its name and key, the
     /// PCs it links with, and how its running processes reach and tell each other.
     pub(crate) fn pc(&self) -> PathBuf {

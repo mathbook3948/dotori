@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -42,6 +41,7 @@ use crate::sub_session::SubSessionRunner;
 use crate::tool::ToolError;
 use crate::tool::Toolbox;
 use crate::tool::asked_from;
+use crate::tool::in_topic;
 
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
@@ -54,7 +54,7 @@ pub(crate) struct Shell {
     tx: mpsc::Sender<Event>,
     shows: mpsc::UnboundedSender<Traffic>,
     app: Arc<dyn AppWindow>,
-    working: bool,
+    working: HashMap<Option<String>, bool>,
     records: mpsc::UnboundedSender<Record>,
     outboxes: HashMap<ChannelId, mpsc::UnboundedSender<Delivery>>,
     model: Arc<dyn Model>,
@@ -63,13 +63,13 @@ pub(crate) struct Shell {
     acks: Acks,
     tool_timeout: Duration,
     gather_for: Duration,
-    gathering: Option<(GatherId, Instant)>,
+    gathering: HashMap<Option<String>, (GatherId, Instant)>,
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
     summaries: HashMap<SummaryId, AbortHandle>,
-    sent: Option<Instant>,
-    quiet: Option<AbortHandle>,
+    sent: HashMap<Option<String>, Instant>,
+    quiet: HashMap<Option<String>, AbortHandle>,
 }
 
 /// Who waits to hear whether a result handed in from outside was taken, by the number its event
@@ -78,6 +78,7 @@ pub(crate) type Acks = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<bool>>>
 
 /// One reply waiting in a channel's outbox. Each channel drains its outbox in order.
 pub(crate) struct Delivery {
+    topic: Option<String>,
     thread: ThreadRef,
     place: Place,
     content: Content,
@@ -115,7 +116,7 @@ impl Shell {
             tx,
             shows,
             app: window,
-            working: false,
+            working: HashMap::new(),
             records,
             outboxes,
             model: ports.model,
@@ -124,13 +125,13 @@ impl Shell {
             acks,
             tool_timeout,
             gather_for,
-            gathering: None,
+            gathering: HashMap::new(),
             tasks,
             senders,
             model_calls: HashMap::new(),
             summaries: HashMap::new(),
-            sent: None,
-            quiet: None,
+            sent: HashMap::new(),
+            quiet: HashMap::new(),
         }
     }
 
@@ -143,20 +144,23 @@ impl Shell {
                 Event::SummaryDone { summary, .. } => {
                     self.summaries.remove(summary);
                 }
-                Event::Quiet => self.sent = None,
+                Event::Quiet { topic } => {
+                    self.sent.remove(topic);
+                    self.quiet.remove(topic);
+                }
                 _ => {}
             }
-            let recorded = state.conversation.len();
             state.room = self.model.room();
             let effects = step(&mut state, event);
-            let end = state
-                .conversation
-                .len()
-                .saturating_sub(mem::take(&mut state.unrecorded))
-                .max(recorded);
-            self.record(state.conversation.get(recorded..end).unwrap_or_default());
-            self.tell_working(state.working());
-            self.wait_for_quiet(state.working());
+            for (topic, ts) in &mut state.topics {
+                if ts.flushed < ts.conversation.len() {
+                    self.record(topic, &ts.conversation[ts.flushed..]);
+                    ts.flushed = ts.conversation.len();
+                }
+                let busy = ts.working();
+                self.tell_working(topic, busy);
+                self.wait_for_quiet(topic, busy);
+            }
             for effect in effects {
                 if matches!(effect, Effect::Stop) {
                     break 'events;
@@ -168,24 +172,25 @@ impl Shell {
         self.stop().await;
     }
 
-    fn tell_working(&mut self, busy: bool) {
-        if self.working != busy {
-            self.working = busy;
-            self.app.working(busy);
+    fn tell_working(&mut self, topic: &Option<String>, busy: bool) {
+        let was = self.working.get(topic).copied().unwrap_or(false);
+        if was != busy {
+            self.working.insert(topic.clone(), busy);
+            self.app.working(topic.as_deref(), busy);
         }
     }
 
-    fn wait_for_quiet(&mut self, working: bool) {
+    fn wait_for_quiet(&mut self, topic: &Option<String>, working: bool) {
         if working {
-            if let Some(quiet) = self.quiet.take() {
+            if let Some(quiet) = self.quiet.remove(topic) {
                 quiet.abort();
             }
             return;
         }
-        if self.quiet.is_some() {
+        if self.quiet.contains_key(topic) {
             return;
         }
-        let (Some(sent), Some(cache)) = (self.sent, self.model.cache()) else {
+        let (Some(&sent), Some(cache)) = (self.sent.get(topic), self.model.cache()) else {
             return;
         };
         let ends = sent + cache;
@@ -193,15 +198,25 @@ impl Shell {
             return;
         }
         let tx = self.tx.clone();
+        let quiet_topic = topic.clone();
         let at = ends - BEFORE_THE_CACHE_ENDS.min(cache);
-        self.quiet = Some(self.tasks.spawn(async move {
+        let handle = self.tasks.spawn(async move {
             time::sleep_until(at).await;
-            let _ = tx.send(Event::Quiet).await;
-        }));
+            let _ = tx.send(Event::Quiet { topic: quiet_topic }).await;
+        });
+        self.quiet.insert(topic.clone(), handle);
     }
 
     async fn stop(mut self) {
-        self.tell_working(false);
+        let busy_topics: Vec<Option<String>> = self
+            .working
+            .iter()
+            .filter(|&(_, &busy)| busy)
+            .map(|(topic, _)| topic.clone())
+            .collect();
+        for topic in busy_topics {
+            self.tell_working(&topic, false);
+        }
         self.rx.close();
         self.acks
             .lock()
@@ -218,11 +233,12 @@ impl Shell {
         self.tasks.shutdown().await;
     }
 
-    pub(crate) fn record(&self, entries: &[Entry]) {
+    pub(crate) fn record(&self, topic: &Option<String>, entries: &[Entry]) {
         let at = SystemTime::now();
         for entry in entries {
             let _ = self.records.send(Record {
                 at,
+                topic: topic.clone(),
                 entry: entry.clone(),
             });
         }
@@ -231,20 +247,22 @@ impl Shell {
     fn execute(&mut self, effect: Effect) {
         match effect {
             Effect::Deliver {
+                topic,
                 thread,
                 to,
                 content,
-            } => self.deliver(thread, to, content),
+            } => self.deliver(topic, thread, to, content),
             Effect::Show(traffic) => {
                 let _ = self.shows.send(traffic);
             }
             Effect::CallModel {
+                topic,
                 call,
                 conversation,
                 gather,
             } => {
-                self.sent = Some(Instant::now());
-                if let Some(quiet) = self.quiet.take() {
+                self.sent.insert(topic.clone(), Instant::now());
+                if let Some(quiet) = self.quiet.remove(&topic) {
                     quiet.abort();
                 }
                 let model = Arc::clone(&self.model);
@@ -252,6 +270,8 @@ impl Shell {
                 let tx = self.tx.clone();
                 let gathered = self
                     .gathering
+                    .get(&topic)
+                    .copied()
                     .filter(|(current, _)| Some(*current) == gather)
                     .filter(|_| model.restarts_when_dropped())
                     .map(|(_, ends)| ends);
@@ -266,6 +286,7 @@ impl Shell {
                             context: None,
                             attached: Vec::new(),
                             time_zone: None,
+                            topic,
                         })
                     })
                     .await
@@ -312,66 +333,80 @@ impl Shell {
                     handle.abort();
                 }
             }
-            Effect::Gather(gather) => {
+            Effect::Gather { topic, gather } => {
                 let tx = self.tx.clone();
                 let ends = Instant::now() + self.gather_for;
-                self.gathering = Some((gather, ends));
+                self.gathering.insert(topic, (gather, ends));
                 self.tasks.spawn(async move {
                     time::sleep_until(ends).await;
                     let _ = tx.send(Event::Gathered(gather)).await;
                 });
             }
-            Effect::RunTool { run, call, origin } => {
+            Effect::RunTool {
+                topic,
+                run,
+                call,
+                origin,
+            } => {
                 let toolbox = Arc::clone(&self.toolbox);
                 let tx = self.tx.clone();
                 let timeout = self.tool_timeout;
                 let waits = self.toolbox.waits_for_owner(&call);
-                self.tasks.spawn(asked_from(origin, async move {
-                    let result = match time::timeout(timeout, caught(|| toolbox.run(call))).await {
-                        Ok(Ok(result)) => result,
-                        Ok(Err(detail)) => Err(ToolError { detail }),
-                        Err(_) => Err(ToolError {
-                            detail: format!("timed out after {timeout:?}"),
-                        }),
-                    };
-                    let asked_owner = result
-                        .as_ref()
-                        .is_ok_and(|output| waits || output.waits_for_owner);
-                    let _ = tx
-                        .send(Event::ToolDone {
-                            run,
-                            result,
-                            asked_owner,
-                        })
-                        .await;
-                }));
+                self.tasks.spawn(in_topic(
+                    topic,
+                    asked_from(origin, async move {
+                        let result =
+                            match time::timeout(timeout, caught(|| toolbox.run(call))).await {
+                                Ok(Ok(result)) => result,
+                                Ok(Err(detail)) => Err(ToolError { detail }),
+                                Err(_) => Err(ToolError {
+                                    detail: format!("timed out after {timeout:?}"),
+                                }),
+                            };
+                        let asked_owner = result
+                            .as_ref()
+                            .is_ok_and(|output| waits || output.waits_for_owner);
+                        let _ = tx
+                            .send(Event::ToolDone {
+                                run,
+                                result,
+                                asked_owner,
+                            })
+                            .await;
+                    }),
+                ));
             }
             Effect::SpawnSubSession {
+                topic,
                 sub_session,
                 spec,
                 origin,
             } => {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
-                self.tasks.spawn(asked_from(origin, async move {
-                    let reply = caught(|| runner.run(spec))
-                        .await
-                        .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into());
-                    let _ = tx
-                        .send(Event::SubSessionDone {
-                            sub_session,
-                            outcome: reply.outcome,
-                            session: reply.session,
-                        })
-                        .await;
-                }));
+                self.tasks.spawn(in_topic(
+                    topic,
+                    asked_from(origin, async move {
+                        let reply = caught(|| runner.run(spec))
+                            .await
+                            .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into());
+                        let _ = tx
+                            .send(Event::SubSessionDone {
+                                sub_session,
+                                outcome: reply.outcome,
+                                session: reply.session,
+                            })
+                            .await;
+                    }),
+                ));
             }
             Effect::Failed {
+                topic,
                 failure,
                 detail,
                 origin,
-            } => self.app.failed(failure, detail, origin),
-            Effect::Retried => self.app.retried(),
+            } => self.app.failed(topic.as_deref(), failure, detail, origin),
+            Effect::Retried { topic } => self.app.retried(topic.as_deref()),
             Effect::Acknowledge(ack, taken) => {
                 let waiting = self
                     .acks
@@ -386,8 +421,9 @@ impl Shell {
         }
     }
 
-    fn deliver(&mut self, thread: ThreadRef, to: Address, content: Content) {
+    fn deliver(&mut self, topic: Option<String>, thread: ThreadRef, to: Address, content: Content) {
         let delivery = Delivery {
+            topic,
             thread,
             place: to.place,
             content,
@@ -432,6 +468,7 @@ fn spawn_outbox(
                     .await
                     .unwrap_or_else(|detail| Err(ChannelError { detail }));
             let event = Event::DeliveryDone {
+                topic: delivery.topic,
                 thread: delivery.thread,
                 place: delivery.place,
                 text: delivery.content.as_str().to_owned(),

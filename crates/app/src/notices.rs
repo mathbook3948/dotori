@@ -301,7 +301,7 @@ pub(crate) fn click(app: &AppChannel, tag: &str) {
         return;
     };
     launch::open("window");
-    app.reveal(topic.spot());
+    app.reveal(topic.spot(), None);
 }
 
 /// Shows a notification for what windows are shown while no window shows the conversation to the

@@ -431,6 +431,7 @@ async fn an_agent_missing_from_this_pc_fails_as_no_agent() {
             context: None,
             attached: Vec::new(),
             time_zone: None,
+            topic: None,
         })
         .await
         .expect_err("no Codex here");

@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS records (
     sender_name TEXT,
     role TEXT,
     text TEXT,
-    line TEXT NOT NULL
+    line TEXT NOT NULL,
+    topic TEXT
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS arrived (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,7 +77,7 @@ CREATE TRIGGER IF NOT EXISTS forgotten_never_shrinks BEFORE DELETE ON forgotten
 BEGIN SELECT RAISE(ABORT, 'what was forgotten stays forgotten'); END;
 ";
 
-const UPGRADES: &[versioned::Upgrade<'static>] = &[&columns_filled_later];
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&columns_filled_later, &topic_column];
 
 fn columns_filled_later(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(
@@ -85,6 +86,10 @@ fn columns_filled_later(connection: &Connection) -> rusqlite::Result<()> {
          WHEN OLD.kind != 'unread' OR NEW.id != OLD.id OR NEW.device != OLD.device OR NEW.line != OLD.line
          BEGIN SELECT RAISE(ABORT, 'the raw record never changes'); END;",
     )
+}
+
+fn topic_column(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("ALTER TABLE records ADD COLUMN topic TEXT;")
 }
 
 /// The raw record in SQLite, one file per year in one folder, such as `2026.sqlite3`.
@@ -389,7 +394,7 @@ impl RecordStore for SqliteStore {
                     &id.to_string(),
                     device,
                     line.at_ms(),
-                    &Columns::of(&record.entry),
+                    &Columns::of(record),
                     &text,
                 )?;
             }
@@ -425,8 +430,8 @@ fn insert_and_note_arrival(
     let added = batch
         .execute(
             "INSERT OR IGNORE INTO records \
-             (id, device, at_ms, kind, channel, place, sender_id, sender_name, role, text, line) \
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 \
+             (id, device, at_ms, kind, channel, place, sender_id, sender_name, role, text, line, topic) \
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 \
              WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE id = ?1 AND device = ?2)",
             params![
                 id,
@@ -439,7 +444,8 @@ fn insert_and_note_arrival(
                 columns.sender_name,
                 columns.role,
                 columns.text,
-                line
+                line,
+                columns.topic
             ],
         )
         .map_err(fail)?;
@@ -454,14 +460,14 @@ fn insert_and_note_arrival(
 const UNREAD: &str = "unread";
 
 fn fill_columns(connection: &Connection, id: &str, record: &Record) -> Result<(), RecordError> {
-    let columns = Columns::of(&record.entry);
+    let columns = Columns::of(record);
     let at_ms = record.at.duration_since(UNIX_EPOCH).map_or(0, |since| {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     });
     connection
         .execute(
             "UPDATE records SET at_ms = ?2, kind = ?3, channel = ?4, place = ?5, sender_id = ?6, \
-             sender_name = ?7, role = ?8, text = ?9 WHERE id = ?1",
+             sender_name = ?7, role = ?8, text = ?9, topic = ?10 WHERE id = ?1",
             params![
                 id,
                 at_ms,
@@ -471,7 +477,8 @@ fn fill_columns(connection: &Connection, id: &str, record: &Record) -> Result<()
                 columns.sender_id,
                 columns.sender_name,
                 columns.role,
-                columns.text
+                columns.text,
+                columns.topic
             ],
         )
         .map_err(fail)?;
@@ -487,6 +494,7 @@ pub(super) struct Columns {
     sender_name: Option<String>,
     role: Option<&'static str>,
     text: Option<String>,
+    topic: Option<String>,
 }
 
 impl Columns {
@@ -499,7 +507,13 @@ impl Columns {
         }
     }
 
-    fn of(entry: &Entry) -> Self {
+    pub(super) fn of(record: &Record) -> Self {
+        let mut columns = Self::of_entry(&record.entry);
+        columns.topic = record.topic.clone();
+        columns
+    }
+
+    fn of_entry(entry: &Entry) -> Self {
         match entry {
             Entry::Heard { message, .. } => Self {
                 kind: Cow::Borrowed("heard"),
@@ -512,6 +526,7 @@ impl Columns {
                     Role::Other => "other",
                 }),
                 text: Some(message.content.as_str().to_owned()),
+                ..Self::default()
             },
             Entry::Acted { actions, .. } => {
                 let said: Vec<&str> = actions

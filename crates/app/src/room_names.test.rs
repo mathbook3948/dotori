@@ -127,6 +127,7 @@ async fn heard(app: &AppChannel, channel: &str, place: &str) {
         },
         who: String::from("Yuno"),
         text: String::from("hi"),
+        topic: None,
     })
     .await
     .expect("shown");
@@ -228,29 +229,32 @@ async fn a_rename_reaches_the_windows_on_the_next_round_and_nothing_else_is_told
 #[tokio::test]
 async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_are_not_asked() {
     let app = app();
-    app.show_earlier(&[
-        ToWindow::Traffic {
-            channel: String::from("telegram"),
-            place: String::from("-5/9"),
-            who: String::from("Yuno"),
-            text: String::from("hi"),
-            at: 0,
-        },
-        ToWindow::Traffic {
-            channel: String::from(DECISION),
-            place: String::from("shell"),
-            who: String::from("Yuno"),
-            text: String::from("ok"),
-            at: 0,
-        },
-        ToWindow::Traffic {
-            channel: String::from(ROUTINE),
-            place: String::from("daily"),
-            who: String::from("dotori"),
-            text: String::from("done"),
-            at: 0,
-        },
-    ]);
+    app.show_earlier(
+        None,
+        &[
+            ToWindow::Traffic {
+                channel: String::from("telegram"),
+                place: String::from("-5/9"),
+                who: String::from("Yuno"),
+                text: String::from("hi"),
+                at: 0,
+            },
+            ToWindow::Traffic {
+                channel: String::from(DECISION),
+                place: String::from("shell"),
+                who: String::from("Yuno"),
+                text: String::from("ok"),
+                at: 0,
+            },
+            ToWindow::Traffic {
+                channel: String::from(ROUTINE),
+                place: String::from("daily"),
+                who: String::from("dotori"),
+                text: String::from("done"),
+                at: 0,
+            },
+        ],
+    );
     let (telegram, mut asked) = Chat::new("telegram", Some("Family"));
     let mut lines = app.published();
     tokio::spawn(follow(Arc::clone(&app), vec![telegram], FAST));

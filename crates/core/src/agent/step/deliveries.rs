@@ -10,15 +10,19 @@ use crate::message::Place;
 
 pub(super) fn on_delivery_done(
     state: &mut AgentState,
+    topic: Option<String>,
     thread: ThreadRef,
     place: Place,
     text: String,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
+    let app = state.wiring.app.clone();
+    let ts = state.topic_mut(&topic);
     match result {
-        Ok(()) => match state.threads.resolve(thread) {
-            Some(address) if address.channel != state.wiring.app && !text.is_empty() => {
+        Ok(()) => match ts.threads.resolve(thread) {
+            Some(address) if address.channel != app && !text.is_empty() => {
                 vec![Effect::Show(Traffic {
+                    topic,
                     address: Address {
                         channel: address.channel.clone(),
                         place,
@@ -30,7 +34,7 @@ pub(super) fn on_delivery_done(
             _ => Vec::new(),
         },
         Err(error) => {
-            state.conversation.push(Entry::DeliveryFailed {
+            ts.conversation.push(Entry::DeliveryFailed {
                 thread,
                 text,
                 detail: error.detail,
@@ -45,9 +49,12 @@ pub(super) fn on_channel_ended(
     channel: ChannelId,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
-    state.conversation.push(Entry::ChannelEnded {
-        channel,
-        detail: result.err().map(|error| error.detail),
-    });
+    state
+        .topic_mut(&None)
+        .conversation
+        .push(Entry::ChannelEnded {
+            channel,
+            detail: result.err().map(|error| error.detail),
+        });
     Vec::new()
 }

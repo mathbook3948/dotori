@@ -29,6 +29,7 @@ fn said(second: u64, text: &str) -> Record {
             answered: 0,
             trace: None,
         },
+        topic: None,
     }
 }
 
@@ -81,4 +82,44 @@ async fn reading_goes_on_over_the_turn_of_a_year_both_ways() {
     let after = past.after(last_of_the_other, 50).expect("read");
     assert_eq!(words(&after), ["3", "4", "5"]);
     assert_eq!(after.more, None);
+}
+
+#[tokio::test]
+async fn topic_recent_returns_only_records_of_that_topic() {
+    let folder = scratch("topic-recent");
+    let store = SqliteStore::new(folder.clone(), "here");
+    let mut t1 = said(JAN_1_2026 + 2, "in topic one");
+    t1.topic = Some(String::from("topic-1"));
+    let mut t2 = said(JAN_1_2026 + 3, "in topic two");
+    t2.topic = Some(String::from("topic-2"));
+    let mut t1_later = said(JAN_1_2026 + 4, "later in topic one");
+    t1_later.topic = Some(String::from("topic-1"));
+    store
+        .append(vec![said(JAN_1_2026 + 1, "in default"), t1, t2, t1_later])
+        .await
+        .expect("appended");
+
+    let past = Past::open(&folder).expect("opened");
+    let default_rows = past.topic_recent(None, None, 10).expect("default");
+    assert_eq!(default_rows.records.len(), 1);
+    assert_eq!(default_rows.records[0].record.topic, None);
+
+    let topic1_rows = past
+        .topic_recent(Some("topic-1"), None, 10)
+        .expect("topic 1");
+    assert_eq!(topic1_rows.records.len(), 2);
+    assert_eq!(
+        topic1_rows.records[0].record.topic.as_deref(),
+        Some("topic-1")
+    );
+    assert_eq!(
+        topic1_rows.records[1].record.topic.as_deref(),
+        Some("topic-1")
+    );
+
+    let older = past
+        .topic_recent(Some("topic-1"), Some(&topic1_rows.records[1].id), 10)
+        .expect("older");
+    assert_eq!(older.records.len(), 1);
+    assert_eq!(older.records[0].id, topic1_rows.records[0].id);
 }

@@ -50,6 +50,7 @@ pub(crate) enum Event {
         session: Option<String>,
     },
     DeliveryDone {
+        topic: Option<String>,
         thread: ThreadRef,
         place: Place,
         text: String,
@@ -70,14 +71,18 @@ pub(crate) enum Event {
     Forgotten {
         entries: Vec<Entry>,
     },
-    /// The owner asks to call the model again after it failed.
-    Retry,
+    /// The owner asks to call the model again after it failed in `topic`.
+    Retry {
+        topic: Option<String>,
+    },
     /// The conversation was loaded from the record. What was heard last and never answered,
     /// because the agent stopped first, is answered now.
     Resumed,
-    /// The conversation has been quiet since the last request for a reply, and the provider's
-    /// cache of that request is about to run out.
-    Quiet,
+    /// The conversation in `topic` has been quiet since the last request for a reply, and the
+    /// provider's cache of that request is about to run out.
+    Quiet {
+        topic: Option<String>,
+    },
     Shutdown {
         handing_off: bool,
     },

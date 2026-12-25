@@ -77,7 +77,7 @@ fn delete() -> ToolCall {
 #[tokio::test]
 async fn the_model_decides_what_the_rules_do_not_and_sees_who_asked() {
     let (judge, model) = judge(vec![says("allow"), says("block")]);
-    judge.heard(&[said("app", "m", Role::Owner, "tidy my photos")]);
+    judge.heard(None, &[said("app", "m", Role::Owner, "tidy my photos")]);
 
     assert_eq!(
         judge.verdict(&delete(), Some("Runs it.")).await,
@@ -165,7 +165,7 @@ async fn one_block_after_another_goes_to_the_owner_until_the_owner_allows_one() 
         verdicts.push(judge.verdict(&delete(), None).await == Verdict::Asks);
     }
     assert_eq!(verdicts, [false, false, true, true]);
-    judge.owner_allowed();
+    judge.owner_allowed(None);
     assert_ne!(judge.verdict(&delete(), None).await, Verdict::Asks);
 }
 
