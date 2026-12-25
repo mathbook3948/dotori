@@ -150,3 +150,18 @@ test("loadOlder expands the visible window and jumpToQuoted seeks into it", () =
   expect(sought).toEqual(["l5"]);
   expect(track.following).toBe(false);
 });
+
+test("thinking shows on an empty conversation before the first line arrives", () => {
+  const track = createTrack();
+  const spy = spyPort();
+
+  handleContentSize(track, spy.port, 80, [], true, 0, 0, 0, null);
+  expect(spy.screen.at(-1)).toBe(false);
+
+  handleResize(track, spy.port, 500, [], 60, 80, null);
+  handleContentSize(track, spy.port, 200, [], true, 0, 60, 80, null);
+  expect(spy.screen.at(-1)).toBe(true);
+
+  handleContentSize(track, spy.port, 140, [], false, 0, 60, 80, null);
+  expect(spy.screen.at(-1)).toBe(false);
+});

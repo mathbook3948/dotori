@@ -205,6 +205,7 @@ impl ChatView {
                 self.menu = None;
                 self.jump = None;
                 self.busy = false;
+                self.working_shown = false;
                 self.watched_sent = None;
                 self.link = LinkState::Connected;
                 return;
@@ -212,6 +213,7 @@ impl ChatView {
             Update::Down(reason) => {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
+                self.working_shown = false;
                 return;
             }
             Update::Gone => return,

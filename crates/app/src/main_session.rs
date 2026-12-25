@@ -595,7 +595,7 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             true
         }
         Some("working") => {
-            if !linked.runs_main()
+            if heard.public_key != linked.own
                 && let Some(busy) = heard.message.get("busy").and_then(Value::as_bool)
             {
                 app.working_elsewhere(&heard.public_key, busy);

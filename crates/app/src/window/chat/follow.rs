@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use gpui::ClickEvent;
 use gpui::Context;
+use gpui::ListState;
 use gpui::MouseButton;
 use gpui::Pixels;
 use gpui::SharedString;
@@ -14,14 +15,12 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
-use super::BOTTOM_GAP;
 use super::BOTTOM_SLACK;
 use super::ChatView;
 use super::Follow;
 use super::Jump;
 use super::LinkState;
 use super::SEND_SIDE;
-use super::WORKING_ROW;
 use super::entering;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::ARROW_DOWN_ICON;
@@ -175,12 +174,9 @@ impl ChatView {
         self.scroll.max_offset().height + self.scroll.offset().y
     }
 
+    #[cfg(test)]
     pub(super) fn working_top(&self) -> Option<Pixels> {
-        let viewport = self.scroll.bounds();
-        let end = self.scroll.bounds_for_item(self.scroll.items() - 1)?;
-        let top = end.top() - viewport.top();
-        let lowest = viewport.size.height - px(BOTTOM_GAP + WORKING_ROW);
-        (top <= lowest + px(0.5)).then_some(top.min(lowest))
+        working_top(&self.scroll.list())
     }
 
     pub(super) fn shows_working(&self) -> bool {
@@ -205,4 +201,15 @@ impl ChatView {
         self.jump = moving.then_some(Jump { gone: to, ..jump });
         moving
     }
+}
+
+pub(super) fn working_top(list: &ListState) -> Option<Pixels> {
+    let viewport = list.viewport_bounds();
+    if viewport.size.height <= px(0.) {
+        return None;
+    }
+    let last = list.item_count().checked_sub(1)?;
+    let end = list.bounds_for_item(last)?;
+    let top = end.top() - viewport.top();
+    (top < viewport.size.height && end.bottom() > viewport.top()).then_some(top)
 }
