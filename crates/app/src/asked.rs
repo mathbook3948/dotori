@@ -7,6 +7,7 @@ use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
 use dotori_link::form::Form;
+use dotori_link::form::Lent;
 use dotori_link::window::AskFace;
 use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
@@ -52,10 +53,13 @@ const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
-const CONNECTOR_HIDDEN: [&str; 3] = [
+const CONNECTOR_HIDDEN: [&str; 6] = [
     connector_shown::ASKED,
     connector_shown::SAVED,
     connector_shown::BASE_HASH,
+    "connector_kind",
+    "connector_tools",
+    "connector_test",
 ];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
@@ -247,17 +251,82 @@ pub(crate) fn field_label(key: &str) -> &str {
         routine_shown::TOOLS => chat.routine_tools_field,
         routine_shown::HOSTS => chat.routine_hosts_field,
         connector_shown::NAME => chat.connector_name_field,
-        connector_shown::KIND => chat.connector_kind_field,
         connector_shown::DESCRIPTION => chat.connector_description_field,
+        connector_shown::ACCESS => chat.connector_access_field,
         connector_shown::HOSTS => chat.connector_hosts_field,
         connector_shown::SECRETS => chat.connector_secrets_field,
-        connector_shown::TOOLS => chat.connector_tools_field,
-        connector_shown::TEST => chat.connector_test_field,
         connector_shown::NOTE => chat.connector_note_field,
         INPUT => chat.input_field,
         "job" => chat.job_field,
         "details" => chat.details_field,
         "paths" => chat.paths_field,
+        other => other,
+    }
+}
+
+/// Formats vault secret grants for a card without repeating hosts already shown on the card or
+/// repeating a secret name that is itself the single host.
+pub(crate) fn vault_lines(lent: &[Lent], shown_hosts: &[String]) -> Vec<String> {
+    let chat = &words().chat;
+    lent.iter()
+        .map(|item| {
+            if same_hosts(&item.hosts, shown_hosts) {
+                item.name.clone()
+            } else if item.hosts.len() == 1 && item.hosts[0].eq_ignore_ascii_case(&item.name) {
+                (chat.form_hosts)(&item.hosts[0])
+            } else {
+                (chat.grant_line)(&item.name, &item.hosts.join(", "))
+            }
+        })
+        .collect()
+}
+
+fn same_hosts(a: &[String], b: &[String]) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.iter()
+            .all(|host| b.iter().any(|other| host.eq_ignore_ascii_case(other)))
+        && b.iter()
+            .all(|host| a.iter().any(|other| host.eq_ignore_ascii_case(other)))
+}
+
+fn routine_tool_name(tool: &str) -> String {
+    if let Some(label) = (words().chat.routine_tool_label)(tool) {
+        return label.to_owned();
+    }
+    if let Some((server, action)) = tool.split_once("__") {
+        return format!("{server} ({action})");
+    }
+    tool.to_owned()
+}
+
+fn routine_tools(value: Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| match item {
+                    Value::String(name) => Value::String(routine_tool_name(&name)),
+                    other => other,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+fn connector_access(value: Value) -> Value {
+    let chat = &words().chat;
+    match value {
+        Value::String(level) => Value::String(
+            match level.as_str() {
+                connector_changes::access::READ_ONLY => chat.connector_access_read_only,
+                connector_changes::access::WRITE => chat.connector_access_write,
+                connector_changes::access::READ_WRITE => chat.connector_access_read_write,
+                other => other,
+            }
+            .to_owned(),
+        ),
         other => other,
     }
 }
@@ -318,6 +387,12 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
                 (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
+                (routines::ADD | routines::EDIT, routine_shown::TOOLS) => {
+                    (key, routine_tools(value))
+                }
+                (connector_changes::ADD | connector_changes::EDIT, connector_shown::ACCESS) => {
+                    (key, connector_access(value))
+                }
                 _ => (shown_key(tool, key), value),
             })
             .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))

@@ -487,3 +487,114 @@ fn an_address_shows_its_whole_host_and_cuts_only_a_long_path() {
         "https://mcp.notion.com/mcp"
     );
 }
+
+#[test]
+fn vault_lines_drop_redundant_hosts_and_self_named_stutter() {
+    let lent = |name: &str, hosts: &[&str]| Lent {
+        name: String::from(name),
+        hosts: hosts.iter().map(|h| (*h).to_owned()).collect(),
+    };
+    speak(Language::Korean);
+    assert_eq!(
+        vault_lines(
+            &[lent("imap.gmail.com", &["imap.gmail.com"])],
+            &[String::from("imap.gmail.com")]
+        ),
+        ["imap.gmail.com"]
+    );
+    assert_eq!(
+        vault_lines(
+            &[lent("mail_pw", &["api.mail.example"])],
+            &[String::from("api.mail.example")]
+        ),
+        ["mail_pw"]
+    );
+    assert_eq!(
+        vault_lines(&[lent("imap.gmail.com", &["imap.gmail.com"])], &[]),
+        ["imap.gmail.com에만 전송해요"]
+    );
+    assert_eq!(
+        vault_lines(&[lent("quotes", &["api.quotes.example"])], &[]),
+        ["quotes: api.quotes.example에만 전송해요"]
+    );
+    assert_eq!(
+        vault_lines(
+            &[lent("multi", &["a.example", "b.example"])],
+            &[String::from("a.example")]
+        ),
+        ["multi: a.example, b.example에만 전송해요"]
+    );
+}
+
+#[test]
+fn a_connector_card_shows_access_summary_and_hides_legacy_internal_fields() {
+    let input = json!({
+        connector_shown::NAME: "gmail",
+        connector_shown::DESCRIPTION: "Gmail 메일을 읽어요",
+        connector_shown::ACCESS: connector_changes::access::READ_ONLY,
+        connector_shown::HOSTS: ["imap.gmail.com"],
+        connector_shown::SECRETS: ["imap.gmail.com"],
+        connector_shown::SAVED: "code",
+        connector_shown::ASKED: "{}",
+        "connector_tools": ["search (읽기) - Search Gmail"],
+        "connector_test": "search({})",
+        "connector_kind": "직접 만든 커넥터",
+    })
+    .to_string();
+
+    speak(Language::Korean);
+    let (fields, _) = asked_fields(connector_changes::ADD, &input, false);
+    let rows: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(k, v)| (field_label(k), v.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("커넥터", "gmail"),
+            ("설명", "Gmail 메일을 읽어요"),
+            ("권한", "읽기 전용"),
+            ("접속하는 곳", "imap.gmail.com"),
+            ("금고", "imap.gmail.com"),
+        ]
+    );
+
+    speak(Language::English);
+    let (fields, _) = asked_fields(connector_changes::ADD, &input, false);
+    assert!(
+        fields
+            .iter()
+            .any(|(k, v)| field_label(k) == "Access" && v == "Read-only"),
+        "{fields:?}"
+    );
+}
+
+#[test]
+fn a_routine_card_turns_internal_tool_names_into_owner_words() {
+    let input = json!({
+        routine_shown::NAME: "메일 확인",
+        routine_shown::SCHEDULE: "5분마다",
+        routine_shown::TOOLS: ["read_desktop", "fill_login", "gmail__search"],
+        routine_shown::HOSTS: ["imap.gmail.com"],
+    })
+    .to_string();
+
+    speak(Language::Korean);
+    let (fields, _) = asked_fields(routines::ADD, &input, false);
+    let tools = fields
+        .iter()
+        .find(|(k, _)| k == routine_shown::TOOLS)
+        .map(|(_, v)| v.as_str());
+    assert_eq!(tools, Some("열린 창 읽기\n자동 로그인\ngmail (search)"));
+
+    speak(Language::English);
+    let (fields, _) = asked_fields(routines::ADD, &input, false);
+    let tools = fields
+        .iter()
+        .find(|(k, _)| k == routine_shown::TOOLS)
+        .map(|(_, v)| v.as_str());
+    assert_eq!(
+        tools,
+        Some("Read open windows\nAutomatic login\ngmail (search)")
+    );
+}

@@ -20,7 +20,6 @@ use crate::grants;
 use crate::grants::Uses;
 use crate::routines;
 use crate::routines::Draft;
-use crate::words::words;
 
 use super::MainTools;
 use super::ms;
@@ -192,10 +191,12 @@ fn card(draft: &Draft, lent: &[Lent]) -> Map<String, Value> {
         fields.insert(String::from(shown::DELIVER), json!(meta.deliver_to.name()));
     }
     if !lent.is_empty() {
-        let lines: Vec<String> = lent
-            .iter()
-            .map(|lent| (words().chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
-            .collect();
+        let shown_hosts = if meta.tool_names.is_empty() {
+            &[][..]
+        } else {
+            meta.hosts.as_slice()
+        };
+        let lines = crate::asked::vault_lines(lent, shown_hosts);
         fields.insert(String::from(shown::SECRETS), json!(lines));
     }
     if !meta.tool_names.is_empty() {
