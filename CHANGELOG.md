@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.12
+
+- Split conversations into separate channels from the left panel on PC and phone, and ask dotori to hand work or summaries between channels.
+- Create, edit, test, and remove custom script connectors (including HTTPS and implicit TLS services) or remove MCP connectors right from the chat, with owner approval cards, per-connector confirmation controls in PC and phone settings, and sync across linked PCs.
+- Replies now draw italic, bold-italic, strikethrough, nested emphasis (including with Korean particles attached), and headings up to level 6 on both PC and phone using slanted Dotori Sans faces.
+- Continue a finished coding-agent sub-session right from the same job card, with dotori's own MCP tools auto-approved and coding agents started in auto mode.
+- Set a separate context window for the background model in PC and phone settings, with placeholders showing the active default (100k for Claude Haiku).
+- Device-bound browser logins and cookies stay synced reliably across linked PCs.
+- The thinking indicator stays in sync across window resizes, linked PCs, and the phone.
+- PCs on 0.1.11 stay linked.
+
 ## 0.1.11
 
 - On a Mac, dotori stays running when opened from its app bundle (0.1.10 exited on start because the bundle already hid it from the Dock).
