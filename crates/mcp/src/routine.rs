@@ -183,6 +183,9 @@ pub async fn check(
             )
         })??;
     let (logs, ended) = ran;
+    if let Some(reason) = host.web.held().tainted() {
+        return Err(reason);
+    }
     let logs: Vec<String> = logs.iter().map(|line| short(line)).collect();
     if let Some(tool) = host.stopped_before() {
         return Ok(Checked {
@@ -347,6 +350,9 @@ impl Host for Routine<'_> {
         args: Vec<Value>,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
+            if let Some(reason) = self.web.held().tainted() {
+                return Err(reason);
+            }
             match (this.kind, method) {
                 (WEB, "fetch") => self.fetch(&args).await,
                 (WEB, "body") => self.web.body(&args),

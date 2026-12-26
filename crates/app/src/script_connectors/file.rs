@@ -139,8 +139,8 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
-    pub(crate) fn grant_key(&self) -> String {
-        grant_key(&self.meta, &self.source)
+    pub(crate) fn grant_name(&self) -> String {
+        grant_name(&self.meta, &self.source)
     }
 }
 
@@ -151,16 +151,28 @@ pub(crate) struct Broken {
     pub(crate) error: String,
 }
 
-/// Parses and validates a full script connector file (metadata + QuickJS compile-only check).
-pub(crate) fn parse(source: &str) -> Result<ConnectorMeta, String> {
+/// Parses and validates `const meta = { ... };` at the start of `source` without running QuickJS.
+pub(crate) fn parse_meta_only(source: &str) -> Result<(ConnectorMeta, (usize, usize)), String> {
     if source.len() > MAX_FILE {
         return Err(format!(
             "the connector file is larger than {} KiB",
             MAX_FILE / 1024
         ));
     }
-    let (value, (_, end)) = meta_literal(source)?;
+    let (value, (begin, end)) = meta_literal(source)?;
+    let prefix = source.get(..begin).unwrap_or_default();
+    if !starts_with_const_meta(prefix) {
+        return Err(String::from(
+            "`const meta = { ... };` must appear at the start of the connector file with no code before it",
+        ));
+    }
     let meta = ConnectorMeta::parse(&value)?;
+    Ok((meta, (begin, end)))
+}
+
+/// Parses and validates a full script connector file (metadata + QuickJS compile-only check).
+pub(crate) fn parse(source: &str) -> Result<ConnectorMeta, String> {
+    let (meta, (_, end)) = parse_meta_only(source)?;
     let rest = code_from(source, end);
     if rest.is_empty() {
         return Err(String::from(
@@ -184,6 +196,44 @@ fn code_from(source: &str, end: usize) -> &str {
     rest.strip_prefix(';').unwrap_or(rest).trim()
 }
 
+fn starts_with_const_meta(prefix: &str) -> bool {
+    let rest = skip_blanks_and_comments(prefix);
+    let Some(rest) = rest.strip_prefix("const meta") else {
+        return false;
+    };
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '$')
+    {
+        return false;
+    }
+    let rest = skip_blanks_and_comments(rest);
+    let Some(rest) = rest.strip_prefix('=') else {
+        return false;
+    };
+    skip_blanks_and_comments(rest).is_empty()
+}
+
+fn skip_blanks_and_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start();
+        if let Some(after) = text.strip_prefix("//") {
+            match after.find('\n') {
+                Some(nl) => text = &after[nl + 1..],
+                None => return "",
+            }
+        } else if let Some(after) = text.strip_prefix("/*") {
+            match after.find("*/") {
+                Some(close) => text = &after[close + 2..],
+                None => return text,
+            }
+        } else {
+            return text;
+        }
+    }
+}
+
 /// Formats `meta` and `body` into a canonical `.js` script connector file.
 pub(crate) fn format(meta: &ConnectorMeta, body: &str) -> String {
     let head = serde_json::to_string_pretty(&meta.to_json()).unwrap_or_else(|_| String::from("{}"));
@@ -191,9 +241,20 @@ pub(crate) fn format(meta: &ConnectorMeta, body: &str) -> String {
     format!("const meta = {head};\n\n{body}\n")
 }
 
-/// Computes the vault grant key covering canonical metadata and code.
-pub(crate) fn grant_key(meta: &ConnectorMeta, source: &str) -> String {
-    grants::connector_key(&meta.canonical(), code(source))
+/// Computes the vault grant name covering canonical metadata and code (plus any non-empty prefix).
+pub(crate) fn grant_name(meta: &ConnectorMeta, source: &str) -> String {
+    let body = match meta_literal(source) {
+        Ok((_, (begin, end))) => {
+            let prefix = source.get(..begin).unwrap_or_default();
+            if starts_with_const_meta(prefix) {
+                code_from(source, end).to_owned()
+            } else {
+                format!("{prefix}\0{}", code_from(source, end))
+            }
+        }
+        Err(_) => source.trim().to_owned(),
+    };
+    grants::connector_key(&meta.canonical(), &body)
 }
 
 /// Computes the SHA-256 fingerprint of a connector file's full source.

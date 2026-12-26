@@ -31,7 +31,8 @@ use crate::tls::TlsPool;
 
 const RUN_WAIT: Duration = Duration::from_secs(30);
 const LONGEST_RETURN: usize = 30_000;
-const LONGEST_STATE: usize = 16_000;
+/// Maximum serialized character length of a connector's persisted JSON state.
+pub const LONGEST_STATE: usize = 16_000;
 const LONGEST_LOG: usize = 2_000;
 const CTX: &str = "ctx";
 
@@ -67,6 +68,7 @@ pub async fn call(
     tls: &dyn TlsDialer,
     secrets: &dyn Secrets,
 ) -> Result<CallResult, String> {
+    raw_check_syntax(request.source)?;
     let hosts = request.hosts.to_vec();
     let host = ConnectorHost {
         web: ScriptWeb::new(web, secrets, Some(hosts.clone()), true)?,
@@ -121,6 +123,21 @@ pub async fn call(
         .map_err(|error| host.web.held().masked(&error))?;
     let (raw_logs, ended) = ran;
     let held = host.web.held();
+    if let Some(reason) = held.tainted() {
+        return Err(reason);
+    }
+    for line in &raw_logs {
+        if held.holds_placeholder_str(line) {
+            return Err(String::from(
+                "connector logs cannot hold a vault placeholder",
+            ));
+        }
+        if let Some(secret_name) = held.contains_any_vault(line) {
+            return Err(format!(
+                "connector logs carried `{secret_name}` from the vault and were stopped"
+            ));
+        }
+    }
     let logs: Vec<String> = raw_logs
         .iter()
         .map(|line| short(&held.masked(line)))
@@ -243,6 +260,9 @@ impl Host for ConnectorHost<'_> {
         args: Vec<Value>,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
+            if let Some(reason) = self.web.held().tainted() {
+                return Err(reason);
+            }
             match (this.kind, method) {
                 (WEB, "fetch") => self.web.fetch(&args).await,
                 (WEB, "body") => self.web.body(&args),

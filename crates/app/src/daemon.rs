@@ -339,6 +339,8 @@ pub(crate) async fn serve(
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
     let topics = Topics::of(&home);
+    let script_connectors = ScriptConnectors::of(&home);
+    let _script_watch = Arc::clone(&script_connectors).watch();
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
@@ -350,7 +352,7 @@ pub(crate) async fn serve(
             Arc::clone(&memory),
             Arc::clone(&skills),
             Arc::clone(&usage),
-            Pages::new(&home),
+            Pages::new(&home).with_script_connectors(Arc::clone(&script_connectors)),
             home.site_icons(),
             home.record(),
         )
@@ -400,11 +402,11 @@ pub(crate) async fn serve(
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
-    let script_connectors = ScriptConnectors::of(&home);
-    let _script_watch = Arc::clone(&script_connectors).watch();
     let tls: Arc<dyn TlsDialer> = Arc::new(PublicTls);
     let relayed = connected.tools();
-    let asked = live::asked_with_scripts(&relay_settings, &script_connectors);
+    let initial_mcp_asked = live::asked(&relay_settings);
+    let asked = live::asked_with_scripts(&relay_settings, &script_connectors)
+        .unwrap_or_else(|_| initial_mcp_asked.clone());
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forget: Arc<dyn Tool> = Arc::new(Forget {
@@ -438,13 +440,16 @@ pub(crate) async fn serve(
     asking.judged_by(judge);
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
-        settings: home.settings(),
         vault: Arc::clone(&vault),
         connectors: Arc::clone(&script_connectors),
         guarded: Arc::clone(&guarded),
         asking: Arc::clone(&asking),
         web: Arc::clone(&web),
         tls: Arc::clone(&tls),
+        live_mcp: Mutex::new(relays::LiveMcp {
+            asked: initial_mcp_asked,
+            relays: relay_settings.mcp.clone(),
+        }),
         lock: tokio::sync::Mutex::new(()),
     });
     script_reloader.sync().await;
@@ -459,6 +464,7 @@ pub(crate) async fn serve(
         desktops: Arc::clone(&desktops),
         browser: Arc::clone(&browser),
         connectors: Some(Arc::clone(&script_connectors)),
+        settings: Some(home.settings()),
     });
     tokio::spawn(memory_screen::take_back_splits(
         app.splits(),

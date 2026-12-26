@@ -348,16 +348,20 @@ impl MainTools {
         }
         if let Some(connector_tools) = &self.connectors {
             let connectors = Arc::clone(&connector_tools.connectors);
+            let settings_path = connector_tools.settings.clone();
             let tool_names = draft.meta.tool_names.clone();
             let routine_hosts = draft.meta.hosts.clone();
             tokio::task::spawn_blocking(move || {
+                let settings = crate::settings::Settings::load(&settings_path)?;
                 for tool in &tool_names {
                     let Some((server, _)) = tool.split_once("__") else {
                         continue;
                     };
-                    if let Ok(Some(connector)) = connectors.get(server) {
-                        let missing: Vec<&str> = connector
-                            .meta
+                    if crate::connector_add::taken_by_mcp(&settings.mcp, server) {
+                        continue;
+                    }
+                    if let Some(meta) = connectors.meta_only(server)? {
+                        let missing: Vec<&str> = meta
                             .hosts
                             .iter()
                             .map(String::as_str)

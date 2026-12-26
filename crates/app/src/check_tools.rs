@@ -110,6 +110,7 @@ pub(crate) struct DaemonCheckToolbox {
     pub(crate) desktops: Arc<Desktops>,
     pub(crate) browser: Arc<BrowserRoute>,
     pub(crate) connectors: Option<Arc<crate::script_connectors::ScriptConnectors>>,
+    pub(crate) settings: Option<std::path::PathBuf>,
 }
 
 impl DaemonCheckToolbox {
@@ -148,6 +149,7 @@ impl CheckToolbox for DaemonCheckToolbox {
             desktops: Arc::clone(&self.desktops),
             browser: Arc::clone(&self.browser),
             connectors: self.connectors.clone(),
+            settings: self.settings.clone(),
             listed: listed.to_vec(),
             hosts: hosts.to_vec(),
             mode,
@@ -162,6 +164,7 @@ struct OneRun {
     desktops: Arc<Desktops>,
     browser: Arc<BrowserRoute>,
     connectors: Option<Arc<crate::script_connectors::ScriptConnectors>>,
+    settings: Option<std::path::PathBuf>,
     listed: Vec<String>,
     hosts: Vec<String>,
     mode: Mode,
@@ -170,7 +173,7 @@ struct OneRun {
 }
 
 impl OneRun {
-    fn reaches(&self, call: &ToolCall) -> Result<(), String> {
+    async fn reaches(&self, call: &ToolCall) -> Result<(), String> {
         match call.name.as_str() {
             FETCH_URL | READ => match serde_json::from_str::<Value>(&call.input)
                 .ok()
@@ -191,28 +194,42 @@ impl OneRun {
                 ))
             }
             other => {
-                if let Some(connectors) = &self.connectors
+                if let Some(connectors) = self.connectors.clone()
                     && let Some((server, _)) = other.split_once("__")
-                    && let Ok(Some(connector)) = connectors.get(server)
                 {
-                    let missing: Vec<&str> = connector
-                        .meta
-                        .hosts
-                        .iter()
-                        .map(String::as_str)
-                        .filter(|host| {
-                            !self
+                    let server = server.to_owned();
+                    let tool = other.to_owned();
+                    let routine_hosts = self.hosts.clone();
+                    let settings_path = self.settings.clone();
+                    tokio::task::spawn_blocking(move || {
+                        if let Some(path) = settings_path {
+                            let settings = crate::settings::Settings::load(&path)?;
+                            if crate::connector_add::taken_by_mcp(&settings.mcp, &server) {
+                                return Ok(());
+                            }
+                        }
+                        if let Some(meta) = connectors.meta_only(&server)? {
+                            let missing: Vec<&str> = meta
                                 .hosts
                                 .iter()
-                                .any(|allowed| allowed.eq_ignore_ascii_case(host))
-                        })
-                        .collect();
-                    if !missing.is_empty() {
-                        return Err(format!(
-                            "`{other}` reaches {}, which must be listed in the routine's `hosts`",
-                            missing.join(", ")
-                        ));
-                    }
+                                .map(String::as_str)
+                                .filter(|host| {
+                                    !routine_hosts
+                                        .iter()
+                                        .any(|allowed| allowed.eq_ignore_ascii_case(host))
+                                })
+                                .collect();
+                            if !missing.is_empty() {
+                                return Err(format!(
+                                    "`{tool}` reaches {}, which must be listed in the routine's `hosts`",
+                                    missing.join(", ")
+                                ));
+                            }
+                        }
+                        Ok::<(), String>(())
+                    })
+                    .await
+                    .map_err(|error| error.to_string())??;
                 }
                 Ok(())
             }
@@ -281,7 +298,7 @@ impl OneRun {
                 "`{name}` is not a tool this PC has for a check right now"
             )));
         }
-        self.reaches(&call).map_err(CheckFailure::Failed)?;
+        self.reaches(&call).await.map_err(CheckFailure::Failed)?;
         if self.waits(&call) {
             return Err(waits_for_owner(name));
         }

@@ -78,6 +78,7 @@ pub(crate) struct ScriptTool {
     connector: String,
     full_name: ToolName,
     def: ToolDef,
+    grant_name: String,
     connectors: Arc<ScriptConnectors>,
     vault: Arc<Vault>,
     web: Arc<dyn Web>,
@@ -102,6 +103,7 @@ impl ScriptTool {
                     connector: connector.name.clone(),
                     full_name,
                     def: def.clone(),
+                    grant_name: connector.grant_name.clone(),
                     connectors: Arc::clone(&connectors),
                     vault: Arc::clone(&vault),
                     web: Arc::clone(&web),
@@ -139,10 +141,16 @@ impl Tool for ScriptTool {
                 .await
                 .map_err(|error| error.to_string())??
                 .ok_or_else(|| format!("script connector `{}` was removed", self.connector))?;
+            if current.grant_name != self.grant_name {
+                return Err(format!(
+                    "script connector `{}` was updated; wait a moment for reload and try again",
+                    self.connector
+                ));
+            }
             let vault = Arc::clone(&self.vault);
-            let grant_key = current.grant_key.clone();
+            let grant_name = current.grant_name.clone();
             let approved =
-                tokio::task::spawn_blocking(move || grants::connector_granted(&vault, &grant_key))
+                tokio::task::spawn_blocking(move || grants::connector_granted(&vault, &grant_name))
                     .await
                     .map_err(|error| error.to_string())??;
             if !approved {
@@ -165,9 +173,11 @@ impl Tool for ScriptTool {
                 current.meta.vault_names.clone(),
                 current.meta.hosts.clone(),
             );
+            let canonical_source =
+                super::file::format(&current.meta, super::file::code(&current.source));
             let ran = dotori_mcp::connector::call(
                 CallRequest {
-                    source: &current.source,
+                    source: &canonical_source,
                     hosts: &current.meta.hosts,
                     tool: &self.def.name,
                     input: &arguments,

@@ -291,7 +291,7 @@ impl SettingsView {
             let mark = table::Mark::picture_or_letter(None, &item.name);
             let under = item.meta.hosts.join(", ");
             let conflict = connector_add::taken_by_mcp(&self.connectors, &item.name);
-            let approved = self.kept.contains(&item.grant_key);
+            let approved = self.kept.contains(&item.grant_name);
             let status_line = if conflict {
                 Some(
                     div()
@@ -457,7 +457,7 @@ impl SettingsView {
                         .script_listing
                         .connectors
                         .iter()
-                        .any(|item| item.grant_key == old_key);
+                        .any(|item| item.grant_name == old_key);
                     if !still_used {
                         let _ = crate::grants::remove_connector_grant(&self.vault, &old_key);
                     }

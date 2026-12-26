@@ -73,10 +73,20 @@ pub(crate) fn check_syntax(source: &str) -> Result<(), String> {
     let runtime = Runtime::new().map_err(engine)?;
     runtime.set_memory_limit(MEMORY);
     runtime.set_max_stack_size(STACK);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        std::time::Instant::now() >= deadline
+    })));
     let context = Context::full(&runtime).map_err(engine)?;
-    let wrapped = format!("(async function () {{\n{source}\n}});");
     context.with(|ctx| {
-        ctx.eval::<(), _>(wrapped)
+        let compile: Function = ctx
+            .eval(
+                "(src) => { new (Object.getPrototypeOf(async function () {}).constructor)(src); }",
+            )
+            .catch(&ctx)
+            .map_err(|error| error.to_string())?;
+        compile
+            .call::<_, ()>((source,))
             .catch(&ctx)
             .map_err(|error| error.to_string())
     })

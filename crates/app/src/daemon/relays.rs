@@ -1,8 +1,8 @@
 //! Keeping the MCP relays and script connectors connected: fresh looks, retries and reloads when
 //! settings, vault grants, or connector files change.
 
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use dotori_mcp::Tool;
@@ -23,46 +23,59 @@ use crate::relay_retries;
 use crate::relay_retries::Retries;
 use crate::script_connectors::ScriptConnectors;
 use crate::script_connectors::tool::ScriptTool;
+use crate::settings::Asked;
+use crate::settings::RelaySettings;
 use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
 
+/// Snapshot of the MCP servers currently live in `Guarded` and their `Asking` policy.
+pub(super) struct LiveMcp {
+    pub(super) asked: Asked,
+    pub(super) relays: Vec<RelaySettings>,
+}
+
 /// Serialized coordinator that reloads approved script connectors into `Guarded` and `Asking`
 /// without any unguarded exposure window.
 pub(super) struct ScriptReloader {
-    pub(super) settings: PathBuf,
     pub(super) vault: Arc<Vault>,
     pub(super) connectors: Arc<ScriptConnectors>,
     pub(super) guarded: Arc<Guarded>,
     pub(super) asking: Arc<Asking>,
     pub(super) web: Arc<dyn Web>,
     pub(super) tls: Arc<dyn TlsDialer>,
+    pub(super) live_mcp: Mutex<LiveMcp>,
     pub(super) lock: tokio::sync::Mutex<()>,
 }
 
 impl ScriptReloader {
     pub(super) async fn sync(&self) {
         let _guard = self.lock.lock().await;
-        let settings_path = self.settings.clone();
+        let (mcp_asked, mcp_relays) = {
+            let live = self
+                .live_mcp
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (live.asked.clone(), live.relays.clone())
+        };
         let vault = Arc::clone(&self.vault);
         let connectors = Arc::clone(&self.connectors);
         let built = tokio::task::spawn_blocking(move || {
-            let settings = Settings::load(&settings_path).unwrap_or_default();
-            let listing = connectors.list().unwrap_or_default();
-            let next_asked = live::asked_with_scripts(&settings, &connectors);
+            let listing = connectors.list()?;
+            let next_asked = live::asked_from_listing(&mcp_asked, &mcp_relays, &listing);
             let mut active = Vec::new();
             for item in listing.connectors {
-                if connector_add::taken_by_mcp(&settings.mcp, &item.name) {
+                if connector_add::taken_by_mcp(&mcp_relays, &item.name) {
                     continue;
                 }
-                if grants::connector_granted(&vault, &item.grant_key).unwrap_or(false) {
+                if grants::connector_granted(&vault, &item.grant_name).unwrap_or(false) {
                     active.push(item);
                 }
             }
-            (active, next_asked)
+            Ok::<_, String>((active, next_asked))
         })
         .await;
-        let Ok((active, next_asked)) = built else {
+        let Ok(Ok((active, next_asked))) = built else {
             return;
         };
         let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
@@ -83,9 +96,8 @@ impl ScriptReloader {
 
     pub(super) fn watch(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
-            let changes = self.connectors.changes();
-            loop {
-                changes.notified().await;
+            let mut changes = self.connectors.subscribe();
+            while changes.changed().await.is_ok() {
                 self.sync().await;
             }
         })
@@ -168,11 +180,45 @@ pub(super) fn reloader(
                 eprintln!("dotori: an MCP server is left out: {problem}");
             }
             let relayed = connected.tools();
-            let asked = live::asked_with_scripts(&settings, &scripts.connectors);
-            let tightened = asking.current_asked().union(&asked);
-            asking.set_asked(tightened);
-            guarding(relayed);
-            asking.set_asked(asked);
+            let _policy_guard = scripts.lock.lock().await;
+            let connectors = Arc::clone(&scripts.connectors);
+            let next_mcp_asked = live::asked(&settings);
+            let next_mcp_relays = settings.mcp.clone();
+            let combined = tokio::task::spawn_blocking(move || {
+                connectors.list().map(|listing| {
+                    live::asked_from_listing(&next_mcp_asked, &next_mcp_relays, &listing)
+                })
+            })
+            .await;
+            let next_mcp_asked = live::asked(&settings);
+            match combined {
+                Ok(Ok(asked)) => {
+                    let tightened = asking.current_asked().union(&asked);
+                    asking.set_asked(tightened);
+                    guarding(relayed);
+                    *scripts
+                        .live_mcp
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                        asked: next_mcp_asked,
+                        relays: settings.mcp.clone(),
+                    };
+                    asking.set_asked(asked);
+                }
+                _ => {
+                    let tightened = asking.current_asked().union(&next_mcp_asked);
+                    asking.set_asked(tightened);
+                    guarding(relayed);
+                    *scripts
+                        .live_mcp
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                        asked: next_mcp_asked,
+                        relays: settings.mcp.clone(),
+                    };
+                }
+            }
+            drop(_policy_guard);
             drop(connected);
             scripts.sync().await;
         });

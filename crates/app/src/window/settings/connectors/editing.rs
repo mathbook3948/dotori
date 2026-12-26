@@ -333,9 +333,9 @@ impl SettingsView {
     ) {
         self.connector_note = match connector_add::remove(&self.home.settings(), &self.vault, name)
         {
-            Ok((connectors, gone)) => {
-                self.connectors = connectors;
-                self.forget_states(&gone);
+            Ok(removed) => {
+                self.connectors = removed.connectors;
+                self.forget_states(&removed.gone);
                 if self
                     .connector_said
                     .as_ref()
@@ -350,9 +350,16 @@ impl SettingsView {
                 {
                     self.connector_login = None;
                 }
+                removed
+                    .vault_error
+                    .map(|error| SharedString::from(vault_failed(false, &error)))
+            }
+            Err(connector_add::Refused::Gone) => {
+                if let Ok(fresh) = Settings::load(&self.home.settings()) {
+                    self.connectors = fresh.mcp;
+                }
                 None
             }
-            Err(connector_add::Refused::Gone) => None,
             Err(connector_add::Refused::Vault(error)) => {
                 Some(SharedString::from(vault_failed(false, &error)))
             }

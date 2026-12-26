@@ -118,12 +118,25 @@ pub(crate) fn taken(settings: &Path, name: &str) -> Result<bool, String> {
     )
 }
 
-/// Removes the external MCP connector named `name` from `settings` and clears its vault entries.
-pub(crate) fn remove(
-    settings: &Path,
-    vault: &Vault,
-    name: &str,
-) -> Result<(Vec<RelaySettings>, RelaySettings), Refused> {
+/// Whether `server` or any of its expanded sub-server names collides with a script connector.
+pub(crate) fn conflicts_with_script(settings: &Path, server: &RelaySettings) -> bool {
+    taken_by_script_beside(settings, &server.name)
+        || server
+            .servers()
+            .iter()
+            .any(|(expanded, _)| taken_by_script_beside(settings, expanded))
+}
+
+/// Outcome of removing an external MCP connector from `settings` and clearing its vault entries.
+pub(crate) struct Removed {
+    pub(crate) connectors: Vec<RelaySettings>,
+    pub(crate) gone: RelaySettings,
+    pub(crate) vault_error: Option<String>,
+}
+
+/// Removes the external MCP connector named `name` from `settings` and attempts to clear every
+/// vault entry belonging to it without short-circuiting on the first vault error.
+pub(crate) fn remove(settings: &Path, vault: &Vault, name: &str) -> Result<Removed, Refused> {
     let (connectors, gone) = rewrite(settings, |connectors| {
         let Some(at) = connectors.iter().position(|server| server.name == name) else {
             return Err(Refused::Gone);
@@ -131,12 +144,19 @@ pub(crate) fn remove(
         let gone = connectors.remove(at);
         Ok((connectors.clone(), gone))
     })?;
+    let mut vault_error = None;
     for kept in gone.vault_names() {
-        if let Err(error) = vault.remove(kept, now_ms()) {
-            return Err(Refused::Vault(error));
+        if let Err(error) = vault.remove(kept, now_ms())
+            && vault_error.is_none()
+        {
+            vault_error = Some(error);
         }
     }
-    Ok((connectors, gone))
+    Ok(Removed {
+        connectors,
+        gone,
+        vault_error,
+    })
 }
 
 /// A fresh vault name for something the connector `name` signs in with.
@@ -161,7 +181,7 @@ pub(crate) fn keep(
         client_secret,
     } = draft;
     let fresh = Settings::load(settings).map_err(Refused::Settings)?;
-    if taken_by_mcp(&fresh.mcp, &server.name) || taken_by_script_beside(settings, &server.name) {
+    if taken_by_mcp(&fresh.mcp, &server.name) || conflicts_with_script(settings, &server) {
         return Err(Refused::Taken);
     }
     let mut stored: Vec<String> = Vec::new();
@@ -188,9 +208,7 @@ pub(crate) fn keep(
         server.client_secret_name = client_secret_name;
         server.login = login;
         rewrite(settings, |connectors| {
-            if taken_by_mcp(connectors, &server.name)
-                || taken_by_script_beside(settings, &server.name)
-            {
+            if taken_by_mcp(connectors, &server.name) || conflicts_with_script(settings, &server) {
                 return Err(Refused::Taken);
             }
             connectors.push(server);
@@ -258,7 +276,7 @@ pub(crate) fn change(
         .ok_or(Refused::Gone)?;
     if draft.server.name != was
         && (taken_by_mcp(&fresh.mcp, &draft.server.name)
-            || taken_by_script_beside(settings, &draft.server.name))
+            || conflicts_with_script(settings, &draft.server))
     {
         return Err(Refused::Taken);
     }
@@ -328,7 +346,7 @@ pub(crate) fn change(
                 .ok_or(Refused::Gone)?;
             if server.name != was
                 && (taken_by_mcp(connectors, &server.name)
-                    || taken_by_script_beside(settings, &server.name))
+                    || conflicts_with_script(settings, &server))
             {
                 return Err(Refused::Taken);
             }

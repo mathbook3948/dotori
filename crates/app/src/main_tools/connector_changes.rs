@@ -321,7 +321,7 @@ impl ConnectorTools {
             if !listing.connectors.is_empty() {
                 lines.push(String::from("Script connectors:"));
                 for item in &listing.connectors {
-                    let approved = grants::connector_granted(&vault, &item.grant_key)?;
+                    let approved = grants::connector_granted(&vault, &item.grant_name)?;
                     let conflict = connector_add::taken_by_mcp(&settings.mcp, &item.name);
                     let status = if conflict {
                         "conflict with MCP connector"
@@ -417,6 +417,14 @@ impl ConnectorTools {
                         "a connector named `{name}` already exists; pick another name or use `edit_connector`"
                     ));
                 }
+                let listing = connectors.list()?;
+                let total = listing.connectors.len() + listing.broken.len();
+                if total >= crate::script_connectors::MAX_CONNECTORS {
+                    return Err(format!(
+                        "dotori keeps at most {} script connectors; remove one first",
+                        crate::script_connectors::MAX_CONNECTORS
+                    ));
+                }
                 let code = obj
                     .get("code")
                     .and_then(Value::as_str)
@@ -434,14 +442,19 @@ impl ConnectorTools {
                 if !existing_path.is_file() {
                     return Err(format!("no script connector named `{name}` to edit"));
                 }
+                if connector_add::taken_by_mcp(&settings.mcp, &name) {
+                    return Err(format!(
+                        "an external MCP connector named `{name}` already exists; remove it before editing this script connector"
+                    ));
+                }
                 let current_raw =
                     fs::read_to_string(&existing_path).map_err(|error| error.to_string())?;
                 let base_hash = Some(file::fingerprint(&current_raw));
-                let current_parsed = file::parse(&current_raw).ok();
-                let prior_grant = current_parsed
+                let current_meta = file::parse_meta_only(&current_raw).ok().map(|(meta, _)| meta);
+                let prior_grant = current_meta
                     .as_ref()
-                    .map(|meta| file::grant_key(meta, &current_raw));
-                let mut meta_map = match &current_parsed {
+                    .map(|meta| file::grant_name(meta, &current_raw));
+                let mut meta_map = match &current_meta {
                     Some(meta) => meta.to_json().as_object().cloned().unwrap_or_default(),
                     None => {
                         let mut m = Map::new();
@@ -456,7 +469,12 @@ impl ConnectorTools {
                 }
                 let code = match obj.get("code").and_then(Value::as_str) {
                     Some(new_code) => new_code.to_owned(),
-                    None => file::code(&current_raw).to_owned(),
+                    None if current_meta.is_some() => file::code(&current_raw).to_owned(),
+                    None => {
+                        return Err(String::from(
+                            "the existing connector's `const meta` header is broken; pass `code` along with metadata to repair it",
+                        ));
+                    }
                 };
                 (Value::Object(meta_map), code, base_hash, prior_grant)
             };
@@ -573,24 +591,29 @@ impl ConnectorTools {
             None => String::new(),
         };
         let connectors = Arc::clone(&self.connectors);
+        let settings_path = self.settings.clone();
         let vault = Arc::clone(&self.vault);
         let draft = prepared.draft.clone();
         let prior_grant = prepared.prior_grant.clone();
-        let new_grant = draft.grant_key();
+        let new_grant = draft.grant_name();
         tokio::task::spawn_blocking(move || {
-            if !adding {
-                let path = connectors.folder().join(format!("{}.js", draft.name));
-                let current_hash = fs::read_to_string(&path)
-                    .ok()
-                    .map(|raw| file::fingerprint(&raw));
-                if current_hash != draft.base_hash {
-                    return Err(String::from(
-                        "the connector changed since the card was shown, so nothing was saved; ask again",
-                    ));
-                }
+            let settings = Settings::load(&settings_path)?;
+            if connector_add::taken_by_mcp(&settings.mcp, &draft.name) {
+                return Err(format!(
+                    "an external MCP connector named `{}` now exists, so nothing was saved",
+                    draft.name
+                ));
             }
-            grants::allow_connector(&vault, &new_grant)?;
-            connectors.save(&draft, now_ms())?;
+            let already_granted = grants::connector_granted(&vault, &new_grant)?;
+            if !already_granted {
+                grants::allow_connector(&vault, &new_grant)?;
+            }
+            if let Err(error) = connectors.save_checked(&draft, adding, now_ms()) {
+                if !already_granted {
+                    let _ = grants::remove_connector_grant(&vault, &new_grant);
+                }
+                return Err(error);
+            }
             if let Some(old_key) = prior_grant
                 && old_key != new_grant
             {
@@ -600,7 +623,7 @@ impl ConnectorTools {
                         listing
                             .connectors
                             .iter()
-                            .any(|item| item.grant_key == old_key)
+                            .any(|item| item.grant_name == old_key)
                     })
                     .unwrap_or(true);
                 if !still_used {
@@ -633,10 +656,20 @@ impl ConnectorTools {
         let settings_path = self.settings.clone();
         let vault = Arc::clone(&self.vault);
         let connectors = Arc::clone(&self.connectors);
+        let is_script = matches!(target, RemoveTarget::Script { .. });
         let message = tokio::task::spawn_blocking(move || match target {
             RemoveTarget::Mcp { server, .. } => {
                 match connector_add::remove(&settings_path, &vault, &server.name) {
-                    Ok(_) => Ok(format!("Removed MCP connector `{}`.", server.name)),
+                    Ok(removed) => {
+                        if let Some(vault_error) = removed.vault_error {
+                            Ok(format!(
+                                "Removed MCP connector `{}` (note: clearing its vault entry failed: {vault_error}).",
+                                server.name
+                            ))
+                        } else {
+                            Ok(format!("Removed MCP connector `{}`.", server.name))
+                        }
+                    }
                     Err(connector_add::Refused::Gone) => {
                         Err(format!("connector `{}` was already removed", server.name))
                     }
@@ -656,7 +689,7 @@ impl ConnectorTools {
                             listing
                                 .connectors
                                 .iter()
-                                .any(|item| item.grant_key == old_key)
+                                .any(|item| item.grant_name == old_key)
                         })
                         .unwrap_or(true);
                     if !still_used {
@@ -668,7 +701,9 @@ impl ConnectorTools {
         })
         .await
         .map_err(|error| error.to_string())??;
-        (self.reload)().await;
+        if is_script {
+            (self.reload)().await;
+        }
         Ok(message)
     }
 }

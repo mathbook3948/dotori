@@ -152,7 +152,7 @@ async fn dial_public_tls(host: &str, port: u16) -> Result<Box<dyn TlsStream>, St
 
 struct TlsReader {
     stream: BufReader<ReadHalf<Box<dyn TlsStream>>>,
-    overlap: String,
+    overlap: Vec<u8>,
 }
 
 struct TlsConn {
@@ -188,6 +188,9 @@ impl<'a> TlsPool<'a> {
     }
 
     pub(crate) async fn connect(&self, args: &[Value], held: &Held) -> Result<Value, String> {
+        if let Some(reason) = held.tainted() {
+            return Err(reason);
+        }
         let options = args.first().map(to_json).unwrap_or(Json::Null);
         let raw_host = options
             .get("host")
@@ -221,7 +224,7 @@ impl<'a> TlsPool<'a> {
             host,
             reader: tokio::sync::Mutex::new(TlsReader {
                 stream: BufReader::new(read_half),
-                overlap: String::new(),
+                overlap: Vec::new(),
             }),
             writer: tokio::sync::Mutex::new(write_half),
             closed: AtomicBool::new(false),
@@ -236,6 +239,9 @@ impl<'a> TlsPool<'a> {
     }
 
     pub(crate) async fn write(&self, args: &[Value], held: &Held) -> Result<Value, String> {
+        if let Some(reason) = held.tainted() {
+            return Err(reason);
+        }
         let conn = self.conn(args)?;
         if conn.closed.load(Ordering::SeqCst) {
             return Err(String::from("the TLS connection is closed"));
@@ -270,6 +276,9 @@ impl<'a> TlsPool<'a> {
     }
 
     pub(crate) async fn read_line(&self, args: &[Value], held: &Held) -> Result<Value, String> {
+        if let Some(reason) = held.tainted() {
+            return Err(reason);
+        }
         let conn = self.conn(args)?;
         if conn.closed.load(Ordering::SeqCst) {
             return Err(String::from("the TLS connection is closed"));
@@ -311,6 +320,7 @@ impl<'a> TlsPool<'a> {
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
+        screen_raw_bytes(&mut reader.overlap, &bytes, &conn.host, held)?;
         if bytes.ends_with(b"\n") {
             bytes.pop();
             if bytes.ends_with(b"\r") {
@@ -318,11 +328,14 @@ impl<'a> TlsPool<'a> {
             }
         }
         let chunk = String::from_utf8_lossy(&bytes).into_owned();
-        let shown = screen_chunk(&mut reader.overlap, &chunk, &conn.host, held)?;
+        let shown = held.screen(&chunk, &conn.host)?;
         Ok(from_json(&json!(shown)))
     }
 
     pub(crate) async fn read_exact(&self, args: &[Value], held: &Held) -> Result<Value, String> {
+        if let Some(reason) = held.tainted() {
+            return Err(reason);
+        }
         let conn = self.conn(args)?;
         if conn.closed.load(Ordering::SeqCst) {
             return Err(String::from("the TLS connection is closed"));
@@ -350,8 +363,9 @@ impl<'a> TlsPool<'a> {
             .read_exact(&mut bytes)
             .await
             .map_err(|error| held.masked(&format!("TLS readExact failed: {error}")))?;
+        screen_raw_bytes(&mut reader.overlap, &bytes, &conn.host, held)?;
         let chunk = String::from_utf8_lossy(&bytes).into_owned();
-        let shown = screen_chunk(&mut reader.overlap, &chunk, &conn.host, held)?;
+        let shown = held.screen(&chunk, &conn.host)?;
         Ok(from_json(&json!(shown)))
     }
 
@@ -392,28 +406,23 @@ fn conn_id(args: &[Value]) -> Result<usize, String> {
     Ok(id as usize)
 }
 
-fn screen_chunk(
-    overlap: &mut String,
-    chunk: &str,
+fn screen_raw_bytes(
+    overlap: &mut Vec<u8>,
+    raw: &[u8],
     host: &str,
     held: &Held,
-) -> Result<String, String> {
-    let mut combined = String::with_capacity(overlap.len() + chunk.len());
-    combined.push_str(overlap);
-    combined.push_str(chunk);
-    let _ = held.screen(&combined, host)?;
-    let shown = held.screen(chunk, host)?;
+) -> Result<(), String> {
+    let mut combined = Vec::with_capacity(overlap.len() + raw.len());
+    combined.extend_from_slice(overlap);
+    combined.extend_from_slice(raw);
+    held.screen_bytes(&combined, host)?;
     let keep = OVERLAP_FLOOR.max(held.max_vault_form_len(host));
     if combined.len() <= keep {
         *overlap = combined;
     } else {
-        let mut start = combined.len() - keep;
-        while start < combined.len() && !combined.is_char_boundary(start) {
-            start += 1;
-        }
-        *overlap = combined[start..].to_owned();
+        *overlap = combined[combined.len() - keep..].to_vec();
     }
-    Ok(shown)
+    Ok(())
 }
 
 #[cfg(test)]

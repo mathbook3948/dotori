@@ -259,7 +259,7 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
                 if OWN_TOOLS.contains(&call.name.as_str())
                     || OWNER_TURN_TOOLS.contains(&call.name.as_str())
                     || OWN_TOPIC_TOOLS.contains(&call.name.as_str())
-                    || OWN_CONNECTOR_TOOLS.contains(&call.name.as_str()) =>
+                    || connector_changes::MUTATING.contains(&call.name.as_str()) =>
             {
                 Some(call.id.as_str())
             }

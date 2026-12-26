@@ -462,7 +462,7 @@ fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
         base_hash: None,
     };
     pages.script_connectors.save(&draft, 1000).expect("saved");
-    crate::grants::allow_connector(&pages.vault, &draft.grant_key()).expect("granted");
+    crate::grants::allow_connector(&pages.vault, &draft.grant_name()).expect("granted");
 
     let shown = pages.page(SettingsPart::Connectors);
     let row = shown

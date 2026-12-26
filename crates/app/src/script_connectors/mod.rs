@@ -21,7 +21,7 @@ use rusqlite::OptionalExtension;
 use rusqlite::params;
 use serde_json::Map;
 use serde_json::Value;
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::home::Home;
@@ -53,10 +53,15 @@ pub(crate) fn clamp_ask(ask: Ask) -> Ask {
 }
 
 pub(crate) fn parse_ask(text: &str) -> Ask {
+    parse_ask_strict(text).unwrap_or(Ask::Changes)
+}
+
+pub(crate) fn parse_ask_strict(text: &str) -> Option<Ask> {
     match text {
-        "auto" => Ask::Auto,
-        "every" => Ask::Every,
-        _ => Ask::Changes,
+        "auto" => Some(Ask::Auto),
+        "changes" => Some(Ask::Changes),
+        "every" => Some(Ask::Every),
+        _ => None,
     }
 }
 
@@ -67,7 +72,7 @@ pub(crate) struct ScriptConnector {
     pub(crate) meta: ConnectorMeta,
     pub(crate) source: String,
     pub(crate) hash: String,
-    pub(crate) grant_key: String,
+    pub(crate) grant_name: String,
     pub(crate) ask: Ask,
     pub(crate) last_error: Option<String>,
 }
@@ -97,19 +102,20 @@ pub(crate) struct ScriptConnectors {
     folder: PathBuf,
     lock: PathBuf,
     connection: Mutex<Option<Connection>>,
-    changes: Arc<Notify>,
+    changes: watch::Sender<u64>,
     call_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     errors: Mutex<HashMap<String, String>>,
 }
 
 impl ScriptConnectors {
     pub(crate) fn new(path: PathBuf, folder: PathBuf, lock: PathBuf) -> Arc<Self> {
+        let (changes, _) = watch::channel(0_u64);
         Arc::new(Self {
             path,
             folder,
             lock,
             connection: Mutex::new(None),
-            changes: Arc::new(Notify::new()),
+            changes,
             call_locks: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
         })
@@ -127,8 +133,19 @@ impl ScriptConnectors {
         &self.folder
     }
 
-    pub(crate) fn changes(&self) -> Arc<Notify> {
-        Arc::clone(&self.changes)
+    pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    pub(super) fn bump_notify(&self) {
+        self.changes.send_modify(|seq| *seq = seq.wrapping_add(1));
+    }
+
+    pub(crate) fn db_changes(&self) -> Result<i64, String> {
+        if !self.path.is_file() {
+            return Ok(0);
+        }
+        self.with(versioned::changes)
     }
 
     pub(crate) fn call_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -203,7 +220,7 @@ impl ScriptConnectors {
                         continue;
                     }
                     let hash = file::fingerprint(&source);
-                    let grant_key = file::grant_key(&meta, &source);
+                    let grant_name = file::grant_name(&meta, &source);
                     let ask = rows
                         .get(&meta.name)
                         .map_or(Ask::Changes, |row| clamp_ask(row.ask));
@@ -213,7 +230,7 @@ impl ScriptConnectors {
                         meta,
                         source,
                         hash,
-                        grant_key,
+                        grant_name,
                         ask,
                         last_error,
                     });
@@ -232,6 +249,23 @@ impl ScriptConnectors {
         Ok(listing)
     }
 
+    /// Reads and parses only `const meta` from `<name>.js` without opening SQLite.
+    pub(crate) fn meta_only(&self, name: &str) -> Result<Option<ConnectorMeta>, String> {
+        let path = self.file_path(name);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let (meta, _) = file::parse_meta_only(&source)?;
+        if meta.name != name {
+            return Err(format!(
+                "file name `{name}` does not match `meta.name` (`{}`)",
+                meta.name
+            ));
+        }
+        Ok(Some(meta))
+    }
+
     pub(crate) fn get(&self, name: &str) -> Result<Option<ScriptConnector>, String> {
         let path = self.file_path(name);
         if !path.is_file() {
@@ -246,7 +280,7 @@ impl ScriptConnectors {
             ));
         }
         let hash = file::fingerprint(&source);
-        let grant_key = file::grant_key(&meta, &source);
+        let grant_name = file::grant_name(&meta, &source);
         let row = if self.path.is_file() {
             self.with(|conn| row_of(conn, name))?
         } else {
@@ -258,16 +292,48 @@ impl ScriptConnectors {
             meta,
             source,
             hash,
-            grant_key,
+            grant_name,
             ask,
             last_error: self.last_error(name),
         }))
     }
 
+    #[cfg(test)]
     pub(crate) fn save(&self, draft: &Draft, now: i64) -> Result<(), String> {
+        self.save_inner(draft, None, now)
+    }
+
+    pub(crate) fn save_checked(&self, draft: &Draft, adding: bool, now: i64) -> Result<(), String> {
+        self.save_inner(draft, Some(adding), now)
+    }
+
+    fn save_inner(
+        &self,
+        draft: &Draft,
+        checked_adding: Option<bool>,
+        now: i64,
+    ) -> Result<(), String> {
         let _turn = Turn::wait(&self.lock)?;
         let entries = read_folder(&self.folder)?;
         let exists = entries.iter().any(|(stem, _)| stem == &draft.name);
+        if let Some(adding) = checked_adding {
+            if adding && exists {
+                return Err(format!(
+                    "a script connector named `{}` was created while the card was open; ask again",
+                    draft.name
+                ));
+            }
+            if !adding {
+                let current_hash = fs::read_to_string(self.file_path(&draft.name))
+                    .ok()
+                    .map(|raw| file::fingerprint(&raw));
+                if current_hash != draft.base_hash {
+                    return Err(String::from(
+                        "the connector changed since the card was shown, so nothing was saved; ask again",
+                    ));
+                }
+            }
+        }
         if !exists && entries.len() >= MAX_CONNECTORS {
             return Err(format!(
                 "dotori keeps at most {MAX_CONNECTORS} script connectors; remove one first"
@@ -302,10 +368,11 @@ impl ScriptConnectors {
                     ask,
                     ask_ms,
                 },
-            )
+            )?;
+            versioned::bump(conn)
         })?;
         self.set_error(&draft.name, None);
-        self.changes.notify_waiters();
+        self.bump_notify();
         Ok(())
     }
 
@@ -313,9 +380,9 @@ impl ScriptConnectors {
         let _turn = Turn::wait(&self.lock)?;
         let path = self.file_path(name);
         let prior_grant = fs::read_to_string(&path).ok().and_then(|source| {
-            file::parse(&source)
+            file::parse_meta_only(&source)
                 .ok()
-                .map(|meta| file::grant_key(&meta, &source))
+                .map(|(meta, _)| file::grant_name(&meta, &source))
         });
         if path.exists() {
             fs::remove_file(&path).map_err(|error| error.to_string())?;
@@ -336,10 +403,11 @@ impl ScriptConnectors {
                     ask: Ask::Changes,
                     ask_ms,
                 },
-            )
+            )?;
+            versioned::bump(conn)
         })?;
         self.set_error(name, None);
-        self.changes.notify_waiters();
+        self.bump_notify();
         Ok(prior_grant)
     }
 
@@ -371,13 +439,17 @@ impl ScriptConnectors {
                     ask_ms,
                 },
             };
-            upsert_row(conn, name, &row)
+            upsert_row(conn, name, &row)?;
+            versioned::bump(conn)
         })?;
-        self.changes.notify_waiters();
+        self.bump_notify();
         Ok(ask)
     }
 
     pub(crate) fn state(&self, name: &str) -> Result<Map<String, Value>, String> {
+        if !self.path.is_file() {
+            return Ok(Map::new());
+        }
         let row = self.with(|conn| row_of(conn, name))?;
         let Some(row) = row else {
             return Ok(Map::new());
@@ -409,13 +481,17 @@ impl ScriptConnectors {
             }
             row.state = serialized;
             row.state_ms = now.max(row.state_ms + 1);
-            upsert_row(conn, name, &row)
+            upsert_row(conn, name, &row)?;
+            versioned::bump(conn)
         })
     }
 
     pub(crate) fn sync_disk(&self, now: i64) -> Result<bool, String> {
         let _turn = Turn::wait(&self.lock)?;
         let entries = read_folder(&self.folder)?;
+        if entries.is_empty() && !self.path.is_file() {
+            return Ok(false);
+        }
         let mut changed = false;
         self.with(|conn| {
             let kept = all_rows(conn)?;
@@ -462,20 +538,41 @@ impl ScriptConnectors {
                     changed = true;
                 }
             }
+            if changed {
+                versioned::bump(conn)?;
+            }
             Ok(())
         })?;
         if changed {
-            self.changes.notify_waiters();
+            self.bump_notify();
         }
         Ok(changed)
     }
 
     pub(crate) fn watch(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
+            let mut seen_db = {
+                let store = Arc::clone(&self);
+                tokio::task::spawn_blocking(move || store.db_changes().unwrap_or(0))
+                    .await
+                    .unwrap_or(0)
+            };
             loop {
                 time::sleep(WATCH_EVERY).await;
                 let store = Arc::clone(&self);
-                let _ = tokio::task::spawn_blocking(move || store.sync_disk(now_ms())).await;
+                let result = tokio::task::spawn_blocking(move || {
+                    let disk_changed = store.sync_disk(now_ms()).unwrap_or(false);
+                    let db_now = store.db_changes().unwrap_or(0);
+                    (disk_changed, db_now)
+                })
+                .await;
+                if let Ok((disk_changed, db_now)) = result {
+                    let db_changed = db_now != seen_db;
+                    seen_db = db_now;
+                    if !disk_changed && db_changed {
+                        self.bump_notify();
+                    }
+                }
             }
         })
     }

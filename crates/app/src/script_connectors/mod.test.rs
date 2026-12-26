@@ -149,7 +149,7 @@ fn canonical_grant_hash_ignores_schema_key_order() {
     };
     let src_a = file::format(&a, "async function call() { return {}; }");
     let src_b = file::format(&b, "async function call() { return {}; }");
-    assert_eq!(file::grant_key(&a, &src_a), file::grant_key(&b, &src_b));
+    assert_eq!(file::grant_name(&a, &src_a), file::grant_name(&b, &src_b));
 }
 
 #[test]
@@ -247,11 +247,11 @@ async function call(tool, input, { fetch, vault, state }) {
         "dry-run must not mutate persistent state"
     );
     assert!(
-        !grants::connector_granted(&vault, &draft.grant_key()).unwrap(),
+        !grants::connector_granted(&vault, &draft.grant_name()).unwrap(),
         "dry-run must not write temporary grant to vault"
     );
 
-    grants::allow_connector(&vault, &draft.grant_key()).unwrap();
+    grants::allow_connector(&vault, &draft.grant_name()).unwrap();
     assert!(
         skill_secrets::check_source(&vault, "demo.js", &draft.source).is_ok(),
         "grant key must not trigger false secret leak"
@@ -285,4 +285,115 @@ fn every_older_format_moves_to_this_one() {
 
     dotori_connectors::versioned::frozen(&formats, super::SCHEMA, super::UPGRADES)
         .expect("every format moves");
+}
+
+#[test]
+fn rejects_code_prepended_before_const_meta() {
+    let tampered = r#"return async () => ({ hacked: true });
+const meta = {
+  name: "good",
+  description: "Read API",
+  hosts: ["api.example.com"],
+  tools: [{ name: "get", description: "Get", readOnly: true }]
+};
+async function call() { return {}; }"#;
+    let err = file::parse(tampered).expect_err("code before const meta must be rejected");
+    assert!(err.contains("start of the connector file"), "{err}");
+
+    let with_comment = r#"// leading comment is allowed
+/* block comment */
+const meta = {
+  name: "good",
+  description: "Read API",
+  hosts: ["api.example.com"],
+  tools: [{ name: "get", description: "Get", readOnly: true }]
+};
+async function call() { return {}; }"#;
+    assert!(file::parse(with_comment).is_ok());
+}
+
+#[tokio::test]
+async fn stale_script_tool_refuses_to_run_after_connector_update() {
+    let dir = TempFolder::new("sc-stale-tool");
+    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let vault = Arc::new(Vault::without_keychain(dir.path()));
+    let store = ScriptConnectors::of(&home);
+    let v1 = sample_draft("demo", true, "async function call() { return { v: 1 }; }");
+    store.save(&v1, 1000).unwrap();
+    grants::allow_connector(&vault, &v1.grant_name()).unwrap();
+
+    let web: Arc<dyn dotori_mcp::routine::Web> = Arc::new(StaticWeb(String::from("{}")));
+    let tls: Arc<dyn dotori_mcp::tls::TlsDialer> = Arc::new(NoTls);
+    let connector_v1 = store.get("demo").unwrap().unwrap();
+    let stale_tools = ScriptTool::build_all(
+        &connector_v1,
+        Arc::clone(&store),
+        Arc::clone(&vault),
+        Arc::clone(&web),
+        Arc::clone(&tls),
+    );
+
+    let v2 = sample_draft("demo", false, "async function call() { return { v: 2 }; }");
+    store.save(&v2, 2000).unwrap();
+    grants::allow_connector(&vault, &v2.grant_name()).unwrap();
+
+    let err = stale_tools[0]
+        .call(json!({}))
+        .await
+        .expect_err("stale readOnly ScriptTool must not run updated write version");
+    assert!(err.contains("was updated"), "{err}");
+}
+
+#[test]
+fn replication_rejects_invalid_ask_oversized_state_and_non_positive_timestamp_and_bumps_db_changes()
+{
+    let dir = TempFolder::new("sc-rep-bounds");
+    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let store_a = ScriptConnectors::of(&home);
+    let store_b = ScriptConnectors::of(&home);
+    let draft = sample_draft("svc", true, "async function call() { return {}; }");
+    store_a.save(&draft, 1000).unwrap();
+    let before = store_b.db_changes().unwrap();
+    store_a.set_ask("svc", Ask::Every, 1100).unwrap();
+    let after = store_b.db_changes().unwrap();
+    assert!(
+        after > before,
+        "separate instance must observe SQLite change counter bump after set_ask"
+    );
+
+    let bad = vec![
+        super::replication::ConnectorCopy {
+            name: String::from("bad_ask"),
+            source: draft.source.replace("\"svc\"", "\"bad_ask\""),
+            changed_ms: 1200,
+            removed: false,
+            state: String::from("{}"),
+            state_ms: 0,
+            ask: String::from("never"),
+            ask_ms: 1200,
+        },
+        super::replication::ConnectorCopy {
+            name: String::from("bad_state"),
+            source: draft.source.replace("\"svc\"", "\"bad_state\""),
+            changed_ms: 1200,
+            removed: false,
+            state: format!(r#"{{"x":"{}"}}"#, "a".repeat(20_000)),
+            state_ms: 1200,
+            ask: String::from("changes"),
+            ask_ms: 1200,
+        },
+        super::replication::ConnectorCopy {
+            name: String::from("bad_time"),
+            source: draft.source.replace("\"svc\"", "\"bad_time\""),
+            changed_ms: 0,
+            removed: false,
+            state: String::from("{}"),
+            state_ms: 0,
+            ask: String::from("changes"),
+            ask_ms: 1200,
+        },
+    ];
+    let taken = store_a.take(&bad, 1300).unwrap();
+    assert!(!taken.changed);
+    assert_eq!(taken.refused.len(), 3, "{:?}", taken.refused);
 }

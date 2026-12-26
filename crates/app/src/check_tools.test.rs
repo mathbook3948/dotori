@@ -148,6 +148,7 @@ fn toolshed() -> Toolshed {
             desktops,
             browser,
             connectors: None,
+            settings: None,
         },
         inner,
         tabs,

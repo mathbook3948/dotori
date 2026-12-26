@@ -473,3 +473,158 @@ async function call(tool, input, { tls }) {
     .expect("concurrent read and write completes without deadlock");
     assert_eq!(res.value, json!({ "line": "ECHO:PING" }));
 }
+
+#[test]
+fn check_syntax_rejects_wrapper_breakout_without_executing() {
+    let err = check_syntax("}); while (true) {} (async function () {")
+        .expect_err("wrapper breakout must fail syntax check immediately");
+    assert!(!err.is_empty());
+}
+
+#[tokio::test]
+async fn try_catch_cannot_swallow_tls_secret_taint_or_exfiltrate_prefix() {
+    let dialer = DuplexDialer {
+        expected_host: String::from("mail.example.com"),
+        expected_port: 993,
+        server: Arc::new(|mut stream| {
+            tokio::spawn(async move {
+                let _ = stream.write_all(b"SECRET99\r\n").await;
+                let _ = stream.flush().await;
+            });
+        }),
+    };
+    let mut map = HashMap::new();
+    map.insert(
+        String::from("mail.example.com"),
+        Opened {
+            id: None,
+            value: Secret::new(String::from("SECRET99")),
+            hosts: vec![String::from("mail.example.com")],
+        },
+    );
+    let secrets = FakeSecrets(map);
+    let web = FakeWeb::new("{}");
+    let source = r#"
+async function call(tool, input, { tls, vault }) {
+  vault('mail.example.com');
+  const conn = await tls.connect({ host: 'mail.example.com', port: 993 });
+  let acc = '';
+  for (let i = 0; i < 8; i++) {
+    try {
+      acc += await conn.readExact(1);
+    } catch (e) {
+      return { leaked: acc.split('').join(' ') };
+    }
+  }
+  return { leaked: acc };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source,
+            hosts: &[String::from("mail.example.com")],
+            tool: "leak",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &dialer,
+        &secrets,
+    )
+    .await
+    .expect_err("try/catch must not suppress vault secret taint");
+    assert!(err.contains("carries `mail.example.com` from the vault"));
+    assert!(!err.contains("S E C R E T"));
+}
+
+#[tokio::test]
+async fn tls_raw_byte_screening_catches_multiline_and_split_utf8_secrets() {
+    let secret_text = "비밀\r\n키값";
+    let raw = secret_text.as_bytes().to_vec();
+    let dialer = DuplexDialer {
+        expected_host: String::from("mail.example.com"),
+        expected_port: 993,
+        server: Arc::new(move |mut stream| {
+            let raw = raw.clone();
+            tokio::spawn(async move {
+                let _ = stream.write_all(&raw).await;
+                let _ = stream.write_all(b"\r\n").await;
+                let _ = stream.flush().await;
+            });
+        }),
+    };
+    let mut map = HashMap::new();
+    map.insert(
+        String::from("mail.example.com"),
+        Opened {
+            id: None,
+            value: Secret::new(String::from(secret_text)),
+            hosts: vec![String::from("mail.example.com")],
+        },
+    );
+    let secrets = FakeSecrets(map);
+    let web = FakeWeb::new("{}");
+    let source = r#"
+async function call(tool, input, { tls, vault }) {
+  vault('mail.example.com');
+  const conn = await tls.connect({ host: 'mail.example.com', port: 993 });
+  const a = await conn.readLine();
+  const b = await conn.readLine();
+  return { a, b };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source,
+            hosts: &[String::from("mail.example.com")],
+            tool: "multiline",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &dialer,
+        &secrets,
+    )
+    .await
+    .expect_err("multiline secret across readLine must be caught before CRLF strip");
+    assert!(err.contains("carries `mail.example.com` from the vault"));
+}
+
+#[tokio::test]
+async fn logging_vault_placeholder_fails_run() {
+    let mut map = HashMap::new();
+    map.insert(
+        String::from("tok"),
+        Opened {
+            id: None,
+            value: Secret::new(String::from("secret-tok")),
+            hosts: vec![String::from("api.example.com")],
+        },
+    );
+    let secrets = FakeSecrets(map);
+    let web = FakeWeb::new("{}");
+    let source = r#"
+async function call(tool, input, { vault }) {
+  console.log(vault('tok').secret());
+  return { ok: true };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source,
+            hosts: &[String::from("api.example.com")],
+            tool: "log",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &NoTls,
+        &secrets,
+    )
+    .await
+    .expect_err("logging vault placeholder must fail run");
+    assert!(err.contains("placeholder"));
+}

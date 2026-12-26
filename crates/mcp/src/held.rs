@@ -59,6 +59,7 @@ struct Hold {
 pub(crate) struct Held {
     nonce: String,
     holds: Mutex<Vec<Hold>>,
+    tainted: Mutex<Option<String>>,
 }
 
 /// A text with the held values put back for one host, and whether it held any.
@@ -74,7 +75,26 @@ impl Held {
         Ok(Self {
             nonce: nonce.iter().map(|byte| format!("{byte:02x}")).collect(),
             holds: Mutex::new(Vec::new()),
+            tainted: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn tainted(&self) -> Option<String> {
+        self.tainted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn taint(&self, reason: String) -> String {
+        let mut slot = self
+            .tainted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_none() {
+            *slot = Some(reason.clone());
+        }
+        slot.clone().unwrap_or(reason)
     }
 
     /// Holds `value`, sent only to `hosts`, and gives a placeholder of its own, so two holds of
@@ -88,6 +108,10 @@ impl Held {
             from,
         });
         self.placeholder(holds.len() - 1)
+    }
+
+    pub(crate) fn holds_placeholder_str(&self, text: &str) -> bool {
+        self.next(text).is_some()
     }
 
     /// Whether a text anywhere in `value`, a key included, holds a placeholder of this run.
@@ -139,6 +163,34 @@ impl Held {
         })
     }
 
+    /// Rejects raw bytes from `host` if they carry any vault value bound to `host` (raw or
+    /// encoded), latching `tainted` so JavaScript cannot catch and ignore the breach.
+    pub(crate) fn screen_bytes(&self, bytes: &[u8], host: &str) -> Result<(), String> {
+        let holds = self.holds();
+        for hold in holds.iter() {
+            if hold.from != Source::Vault
+                || hold.value.is_empty()
+                || !hold
+                    .hosts
+                    .iter()
+                    .any(|bound| bound.eq_ignore_ascii_case(host))
+            {
+                continue;
+            }
+            if forms(&hold.value)
+                .iter()
+                .any(|form| contains_bytes(bytes, form.as_bytes()))
+            {
+                return Err(self.taint(format!(
+                    "the answer from {host} carries `{}` from the vault, so the run stopped \
+                     without reading it",
+                    hold.name
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// What the script may read of `text`, which came from `host`: refused when it carries a
     /// value from the vault bound to `host`, as it is or encoded, and with each value an answer
     /// from `host` gave shown as its placeholder. Values bound to other hosts are not looked for,
@@ -157,11 +209,11 @@ impl Held {
             }
             match hold.from {
                 Source::Vault if forms(&hold.value).iter().any(|form| text.contains(form)) => {
-                    return Err(format!(
+                    return Err(self.taint(format!(
                         "the answer from {host} carries `{}` from the vault, so the run stopped \
                          without reading it",
                         hold.name
-                    ));
+                    )));
                 }
                 Source::Vault => {}
                 Source::Answer => order.push(n),
@@ -318,6 +370,13 @@ fn forms(value: &str) -> Vec<String> {
     forms.sort();
     forms.dedup();
     forms
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 #[cfg(test)]

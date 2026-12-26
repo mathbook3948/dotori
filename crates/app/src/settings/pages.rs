@@ -91,6 +91,14 @@ impl Pages {
         }
     }
 
+    pub(crate) fn with_script_connectors(
+        mut self,
+        script_connectors: std::sync::Arc<ScriptConnectors>,
+    ) -> Self {
+        self.script_connectors = script_connectors;
+        self
+    }
+
     /// The part `part` now.
     pub(crate) fn page(&self, part: SettingsPart) -> SettingsPage {
         self.worded(part, None)
@@ -218,7 +226,7 @@ impl Pages {
             for item in listing.connectors {
                 let conflict = connector_add::taken_by_mcp(&settings.mcp, &item.name);
                 let approved =
-                    grants::connector_granted(&self.vault, &item.grant_key).unwrap_or(false);
+                    grants::connector_granted(&self.vault, &item.grant_name).unwrap_or(false);
                 let under = if conflict {
                     Some(said.connector_conflict.to_owned())
                 } else if !approved {

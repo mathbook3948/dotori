@@ -399,6 +399,7 @@ impl SettingsView {
                                     (
                                         desktop_apps::apps(&settings).to_vec(),
                                         settings.commands_ask,
+                                        settings.mcp,
                                     )
                                 }),
                                 scripts_at.list().unwrap_or_default(),
@@ -406,12 +407,17 @@ impl SettingsView {
                         })
                         .await;
                     let shown = view.update(cx, |view, cx| {
-                        if let Some((apps, commands_ask)) = kept
-                            && (view.apps != apps || view.commands_ask != commands_ask)
-                        {
-                            view.apps = apps;
-                            view.commands_ask = commands_ask;
-                            cx.notify();
+                        if let Some((apps, commands_ask, mcp)) = kept {
+                            if view.apps != apps || view.commands_ask != commands_ask {
+                                view.apps = apps;
+                                view.commands_ask = commands_ask;
+                                cx.notify();
+                            }
+                            if view.connector_form.get().is_none() && view.connectors != mcp {
+                                view.connectors = mcp;
+                                view.look_up_site_icons(cx);
+                                cx.notify();
+                            }
                         }
                         if view.connector_states != states {
                             view.connector_states = states;

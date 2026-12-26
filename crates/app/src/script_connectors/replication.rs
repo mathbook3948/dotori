@@ -27,7 +27,6 @@ use super::ScriptConnectors;
 use super::all_rows;
 use super::clamp_ask;
 use super::file;
-use super::parse_ask;
 use super::read_folder;
 use super::row_of;
 use super::upsert_row;
@@ -86,6 +85,7 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn take(&self, copies: &[ConnectorCopy], now: i64) -> Result<Taken, String> {
+        const MAX_TOMBSTONES: usize = 200;
         if copies.is_empty() {
             return Ok(Taken::default());
         }
@@ -94,11 +94,26 @@ impl ScriptConnectors {
         let latest_allowed = now.saturating_add(FUTURE_TAKEN_MS);
         let active_count = read_folder(&self.folder)?.len();
         let mut added = 0usize;
+        let existing_tombstones = if self.path.is_file() {
+            self.with(all_rows)?
+                .values()
+                .filter(|row| row.removed)
+                .count()
+        } else {
+            0
+        };
+        let mut added_tombstones = 0usize;
         for copy in copies {
             if !connector_add::script_name_fits(&copy.name) {
                 taken
                     .refused
                     .push(format!("{}: invalid connector name", copy.name));
+                continue;
+            }
+            if copy.changed_ms <= 0 {
+                taken
+                    .refused
+                    .push(format!("{}: non-positive changed_ms", copy.name));
                 continue;
             }
             if copy.changed_ms > latest_allowed
@@ -108,6 +123,18 @@ impl ScriptConnectors {
                 taken
                     .refused
                     .push(format!("{}: timestamp too far in the future", copy.name));
+                continue;
+            }
+            let Some(incoming_ask) = super::parse_ask_strict(&copy.ask) else {
+                taken
+                    .refused
+                    .push(format!("{}: invalid ask policy `{}`", copy.name, copy.ask));
+                continue;
+            };
+            if !copy.removed && copy.state.chars().count() > dotori_mcp::connector::LONGEST_STATE {
+                taken
+                    .refused
+                    .push(format!("{}: state exceeds size limit", copy.name));
                 continue;
             }
             if !copy.removed
@@ -125,7 +152,20 @@ impl ScriptConnectors {
                 taken.refused.push(format!("{}: {error}", copy.name));
                 continue;
             }
-            let existing = self.with(|conn| row_of(conn, &copy.name))?;
+            let existing = if self.path.is_file() {
+                self.with(|conn| row_of(conn, &copy.name))?
+            } else {
+                None
+            };
+            if existing.is_none()
+                && copy.removed
+                && existing_tombstones + added_tombstones >= MAX_TOMBSTONES
+            {
+                taken
+                    .refused
+                    .push(format!("{}: tombstone limit reached", copy.name));
+                continue;
+            }
             if existing.as_ref().is_none_or(|row| row.removed)
                 && !copy.removed
                 && active_count + added >= MAX_CONNECTORS
@@ -141,7 +181,6 @@ impl ScriptConnectors {
             } else {
                 file::fingerprint(&copy.source)
             };
-            let incoming_ask = clamp_ask(parse_ask(&copy.ask));
             let mut next = match existing.clone() {
                 Some(row) => row,
                 None => Row {
@@ -160,6 +199,9 @@ impl ScriptConnectors {
                     let path = self.file_path(&copy.name);
                     if path.exists() {
                         fs::remove_file(&path).map_err(|error| error.to_string())?;
+                    }
+                    if existing.is_none() {
+                        added_tombstones += 1;
                     }
                     next.hash = String::new();
                     next.removed = true;
@@ -198,17 +240,20 @@ impl ScriptConnectors {
                 row_changed = true;
             }
             if copy.ask_ms > next.ask_ms {
-                next.ask = incoming_ask;
+                next.ask = clamp_ask(incoming_ask);
                 next.ask_ms = copy.ask_ms;
                 row_changed = true;
             }
             if row_changed {
-                self.with(|conn| upsert_row(conn, &copy.name, &next))?;
+                self.with(|conn| {
+                    upsert_row(conn, &copy.name, &next)?;
+                    dotori_connectors::versioned::bump(conn)
+                })?;
                 taken.changed = true;
             }
         }
         if taken.changed {
-            self.changes.notify_waiters();
+            self.bump_notify();
         }
         Ok(taken)
     }
@@ -267,12 +312,16 @@ pub(crate) async fn share(connectors: Arc<ScriptConnectors>, hub: Arc<Hub>) {
             .ok()
             .and_then(Result::ok)
     };
-    let changes = connectors.changes();
+    let mut changes = connectors.subscribe();
     let mut every = time::interval(LOOK_EVERY);
     loop {
         tokio::select! {
             _ = every.tick() => {}
-            _ = changes.notified() => {}
+            res = changes.changed() => {
+                if res.is_err() {
+                    return;
+                }
+            }
         }
         let store = Arc::clone(&connectors);
         let Some(copies) = tokio::task::spawn_blocking(move || store.copies())

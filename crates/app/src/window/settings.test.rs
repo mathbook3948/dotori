@@ -7051,7 +7051,7 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
     };
     connectors.save(&draft, 1000).expect("saved");
     let vault = Vault::without_keychain(&root);
-    crate::grants::allow_connector(&vault, &draft.grant_key()).expect("granted");
+    crate::grants::allow_connector(&vault, &draft.grant_name()).expect("granted");
 
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
@@ -7080,7 +7080,7 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
     click(cx, "forget-script-connector-imap");
     assert!(connectors.get("imap").expect("get").is_none());
     assert!(
-        !crate::grants::connector_granted(&vault, &draft.grant_key()).expect("checked"),
+        !crate::grants::connector_granted(&vault, &draft.grant_name()).expect("checked"),
         "removing script connector from settings should clear its vault grant"
     );
     let _ = std::fs::remove_dir_all(&root);

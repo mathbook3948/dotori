@@ -300,7 +300,7 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
     assert_eq!(h.reloads.load(Ordering::SeqCst), 1);
 
     let first_connector = h.tools.connectors.get("mail").expect("get").expect("saved");
-    let first_grant = first_connector.grant_key.clone();
+    let first_grant = first_connector.grant_name.clone();
     assert!(grants::connector_granted(&h.vault, &first_grant).expect("granted"));
 
     let listed = h
@@ -342,7 +342,7 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
     let updated = h.tools.connectors.get("mail").expect("get").expect("saved");
     assert_eq!(updated.meta.description, "Updated Mail API");
     assert_eq!(updated.meta.tools.len(), 2);
-    assert!(grants::connector_granted(&h.vault, &updated.grant_key).expect("new grant"));
+    assert!(grants::connector_granted(&h.vault, &updated.grant_name).expect("new grant"));
     assert!(
         !grants::connector_granted(&h.vault, &first_grant).expect("old grant removed"),
         "superseded grant key should be cleaned up"
@@ -375,7 +375,7 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
         "{removed}"
     );
     assert!(h.tools.connectors.get("mail").expect("get").is_none());
-    assert!(!grants::connector_granted(&h.vault, &updated.grant_key).expect("grant gone"));
+    assert!(!grants::connector_granted(&h.vault, &updated.grant_name).expect("grant gone"));
 }
 
 #[tokio::test]
