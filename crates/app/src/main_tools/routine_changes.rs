@@ -73,6 +73,11 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
         "maxLength": 200,
         "description": routines::ABOUT_DESCRIPTION
     });
+    let topic = json!({
+        "type": "string",
+        "maxLength": 40,
+        "description": "Optional conversation channel id (from `list_topics`) where this routine runs and posts its messages. Leave out (or empty string on edit) for the default conversation."
+    });
     [
         ToolSpec {
             name: ToolName::own(routines::ADD),
@@ -95,6 +100,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
                     "deliver_to": deliver,
+                    "topic": topic,
                     "description": description,
                     "check": check,
                     "secrets": secrets,
@@ -123,6 +129,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000 },
                     "deliver_to": deliver,
+                    "topic": topic,
                     "enabled": { "type": "boolean" },
                     "description": description,
                     "check": check,
@@ -309,12 +316,20 @@ impl MainTools {
         let lists_tools = adding || input.get("tools").is_some();
         let now = ms(SystemTime::now());
         let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        let topics = self.topics.as_ref().map(|tools| Arc::clone(&tools.topics));
         let (draft, lent) = tokio::task::spawn_blocking(move || {
             let draft = if adding {
                 routines.draft_add(&input, now)
             } else {
                 routines.draft_edit(&input, now)
             }?;
+            if let (Some(topics), Some(topic_id)) = (&topics, draft.meta.topic.as_deref())
+                && !topics.has_active(topic_id)?
+            {
+                return Err(format!(
+                    "no active topic with id `{topic_id}`; call `list_topics` to get a valid topic id"
+                ));
+            }
             let lent = match (&vault, draft.meta.vault_names.is_empty()) {
                 (_, true) => Vec::new(),
                 (Some(vault), false) => grants::lent(vault, &draft.meta.vault_names)?,

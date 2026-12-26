@@ -57,6 +57,7 @@ use crate::main_tools::MAX_LENGTH;
 use crate::main_tools::MAX_NAME;
 use crate::routines::ROUTINE;
 use crate::routines::Routines;
+use crate::topics::TOPIC;
 
 pub(crate) const TOOL: &str = "add_facts";
 const READ_AT_ONCE: u64 = 200;
@@ -74,7 +75,7 @@ const MOST_FACTS: usize = 20;
 const MOST_ENDED: usize = 3;
 const MOST_BATCHES: usize = 10;
 const TRIES_ALONE: u32 = 3;
-const NOT_SAID: [&str; 3] = [ROUTINE, DECISION, GREETING];
+const NOT_SAID: [&str; 4] = [ROUTINE, DECISION, GREETING, TOPIC];
 
 const INSTRUCTIONS: &str = concat!(
     "You keep the long-term memory of dotori, the owner's personal assistant. You read one part of a conversation between the owner and dotori and record the lasting facts the owner stated, by calling `add_facts` once.

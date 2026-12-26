@@ -93,6 +93,7 @@ pub(crate) struct Keeper {
     icons: PathBuf,
     read_icons: fn(&Path, &[Source]) -> bool,
     record: PathBuf,
+    topics: Option<Arc<crate::topics::Topics>>,
 }
 
 impl Keeper {
@@ -114,7 +115,23 @@ impl Keeper {
             icons,
             read_icons: site_icons::refresh,
             record,
+            topics: None,
         }
+    }
+
+    pub(crate) fn with_topics(mut self, topics: Arc<crate::topics::Topics>) -> Self {
+        self.topics = Some(topics);
+        self
+    }
+
+    fn topic_names(&self) -> std::collections::HashMap<String, String> {
+        self.topics
+            .as_ref()
+            .and_then(|topics| topics.all().ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|topic| (topic.id, topic.name))
+            .collect()
     }
 
     /// What the drawer lists, worded for a window on another device.
@@ -201,7 +218,15 @@ impl Keeping for Keeper {
     }
 
     fn find(&self, query: &str, before: Option<&str>, wanted: &AtomicBool) -> Finds {
-        found::found(&self.record, &self.routines.zone(), query, before, wanted)
+        let topics = self.topic_names();
+        found::found(
+            &self.record,
+            &self.routines.zone(),
+            query,
+            before,
+            wanted,
+            &topics,
+        )
     }
 
     fn past(&self, id: &str, toward: Toward) -> PastRun {

@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::confirm;
 use crate::routines::ROUTINE;
+use crate::topics;
 
 const SAID_IN_ALL: usize = 24_000;
 const SAID_EACH: usize = 6_000;
@@ -137,6 +138,10 @@ fn spoken(message: &Message) -> Value {
     if channel(message) == ROUTINE {
         let task = text.split("\n\n<routine_check>").next().unwrap_or_default();
         return json!({ "from": "routine", "task": cut(task, SAID_EACH) });
+    }
+    if channel(message) == topics::TOPIC {
+        let label = topics::sender_label(&message.sender.name).unwrap_or(&message.sender.name);
+        return json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) });
     }
     if message.sender.role != Role::Owner {
         return json!({ "from": "someone_else" });

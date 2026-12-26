@@ -65,3 +65,54 @@ test("a routine's line names the routine and where else it went", () => {
   expect(headSaid(head)).toBe("C1, Telegram에도 보냈어요");
   expect(headSaid(headOf(from("routine"), "assistant", null, ko))).toBe("C1");
 });
+
+test("a topic line names the peer topic without waiting for room lookup", () => {
+  const topics = [
+    { id: "dev-1", name: "개발", preview: null, lastAt: null, unread: false },
+  ];
+  expect(
+    headOf(
+      {
+        channel: "topic",
+        place: "req:default:dev-1:1",
+        alsoTo: null,
+        label: "도토리",
+      },
+      "owner",
+      null,
+      ko,
+      topics,
+      "도토리",
+    ),
+  ).toEqual({
+    kind: "room",
+    said: "도토리에서 보낸 메시지",
+  });
+  expect(
+    headOf(
+      { channel: "topic", place: "req:default:dev-1:1", alsoTo: null },
+      "assistant",
+      null,
+      ko,
+      topics,
+      "도토리",
+    ),
+  ).toEqual({
+    kind: "room",
+    said: "도토리에 보낸 메시지",
+  });
+  expect(
+    headOf(
+      { channel: "topic", place: "reply:dev-1", alsoTo: null },
+      "assistant",
+      null,
+      ko,
+      topics,
+      "도토리",
+    ),
+  ).toEqual({
+    kind: "routine",
+    name: "개발",
+    also: null,
+  });
+});

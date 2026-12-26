@@ -41,6 +41,7 @@ export type Origin = {
   readonly channel: string;
   readonly place: string;
   readonly alsoTo: string | null;
+  readonly label?: string | null;
 };
 
 export type Line = {
@@ -140,6 +141,7 @@ export type Room =
     };
 
 export const ROUTINE = "routine";
+export const TOPIC = "topic";
 
 export type RoutineRow = {
   readonly id: string;
@@ -180,6 +182,7 @@ export type Hit = {
   readonly text: string;
   readonly marks: readonly Mark[];
   readonly day: string | null;
+  readonly topic?: string | null;
 };
 
 export type Finds = {
@@ -432,6 +435,14 @@ export type Failure =
   | "no_agent"
   | "other";
 
+export type TopicInfo = {
+  readonly id: string;
+  readonly name: string;
+  readonly preview: string | null;
+  readonly lastAt: number | null;
+  readonly unread: boolean;
+};
+
 export type LinkEvent =
   | { readonly kind: "line"; readonly line: Line }
   | { readonly kind: "ask"; readonly ask: Ask }
@@ -490,6 +501,12 @@ export type LinkEvent =
       readonly id: number;
       readonly said: string;
     }
+  | {
+      readonly kind: "topics";
+      readonly list: readonly TopicInfo[];
+      readonly defaultUnread: boolean;
+    }
+  | { readonly kind: "topic"; readonly topic: string | null }
   | { readonly kind: "notice"; readonly preview: Preview }
   | { readonly kind: "noticeGone"; readonly tag: string }
   | { readonly kind: "noticesGone" }
@@ -515,9 +532,10 @@ export type Link = {
     quote: Quote | null,
     carried: readonly Carried[],
     id: string,
+    topic?: string | null,
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
-  readonly retry: () => boolean;
+  readonly retry: (topic?: string | null) => boolean;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,
@@ -546,7 +564,10 @@ export type Link = {
     value: string,
     was: string | null,
   ) => boolean;
-  readonly watched: (watched: boolean) => boolean;
+  readonly watched: (watched: boolean, topic?: string | null) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
+  readonly openTopic: (topic: string | null) => boolean;
+  readonly addTopic: (name: string) => boolean;
+  readonly removeTopic: (id: string) => boolean;
   readonly close: () => void;
 };

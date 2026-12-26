@@ -77,6 +77,9 @@ function screenLink() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    openTopic: () => false,
+    addTopic: () => false,
+    removeTopic: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

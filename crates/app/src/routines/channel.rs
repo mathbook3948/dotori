@@ -37,6 +37,7 @@ use crate::check_tools::Mode;
 use crate::grants;
 use crate::routines::Meta;
 use crate::routines::file::Deliver;
+use crate::topics::Topics;
 use crate::vault::Vault;
 use crate::words::words;
 
@@ -57,6 +58,7 @@ const DELIVERY_CLOSE: &str = "</routine_delivery>";
 pub(crate) struct RoutineChannel {
     pub(super) id: ChannelId,
     pub(super) routines: Arc<Routines>,
+    pub(super) topics: Option<Arc<Topics>>,
     pub(super) web: Arc<dyn Web>,
     pub(super) vault: Arc<Vault>,
     pub(super) checks: Arc<dyn CheckToolbox>,
@@ -98,6 +100,7 @@ impl RoutineChannel {
         Self {
             id: ChannelId::parse(ROUTINE).expect("a valid channel id"),
             routines,
+            topics: None,
             web,
             vault,
             checks,
@@ -106,6 +109,11 @@ impl RoutineChannel {
             runs,
             running: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_topics(mut self, topics: Arc<Topics>) -> Self {
+        self.topics = Some(topics);
+        self
     }
 
     pub(super) async fn look(&self, inbox: &Arc<dyn Inbox>) -> Result<(), ()> {
@@ -144,7 +152,8 @@ impl RoutineChannel {
                 eprintln!("dotori: routine {} was not run: {error}", routine.stem);
                 continue;
             }
-            let Some(incoming) = incoming(&routine, slot, None) else {
+            let target_topic = resolve_topic(self.topics.as_deref(), routine.meta.topic.as_deref());
+            let Some(incoming) = incoming(&routine, slot, None, target_topic) else {
                 continue;
             };
             if inbox.push(incoming).await.is_err() {
@@ -164,6 +173,7 @@ impl RoutineChannel {
             return;
         }
         let routines = Arc::clone(&self.routines);
+        let topics = self.topics.clone();
         let web = Arc::clone(&self.web);
         let vault = Arc::clone(&self.vault);
         let checks = Arc::clone(&self.checks);
@@ -206,13 +216,15 @@ impl RoutineChannel {
                         Timestamp::now().as_millisecond(),
                     )
                     .unwrap_or_default();
+                let target_topic = resolve_topic(topics.as_deref(), routine.meta.topic.as_deref());
                 match came {
                     Ok(checked) => {
                         if once && let Err(error) = routines.fired(&routine, slot, now) {
                             eprintln!("dotori: routine {} stays: {error}", routine.stem);
                         }
                         if let Some(fired) = checked.fired
-                            && let Some(incoming) = incoming(&routine, slot, Some(&fired))
+                            && let Some(incoming) =
+                                incoming(&routine, slot, Some(&fired), target_topic)
                         {
                             let _ = inbox.push(incoming).await;
                         }
@@ -220,7 +232,7 @@ impl RoutineChannel {
                     Err(error) => {
                         eprintln!("dotori: routine {} check failed: {error}", routine.stem);
                         if failures >= STOP_AFTER {
-                            stop(&routines, &routine, &outlets, app.as_ref()).await;
+                            stop(&routines, &routine, target_topic, &outlets, app.as_ref()).await;
                         }
                     }
                 }
@@ -230,6 +242,18 @@ impl RoutineChannel {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&routine.stem);
         });
+    }
+}
+
+pub(super) fn resolve_topic(topics: Option<&Topics>, requested: Option<&str>) -> Option<String> {
+    let id = requested?;
+    match topics {
+        Some(topics) => topics
+            .has_active(id)
+            .ok()
+            .filter(|active| *active)
+            .map(|_| id.to_owned()),
+        None => Some(id.to_owned()),
     }
 }
 
@@ -258,6 +282,7 @@ async fn run_check(
 async fn stop(
     routines: &Routines,
     routine: &Routine,
+    topic: Option<String>,
     outlets: &[Arc<dyn Cards>],
     app: &dyn AppWindow,
 ) {
@@ -286,7 +311,7 @@ async fn stop(
             },
             who: String::from("dotori"),
             text: tagged(went, &said),
-            topic: None,
+            topic,
         })
         .await;
 }
@@ -348,7 +373,12 @@ impl Channel for RoutineChannel {
     }
 }
 
-pub(super) fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> Option<Incoming> {
+pub(super) fn incoming(
+    routine: &Routine,
+    slot: i64,
+    fired: Option<&Value>,
+    topic: Option<String>,
+) -> Option<Incoming> {
     let mut text = tagged(routine.meta.deliver_to, &routine.meta.task);
     if let Some(fired) = fired {
         let data = serde_json::to_string_pretty(fired).unwrap_or_default();
@@ -367,7 +397,7 @@ pub(super) fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> O
         audience: Audience::Owner,
         at: None,
         pc: None,
-        topic: None,
+        topic,
     })
 }
 
