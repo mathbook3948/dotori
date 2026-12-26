@@ -1,6 +1,6 @@
-//! The light Markdown dotori writes in: headings, lists, bold, inline code, fenced code and
-//! tables. Anything else is text as written. The chat window draws these blocks, and each chat
-//! channel sends them in its app's own Markdown.
+//! The light Markdown dotori writes in: headings, lists, bold, italic, strikethrough, inline code,
+//! fenced code and tables. Anything else is text as written. The chat window draws these blocks,
+//! and each chat channel sends them in its app's own Markdown.
 
 use std::mem;
 use std::ops::Range;
@@ -10,6 +10,8 @@ use std::ops::Range;
 pub struct Run {
     pub text: String,
     pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
     pub code: bool,
 }
 
@@ -396,7 +398,7 @@ fn block(line: &str) -> Block {
     let body = line.trim_start_matches(' ');
     let indent = line.len() - body.len();
     let hashes = body.chars().take_while(|c| *c == '#').count();
-    if (1..=3).contains(&hashes)
+    if (1..=6).contains(&hashes)
         && body[hashes..].starts_with(' ')
         && !body[hashes..].trim().is_empty()
     {
@@ -427,52 +429,292 @@ fn block(line: &str) -> Block {
     Block::Line(words(line.trim_end()))
 }
 
-/// Splits a line at its spaces into words, reading `**bold**` and `` `code` `` marks. Code keeps
-/// its spaces inside one word. A mark without its pair is left as written.
+/// Splits a line at its spaces into words, reading `**bold**`, `__bold__`, `*italic*`, `_italic_`,
+/// `~~strikethrough~~`, and `` `code` `` marks. Code keeps its spaces inside one word. A mark
+/// without its pair is left as written.
 pub fn words(line: &str) -> Vec<Word> {
-    let marks_code = line.matches('`').count().is_multiple_of(2);
-    let marks_bold = outside_code(line, marks_code)
-        .matches("**")
-        .count()
-        .is_multiple_of(2);
+    let mut parts = parts_of(line);
+    let (opens, closes) = match_delims(&mut parts);
+    emit_words(&parts, &opens, &closes)
+}
+
+#[derive(Debug)]
+enum Part {
+    Text(String),
+    Code(String),
+    Delim {
+        ch: char,
+        orig: usize,
+        rem: usize,
+        can_open: bool,
+        can_close: bool,
+    },
+}
+
+#[derive(Clone, Copy, Default)]
+struct StyleCounts {
+    bold: usize,
+    italic: usize,
+    strike: usize,
+}
+
+fn parts_of(line: &str) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut i = 0;
+    let bytes = line.as_bytes();
+    while i < line.len() {
+        match bytes[i] {
+            b'`' => {
+                let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                if let Some((content_end, next_i)) = find_closing_ticks(line, i + n, n) {
+                    let mut inner = &line[i + n..content_end];
+                    if inner.len() >= 2
+                        && inner.starts_with(' ')
+                        && inner.ends_with(' ')
+                        && inner.bytes().any(|b| b != b' ')
+                    {
+                        inner = &inner[1..inner.len() - 1];
+                    }
+                    parts.push(Part::Code(inner.to_owned()));
+                    i = next_i;
+                } else {
+                    push_text(&mut parts, &line[i..i + n]);
+                    i += n;
+                }
+            }
+            b @ (b'*' | b'_' | b'~') => {
+                let n = bytes[i..].iter().take_while(|&&x| x == b).count();
+                let before = line[..i].chars().next_back();
+                let after = line[i + n..].chars().next();
+                let (can_open, can_close) = delim_flanking(char::from(b), n, before, after);
+                if can_open || can_close {
+                    parts.push(Part::Delim {
+                        ch: char::from(b),
+                        orig: n,
+                        rem: n,
+                        can_open,
+                        can_close,
+                    });
+                } else {
+                    push_text(&mut parts, &line[i..i + n]);
+                }
+                i += n;
+            }
+            _ => {
+                let start = i;
+                while i < line.len() && !matches!(bytes[i], b'`' | b'*' | b'_' | b'~') {
+                    i += 1;
+                }
+                push_text(&mut parts, &line[start..i]);
+            }
+        }
+    }
+    parts
+}
+
+fn find_closing_ticks(line: &str, from: usize, want: usize) -> Option<(usize, usize)> {
+    let bytes = line.as_bytes();
+    let mut i = from;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+            if n == want {
+                return Some((i, i + n));
+            }
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn delim_flanking(
+    ch: char,
+    count: usize,
+    before: Option<char>,
+    after: Option<char>,
+) -> (bool, bool) {
+    let before_space = before.is_none_or(char::is_whitespace);
+    let after_space = after.is_none_or(char::is_whitespace);
+    match ch {
+        '*' => (!after_space, !before_space),
+        '_' => {
+            let is_word = |c: char| c.is_alphanumeric() || c == '_';
+            let before_word = before.is_some_and(is_word);
+            let after_word = after.is_some_and(is_word);
+            (!after_space && !before_word, !before_space && !after_word)
+        }
+        '~' => (count == 2 && !after_space, count == 2 && !before_space),
+        _ => (false, false),
+    }
+}
+
+fn push_text(parts: &mut Vec<Part>, text: &str) {
+    if let Some(Part::Text(last)) = parts.last_mut() {
+        last.push_str(text);
+    } else {
+        parts.push(Part::Text(text.to_owned()));
+    }
+}
+
+fn match_delims(parts: &mut [Part]) -> (Vec<StyleCounts>, Vec<StyleCounts>) {
+    let mut opens = vec![StyleCounts::default(); parts.len()];
+    let mut closes = vec![StyleCounts::default(); parts.len()];
+    for close_idx in 0..parts.len() {
+        while let Part::Delim {
+            ch,
+            orig: close_orig,
+            rem: close_rem,
+            can_open: close_open,
+            can_close: true,
+        } = parts[close_idx]
+        {
+            if close_rem == 0 {
+                break;
+            }
+            let Some(open_idx) = (0..close_idx).rev().find(|&idx| {
+                let Part::Delim {
+                    ch: open_ch,
+                    orig: open_orig,
+                    rem: open_rem,
+                    can_open: true,
+                    can_close: open_close,
+                } = parts[idx]
+                else {
+                    return false;
+                };
+                if open_ch != ch || open_rem == 0 {
+                    return false;
+                }
+                if ch != '~'
+                    && ((open_close || close_open)
+                        && (open_orig + close_orig).is_multiple_of(3)
+                        && (!open_orig.is_multiple_of(3) || !close_orig.is_multiple_of(3)))
+                {
+                    return false;
+                }
+                has_content(&parts[idx + 1..close_idx])
+            }) else {
+                break;
+            };
+            let used = if ch == '~' {
+                2
+            } else {
+                let Part::Delim { rem: open_rem, .. } = parts[open_idx] else {
+                    unreachable!("opener was matched above");
+                };
+                if open_rem >= 2 && close_rem >= 2 {
+                    2
+                } else {
+                    1
+                }
+            };
+            if let Part::Delim { rem, .. } = &mut parts[open_idx] {
+                *rem -= used;
+            }
+            if let Part::Delim { rem, .. } = &mut parts[close_idx] {
+                *rem -= used;
+            }
+            for inner in &mut parts[open_idx + 1..close_idx] {
+                if let Part::Delim {
+                    can_open,
+                    can_close,
+                    ..
+                } = inner
+                {
+                    *can_open = false;
+                    *can_close = false;
+                }
+            }
+            match (ch, used) {
+                ('~', _) => {
+                    opens[open_idx].strike += 1;
+                    closes[close_idx].strike += 1;
+                }
+                (_, 2) => {
+                    opens[open_idx].bold += 1;
+                    closes[close_idx].bold += 1;
+                }
+                _ => {
+                    opens[open_idx].italic += 1;
+                    closes[close_idx].italic += 1;
+                }
+            }
+        }
+    }
+    (opens, closes)
+}
+
+fn has_content(parts: &[Part]) -> bool {
+    parts.iter().any(|part| match part {
+        Part::Text(text) => !text.is_empty(),
+        Part::Code(_) => true,
+        Part::Delim { rem, .. } => *rem > 0,
+    })
+}
+
+fn emit_words(parts: &[Part], opens: &[StyleCounts], closes: &[StyleCounts]) -> Vec<Word> {
     let mut words: Vec<Word> = vec![Vec::new()];
-    let mut bold = false;
-    let mut code = false;
-    let mut rest = line;
-    while let Some(c) = rest.chars().next() {
-        if marks_code && c == '`' {
-            code = !code;
-            rest = &rest[1..];
-            continue;
+    let mut active = StyleCounts::default();
+    for (idx, part) in parts.iter().enumerate() {
+        active.bold -= closes[idx].bold;
+        active.italic -= closes[idx].italic;
+        active.strike -= closes[idx].strike;
+        match part {
+            Part::Text(text) => push_styled(&mut words, text, active),
+            Part::Code(code) => {
+                let word = words.last_mut().expect("a word is always open");
+                word.push(Run {
+                    text: code.clone(),
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    code: true,
+                });
+            }
+            Part::Delim { ch, rem, .. } => {
+                if *rem > 0 {
+                    let literal: String = std::iter::repeat_n(*ch, *rem).collect();
+                    push_styled(&mut words, &literal, active);
+                }
+            }
         }
-        if marks_bold && !code && rest.starts_with("**") {
-            bold = !bold;
-            rest = &rest[2..];
-            continue;
-        }
-        rest = &rest[c.len_utf8()..];
-        if c == ' ' && !code {
+        active.bold += opens[idx].bold;
+        active.italic += opens[idx].italic;
+        active.strike += opens[idx].strike;
+    }
+    words
+}
+
+fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts) {
+    let bold = active.bold > 0;
+    let italic = active.italic > 0;
+    let strike = active.strike > 0;
+    for c in text.chars() {
+        if c == ' ' {
             words.push(Vec::new());
             continue;
         }
         let word = words.last_mut().expect("a word is always open");
         match word.last_mut() {
-            Some(run) if run.bold == bold && run.code == code => run.text.push(c),
+            Some(run)
+                if !run.code
+                    && run.bold == bold
+                    && run.italic == italic
+                    && run.strike == strike =>
+            {
+                run.text.push(c);
+            }
             _ => word.push(Run {
                 text: c.to_string(),
                 bold,
-                code,
+                italic,
+                strike,
+                code: false,
             }),
         }
     }
-    words
-}
-
-fn outside_code(line: &str, marks_code: bool) -> String {
-    if !marks_code {
-        return line.to_owned();
-    }
-    line.split('`').step_by(2).collect::<Vec<_>>().join(" ")
 }
 
 const MAX_DEPTH: usize = 3;

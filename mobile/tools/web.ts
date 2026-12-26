@@ -15,12 +15,14 @@ const fonts = fileURLToPath(
 );
 
 const FACES = [
-  { weight: 400, file: "DotoriSans-Regular.ttf" },
-  { weight: 700, file: "DotoriSans-Bold.ttf" },
+  { weight: 400, style: "normal", file: "DotoriSans-Regular.ttf" },
+  { weight: 700, style: "normal", file: "DotoriSans-Bold.ttf" },
+  { weight: 400, style: "italic", file: "DotoriSans-Italic.ttf" },
+  { weight: 700, style: "italic", file: "DotoriSans-BoldItalic.ttf" },
 ]
   .map(
-    ({ weight, file }) =>
-      `@font-face{font-family:"${FONT}";font-weight:${weight};src:url("/fonts/${file}")}`,
+    ({ weight, style, file }) =>
+      `@font-face{font-family:"${FONT}";font-weight:${weight};font-style:${style};src:url("/fonts/${file}")}`,
   )
   .join("");
 

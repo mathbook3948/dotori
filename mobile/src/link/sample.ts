@@ -28,8 +28,14 @@ import { plainBlocks } from "./blocks";
 import type { PastLine } from "./link";
 import { FIRST } from "../character.gen";
 
-function run(text: string, bold = false, code = false): Run {
-  return { text, bold, code };
+function run(
+  text: string,
+  bold = false,
+  code = false,
+  italic = false,
+  strike = false,
+): Run {
+  return { text, bold, italic, strike, code };
 }
 
 function plain(text: string): Word[] {
@@ -38,6 +44,14 @@ function plain(text: string): Word[] {
 
 function bold(text: string): Word[] {
   return text.split(" ").map((word) => [run(word, true)]);
+}
+
+function italic(text: string): Word[] {
+  return text.split(" ").map((word) => [run(word, false, false, true)]);
+}
+
+function strike(text: string): Word[] {
+  return text.split(" ").map((word) => [run(word, false, false, false, true)]);
 }
 
 export const SAMPLE_ASK = "샘플";
@@ -60,10 +74,10 @@ export const SAMPLE_PERSONA = {
 export const SAMPLE_TEXT = [
   "## 내일 할 일",
   "",
-  "- **오전 10시** 치과 예약",
+  "- **오전 10시** *치과 예약*",
   "- 장보기: `우유`, 달걀",
   "  - 달걀은 한 판",
-  "1. 보고서 마무리",
+  "1. 보고서 마무리 ~~초안~~",
   "",
   "| 할 일 | 걸리는 시간 |",
   "|:--|--:|",
@@ -82,7 +96,7 @@ export const SAMPLE_BLOCKS: readonly Block[] = [
     kind: "item",
     depth: 0,
     mark: "•",
-    words: [...bold("오전 10시"), ...plain("치과 예약")],
+    words: [...bold("오전 10시"), ...italic("치과 예약")],
   },
   {
     kind: "item",
@@ -95,7 +109,12 @@ export const SAMPLE_BLOCKS: readonly Block[] = [
     ],
   },
   { kind: "item", depth: 1, mark: "•", words: plain("달걀은 한 판") },
-  { kind: "item", depth: 0, mark: "1.", words: plain("보고서 마무리") },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "1.",
+    words: [...plain("보고서 마무리"), ...strike("초안")],
+  },
   { kind: "gap" },
   {
     kind: "table",

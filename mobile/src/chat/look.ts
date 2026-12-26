@@ -1234,6 +1234,8 @@ function sheet(scheme: Scheme) {
     },
     itemText: { flexShrink: 1, color: palette.text, ...typography.body },
     bold: { fontWeight: 700 },
+    italic: { fontStyle: "italic" },
+    strike: { textDecorationLine: "line-through" },
     inlineCode: {
       fontFamily: typography.code.fontFamily,
       fontSize: typography.code.fontSize,

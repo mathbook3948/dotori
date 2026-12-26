@@ -8,8 +8,7 @@ const BYTES: Measure = Measure {
 fn plain(text: &str) -> Run {
     Run {
         text: text.to_owned(),
-        bold: false,
-        code: false,
+        ..Run::default()
     }
 }
 
@@ -17,15 +16,40 @@ fn bold(text: &str) -> Run {
     Run {
         text: text.to_owned(),
         bold: true,
-        code: false,
+        ..Run::default()
+    }
+}
+
+fn italic(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        italic: true,
+        ..Run::default()
+    }
+}
+
+fn bold_italic(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        bold: true,
+        italic: true,
+        ..Run::default()
+    }
+}
+
+fn strike(text: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        strike: true,
+        ..Run::default()
     }
 }
 
 fn code(text: &str) -> Run {
     Run {
         text: text.to_owned(),
-        bold: false,
         code: true,
+        ..Run::default()
     }
 }
 
@@ -337,7 +361,7 @@ mod properties {
 
     use super::*;
 
-    const MARKUP_HEAVY: &str = "[ a-z가-힣`*#•\\-.)0-9\t\r\n|:\\\\]{0,120}";
+    const MARKUP_HEAVY: &str = "[ a-z가-힣`*_~#•\\-.)0-9\t\r\n|:\\\\]{0,120}";
 
     fn every_run(blocks: &[Block]) -> Vec<&Run> {
         blocks
@@ -397,19 +421,19 @@ mod properties {
                 return Err(TestCaseError::fail(format!("not a line: {shown:?}")));
             };
             prop_assert_eq!(super::super::plain(words), text.trim_end());
-            prop_assert!(every_run(&shown).iter().all(|run| !run.bold && !run.code));
+            prop_assert!(every_run(&shown).iter().all(|run| !run.bold && !run.italic && !run.strike && !run.code));
         }
 
         #[test]
         fn a_mark_without_its_pair_stays_as_written(
             before in "[a-z가-힣 ]{0,20}",
             after in "[a-z가-힣 ]{0,20}",
-            mark in prop_oneof![Just("`"), Just("**")],
+            mark in prop_oneof![Just("`"), Just("*"), Just("**"), Just("_"), Just("__"), Just("~~")],
         ) {
             let line = format!("x{before}{mark}{after}y");
             let shown = words(&line);
             prop_assert_eq!(super::super::plain(&shown), line);
-            prop_assert!(shown.iter().flatten().all(|run| !run.bold && !run.code));
+            prop_assert!(shown.iter().flatten().all(|run| !run.bold && !run.italic && !run.strike && !run.code));
         }
 
         #[test]
@@ -512,4 +536,98 @@ fn a_frame_that_leaves_no_room_for_a_line_is_dropped() {
     let cut = pieces(text, 24, measure);
 
     assert_eq!(cut, ["```abcdefgh\nxy", "```"]);
+}
+
+#[test]
+fn italic_marks_style_their_words_and_keep_particles_and_punctuation_attached() {
+    assert_eq!(
+        words("*퍼블로그*: *12/28(월) 16:00 마감*이고"),
+        [
+            vec![italic("퍼블로그"), plain(":")],
+            vec![italic("12/28(월)")],
+            vec![italic("16:00")],
+            vec![italic("마감"), plain("이고")],
+        ]
+    );
+    assert_eq!(
+        words("*그 밖에*"),
+        [vec![italic("그")], vec![italic("밖에")]]
+    );
+    assert_eq!(
+        words("2 * 3 * 4"),
+        [
+            vec![plain("2")],
+            vec![plain("*")],
+            vec![plain("3")],
+            vec![plain("*")],
+            vec![plain("4")],
+        ]
+    );
+}
+
+#[test]
+fn nested_bold_italic_underscore_and_strikethrough_combine_cleanly() {
+    assert_eq!(words("***중요***"), [vec![bold_italic("중요")]]);
+    assert_eq!(
+        words("**굵고 *기울인* 말**"),
+        [
+            vec![bold("굵고")],
+            vec![bold_italic("기울인")],
+            vec![bold("말")],
+        ]
+    );
+    assert_eq!(
+        words("_기울임_ __굵게__ snake_case_name"),
+        [
+            vec![italic("기울임")],
+            vec![bold("굵게")],
+            vec![plain("snake_case_name")],
+        ]
+    );
+    assert_eq!(
+        words("~~취소~~됨 10~20분 30~40분"),
+        [
+            vec![strike("취소"), plain("됨")],
+            vec![plain("10~20분")],
+            vec![plain("30~40분")],
+        ]
+    );
+    assert_eq!(
+        words("~~**굵은 취소**~~"),
+        [
+            vec![Run {
+                text: String::from("굵은"),
+                bold: true,
+                italic: false,
+                strike: true,
+                code: false,
+            }],
+            vec![Run {
+                text: String::from("취소"),
+                bold: true,
+                italic: false,
+                strike: true,
+                code: false,
+            }],
+        ]
+    );
+    assert_eq!(
+        words("`a*b*c` 와 *기울임*"),
+        [
+            vec![code("a*b*c")],
+            vec![plain("와")],
+            vec![italic("기울임")],
+        ]
+    );
+    assert_eq!(
+        blocks("#### 세부 항목\n###### 가장 작은 제목"),
+        [
+            Block::Heading(vec![vec![plain("세부")], vec![plain("항목")]]),
+            Block::Heading(vec![
+                vec![plain("가장")],
+                vec![plain("작은")],
+                vec![plain("제목")],
+            ]),
+        ]
+    );
 }
