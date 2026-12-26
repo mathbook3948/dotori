@@ -379,3 +379,54 @@ fn an_older_playwright_cache_is_deleted_when_a_newer_lockfile_replaces_it() {
     assert_eq!(deleted, ["playwright-Linux-11111111"]);
     assert_eq!(github.names(), ["playwright-Linux-22222222"]);
 }
+
+#[test]
+fn a_stale_gradle_build_cache_is_pruned_to_the_newest_per_version() {
+    let mut github = Fake::default();
+    github.on_main("gradle-build-cache-v2-aaaa", "linux", 1);
+    github.on_main("gradle-build-cache-v2-bbbb", "linux", 2);
+    github.on_main("gradle-build-cache-v2-cccc", "windows", 1);
+    github.on_main("gradle-build-cache-v2-dddd", "windows", 3);
+
+    let deleted = prune(&mut github, REPO).unwrap();
+
+    assert_eq!(
+        deleted,
+        ["gradle-build-cache-v2-aaaa", "gradle-build-cache-v2-cccc"]
+    );
+    assert_eq!(
+        github.names(),
+        ["gradle-build-cache-v2-bbbb", "gradle-build-cache-v2-dddd"]
+    );
+}
+
+#[test]
+fn pressure_warning_is_absent_below_threshold_and_present_at_or_above_threshold() {
+    let held_entry = |family: &str, bytes: u64| Held {
+        saved_by: SAVING_REF.to_owned(),
+        family: family.to_owned(),
+        entries: 1,
+        bytes,
+        read_at: "2026-01-01T00:00:00.000Z".to_owned(),
+    };
+
+    assert_eq!(pressure_warning(&[]), None);
+    assert_eq!(
+        pressure_warning(&[
+            held_entry("v0-rust-check", 5_000_000_000),
+            held_entry("gradle-home", WARN_HELD_BYTES - 5_000_000_001),
+        ]),
+        None
+    );
+
+    let at_threshold = pressure_warning(&[
+        held_entry("v0-rust-check", 5_000_000_000),
+        held_entry("gradle-home", WARN_HELD_BYTES - 5_000_000_000),
+    ])
+    .expect("warning expected at threshold");
+    assert!(at_threshold.contains("8500 MB"), "{at_threshold}");
+
+    let above_threshold = pressure_warning(&[held_entry("v0-rust-check", 9_200_000_000)])
+        .expect("warning expected above threshold");
+    assert!(above_threshold.contains("9200 MB"), "{above_threshold}");
+}
