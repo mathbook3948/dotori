@@ -1,6 +1,6 @@
-//! dotori's replies drawn with the light markdown models write: lists, headings, bold, inline code,
-//! fenced code and tables. Anything else stays as written, and copying a reply still copies its
-//! text.
+//! dotori's replies drawn with the light markdown models write: lists, headings, bold, italic,
+//! strikethrough, inline code, fenced code and tables. Anything else stays as written, and copying
+//! a reply still copies its text.
 
 use std::hash::DefaultHasher;
 use std::hash::Hash;
@@ -12,6 +12,7 @@ use gpui::Bounds;
 use gpui::Div;
 use gpui::Element;
 use gpui::ElementId;
+use gpui::FontStyle;
 use gpui::FontWeight;
 use gpui::GlobalElementId;
 use gpui::InspectorElementId;
@@ -430,6 +431,9 @@ fn word_width(word: &Word, window: &Window) -> f32 {
             if run.bold {
                 font.weight = FontWeight::BOLD;
             }
+            if run.italic {
+                font.style = FontStyle::Italic;
+            }
             if run.code {
                 font.family = MONO.into();
                 font_size = px(CODE_SIZE);
@@ -485,12 +489,10 @@ fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div
             .font_family(MONO)
             .text_size(px(CODE_SIZE));
     }
-    let drawn = pen.word(run.text.clone(), joint, spaced);
-    if run.bold {
-        drawn.font_weight(FontWeight::BOLD)
-    } else {
-        drawn
-    }
+    pen.word(run.text.clone(), joint, spaced)
+        .when(run.bold, |word| word.font_weight(FontWeight::BOLD))
+        .when(run.italic, |word| word.italic())
+        .when(run.strike, |word| word.line_through())
 }
 
 /// How far a reply's words sit in from the sides of its bubble.

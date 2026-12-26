@@ -40,3 +40,22 @@ fn a_wide_table_of_short_rows_draws_only_the_cells_written() {
         "a short row is not filled out cell by cell to the header's width"
     );
 }
+
+#[test]
+fn italic_and_strikethrough_copy_without_marks_and_keep_particles_joined() {
+    let (theme, _) = crate::window::theme::named("acorn").expect("the default theme");
+    let selection = crate::window::select::Selection::default();
+    selection.begin(theme.selection.into());
+    let pen = selection.pen(0);
+    let _ = rich(
+        "1. *퍼블로그*: *12/28(월) 16:00 마감*이고 ~~포기~~ 없음",
+        &theme,
+        &pen,
+    );
+    selection.press_all(0);
+
+    assert_eq!(
+        selection.copied(|_| None).as_deref(),
+        Some("퍼블로그: 12/28(월) 16:00 마감이고 포기 없음")
+    );
+}

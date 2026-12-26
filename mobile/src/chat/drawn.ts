@@ -1,11 +1,20 @@
 import { keptTogether } from "./keep";
 import type { Align, Block, Word } from "../link/link";
 
-export type Piece = {
-  readonly id: string;
-  readonly text: string;
-  readonly look: "plain" | "bold" | "code";
-};
+export type Piece =
+  | {
+      readonly id: string;
+      readonly text: string;
+      readonly kind: "code";
+    }
+  | {
+      readonly id: string;
+      readonly text: string;
+      readonly kind: "text";
+      readonly bold: boolean;
+      readonly italic: boolean;
+      readonly strike: boolean;
+    };
 
 export type Indent = 0 | 1 | 2;
 
@@ -48,20 +57,33 @@ export const CODE_PAD = "\u202F";
 
 function piecesOf(words: readonly Word[], id: string, bold = false): Piece[] {
   return words.flatMap((word, at) => {
-    const runs = word.map(
-      (run, n) =>
-        ({
-          id: `${id}.${at}.${n}`,
-          text: run.code
-            ? `${CODE_PAD}${run.text}${CODE_PAD}`
-            : keptTogether(run.text),
-          look: run.code ? "code" : bold || run.bold ? "bold" : "plain",
-        }) satisfies Piece,
+    const runs: Piece[] = word.map((run, n) =>
+      run.code
+        ? {
+            id: `${id}.${at}.${n}`,
+            text: `${CODE_PAD}${run.text}${CODE_PAD}`,
+            kind: "code",
+          }
+        : {
+            id: `${id}.${at}.${n}`,
+            text: keptTogether(run.text),
+            kind: "text",
+            bold: bold || run.bold,
+            italic: run.italic,
+            strike: run.strike,
+          },
     );
     return at === 0
       ? runs
       : [
-          { id: `${id}.${at}`, text: SPACE, look: "plain" } satisfies Piece,
+          {
+            id: `${id}.${at}`,
+            text: SPACE,
+            kind: "text",
+            bold: false,
+            italic: false,
+            strike: false,
+          } satisfies Piece,
           ...runs,
         ];
   });

@@ -12,7 +12,9 @@
           "ios": {
             "fonts": [
               "../crates/app/fonts/DotoriSans-Regular.ttf",
-              "../crates/app/fonts/DotoriSans-Bold.ttf"
+              "../crates/app/fonts/DotoriSans-Bold.ttf",
+              "../crates/app/fonts/DotoriSans-Italic.ttf",
+              "../crates/app/fonts/DotoriSans-BoldItalic.ttf"
             ]
           },
           "android": {
@@ -27,6 +29,16 @@
                   {
                     "path": "../crates/app/fonts/DotoriSans-Bold.ttf",
                     "weight": 700
+                  },
+                  {
+                    "path": "../crates/app/fonts/DotoriSans-Italic.ttf",
+                    "weight": 400,
+                    "style": "italic"
+                  },
+                  {
+                    "path": "../crates/app/fonts/DotoriSans-BoldItalic.ttf",
+                    "weight": 700,
+                    "style": "italic"
                   }
                 ]
               }

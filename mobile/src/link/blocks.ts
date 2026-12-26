@@ -31,6 +31,8 @@ function runOf(run: unknown): Run | null {
   return {
     text,
     bold: field(run, "bold") === true,
+    italic: field(run, "italic") === true,
+    strike: field(run, "strike") === true,
     code: field(run, "code") === true,
   };
 }
@@ -100,11 +102,19 @@ export function plainBlocks(text: string): Block[] {
       ? { kind: "gap" }
       : {
           kind: "line",
-          words: line
-            .split(" ")
-            .map((word) =>
-              word === "" ? [] : [{ text: word, bold: false, code: false }],
-            ),
+          words: line.split(" ").map((word) =>
+            word === ""
+              ? []
+              : [
+                  {
+                    text: word,
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    code: false,
+                  },
+                ],
+          ),
         },
   );
 }

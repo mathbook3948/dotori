@@ -244,7 +244,15 @@ fn words(words: &[Word]) -> Value {
             .map(|word| {
                 Value::Array(
                     word.iter()
-                        .map(|run| json!({ "text": run.text, "bold": run.bold, "code": run.code }))
+                        .map(|run| {
+                            json!({
+                                "text": run.text,
+                                "bold": run.bold,
+                                "italic": run.italic,
+                                "strike": run.strike,
+                                "code": run.code,
+                            })
+                        })
                         .collect(),
                 )
             })

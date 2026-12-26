@@ -10,6 +10,8 @@ export type Quote = {
 export type Run = {
   readonly text: string;
   readonly bold: boolean;
+  readonly italic: boolean;
+  readonly strike: boolean;
   readonly code: boolean;
 };
 

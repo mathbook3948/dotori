@@ -15,11 +15,13 @@ function Pieces({
     <Text
       key={piece.id}
       style={
-        piece.look === "code"
+        piece.kind === "code"
           ? styles.inlineCode
-          : piece.look === "bold"
-            ? styles.bold
-            : null
+          : [
+              piece.bold ? styles.bold : null,
+              piece.italic ? styles.italic : null,
+              piece.strike ? styles.strike : null,
+            ]
       }
     >
       {piece.text}
