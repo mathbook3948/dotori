@@ -744,7 +744,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     provider_save: "Save",
     provider_default_model: "Default model",
     provider_skip_permissions: "Skip permission prompts",
-    provider_skip_permissions_about: "Runs commands and edits without asking for confirmation.",
+    provider_skip_permissions_about: "Runs commands and edits automatically.",
     account: "Account",
     account_default: "Default account",
     account_default_detail: "The account your CLI is signed in to",
