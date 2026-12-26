@@ -78,10 +78,15 @@ struct Entry {
     opening: Opening,
 }
 
-/// The drawer: what dotori holds, then the way to the settings, on a `surface` sheet that slides
-/// in from the window's left edge over a `scrim`, `shown` of the way out. A press on the scrim or
-/// Escape closes it.
+/// The drawer: topics, what dotori holds, and the way to the settings, on a `surface` sheet that
+/// slides in from the window's left edge over a `scrim`, `shown` of the way out. A press on the
+/// scrim or Escape closes it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "drawer renders the sheet from ChatView's split fields"
+)]
 pub(crate) fn drawer(
+    topics: Div,
     held: &Held,
     wheels: &Wheels,
     theme: &Theme,
@@ -181,7 +186,14 @@ pub(crate) fn drawer(
                 .flex_1()
                 .min_h_0()
                 .px(px(PAD))
-                .child(div().flex().flex_col().gap(px(GAP)).children(sections)),
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(GAP))
+                        .child(topics)
+                        .children(sections),
+                ),
         )
         .child(div().p(px(PAD)).child(settings));
     div()
@@ -204,13 +216,36 @@ pub(crate) fn drawer(
         .child(sheet)
 }
 
-/// The button that opens the drawer: an icon button whose icon is in `text`, so it reads as the
-/// window's one way to what dotori holds.
-pub(crate) fn menu_button(theme: &Theme, cx: &mut Context<ChatView>) -> impl IntoElement + use<> {
-    inked_icon_button("menu", MENU_ICON, words().chat.menu, theme.text, theme)
+/// The button that opens the drawer: an icon button whose icon is in `text`, tinted in `primary`
+/// with a small mark when another topic has unread activity.
+pub(crate) fn menu_button(
+    unread: bool,
+    theme: &Theme,
+    cx: &mut Context<ChatView>,
+) -> impl IntoElement + use<> {
+    let ink = if unread { theme.primary } else { theme.text };
+    let button = inked_icon_button("menu", MENU_ICON, words().chat.menu, ink, theme)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .in_tab_order(theme)
-        .on_click(cx.listener(|view, _, window, cx| view.open_drawer(window, cx)))
+        .on_click(cx.listener(|view, _, window, cx| view.open_drawer(window, cx)));
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .child(button)
+        .when(unread, |wrap| {
+            wrap.child(
+                div()
+                    .debug_selector(|| String::from("topic-unread"))
+                    .absolute()
+                    .top(px(1.))
+                    .right(px(3.))
+                    .text_xs()
+                    .line_height(px(10.))
+                    .text_color(theme.primary)
+                    .child("•"),
+            )
+        })
 }
 
 fn section(

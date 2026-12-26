@@ -170,8 +170,6 @@ impl ChatView {
             topic: None,
             topics: Vec::new(),
             default_unread: false,
-            topic_menu: false,
-            topic_menu_focus: cx.focus_handle(),
             topic_adding: false,
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
             find: None,
@@ -222,8 +220,7 @@ impl ChatView {
                 self.busy = false;
                 self.working_shown = false;
                 self.topic = None;
-                self.topic_menu = false;
-                self.topic_adding = false;
+                self.reset_topic_adding(cx);
                 return;
             }
             Update::Gone => return,

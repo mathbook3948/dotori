@@ -5331,18 +5331,18 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
         assert_eq!(view.topic, None);
         assert_eq!(view.active_topic_name(), None);
         assert!(view.has_other_unread_topic());
-        assert!(!view.topic_menu);
     });
     assert!(cx.debug_bounds("topic-unread").is_some());
 
-    click(cx, "topic-toggle");
-    view.read_with(cx, |view, _| assert!(view.topic_menu));
-    assert!(cx.debug_bounds("topic-menu").is_some());
+    open_drawer(cx);
+    assert!(cx.debug_bounds("side-topics").is_some());
+    assert!(cx.debug_bounds("topic-default").is_some());
     assert!(cx.debug_bounds("topic-row-t1").is_some());
 
     click(cx, "topic-row-t1");
+    settle_drawer(cx);
     view.read_with(cx, |view, _| {
-        assert!(!view.topic_menu);
+        assert!(view.drawer.is_none());
         assert_eq!(view.topic.as_deref(), Some("t1"));
         assert_eq!(view.active_topic_name(), Some("가계부 앱 개발"));
         assert!(!view.has_other_unread_topic());
@@ -5431,16 +5431,16 @@ fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestA
         .expect("sent");
     cx.run_until_parked();
 
-    click(cx, "topic-toggle");
+    open_drawer(cx);
     click(cx, "topic-add");
     view.read_with(cx, |view, _| {
-        assert!(view.topic_menu);
+        assert!(view.drawer.is_some());
         assert!(view.topic_adding);
     });
 
     cx.simulate_input("일본 여행");
     cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    settle_drawer(cx);
 
     assert_eq!(
         wired.said.try_recv().ok(),
@@ -5449,7 +5449,7 @@ fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestA
         })
     );
     view.read_with(cx, |view, _| {
-        assert!(!view.topic_menu);
+        assert!(view.drawer.is_none());
         assert!(!view.topic_adding);
     });
 }

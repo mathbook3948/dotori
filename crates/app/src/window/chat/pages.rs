@@ -157,6 +157,7 @@ impl ChatView {
         self.showing = showing;
         if showing != Showing::Chat {
             self.drawer = None;
+            self.reset_topic_adding(cx);
         }
         if let Some(kept) = &self.kept {
             kept.update(cx, |kept, cx| {
@@ -203,6 +204,7 @@ impl ChatView {
 
     /// Closes the drawer from where it is now and gives the composer its focus back.
     pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
+        self.reset_topic_adding(cx);
         if let Some(drawer) = &mut self.drawer {
             drawer.turn(false, now(cx));
             self.focus_composer = true;

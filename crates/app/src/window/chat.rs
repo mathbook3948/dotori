@@ -236,8 +236,6 @@ pub(crate) struct ChatView {
     topic: Option<String>,
     topics: Vec<TopicInfo>,
     default_unread: bool,
-    topic_menu: bool,
-    topic_menu_focus: FocusHandle,
     topic_adding: bool,
     topic_input: Entity<TextInput>,
 }
@@ -554,7 +552,7 @@ impl Render for ChatView {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
         }
-        if self.focus_drawer && self.showing == Showing::Chat {
+        if self.focus_drawer && self.showing == Showing::Chat && !self.topic_adding {
             self.focus_drawer = false;
             window.focus(&self.drawer_focus);
         }
@@ -662,19 +660,19 @@ impl Render for ChatView {
                 ),
             );
         let settings = self.page();
+        let active_topic = self.active_topic_name().map(str::to_owned);
+        let other_unread = self.has_other_unread_topic();
         let strip = if self.showing != Showing::Chat || self.looking.is_some() {
             frame.strip(&theme, div(), div())
         } else {
             frame.leading().strip(
                 &theme,
-                side::menu_button(&theme, cx),
+                side::menu_button(other_unread, &theme, cx),
                 self.find_button(&theme, cx),
             )
         };
         let drawer = self.drawer_shown(window, now);
         let canvas = Hsla::from(theme.canvas);
-        let active_topic = self.active_topic_name().map(str::to_owned);
-        let other_unread = self.has_other_unread_topic();
         let (strip, body) = match settings {
             Some(settings) => (Some(strip), settings),
             None => (
@@ -686,19 +684,15 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(
-                        self.head.clone(),
-                        active_topic.as_deref(),
-                        other_unread,
-                        &theme,
-                        cx,
-                    ))
+                    .child(head(self.head.clone(), active_topic.as_deref(), &theme))
                     .children(self.kept_card())
                     .children(self.find_card())
                     .children(self.looking.clone())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {
+                        let topics = self.topics_section(&theme, window, cx);
                         side::drawer(
+                            topics,
                             &self.held,
                             &self.wheels,
                             &theme,
@@ -746,8 +740,7 @@ impl Render for ChatView {
             )
             .children(strip)
             .child(body)
-            .children(self.line_menu(&theme, cx))
-            .children(self.topic_menu_view(&theme, window, cx));
+            .children(self.line_menu(&theme, cx));
         frame.resizable(root).into_any_element()
     }
 }
