@@ -975,3 +975,33 @@ async fn a_new_line_from_a_pc_whose_old_line_is_long_held_takes_its_place() {
 
     until("the later line is held", || dialed_by(&hub) == Some(theirs)).await;
 }
+
+#[tokio::test]
+async fn a_hub_started_with_a_prebound_listener_accepts_peers_on_that_socket() {
+    let a = pc("a", false);
+    let b = pc("b", false);
+    let listener = Hub::bind("127.0.0.1:0".parse().expect("address"))
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address");
+    let (a_hub, _a_heard) =
+        Hub::start_with_listener(a.config.clone(), Some(listener)).expect("a started");
+    assert_eq!(a_hub.listening(), Some(address));
+
+    let secret = a.config.keep.open_invite(now() + 600).expect("invite");
+    let code = Code {
+        public_key: a.config.identity.public,
+        secret,
+        addresses: Vec::new(),
+    };
+    let joined = join(
+        &b.config.identity,
+        &hello(&b),
+        &code,
+        &[address.to_string()],
+        b.config.keep.as_ref(),
+    )
+    .await
+    .expect("joined");
+    assert_eq!(joined.device, "a");
+}

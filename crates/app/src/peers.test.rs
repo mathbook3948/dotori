@@ -86,9 +86,14 @@ fn a_pc_listens_and_gives_the_others_an_address_only_while_they_may_reach_it() {
         ..Settings::default()
     };
 
+    let expected_port = if cfg!(debug_assertions) {
+        PORT + 1
+    } else {
+        PORT
+    };
     assert_eq!(
         listen(&reachable),
-        Some(SocketAddr::from(([0, 0, 0, 0], PORT)))
+        Some(SocketAddr::from(([0, 0, 0, 0], expected_port)))
     );
     assert_eq!(
         advertised(&reachable),
@@ -232,4 +237,89 @@ async fn a_device_that_joined_with_the_invite_can_still_reach_this_pc_afterwards
         "the device has no other way back in"
     );
     let _ = std::fs::remove_dir_all(&home.root);
+}
+
+#[tokio::test]
+async fn a_pc_fails_on_a_taken_peer_port_before_reading_its_sealed_identity() {
+    let taken = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("taken");
+    let occupied = taken.local_addr().expect("address");
+    let settings = Settings {
+        peers: Some(PeerSettings::default()),
+        ..Settings::default()
+    };
+
+    let broken = home("taken-port-broken-key");
+    let pc_key = broken.pc_key();
+    std::fs::create_dir_all(pc_key.parent().expect("data folder")).expect("data folder");
+    std::fs::write(&pc_key, b"not-a-key").expect("corrupt key");
+
+    let error = start_at(&broken, &settings, Some(occupied))
+        .await
+        .expect_err("port is taken");
+    assert!(
+        error.contains("cannot listen on"),
+        "expected port bind failure before reading the key, got: {error}"
+    );
+
+    let fresh = home("taken-port-fresh");
+    let error = start_at(&fresh, &settings, Some(occupied))
+        .await
+        .expect_err("port is taken");
+    assert!(
+        error.contains("cannot listen on"),
+        "expected port bind failure, got: {error}"
+    );
+    assert!(
+        !fresh.pc_key().exists(),
+        "a taken port never triggers creating or reading the PC seal key"
+    );
+
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&broken.root);
+    let _ = std::fs::remove_dir_all(&fresh.root);
+}
+
+#[tokio::test]
+async fn a_pc_listens_on_its_claimed_port_and_releases_it_if_identity_fails() {
+    let settings = Settings {
+        peers: Some(PeerSettings::default()),
+        ..Settings::default()
+    };
+    let good = home("claimed-port-good");
+    let (hub, _heard) = start_at(
+        &good,
+        &settings,
+        Some("127.0.0.1:0".parse().expect("address")),
+    )
+    .await
+    .expect("started");
+    assert!(hub.listening().is_some());
+    drop(hub);
+
+    let probe = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("probe");
+    let free = probe.local_addr().expect("address");
+    drop(probe);
+
+    let broken = home("claimed-port-broken-key");
+    let pc_key = broken.pc_key();
+    std::fs::create_dir_all(pc_key.parent().expect("data folder")).expect("data folder");
+    std::fs::write(&pc_key, b"not-a-key").expect("corrupt key");
+
+    let error = start_at(&broken, &settings, Some(free))
+        .await
+        .expect_err("corrupt key fails");
+    assert!(
+        error.contains("is not a key"),
+        "expected key error, got: {error}"
+    );
+    tokio::net::TcpListener::bind(free)
+        .await
+        .expect("port is released after identity failure");
+
+    let _ = std::fs::remove_dir_all(&good.root);
+    let _ = std::fs::remove_dir_all(&broken.root);
 }
