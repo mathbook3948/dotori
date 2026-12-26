@@ -277,7 +277,7 @@ async fn a_failed_turn_gives_its_error() {
     let (outcome, _) = talk(&AllowAll, None, None, Duration::from_secs(60), answer).await;
     assert_eq!(
         outcome,
-        SubSessionOutcome::Failed(String::from("fake failed: Not signed in"))
+        SubSessionOutcome::Failed(String::from("codex failed: Not signed in"))
     );
 }
 

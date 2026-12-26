@@ -147,13 +147,14 @@ impl CliRunner {
         };
         let job = Job {
             opening: Opening {
-                agent: self.agent.program(),
+                agent: self.agent,
                 folder,
                 mcp: address.as_ref(),
                 model: protocol_model(self.agent, model),
                 system: (protocol != crate::agent::Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
                 only: None,
                 resume,
+                auto_mode: true,
             },
             brief,
             asker: &asking,

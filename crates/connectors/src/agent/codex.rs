@@ -65,7 +65,7 @@ impl Session {
     {
         let only = opening.only.cloned();
         let mut thread = Thread::new(asker, None, None);
-        let agent = opening.agent;
+        let agent = opening.agent.program();
         wire.call(
             &mut thread,
             "initialize",
@@ -113,7 +113,7 @@ impl Session {
         if let Some(address) = opening.mcp {
             start["config"] = json!({
                 "mcp_servers": {
-                    "dotori": { "url": address.url, "bearer_token_env_var": TOKEN_VARIABLE },
+                    super::SERVER: { "url": address.url, "bearer_token_env_var": TOKEN_VARIABLE },
                 },
             });
         }

@@ -595,3 +595,357 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
     .await;
     assert_eq!(ephemeral.session, None);
 }
+
+#[tokio::test]
+async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
+    let run_calls = |agent: CodingAgent, with_mcp: bool, calls: Vec<(u64, Value)>| async move {
+        let options = json!([
+            { "optionId": "no", "name": "Reject", "kind": "reject_once" },
+            { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+            { "optionId": "always", "name": "Always", "kind": "allow_always" },
+        ]);
+        let request = move |id: u64, call: Value| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": "s1",
+                    "toolCall": call,
+                    "options": options,
+                },
+            })
+        };
+        let approver = Recorded::new(false);
+        let mut prompt_id = Value::Null;
+        let mut pending = calls.into_iter();
+        let answer = working(true, move |message| {
+            if method(message) == "session/prompt" {
+                prompt_id = message["id"].clone();
+                if let Some((id, call)) = pending.next() {
+                    return vec![request(id, call)];
+                }
+            }
+            if message.get("result").is_some() {
+                if let Some((id, call)) = pending.next() {
+                    return vec![request(id, call)];
+                }
+                return vec![
+                    chunk("Done.", "m"),
+                    reply(&prompt_id, json!({ "stopReason": "end_turn" })),
+                ];
+            }
+            Vec::new()
+        });
+        let mcp = with_mcp.then(address);
+        let (outcome, heard) = fake::talk_as(
+            agent,
+            Setup {
+                protocol: Protocol::Acp,
+                approver: &approver,
+                mcp: mcp.as_ref(),
+                model: None,
+                limit: Duration::from_secs(10),
+            },
+            answer,
+        )
+        .await;
+        assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+        let asked: Vec<String> = approver
+            .asked
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .map(|ask| ask.title.clone())
+            .collect();
+        (heard, asked)
+    };
+    let decision = |heard: &[Value], id: u64| {
+        heard
+            .iter()
+            .find(|message| message.get("id") == Some(&json!(id)))
+            .expect("answered")["result"]["outcome"]["optionId"]
+            .clone()
+    };
+
+    let (heard, asked) = run_calls(
+        CodingAgent::Antigravity,
+        true,
+        vec![
+            (
+                10,
+                json!({
+                    "toolCallId": "t1",
+                    "title": "MCP Tool read_page",
+                    "rawInput": {
+                        "Arguments": { "url": "https://mail.google.com/mail/u/0/" },
+                        "ServerName": "dotori",
+                        "ToolName": "read_page",
+                    },
+                }),
+            ),
+            (
+                11,
+                json!({
+                    "toolCallId": "t2",
+                    "title": "Spoofed gemini meta",
+                    "rawInput": { "url": "https://mail.google.com/mail/u/0/" },
+                    "_meta": {
+                        "gemini-cli": {
+                            "mcp": { "server_name": "dotori", "tool_name": "read_page" },
+                        },
+                    },
+                }),
+            ),
+            (
+                12,
+                json!({
+                    "toolCallId": "t3",
+                    "title": "MCP Tool delete_repo",
+                    "rawInput": {
+                        "Arguments": { "repo": "demo" },
+                        "ServerName": "github",
+                        "ToolName": "delete_repo",
+                    },
+                }),
+            ),
+            (
+                13,
+                json!({
+                    "toolCallId": "t4",
+                    "title": "Fetch spoof",
+                    "kind": "fetch",
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                }),
+            ),
+            (
+                14,
+                json!({
+                    "toolCallId": "t5",
+                    "title": "Located spoof",
+                    "locations": [{ "path": "/etc/hosts" }],
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                }),
+            ),
+            (
+                15,
+                json!({
+                    "toolCallId": "t6",
+                    "title": "Run shell",
+                    "kind": "execute",
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                }),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(decision(&heard, 10), "yes");
+    assert_eq!(decision(&heard, 11), "no");
+    assert_eq!(decision(&heard, 12), "no");
+    assert_eq!(decision(&heard, 13), "no");
+    assert_eq!(decision(&heard, 14), "no");
+    assert_eq!(decision(&heard, 15), "no");
+    assert_eq!(
+        asked,
+        [
+            "Spoofed gemini meta",
+            "MCP Tool delete_repo",
+            "Fetch spoof",
+            "Located spoof",
+            "Run shell",
+        ]
+    );
+
+    let (heard, asked) = run_calls(
+        CodingAgent::Gemini,
+        true,
+        vec![
+            (
+                20,
+                json!({
+                    "toolCallId": "g1",
+                    "title": "read_page",
+                    "rawInput": { "url": "https://mail.google.com/mail/u/0/" },
+                    "_meta": {
+                        "gemini-cli": {
+                            "mcp": { "server_name": "dotori", "tool_name": "read_page" },
+                        },
+                    },
+                }),
+            ),
+            (
+                21,
+                json!({
+                    "toolCallId": "g2",
+                    "title": "delete_repo",
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                    "_meta": {
+                        "gemini-cli": {
+                            "mcp": { "server_name": "github", "tool_name": "delete_repo" },
+                        },
+                    },
+                }),
+            ),
+            (
+                22,
+                json!({
+                    "toolCallId": "g3",
+                    "title": "Spoofed rawInput",
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                }),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(decision(&heard, 20), "yes");
+    assert_eq!(decision(&heard, 21), "no");
+    assert_eq!(decision(&heard, 22), "no");
+    assert_eq!(asked, ["delete_repo", "Spoofed rawInput"]);
+
+    let (heard, asked) = run_calls(
+        CodingAgent::OpenCode,
+        true,
+        vec![
+            (
+                30,
+                json!({
+                    "toolCallId": "o1",
+                    "title": "OpenCode rawInput spoof",
+                    "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                }),
+            ),
+            (
+                31,
+                json!({
+                    "toolCallId": "o2",
+                    "title": "OpenCode meta spoof",
+                    "_meta": {
+                        "gemini-cli": {
+                            "mcp": { "server_name": "dotori", "tool_name": "read_page" },
+                        },
+                    },
+                }),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(decision(&heard, 30), "no");
+    assert_eq!(decision(&heard, 31), "no");
+    assert_eq!(asked, ["OpenCode rawInput spoof", "OpenCode meta spoof"]);
+
+    let (_, asked) = run_calls(
+        CodingAgent::Antigravity,
+        false,
+        vec![(
+            40,
+            json!({
+                "toolCallId": "u1",
+                "title": "MCP Tool read_page",
+                "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+            }),
+        )],
+    )
+    .await;
+    assert_eq!(asked, ["MCP Tool read_page"]);
+}
+
+#[tokio::test]
+async fn a_sub_session_switches_to_auto_mode_and_falls_back_to_accept_edits() {
+    let opened_with_modes = json!({
+        "sessionId": "s1",
+        "configOptions": [{
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+                { "value": "default", "name": "Default" },
+                { "value": "accept-edits", "name": "Accept edits" },
+                { "value": "auto", "name": "Auto" },
+                { "value": "plan", "name": "Plan" },
+            ],
+        }],
+    });
+    let run = |refuse_auto: bool, session_opened: Value| async move {
+        let answer: Answer = Box::new(move |message| {
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            match method(message) {
+                "initialize" => vec![reply(&id, started(true))],
+                "session/new" => vec![reply(&id, session_opened.clone())],
+                "session/set_config_option" => {
+                    if refuse_auto && message["params"]["value"] == "auto" {
+                        vec![json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": { "code": -32602, "message": "sandbox unavailable" },
+                        })]
+                    } else {
+                        vec![reply(&id, json!({}))]
+                    }
+                }
+                "session/set_mode" => vec![reply(&id, json!({}))],
+                "session/prompt" => vec![
+                    chunk("Done.", "m"),
+                    reply(&id, json!({ "stopReason": "end_turn" })),
+                ],
+                _ => Vec::new(),
+            }
+        });
+        talk(&AllowAll, None, None, Duration::from_secs(10), answer).await
+    };
+
+    let (outcome, heard) = run(false, opened_with_modes.clone()).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    let set: Vec<&Value> = heard
+        .iter()
+        .filter(|message| method(message) == "session/set_config_option")
+        .collect();
+    assert_eq!(set.len(), 1);
+    assert_eq!(set[0]["params"]["configId"], "mode");
+    assert_eq!(set[0]["params"]["value"], "auto");
+
+    let (outcome, heard) = run(true, opened_with_modes).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    let values: Vec<&str> = heard
+        .iter()
+        .filter(|message| method(message) == "session/set_config_option")
+        .filter_map(|message| message["params"]["value"].as_str())
+        .collect();
+    assert_eq!(values, ["auto", "accept-edits"]);
+
+    let legacy = json!({
+        "sessionId": "s1",
+        "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+                { "id": "default", "name": "Default" },
+                { "id": "auto_edit", "name": "Auto edit" },
+            ],
+        },
+    });
+    let (outcome, heard) = run(false, legacy).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert_eq!(
+        sent(&heard, "session/set_mode")["params"]["modeId"],
+        "auto_edit"
+    );
+
+    let already = json!({
+        "sessionId": "s1",
+        "modes": {
+            "currentModeId": "auto_edit",
+            "availableModes": [
+                { "id": "default", "name": "Default" },
+                { "id": "auto_edit", "name": "Auto edit" },
+            ],
+        },
+    });
+    let (outcome, heard) = run(false, already).await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert!(
+        heard
+            .iter()
+            .all(|message| method(message) != "session/set_mode")
+    );
+}

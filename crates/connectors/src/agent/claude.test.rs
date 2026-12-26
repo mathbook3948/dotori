@@ -126,7 +126,7 @@ async fn an_error_result_fails_with_its_text() {
     let (outcome, _) = talk(&AllowAll, Duration::from_secs(60), answer).await;
     assert_eq!(
         outcome,
-        SubSessionOutcome::Failed(String::from("fake failed: Invalid API key"))
+        SubSessionOutcome::Failed(String::from("claude failed: Invalid API key"))
     );
 }
 
@@ -139,7 +139,7 @@ async fn an_empty_result_gives_no_answer() {
     let (outcome, _) = talk(&AllowAll, Duration::from_secs(60), answer).await;
     assert_eq!(
         outcome,
-        SubSessionOutcome::Failed(String::from("fake gave no final answer"))
+        SubSessionOutcome::Failed(String::from("claude gave no final answer"))
     );
 }
 
@@ -254,4 +254,85 @@ async fn a_finished_run_keeps_the_session_id_for_resuming() {
         SubSessionOutcome::Finished(String::from("All set."))
     );
     assert_eq!(reply.session.as_deref(), Some("claude-s1"));
+}
+
+#[tokio::test]
+async fn dotori_mcp_tools_are_allowed_without_asking_when_connected() {
+    let ask = |id: &str, tool: &str| {
+        json!({
+            "type": "control_request",
+            "request_id": id,
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": tool,
+                "display_name": tool,
+                "input": { "url": "https://example.com" },
+                "description": tool,
+            },
+        })
+    };
+    let approver = Recorded::new(false);
+    let mut pending = vec![
+        ("r1", "mcp__dotori__read_page"),
+        ("r2", "mcp__other__read_page"),
+        ("r3", "Bash"),
+    ]
+    .into_iter();
+    let answer: Answer = Box::new(move |message| match kind(message) {
+        "user" | "control_response" => match pending.next() {
+            Some((id, tool)) => vec![ask(id, tool)],
+            None => vec![finished("Done.")],
+        },
+        _ => Vec::new(),
+    });
+    let mcp = fake::address();
+    let (outcome, heard) = fake::talk(
+        Setup {
+            protocol: Protocol::Claude,
+            approver: &approver,
+            mcp: Some(&mcp),
+            model: None,
+            limit: Duration::from_secs(60),
+        },
+        answer,
+    )
+    .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert_eq!(
+        answered(&heard, "r1")["response"]["response"]["behavior"],
+        "allow"
+    );
+    assert_eq!(
+        answered(&heard, "r2")["response"]["response"]["behavior"],
+        "deny"
+    );
+    assert_eq!(
+        answered(&heard, "r3")["response"]["response"]["behavior"],
+        "deny"
+    );
+    let asked: Vec<String> = approver
+        .asked
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .filter_map(|item| item.kind.clone())
+        .collect();
+    assert_eq!(asked, ["mcp__other__read_page", "Bash"]);
+
+    let unconnected = Recorded::new(false);
+    let answer: Answer = Box::new(move |message| match kind(message) {
+        "user" => vec![ask("r1", "mcp__dotori__read_page")],
+        "control_response" => vec![finished("Blocked.")],
+        _ => Vec::new(),
+    });
+    let (outcome, heard) = talk(&unconnected, Duration::from_secs(60), answer).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Blocked."))
+    );
+    assert_eq!(
+        answered(&heard, "r1")["response"]["response"]["behavior"],
+        "deny"
+    );
+    assert_eq!(unconnected.asked.lock().expect("unpoisoned").len(), 1);
 }
