@@ -36,8 +36,9 @@ impl Logins for PcStore {
         let sealed = sealed_copy(&key, OURS, copy)?;
         self.with(|connection| {
             immediate(connection, |connection| {
-                let newest = Self::newest_at(connection, &key)?;
-                let at = copy.at.max(newest.saturating_add(1));
+                let ours = Self::login_copy(connection, &key, OURS)?.map_or(0, |ours| ours.at);
+                let taken = Self::logins_taken(connection)?;
+                let at = copy.at.max(ours.max(taken).saturating_add(1));
                 Self::put_login_copy(connection, OURS, at, &sealed)
             })
         })

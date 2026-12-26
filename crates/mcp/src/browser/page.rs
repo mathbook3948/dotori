@@ -561,15 +561,15 @@ pub(super) async fn follow_popup(
     let page = |method: &'static str, params: Value| cdp.send(method, params, Some(&session));
     guard_documents(cdp, &session).await?;
     keep_sign_in_in_page(cdp, &session).await?;
-    start_without_account_requests(cdp, &session).await?;
-    if let Some(agent) = agent {
-        page("Emulation.setUserAgentOverride", agent.clone()).await?;
-    }
     let _ = page(
         "Network.enableDeviceBoundSessions",
         json!({ "enable": true }),
     )
     .await;
+    start_without_account_requests(cdp, &session).await?;
+    if let Some(agent) = agent {
+        page("Emulation.setUserAgentOverride", agent.clone()).await?;
+    }
     page("Page.enable", json!({})).await?;
     page(
         "Page.setInterceptFileChooserDialog",

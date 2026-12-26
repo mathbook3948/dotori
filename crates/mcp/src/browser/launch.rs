@@ -218,15 +218,15 @@ pub(super) async fn take_logins(
     logins: &dyn Logins,
     bound: &super::bound::Bound,
     here: &Sites,
-) {
+) -> bool {
     let Some(theirs) = logins.newer() else {
-        return;
+        return false;
     };
     let ours = match cdp.send("Storage.getCookies", json!({}), None).await {
         Ok(ours) => ours,
         Err(error) => {
             eprintln!("dotori: the logins from another PC were not taken: {error}");
-            return;
+            return false;
         }
     };
     let stay = here.clone().with(&theirs.stayed);
@@ -261,6 +261,7 @@ pub(super) async fn take_logins(
     if let Err(error) = logins.taken(theirs.at) {
         eprintln!("dotori: the logins from another PC may be taken again: {error}");
     }
+    true
 }
 
 fn expired(cookie: &Value) -> Value {
@@ -617,7 +618,9 @@ impl Browser {
         if let Some(logins) = &self.config.logins {
             let _sync = self.sync_logins.lock().await;
             let here = bound_before.with(&self.bound.sites().names());
-            take_logins(&cdp, logins.as_ref(), &self.bound, &here).await;
+            if take_logins(&cdp, logins.as_ref(), &self.bound, &here).await {
+                self.note_logins_taken();
+            }
         }
         Ok(Running {
             child: Mutex::new(child),

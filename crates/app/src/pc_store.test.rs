@@ -189,6 +189,18 @@ fn a_new_copy_kept_here_moves_past_a_copy_taken_from_a_faster_clock() {
     );
 }
 
+#[test]
+fn keeping_ours_does_not_shadow_an_untaken_copy_from_another_pc() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let incoming = copy(2_000);
+    assert!(store.keep_theirs(&incoming).expect("kept theirs"));
+
+    store.keep_ours(&copy(1_000)).expect("kept ours");
+
+    assert_eq!(store.newer(), Some(incoming));
+}
+
 fn copied(from: &Scratch) -> Scratch {
     let to = Scratch::new();
     std::fs::create_dir_all(&to.home.root).expect("made");

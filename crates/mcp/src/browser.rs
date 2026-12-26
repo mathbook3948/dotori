@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -238,6 +239,7 @@ pub struct Browser {
     bound: Arc<Bound>,
     sync_logins: Mutex<()>,
     logins_dirty: Arc<Notify>,
+    logins_taken: AtomicU64,
     carried: std::sync::Mutex<Option<Carried>>,
     pending: Arc<std::sync::Mutex<Option<Pending>>>,
     news: std::sync::Mutex<Vec<String>>,
@@ -347,6 +349,7 @@ impl Browser {
             bound: Arc::new(Bound::notifying(Arc::clone(&logins_dirty))),
             sync_logins: Mutex::new(()),
             logins_dirty,
+            logins_taken: AtomicU64::new(0),
             carried: std::sync::Mutex::new(None),
             pending: Arc::default(),
             news: std::sync::Mutex::default(),
@@ -509,12 +512,18 @@ impl Browser {
         self.logins_dirty.notify_one();
     }
 
+    pub(super) fn note_logins_taken(&self) {
+        self.logins_taken.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub(super) async fn take_newer_logins(&self, cdp: &Cdp) {
         let Some(logins) = &self.config.logins else {
             return;
         };
         let _sync = self.sync_logins.lock().await;
-        take_logins(cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await;
+        if take_logins(cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
+            self.note_logins_taken();
+        }
     }
 
     /// Writes the open browser's cookies for the owner's other PCs every so often and right after
@@ -526,20 +535,32 @@ impl Browser {
         };
         let mut every = time::interval(LOGINS_EVERY);
         let mut written: Option<(Vec<Value>, Vec<String>)> = None;
+        let mut seen_taken = self.logins_taken.load(Ordering::SeqCst);
         loop {
             tokio::select! {
                 _ = every.tick() => {}
                 () = self.logins_dirty.notified() => {}
             }
             if !holds() {
+                written = None;
                 continue;
             }
             let cdp = match self.running.lock().await.as_deref() {
                 Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
-                _ => continue,
+                _ => {
+                    written = None;
+                    continue;
+                }
             };
             let _sync = self.sync_logins.lock().await;
-            take_logins(&cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await;
+            if take_logins(&cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
+                self.note_logins_taken();
+            }
+            let current_taken = self.logins_taken.load(Ordering::SeqCst);
+            if current_taken != seen_taken {
+                seen_taken = current_taken;
+                written = None;
+            }
             let Ok(reply) = cdp.send("Storage.getCookies", json!({}), None).await else {
                 continue;
             };

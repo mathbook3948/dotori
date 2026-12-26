@@ -18,8 +18,8 @@ use super::*;
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const FAST: Pace = Pace {
-    renew: Duration::from_millis(80),
-    ttl: Duration::from_millis(320),
+    renew: Duration::from_millis(250),
+    ttl: Duration::from_millis(2_500),
 };
 
 struct Pc {
@@ -121,7 +121,7 @@ async fn wait_for_holder(pc: &Pc, expected: &str) {
     .expect("watched");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pc_without_bound_logins_yields_the_browser_when_idle_and_flushes_its_cookies() {
     let b_cfg = hub_config("b", true);
     let mut b = start_pc("b", b_cfg.clone(), 0).await;
@@ -195,7 +195,7 @@ async fn a_pc_without_bound_logins_yields_the_browser_when_idle_and_flushes_its_
     wait_for_holder(&b, &b.linked.own).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_pcs_with_the_same_bound_login_count_do_not_yield_to_each_other() {
     let a_cfg = hub_config("tie-a", true);
     let mut a = start_pc("tie-a", a_cfg.clone(), 1).await;

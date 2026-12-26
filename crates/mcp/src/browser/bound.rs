@@ -79,9 +79,7 @@ impl Told {
             .iter()
             .map(|(site, id)| format!("{site} {id}\n"))
             .collect();
-        if let Err(error) = std::fs::write(file, lines) {
-            eprintln!("dotori: {}: {error}", file.display());
-        }
+        write_atomic(file, &lines);
     }
 
     fn keep_stayed(&self) {
@@ -89,9 +87,19 @@ impl Told {
             return;
         };
         let lines: String = self.stayed.iter().map(|site| format!("{site}\n")).collect();
-        if let Err(error) = std::fs::write(file, lines) {
-            eprintln!("dotori: {}: {error}", file.display());
-        }
+        write_atomic(file, &lines);
+    }
+}
+
+fn write_atomic(file: &Path, content: &str) {
+    let draft = file.with_extension("tmp");
+    if let Err(error) = std::fs::write(&draft, content) {
+        eprintln!("dotori: {}: {error}", file.display());
+        return;
+    }
+    if let Err(error) = std::fs::rename(&draft, file) {
+        let _ = std::fs::remove_file(&draft);
+        eprintln!("dotori: {}: {error}", file.display());
     }
 }
 
