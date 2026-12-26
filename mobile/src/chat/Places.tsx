@@ -259,6 +259,7 @@ export function Places({
                   <TopicsSection
                     open={open}
                     connected={connected}
+                    defaultTitle={look.name}
                     topic={topic}
                     topics={topics}
                     defaultUnread={defaultUnread}
@@ -304,6 +305,7 @@ export function Places({
 function TopicsSection({
   open,
   connected,
+  defaultTitle,
   topic,
   topics,
   defaultUnread,
@@ -314,6 +316,7 @@ function TopicsSection({
 }: {
   readonly open: boolean;
   readonly connected: boolean;
+  readonly defaultTitle: string;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
@@ -384,7 +387,7 @@ function TopicsSection({
       ) : null}
       <TopicItem
         testID="topic-default"
-        title={words.defaultTopic}
+        title={defaultTitle}
         preview={null}
         active={topic === null}
         unread={defaultUnread}
@@ -492,10 +495,7 @@ function TopicItem({
       style={active ? styles.topicRowActive : styles.topicRow}
     >
       <View style={styles.topicRowWords}>
-        <Text
-          style={showUnread ? styles.topicRowTextUnread : styles.topicRowText}
-          numberOfLines={1}
-        >
+        <Text style={styles.topicRowText} numberOfLines={1}>
           {title}
         </Text>
         {preview !== null && preview !== "" ? (

@@ -1013,22 +1013,11 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.xs,
       borderRadius: rounded.full,
     },
-    nameRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.xs,
-      maxWidth: size.picker,
-    },
     nameText: {
       color: palette.text,
       ...typography.small,
       fontWeight: 600,
-      flexShrink: 1,
-    },
-    topicNameText: {
-      color: palette.text,
-      ...typography.small,
-      flexShrink: 1,
+      maxWidth: size.picker,
     },
     ownerBubble: { ...bubble, backgroundColor: palette.owner },
     assistantBubble: {
@@ -1331,11 +1320,6 @@ function sheet(scheme: Scheme) {
     },
     topicRowWords: { flex: 1, gap: spacing.ring },
     topicRowText: { color: palette.text, ...typography.body },
-    topicRowTextUnread: {
-      color: palette.text,
-      ...typography.body,
-      fontWeight: 600,
-    },
     topicPreview: { color: palette.muted, ...typography.caption },
     topicRowDot: {
       width: spacing.sm,

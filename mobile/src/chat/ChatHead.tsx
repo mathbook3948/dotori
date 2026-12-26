@@ -18,6 +18,7 @@ export function ChatHead({
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const label = topicName ?? look.name;
 
   return (
     <View testID="head" style={styles.head} pointerEvents="none">
@@ -36,20 +37,9 @@ export function ChatHead({
         />
       </Glass>
       <Glass styles={styles} scheme={scheme} shape="name" behind={behind}>
-        <View style={styles.nameRow}>
-          <Text style={styles.nameText} numberOfLines={1}>
-            {look.name}
-          </Text>
-          {topicName === null ? null : (
-            <Text
-              testID="topic-name"
-              style={styles.topicNameText}
-              numberOfLines={1}
-            >
-              {topicName}
-            </Text>
-          )}
-        </View>
+        <Text style={styles.nameText} numberOfLines={1}>
+          {label}
+        </Text>
       </Glass>
     </View>
   );
