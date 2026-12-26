@@ -240,22 +240,24 @@ mod native {
 
     static SCREEN: Mutex<()> = Mutex::new(());
 
-    struct Fixture {
-        app: Child,
-        _screen: MutexGuard<'static, ()>,
+    struct WindowApp(Child);
+
+    impl Drop for WindowApp {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
     }
 
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = self.app.kill();
-            let _ = self.app.wait();
-        }
+    struct Fixture {
+        _app: WindowApp,
+        _screen: MutexGuard<'static, ()>,
     }
 
     fn fixture(title: &str, args: &[&str]) -> Fixture {
         let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
         Fixture {
-            app: started(title, args),
+            _app: WindowApp(started(title, args)),
             _screen: screen,
         }
     }
@@ -477,14 +479,9 @@ mod native {
         );
     }
 
-    #[test]
-    fn the_window_reader_clicks_a_point_of_a_native_window_picture() {
-        let title = format!("dotori-native-spot-{}", std::process::id());
-        let _app = fixture(&title, &[]);
-        let helper = helper();
-        let window = listed(&helper, &title);
+    fn magenta_spot(helper: &Helper, window: &Window) -> (Spot, dotori_desktop::Around) {
         let picture = match answered(
-            &helper,
+            helper,
             &Request::Capture {
                 window: window.id.clone(),
             },
@@ -513,6 +510,16 @@ mod native {
             y: u32::try_from(y / count).expect("fits"),
         };
         let around = dotori_desktop::around(&picture, spot.x, spot.y).expect("around");
+        (spot, around)
+    }
+
+    #[test]
+    fn the_window_reader_clicks_a_point_of_a_native_window_picture() {
+        let title = format!("dotori-native-spot-{}", std::process::id());
+        let _app = fixture(&title, &[]);
+        let helper = helper();
+        let window = listed(&helper, &title);
+        let (spot, around) = magenta_spot(&helper, &window);
         let clicked = acted(
             &helper,
             &window,
@@ -535,8 +542,8 @@ mod native {
         );
         let moved = Spot {
             frame: dotori_desktop::Frame {
-                x: picture.frame.x + 7,
-                ..picture.frame
+                x: spot.frame.x + 7,
+                ..spot.frame
             },
             ..spot
         };
@@ -553,6 +560,79 @@ mod native {
                 },
             ),
             Answer::Failed(Failure::Moved)
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_window_reader_brings_a_covered_window_forward_before_clicking() {
+        let pid = std::process::id();
+        let back_title = format!("dotori-native-covered-back-{pid}");
+        let front_title = format!("dotori-native-covered-front-{pid}");
+        let top_title = format!("dotori-native-covered-top-{pid}");
+        let _back = fixture(&back_title, &["normal"]);
+        let helper = helper();
+        let back = listed(&helper, &back_title);
+
+        let _front = WindowApp(started(&front_title, &["normal"]));
+        let front = listed(&helper, &front_title);
+        let front_summary = read(&helper, &front);
+
+        let (spot, around) = magenta_spot(&helper, &back);
+        let clicked = acted(
+            &helper,
+            &back,
+            answered(
+                &helper,
+                &Request::Click {
+                    window: back.id.clone(),
+                    program: back.program.clone(),
+                    spot,
+                    around: around.clone(),
+                    times: 2,
+                    budget: Budget::MOST,
+                },
+            ),
+        );
+        assert!(
+            clicked.text.contains("The spot got 2 click"),
+            "{}",
+            clicked.text
+        );
+
+        let opened = acted(
+            &helper,
+            &front,
+            act(
+                &helper,
+                &front,
+                numbered(&front_summary, "Book club"),
+                Action::DoubleClick,
+            ),
+        );
+        assert!(
+            opened.text.contains("Book club was opened"),
+            "{}",
+            opened.text
+        );
+
+        let _top = WindowApp(started(&top_title, &[]));
+        let top = listed(&helper, &top_title);
+        let _ = read(&helper, &top);
+        let blocked = answered(
+            &helper,
+            &Request::Click {
+                window: back.id.clone(),
+                program: back.program.clone(),
+                spot,
+                around,
+                times: 1,
+                budget: Budget::MOST,
+            },
+        );
+        assert!(
+            matches!(blocked, Answer::Failed(Failure::NoAction(_))),
+            "a topmost window still covers the target: {blocked:?}"
         );
     }
 

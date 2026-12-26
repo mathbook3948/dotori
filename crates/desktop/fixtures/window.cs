@@ -6,6 +6,7 @@ public static class DotoriWindow
     [STAThread]
     public static void Main(string[] args)
     {
+        var normal = args.Length > 1 && Array.IndexOf(args, "normal", 1) >= 0;
         var form = new Form
         {
             Text = args[0],
@@ -13,7 +14,7 @@ public static class DotoriWindow
             Height = 360,
             StartPosition = FormStartPosition.Manual,
             Location = new System.Drawing.Point(80, 80),
-            TopMost = true,
+            TopMost = !normal,
         };
         var heading = new Label { Text = "Sign in to continue", AutoSize = true, Top = 10, Left = 10 };
         var email = new TextBox { AccessibleName = "Email", Top = 40, Left = 10, Width = 300 };
@@ -44,14 +45,17 @@ public static class DotoriWindow
         spot.MouseDown += (sender, e) => heading.Text = "The spot got " + e.Clicks + " click";
         form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send, spot });
         form.Shown += (sender, e) => form.Activate();
-        if (args.Length > 1)
+        for (int i = 1; i < args.Length; i++)
         {
-            var stall = int.Parse(args[1]);
-            form.Shown += (sender, e) =>
+            int stall;
+            if (int.TryParse(args[i], out stall))
             {
-                System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), args[0] + ".stalled"), "");
-                System.Threading.Thread.Sleep(stall);
-            };
+                form.Shown += (sender, e) =>
+                {
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), args[0] + ".stalled"), "");
+                    System.Threading.Thread.Sleep(stall);
+                };
+            }
         }
         var timer = new Timer { Interval = 60000 };
         timer.Tick += (sender, e) => form.Close();

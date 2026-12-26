@@ -119,8 +119,8 @@ pub enum Act<'a> {
     /// through its accessibility actions instead.
     Press,
     /// Open it as a double-click would. On macOS `AXOpen` opens it where the element has it, and
-    /// otherwise the app and window come to the front before the clicks. On Windows no other
-    /// process may bring a window forward, so the clicks do that.
+    /// otherwise the app and window come to the front before the clicks. On Windows the window
+    /// comes to the front before the clicks.
     DoubleClick,
     /// Put this text in it in place of what it holds.
     SetText(&'a str),
@@ -281,8 +281,8 @@ pub fn frame(id: &str) -> Result<Frame, Unread> {
 }
 
 /// Clicks `times` times with the mouse at the point `x`, `y` on screen, in the units of
-/// [`Frame`], only where the window with `id` is what shows at that point. On macOS the window
-/// is brought to the front first.
+/// [`Frame`], only where the window with `id` is what shows at that point. The window is brought
+/// to the front first.
 pub fn click_at(id: &str, x: i32, y: i32, times: usize) -> Result<(), Unread> {
     #[cfg(target_os = "windows")]
     {
