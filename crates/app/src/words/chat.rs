@@ -250,8 +250,6 @@ pub(crate) struct Chat {
     pub(crate) menu: &'static str,
     /// The heading of the drawer's topics list.
     pub(crate) side_topics: &'static str,
-    /// The label of the default conversation inside the drawer's topics list.
-    pub(crate) default_topic: &'static str,
     /// The action that creates a new topic inside the drawer.
     pub(crate) new_topic: &'static str,
     /// The placeholder of the inline field for a new topic's name.
@@ -556,7 +554,6 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_id: "저장할 아이디",
     menu: "메뉴",
     side_topics: "주제",
-    default_topic: "기본 대화",
     new_topic: "새 주제",
     new_topic_name: "주제 이름",
     side_routines: "다음 루틴",
@@ -873,7 +870,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_id: "Username to save",
     menu: "Menu",
     side_topics: "Topics",
-    default_topic: "Default",
     new_topic: "New topic",
     new_topic_name: "Topic name",
     side_routines: "Upcoming routines",

@@ -1,5 +1,5 @@
-//! The top of the conversation: the assistant's picture and name over a fading cover, with the
-//! active topic name beside it when a named topic is open.
+//! The top of the conversation: the assistant's picture and name over a fading cover, showing
+//! the active topic name in the pill when a named topic is open.
 
 use gpui::Div;
 use gpui::Entity;
@@ -62,6 +62,7 @@ pub(super) fn head(picture: Entity<Head>, topic: Option<&str>, theme: &Theme) ->
 }
 
 fn name_pill(topic: Option<&str>, theme: &Theme) -> Div {
+    let label = topic.map(str::to_owned).unwrap_or_else(identity::name);
     div()
         .debug_selector(|| String::from("head-name"))
         .mt(px(-NAME_OVER))
@@ -70,25 +71,9 @@ fn name_pill(topic: Option<&str>, theme: &Theme) -> Div {
         .px(px(NAME_PAD.1))
         .rounded_full()
         .bg(theme.bubble)
-        .flex()
-        .items_center()
-        .gap_1p5()
         .text_size(px(13.))
         .line_height(px(NAME_LINE))
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text)
-                .child(line(identity::name())),
-        )
-        .when_some(topic, |pill, name| {
-            pill.child(
-                div()
-                    .min_w_0()
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(theme.text)
-                    .child(line(name.to_owned())),
-            )
-        })
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text)
+        .child(line(label))
 }

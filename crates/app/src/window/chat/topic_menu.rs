@@ -20,6 +20,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
+use crate::identity;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CHECK_ICON;
@@ -229,11 +230,8 @@ impl ChatView {
                     .min_w_0()
                     .text_size(px(13.))
                     .line_height(px(18.))
-                    .when(default_selected || default_unread, |title| {
-                        title.font_weight(FontWeight::SEMIBOLD)
-                    })
                     .text_color(theme.text)
-                    .child(line(all.default_topic)),
+                    .child(line(identity::name())),
             )
             .children(row_mark(default_selected, default_unread, theme))
             .in_tab_order(theme)
@@ -297,9 +295,6 @@ impl ChatView {
                         div()
                             .text_size(px(13.))
                             .line_height(px(18.))
-                            .when(selected || unread, |title| {
-                                title.font_weight(FontWeight::SEMIBOLD)
-                            })
                             .text_color(theme.text)
                             .child(line(topic.name.clone())),
                     )
