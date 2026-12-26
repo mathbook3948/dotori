@@ -30,7 +30,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import type { Job, JobNow, Line, Quote, Room } from "../link/link";
+import type { Job, JobNow, Line, Quote, Room, TopicInfo } from "../link/link";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { tick } from "../feel";
@@ -76,6 +76,8 @@ import {
   type ScrollTrack,
 } from "./follow";
 import {
+  activeTopicName,
+  hasOtherUnreadTopic,
   waitsOnOwner,
   type Frame,
   type Held,
@@ -146,6 +148,8 @@ function ChatRow({
 
 function ChatTop({
   over,
+  topicName,
+  topicUnread,
   styles,
   scheme,
   expanded,
@@ -154,6 +158,8 @@ function ChatTop({
   onMeasured,
 }: {
   readonly over: number;
+  readonly topicName: string | null;
+  readonly topicUnread: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly expanded: boolean;
@@ -174,7 +180,12 @@ function ChatTop({
         onLayout={(event) => onMeasured(event.nativeEvent.layout.height)}
       >
         <View pointerEvents="box-none">
-          <ChatHead styles={styles} scheme={scheme} behind={behind} />
+          <ChatHead
+            topicName={topicName}
+            styles={styles}
+            scheme={scheme}
+            behind={behind}
+          />
           <View style={styles.menuSpot}>
             <GlassButton
               testID="menu"
@@ -185,6 +196,13 @@ function ChatTop({
               expanded={expanded}
               behind={behind}
             />
+            {topicUnread ? (
+              <View
+                testID="topic-unread"
+                pointerEvents="none"
+                style={styles.topicDot}
+              />
+            ) : null}
           </View>
         </View>
       </SafeAreaView>
@@ -265,6 +283,10 @@ function ChatOverlays({
   clock,
   held,
   looked,
+  connected,
+  topic,
+  topics,
+  defaultUnread,
   styles,
   scheme,
   behind,
@@ -276,6 +298,10 @@ function ChatOverlays({
   readonly clock: number;
   readonly held: Held | null;
   readonly looked: Looked | null;
+  readonly connected: boolean;
+  readonly topic: string | null;
+  readonly topics: readonly TopicInfo[];
+  readonly defaultUnread: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
@@ -283,7 +309,16 @@ function ChatOverlays({
 }) {
   return (
     <>
-      <Places styles={styles} scheme={scheme} siding={siding} behind={behind} />
+      <Places
+        styles={styles}
+        scheme={scheme}
+        siding={siding}
+        behind={behind}
+        connected={connected}
+        topic={topic}
+        topics={topics}
+        defaultUnread={defaultUnread}
+      />
       {openedJob === undefined ? null : (
         <JobSheet
           job={openedJob}
@@ -458,7 +493,12 @@ export function Chat() {
     jobs,
     opened,
     clock,
+    topic,
+    topics,
+    defaultUnread,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const topicName = activeTopicName(topic, topics);
+  const topicUnread = hasOtherUnreadTopic(topic, topics, defaultUnread);
   const openedJob = cards
     .flatMap((card) => (card.kind === "job" ? [card.job] : []))
     .find((job) => job.id === opened);
@@ -477,10 +517,17 @@ export function Chat() {
   const [onScreen, setOnScreen] = useState(false);
   const [top, setTop] = useState<string | null>(null);
   const [away, setAway] = useState(false);
+  const [shownTopic, setShownTopic] = useState<string | null>(null);
   const [known, setKnown] = useState(0);
+  const topicChanged = shownTopic !== topic;
+  if (topicChanged) {
+    setShownTopic(topic);
+    setAway(false);
+    setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
+  }
   if (known !== record) {
     setKnown(record);
-    if (!away) {
+    if (!away || topicChanged) {
       setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
     }
   }
@@ -554,6 +601,7 @@ export function Chat() {
       over,
       under,
       top,
+      topic,
     );
   }
 
@@ -649,6 +697,8 @@ export function Chat() {
             </BlurTargetView>
             <ChatTop
               over={over}
+              topicName={topicName}
+              topicUnread={topicUnread}
               styles={styles}
               scheme={scheme}
               expanded={siding.open}
@@ -690,6 +740,10 @@ export function Chat() {
         clock={clock}
         held={held}
         looked={looked}
+        connected={phase === "open"}
+        topic={topic}
+        topics={topics}
+        defaultUnread={defaultUnread}
         styles={styles}
         scheme={scheme}
         behind={behind}

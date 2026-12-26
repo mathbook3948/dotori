@@ -415,6 +415,8 @@ pub struct Hit {
     pub marks: Vec<Mark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 /// A stretch of a text, counted in UTF-16 code units as a phone counts them.

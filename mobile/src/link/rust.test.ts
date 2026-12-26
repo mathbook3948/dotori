@@ -28,9 +28,14 @@ import {
   screenLine,
   WATCH_SCREEN,
   RETRY,
+  addTopicLine,
+  openTopicLine,
+  removeTopicLine,
+  retryLine,
   rustLink,
   rustPairing,
   sayLine,
+  watchedLine,
   type RustCalls,
 } from "./rust";
 import { DEVICE, memoryVault, PC, type Vault } from "./vault";
@@ -639,6 +644,40 @@ test("lines from other chat apps and routines read as the PC window shows them",
       read,
     ),
   ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"topic","place":"reply:dev-1","who":"topic:개발","text":"고쳤어요","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  const topicReq = heardEvent(
+    '{"kind":"traffic","channel":"topic","place":"req:default:dev-1:1","who":"topic:도토리","text":"버그 고쳐줘","at":2}',
+    "2",
+    read,
+  );
+  expect(topicReq?.kind === "line" ? topicReq.line.speaker : null).toBe(
+    "owner",
+  );
+  expect(topicReq?.kind === "line" ? topicReq.line.origin : null).toEqual({
+    channel: "topic",
+    place: "req:default:dev-1:1",
+    alsoTo: null,
+    label: "도토리",
+  });
+  const topicReply = heardEvent(
+    '{"kind":"traffic","channel":"topic","place":"reply:dev-1","who":"dotori","text":"개발 쪽에서 고쳤대요","at":3}',
+    "3",
+    read,
+  );
+  expect(topicReply?.kind === "line" ? topicReply.line.speaker : null).toBe(
+    "assistant",
+  );
+  expect(topicReply?.kind === "line" ? topicReply.line.origin : null).toEqual({
+    channel: "topic",
+    place: "reply:dev-1",
+    alsoTo: null,
+  });
 });
 
 test("a room's name reads with its server and thread", () => {
@@ -1409,5 +1448,136 @@ test("the PCs the phone may open read with where each is, and nonsense is left o
       { key: "b", name: "Laptop", address: null },
     ],
     gone: ["c"],
+  });
+});
+
+test("topic events and commands match the PC wire format", () => {
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "topics",
+        list: [
+          {
+            id: "work",
+            name: "업무",
+            preview: "정리했어요",
+            last_at: 100,
+            unread: true,
+          },
+          {
+            id: "life",
+            name: "생활",
+            preview: null,
+            last_at: 0,
+            unread: false,
+          },
+          { id: "", name: "empty" },
+        ],
+        default_unread: true,
+      }),
+      "1",
+      read,
+    ),
+  ).toEqual({
+    kind: "topics",
+    list: [
+      {
+        id: "work",
+        name: "업무",
+        preview: "정리했어요",
+        lastAt: 100,
+        unread: true,
+      },
+      { id: "life", name: "생활", preview: null, lastAt: 0, unread: false },
+    ],
+    defaultUnread: true,
+  });
+
+  expect(heardEvent('{"kind":"topic","topic":"work"}', "2", read)).toEqual({
+    kind: "topic",
+    topic: "work",
+  });
+  expect(heardEvent('{"kind":"topic"}', "3", read)).toEqual({
+    kind: "topic",
+    topic: null,
+  });
+
+  expect(JSON.parse(openTopicLine("work"))).toEqual({
+    kind: "open_topic",
+    topic: "work",
+  });
+  expect(JSON.parse(openTopicLine(null))).toEqual({
+    kind: "open_topic",
+  });
+  expect(JSON.parse(addTopicLine("여행"))).toEqual({
+    kind: "add_topic",
+    name: "여행",
+  });
+  expect(JSON.parse(removeTopicLine("work"))).toEqual({
+    kind: "remove_topic",
+    id: "work",
+  });
+  expect(JSON.parse(sayLine("hello", null, [], "m1", "work"))).toEqual({
+    kind: "say",
+    text: "hello",
+    id: "m1",
+    topic: "work",
+  });
+  expect(JSON.parse(retryLine("work"))).toEqual({
+    kind: "retry",
+    topic: "work",
+  });
+  expect(JSON.parse(retryLine(null))).toEqual({
+    kind: "retry",
+  });
+  expect(JSON.parse(watchedLine(true, "work"))).toEqual({
+    kind: "watched",
+    watched: true,
+    topic: "work",
+  });
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "found",
+        query: "보고서",
+        found: {
+          hits: [
+            {
+              id: "r9",
+              nth: 0,
+              who: "도토리",
+              text: "보고서 정리",
+              marks: [],
+              day: "오늘",
+              topic: "업무",
+            },
+          ],
+          none: "없음",
+        },
+      }),
+      "4",
+      read,
+    ),
+  ).toEqual({
+    kind: "found",
+    query: "보고서",
+    before: null,
+    found: {
+      hits: [
+        {
+          id: "r9:0",
+          record: "r9",
+          nth: 0,
+          who: "도토리",
+          text: "보고서 정리",
+          marks: [],
+          day: "오늘",
+          topic: "업무",
+        },
+      ],
+      next: null,
+      none: "없음",
+      failed: null,
+    },
   });
 });

@@ -38,6 +38,9 @@ function heard() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    openTopic: () => false,
+    addTopic: () => false,
+    removeTopic: () => false,
     close() {},
   };
   return { link, send: (event: LinkEvent) => receive?.(event) };

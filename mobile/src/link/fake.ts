@@ -11,6 +11,7 @@ import {
   type Quote,
   type RoutineList,
   type SkillList,
+  type TopicInfo,
 } from "./link";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
@@ -273,6 +274,8 @@ export function fakeLink(
   }
 
   let lastAsked = "";
+  let topics: readonly TopicInfo[] = [];
+  let nextTopic = 0;
 
   function tell(event: LinkEvent) {
     for (const receive of receivers) {
@@ -730,6 +733,40 @@ export function fakeLink(
     },
     watched: () => true,
     notices: () => true,
+    openTopic(topic) {
+      setTimeout(() => {
+        tell({ kind: "again" });
+        tell({ kind: "topic", topic });
+        tell({ kind: "live", at: Date.now() });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    addTopic(name) {
+      const trimmed = name.trim();
+      if (trimmed === "") {
+        return false;
+      }
+      nextTopic += 1;
+      const id = `topic-${String(nextTopic)}`;
+      topics = [
+        ...topics,
+        { id, name: trimmed, preview: null, lastAt: null, unread: false },
+      ];
+      setTimeout(() => {
+        tell({ kind: "topics", list: topics, defaultUnread: false });
+        tell({ kind: "again" });
+        tell({ kind: "topic", topic: id });
+        tell({ kind: "live", at: Date.now() });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    removeTopic(id) {
+      topics = topics.filter((item) => item.id !== id);
+      setTimeout(() => {
+        tell({ kind: "topics", list: topics, defaultUnread: false });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
     splitFact(id) {
       split.add(id);
       const taken = [...SAMPLE_FACTS.values()]

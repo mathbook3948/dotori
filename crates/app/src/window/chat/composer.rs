@@ -71,7 +71,7 @@ impl ChatView {
                 carried: Vec::new(),
                 quote,
                 id: None,
-                topic: None,
+                topic: self.topic.clone(),
             });
             self.leave_earlier(cx);
             self.go_down(now(cx));

@@ -46,6 +46,9 @@ function shelving() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    openTopic: () => false,
+    addTopic: () => false,
+    removeTopic: () => false,
     close() {},
   };
   return { link, said, send: (event: LinkEvent) => receive?.(event) };

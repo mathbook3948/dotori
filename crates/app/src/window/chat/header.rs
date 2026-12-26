@@ -1,4 +1,5 @@
-//! The top of the conversation: the assistant's picture and name over a fading cover.
+//! The top of the conversation: the assistant's picture and name over a fading cover, showing
+//! the active topic name in the pill when a named topic is open.
 
 use gpui::Div;
 use gpui::Entity;
@@ -15,6 +16,7 @@ use crate::window::head::Head;
 use crate::window::line::line;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
+use crate::window::tokens::PICTURE;
 
 use super::EDGE;
 use super::HEAD;
@@ -45,7 +47,7 @@ pub(super) fn cover(canvas: Hsla) -> Div {
         )))
 }
 
-pub(super) fn head(picture: Entity<Head>, theme: &Theme) -> Div {
+pub(super) fn head(picture: Entity<Head>, topic: Option<&str>, theme: &Theme) -> Div {
     div()
         .debug_selector(|| String::from("head"))
         .absolute()
@@ -55,11 +57,12 @@ pub(super) fn head(picture: Entity<Head>, theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .items_center()
-        .child(picture)
-        .child(name_pill(theme))
+        .child(div().size(px(PICTURE)).child(picture))
+        .child(name_pill(topic, theme))
 }
 
-fn name_pill(theme: &Theme) -> Div {
+fn name_pill(topic: Option<&str>, theme: &Theme) -> Div {
+    let label = topic.map(str::to_owned).unwrap_or_else(identity::name);
     div()
         .debug_selector(|| String::from("head-name"))
         .mt(px(-NAME_OVER))
@@ -71,5 +74,6 @@ fn name_pill(theme: &Theme) -> Div {
         .text_size(px(13.))
         .line_height(px(NAME_LINE))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(line(identity::name()))
+        .text_color(theme.text)
+        .child(line(label))
 }

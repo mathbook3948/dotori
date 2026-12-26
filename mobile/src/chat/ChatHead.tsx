@@ -7,18 +7,21 @@ import { Glass } from "./Glass";
 import { HEAD, head, type Sheet } from "./look";
 
 export function ChatHead({
+  topicName,
   styles,
   scheme,
   behind,
 }: {
+  readonly topicName: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
+  const label = topicName ?? look.name;
 
   return (
-    <View testID="head" style={styles.head} pointerEvents="box-none">
+    <View testID="head" style={styles.head} pointerEvents="none">
       <Glass
         styles={styles}
         scheme={scheme}
@@ -34,7 +37,9 @@ export function ChatHead({
         />
       </Glass>
       <Glass styles={styles} scheme={scheme} shape="name" behind={behind}>
-        <Text style={styles.nameText}>{look.name}</Text>
+        <Text style={styles.nameText} numberOfLines={1}>
+          {label}
+        </Text>
       </Glass>
     </View>
   );

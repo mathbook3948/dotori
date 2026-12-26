@@ -476,6 +476,17 @@ impl ChatView {
                 channel,
                 place,
                 who,
+                ..
+            } if channel == crate::topics::TOPIC
+                && crate::topics::is_reply_place(place)
+                && who != "dotori" =>
+            {
+                return None;
+            }
+            ToWindow::Traffic {
+                channel,
+                place,
+                who,
                 text,
                 ..
             } => self.traffic(theme, n, (channel, place, who, text), &pen),

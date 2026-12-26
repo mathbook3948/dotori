@@ -22,6 +22,7 @@ export type ScrollTrack = {
   recorded: number;
   reseated: number;
   aimed: boolean;
+  topic: string | null;
 };
 
 export type ScrollPort = {
@@ -55,6 +56,7 @@ export function createTrack(): ScrollTrack {
     recorded: 0,
     reseated: 0,
     aimed: false,
+    topic: null,
   };
 }
 
@@ -206,9 +208,25 @@ export function handleContentSize(
   over: number,
   under: number,
   top: string | null,
+  topic: string | null = null,
 ): void {
   const before = track.contentHeight;
   track.contentHeight = height;
+  if (track.topic !== topic) {
+    track.topic = topic;
+    track.following = true;
+    track.steered = false;
+    track.owed = false;
+    track.mayCoast = false;
+    track.settled = false;
+    track.loading = false;
+    track.seeking = null;
+    if (track.aimed) {
+      track.aimed = false;
+      port.showLatest(false);
+    }
+    port.setAway(false);
+  }
   const mark = `${shownItems.at(-1)?.id ?? ""}|${String(thinking)}`;
   const caught = record !== track.recorded;
   track.recorded = record;

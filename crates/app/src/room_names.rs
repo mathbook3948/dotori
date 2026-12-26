@@ -98,7 +98,7 @@ fn traffic(line: &str) -> Option<Key> {
 }
 
 fn named(channel: &str) -> bool {
-    channel != DECISION && channel != ROUTINE
+    channel != DECISION && channel != ROUTINE && channel != crate::topics::TOPIC
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use gpui::App;
 use gpui::ClickEvent;
+use gpui::Div;
 use gpui::FocusHandle;
 use gpui::Focusable;
 use gpui::FontWeight;
@@ -232,4 +233,122 @@ impl Focusable for Modal {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
+}
+
+/// Renders a centered modal dialog containing `body` (such as a text field) with cancel and
+/// submit actions, reusing [`Modal`]'s card, scrim, focus-trap, and enter motion.
+pub(crate) fn prompt(
+    id: &'static str,
+    title: &'static str,
+    body: impl IntoElement,
+    cancel: (&'static str, Answer),
+    submit: (&'static str, bool, Answer),
+    focus: &FocusHandle,
+    theme: &Theme,
+) -> Div {
+    let (cancel_label, on_cancel) = cancel;
+    let (submit_label, ready, on_submit) = submit;
+    let esc_cancel = on_cancel.clone();
+    let out_cancel = on_cancel.clone();
+    let cancel_id = SharedString::from(format!("{id}-cancel"));
+    let cancel_selector = format!("{id}-cancel");
+    let submit_id = SharedString::from(format!("{id}-submit"));
+    let submit_selector = format!("{id}-submit");
+    let scrim_id = SharedString::from(format!("{id}-scrim"));
+    let scrim_selector = format!("{id}-scrim");
+    let card_id = SharedString::from(format!("{id}-modal"));
+    let card_selector = format!("{id}-modal");
+    let cancel_button = div()
+        .id(cancel_id)
+        .debug_selector(move || cancel_selector.clone())
+        .px_4()
+        .py_1p5()
+        .rounded_md()
+        .cursor_pointer()
+        .font_weight(FontWeight::MEDIUM)
+        .bg(theme.bubble)
+        .text_color(theme.text)
+        .hover(|button| button.bg(theme.selection))
+        .child(cancel_label)
+        .in_tab_order(theme)
+        .on_click(move |event, window, cx| on_cancel(event, window, cx));
+    let submit_button = div()
+        .id(submit_id)
+        .debug_selector(move || submit_selector.clone())
+        .px_4()
+        .py_1p5()
+        .rounded_md()
+        .font_weight(FontWeight::SEMIBOLD)
+        .when(ready, |button| {
+            button
+                .cursor_pointer()
+                .main_button(theme)
+                .hover(|button| button.opacity(0.9))
+        })
+        .when(!ready, |button| {
+            button.bg(theme.bubble).text_color(theme.muted)
+        })
+        .child(submit_label)
+        .in_tab_order(theme)
+        .on_click(move |event, window, cx| on_submit(event, window, cx));
+    let card = div()
+        .id(card_id.clone())
+        .debug_selector(move || card_selector.clone())
+        .flex()
+        .flex_col()
+        .gap_3()
+        .w(px(FORM))
+        .p_5()
+        .rounded_xl()
+        .card(theme)
+        .text_color(theme.text)
+        .track_focus(focus)
+        .holds_tabs(focus)
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                esc_cancel(&ClickEvent::default(), window, cx);
+                cx.stop_propagation();
+            }
+        })
+        .on_mouse_down_out(move |_, window, cx| {
+            out_cancel(&ClickEvent::default(), window, cx);
+        })
+        .child(
+            div()
+                .text_base()
+                .line_height(px(24.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(body)
+        .child(
+            div()
+                .pt_1()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(cancel_button)
+                .child(submit_button),
+        );
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .id(scrim_id.clone())
+                .debug_selector(move || scrim_selector.clone())
+                .occlude()
+                .absolute()
+                .inset_0()
+                .bg(theme.scrim)
+                .animate(scrim_id, MESSAGE_ENTER.animation(), |scrim, t| {
+                    scrim.opacity(t)
+                }),
+        )
+        .child(card.animate(card_id, MESSAGE_ENTER.animation(), |card, t| {
+            card.opacity(t).top(px(RISE * (1. - t)))
+        }))
 }

@@ -110,6 +110,18 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.pusher ?? "none"}`);
       return true;
     },
+    openTopic(topic) {
+      said.push(`open-topic:${topic ?? "default"}`);
+      return true;
+    },
+    addTopic(name) {
+      said.push(`add-topic:${name}`);
+      return true;
+    },
+    removeTopic(id) {
+      said.push(`remove-topic:${id}`);
+      return true;
+    },
     close() {
       closed = true;
     },

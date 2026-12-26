@@ -103,6 +103,11 @@ const ko = {
   keepId: "저장할 아이디",
   menu: "메뉴",
   closeMenu: "메뉴 닫기",
+  topics: "채널",
+  newTopic: "새 채널",
+  newTopicName: "채널 이름",
+  createTopic: "만들기",
+  removeTopic: "채널 삭제",
   routines: "루틴",
   removeRoutine: "루틴 삭제",
   skills: "스킬",
@@ -205,6 +210,7 @@ const ko = {
   asks: {
     removeSkill: { title: "이 스킬을 삭제할까요?", yes: "삭제" },
     forgetFact: { title: "이 기억을 삭제할까요?", yes: "삭제" },
+    removeTopic: { title: "이 채널을 삭제할까요?", yes: "삭제" },
   },
 };
 
@@ -315,6 +321,11 @@ const en: Words = {
   keepId: "Username to save",
   menu: "Menu",
   closeMenu: "Close menu",
+  topics: "Channels",
+  newTopic: "New channel",
+  newTopicName: "Channel name",
+  createTopic: "Add",
+  removeTopic: "Delete channel",
   routines: "Routines",
   removeRoutine: "Delete routine",
   skills: "Skills",
@@ -417,6 +428,7 @@ const en: Words = {
   asks: {
     removeSkill: { title: "Delete this skill?", yes: "Delete" },
     forgetFact: { title: "Delete this memory?", yes: "Delete" },
+    removeTopic: { title: "Delete this channel?", yes: "Delete" },
   },
 };
 

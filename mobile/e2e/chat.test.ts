@@ -434,6 +434,7 @@ test("the head, the menu and quotes take the name the PC gives the assistant", a
   await page
     .getByTestId("places")
     .getByText(SAMPLE_PERSONA.name, { exact: true })
+    .first()
     .waitFor();
 });
 

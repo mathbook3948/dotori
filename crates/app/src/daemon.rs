@@ -125,6 +125,7 @@ use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
 use crate::topics;
+use crate::topics::TopicChannel;
 use crate::topics::TopicTools;
 use crate::topics::Topics;
 use crate::usage;
@@ -332,6 +333,7 @@ pub(crate) async fn serve(
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
+    let topics = Topics::of(&home);
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
@@ -346,7 +348,8 @@ pub(crate) async fn serve(
             Pages::new(&home),
             home.site_icons(),
             home.record(),
-        );
+        )
+        .with_topics(Arc::clone(&topics));
         app.keeping(Arc::new(drawer));
     }
     app.on_pc(here.clone());
@@ -508,6 +511,7 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
+    let (topic_channel, topic_deliver) = TopicChannel::new(Arc::clone(&topics));
     let forms = Arc::new(Forms::new(
         Arc::clone(&app),
         Arc::clone(&vault),
@@ -519,7 +523,6 @@ pub(crate) async fn serve(
         let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
         Arc::new(move || asking.cards_wait() || forms.waits())
     });
-    let topics = Topics::of(&home);
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn: Arc::clone(&turn),
         memory: Arc::clone(&memory),
@@ -538,6 +541,7 @@ pub(crate) async fn serve(
             record_folder: home.record(),
             routines: Arc::clone(&routines),
             turn,
+            deliver: topic_deliver,
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -726,7 +730,7 @@ pub(crate) async fn serve(
                 seats,
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
-                topics,
+                topics: Arc::clone(&topics),
                 usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,
@@ -769,12 +773,14 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         runs: Arc::clone(&runs),
         decision: Arc::clone(&decision),
+        topic_channel: Arc::clone(&topic_channel),
         records: Arc::clone(&records),
         desktops: Arc::clone(&desktops),
         model: Arc::clone(&model),
         fleet: Arc::clone(&fleet),
         asking: Arc::clone(&asking),
         toolbox: Arc::clone(&toolbox),
+        topics: Arc::clone(&topics),
         sub_sessions: Arc::clone(&sub_sessions),
         linked: linked.clone(),
     };

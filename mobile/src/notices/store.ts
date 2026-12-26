@@ -8,6 +8,18 @@ export type Shelf = {
 
 export type Removable = { readonly remove: () => void };
 
+export function topicFromTag(tag: string | null): string | null {
+  if (tag === null || !tag.startsWith("topic:")) {
+    return null;
+  }
+  const rest = tag.slice("topic:".length);
+  const split = rest.indexOf(":");
+  if (split <= 0) {
+    return null;
+  }
+  return rest.slice(0, split);
+}
+
 export type Phone = {
   readonly shelf: Shelf;
   readonly seat: () => Promise<Seat | null>;
@@ -18,8 +30,8 @@ export type Phone = {
       listener: (state: string) => void,
     ) => Removable;
   };
-  readonly tapped: (listener: () => void) => Removable;
-  readonly openChat: () => void;
+  readonly tapped: (listener: (tag: string | null) => void) => Removable;
+  readonly openChat: (topic: string | null) => void;
   readonly paired: {
     readonly subscribe: (listener: () => void) => () => void;
     readonly snapshot: () => boolean;
@@ -101,7 +113,7 @@ export function noticesStore(link: Link, phone: Phone): Notices {
           phone.appState.addEventListener("change", (state) => {
             front(state === "active");
           }),
-          phone.tapped(phone.openChat),
+          phone.tapped((tag) => phone.openChat(topicFromTag(tag))),
           {
             remove: phone.paired.subscribe(() => {
               if (!phone.paired.snapshot()) {

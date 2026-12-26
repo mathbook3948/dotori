@@ -11,7 +11,9 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
 use dotori_link::window::JobNow;
+use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
+use dotori_link::window::TopicInfo;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -87,6 +89,7 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
+use crate::window::modal::Modal;
 use crate::window::motion::Animate;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
@@ -231,7 +234,17 @@ pub(crate) struct ChatView {
     replying: Option<QuoteForm>,
     jump: Option<Jump>,
     latest_fade: Option<Fold>,
-    watched_sent: Option<bool>,
+    watched_sent: Option<(bool, Option<String>)>,
+    topic: Option<String>,
+    topics: Vec<TopicInfo>,
+    default_unread: bool,
+    topic_adding: bool,
+    topic_add_focus: FocusHandle,
+    topic_input: Entity<TextInput>,
+    hovered_topic: Option<String>,
+    topic_remove: Option<Modal>,
+    pending_reveal: Option<(Option<String>, Spot)>,
+    pending_found: Option<(Option<String>, crate::past::Said, crate::query::Query)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -406,7 +419,10 @@ impl ChatView {
     }
 
     fn copy_selection(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
-        if self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window) {
+        if (self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window))
+            || (self.topic_input.read(cx).has_selection()
+                && self.topic_input.focus_handle(cx).is_focused(window))
+        {
             return;
         }
         if let Some(text) = self.selection.copied(|n| match self.line_at(n)? {
@@ -546,7 +562,7 @@ impl Render for ChatView {
             self.focus_composer = false;
             window.focus(&self.input.focus_handle(cx));
         }
-        if self.focus_drawer && self.showing == Showing::Chat {
+        if self.focus_drawer && self.showing == Showing::Chat && !self.topic_adding {
             self.focus_drawer = false;
             window.focus(&self.drawer_focus);
         }
@@ -654,12 +670,14 @@ impl Render for ChatView {
                 ),
             );
         let settings = self.page();
+        let active_topic = self.active_topic_name().map(str::to_owned);
+        let other_unread = self.has_other_unread_topic();
         let strip = if self.showing != Showing::Chat || self.looking.is_some() {
             frame.strip(&theme, div(), div())
         } else {
             frame.leading().strip(
                 &theme,
-                side::menu_button(&theme, cx),
+                side::menu_button(other_unread, &theme, cx),
                 self.find_button(&theme, cx),
             )
         };
@@ -676,13 +694,15 @@ impl Render for ChatView {
                     .flex()
                     .child(conversation)
                     .child(cover(canvas))
-                    .child(head(self.head.clone(), &theme))
+                    .child(head(self.head.clone(), active_topic.as_deref(), &theme))
                     .children(self.kept_card())
                     .children(self.find_card())
                     .children(self.looking.clone())
                     .child(div().absolute().top_0().left_0().right_0().child(strip))
                     .children(drawer.map(|shown| {
+                        let topics = self.topics_section(&theme, window, cx);
                         side::drawer(
+                            topics,
                             &self.held,
                             &self.wheels,
                             &theme,
@@ -730,7 +750,9 @@ impl Render for ChatView {
             )
             .children(strip)
             .child(body)
-            .children(self.line_menu(&theme, cx));
+            .children(self.line_menu(&theme, cx))
+            .children(self.topic_add_modal(&theme, cx))
+            .children(self.topic_remove_modal(&theme, window));
         frame.resizable(root).into_any_element()
     }
 }
@@ -893,6 +915,7 @@ mod line_menu;
 mod page_card;
 mod pages;
 mod tool_lines;
+mod topic_menu;
 mod transcript;
 mod watch;
 

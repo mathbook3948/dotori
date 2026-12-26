@@ -10,7 +10,7 @@ import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
-import type { Line, Quote, Room, SentFile } from "../link/link";
+import type { Line, Quote, Room, SentFile, TopicInfo } from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
 import { OriginHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
@@ -39,6 +39,7 @@ function unheld() {}
 function lineSummary(
   line: Line,
   rooms: ReadonlyMap<string, Room | null>,
+  topics: readonly TopicInfo[],
   assistantName: string,
 ): { readonly head: Head | null; readonly label: string } {
   const { origin } = line;
@@ -49,6 +50,9 @@ function lineSummary(
           origin,
           line.speaker,
           rooms.get(roomKey(origin.channel, origin.place)) ?? null,
+          words,
+          topics,
+          assistantName,
         );
   const by =
     head !== null
@@ -156,7 +160,8 @@ export function ChatLine({
 }) {
   const bubble = useRef<ComponentRef<typeof View>>(null);
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const { head, label } = lineSummary(line, rooms, look.name);
+  const { topics } = useSyncExternalStore(chat.subscribe, chat.snapshot);
+  const { head, label } = lineSummary(line, rooms, topics, look.name);
   const acts = still ? [] : actsOn(line, onQuote);
 
   const press = useLongPressGesture({

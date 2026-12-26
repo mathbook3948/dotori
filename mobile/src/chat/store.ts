@@ -13,6 +13,7 @@ import {
   type LinkEvent,
   type Quote,
   type Room,
+  type TopicInfo,
 } from "../link/link";
 import { daysOf } from "./days";
 import { going } from "./jobs";
@@ -185,7 +186,31 @@ export type Chat = {
   readonly jobs: ReadonlyMap<string, JobNow>;
   readonly opened: string | null;
   readonly clock: number;
+  readonly topic: string | null;
+  readonly topics: readonly TopicInfo[];
+  readonly defaultUnread: boolean;
 };
+
+export function activeTopicName(
+  topic: string | null,
+  topics: readonly TopicInfo[],
+): string | null {
+  if (topic === null) {
+    return null;
+  }
+  return topics.find((item) => item.id === topic)?.name ?? null;
+}
+
+export function hasOtherUnreadTopic(
+  topic: string | null,
+  topics: readonly TopicInfo[],
+  defaultUnread: boolean,
+): boolean {
+  if (topic !== null && defaultUnread) {
+    return true;
+  }
+  return topics.some((item) => item.id !== topic && item.unread);
+}
 
 export type ChatStore = {
   readonly subscribe: (listener: () => void) => () => void;
@@ -209,6 +234,9 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
+  readonly openTopic: (topic: string | null) => void;
+  readonly addTopic: (name: string) => boolean;
+  readonly removeTopic: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -229,6 +257,9 @@ const EMPTY: Chat = {
   jobs: new Map(),
   opened: null,
   clock: 0,
+  topic: null,
+  topics: [],
+  defaultUnread: false,
 };
 
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
@@ -249,7 +280,10 @@ type Unheard = {
   readonly text: string;
   readonly quote: Quote | null;
   readonly carried: readonly Carried[];
+  readonly topic: string | null;
 };
+
+export const MAX_TOPIC_NAME = 60;
 
 export function chatStore(
   link: Link,
@@ -273,6 +307,8 @@ export function chatStore(
   let names = false;
   let named = 0;
   let unheard: readonly Unheard[] = [];
+  let shownTopic: string | null = null;
+  let pendingTopic: string | null | undefined = undefined;
 
   function pcClock(): number {
     return now().getTime() - ahead;
@@ -488,7 +524,25 @@ export function chatStore(
         rooms: chat.rooms,
         jobs: chat.jobs,
         opened: chat.opened,
+        topic: chat.topic,
+        topics: chat.topics,
+        defaultUnread: chat.defaultUnread,
       });
+    } else if (event.kind === "topics") {
+      const activeGone =
+        chat.topic !== null &&
+        !event.list.some((item) => item.id === chat.topic);
+      change({
+        ...chat,
+        topics: event.list,
+        defaultUnread: event.defaultUnread,
+        topic: activeGone ? null : chat.topic,
+        replying: activeGone ? null : chat.replying,
+      });
+    } else if (event.kind === "topic") {
+      if (event.topic !== chat.topic) {
+        change({ ...chat, topic: event.topic, replying: null });
+      }
     } else if (event.kind === "working") {
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
@@ -505,8 +559,8 @@ export function chatStore(
       }
     } else if (event.kind === "closed") {
       carrying = new Map();
-      if (chat.working) {
-        change({ ...chat, working: false });
+      if (chat.working || chat.topic !== null) {
+        change({ ...chat, working: false, topic: null });
       }
     }
   }
@@ -516,7 +570,7 @@ export function chatStore(
       unheard = [];
     }
     for (const sent of unheard) {
-      link.say(sent.text, sent.quote, sent.carried, sent.id);
+      link.say(sent.text, sent.quote, sent.carried, sent.id, sent.topic);
     }
   }
 
@@ -532,8 +586,10 @@ export function chatStore(
     quiet = false;
     const items = itemsOf(chat.lines, chat.cards);
     const same =
+      chat.topic === shownTopic &&
       items.length === shown.length &&
       items.every((item, at) => item.id === shown[at]?.id);
+    shownTopic = chat.topic;
     chat = {
       ...chat,
       days: daysOf(chat.lines, now()),
@@ -572,6 +628,13 @@ export function chatStore(
           names = event.at !== null;
           caughtUp();
           sayAgain();
+          if (pendingTopic !== undefined) {
+            const target = pendingTopic;
+            pendingTopic = undefined;
+            if (target !== chat.topic && link.openTopic(target)) {
+              change({ ...chat, topic: target, replying: null });
+            }
+          }
         } else if (live) {
           hear(event);
         } else {
@@ -610,12 +673,13 @@ export function chatStore(
       ]);
       named += 1;
       const id = `${now().getTime().toString(36)}-${named.toString(36)}-${Math.random().toString(36).slice(2)}`;
-      if (!link.say(said, quote, carried, id)) {
+      const topic = chat.topic;
+      if (!link.say(said, quote, carried, id, topic)) {
         carrying = waiting;
         return false;
       }
       if (names) {
-        unheard = [...unheard, { id, text: said, quote, carried }];
+        unheard = [...unheard, { id, text: said, quote, carried, topic }];
       }
       if (chat.replying !== null || chat.drafts.length > 0 || chat.tooLarge) {
         change({ ...chat, replying: null, drafts: [], tooLarge: false });
@@ -656,6 +720,37 @@ export function chatStore(
       if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
+    },
+    openTopic(topic) {
+      if (topic === chat.topic) {
+        pendingTopic = undefined;
+        return;
+      }
+      if (link.openTopic(topic)) {
+        pendingTopic = undefined;
+        change({ ...chat, topic, replying: null });
+      } else {
+        pendingTopic = topic;
+      }
+    },
+    addTopic(name) {
+      const trimmed = name.trim();
+      if (trimmed === "" || Array.from(trimmed).length > MAX_TOPIC_NAME) {
+        return false;
+      }
+      if (!link.addTopic(trimmed)) {
+        return false;
+      }
+      if (chat.replying !== null) {
+        change({ ...chat, replying: null });
+      }
+      return true;
+    },
+    removeTopic(id) {
+      if (id === "") {
+        return;
+      }
+      link.removeTopic(id);
     },
     detach(id) {
       change({
@@ -737,7 +832,7 @@ export function chatStore(
         last.card.kind !== "failed" ||
         last.card.tried !== "no" ||
         last.card.failure === "key" ||
-        !link.retry()
+        !link.retry(chat.topic)
       ) {
         return;
       }
