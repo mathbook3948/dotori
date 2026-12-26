@@ -239,7 +239,9 @@ pub(crate) struct ChatView {
     topics: Vec<TopicInfo>,
     default_unread: bool,
     topic_adding: bool,
+    topic_add_focus: FocusHandle,
     topic_input: Entity<TextInput>,
+    hovered_topic: Option<String>,
     topic_remove: Option<Modal>,
     pending_reveal: Option<(Option<String>, Spot)>,
     pending_found: Option<(Option<String>, crate::past::Said, crate::query::Query)>,
@@ -749,6 +751,7 @@ impl Render for ChatView {
             .children(strip)
             .child(body)
             .children(self.line_menu(&theme, cx))
+            .children(self.topic_add_modal(&theme, cx))
             .children(self.topic_remove_modal(&theme, window));
         frame.resizable(root).into_any_element()
     }

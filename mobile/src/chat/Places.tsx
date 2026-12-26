@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
+  useId,
   useState,
   useSyncExternalStore,
   type ComponentRef,
@@ -34,6 +35,8 @@ import { skills } from "../skills";
 import { SKILL, SKILLS } from "../skills/where";
 import { menu } from "../menu";
 import { Confirm } from "../page/Confirm";
+import { Sheet as ModalSheet, SheetHead } from "../page/Sheet";
+import { sheet as sheetStore } from "../page/store";
 import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
@@ -176,6 +179,7 @@ export function Places({
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
+  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<TopicInfo | null>(null);
 
   const pan = usePanGesture({
@@ -213,15 +217,20 @@ export function Places({
     shut();
   }
 
-  function confirmRemove() {
-    if (removing === null || !connected) {
-      return;
+  function submitAdd(name: string) {
+    if (connected && chat.addTopic(name)) {
+      shut();
     }
-    chat.removeTopic(removing.id);
-    shut();
   }
 
-  const confirmTarget = open && connected ? removing : null;
+  function confirmRemove(target: TopicInfo) {
+    if (connected) {
+      chat.removeTopic(target.id);
+      shut();
+    }
+  }
+
+  const modalsActive = open && connected;
 
   return (
     <>
@@ -270,13 +279,12 @@ export function Places({
                   contentContainerStyle={styles.placesList}
                   ListHeaderComponent={
                     <TopicsSection
-                      open={open}
                       connected={connected}
                       defaultTitle={look.name}
                       topic={topic}
                       topics={topics}
                       defaultUnread={defaultUnread}
-                      onClose={shut}
+                      onAdd={() => setAdding(connected)}
                       onSelect={selectTopic}
                       onRemove={setRemoving}
                       styles={styles}
@@ -313,15 +321,65 @@ export function Places({
           </Animated.View>
         </View>
       </GestureDetector>
-      {confirmTarget === null ? null : (
+      <TopicModals
+        active={modalsActive}
+        adding={adding}
+        removing={removing}
+        styles={styles}
+        scheme={scheme}
+        onAddSubmit={submitAdd}
+        onAddClose={() => setAdding(false)}
+        onRemoveConfirm={confirmRemove}
+        onRemoveClose={() => setRemoving(null)}
+      />
+    </>
+  );
+}
+
+function TopicModals({
+  active,
+  adding,
+  removing,
+  styles,
+  scheme,
+  onAddSubmit,
+  onAddClose,
+  onRemoveConfirm,
+  onRemoveClose,
+}: {
+  readonly active: boolean;
+  readonly adding: boolean;
+  readonly removing: TopicInfo | null;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onAddSubmit: (name: string) => void;
+  readonly onAddClose: () => void;
+  readonly onRemoveConfirm: (target: TopicInfo) => void;
+  readonly onRemoveClose: () => void;
+}) {
+  if (!active) {
+    return null;
+  }
+  return (
+    <>
+      {adding ? (
+        <AddTopicSheet
+          connected={active}
+          styles={styles}
+          scheme={scheme}
+          onSubmit={onAddSubmit}
+          onClose={onAddClose}
+        />
+      ) : null}
+      {removing === null ? null : (
         <Confirm
           testID="topic-remove"
           ask={{
-            title: `${confirmTarget.name}: ${words.asks.removeTopic.title}`,
+            title: `${removing.name}: ${words.asks.removeTopic.title}`,
             yes: words.asks.removeTopic.yes,
           }}
-          onYes={confirmRemove}
-          onClose={() => setRemoving(null)}
+          onYes={() => onRemoveConfirm(removing)}
+          onClose={onRemoveClose}
         />
       )}
     </>
@@ -329,63 +387,29 @@ export function Places({
 }
 
 function TopicsSection({
-  open,
   connected,
   defaultTitle,
   topic,
   topics,
   defaultUnread,
-  onClose,
+  onAdd,
   onSelect,
   onRemove,
   styles,
   scheme,
 }: {
-  readonly open: boolean;
   readonly connected: boolean;
   readonly defaultTitle: string;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
-  readonly onClose: () => void;
+  readonly onAdd: () => void;
   readonly onSelect: (target: string | null) => void;
   readonly onRemove: (target: TopicInfo) => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const palette = palettes[scheme];
-  const [wasOpen, setWasOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
-  if (wasOpen !== open) {
-    setWasOpen(open);
-    if (!open) {
-      setAdding(false);
-      setDraft("");
-    }
-  }
-  const showAdding = open && adding;
-
-  function toggleAdd() {
-    if (!connected) {
-      return;
-    }
-    setAdding((was) => {
-      if (was) {
-        setDraft("");
-      }
-      return !was;
-    });
-  }
-
-  function submitTopic() {
-    if (connected && chat.addTopic(draft)) {
-      tick();
-      setAdding(false);
-      setDraft("");
-      onClose();
-    }
-  }
 
   return (
     <View testID="place-topics">
@@ -397,7 +421,7 @@ function TopicsSection({
           accessibilityRole="button"
           accessibilityLabel={words.newTopic}
           disabled={!connected}
-          onPress={toggleAdd}
+          onPress={onAdd}
           style={styles.topicAddIcon}
         >
           <Ionicons
@@ -407,20 +431,9 @@ function TopicsSection({
           />
         </Pressable>
       </View>
-      {showAdding ? (
-        <TopicAddBox
-          connected={connected}
-          draft={draft}
-          onDraft={setDraft}
-          onSubmit={submitTopic}
-          styles={styles}
-          scheme={scheme}
-        />
-      ) : null}
       <TopicItem
         testID="topic-default"
         title={defaultTitle}
-        preview={null}
         active={topic === null}
         unread={defaultUnread}
         connected={connected}
@@ -434,7 +447,6 @@ function TopicsSection({
           testID={`topic-row-${item.id}`}
           removeTestID={`topic-remove-${item.id}`}
           title={item.name}
-          preview={item.preview}
           active={topic === item.id}
           unread={item.unread}
           connected={connected}
@@ -452,56 +464,87 @@ function TopicsSection({
   );
 }
 
-function TopicAddBox({
+function AddTopicSheet({
   connected,
-  draft,
-  onDraft,
-  onSubmit,
   styles,
   scheme,
+  onSubmit,
+  onClose,
 }: {
   readonly connected: boolean;
-  readonly draft: string;
-  readonly onDraft: (value: string) => void;
-  readonly onSubmit: () => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly onSubmit: (name: string) => void;
+  readonly onClose: () => void;
 }) {
   const palette = palettes[scheme];
+  const id = useId();
+  const [draft, setDraft] = useState("");
   const trimmed = draft.trim();
   const ready =
     connected && trimmed !== "" && Array.from(trimmed).length <= MAX_TOPIC_NAME;
+
+  function submit() {
+    if (!ready) {
+      return;
+    }
+    tick();
+    sheetStore.leave(id, () => {
+      onClose();
+      onSubmit(trimmed);
+    });
+  }
+
   return (
-    <View style={styles.topicAddBox}>
-      <TextInput
-        testID="topic-add-input"
-        value={draft}
-        onChangeText={onDraft}
-        placeholder={words.newTopicName}
-        placeholderTextColor={palette.muted}
-        maxLength={MAX_TOPIC_NAME}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={onSubmit}
-        style={styles.topicAddInput}
-      />
-      <Pressable
-        testID="topic-add-submit"
-        accessibilityRole="button"
-        accessibilityLabel={words.createTopic}
-        disabled={!ready}
-        onPress={onSubmit}
-        style={ready ? styles.topicAddButton : styles.topicAddButtonOff}
-      >
-        <Text
-          style={
-            ready ? styles.topicAddButtonText : styles.topicAddButtonOffText
-          }
+    <ModalSheet id={id} testID="topic-add-sheet" onClose={onClose}>
+      <SheetHead id={id}>
+        <View style={styles.topicModalHead}>
+          <Text accessibilityRole="header" style={styles.topicModalTitle}>
+            {words.newTopic}
+          </Text>
+        </View>
+      </SheetHead>
+      <View style={styles.topicModalField}>
+        <TextInput
+          testID="topic-add-input"
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={words.newTopicName}
+          placeholderTextColor={palette.muted}
+          maxLength={MAX_TOPIC_NAME}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={submit}
+          style={styles.topicAddInput}
+        />
+      </View>
+      <View style={styles.topicModalButtons}>
+        <Pressable
+          testID="topic-add-cancel"
+          accessibilityRole="button"
+          onPress={() => sheetStore.leave(id, onClose)}
+          style={styles.topicModalCancel}
         >
-          {words.createTopic}
-        </Text>
-      </Pressable>
-    </View>
+          <Text style={styles.topicModalCancelText}>{words.cancel}</Text>
+        </Pressable>
+        <Pressable
+          testID="topic-add-submit"
+          accessibilityRole="button"
+          accessibilityLabel={words.createTopic}
+          disabled={!ready}
+          onPress={submit}
+          style={ready ? styles.topicModalSubmit : styles.topicAddButtonOff}
+        >
+          <Text
+            style={
+              ready ? styles.topicModalSubmitText : styles.topicAddButtonOffText
+            }
+          >
+            {words.createTopic}
+          </Text>
+        </Pressable>
+      </View>
+    </ModalSheet>
   );
 }
 
@@ -509,7 +552,6 @@ function TopicItem({
   testID,
   removeTestID,
   title,
-  preview,
   active,
   unread,
   connected,
@@ -521,7 +563,6 @@ function TopicItem({
   readonly testID: string;
   readonly removeTestID?: string;
   readonly title: string;
-  readonly preview: string | null;
   readonly active: boolean;
   readonly unread: boolean;
   readonly connected: boolean;
@@ -541,16 +582,9 @@ function TopicItem({
         onPress={onSelect}
         style={styles.topicRowMain}
       >
-        <View style={styles.topicRowWords}>
-          <Text style={styles.topicRowText} numberOfLines={1}>
-            {title}
-          </Text>
-          {preview !== null && preview !== "" ? (
-            <Text style={styles.topicPreview} numberOfLines={1}>
-              {preview}
-            </Text>
-          ) : null}
-        </View>
+        <Text style={styles.topicRowText} numberOfLines={1}>
+          {title}
+        </Text>
         {active ? (
           <Ionicons
             name="checkmark"

@@ -171,7 +171,9 @@ impl ChatView {
             topics: Vec::new(),
             default_unread: false,
             topic_adding: false,
+            topic_add_focus: cx.focus_handle(),
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
+            hovered_topic: None,
             topic_remove: None,
             pending_reveal: None,
             pending_found: None,
@@ -197,6 +199,7 @@ impl ChatView {
                 self.came.clear();
                 self.copied = None;
                 self.hovered = None;
+                self.hovered_topic = None;
                 self.leaving.clear();
                 self.turned = None;
                 self.decided.clear();
@@ -221,7 +224,7 @@ impl ChatView {
                     self.topics.clear();
                     self.default_unread = false;
                     self.replying = None;
-                    if self.topic_remove.take().is_some() {
+                    if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
                         self.focus_composer = true;
                     }
                     self.pending_reveal = None;
@@ -234,10 +237,8 @@ impl ChatView {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
                 self.working_shown = false;
-                if self.reset_topic_adding(cx) && self.drawer.is_some() {
-                    self.focus_drawer = true;
-                }
-                if self.topic_remove.take().is_some() {
+                self.hovered_topic = None;
+                if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
                     self.focus_composer = true;
                 }
                 self.pending_reveal = None;

@@ -254,6 +254,8 @@ pub(crate) struct Chat {
     pub(crate) new_topic: &'static str,
     /// The placeholder of the inline field for a new topic's name.
     pub(crate) new_topic_name: &'static str,
+    /// The confirm button label when creating a new topic.
+    pub(crate) create_topic: &'static str,
     /// The confirmation modal title when deleting a topic.
     pub(crate) remove_topic_title: &'static str,
     /// The confirm button label when deleting a topic.
@@ -560,6 +562,7 @@ pub(crate) const KOREAN: Chat = Chat {
     side_topics: "채널",
     new_topic: "새 채널",
     new_topic_name: "채널 이름",
+    create_topic: "만들기",
     remove_topic_title: "이 채널을 삭제할까요?",
     remove_topic_confirm: "삭제",
     side_routines: "다음 루틴",
@@ -878,6 +881,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     side_topics: "Channels",
     new_topic: "New channel",
     new_topic_name: "Channel name",
+    create_topic: "Add",
     remove_topic_title: "Delete this channel?",
     remove_topic_confirm: "Delete",
     side_routines: "Upcoming routines",

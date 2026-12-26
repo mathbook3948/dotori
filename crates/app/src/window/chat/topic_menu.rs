@@ -1,6 +1,6 @@
-//! The conversation topics section inside the left menu drawer: switches between the default
-//! conversation and named topics, shows unread dots and previews, and creates new topics inline
-//! without a confirmation card.
+//! The conversation channels section inside the left menu drawer: switches between the default
+//! conversation and named channels, shows unread dots, opens a modal to create new channels, and
+//! reveals delete controls on row hover.
 
 use std::rc::Rc;
 
@@ -13,7 +13,6 @@ use gpui::Div;
 use gpui::ElementId;
 use gpui::Focusable;
 use gpui::FontWeight;
-use gpui::KeyDownEvent;
 use gpui::MouseButton;
 use gpui::SharedString;
 use gpui::Window;
@@ -30,6 +29,7 @@ use crate::window::icons::PLUS_ICON;
 use crate::window::icons::TRASH_ICON;
 use crate::window::input::Submit;
 use crate::window::line::line;
+use crate::window::modal;
 use crate::window::modal::Modal;
 use crate::window::parts::tip;
 use crate::window::surface::hairline;
@@ -40,7 +40,7 @@ use super::ChatView;
 use super::LinkState;
 
 const PAD: f32 = 8.;
-const ROW_PAD: f32 = 6.;
+const ROW_HEIGHT: f32 = 34.;
 const SMALL_ICON: f32 = 13.;
 const REMOVE_BUTTON: f32 = 22.;
 const MD: f32 = 8.;
@@ -95,6 +95,8 @@ impl ChatView {
         {
             return;
         }
+        self.shut_drawer(cx);
+        self.focus_composer = false;
         self.topic_adding = true;
         self.topic_input.update(cx, |input, cx| {
             let _ = input.take(cx);
@@ -103,7 +105,13 @@ impl ChatView {
         cx.notify();
     }
 
-    fn submit_new_topic(&mut self, cx: &mut Context<Self>) {
+    fn cancel_add_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_topic_adding(cx);
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn submit_new_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.link, LinkState::Connected) {
             return;
         }
@@ -126,8 +134,56 @@ impl ChatView {
             self.pending_reveal = None;
             self.pending_found = None;
             let _ = self.say.send(FromWindow::AddTopic { name });
-            self.shut_drawer(cx);
+            window.focus(&self.input.focus_handle(cx));
+            cx.notify();
         }
+    }
+
+    pub(super) fn topic_add_modal(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.topic_adding {
+            return None;
+        }
+        let all = &words().chat;
+        let trimmed = self.topic_input.read(cx).text().trim();
+        let ready = !trimmed.is_empty()
+            && trimmed.chars().count() <= crate::topics::MAX_NAME_CHARS
+            && matches!(self.link, LinkState::Connected);
+        let field = div()
+            .id("topic-add-input")
+            .debug_selector(|| String::from("topic-add-input"))
+            .px_3()
+            .py_2()
+            .rounded(px(MD))
+            .bg(theme.canvas)
+            .cursor_text()
+            .on_action(cx.listener(|view, _: &Submit, window, cx| {
+                cx.stop_propagation();
+                view.submit_new_topic(window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, window, cx| {
+                    window.focus(&view.topic_input.focus_handle(cx));
+                    cx.stop_propagation();
+                }),
+            )
+            .child(self.topic_input.clone());
+        Some(modal::prompt(
+            "topic-add",
+            all.new_topic,
+            field,
+            (
+                all.cancel,
+                Rc::new(cx.listener(|view, _, window, cx| view.cancel_add_topic(window, cx))),
+            ),
+            (
+                all.create_topic,
+                ready,
+                Rc::new(cx.listener(|view, _, window, cx| view.submit_new_topic(window, cx))),
+            ),
+            &self.topic_add_focus,
+            theme,
+        ))
     }
 
     fn ask_remove_topic(
@@ -241,43 +297,6 @@ impl ChatView {
             .child(div().flex_1().min_w_0().child(all.side_topics))
             .child(add_button);
 
-        let add_box = self.topic_adding.then(|| {
-            div()
-                .id("topic-add-box")
-                .debug_selector(|| String::from("topic-add-box"))
-                .px(px(PAD))
-                .py(px(2.))
-                .on_action(cx.listener(|view, _: &Submit, _, cx| {
-                    cx.stop_propagation();
-                    view.submit_new_topic(cx);
-                }))
-                .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        view.reset_topic_adding(cx);
-                        window.focus(&view.drawer_focus);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                }))
-                .child(
-                    div()
-                        .debug_selector(|| String::from("topic-add-input"))
-                        .px(px(PAD))
-                        .py(px(5.))
-                        .rounded(px(MD))
-                        .bg(theme.canvas)
-                        .cursor_text()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|view, _, window, cx| {
-                                window.focus(&view.topic_input.focus_handle(cx));
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .child(self.topic_input.clone()),
-                )
-        });
-
         let default_selected = self.topic.is_none();
         let default_unread = !default_selected && self.default_unread;
         let default_row = div()
@@ -286,8 +305,8 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(6.))
+            .h(px(ROW_HEIGHT))
             .px(px(PAD))
-            .py(px(ROW_PAD))
             .rounded(px(MD))
             .cursor_pointer()
             .when(default_selected, |row| row.bg(theme.bubble))
@@ -324,7 +343,6 @@ impl ChatView {
             .flex_col()
             .gap(px(2.))
             .child(heading)
-            .children(add_box)
             .child(default_row)
             .children(topic_rows)
             .child(divider)
@@ -333,87 +351,76 @@ impl ChatView {
     fn topic_row(&self, topic: &TopicInfo, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.topic.as_deref() == Some(topic.id.as_str());
         let unread = !selected && topic.unread;
+        let hovered = self.hovered_topic.as_deref() == Some(topic.id.as_str());
         let target_id = topic.id.clone();
+        let hover_id = topic.id.clone();
         let remove_id = topic.id.clone();
         let remove_name = topic.name.clone();
         let selector = format!("topic-row-{}", topic.id);
         let remove_selector = format!("topic-remove-{}", topic.id);
-        let group_name = SharedString::from(format!("topic-row-group-{}", topic.id));
-        let preview = topic
-            .preview
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let remove_button = div()
-            .id(ElementId::from(SharedString::from(format!(
-                "topic-remove-{}",
-                topic.id
-            ))))
-            .debug_selector(move || remove_selector.clone())
-            .flex_none()
-            .size(px(REMOVE_BUTTON))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .cursor_pointer()
-            .opacity(0.)
-            .group_hover(group_name.clone(), |button| button.opacity(1.))
-            .in_focus(|button| button.opacity(1.))
-            .hover(|button| button.bg(theme.danger_soft))
-            .tooltip(tip(vec![SharedString::new_static(
-                words().chat.remove_topic_confirm,
-            )]))
-            .child(
-                svg()
-                    .path(TRASH_ICON)
-                    .size(px(SMALL_ICON))
-                    .text_color(theme.muted),
-            )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                view.ask_remove_topic(remove_id.clone(), remove_name.clone(), window, cx);
-            }));
+        let remove_button = hovered.then(|| {
+            div()
+                .id(ElementId::from(SharedString::from(format!(
+                    "topic-remove-{}",
+                    topic.id
+                ))))
+                .debug_selector(move || remove_selector.clone())
+                .flex_none()
+                .size(px(REMOVE_BUTTON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|button| button.bg(theme.danger_soft))
+                .tooltip(tip(vec![SharedString::new_static(
+                    words().chat.remove_topic_confirm,
+                )]))
+                .child(
+                    svg()
+                        .path(TRASH_ICON)
+                        .size(px(SMALL_ICON))
+                        .text_color(theme.muted),
+                )
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    view.ask_remove_topic(remove_id.clone(), remove_name.clone(), window, cx);
+                }))
+        });
         div()
             .id(ElementId::from(SharedString::from(selector.clone())))
-            .group(group_name)
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()
             .gap(px(6.))
+            .h(px(ROW_HEIGHT))
             .px(px(PAD))
-            .py(px(ROW_PAD))
             .rounded(px(MD))
             .cursor_pointer()
-            .when(selected, |row| row.bg(theme.bubble))
-            .hover(|row| row.bg(theme.bubble))
+            .when(selected || hovered, |row| row.bg(theme.bubble))
+            .on_hover(cx.listener(move |view, over: &bool, _, cx| {
+                if *over {
+                    if view.hovered_topic.as_deref() != Some(hover_id.as_str()) {
+                        view.hovered_topic = Some(hover_id.clone());
+                        cx.notify();
+                    }
+                } else if view.hovered_topic.as_deref() == Some(hover_id.as_str()) {
+                    view.hovered_topic = None;
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .text_color(theme.text)
-                            .child(line(topic.name.clone())),
-                    )
-                    .when_some(preview, |col, preview| {
-                        col.child(
-                            div()
-                                .text_xs()
-                                .line_height(px(16.))
-                                .text_color(theme.muted)
-                                .child(line(preview)),
-                        )
-                    }),
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(theme.text)
+                    .child(line(topic.name.clone())),
             )
-            .child(remove_button)
+            .children(remove_button)
             .children(row_mark(selected, unread, theme))
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {

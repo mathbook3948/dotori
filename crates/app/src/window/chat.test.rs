@@ -5422,7 +5422,7 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
 }
 
 #[gpui::test]
-fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestAppContext) {
+fn topic_switcher_creates_a_new_topic_in_a_modal(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     wired
@@ -5433,14 +5433,16 @@ fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestA
 
     open_drawer(cx);
     click(cx, "topic-add");
+    settle_drawer(cx);
     view.read_with(cx, |view, _| {
-        assert!(view.drawer.is_some());
+        assert!(view.drawer.is_none());
         assert!(view.topic_adding);
     });
+    assert!(cx.debug_bounds("topic-add-modal").is_some());
 
     cx.simulate_input("일본 여행");
     cx.simulate_keystrokes("enter");
-    settle_drawer(cx);
+    cx.run_until_parked();
 
     assert_eq!(
         wired.said.try_recv().ok(),
@@ -5490,6 +5492,7 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
 
     open_drawer(cx);
     click(cx, "topic-add");
+    settle_drawer(cx);
     cx.simulate_input(&"가".repeat(crate::topics::MAX_NAME_CHARS + 1));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -5500,10 +5503,12 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert!(!view.topic_adding);
-        assert!(view.drawer.is_some());
+        assert!(view.drawer.is_none());
     });
 
+    open_drawer(cx);
     click(cx, "topic-add");
+    settle_drawer(cx);
     wired
         .updates
         .send(Update::Down(String::from("dotori closed the connection")))
@@ -5512,12 +5517,8 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
     view.read_with(cx, |view, _| {
         assert!(!view.topic_adding);
         assert_eq!(view.topic.as_deref(), Some("t1"));
-        assert!(view.drawer.is_some());
+        assert!(view.drawer.is_none());
     });
-
-    cx.simulate_keystrokes("escape");
-    settle_drawer(cx);
-    view.read_with(cx, |view, _| assert!(view.drawer.is_none()));
 
     wired.updates.send(Update::Connected).expect("sent");
     wired
@@ -5561,7 +5562,7 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn topic_switcher_removes_topic_after_modal_confirmation(cx: &mut TestAppContext) {
+fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     wired
@@ -5570,8 +5571,8 @@ fn topic_switcher_removes_topic_after_modal_confirmation(cx: &mut TestAppContext
             list: vec![TopicInfo {
                 id: String::from("work"),
                 name: String::from("업무"),
-                preview: None,
-                last_at: None,
+                preview: Some(String::from("이 채널에서 그대로 따를게요.")),
+                last_at: Some(10),
                 unread: false,
             }],
             default_unread: false,
@@ -5585,6 +5586,15 @@ fn topic_switcher_removes_topic_after_modal_confirmation(cx: &mut TestAppContext
     while wired.said.try_recv().is_ok() {}
 
     open_drawer(cx);
+    let default_bounds = cx.debug_bounds("topic-default").expect("default row");
+    let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
+    assert_eq!(default_bounds.size.height, work_bounds.size.height);
+    assert!(cx.debug_bounds("topic-remove-work").is_none());
+
+    cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("topic-remove-work").is_some());
+
     click(cx, "topic-remove-work");
     settle_drawer(cx);
     view.read_with(cx, |view, _| {
@@ -5694,6 +5704,9 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
     while wired.said.try_recv().is_ok() {}
 
     open_drawer(cx);
+    let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
+    cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
+    cx.run_until_parked();
     click(cx, "topic-remove-work");
     settle_drawer(cx);
     view.read_with(cx, |view, _| assert!(view.topic_remove.is_some()));
@@ -5703,13 +5716,16 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
     assert_eq!(wired.said.try_recv().ok(), None);
 
     open_drawer(cx);
+    let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
+    cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
+    cx.run_until_parked();
     wired
         .updates
         .send(Update::Down(String::from("dotori closed the connection")))
         .expect("sent");
     cx.run_until_parked();
-    click(cx, "topic-remove-work");
     view.read_with(cx, |view, _| {
+        assert!(view.hovered_topic.is_none());
         assert!(view.topic_remove.is_none());
         assert!(view.drawer.is_some());
     });
