@@ -67,3 +67,17 @@ fn stopped(error: String) -> String {
         error
     }
 }
+
+pub(crate) fn check_syntax(source: &str) -> Result<(), String> {
+    let engine = |error: rquickjs::Error| format!("QuickJS did not start: {error}");
+    let runtime = Runtime::new().map_err(engine)?;
+    runtime.set_memory_limit(MEMORY);
+    runtime.set_max_stack_size(STACK);
+    let context = Context::full(&runtime).map_err(engine)?;
+    let wrapped = format!("(async function () {{\n{source}\n}});");
+    context.with(|ctx| {
+        ctx.eval::<(), _>(wrapped)
+            .catch(&ctx)
+            .map_err(|error| error.to_string())
+    })
+}

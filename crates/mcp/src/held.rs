@@ -147,13 +147,18 @@ impl Held {
         let holds = self.holds();
         let mut order = Vec::new();
         for (n, hold) in holds.iter().enumerate() {
-            if hold.value.is_empty() || !hold.hosts.iter().any(|bound| bound == host) {
+            if hold.value.is_empty()
+                || !hold
+                    .hosts
+                    .iter()
+                    .any(|bound| bound.eq_ignore_ascii_case(host))
+            {
                 continue;
             }
             match hold.from {
                 Source::Vault if forms(&hold.value).iter().any(|form| text.contains(form)) => {
                     return Err(format!(
-                        "the answer from {host} carries `{}` from the vault, so the check stopped \
+                        "the answer from {host} carries `{}` from the vault, so the run stopped \
                          without reading it",
                         hold.name
                     ));
@@ -170,6 +175,36 @@ impl Held {
             }
         }
         Ok(shown)
+    }
+
+    pub(crate) fn max_vault_form_len(&self, host: &str) -> usize {
+        self.holds()
+            .iter()
+            .filter(|hold| {
+                hold.from == Source::Vault
+                    && !hold.value.is_empty()
+                    && hold
+                        .hosts
+                        .iter()
+                        .any(|bound| bound.eq_ignore_ascii_case(host))
+            })
+            .flat_map(|hold| forms(&hold.value))
+            .map(|form| form.len())
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn contains_any_vault(&self, text: &str) -> Option<String> {
+        let holds = self.holds();
+        for hold in holds.iter() {
+            if hold.from != Source::Vault || hold.value.is_empty() {
+                continue;
+            }
+            if forms(&hold.value).iter().any(|form| text.contains(form)) {
+                return Some(hold.name.clone());
+            }
+        }
+        None
     }
 
     /// `text` with every held value taken out, for an error dotori itself wrote about a request
