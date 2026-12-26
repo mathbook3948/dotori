@@ -110,20 +110,41 @@ fn summaries_after(
     book: &mut Book,
     folder: &Path,
     id: &str,
+    topic: Option<Option<&str>>,
 ) -> Result<Vec<(i64, String, String)>, RecordError> {
     let mut found = Vec::new();
     for later in years(folder)? {
-        let mut query = book
-            .year(folder, later)?
-            .prepare("SELECT id, device FROM records WHERE kind = 'summarized' AND id > ?1")
-            .map_err(fail)?;
-        let rows = query
-            .query_map([id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(fail)?;
-        for row in rows {
-            let (summary, device) = row.map_err(fail)?;
+        let connection = book.year(folder, later)?;
+        let rows: Vec<(String, String)> = match topic {
+            Some(topic) => {
+                let mut query = connection
+                    .prepare(
+                        "SELECT id, device FROM records \
+                         WHERE kind = 'summarized' AND id > ?1 AND topic IS ?2",
+                    )
+                    .map_err(fail)?;
+                query
+                    .query_map(params![id, topic], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(fail)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(fail)?
+            }
+            None => {
+                let mut query = connection
+                    .prepare("SELECT id, device FROM records WHERE kind = 'summarized' AND id > ?1")
+                    .map_err(fail)?;
+                query
+                    .query_map([id], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(fail)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(fail)?
+            }
+        };
+        for (summary, device) in rows {
             found.push((later, summary, device));
         }
     }
@@ -215,12 +236,32 @@ impl SqliteStore {
                     found.push((year, Forgotten { id, device }));
                 }
             }
-            let earliest = found
-                .iter()
-                .map(|(_, forgotten)| forgotten.id.clone())
-                .min();
-            if let Some(id) = earliest {
-                for (year, summary, device) in summaries_after(book, folder, &id)? {
+            let mut earliest_by_topic: std::collections::BTreeMap<Option<String>, String> =
+                std::collections::BTreeMap::new();
+            for (year, forgotten) in &found {
+                let topic: Option<String> = book
+                    .year(folder, *year)?
+                    .query_row(
+                        "SELECT topic FROM records WHERE id = ?1",
+                        [&forgotten.id],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(fail)?
+                    .flatten();
+                earliest_by_topic
+                    .entry(topic)
+                    .and_modify(|known| {
+                        if forgotten.id < *known {
+                            *known = forgotten.id.clone();
+                        }
+                    })
+                    .or_insert_with(|| forgotten.id.clone());
+            }
+            for (topic, id) in earliest_by_topic {
+                for (year, summary, device) in
+                    summaries_after(book, folder, &id, Some(topic.as_deref()))?
+                {
                     if !found.iter().any(|(_, known)| known.id == summary) {
                         found.push((
                             year,
@@ -264,7 +305,9 @@ impl SqliteStore {
         self.with(move |book, folder, _| {
             let mut taken = 0;
             let mut ids = Vec::new();
-            let mut earliest: Option<String> = None;
+            let mut earliest_any: Option<String> = None;
+            let mut earliest_by_topic: std::collections::BTreeMap<Option<String>, String> =
+                std::collections::BTreeMap::new();
             for forgotten in &list {
                 let Ok(number) = Uuid::parse_str(&forgotten.id) else {
                     continue;
@@ -290,12 +333,46 @@ impl SqliteStore {
                         )
                     }
                 };
+                let topic = if here {
+                    Some(
+                        book.year(folder, year)?
+                            .query_row(
+                                "SELECT topic FROM records WHERE id = ?1",
+                                [&forgotten.id],
+                                |row| row.get::<_, Option<String>>(0),
+                            )
+                            .optional()
+                            .map_err(fail)?
+                            .flatten(),
+                    )
+                } else {
+                    None
+                };
                 let new = forget_in(book.year(folder, year)?, forgotten, here)?;
                 if new || here {
                     taken += 1;
                 }
-                if new && earliest.as_ref().is_none_or(|known| forgotten.id < *known) {
-                    earliest = Some(forgotten.id.clone());
+                if new {
+                    match topic {
+                        Some(topic) => {
+                            earliest_by_topic
+                                .entry(topic)
+                                .and_modify(|known| {
+                                    if forgotten.id < *known {
+                                        *known = forgotten.id.clone();
+                                    }
+                                })
+                                .or_insert_with(|| forgotten.id.clone());
+                        }
+                        None => {
+                            if earliest_any
+                                .as_ref()
+                                .is_none_or(|known| forgotten.id < *known)
+                            {
+                                earliest_any = Some(forgotten.id.clone());
+                            }
+                        }
+                    }
                 }
                 ids.push(forgotten.id.clone());
             }
@@ -305,16 +382,22 @@ impl SqliteStore {
                 }
             }
             let mut summaries = Vec::new();
-            if let Some(id) = earliest {
-                for (year, id, device) in summaries_after(book, folder, &id)? {
-                    if ids.contains(&id) {
-                        continue;
-                    }
-                    let summary = Forgotten { id, device };
-                    if forget_in(book.year(folder, year)?, &summary, true)? {
-                        taken += 1;
-                        summaries.push(summary);
-                    }
+            let mut candidates = Vec::new();
+            if let Some(id) = earliest_any {
+                candidates.extend(summaries_after(book, folder, &id, None)?);
+            } else {
+                for (topic, id) in earliest_by_topic {
+                    candidates.extend(summaries_after(book, folder, &id, Some(topic.as_deref()))?);
+                }
+            }
+            for (year, id, device) in candidates {
+                if ids.contains(&id) {
+                    continue;
+                }
+                let summary = Forgotten { id, device };
+                if forget_in(book.year(folder, year)?, &summary, true)? {
+                    taken += 1;
+                    summaries.push(summary);
                 }
             }
             if taken > 0 {

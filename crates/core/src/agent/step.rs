@@ -623,18 +623,12 @@ fn stop(state: &mut AgentState) -> Effect {
 }
 
 fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
-    let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
-    let mut effects = Vec::new();
-    let mut already_stopping = true;
-    for topic in &topics {
-        if !matches!(state.topic_mut(topic).phase, Phase::Stopping { .. }) {
-            already_stopping = false;
-            break;
-        }
-    }
-    if already_stopping {
+    if state.stopping {
         return Vec::new();
     }
+    state.stopping = true;
+    let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
+    let mut effects = Vec::new();
     for topic in topics {
         let waiting = match mem::replace(&mut state.topic_mut(&topic).phase, Phase::Idle) {
             Phase::Idle | Phase::Replied { .. } => HashMap::new(),

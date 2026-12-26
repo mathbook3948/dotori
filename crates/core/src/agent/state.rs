@@ -74,6 +74,7 @@ pub(crate) struct AgentState {
     pub(crate) seen: Seen,
     pub(crate) ids: Ids,
     pub(crate) handing_off: bool,
+    pub(crate) stopping: bool,
     pub(crate) calls: HashMap<CallId, Option<String>>,
     pub(crate) tools: HashMap<ToolRunId, Option<String>>,
     pub(crate) subs: HashMap<SubSessionId, Option<String>>,
@@ -174,6 +175,7 @@ impl AgentState {
             seen: Seen::new(seen_capacity),
             ids: Ids::default(),
             handing_off: false,
+            stopping: false,
             calls: HashMap::new(),
             tools: HashMap::new(),
             subs: HashMap::new(),
@@ -187,7 +189,16 @@ impl AgentState {
     }
 
     pub(crate) fn topic_mut(&mut self, topic: &Option<String>) -> &mut TopicState {
-        self.topics.entry(topic.clone()).or_default()
+        let stopping = self.stopping;
+        self.topics.entry(topic.clone()).or_insert_with(|| {
+            let mut ts = TopicState::default();
+            if stopping {
+                ts.phase = Phase::Stopping {
+                    waiting: HashMap::new(),
+                };
+            }
+            ts
+        })
     }
 
     pub(crate) fn any_waiting_tools(&self) -> bool {

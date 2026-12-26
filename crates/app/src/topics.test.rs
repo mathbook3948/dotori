@@ -272,6 +272,43 @@ mod tools {
         assert!(refused_read_shared.is_err());
 
         turn.heard(None, &[heard("m4", "일본 여행 주제 지워 줘")]);
+        let refused_add_shared = asked_from(
+            shared_origin(),
+            tools.run(ADD, &json!({ "name": "공유방 주제" })),
+        )
+        .await;
+        assert!(refused_add_shared.is_err());
+        let refused_remove_shared = asked_from(
+            shared_origin(),
+            tools.run(REMOVE, &json!({ "topic": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_remove_shared.is_err());
+
+        turn.heard(
+            None,
+            &[
+                heard("m4b", "페이지 읽어 줘"),
+                Entry::ToolReturned {
+                    call: dotori_core::tool::ToolCallId::new("c-out"),
+                    result: Ok(dotori_core::tool::ToolOutput::from("외부 웹 내용")),
+                },
+            ],
+        );
+        let refused_add_outside = asked_from(
+            owner_origin(),
+            tools.run(ADD, &json!({ "name": "인젝션 주제" })),
+        )
+        .await;
+        assert!(refused_add_outside.is_err());
+        let refused_remove_outside = asked_from(
+            owner_origin(),
+            tools.run(REMOVE, &json!({ "topic": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_remove_outside.is_err());
+
+        turn.heard(None, &[heard("m4", "일본 여행 주제 지워 줘")]);
         let removed = asked_from(
             owner_origin(),
             tools.run(REMOVE, &json!({ "topic": "일본 여행" })),

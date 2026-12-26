@@ -92,7 +92,10 @@ impl Topics {
         Self::new(home.topics())
     }
 
-    fn held<T>(&self, work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    fn held<T>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
         let mut held = self
             .connection
             .lock()
@@ -100,7 +103,7 @@ impl Topics {
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
         }
-        let opened = held.as_ref().ok_or_else(|| String::from("no connection"))?;
+        let opened = held.as_mut().ok_or_else(|| String::from("no connection"))?;
         let done = work(opened);
         if done.is_err() {
             *held = None;
@@ -242,12 +245,15 @@ impl Topics {
             return Ok(false);
         }
         let changed = self.held(|connection| {
+            let tx = connection
+                .transaction()
+                .map_err(|error| error.to_string())?;
             let mut changed = false;
             for copy in copies {
-                if copy.id.trim().is_empty() || copy.name.trim().is_empty() {
+                if copy.id.trim().is_empty() || copy.id == "main" || copy.name.trim().is_empty() {
                     continue;
                 }
-                let existing: Option<(i64, i64)> = connection
+                let existing: Option<(i64, i64)> = tx
                     .query_row(
                         "SELECT changed_ms, removed FROM topics WHERE id = ?1",
                         [&copy.id],
@@ -265,30 +271,30 @@ impl Topics {
                     }
                 };
                 if wins {
-                    connection
-                        .execute(
-                            "INSERT INTO topics (id, name, created_ms, changed_ms, removed) \
-                             VALUES (?1, ?2, ?3, ?4, ?5) \
-                             ON CONFLICT(id) DO UPDATE SET \
-                                 name = excluded.name, \
-                                 created_ms = excluded.created_ms, \
-                                 changed_ms = excluded.changed_ms, \
-                                 removed = excluded.removed",
-                            params![
-                                copy.id,
-                                copy.name,
-                                copy.created_ms,
-                                copy.changed_ms,
-                                i64::from(copy.removed)
-                            ],
-                        )
-                        .map_err(|error| error.to_string())?;
+                    tx.execute(
+                        "INSERT INTO topics (id, name, created_ms, changed_ms, removed) \
+                         VALUES (?1, ?2, ?3, ?4, ?5) \
+                         ON CONFLICT(id) DO UPDATE SET \
+                             name = excluded.name, \
+                             created_ms = excluded.created_ms, \
+                             changed_ms = excluded.changed_ms, \
+                             removed = excluded.removed",
+                        params![
+                            copy.id,
+                            copy.name,
+                            copy.created_ms,
+                            copy.changed_ms,
+                            i64::from(copy.removed)
+                        ],
+                    )
+                    .map_err(|error| error.to_string())?;
                     changed = true;
                 }
             }
             if changed {
-                let _ = versioned::bump(connection);
+                let _ = versioned::bump(&tx);
             }
+            tx.commit().map_err(|error| error.to_string())?;
             Ok(changed)
         })?;
         if changed {
@@ -601,26 +607,32 @@ impl TopicTools {
                 let folder = self.record_folder.clone();
                 let routines = Arc::clone(&self.routines);
                 let query_topic = target_id.clone();
-                let (stretch, zone) = tokio::task::spawn_blocking(move || {
+                let page = tokio::task::spawn_blocking(move || {
                     let past = Past::open(&folder).map_err(|error| error.detail)?;
                     let stretch = past
                         .topic_recent(query_topic.as_deref(), before.as_deref(), limit)
                         .map_err(|error| error.detail)?;
                     let zone = routines.zone();
-                    Ok::<_, String>((stretch, zone))
+                    Ok::<_, String>(topic_page(
+                        &past,
+                        query_topic.as_deref(),
+                        &target_name,
+                        stretch.records,
+                        stretch.more,
+                        &zone,
+                    ))
                 })
                 .await
                 .map_err(|error| error.to_string())??;
-                Ok(topic_page(
-                    target_id.as_deref(),
-                    &target_name,
-                    stretch.records,
-                    stretch.more.is_some(),
-                    &zone,
-                ))
+                Ok(page)
             }
             ADD => {
-                self.turn.owners()?;
+                if !owner_only {
+                    return Err(String::from(
+                        "topics are private to the owner and cannot be added in a shared room",
+                    ));
+                }
+                self.turn.direct_owner()?;
                 let name = input
                     .get("name")
                     .and_then(Value::as_str)
@@ -642,7 +654,12 @@ impl TopicTools {
                 .to_string())
             }
             REMOVE => {
-                self.turn.owners()?;
+                if !owner_only {
+                    return Err(String::from(
+                        "topics are private to the owner and cannot be removed in a shared room",
+                    ));
+                }
+                self.turn.direct_owner()?;
                 let query = input
                     .get("topic")
                     .and_then(Value::as_str)
@@ -675,26 +692,37 @@ impl TopicTools {
 }
 
 fn topic_page(
+    past: &Past,
     topic: Option<&str>,
     name: &str,
     rows: Vec<Numbered>,
-    mut older: bool,
+    more: Option<String>,
     zone: &TimeZone,
 ) -> String {
     let mut kept = Vec::new();
     let mut spent = 0;
-    for Numbered { id, record } in rows.into_iter().rev() {
+    let mut older = more.is_some();
+    let mut app_threads = std::collections::HashMap::new();
+    'rows: for Numbered { id, record } in rows.into_iter().rev() {
         let at_ms = record
             .at
             .duration_since(UNIX_EPOCH)
             .ok()
             .and_then(|since| i64::try_from(since.as_millis()).ok());
-        let items = record_messages(&id, &record.entry, at_ms, zone);
+        let items = record_messages(
+            past,
+            topic,
+            &mut app_threads,
+            &id,
+            &record.entry,
+            at_ms,
+            zone,
+        );
         for item in items.into_iter().rev() {
             let cost = item["text"].as_str().map_or(0, |text| text.chars().count());
             if spent + cost > PAGE_CHARS && !kept.is_empty() {
                 older = true;
-                break;
+                break 'rows;
             }
             spent += cost;
             kept.push(item);
@@ -706,13 +734,27 @@ fn topic_page(
         "name": name,
         "messages": kept,
     });
-    if older && let Some(first) = out["messages"][0]["id"].as_str() {
-        out["older_before"] = json!(first);
+    if older {
+        let cursor = out["messages"][0]["id"]
+            .as_str()
+            .map(str::to_owned)
+            .or(more);
+        if let Some(cursor) = cursor {
+            out["older_before"] = json!(cursor);
+        }
     }
     out.to_string()
 }
 
-fn record_messages(id: &str, entry: &Entry, at_ms: Option<i64>, zone: &TimeZone) -> Vec<Value> {
+fn record_messages(
+    past: &Past,
+    topic: Option<&str>,
+    app_threads: &mut std::collections::HashMap<dotori_core::conversation::ThreadRef, bool>,
+    id: &str,
+    entry: &Entry,
+    at_ms: Option<i64>,
+    zone: &TimeZone,
+) -> Vec<Value> {
     let mut out = Vec::new();
     match entry {
         Entry::Heard { message, .. } if message.address.channel.as_str() == APP => {
@@ -731,9 +773,22 @@ fn record_messages(id: &str, entry: &Entry, at_ms: Option<i64>, zone: &TimeZone)
         }
         Entry::Acted { actions, .. } => {
             for action in actions {
-                if let Action::Say { content, .. } = action
+                if let Action::Say {
+                    thread, content, ..
+                } = action
                     && !content.as_str().trim().is_empty()
                 {
+                    if topic.is_none() {
+                        let is_app = *app_threads.entry(*thread).or_insert_with(|| {
+                            past.address(*thread, id, None)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|address| address.channel.as_str() == APP)
+                        });
+                        if !is_app {
+                            continue;
+                        }
+                    }
                     let mut item = json!({
                         "id": id,
                         "role": "you",
