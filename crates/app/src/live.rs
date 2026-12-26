@@ -351,6 +351,24 @@ pub(crate) fn asked(settings: &Settings) -> Asked {
     asked
 }
 
+/// Combines `asked(settings)` with the clamped ask policy of every non-colliding script connector.
+pub(crate) fn asked_with_scripts(
+    settings: &Settings,
+    connectors: &crate::script_connectors::ScriptConnectors,
+) -> Asked {
+    let mut asked = self::asked(settings);
+    if let Ok(listing) = connectors.list() {
+        for item in listing.connectors {
+            if crate::connector_add::taken_by_mcp(&settings.mcp, &item.name) {
+                continue;
+            }
+            let clamped = crate::script_connectors::clamp_ask(item.ask);
+            asked.add_prefix(clamped, format!("{}__", item.name));
+        }
+    }
+    asked
+}
+
 fn fill<'a>(
     followed: &Followed,
     settings: &Settings,

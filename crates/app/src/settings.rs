@@ -451,6 +451,39 @@ impl Asked {
                     .any(|server| tool.starts_with(server.as_str()))
     }
 
+    /// Adds a server prefix under `ask` to this policy, clamping `Ask::Never` when requested.
+    pub(crate) fn add_prefix(&mut self, ask: Ask, prefix: String) {
+        let list = match ask {
+            Ask::Auto => &mut self.judged,
+            Ask::Changes => &mut self.changes,
+            Ask::Every => &mut self.every,
+            Ask::Never => return,
+        };
+        if !list.iter().any(|existing| existing == &prefix) {
+            list.push(prefix);
+        }
+    }
+
+    /// Combines two policies conservatively so tools are never temporarily unguarded during swaps.
+    pub(crate) fn union(&self, other: &Self) -> Self {
+        let merge = |a: &[String], b: &[String]| {
+            let mut out = a.to_vec();
+            for item in b {
+                if !out.contains(item) {
+                    out.push(item.clone());
+                }
+            }
+            out
+        };
+        Self {
+            tools: merge(&self.tools, &other.tools),
+            changes: merge(&self.changes, &other.changes),
+            every: merge(&self.every, &other.every),
+            judged_tools: merge(&self.judged_tools, &other.judged_tools),
+            judged: merge(&self.judged, &other.judged),
+        }
+    }
+
     /// Whether a call to `tool` waits for the owner. A server that asks about changes lets
     /// through the tools that `only_reads`; a server that asks every time and a tool that always
     /// waits let none through.

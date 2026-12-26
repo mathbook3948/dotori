@@ -23,6 +23,8 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::main_tools::connector_changes;
+use crate::main_tools::connector_shown;
 use crate::main_tools::routine_shown;
 use crate::permits::SUB_SESSION_ASK;
 use crate::routines;
@@ -50,6 +52,7 @@ const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
+const CONNECTOR_HIDDEN: [&str; 2] = [connector_shown::ASKED, connector_shown::SAVED];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
 
@@ -67,6 +70,9 @@ pub(crate) fn is_own(tool: &str) -> bool {
             | EDIT_INSTRUCTIONS
             | routines::ADD
             | routines::EDIT
+            | connector_changes::ADD
+            | connector_changes::EDIT
+            | connector_changes::REMOVE
             | SUB_SESSION_ASK
     ) || is_skill_tool(tool)
 }
@@ -236,6 +242,14 @@ pub(crate) fn field_label(key: &str) -> &str {
         routine_shown::SECRETS => chat.routine_secrets_field,
         routine_shown::TOOLS => chat.routine_tools_field,
         routine_shown::HOSTS => chat.routine_hosts_field,
+        connector_shown::NAME => chat.connector_name_field,
+        connector_shown::KIND => chat.connector_kind_field,
+        connector_shown::DESCRIPTION => chat.connector_description_field,
+        connector_shown::HOSTS => chat.connector_hosts_field,
+        connector_shown::SECRETS => chat.connector_secrets_field,
+        connector_shown::TOOLS => chat.connector_tools_field,
+        connector_shown::TEST => chat.connector_test_field,
+        connector_shown::NOTE => chat.connector_note_field,
         INPUT => chat.input_field,
         "job" => chat.job_field,
         "details" => chat.details_field,
@@ -271,6 +285,9 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         UPLOAD => &UPLOAD_HIDDEN,
         ACT_ON_DESKTOP => &ACT_HIDDEN,
         routines::ADD | routines::EDIT => &ROUTINE_HIDDEN,
+        connector_changes::ADD | connector_changes::EDIT | connector_changes::REMOVE => {
+            &CONNECTOR_HIDDEN
+        }
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
@@ -490,6 +507,9 @@ pub(crate) fn title(tool: &str) -> &'static str {
         EDIT_INSTRUCTIONS => chat.asking_to_change_instructions,
         routines::ADD => chat.asking_to_add_routine,
         routines::EDIT => chat.asking_to_change_routine,
+        connector_changes::ADD => chat.asking_to_add_connector,
+        connector_changes::EDIT => chat.asking_to_edit_connector,
+        connector_changes::REMOVE => chat.asking_to_remove_connector,
         SUB_SESSION_ASK => chat.asking_in_sub_session,
         _ => chat.asking,
     }

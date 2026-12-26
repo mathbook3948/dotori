@@ -346,6 +346,40 @@ impl MainTools {
         if lists_tools {
             self.listable(&draft.meta.tool_names)?;
         }
+        if let Some(connector_tools) = &self.connectors {
+            let connectors = Arc::clone(&connector_tools.connectors);
+            let tool_names = draft.meta.tool_names.clone();
+            let routine_hosts = draft.meta.hosts.clone();
+            tokio::task::spawn_blocking(move || {
+                for tool in &tool_names {
+                    let Some((server, _)) = tool.split_once("__") else {
+                        continue;
+                    };
+                    if let Ok(Some(connector)) = connectors.get(server) {
+                        let missing: Vec<&str> = connector
+                            .meta
+                            .hosts
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|host| {
+                                !routine_hosts
+                                    .iter()
+                                    .any(|allowed| allowed.eq_ignore_ascii_case(host))
+                            })
+                            .collect();
+                        if !missing.is_empty() {
+                            return Err(format!(
+                                "`{tool}` connects to {}; list those hosts in the routine's `hosts`",
+                                missing.join(", ")
+                            ));
+                        }
+                    }
+                }
+                Ok::<(), String>(())
+            })
+            .await
+            .map_err(|error| error.to_string())??;
+        }
         Ok((draft, lent))
     }
 

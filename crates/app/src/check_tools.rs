@@ -109,6 +109,7 @@ pub(crate) struct DaemonCheckToolbox {
     pub(crate) asking: Arc<Asking>,
     pub(crate) desktops: Arc<Desktops>,
     pub(crate) browser: Arc<BrowserRoute>,
+    pub(crate) connectors: Option<Arc<crate::script_connectors::ScriptConnectors>>,
 }
 
 impl DaemonCheckToolbox {
@@ -146,6 +147,7 @@ impl CheckToolbox for DaemonCheckToolbox {
             asking: Arc::clone(&self.asking),
             desktops: Arc::clone(&self.desktops),
             browser: Arc::clone(&self.browser),
+            connectors: self.connectors.clone(),
             listed: listed.to_vec(),
             hosts: hosts.to_vec(),
             mode,
@@ -159,6 +161,7 @@ struct OneRun {
     asking: Arc<Asking>,
     desktops: Arc<Desktops>,
     browser: Arc<BrowserRoute>,
+    connectors: Option<Arc<crate::script_connectors::ScriptConnectors>>,
     listed: Vec<String>,
     hosts: Vec<String>,
     mode: Mode,
@@ -187,7 +190,32 @@ impl OneRun {
                      that reads this PC cannot use it"
                 ))
             }
-            _ => Ok(()),
+            other => {
+                if let Some(connectors) = &self.connectors
+                    && let Some((server, _)) = other.split_once("__")
+                    && let Ok(Some(connector)) = connectors.get(server)
+                {
+                    let missing: Vec<&str> = connector
+                        .meta
+                        .hosts
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|host| {
+                            !self
+                                .hosts
+                                .iter()
+                                .any(|allowed| allowed.eq_ignore_ascii_case(host))
+                        })
+                        .collect();
+                    if !missing.is_empty() {
+                        return Err(format!(
+                            "`{other}` reaches {}, which must be listed in the routine's `hosts`",
+                            missing.join(", ")
+                        ));
+                    }
+                }
+                Ok(())
+            }
         }
     }
 

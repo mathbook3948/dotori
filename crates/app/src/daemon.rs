@@ -36,6 +36,8 @@ use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::relay::RelaySet;
+use dotori_mcp::tls::PublicTls;
+use dotori_mcp::tls::TlsDialer;
 use dotori_memory::Memory;
 use dotori_reach::Reach;
 
@@ -93,6 +95,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::ConnectorTools;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
@@ -112,6 +115,8 @@ use crate::routines;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
 use crate::screen_relay::ScreenRelay;
+use crate::script_connectors;
+use crate::script_connectors::ScriptConnectors;
 use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
@@ -395,8 +400,11 @@ pub(crate) async fn serve(
     for problem in wrong.iter().chain(&failed) {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
+    let script_connectors = ScriptConnectors::of(&home);
+    let _script_watch = Arc::clone(&script_connectors).watch();
+    let tls: Arc<dyn TlsDialer> = Arc::new(PublicTls);
     let relayed = connected.tools();
-    let asked = live::asked(&relay_settings);
+    let asked = live::asked_with_scripts(&relay_settings, &script_connectors);
     let forget_copies: Arc<OnceLock<Arc<Copies>>> = Arc::default();
     let forget_agent: Arc<Mutex<Option<Forgets>>> = Arc::default();
     let forget: Arc<dyn Tool> = Arc::new(Forget {
@@ -429,6 +437,18 @@ pub(crate) async fn serve(
     );
     asking.judged_by(judge);
     let asking = Arc::new(asking);
+    let script_reloader = Arc::new(relays::ScriptReloader {
+        settings: home.settings(),
+        vault: Arc::clone(&vault),
+        connectors: Arc::clone(&script_connectors),
+        guarded: Arc::clone(&guarded),
+        asking: Arc::clone(&asking),
+        web: Arc::clone(&web),
+        tls: Arc::clone(&tls),
+        lock: tokio::sync::Mutex::new(()),
+    });
+    script_reloader.sync().await;
+    let _script_reload_watch = Arc::clone(&script_reloader).watch();
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         build_sub_sessions(&settings),
@@ -438,6 +458,7 @@ pub(crate) async fn serve(
         asking: Arc::clone(&asking),
         desktops: Arc::clone(&desktops),
         browser: Arc::clone(&browser),
+        connectors: Some(Arc::clone(&script_connectors)),
     });
     tokio::spawn(memory_screen::take_back_splits(
         app.splits(),
@@ -471,6 +492,7 @@ pub(crate) async fn serve(
         Arc::clone(&asking),
         Arc::clone(&own),
         Arc::clone(&connected),
+        Arc::clone(&script_reloader),
         store.clone(),
     );
     {
@@ -523,6 +545,13 @@ pub(crate) async fn serve(
         let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
         Arc::new(move || asking.cards_wait() || forms.waits())
     });
+    let sync_reload = {
+        let reloader = Arc::clone(&script_reloader);
+        Arc::new(move || {
+            let reloader = Arc::clone(&reloader);
+            Box::pin(async move { reloader.sync().await }) as dotori_core::BoxFuture<'static, ()>
+        })
+    };
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn: Arc::clone(&turn),
         memory: Arc::clone(&memory),
@@ -542,6 +571,16 @@ pub(crate) async fn serve(
             routines: Arc::clone(&routines),
             turn,
             deliver: topic_deliver,
+        })),
+        connectors: Some(Arc::new(ConnectorTools {
+            connectors: Arc::clone(&script_connectors),
+            settings: home.settings(),
+            vault: Arc::clone(&vault),
+            store: store.clone(),
+            asking: Arc::clone(&asking),
+            web: Arc::clone(&web),
+            tls: Arc::clone(&tls),
+            reload: sync_reload,
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -696,6 +735,10 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
+        tokio::spawn(script_connectors::replication::share(
+            Arc::clone(&script_connectors),
+            Arc::clone(&linked.hub),
+        ));
         tokio::spawn(topics::share(Arc::clone(&topics), Arc::clone(&linked.hub)));
         tokio::spawn(usage::share(Arc::clone(&usage), Arc::clone(&linked.hub)));
         let (words_tx, words) = mpsc::unbounded_channel::<Heard>();
@@ -737,6 +780,7 @@ pub(crate) async fn serve(
                 seats,
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
+                script_connectors: Arc::clone(&script_connectors),
                 topics: Arc::clone(&topics),
                 usage: Arc::clone(&usage),
                 copies,

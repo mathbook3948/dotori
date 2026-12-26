@@ -1,0 +1,439 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use dotori_connectors::channel::app::AppChannel;
+use dotori_core::BoxFuture;
+use dotori_core::conversation::Entry;
+use dotori_core::conversation::ThreadRef;
+use dotori_core::id::ChannelId;
+use dotori_core::id::ExternalMessageId;
+use dotori_core::id::ExternalUserId;
+use dotori_core::message::Address;
+use dotori_core::message::Content;
+use dotori_core::message::Message;
+use dotori_core::message::Place;
+use dotori_core::message::Role;
+use dotori_core::message::Sender;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolOutput;
+use dotori_core::tool::ToolSpec;
+use dotori_core::tool::Toolbox;
+use dotori_mcp::fetch::WebAnswer;
+use dotori_mcp::fetch::WebRequest;
+use dotori_mcp::routine::Web;
+use dotori_mcp::routine::WebFuture;
+use dotori_mcp::tls::NoTls;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::asked;
+use crate::confirm::Asking;
+use crate::grants;
+use crate::home::Home;
+use crate::pc_store::PcStore;
+use crate::room_cards::RoomCards;
+use crate::script_connectors::ScriptConnectors;
+use crate::secrets;
+use crate::settings::Ask;
+use crate::settings::Asked;
+use crate::settings::RelaySettings;
+use crate::settings::Settings;
+use crate::vault::Vault;
+
+use super::ADD;
+use super::ConnectorTools;
+use super::EDIT;
+use super::LIST;
+use super::OwnerTurn;
+use super::READ;
+use super::REMOVE;
+use super::shown;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "dotori-{tag}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Nothing;
+
+impl Toolbox for Nothing {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Ok(ToolOutput::from("ok")) })
+    }
+}
+
+struct StaticWeb(String);
+
+impl Web for StaticWeb {
+    fn send(&self, _request: WebRequest) -> WebFuture<'_> {
+        let body = self.0.clone();
+        Box::pin(async move {
+            Ok(WebAnswer {
+                status: 200,
+                headers: Vec::new(),
+                body,
+                elsewhere: None,
+            })
+        })
+    }
+}
+
+struct Harness {
+    _dir: TempDir,
+    home: Home,
+    tools: ConnectorTools,
+    vault: Arc<Vault>,
+    asking: Arc<Asking>,
+    reloads: Arc<AtomicUsize>,
+    lines: tokio::sync::broadcast::Receiver<dotori_connectors::channel::app::Published>,
+    owner: OwnerTurn,
+}
+
+fn owner_entry(role: Role) -> Entry {
+    Entry::Heard {
+        thread: ThreadRef::new(0),
+        message: Message {
+            id: ExternalMessageId::new("m"),
+            address: Address {
+                channel: ChannelId::parse("app").expect("valid"),
+                place: Place::new("main"),
+            },
+            sender: Sender {
+                id: ExternalUserId::new("u"),
+                name: String::from("owner"),
+                role,
+            },
+            content: Content::parse("manage connectors").expect("non-empty"),
+            audience: None,
+            at: None,
+            host: None,
+            pc: None,
+        },
+    }
+}
+
+fn harness(tag: &str) -> Harness {
+    let dir = TempDir::new(tag);
+    let home = Home::closed(dir.0.clone()).expect("home");
+    let vault = Arc::new(Vault::without_keychain(&dir.0));
+    let connectors = ScriptConnectors::of(&home);
+    let store = PcStore::new(&home);
+    let (app, _) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let asking = Arc::new(Asking::new(
+        Asked::default(),
+        Arc::new(Nothing),
+        Arc::clone(&app),
+        RoomCards::new(Arc::clone(&app)).0,
+    ));
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let reloads_ref = Arc::clone(&reloads);
+    let reload = Arc::new(move || {
+        reloads_ref.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {}) as BoxFuture<'static, ()>
+    });
+    let tools = ConnectorTools {
+        connectors,
+        settings: home.settings(),
+        vault: Arc::clone(&vault),
+        store,
+        asking: Arc::clone(&asking),
+        web: Arc::new(StaticWeb(String::from(r#"{"status":"ok"}"#))),
+        tls: Arc::new(NoTls),
+        reload,
+    };
+    let owner = OwnerTurn::default();
+    owner.heard(None, &[owner_entry(Role::Owner)]);
+    Harness {
+        _dir: dir,
+        home,
+        tools,
+        vault,
+        asking,
+        reloads,
+        lines: app.published(),
+        owner,
+    }
+}
+
+fn call(name: &str, input: Value) -> ToolCall {
+    ToolCall {
+        id: ToolCallId::new("c"),
+        name: String::from(name),
+        input: input.to_string(),
+    }
+}
+
+impl Harness {
+    async fn ask(&mut self, name: &str, input: Value) -> (u64, Value) {
+        let waits = self
+            .tools
+            .run(&self.owner, call(name, input))
+            .await
+            .expect("card opens");
+        assert!(waits.waits_for_owner, "{}", waits.text);
+        loop {
+            let published = tokio::time::timeout(Duration::from_secs(5), self.lines.recv())
+                .await
+                .expect("in time")
+                .expect("published");
+            if let Ok(dotori_link::window::ToWindow::Ask { id, input, .. }) =
+                serde_json::from_str(&published.line)
+            {
+                return (id, serde_json::from_str(&input).expect("card fields"));
+            }
+        }
+    }
+
+    async fn decide(&self, id: u64, ok: bool) -> String {
+        self.asking.decide(id, ok).await.expect("waiting").text
+    }
+}
+
+#[tokio::test]
+async fn add_edit_list_read_and_remove_script_connector_through_approval_cards() {
+    let mut h = harness("sc-chat-flow");
+    secrets::keep(
+        &h.vault,
+        "mail_pw",
+        "super-secret-value-123",
+        &[String::from("api.mail.example")],
+    )
+    .expect("secret kept");
+
+    let non_owner = OwnerTurn::default();
+    non_owner.heard(None, &[owner_entry(Role::Other)]);
+    let err = h
+        .tools
+        .run(
+            &non_owner,
+            call(
+                ADD,
+                json!({
+                    "name": "mail",
+                    "description": "Mail API",
+                    "hosts": ["api.mail.example"],
+                    "tools": [{ "name": "inbox", "description": "Read inbox", "readOnly": true }],
+                    "code": "async function call() { return {}; }"
+                }),
+            ),
+        )
+        .await
+        .expect_err("non-owner cannot add connector");
+    assert!(!err.detail.is_empty());
+
+    let write_test_err = h
+        .tools
+        .run(
+            &h.owner,
+            call(
+                ADD,
+                json!({
+                    "name": "mail",
+                    "description": "Mail API",
+                    "hosts": ["api.mail.example"],
+                    "tools": [{ "name": "send", "description": "Send mail", "readOnly": false }],
+                    "code": "async function call() { return {}; }",
+                    "test": { "tool": "send", "input": {} }
+                }),
+            ),
+        )
+        .await
+        .expect_err("write tool trial must be rejected");
+    assert!(write_test_err.detail.contains("readOnly: true"));
+
+    let (id, fields) = h
+        .ask(
+            ADD,
+            json!({
+                "name": "mail",
+                "description": "Mail API",
+                "hosts": ["api.mail.example"],
+                "secrets": ["mail_pw"],
+                "tools": [
+                    { "name": "inbox", "description": "Read inbox", "readOnly": true },
+                    { "name": "send", "description": "Send mail", "readOnly": false }
+                ],
+                "code": "async function call(t, i, { fetch, vault }) { const r = await fetch('https://api.mail.example/inbox', { headers: { Authorization: 'Bearer ' + vault('mail_pw').secret() } }); return await r.json(); }",
+                "test": { "tool": "inbox", "input": {} }
+            }),
+        )
+        .await;
+    assert_eq!(fields[shown::NAME], "mail");
+    assert!(fields[shown::TEST].as_str().unwrap().contains("inbox"));
+    let (shown_pairs, _) = asked::asked_fields(ADD, &fields.to_string(), true);
+    assert!(
+        shown_pairs
+            .iter()
+            .all(|(_, value)| !value.contains("async function call")),
+        "hidden card fields must not leak code: {shown_pairs:?}"
+    );
+    assert!(h.tools.connectors.get("mail").expect("get").is_none());
+
+    let added = h.decide(id, true).await;
+    assert!(added.contains("Added script connector `mail`"), "{added}");
+    assert!(added.contains("\"status\": \"ok\""), "{added}");
+    assert_eq!(h.reloads.load(Ordering::SeqCst), 1);
+
+    let first_connector = h.tools.connectors.get("mail").expect("get").expect("saved");
+    let first_grant = first_connector.grant_key.clone();
+    assert!(grants::connector_granted(&h.vault, &first_grant).expect("granted"));
+
+    let listed = h
+        .tools
+        .run(&h.owner, call(LIST, json!({})))
+        .await
+        .expect("list")
+        .text;
+    assert!(
+        listed.contains("mail [script, active, ask: changes]"),
+        "{listed}"
+    );
+    assert!(listed.contains("mail__inbox (read-only)"), "{listed}");
+    assert!(listed.contains("mail__send (write)"), "{listed}");
+
+    let source = h
+        .tools
+        .run(&h.owner, call(READ, json!({ "name": "mail" })))
+        .await
+        .expect("read")
+        .text;
+    assert!(source.contains("const meta ="), "{source}");
+
+    let (edit_id, _) = h
+        .ask(
+            EDIT,
+            json!({
+                "name": "mail",
+                "description": "Updated Mail API"
+            }),
+        )
+        .await;
+    let edited = h.decide(edit_id, true).await;
+    assert!(
+        edited.contains("Updated script connector `mail`"),
+        "{edited}"
+    );
+    assert_eq!(h.reloads.load(Ordering::SeqCst), 2);
+    let updated = h.tools.connectors.get("mail").expect("get").expect("saved");
+    assert_eq!(updated.meta.description, "Updated Mail API");
+    assert_eq!(updated.meta.tools.len(), 2);
+    assert!(grants::connector_granted(&h.vault, &updated.grant_key).expect("new grant"));
+    assert!(
+        !grants::connector_granted(&h.vault, &first_grant).expect("old grant removed"),
+        "superseded grant key should be cleaned up"
+    );
+
+    let (stale_edit_id, _) = h
+        .ask(
+            EDIT,
+            json!({
+                "name": "mail",
+                "description": "Stale edit"
+            }),
+        )
+        .await;
+    let path = h.home.connector_files().join("mail.js");
+    let original_disk = std::fs::read_to_string(&path).expect("disk");
+    std::fs::write(&path, format!("{original_disk}\n/* changed */")).expect("tamper");
+    let stale_result = h.decide(stale_edit_id, true).await;
+    assert!(
+        stale_result.contains("not what the owner saw"),
+        "anti-TOCTOU must reject stale edit: {stale_result}"
+    );
+    std::fs::write(&path, &original_disk).expect("restore");
+
+    let (remove_id, remove_fields) = h.ask(REMOVE, json!({ "name": "mail" })).await;
+    assert_eq!(remove_fields[shown::NAME], "mail");
+    let removed = h.decide(remove_id, true).await;
+    assert!(
+        removed.contains("Removed script connector `mail`"),
+        "{removed}"
+    );
+    assert!(h.tools.connectors.get("mail").expect("get").is_none());
+    assert!(!grants::connector_granted(&h.vault, &updated.grant_key).expect("grant gone"));
+}
+
+#[tokio::test]
+async fn remove_connector_removes_mcp_connector_and_its_vault_secrets() {
+    let mut h = harness("mcp-chat-remove");
+    h.vault
+        .set("connector:linear#1", "lin_secret", 1)
+        .expect("token");
+    h.vault
+        .set("connector:other#1", "keep_me", 1)
+        .expect("other token");
+    Settings::change_part(&h.home.settings(), "mcp", |settings| {
+        settings.mcp = vec![
+            RelaySettings {
+                name: String::from("linear"),
+                url: Some(String::from("https://mcp.linear.example")),
+                token_name: Some(String::from("connector:linear#1")),
+                ask: Ask::Changes,
+                ..RelaySettings::default()
+            },
+            RelaySettings {
+                name: String::from("other"),
+                url: Some(String::from("https://mcp.other.example")),
+                token_name: Some(String::from("connector:other#1")),
+                ask: Ask::Auto,
+                ..RelaySettings::default()
+            },
+        ];
+    })
+    .expect("saved settings");
+
+    let conflict_err = h
+        .tools
+        .run(
+            &h.owner,
+            call(
+                ADD,
+                json!({
+                    "name": "linear",
+                    "description": "Duplicate",
+                    "hosts": ["api.linear.example"],
+                    "tools": [{ "name": "list", "description": "List", "readOnly": true }],
+                    "code": "async function call() { return {}; }"
+                }),
+            ),
+        )
+        .await
+        .expect_err("MCP name conflict must be rejected");
+    assert!(conflict_err.detail.contains("already exists"));
+
+    let (id, fields) = h.ask(REMOVE, json!({ "name": "linear" })).await;
+    assert_eq!(fields[shown::NAME], "linear");
+    let out = h.decide(id, true).await;
+    assert!(out.contains("Removed MCP connector `linear`"), "{out}");
+
+    let settings = Settings::load(&h.home.settings()).expect("settings");
+    assert_eq!(settings.mcp.len(), 1);
+    assert_eq!(settings.mcp[0].name, "other");
+    assert_eq!(h.vault.get("connector:linear#1").expect("read"), None);
+    assert!(h.vault.get("connector:other#1").expect("read").is_some());
+}

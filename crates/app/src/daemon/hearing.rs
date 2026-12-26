@@ -33,6 +33,8 @@ use crate::replication::Replication;
 use crate::routines;
 use crate::routines::Routines;
 use crate::screen_relay::ScreenRelay;
+use crate::script_connectors;
+use crate::script_connectors::ScriptConnectors;
 use crate::settings_copies::SettingsCopies;
 use crate::skills;
 use crate::skills::Skills;
@@ -66,6 +68,7 @@ pub(super) struct Hearers {
     pub(super) seats: Arc<Seats>,
     pub(super) routines: Arc<Routines>,
     pub(super) skills: Arc<Skills>,
+    pub(super) script_connectors: Arc<ScriptConnectors>,
     pub(super) topics: Arc<Topics>,
     pub(super) usage: Arc<Usage>,
     pub(super) copies: Arc<Copies>,
@@ -123,6 +126,13 @@ impl Hearers {
                 continue;
             }
             if skills::hear(&self.skills, &self.linked.hub, &heard) {
+                continue;
+            }
+            if script_connectors::replication::hear(
+                &self.script_connectors,
+                &self.linked.hub,
+                &heard,
+            ) {
                 continue;
             }
             if topics::hear(&self.topics, &self.app, &self.linked.hub, &heard) {

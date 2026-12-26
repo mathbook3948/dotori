@@ -197,6 +197,7 @@ pub(crate) struct Outcome {
 /// share is neither listed nor run.
 pub(crate) struct Guarded {
     tools: RwLock<Arc<[Arc<dyn Tool>]>>,
+    scripts: RwLock<Arc<[Arc<dyn Tool>]>>,
     pub(crate) rest: Arc<dyn Toolbox>,
 }
 
@@ -204,6 +205,7 @@ impl Guarded {
     pub(crate) fn new(tools: Vec<Arc<dyn Tool>>, rest: Arc<dyn Toolbox>) -> Self {
         Self {
             tools: RwLock::new(tools.into()),
+            scripts: RwLock::new(Vec::new().into()),
             rest,
         }
     }
@@ -216,13 +218,30 @@ impl Guarded {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools.into();
     }
 
+    /// Replaces the script connector tools independently of relayed MCP servers.
+    pub(crate) fn swap_scripts(&self, tools: Vec<Arc<dyn Tool>>) {
+        *self
+            .scripts
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools.into();
+    }
+
     fn relayed(&self) -> Arc<[Arc<dyn Tool>]> {
-        Arc::clone(
-            &self
-                .tools
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        )
+        let own_and_mcp = self
+            .tools
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let scripts = self
+            .scripts
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if scripts.is_empty() {
+            return Arc::clone(&own_and_mcp);
+        }
+        let mut combined = Vec::with_capacity(own_and_mcp.len() + scripts.len());
+        combined.extend(own_and_mcp.iter().cloned());
+        combined.extend(scripts.iter().cloned());
+        combined.into()
     }
 
     fn pick(&self, name: &str) -> Pick {
@@ -381,6 +400,14 @@ impl Asking {
     /// A number no other call this dotori asks about has.
     pub(crate) fn next_id(&self) -> u64 {
         self.next.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// Returns a snapshot of the active ask policy.
+    pub(crate) fn current_asked(&self) -> Asked {
+        self.asked
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Changes which calls wait for the owner, as when the settings name other tools.
