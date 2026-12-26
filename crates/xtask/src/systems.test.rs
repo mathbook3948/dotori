@@ -719,3 +719,28 @@ fn workspace_graph_loads_from_the_real_repository() {
     assert!(core_affected.contains("dotori-mobile-ffi"));
     assert!(!core_affected.contains("xtask"));
 }
+
+#[test]
+fn check_workflow_scope_outputs_and_references_match_format_outputs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let yaml = std::fs::read_to_string(root.join(".github/workflows/check.yml"))
+        .expect("read .github/workflows/check.yml");
+    let contract = crate::workflow_contract::WorkflowContract::parse(&yaml);
+    let graph = WorkspaceGraph::load(&root).expect("load workspace metadata");
+
+    let full_keys =
+        crate::workflow_contract::output_keys(&CheckScope::full_workspace().format_outputs(&graph));
+    let guards_keys =
+        crate::workflow_contract::output_keys(&CheckScope::guards_only().format_outputs(&graph));
+
+    assert_eq!(full_keys, guards_keys);
+    assert!(!contract.scope_outputs.is_empty());
+    assert_eq!(full_keys, contract.scope_outputs);
+    assert!(!contract.scope_output_refs.is_empty());
+    for referenced in &contract.scope_output_refs {
+        assert!(
+            full_keys.contains(referenced),
+            "check.yml references needs.scope.outputs.{referenced}, which CheckScope::format_outputs does not emit"
+        );
+    }
+}
