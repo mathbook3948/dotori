@@ -1,6 +1,8 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use dotori_secret::Secret;
+
 use super::*;
 
 struct Prices {

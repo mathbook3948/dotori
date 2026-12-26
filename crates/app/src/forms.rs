@@ -84,18 +84,20 @@ impl Forms {
                 "Shows the owner a card in the chat window to add something to dotori that only \
                  they may give. Call it only when the owner asked for it, or asked for something \
                  that needs it.\n\
-                 - `secret`: a secret that routine checks send with `vault(name)`: an API token, \
-                 or an id and password with `login`. The owner types it on the card and it goes \
-                 to the vault: you never see it. Name it as the owner knows the service, such as \
-                 `todoist`, and give the hosts it may be sent to, each one exact name such as \
-                 `api.todoist.com`. An id and password go to the one host of the site, and the \
-                 browser can log in with them too. A secret of the same name is replaced, and the \
-                 card shows the owner the hosts it went to.\n\
-                 - `connector`: an MCP server, by its Streamable HTTP `address`, under a `name` \
-                 of lowercase letters, digits, `_` and `-` that prefixes its tools. Set `token` \
-                 when the server takes a token the owner makes on its site; otherwise the owner \
-                 signs in to it in the browser when it asks for that. Its tools come once it is \
-                 added.",
+                 - `secret`: a secret that routine checks and script connectors send with \
+                 `vault(name)`: an API token, or an id and password with `login`. The owner types \
+                 it on the card and it goes to the vault: you never see it. Name it as the owner \
+                 knows the service, such as `todoist`, and give the hosts it may be sent to, each \
+                 one exact name such as `api.todoist.com` or `imap.gmail.com`. An id and password \
+                 go to the one host of the site, and the browser can log in with them too. A \
+                 secret of the same name is replaced, and the card shows the owner the hosts it \
+                 went to.\n\
+                 - `connector`: an external MCP server, by its Streamable HTTP `address`, under a \
+                 `name` of lowercase letters, digits, `_` and `-` that prefixes its tools. Set \
+                 `token` when the server takes a token the owner makes on its site; otherwise the \
+                 owner signs in to it in the browser when it asks for that. For a custom HTTP API \
+                 or implicit-TLS protocol (such as IMAP) without an external MCP server, use \
+                 `add_connector` instead. To delete any connector, use `remove_connector`.",
             ),
             input_schema: json!({
                 "type": "object",

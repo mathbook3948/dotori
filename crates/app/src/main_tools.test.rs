@@ -81,6 +81,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         leave: None,
         rooms: None,
         topics: None,
+        connectors: None,
         shared,
     }
 }
@@ -1409,7 +1410,13 @@ fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
             "a change that opens no vault and calls no tool waits for no card: {name}"
         );
     }
-    for name in [LIST_ROUTINES, LIST_VAULT, "search_web"] {
+    for name in [
+        LIST_ROUTINES,
+        LIST_VAULT,
+        connector_changes::LIST,
+        connector_changes::READ,
+        "search_web",
+    ] {
         assert!(!tools.holds_words(&call(name, json!({}))), "{name}");
     }
 }

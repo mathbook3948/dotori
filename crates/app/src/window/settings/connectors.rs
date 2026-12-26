@@ -284,7 +284,108 @@ impl SettingsView {
                 .folds(editing, |form| self.connector_form(theme, window, cx, form))
             })
             .collect();
-        let mine = (!self.connectors.is_empty()).then(|| {
+        let mut mine_rows = mine_rows;
+        for item in &self.script_listing.connectors {
+            let name = item.name.clone();
+            let key = format!("script-connector-{name}");
+            let folded = self.script_fold.find(&key, cx);
+            let open = folded.as_ref().is_some_and(Folded::opens);
+            let mark = table::Mark::picture_or_letter(None, &item.name);
+            let under = item.meta.hosts.join(", ");
+            let conflict = connector_add::taken_by_mcp(&self.connectors, &item.name);
+            let approved = self.kept.contains(&item.grant_name);
+            let status_line = if conflict {
+                Some(
+                    div()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(said.connector_conflict),
+                )
+            } else if !approved {
+                Some(
+                    div()
+                        .text_xs()
+                        .text_color(theme.warn)
+                        .child(said.connector_needs_approval),
+                )
+            } else {
+                None
+            };
+            let current_ask = crate::script_connectors::clamp_ask(item.ask);
+            let forget = table::remove(
+                theme,
+                SharedString::from(format!("forget-script-connector-{name}")),
+                said.connector_remove,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| {
+                    view.remove_script_connector(&name, cx);
+                    cx.stop_propagation();
+                }
+            }));
+            mine_rows.push(
+                Row::new(
+                    key.clone(),
+                    vec![
+                        table::named(theme, &mark, &item.name, item.meta.description.as_str()),
+                        table::said(under, theme.muted),
+                    ],
+                )
+                .removed_by(forget)
+                .opens(cx.listener(move |view, _, _, cx| {
+                    view.slides.remove(SCRIPT_CONNECTOR_ASK);
+                    if open {
+                        view.script_fold.close_all(cx);
+                    } else {
+                        view.connector_form.close_all(cx);
+                        view.script_fold.open_only(
+                            key.clone(),
+                            ScriptFold {
+                                name: name.clone(),
+                                ask: current_ask,
+                            },
+                            cx,
+                        );
+                    }
+                    cx.notify();
+                }))
+                .below(status_line.map(|line| line.into_any_element()))
+                .folds(folded, |fold| {
+                    self.script_connector_fold(theme, window, cx, fold)
+                }),
+            );
+        }
+        for broken in &self.script_listing.broken {
+            let name = broken.name.clone();
+            let key = format!("script-connector-broken-{name}");
+            let mark = table::Mark::picture_or_letter(None, &broken.name);
+            let forget = table::remove(
+                theme,
+                SharedString::from(format!("forget-script-connector-{name}")),
+                said.connector_remove,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener({
+                let name = name.clone();
+                move |view, _, _, cx| {
+                    view.remove_script_connector(&name, cx);
+                    cx.stop_propagation();
+                }
+            }));
+            mine_rows.push(
+                Row::new(
+                    key,
+                    vec![
+                        table::named(theme, &mark, &broken.name, ""),
+                        table::said(said.connector_broken, theme.danger),
+                    ],
+                )
+                .removed_by(forget),
+            );
+        }
+        let mine = (!mine_rows.is_empty()).then(|| {
             table(
                 theme,
                 &[
@@ -316,6 +417,116 @@ impl SettingsView {
                 .map(|note| div().text_xs().text_color(theme.danger).child(note)),
         )
     }
+
+    fn script_connector_fold(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+        fold: &ScriptFold,
+    ) -> Div {
+        let said = &words().settings;
+        let current_ask = self
+            .script_listing
+            .connectors
+            .iter()
+            .find(|item| item.name == fold.name)
+            .map_or(fold.ask, |item| {
+                crate::script_connectors::clamp_ask(item.ask)
+            });
+        let choices = [Ask::Auto, Ask::Changes, Ask::Every];
+        let chosen = choices
+            .iter()
+            .position(|choice| *choice == current_ask)
+            .unwrap_or(1);
+        let options = choices
+            .into_iter()
+            .map(|choice| {
+                let picked = choice == current_ask;
+                let target = fold.name.clone();
+                let label: SharedString = choice.word().into();
+                let button = super::fields::segment(
+                    theme,
+                    format!("script-ask-{}-{}", fold.name, choice.id()),
+                    label.clone(),
+                    picked,
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if choice != current_ask {
+                        view.slid(SCRIPT_CONNECTOR_ASK, chosen);
+                        view.set_script_connector_ask(&target, choice, cx);
+                    }
+                    cx.stop_propagation();
+                }));
+                (label, button)
+            })
+            .collect();
+        div().flex().flex_col().gap_4().child(form::row_track(
+            theme,
+            said.connector_ask,
+            self.track(theme, window, SCRIPT_CONNECTOR_ASK, chosen, options),
+        ))
+    }
+
+    fn set_script_connector_ask(&mut self, name: &str, ask: Ask, cx: &mut Context<Self>) {
+        self.connector_note =
+            match self
+                .script_connectors
+                .set_ask(name, ask, dotori_core::clock::now_ms())
+            {
+                Ok(saved_ask) => {
+                    if let Ok(listing) = self.script_connectors.list() {
+                        self.script_listing = listing;
+                    }
+                    if let Some(fold) = self.script_fold.get_mut()
+                        && fold.name == name
+                    {
+                        fold.ask = saved_ask;
+                    }
+                    None
+                }
+                Err(error) => Some(SharedString::from(error)),
+            };
+        cx.notify();
+    }
+
+    fn remove_script_connector(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.connector_note = match self
+            .script_connectors
+            .remove(name, dotori_core::clock::now_ms())
+        {
+            Ok(prior_grant) => {
+                if let Ok(listing) = self.script_connectors.list() {
+                    self.script_listing = listing;
+                }
+                if let Some(old_key) = prior_grant {
+                    let still_used = self
+                        .script_listing
+                        .connectors
+                        .iter()
+                        .any(|item| item.grant_name == old_key);
+                    if !still_used {
+                        let _ = crate::grants::remove_connector_grant(&self.vault, &old_key);
+                    }
+                }
+                self.script_fold
+                    .close(&format!("script-connector-{name}"), cx);
+                self.slides.remove(SCRIPT_CONNECTOR_ASK);
+                if let Ok(kept) = self.vault.names() {
+                    self.kept = kept;
+                }
+                None
+            }
+            Err(error) => Some(SharedString::from(error)),
+        };
+        cx.notify();
+    }
+}
+
+pub(super) struct ScriptFold {
+    pub(super) name: String,
+    pub(super) ask: Ask,
 }
 
 struct ClientFields {
@@ -450,3 +661,4 @@ fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State>
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";
+const SCRIPT_CONNECTOR_ASK: &str = "script-connector-ask";

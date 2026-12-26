@@ -147,6 +147,8 @@ fn toolshed() -> Toolshed {
             asking,
             desktops,
             browser,
+            connectors: None,
+            settings: None,
         },
         inner,
         tabs,
@@ -435,4 +437,76 @@ async fn a_check_that_reads_nothing_of_this_pc_still_runs_browser_code() {
         .call("run_in_browser", json!({ "code": "1" }))
         .await
         .expect("ran");
+}
+
+#[tokio::test]
+async fn a_check_can_call_a_script_connector_only_when_its_hosts_are_in_routine_hosts() {
+    let dir = std::env::temp_dir().join(format!(
+        "dotori-check-sc-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let home = crate::home::Home::closed(dir.clone()).expect("home");
+    let connectors = crate::script_connectors::ScriptConnectors::of(&home);
+    let meta = crate::script_connectors::ConnectorMeta {
+        name: String::from("mail"),
+        description: String::from("Mail IMAP"),
+        hosts: vec![String::from("imap.gmail.com")],
+        vault_names: Vec::new(),
+        tools: vec![crate::script_connectors::file::ToolDef {
+            name: String::from("read"),
+            description: String::from("Read inbox"),
+            read_only: true,
+            input: json!({ "type": "object", "properties": {} }),
+        }],
+    };
+    let source =
+        crate::script_connectors::file::format(&meta, "async function call() { return {}; }");
+    let draft = crate::script_connectors::Draft {
+        name: String::from("mail"),
+        meta,
+        source,
+        base_hash: None,
+    };
+    connectors.save(&draft, 1000).expect("saved");
+
+    let mut shed = toolshed();
+    shed.toolbox.connectors = Some(connectors);
+
+    let denied_tools = shed
+        .toolbox
+        .tools_for(
+            &names(&["read_desktop", "mail__read"]),
+            &names(&["other.example.com"]),
+            Mode::Run,
+        )
+        .expect("opened");
+    denied_tools
+        .call("read_desktop", json!({}))
+        .await
+        .expect("read");
+    let refused = denied_tools.call("mail__read", json!({})).await;
+    assert!(
+        matches!(&refused, Err(CheckFailure::Failed(why)) if why.contains("imap.gmail.com")),
+        "missing script connector host must be rejected: {refused:?}"
+    );
+
+    let allowed_tools = shed
+        .toolbox
+        .tools_for(
+            &names(&["read_desktop", "mail__read"]),
+            &names(&["imap.gmail.com"]),
+            Mode::Run,
+        )
+        .expect("opened");
+    allowed_tools
+        .call("read_desktop", json!({}))
+        .await
+        .expect("read");
+    allowed_tools
+        .call("mail__read", json!({}))
+        .await
+        .expect("listed script connector host is allowed");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

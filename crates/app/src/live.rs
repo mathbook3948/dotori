@@ -351,6 +351,37 @@ pub(crate) fn asked(settings: &Settings) -> Asked {
     asked
 }
 
+/// Combines an active MCP `Asked` policy with the clamped ask policy of every non-colliding
+/// script connector in `listing`.
+pub(crate) fn asked_from_listing(
+    mcp_asked: &Asked,
+    mcp: &[crate::settings::RelaySettings],
+    listing: &crate::script_connectors::Listing,
+) -> Asked {
+    let mut asked = mcp_asked.clone();
+    for item in &listing.connectors {
+        if crate::connector_add::taken_by_mcp(mcp, &item.name) {
+            continue;
+        }
+        let clamped = crate::script_connectors::clamp_ask(item.ask);
+        asked.add_prefix(clamped, format!("{}__", item.name));
+    }
+    asked
+}
+
+/// Combines `asked(settings)` with the clamped ask policy of every non-colliding script connector.
+pub(crate) fn asked_with_scripts(
+    settings: &Settings,
+    connectors: &crate::script_connectors::ScriptConnectors,
+) -> Result<Asked, String> {
+    let listing = connectors.list()?;
+    Ok(asked_from_listing(
+        &self::asked(settings),
+        &settings.mcp,
+        &listing,
+    ))
+}
+
 fn fill<'a>(
     followed: &Followed,
     settings: &Settings,

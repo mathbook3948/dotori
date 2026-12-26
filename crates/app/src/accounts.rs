@@ -371,7 +371,7 @@ fn told(sites: &[Site], named: &[Named]) -> Option<String> {
              their values only there and never shows them.\n{}",
             lines.join("\n")
         ));
-        next.push("A routine's check opens a secret with `vault(name)`.");
+        next.push("A routine's check or a script connector opens a secret with `vault(name)`.");
     }
     (!listed.is_empty()).then(|| {
         Told::happened(listed.join("\n\n"))

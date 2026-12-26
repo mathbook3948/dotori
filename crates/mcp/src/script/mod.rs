@@ -4,3 +4,5 @@
 pub(crate) mod engine;
 mod quickjs;
 pub(crate) mod value;
+
+pub(crate) use quickjs::check_syntax;

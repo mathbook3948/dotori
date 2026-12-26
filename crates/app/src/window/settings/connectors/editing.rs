@@ -1,6 +1,5 @@
 //! Picking, adding, editing and removing a connector, and settling what its form sent.
 
-use dotori_core::clock::now_ms;
 use dotori_mcp::oauth::Credential;
 use dotori_secret::Secret;
 use gpui::Context;
@@ -32,7 +31,10 @@ use super::ConnectorForm;
 impl SettingsView {
     pub(in crate::window::settings) fn picks_connector(&self) -> bool {
         self.connector_form.get().is_none()
-            && (self.connector_picking || self.connectors.is_empty())
+            && (self.connector_picking
+                || (self.connectors.is_empty()
+                    && self.script_listing.connectors.is_empty()
+                    && self.script_listing.broken.is_empty()))
     }
 
     pub(in crate::window::settings) fn pick_connector(
@@ -130,6 +132,7 @@ impl SettingsView {
             signing: None,
             editing,
         };
+        self.script_fold.close_all(cx);
         self.connector_form.open_only(key, form, cx);
         self.connector_note = None;
         self.connector_bad = None;
@@ -329,20 +332,11 @@ impl SettingsView {
         name: &str,
         cx: &mut Context<Self>,
     ) {
-        let gone = connector_add::rewrite(&self.home.settings(), |connectors| {
-            let gone = connectors
-                .iter()
-                .find(|server| server.name == name)
-                .cloned();
-            connectors.retain(|server| server.name != name);
-            Ok::<_, String>((connectors.clone(), gone))
-        });
-        self.connector_note = match gone {
-            Ok((connectors, gone)) => {
-                self.connectors = connectors;
-                if let Some(server) = &gone {
-                    self.forget_states(server);
-                }
+        self.connector_note = match connector_add::remove(&self.home.settings(), &self.vault, name)
+        {
+            Ok(removed) => {
+                self.connectors = removed.connectors;
+                self.forget_states(&removed.gone);
                 if self
                     .connector_said
                     .as_ref()
@@ -357,12 +351,21 @@ impl SettingsView {
                 {
                     self.connector_login = None;
                 }
-                gone.iter()
-                    .flat_map(RelaySettings::vault_names)
-                    .find_map(|kept| self.vault.remove(kept, now_ms()).err())
+                removed
+                    .vault_error
                     .map(|error| SharedString::from(vault_failed(false, &error)))
             }
-            Err(error) => Some(SharedString::from(error)),
+            Err(connector_add::Refused::Gone) => {
+                if let Ok(fresh) = Settings::load(&self.home.settings()) {
+                    self.connectors = fresh.mcp;
+                }
+                None
+            }
+            Err(connector_add::Refused::Vault(error)) => {
+                Some(SharedString::from(vault_failed(false, &error)))
+            }
+            Err(connector_add::Refused::Settings(error)) => Some(SharedString::from(error)),
+            Err(connector_add::Refused::Taken) => None,
         };
         self.kept = self.vault.names().unwrap_or_default();
         cx.notify();

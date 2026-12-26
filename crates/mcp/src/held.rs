@@ -12,6 +12,10 @@ use base64::engine::general_purpose::STANDARD;
 use dotori_secret::Secret;
 
 const OPEN: &str = "[secret:";
+pub(crate) const MAX_HOLDS: usize = 256;
+pub(crate) const MAX_HOLD_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_TOTAL_HELD_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_BASE64_INPUT_BYTES: usize = 48 * 1024;
 
 /// What the vault gives a check for a name: the account's id when it is a login, the value, and
 /// the hosts the value may be sent to.
@@ -59,6 +63,7 @@ struct Hold {
 pub(crate) struct Held {
     nonce: String,
     holds: Mutex<Vec<Hold>>,
+    tainted: Mutex<Option<String>>,
 }
 
 /// A text with the held values put back for one host, and whether it held any.
@@ -74,20 +79,61 @@ impl Held {
         Ok(Self {
             nonce: nonce.iter().map(|byte| format!("{byte:02x}")).collect(),
             holds: Mutex::new(Vec::new()),
+            tainted: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn tainted(&self) -> Option<String> {
+        self.tainted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn taint(&self, reason: String) -> String {
+        let mut slot = self
+            .tainted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_none() {
+            *slot = Some(reason.clone());
+        }
+        slot.clone().unwrap_or(reason)
     }
 
     /// Holds `value`, sent only to `hosts`, and gives a placeholder of its own, so two holds of
     /// the same value never show the script that they are the same.
-    pub(crate) fn hold(&self, name: &str, value: &str, hosts: &[String], from: Source) -> String {
+    pub(crate) fn hold(
+        &self,
+        name: &str,
+        value: &str,
+        hosts: &[String],
+        from: Source,
+    ) -> Result<String, String> {
+        if value.len() > MAX_HOLD_BYTES {
+            return Err(format!("held value is larger than {MAX_HOLD_BYTES} bytes"));
+        }
         let mut holds = self.holds();
+        if holds.len() >= MAX_HOLDS {
+            return Err(format!("a run holds at most {MAX_HOLDS} secret values"));
+        }
+        let total: usize = holds.iter().map(|hold| hold.value.len()).sum();
+        if total.saturating_add(value.len()) > MAX_TOTAL_HELD_BYTES {
+            return Err(format!(
+                "held secret values exceed {MAX_TOTAL_HELD_BYTES} bytes in one run"
+            ));
+        }
         holds.push(Hold {
             name: name.to_owned(),
             value: value.to_owned(),
             hosts: hosts.to_vec(),
             from,
         });
-        self.placeholder(holds.len() - 1)
+        Ok(self.placeholder(holds.len() - 1))
+    }
+
+    pub(crate) fn holds_placeholder_str(&self, text: &str) -> bool {
+        self.next(text).is_some()
     }
 
     /// Whether a text anywhere in `value`, a key included, holds a placeholder of this run.
@@ -104,16 +150,23 @@ impl Held {
     }
 
     /// `text` with each placeholder replaced by its value, refused when a value may not go to
-    /// `host`.
-    pub(crate) fn fill(&self, text: &str, host: &str) -> Result<Filled, String> {
+    /// `host` or when expansion would exceed `max_len` bytes.
+    pub(crate) fn fill(&self, text: &str, host: &str, max_len: usize) -> Result<Filled, String> {
         let holds = self.holds();
-        let mut filled = String::with_capacity(text.len());
+        let mut filled = String::with_capacity(text.len().min(max_len));
+        let push = |out: &mut String, piece: &str| -> Result<(), String> {
+            if out.len().saturating_add(piece.len()) > max_len {
+                return Err(format!("expanded text is larger than {max_len} bytes"));
+            }
+            out.push_str(piece);
+            Ok(())
+        };
         let mut secret = false;
         let mut rest = text;
         while let Some((before, n, after)) = self.next(rest) {
-            filled.push_str(before);
+            push(&mut filled, before)?;
             let Some(hold) = holds.get(n) else {
-                filled.push_str(&rest[before.len()..rest.len() - after.len()]);
+                push(&mut filled, &rest[before.len()..rest.len() - after.len()])?;
                 rest = after;
                 continue;
             };
@@ -128,15 +181,43 @@ impl Held {
                     hold.hosts.join(", ")
                 ));
             }
-            filled.push_str(&hold.value);
+            push(&mut filled, &hold.value)?;
             secret = true;
             rest = after;
         }
-        filled.push_str(rest);
+        push(&mut filled, rest)?;
         Ok(Filled {
             text: filled,
             secret,
         })
+    }
+
+    /// Rejects raw bytes from `host` if they carry any vault value bound to `host` (raw or
+    /// encoded), latching `tainted` so JavaScript cannot catch and ignore the breach.
+    pub(crate) fn screen_bytes(&self, bytes: &[u8], host: &str) -> Result<(), String> {
+        let holds = self.holds();
+        for hold in holds.iter() {
+            if hold.from != Source::Vault
+                || hold.value.is_empty()
+                || !hold
+                    .hosts
+                    .iter()
+                    .any(|bound| bound.eq_ignore_ascii_case(host))
+            {
+                continue;
+            }
+            if forms(&hold.value)
+                .iter()
+                .any(|form| contains_bytes(bytes, form.as_bytes()))
+            {
+                return Err(self.taint(format!(
+                    "the answer from {host} carries `{}` from the vault, so the run stopped \
+                     without reading it",
+                    hold.name
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// What the script may read of `text`, which came from `host`: refused when it carries a
@@ -147,16 +228,21 @@ impl Held {
         let holds = self.holds();
         let mut order = Vec::new();
         for (n, hold) in holds.iter().enumerate() {
-            if hold.value.is_empty() || !hold.hosts.iter().any(|bound| bound == host) {
+            if hold.value.is_empty()
+                || !hold
+                    .hosts
+                    .iter()
+                    .any(|bound| bound.eq_ignore_ascii_case(host))
+            {
                 continue;
             }
             match hold.from {
                 Source::Vault if forms(&hold.value).iter().any(|form| text.contains(form)) => {
-                    return Err(format!(
-                        "the answer from {host} carries `{}` from the vault, so the check stopped \
+                    return Err(self.taint(format!(
+                        "the answer from {host} carries `{}` from the vault, so the run stopped \
                          without reading it",
                         hold.name
-                    ));
+                    )));
                 }
                 Source::Vault => {}
                 Source::Answer => order.push(n),
@@ -170,6 +256,36 @@ impl Held {
             }
         }
         Ok(shown)
+    }
+
+    pub(crate) fn max_vault_form_len(&self, host: &str) -> usize {
+        self.holds()
+            .iter()
+            .filter(|hold| {
+                hold.from == Source::Vault
+                    && !hold.value.is_empty()
+                    && hold
+                        .hosts
+                        .iter()
+                        .any(|bound| bound.eq_ignore_ascii_case(host))
+            })
+            .flat_map(|hold| forms(&hold.value))
+            .map(|form| form.len())
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn contains_any_vault(&self, text: &str) -> Option<String> {
+        let holds = self.holds();
+        for hold in holds.iter() {
+            if hold.from != Source::Vault || hold.value.is_empty() {
+                continue;
+            }
+            if forms(&hold.value).iter().any(|form| text.contains(form)) {
+                return Some(hold.name.clone());
+            }
+        }
+        None
     }
 
     /// `text` with every held value taken out, for an error dotori itself wrote about a request
@@ -204,7 +320,11 @@ impl Held {
                         None => hold.hosts.clone(),
                         Some(hosts) => hosts
                             .into_iter()
-                            .filter(|host| hold.hosts.contains(host))
+                            .filter(|host| {
+                                hold.hosts
+                                    .iter()
+                                    .any(|allowed| allowed.eq_ignore_ascii_case(host))
+                            })
                             .collect(),
                     });
                 }
@@ -212,6 +332,11 @@ impl Held {
             }
         }
         let Some(hosts) = hosts else {
+            if text.len() > MAX_BASE64_INPUT_BYTES {
+                return Err(format!(
+                    "base64 input is larger than {MAX_BASE64_INPUT_BYTES} bytes"
+                ));
+            }
             return Ok(STANDARD.encode(text));
         };
         if hosts.is_empty() {
@@ -220,9 +345,9 @@ impl Held {
                 names.join(" and ")
             ));
         }
-        let plain = self.fill(text, &hosts[0])?;
+        let plain = self.fill(text, &hosts[0], MAX_BASE64_INPUT_BYTES)?;
         names.dedup();
-        Ok(self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts, from))
+        self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts, from)
     }
 
     fn placeholder(&self, n: usize) -> String {
@@ -283,6 +408,13 @@ fn forms(value: &str) -> Vec<String> {
     forms.sort();
     forms.dedup();
     forms
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 #[cfg(test)]

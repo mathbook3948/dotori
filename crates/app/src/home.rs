@@ -123,6 +123,21 @@ impl Home {
         self.data().join("skills")
     }
 
+    /// What is known about each script connector: hash, state, ask setting, and replication times.
+    pub(crate) fn connectors(&self) -> PathBuf {
+        self.data().join("connectors.sqlite3")
+    }
+
+    /// The lock a process holds while it changes the script connectors.
+    pub(crate) fn connectors_lock(&self) -> PathBuf {
+        self.run().join("connectors.lock")
+    }
+
+    /// The script connectors' files, one JavaScript file per connector.
+    pub(crate) fn connector_files(&self) -> PathBuf {
+        self.data().join("connectors")
+    }
+
     /// The conversation topics the owner created, replicated across linked PCs.
     pub(crate) fn topics(&self) -> PathBuf {
         self.data().join("topics.sqlite3")

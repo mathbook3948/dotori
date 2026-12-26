@@ -33,7 +33,7 @@ const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const DEFAULT_LENGTH: usize = 20_000;
 const MAX_LENGTH: usize = 200_000;
-const MAX_SENT: usize = 256 * 1024;
+pub(crate) const MAX_SENT: usize = 256 * 1024;
 const MAX_HEADERS: usize = 50;
 const METHODS: [Method; 6] = [
     Method::GET,

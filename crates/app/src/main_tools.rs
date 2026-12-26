@@ -67,7 +67,8 @@ const OWN_TOOLS: [&str; 8] = [
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
-const CHANGES: [&str; 8] = [
+const OWN_CONNECTOR_TOOLS: [&str; 5] = connector_changes::TOOLS;
+const CHANGES: [&str; 11] = [
     EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
@@ -76,6 +77,9 @@ const CHANGES: [&str; 8] = [
     routines::REMOVE,
     topics::ADD,
     topics::REMOVE,
+    connector_changes::ADD,
+    connector_changes::EDIT,
+    connector_changes::REMOVE,
 ];
 const ALLOWED_ON_A_CARD: [&str; 2] = [ADD_FACT, EDIT_INSTRUCTIONS];
 pub(crate) const MAX_LENGTH: usize = 500;
@@ -254,7 +258,8 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
             Action::UseTool(call)
                 if OWN_TOOLS.contains(&call.name.as_str())
                     || OWNER_TURN_TOOLS.contains(&call.name.as_str())
-                    || OWN_TOPIC_TOOLS.contains(&call.name.as_str()) =>
+                    || OWN_TOPIC_TOOLS.contains(&call.name.as_str())
+                    || connector_changes::MUTATING.contains(&call.name.as_str()) =>
             {
                 Some(call.id.as_str())
             }
@@ -295,6 +300,9 @@ pub(crate) struct MainTools {
     /// The conversation topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`,
     /// `remove_topic`).
     pub(crate) topics: Option<Arc<TopicTools>>,
+    /// The connector management tools (`list_connectors`, `read_connector`, `add_connector`,
+    /// `edit_connector`, `remove_connector`).
+    pub(crate) connectors: Option<Arc<ConnectorTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
 
@@ -491,10 +499,14 @@ impl Toolbox for MainTools {
         if self.topics.is_some() {
             specs.extend(TopicTools::specs());
         }
+        if self.connectors.is_some() {
+            specs.extend(ConnectorTools::specs());
+        }
         specs.extend(self.shared.specs().into_iter().filter(|spec| {
             !OWN_TOOLS.contains(&spec.name.as_str())
                 && !room_reading::TOOLS.contains(&spec.name.as_str())
                 && !topics::TOOLS.contains(&spec.name.as_str())
+                && !OWN_CONNECTOR_TOOLS.contains(&spec.name.as_str())
         }));
         specs
     }
@@ -502,6 +514,10 @@ impl Toolbox for MainTools {
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
         if OWN_TOOLS.contains(&call.name.as_str()) {
             return self.asks_after_outside(call).is_some();
+        }
+        if OWN_CONNECTOR_TOOLS.contains(&call.name.as_str()) {
+            return self.connectors.is_some()
+                && connector_changes::MUTATING.contains(&call.name.as_str());
         }
         !room_reading::TOOLS.contains(&call.name.as_str())
             && !topics::TOOLS.contains(&call.name.as_str())
@@ -513,6 +529,7 @@ impl Toolbox for MainTools {
             || (!OWN_TOOLS.contains(&call.name.as_str())
                 && !room_reading::TOOLS.contains(&call.name.as_str())
                 && !topics::TOOLS.contains(&call.name.as_str())
+                && !OWN_CONNECTOR_TOOLS.contains(&call.name.as_str())
                 && self.shared.holds_words(call))
     }
 
@@ -532,6 +549,12 @@ impl Toolbox for MainTools {
                 return Box::pin(async { Err(ToolError { detail }) });
             }
             return self.shared.run(call);
+        }
+        if OWN_CONNECTOR_TOOLS.contains(&call.name.as_str())
+            && let Some(connector_tools) = self.connectors.clone()
+        {
+            let turn = Arc::clone(&self.turn);
+            return Box::pin(async move { connector_tools.run(&turn, call).await });
         }
         if room_reading::TOOLS.contains(&call.name.as_str())
             && let Some(rooms) = self.rooms.clone()
@@ -612,10 +635,13 @@ impl Toolbox for MainTools {
 }
 
 mod belonging;
+pub(crate) mod connector_changes;
 mod model;
 mod routine_changes;
 
 use belonging::EDIT_MEMORY;
+pub(crate) use connector_changes::ConnectorTools;
+pub(crate) use connector_changes::shown as connector_shown;
 pub(crate) use model::MainModel;
 use routine_changes::routine_specs;
 pub(crate) use routine_changes::shown as routine_shown;

@@ -15,6 +15,7 @@ pub mod browser;
 pub mod card;
 mod cdp;
 mod chrome;
+pub mod connector;
 pub mod daemon_channel;
 pub mod downloads;
 pub mod fetch;
@@ -27,8 +28,10 @@ pub mod relay;
 pub mod routine;
 pub mod screen;
 mod script;
+mod script_web;
 pub mod server;
 pub mod skills;
+pub mod tls;
 pub mod trail;
 mod upload;
 
