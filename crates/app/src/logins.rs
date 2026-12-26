@@ -1,6 +1,9 @@
 //! Carries the browser's logins from the PC that holds the browser to the others, over the
-//! encrypted link, so the PC that takes the browser over next starts already logged in.
+//! encrypted link, so the PC that takes the browser over next starts already logged in. Also
+//! steers the browser lease toward the linked PC holding the most hardware-bound logins, so a
+//! brief sleep or disconnect does not strand the browser on a PC that cannot hold those logins.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
@@ -11,29 +14,76 @@ use serde_json::json;
 use tokio::time;
 
 use crate::browser_route::BROWSER_JOB;
+use crate::browser_route::BrowserRoute;
+use crate::fleet::Fleet;
+use crate::home::Home;
 use crate::main_session::Linked;
 use crate::pc_store::PcStore;
+use crate::settings::Settings;
 
-const LOOK_EVERY: Duration = Duration::from_secs(30);
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
-/// Sends this PC's copy to the others whenever it changes, while this PC holds the browser.
-pub(crate) async fn share(linked: Linked, store: PcStore) {
+/// How many sites have logins bound to this PC's browser profile.
+pub(crate) fn bound_logins_of(home: &Home) -> usize {
+    let executable = Settings::load(&home.settings())
+        .ok()
+        .and_then(|settings| settings.browser)
+        .and_then(|browser| browser.path);
+    dotori_mcp::browser::bound_count(executable.as_deref(), &home.chrome(), &home.browser())
+}
+
+/// Sends this PC's copy to the others whenever it changes, while this PC holds the browser, and
+/// yields the browser lease when idle if another linked PC holds more hardware-bound logins.
+pub(crate) async fn share(
+    linked: Linked,
+    store: PcStore,
+    fleet: Arc<Fleet>,
+    browser: Arc<BrowserRoute>,
+    home: Home,
+) {
     let mut sent = 0;
     let mut every = time::interval(LOOK_EVERY);
     loop {
         every.tick().await;
-        if !linked.keeper.holds(BROWSER_JOB) {
-            continue;
+        let checking = home.clone();
+        if let Ok(count) = tokio::task::spawn_blocking(move || bound_logins_of(&checking)).await {
+            fleet.set_bound_logins(count);
         }
-        let Some(copy) = store.ours() else {
-            continue;
-        };
-        if copy.at > sent {
-            sent = copy.at;
-            linked
-                .hub
-                .broadcast(&json!({ "kind": "logins", "copy": copy }));
+        step_browser_holder(&linked, &fleet, &store, &mut sent, browser.busy());
+    }
+}
+
+fn step_browser_holder(
+    linked: &Linked,
+    fleet: &Fleet,
+    store: &PcStore,
+    sent: &mut i64,
+    busy: bool,
+) {
+    if fleet.another_holds_more_bound_logins() {
+        if !busy {
+            if linked.keeper.holds(BROWSER_JOB) {
+                flush_ours(linked, store, sent);
+            }
+            linked.keeper.give_up(BROWSER_JOB, "bound_logins");
         }
+        return;
+    }
+    linked.keeper.want(BROWSER_JOB, true);
+    if linked.keeper.holds(BROWSER_JOB) {
+        flush_ours(linked, store, sent);
+    }
+}
+
+fn flush_ours(linked: &Linked, store: &PcStore, sent: &mut i64) {
+    let Some(copy) = store.ours() else {
+        return;
+    };
+    if copy.at > *sent {
+        *sent = copy.at;
+        linked
+            .hub
+            .broadcast(&json!({ "kind": "logins", "copy": copy }));
     }
 }
 
@@ -69,3 +119,7 @@ pub(crate) fn hear(linked: &Linked, store: &PcStore, heard: &Heard) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[path = "logins.test.rs"]
+mod tests;

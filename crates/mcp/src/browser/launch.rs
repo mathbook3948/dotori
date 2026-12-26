@@ -213,15 +213,20 @@ async fn ready_page(cdp: &Cdp, session: &str, agent: Option<&Value>) -> Result<S
 /// Takes in the newer copy of another PC's logins, if there is one. Cookies of the sites in
 /// `here`, whose logins are bound to this PC, and of the sites that stayed on the other PC are
 /// left as they are. Every other cookie this browser has gives way to the copy's.
-pub(super) async fn take_logins(cdp: &Cdp, logins: &dyn Logins, here: &Sites) {
+pub(super) async fn take_logins(
+    cdp: &Cdp,
+    logins: &dyn Logins,
+    bound: &super::bound::Bound,
+    here: &Sites,
+) -> bool {
     let Some(theirs) = logins.newer() else {
-        return;
+        return false;
     };
     let ours = match cdp.send("Storage.getCookies", json!({}), None).await {
         Ok(ours) => ours,
         Err(error) => {
             eprintln!("dotori: the logins from another PC were not taken: {error}");
-            return;
+            return false;
         }
     };
     let stay = here.clone().with(&theirs.stayed);
@@ -252,9 +257,11 @@ pub(super) async fn take_logins(cdp: &Cdp, logins: &dyn Logins, here: &Sites) {
     if refused > 0 {
         eprintln!("dotori: {refused} cookies from another PC did not fit this browser");
     }
+    bound.keep_stayed(&theirs.stayed, theirs.cookies.expose());
     if let Err(error) = logins.taken(theirs.at) {
         eprintln!("dotori: the logins from another PC may be taken again: {error}");
     }
+    true
 }
 
 fn expired(cookie: &Value) -> Value {
@@ -446,7 +453,7 @@ fn root() -> bool {
 
 impl Browser {
     pub(super) async fn open(&self, tab: &Tab) -> Result<(Arc<Running>, Arc<OpenTab>), String> {
-        let running = {
+        let (running, reused) = {
             let mut running = self.running.lock().await;
             let alive = running.as_ref().is_some_and(|current| current.cdp.open());
             if !alive {
@@ -457,10 +464,16 @@ impl Browser {
                 tokio::spawn(close_idle_tabs(Arc::downgrade(&launched)));
                 *running = Some(launched);
             }
-            running
-                .clone()
-                .ok_or_else(|| String::from("the browser is not running"))?
+            (
+                running
+                    .clone()
+                    .ok_or_else(|| String::from("the browser is not running"))?,
+                alive,
+            )
         };
+        if reused {
+            self.take_newer_logins(&running.cdp).await;
+        }
         let open = running.tab(tab).await?;
         running.close_tabs(false).await;
         Ok((running, open))
@@ -603,8 +616,11 @@ impl Browser {
             .await?;
         }
         if let Some(logins) = &self.config.logins {
+            let _sync = self.sync_logins.lock().await;
             let here = bound_before.with(&self.bound.sites().names());
-            take_logins(&cdp, logins.as_ref(), &here).await;
+            if take_logins(&cdp, logins.as_ref(), &self.bound, &here).await {
+                self.note_logins_taken();
+            }
         }
         Ok(Running {
             child: Mutex::new(child),

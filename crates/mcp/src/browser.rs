@@ -1,8 +1,10 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -25,6 +27,7 @@ use serde_json::Value;
 use serde_json::json;
 use tabs::OpenTab;
 use tokio::sync::Mutex;
+use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::sync::watch;
@@ -205,6 +208,11 @@ impl PartialEq for LoginCopy {
     }
 }
 
+/// How many sites have logins bound to this PC's browser profile, read without starting a browser.
+pub fn bound_count(executable: Option<&Path>, downloads: &Path, profiles: &Path) -> usize {
+    bound::sites_in(&install::profile(executable, downloads, profiles)).len()
+}
+
 /// One browser shared by every browser tool. It starts on first use and starts again if it died.
 pub struct Browser {
     config: BrowserConfig,
@@ -229,6 +237,9 @@ pub struct Browser {
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
     bound: Arc<Bound>,
+    sync_logins: Mutex<()>,
+    logins_dirty: Arc<Notify>,
+    logins_taken: AtomicU64,
     carried: std::sync::Mutex<Option<Carried>>,
     pending: Arc<std::sync::Mutex<Option<Pending>>>,
     news: std::sync::Mutex<Vec<String>>,
@@ -312,6 +323,7 @@ impl Browser {
         if fetching {
             fetch(Arc::clone(&install), config.downloads.clone());
         }
+        let logins_dirty = Arc::new(Notify::new());
         let browser = Arc::new(Self {
             config,
             install,
@@ -334,7 +346,10 @@ impl Browser {
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
-            bound: Arc::default(),
+            bound: Arc::new(Bound::notifying(Arc::clone(&logins_dirty))),
+            sync_logins: Mutex::new(()),
+            logins_dirty,
+            logins_taken: AtomicU64::new(0),
             carried: std::sync::Mutex::new(None),
             pending: Arc::default(),
             news: std::sync::Mutex::default(),
@@ -493,24 +508,59 @@ impl Browser {
         }
     }
 
-    /// Writes the open browser's cookies for the owner's other PCs every so often, while this
-    /// PC holds the browser. A browser that is not open is not started for it.
+    pub(super) fn note_login_change(&self) {
+        self.logins_dirty.notify_one();
+    }
+
+    pub(super) fn note_logins_taken(&self) {
+        self.logins_taken.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(super) async fn take_newer_logins(&self, cdp: &Cdp) {
+        let Some(logins) = &self.config.logins else {
+            return;
+        };
+        let _sync = self.sync_logins.lock().await;
+        if take_logins(cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
+            self.note_logins_taken();
+        }
+    }
+
+    /// Writes the open browser's cookies for the owner's other PCs every so often and right after
+    /// a login or bound-session change, while this PC holds the browser. A browser that is not
+    /// open is not started for it.
     pub async fn share_logins(self: Arc<Self>, holds: impl Fn() -> bool) {
         let Some(logins) = self.config.logins.clone() else {
             return;
         };
         let mut every = time::interval(LOGINS_EVERY);
         let mut written: Option<(Vec<Value>, Vec<String>)> = None;
+        let mut seen_taken = self.logins_taken.load(Ordering::SeqCst);
         loop {
-            every.tick().await;
+            tokio::select! {
+                _ = every.tick() => {}
+                () = self.logins_dirty.notified() => {}
+            }
             if !holds() {
+                written = None;
                 continue;
             }
             let cdp = match self.running.lock().await.as_deref() {
                 Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
-                _ => continue,
+                _ => {
+                    written = None;
+                    continue;
+                }
             };
-            take_logins(&cdp, logins.as_ref(), &self.bound.sites()).await;
+            let _sync = self.sync_logins.lock().await;
+            if take_logins(&cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
+                self.note_logins_taken();
+            }
+            let current_taken = self.logins_taken.load(Ordering::SeqCst);
+            if current_taken != seen_taken {
+                seen_taken = current_taken;
+                written = None;
+            }
             let Ok(reply) = cdp.send("Storage.getCookies", json!({}), None).await else {
                 continue;
             };
@@ -524,7 +574,8 @@ impl Browser {
                 .filter(|cookie| !here.hold_cookie(cookie))
                 .cloned()
                 .collect();
-            let now = (cookies, here.names());
+            let stayed = self.bound.stayed_for(&cookies);
+            let now = (cookies, stayed);
             if written.as_ref() == Some(&now) {
                 continue;
             }

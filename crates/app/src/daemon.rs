@@ -650,6 +650,7 @@ pub(crate) async fn serve(
         browser.link(linked.clone(), runs_job(Arc::clone(&records)));
         handoff.link(linked.clone(), Arc::clone(&records));
         delegated.link(linked.clone());
+        fleet.set_bound_logins(logins::bound_logins_of(&home));
         fleet.link(linked.clone());
         desktops.link(linked.clone());
         seats.link(linked.clone());
@@ -658,7 +659,13 @@ pub(crate) async fn serve(
     write_job(&store, BROWSER_JOB, linked.is_none());
     write_job(&store, "linked", linked.is_some());
     if let Some(linked) = linked.clone() {
-        tokio::spawn(logins::share(linked.clone(), store.clone()));
+        tokio::spawn(logins::share(
+            linked.clone(),
+            store.clone(),
+            Arc::clone(&fleet),
+            Arc::clone(&browser),
+            home.clone(),
+        ));
         tokio::spawn(jobs::write_moves(linked.clone(), store.clone()));
         tokio::spawn(jobs::write_browser_holder(linked, store.clone()));
     }

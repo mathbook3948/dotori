@@ -115,3 +115,49 @@ fn a_profile_opened_after_another_forgets_the_other_profiles_sites() {
         let _ = std::fs::remove_dir_all(&profile);
     }
 }
+
+#[test]
+fn sites_that_stayed_on_another_pc_stay_named_until_this_pc_has_cookies_for_them() {
+    let profile = folder("stayed");
+    let plain = json!({ "name": "sid", "value": "v", "domain": ".plain.test" });
+    let google = json!({ "name": "sid", "value": "v", "domain": ".google.com" });
+
+    let b = Bound::default();
+    b.open(&profile);
+    b.keep_stayed(&[String::from("google.com")], std::slice::from_ref(&plain));
+
+    assert_eq!(
+        b.stayed_for(std::slice::from_ref(&plain)),
+        vec![String::from("google.com")],
+        "a second PC without cookies for a stayed site keeps it in stayed for a third PC"
+    );
+
+    let restarted = Bound::default();
+    restarted.open(&profile);
+    assert_eq!(
+        restarted.stayed_for(std::slice::from_ref(&plain)),
+        vec![String::from("google.com")],
+        "stayed sites survive a browser restart"
+    );
+
+    assert_eq!(
+        restarted.stayed_for(&[plain, google]),
+        Vec::<String>::new(),
+        "once this PC holds non-bound cookies for the site it can share them"
+    );
+    let _ = std::fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn sites_in_reads_bound_sites_from_disk_without_starting_a_browser() {
+    let profile = folder("disk");
+    assert_eq!(sites_in(&profile).len(), 0);
+
+    let bound = Bound::default();
+    bound.open(&profile);
+    bound.added(&json!({ "sessions": [session("https://google.com", "a")] }));
+
+    assert_eq!(sites_in(&profile), Sites::from(["google.com"]));
+    assert_eq!(sites_in(&profile).len(), 1);
+    let _ = std::fs::remove_dir_all(&profile);
+}

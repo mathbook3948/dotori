@@ -595,3 +595,59 @@ fn each_job_is_kept_apart() {
     assert_eq!(store.job("linked").expect("read"), Some(false));
     let _ = std::fs::remove_dir_all(&home.root);
 }
+
+#[tokio::test]
+async fn busy_is_true_only_while_a_browser_tool_runs() {
+    struct Held(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+    impl Toolbox for Held {
+        fn specs(&self) -> Vec<ToolSpec> {
+            Vec::new()
+        }
+
+        fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            let started = Arc::clone(&self.0);
+            let release = Arc::clone(&self.1);
+            Box::pin(async move {
+                started.notify_one();
+                release.notified().await;
+                Ok(ToolOutput::from(call.name))
+            })
+        }
+    }
+    impl InTab for Held {
+        fn run_in(
+            &self,
+            _tab: String,
+            call: ToolCall,
+        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            self.run(call)
+        }
+    }
+
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let route = BrowserRoute::new(
+        Arc::new(Held(Arc::clone(&started), Arc::clone(&release))),
+        Arc::new(Echo),
+    );
+    assert!(!route.busy());
+
+    let non_browser = {
+        let route = Arc::clone(&route);
+        tokio::spawn(async move { route.run(call("fetch_url")).await })
+    };
+    started.notified().await;
+    assert!(!route.busy(), "non-browser tools never mark browser busy");
+    release.notify_one();
+    non_browser.await.expect("joined").expect("ran");
+
+    let browser = {
+        let route = Arc::clone(&route);
+        tokio::spawn(async move { route.run(call("run_in_browser")).await })
+    };
+    started.notified().await;
+    assert!(route.busy(), "an in-flight browser call marks browser busy");
+    release.notify_one();
+    browser.await.expect("joined").expect("ran");
+    assert!(!route.busy(), "browser is idle again once the call ends");
+}
