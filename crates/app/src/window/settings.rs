@@ -140,7 +140,7 @@ pub(crate) struct SettingsView {
     connectors: Vec<RelaySettings>,
     script_connectors: Arc<crate::script_connectors::ScriptConnectors>,
     script_listing: crate::script_connectors::Listing,
-    script_open: Option<String>,
+    script_fold: Folding<ScriptFold>,
     connector_form: Folding<ConnectorForm>,
     vault_form: Folding<VaultForm>,
     connector_picking: bool,
@@ -390,8 +390,18 @@ impl SettingsView {
                     let states_at = states_store.clone();
                     let settings_at = settings_path.clone();
                     let scripts_at = Arc::clone(&watched_scripts);
-                    let (states, links, kept, script_listing) = cx
+                    let vault_at = Arc::clone(&watched);
+                    let (states, links, settings_kept, script_listing, vault_snapshot) = cx
                         .background_spawn(async move {
+                            let vault_snapshot = if changed {
+                                Some((
+                                    vault_at.names().ok(),
+                                    accounts::sites(&vault_at).ok(),
+                                    secrets::named(&vault_at).ok(),
+                                ))
+                            } else {
+                                None
+                            };
                             (
                                 connector_states::read(&states_at),
                                 channel_states::read(&states_at),
@@ -402,12 +412,14 @@ impl SettingsView {
                                         settings.mcp,
                                     )
                                 }),
-                                scripts_at.list().unwrap_or_default(),
+                                scripts_at.list().ok(),
+                                vault_snapshot,
                             )
                         })
                         .await;
                     let shown = view.update(cx, |view, cx| {
-                        if let Some((apps, commands_ask, mcp)) = kept {
+                        let mut icons_dirty = false;
+                        if let Some((apps, commands_ask, mcp)) = settings_kept {
                             if view.apps != apps || view.commands_ask != commands_ask {
                                 view.apps = apps;
                                 view.commands_ask = commands_ask;
@@ -415,16 +427,31 @@ impl SettingsView {
                             }
                             if view.connector_form.get().is_none() && view.connectors != mcp {
                                 view.connectors = mcp;
-                                view.look_up_site_icons(cx);
+                                icons_dirty = true;
                                 cx.notify();
                             }
                         }
                         if view.connector_states != states {
                             view.connector_states = states;
-                            view.look_up_site_icons(cx);
+                            icons_dirty = true;
                             cx.notify();
                         }
-                        if view.script_listing != script_listing {
+                        if let Some((kept, sites, named)) = vault_snapshot {
+                            if let Some(kept) = kept {
+                                view.kept = kept;
+                            }
+                            if let Some(sites) = sites {
+                                view.sites = sites;
+                            }
+                            if let Some(named) = named {
+                                view.named = named;
+                            }
+                            icons_dirty = true;
+                            cx.notify();
+                        }
+                        if let Some(script_listing) = script_listing
+                            && view.script_listing != script_listing
+                        {
                             view.script_listing = script_listing;
                             cx.notify();
                         }
@@ -432,31 +459,12 @@ impl SettingsView {
                             view.channel_states = links;
                             cx.notify();
                         }
+                        if icons_dirty {
+                            view.look_up_site_icons(cx);
+                        }
                     });
                     if shown.is_err() {
                         return;
-                    }
-                    if changed {
-                        let vault = Arc::clone(&watched);
-                        let (kept, sites, named) = cx
-                            .background_spawn(async move {
-                                (
-                                    vault.names().unwrap_or_default(),
-                                    accounts::sites(&vault).unwrap_or_default(),
-                                    secrets::named(&vault).unwrap_or_default(),
-                                )
-                            })
-                            .await;
-                        let shown = view.update(cx, |view, cx| {
-                            view.kept = kept;
-                            view.sites = sites;
-                            view.named = named;
-                            view.look_up_site_icons(cx);
-                            cx.notify();
-                        });
-                        if shown.is_err() {
-                            return;
-                        }
                     }
                     cx.background_executor().timer(VAULT_LOOK_EVERY).await;
                 }
@@ -538,7 +546,7 @@ impl SettingsView {
             connectors,
             script_connectors,
             script_listing,
-            script_open: None,
+            script_fold: Folding::default(),
             connector_form: Folding::default(),
             vault_form: Folding::default(),
             connector_picking: false,
@@ -784,6 +792,7 @@ impl Render for SettingsView {
         }
         self.provider_form.settle(window, cx);
         self.connector_form.settle(window, cx);
+        self.script_fold.settle(window, cx);
         self.vault_form.settle(window, cx);
         self.name_the_fields(cx);
         if let Some(ask) = &self.ask
@@ -1015,6 +1024,7 @@ use connectors::ConnectorBad;
 use connectors::ConnectorForm;
 use connectors::ConnectorLogin;
 use connectors::ConnectorSaid;
+use connectors::ScriptFold;
 use fields::field;
 pub(super) use fields::switch;
 use providers::ProviderDraft;

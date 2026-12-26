@@ -219,8 +219,11 @@ fn skip_blanks_and_comments(mut text: &str) -> &str {
     loop {
         text = text.trim_start();
         if let Some(after) = text.strip_prefix("//") {
-            match after.find('\n') {
-                Some(nl) => text = &after[nl + 1..],
+            match after.find(['\n', '\r', '\u{2028}', '\u{2029}']) {
+                Some(nl) => {
+                    let len = after[nl..].chars().next().map_or(1, char::len_utf8);
+                    text = &after[nl + len..];
+                }
                 None => return "",
             }
         } else if let Some(after) = text.strip_prefix("/*") {

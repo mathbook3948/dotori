@@ -7050,6 +7050,11 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
         base_hash: None,
     };
     connectors.save(&draft, 1000).expect("saved");
+    std::fs::write(
+        connectors.folder().join("broken_one.js"),
+        "not valid javascript at all {{{",
+    )
+    .expect("broken written");
     let vault = Vault::without_keychain(&root);
     crate::grants::allow_connector(&vault, &draft.grant_name()).expect("granted");
 
@@ -7063,15 +7068,16 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
         !view.read_with(cx, |view, _| view.picks_connector()),
         "having a script connector should show the list instead of the empty picker"
     );
+    assert!(
+        view.read_with(cx, |view, _| view.script_listing.broken.len() == 1),
+        "broken script connector should be listed"
+    );
 
-    view.update(cx, |view, cx| {
-        view.script_open = Some(String::from("imap"));
-        cx.notify();
-    });
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
+    let moved = moved_while(cx, |cx| click(cx, "script-connector-imap"));
+    assert_eq!(moved, vec!["expand"]);
 
-    click(cx, "script-ask-imap-every");
+    let moved = moved_while(cx, |cx| click(cx, "script-ask-imap-every"));
+    assert_eq!(moved, vec!["switch"]);
     assert_eq!(
         connectors.get("imap").expect("get").expect("present").ask,
         Ask::Every

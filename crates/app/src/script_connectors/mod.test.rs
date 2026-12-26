@@ -397,3 +397,67 @@ fn replication_rejects_invalid_ask_oversized_state_and_non_positive_timestamp_an
     assert!(!taken.changed);
     assert_eq!(taken.refused.len(), 3, "{:?}", taken.refused);
 }
+
+#[test]
+fn rejects_code_after_cr_or_unicode_line_terminators_in_line_comment_before_meta() {
+    let base = r#"const meta = {
+  name: "demo",
+  description: "Demo",
+  hosts: ["api.example.com"],
+  tools: [{ name: "ping", description: "Ping", readOnly: true }]
+};
+async function call() { return {}; }"#;
+
+    for term in ["\r", "\u{2028}", "\u{2029}"] {
+        let smuggled = format!("// note{term}var injected = 1;\n{base}");
+        assert!(
+            file::parse(&smuggled).is_err(),
+            "line terminator {:?} must terminate // comment and reject code before const meta",
+            term
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn direct_readers_and_replication_reject_symlinks_and_traversal_names() {
+    let dir = TempFolder::new("sc-symlink");
+    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let store = ScriptConnectors::of(&home);
+    std::fs::create_dir_all(store.folder()).unwrap();
+    let secret_outside = dir.path().join("outside_secret.txt");
+    std::fs::write(&secret_outside, "SUPER_SECRET_KEY_MATERIAL").unwrap();
+    let link = store.folder().join("leak.js");
+    std::os::unix::fs::symlink(&secret_outside, &link).unwrap();
+
+    assert!(
+        store.get("leak").is_err(),
+        "ScriptConnectors::get must reject symlinks"
+    );
+    assert!(
+        store.meta_only("leak").is_err(),
+        "ScriptConnectors::meta_only must reject symlinks"
+    );
+    assert!(
+        store.read_file_checked("leak").is_err(),
+        "read_file_checked must reject symlinks"
+    );
+    assert!(
+        store.get("../outside_secret").is_err(),
+        "traversal names must be rejected"
+    );
+    assert!(
+        store.read_file_checked("../outside_secret").is_err(),
+        "traversal names must be rejected"
+    );
+
+    let draft = sample_draft("legit", true, "async function call() { return {}; }");
+    store.save(&draft, 1000).unwrap();
+    let copies = store.copies().unwrap();
+    assert!(
+        copies
+            .iter()
+            .all(|copy| copy.name != "leak" && !copy.source.contains("SUPER_SECRET_KEY_MATERIAL")),
+        "replication copies() must never read or ship symlink targets"
+    );
+}

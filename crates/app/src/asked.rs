@@ -52,7 +52,11 @@ const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
-const CONNECTOR_HIDDEN: [&str; 2] = [connector_shown::ASKED, connector_shown::SAVED];
+const CONNECTOR_HIDDEN: [&str; 3] = [
+    connector_shown::ASKED,
+    connector_shown::SAVED,
+    connector_shown::BASE_HASH,
+];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
 

@@ -3,7 +3,6 @@
 //! owner's turn behind an anti-TOCTOU approval card, and `remove_connector` handles both external
 //! MCP connectors and script connectors.
 
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -61,10 +60,18 @@ pub(crate) mod shown {
     pub(crate) const NOTE: &str = "connector_note";
     pub(crate) const ASKED: &str = "connector_asked";
     pub(crate) const SAVED: &str = "connector_saved";
+    pub(crate) const BASE_HASH: &str = "connector_base_hash";
 }
 
-/// Callback that synchronously refreshes script connector tools and `Asking` policies.
-pub(crate) type SyncReload = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+/// Which connector runtimes need a synchronous reload after a chat mutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReloadScope {
+    Scripts,
+    All,
+}
+
+/// Callback that synchronously refreshes connector tools and `Asking` policies.
+pub(crate) type SyncReload = Arc<dyn Fn(ReloadScope) -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// Dependencies for the 5 connector management tools owned by `MainTools`.
 #[derive(Clone)]
@@ -376,13 +383,11 @@ impl ConnectorTools {
         if !connector_add::script_name_fits(&name) {
             return Err(format!("`{name}` is not a valid script connector name"));
         }
-        let folder = self.connectors.folder().to_path_buf();
+        let connectors = Arc::clone(&self.connectors);
         tokio::task::spawn_blocking(move || {
-            let path = folder.join(format!("{name}.js"));
-            if !path.is_file() {
-                return Err(format!("no script connector named `{name}`"));
-            }
-            fs::read_to_string(&path).map_err(|error| error.to_string())
+            connectors
+                .read_file_checked(&name)?
+                .ok_or_else(|| format!("no script connector named `{name}`"))
         })
         .await
         .map_err(|error| error.to_string())?
@@ -410,9 +415,9 @@ impl ConnectorTools {
         let vault = Arc::clone(&self.vault);
         tokio::task::spawn_blocking(move || {
             let settings = Settings::load(&settings_path)?;
-            let existing_path = connectors.folder().join(format!("{name}.js"));
+            let existing = connectors.read_file_checked(&name)?;
             let (meta_value, code_body, base_hash, prior_grant) = if adding {
-                if connector_add::taken_by_mcp(&settings.mcp, &name) || existing_path.is_file() {
+                if connector_add::taken_by_mcp(&settings.mcp, &name) || existing.is_some() {
                     return Err(format!(
                         "a connector named `{name}` already exists; pick another name or use `edit_connector`"
                     ));
@@ -439,16 +444,14 @@ impl ConnectorTools {
                 }
                 (Value::Object(meta_map), code, None, None)
             } else {
-                if !existing_path.is_file() {
+                let Some(current_raw) = existing else {
                     return Err(format!("no script connector named `{name}` to edit"));
-                }
+                };
                 if connector_add::taken_by_mcp(&settings.mcp, &name) {
                     return Err(format!(
                         "an external MCP connector named `{name}` already exists; remove it before editing this script connector"
                     ));
                 }
-                let current_raw =
-                    fs::read_to_string(&existing_path).map_err(|error| error.to_string())?;
                 let base_hash = Some(file::fingerprint(&current_raw));
                 let current_meta = file::parse_meta_only(&current_raw).ok().map(|(meta, _)| meta);
                 let prior_grant = current_meta
@@ -467,8 +470,9 @@ impl ConnectorTools {
                         meta_map.insert(String::from(key), value.clone());
                     }
                 }
-                let code = match obj.get("code").and_then(Value::as_str) {
-                    Some(new_code) => new_code.to_owned(),
+                let code = match obj.get("code") {
+                    Some(Value::String(new_code)) => new_code.clone(),
+                    Some(_) => return Err(String::from("`code` must be a JavaScript string")),
                     None if current_meta.is_some() => file::code(&current_raw).to_owned(),
                     None => {
                         return Err(String::from(
@@ -551,9 +555,9 @@ impl ConnectorTools {
                 let snapshot = serde_json::to_string(&server).unwrap_or_default();
                 return Ok(RemoveTarget::Mcp { server, snapshot });
             }
-            let path = connectors.folder().join(format!("{name}.js"));
-            if path.is_file() {
-                let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            if connector_add::script_name_fits(&name)
+                && let Some(raw) = connectors.read_file_checked(&name)?
+            {
                 let snapshot = file::fingerprint(&raw);
                 let (description, hosts) = match file::parse(&raw) {
                     Ok(meta) => (meta.description, meta.hosts),
@@ -634,7 +638,7 @@ impl ConnectorTools {
         })
         .await
         .map_err(|error| error.to_string())??;
-        (self.reload)().await;
+        (self.reload)(ReloadScope::Scripts).await;
         let verb = if adding { "Added" } else { "Updated" };
         let tool_names: Vec<String> = prepared
             .draft
@@ -656,7 +660,10 @@ impl ConnectorTools {
         let settings_path = self.settings.clone();
         let vault = Arc::clone(&self.vault);
         let connectors = Arc::clone(&self.connectors);
-        let is_script = matches!(target, RemoveTarget::Script { .. });
+        let scope = match target {
+            RemoveTarget::Script { .. } => ReloadScope::Scripts,
+            RemoveTarget::Mcp { .. } => ReloadScope::All,
+        };
         let message = tokio::task::spawn_blocking(move || match target {
             RemoveTarget::Mcp { server, .. } => {
                 match connector_add::remove(&settings_path, &vault, &server.name) {
@@ -701,9 +708,7 @@ impl ConnectorTools {
         })
         .await
         .map_err(|error| error.to_string())??;
-        if is_script {
-            (self.reload)().await;
-        }
+        (self.reload)(scope).await;
         Ok(message)
     }
 }
@@ -821,6 +826,9 @@ fn write_card(prepared: &PreparedWrite) -> Map<String, Value> {
         );
     }
     fields.insert(String::from(shown::SAVED), json!(prepared.draft.source));
+    if let Some(base_hash) = &prepared.draft.base_hash {
+        fields.insert(String::from(shown::BASE_HASH), json!(base_hash));
+    }
     fields
 }
 

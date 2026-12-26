@@ -58,14 +58,32 @@ impl ScriptReloader {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             (live.asked.clone(), live.relays.clone())
         };
+        self.sync_with_mcp(mcp_asked, mcp_relays, || {}).await;
+    }
+
+    pub(super) async fn apply_mcp(&self, settings: &Settings, swap_mcp: impl FnOnce()) {
+        let _guard = self.lock.lock().await;
+        let mcp_asked = live::asked(settings);
+        let mcp_relays = settings.mcp.clone();
+        self.sync_with_mcp(mcp_asked, mcp_relays, swap_mcp).await;
+    }
+
+    async fn sync_with_mcp(
+        &self,
+        mcp_asked: Asked,
+        mcp_relays: Vec<RelaySettings>,
+        swap_mcp: impl FnOnce(),
+    ) {
         let vault = Arc::clone(&self.vault);
         let connectors = Arc::clone(&self.connectors);
+        let mcp_asked_bg = mcp_asked.clone();
+        let mcp_relays_bg = mcp_relays.clone();
         let built = tokio::task::spawn_blocking(move || {
             let listing = connectors.list()?;
-            let next_asked = live::asked_from_listing(&mcp_asked, &mcp_relays, &listing);
+            let next_asked = live::asked_from_listing(&mcp_asked_bg, &mcp_relays_bg, &listing);
             let mut active = Vec::new();
             for item in listing.connectors {
-                if connector_add::taken_by_mcp(&mcp_relays, &item.name) {
+                if connector_add::taken_by_mcp(&mcp_relays_bg, &item.name) {
                     continue;
                 }
                 if grants::connector_granted(&vault, &item.grant_name).unwrap_or(false) {
@@ -75,23 +93,44 @@ impl ScriptReloader {
             Ok::<_, String>((active, next_asked))
         })
         .await;
-        let Ok(Ok((active, next_asked))) = built else {
-            return;
-        };
-        let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
-        for item in &active {
-            tools.extend(ScriptTool::build_all(
-                item,
-                Arc::clone(&self.connectors),
-                Arc::clone(&self.vault),
-                Arc::clone(&self.web),
-                Arc::clone(&self.tls),
-            ));
+        match built {
+            Ok(Ok((active, next_asked))) => {
+                let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
+                for item in &active {
+                    tools.extend(ScriptTool::build_all(
+                        item,
+                        Arc::clone(&self.connectors),
+                        Arc::clone(&self.vault),
+                        Arc::clone(&self.web),
+                        Arc::clone(&self.tls),
+                    ));
+                }
+                let tightened = self.asking.current_asked().union(&next_asked);
+                self.asking.set_asked(tightened);
+                swap_mcp();
+                self.guarded.swap_scripts(tools);
+                *self
+                    .live_mcp
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                    asked: mcp_asked,
+                    relays: mcp_relays,
+                };
+                self.asking.set_asked(next_asked);
+            }
+            _ => {
+                let tightened = self.asking.current_asked().union(&mcp_asked);
+                self.asking.set_asked(tightened);
+                swap_mcp();
+                *self
+                    .live_mcp
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                    asked: mcp_asked,
+                    relays: mcp_relays,
+                };
+            }
         }
-        let tightened = self.asking.current_asked().union(&next_asked);
-        self.asking.set_asked(tightened);
-        self.guarded.swap_scripts(tools);
-        self.asking.set_asked(next_asked);
     }
 
     pub(super) fn watch(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
@@ -142,85 +181,54 @@ pub(super) async fn retry(
     }
 }
 
-/// What to do when the settings or vault change: reconnect the relays they ask for, swap their
-/// tools in, and refresh script connectors.
-pub(super) fn reloader(
-    vault: Arc<Vault>,
-    guarded: Arc<Guarded>,
-    asking: Arc<Asking>,
-    own: Arc<Vec<Arc<dyn Tool>>>,
-    connected: Arc<tokio::sync::Mutex<RelaySet>>,
-    scripts: Arc<ScriptReloader>,
-    store: PcStore,
-) -> Arc<dyn Fn(Settings) + Send + Sync> {
-    Arc::new(move |settings: Settings| {
-        let store = store.clone();
-        let vault = Arc::clone(&vault);
-        let guarded = Arc::clone(&guarded);
-        let asking = Arc::clone(&asking);
-        let own = Arc::clone(&own);
-        let connected = Arc::clone(&connected);
-        let scripts = Arc::clone(&scripts);
-        tokio::spawn(async move {
-            let mut connected = connected.lock().await;
-            let hidden = vault::secret_names(&settings, &vault);
-            let logins = vault::connector_logins(&vault, &store);
-            let (wanted, wrong) = settings.relays(vault::lookup(&vault), true, &hidden, &logins);
-            let guarding = |tools: Vec<Arc<dyn Tool>>| {
-                let mut all: Vec<Arc<dyn Tool>> = own.to_vec();
-                all.extend(tools);
-                guarded.swap(all);
-            };
-            if connected.retire(&wanted) {
-                guarding(connected.tools());
-            }
-            let failed = connected.connect(wanted).await;
-            connector_states::write(&store, Relayer::Daemon, &connected.states());
-            for problem in wrong.iter().chain(&failed) {
-                eprintln!("dotori: an MCP server is left out: {problem}");
-            }
-            let relayed = connected.tools();
-            let _policy_guard = scripts.lock.lock().await;
-            let connectors = Arc::clone(&scripts.connectors);
-            let next_mcp_asked = live::asked(&settings);
-            let next_mcp_relays = settings.mcp.clone();
-            let combined = tokio::task::spawn_blocking(move || {
-                connectors.list().map(|listing| {
-                    live::asked_from_listing(&next_mcp_asked, &next_mcp_relays, &listing)
-                })
-            })
-            .await;
-            let next_mcp_asked = live::asked(&settings);
-            match combined {
-                Ok(Ok(asked)) => {
-                    let tightened = asking.current_asked().union(&asked);
-                    asking.set_asked(tightened);
-                    guarding(relayed);
-                    *scripts
-                        .live_mcp
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
-                        asked: next_mcp_asked,
-                        relays: settings.mcp.clone(),
-                    };
-                    asking.set_asked(asked);
-                }
-                _ => {
-                    let tightened = asking.current_asked().union(&next_mcp_asked);
-                    asking.set_asked(tightened);
-                    guarding(relayed);
-                    *scripts
-                        .live_mcp
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
-                        asked: next_mcp_asked,
-                        relays: settings.mcp.clone(),
-                    };
-                }
-            }
-            drop(_policy_guard);
-            drop(connected);
-            scripts.sync().await;
-        });
-    })
+/// Applies MCP relay and script connector reloads atomically, callable both from background
+/// settings polling and synchronously after chat connector removals.
+#[derive(Clone)]
+pub(super) struct RelayReloader {
+    pub(super) vault: Arc<Vault>,
+    pub(super) guarded: Arc<Guarded>,
+    pub(super) own: Arc<Vec<Arc<dyn Tool>>>,
+    pub(super) connected: Arc<tokio::sync::Mutex<RelaySet>>,
+    pub(super) scripts: Arc<ScriptReloader>,
+    pub(super) store: PcStore,
 }
+
+impl RelayReloader {
+    pub(super) async fn apply(&self, settings: Settings) {
+        let mut connected = self.connected.lock().await;
+        let hidden = vault::secret_names(&settings, &self.vault);
+        let logins = vault::connector_logins(&self.vault, &self.store);
+        let (wanted, wrong) = settings.relays(vault::lookup(&self.vault), true, &hidden, &logins);
+        let guarding = |tools: Vec<Arc<dyn Tool>>| {
+            let mut all: Vec<Arc<dyn Tool>> = self.own.to_vec();
+            all.extend(tools);
+            self.guarded.swap(all);
+        };
+        if connected.retire(&wanted) {
+            guarding(connected.tools());
+        }
+        let failed = connected.connect(wanted).await;
+        connector_states::write(&self.store, Relayer::Daemon, &connected.states());
+        for problem in wrong.iter().chain(&failed) {
+            eprintln!("dotori: an MCP server is left out: {problem}");
+        }
+        let relayed = connected.tools();
+        self.scripts
+            .apply_mcp(&settings, || guarding(relayed))
+            .await;
+    }
+
+    pub(super) fn watcher(&self) -> Arc<dyn Fn(Settings) + Send + Sync> {
+        let this = self.clone();
+        Arc::new(move |settings: Settings| {
+            let this = this.clone();
+            tokio::spawn(async move {
+                this.apply(settings).await;
+            });
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "relays.test.rs"]
+mod tests;

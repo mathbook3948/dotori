@@ -29,6 +29,8 @@ pub(crate) const WEB: &str = "web";
 pub(crate) const VAULT: &str = "vault";
 const FETCHES: usize = 20;
 const SESSION_LIKE: usize = 16;
+const MAX_URL_BYTES: usize = 16 * 1024;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
 
 pub(crate) const WEB_PRELUDE: &str = r#"const vault = (name, id) => {
   const opened = __dotori_vault.open(String(name), id === undefined || id === null ? null : String(id));
@@ -132,23 +134,23 @@ impl<'a> ScriptWeb<'a> {
         }
         let options = args.get(1).map(to_json).unwrap_or(Json::Null);
         let mut carried_secret = false;
-        let mut fill = |text: &str| -> Result<String, String> {
-            let filled = self.held.fill(text, &host)?;
+        let mut fill = |text: &str, max_len: usize| -> Result<String, String> {
+            let filled = self.held.fill(text, &host, max_len)?;
             carried_secret |= filled.secret;
             Ok(filled.text)
         };
-        let filled_url = fill(&written)?;
+        let filled_url = fill(&written, MAX_URL_BYTES)?;
         let mut headers: Vec<(String, Secret<String>)> = Vec::new();
         if let Some(given) = options.get("headers").and_then(Json::as_object) {
             for (name, value) in given {
                 let value = value
                     .as_str()
                     .map_or_else(|| value.to_string(), str::to_owned);
-                headers.push((name.clone(), Secret::new(fill(&value)?)));
+                headers.push((name.clone(), Secret::new(fill(&value, MAX_HEADER_BYTES)?)));
             }
         }
         let body = match options.get("body").and_then(Json::as_str) {
-            Some(body) => Some(fill(body)?),
+            Some(body) => Some(fill(body, crate::fetch::MAX_SENT)?),
             None => None,
         };
         let sent = Url::parse(&filled_url).map_err(|error| format!("not a URL: {error}"))?;
@@ -196,7 +198,7 @@ impl<'a> ScriptWeb<'a> {
         for (name, value) in answer.headers {
             if name.eq_ignore_ascii_case("set-cookie") {
                 if sent.scheme() == "https" && answer.elsewhere.is_none() {
-                    self.keep_cookie(&host, value.expose());
+                    self.keep_cookie(&host, value.expose())?;
                 }
                 continue;
             }
@@ -256,12 +258,8 @@ impl<'a> ScriptWeb<'a> {
                 .ok_or_else(|| format!("the answer has no text or number at `{path}`"))?;
             (answer.host.clone(), found)
         };
-        Ok(from_json(&json!(self.held.hold(
-            &path,
-            &found,
-            &[host],
-            Source::Answer
-        ))))
+        let placeholder = self.held.hold(&path, &found, &[host], Source::Answer)?;
+        Ok(from_json(&json!(placeholder)))
     }
 
     pub(crate) fn open(&self, args: &[Value]) -> Result<Value, String> {
@@ -292,7 +290,7 @@ impl<'a> ScriptWeb<'a> {
         };
         let placeholder = self
             .held
-            .hold(&name, opened.value.expose(), &hosts, Source::Vault);
+            .hold(&name, opened.value.expose(), &hosts, Source::Vault)?;
         Ok(object(vec![
             (
                 String::from("id"),
@@ -316,14 +314,14 @@ impl<'a> ScriptWeb<'a> {
             .join("; ")
     }
 
-    fn keep_cookie(&self, host: &str, set: &str) {
+    fn keep_cookie(&self, host: &str, set: &str) -> Result<(), String> {
         let mut parts = set.split(';');
         let Some((name, value)) = parts.next().and_then(|pair| pair.split_once('=')) else {
-            return;
+            return Ok(());
         };
         let (name, value) = (name.trim().to_owned(), value.trim().to_owned());
         if name.is_empty() {
-            return;
+            return Ok(());
         }
         let gone = parts.any(|attribute| {
             let (key, given) = attribute.split_once('=').unwrap_or((attribute, ""));
@@ -332,7 +330,7 @@ impl<'a> ScriptWeb<'a> {
         });
         if value.len() >= SESSION_LIKE {
             self.held
-                .hold(&name, &value, &[host.to_owned()], Source::Answer);
+                .hold(&name, &value, &[host.to_owned()], Source::Answer)?;
         }
         let mut jar = self.jar();
         jar.retain(|cookie| !(cookie.name == name && cookie.host == host));
@@ -343,6 +341,7 @@ impl<'a> ScriptWeb<'a> {
                 value: Secret::new(value),
             });
         }
+        Ok(())
     }
 
     fn answers(&self) -> MutexGuard<'_, Vec<Answer>> {

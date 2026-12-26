@@ -451,7 +451,8 @@ impl Asked {
                     .any(|server| tool.starts_with(server.as_str()))
     }
 
-    /// Adds a server prefix under `ask` to this policy, clamping `Ask::Never` when requested.
+    /// Adds a server prefix under `ask` to this policy (`Ask::Never` leaves it unguarded;
+    /// script connector callers clamp `Ask::Never` before calling).
     pub(crate) fn add_prefix(&mut self, ask: Ask, prefix: String) {
         let list = match ask {
             Ask::Auto => &mut self.judged,

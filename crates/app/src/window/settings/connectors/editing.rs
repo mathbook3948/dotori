@@ -132,6 +132,7 @@ impl SettingsView {
             signing: None,
             editing,
         };
+        self.script_fold.close_all(cx);
         self.connector_form.open_only(key, form, cx);
         self.connector_note = None;
         self.connector_bad = None;

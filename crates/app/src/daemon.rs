@@ -340,7 +340,7 @@ pub(crate) async fn serve(
     app.shape(crate::greeting::shown);
     let topics = Topics::of(&home);
     let script_connectors = ScriptConnectors::of(&home);
-    let _script_watch = Arc::clone(&script_connectors).watch();
+    let _script_watch = Following(Arc::clone(&script_connectors).watch());
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
@@ -453,7 +453,7 @@ pub(crate) async fn serve(
         lock: tokio::sync::Mutex::new(()),
     });
     script_reloader.sync().await;
-    let _script_reload_watch = Arc::clone(&script_reloader).watch();
+    let _script_reload_watch = Following(Arc::clone(&script_reloader).watch());
     let sub_sessions = Arc::new(HandedOff::new(
         Arc::clone(&handoff),
         build_sub_sessions(&settings),
@@ -492,15 +492,15 @@ pub(crate) async fn serve(
         Arc::clone(&own),
         store.clone(),
     ));
-    let reload = relays::reloader(
-        Arc::clone(&vault),
-        Arc::clone(&guarded),
-        Arc::clone(&asking),
-        Arc::clone(&own),
-        Arc::clone(&connected),
-        Arc::clone(&script_reloader),
-        store.clone(),
-    );
+    let relay_reloader = relays::RelayReloader {
+        vault: Arc::clone(&vault),
+        guarded: Arc::clone(&guarded),
+        own: Arc::clone(&own),
+        connected: Arc::clone(&connected),
+        scripts: Arc::clone(&script_reloader),
+        store: store.clone(),
+    };
+    let reload = relay_reloader.watcher();
     {
         let asking = Arc::clone(&asking);
         tokio::spawn(room_cards::follow(
@@ -552,11 +552,31 @@ pub(crate) async fn serve(
         Arc::new(move || asking.cards_wait() || forms.waits())
     });
     let sync_reload = {
-        let reloader = Arc::clone(&script_reloader);
-        Arc::new(move || {
-            let reloader = Arc::clone(&reloader);
-            Box::pin(async move { reloader.sync().await }) as dotori_core::BoxFuture<'static, ()>
-        })
+        let scripts = Arc::clone(&script_reloader);
+        let relays = relay_reloader.clone();
+        let settings_path = home.settings();
+        Arc::new(
+            move |scope: crate::main_tools::connector_changes::ReloadScope| {
+                let scripts = Arc::clone(&scripts);
+                let relays = relays.clone();
+                let settings_path = settings_path.clone();
+                Box::pin(async move {
+                    match scope {
+                        crate::main_tools::connector_changes::ReloadScope::Scripts => {
+                            scripts.sync().await
+                        }
+                        crate::main_tools::connector_changes::ReloadScope::All => {
+                            let loaded =
+                                tokio::task::spawn_blocking(move || Settings::load(&settings_path))
+                                    .await;
+                            if let Ok(Ok(fresh)) = loaded {
+                                relays.apply(fresh).await;
+                            }
+                        }
+                    }
+                }) as dotori_core::BoxFuture<'static, ()>
+            },
+        )
     };
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
         turn: Arc::clone(&turn),

@@ -56,9 +56,9 @@ impl Web for FakeWeb {
     }
 }
 
-struct FakeSecrets(HashMap<String, Opened>);
+struct FakeVault(HashMap<String, Opened>);
 
-impl Secrets for FakeSecrets {
+impl Secrets for FakeVault {
     fn open(&self, name: &str, _id: Option<&str>) -> Result<Opened, String> {
         self.0
             .get(name)
@@ -134,7 +134,7 @@ async fn imap_authenticate_plain_and_literal_read() {
             hosts: vec![String::from("imap.gmail.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let web = FakeWeb::new("{}");
     let source = r#"
 async function call(tool, input, { tls, vault, state }) {
@@ -204,7 +204,7 @@ async fn tls_rolling_overlap_blocks_single_byte_secret_exfiltration() {
             hosts: vec![String::from("mail.example.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let web = FakeWeb::new("{}");
     let source = r#"
 async function call(tool, input, { tls, vault }) {
@@ -251,7 +251,7 @@ async fn fetch_enforces_hosts_and_sets_stay_and_intersects_secret_hosts() {
             ],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let blocked_fetch = r#"
 async function call(tool, input, { fetch }) {
   await fetch('https://api.other.com/v1');
@@ -360,7 +360,7 @@ async fn rejects_placeholder_in_return_and_state_and_isolates_scope() {
             hosts: vec![String::from("api.example.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let leak_return = r#"
 async function call(tool, input, { vault }) {
   return { leak: vault('k').secret() };
@@ -425,7 +425,28 @@ async function call() { return { ok: true }; }
     )
     .await
     .expect_err("top-level return must not bypass call");
-    assert!(err.contains("async function call"));
+    assert!(err.contains("SyntaxError"), "unexpected error: {err}");
+
+    let missing_call = "const helper = () => 1;";
+    let err = call(
+        CallRequest {
+            source: missing_call,
+            hosts: &[String::from("api.example.com")],
+            tool: "t",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &NoTls,
+        &NoSecrets,
+    )
+    .await
+    .expect_err("missing call function must fail");
+    assert!(
+        err.contains("async function call"),
+        "unexpected error: {err}"
+    );
 }
 
 #[tokio::test]
@@ -476,9 +497,41 @@ async function call(tool, input, { tls }) {
 
 #[test]
 fn check_syntax_rejects_wrapper_breakout_without_executing() {
+    let started = std::time::Instant::now();
     let err = check_syntax("}); while (true) {} (async function () {")
         .expect_err("wrapper breakout must fail syntax check immediately");
-    assert!(!err.is_empty());
+    assert!(
+        err.contains("SyntaxError") && !err.contains("interrupted"),
+        "expected SyntaxError without executing loop, got: {err}"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(200),
+        "compile-only syntax check took {:?}",
+        started.elapsed()
+    );
+
+    let err = check_syntax("}); globalThis.pwned = 1; (() => {")
+        .expect_err("IIFE breakout payload must fail syntax check");
+    assert!(err.contains("SyntaxError"), "unexpected error: {err}");
+
+    let err = check_syntax("}); throw new Error('ran'); (() => {")
+        .expect_err("breakout throw must fail syntax check without running");
+    assert!(
+        err.contains("SyntaxError") && !err.contains("ran"),
+        "expected SyntaxError without throwing, got: {err}"
+    );
+
+    assert!(
+        check_syntax("await Promise.resolve(1);").is_err(),
+        "top-level await must be rejected by syntax check"
+    );
+
+    assert!(
+        check_syntax(
+            "const meta = { name: 'demo' };\nasync function call(tool, input) { return { tool, input }; }"
+        )
+        .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -502,7 +555,7 @@ async fn try_catch_cannot_swallow_tls_secret_taint_or_exfiltrate_prefix() {
             hosts: vec![String::from("mail.example.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let web = FakeWeb::new("{}");
     let source = r#"
 async function call(tool, input, { tls, vault }) {
@@ -563,7 +616,7 @@ async fn tls_raw_byte_screening_catches_multiline_and_split_utf8_secrets() {
             hosts: vec![String::from("mail.example.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let web = FakeWeb::new("{}");
     let source = r#"
 async function call(tool, input, { tls, vault }) {
@@ -603,7 +656,7 @@ async fn logging_vault_placeholder_fails_run() {
             hosts: vec![String::from("api.example.com")],
         },
     );
-    let secrets = FakeSecrets(map);
+    let secrets = FakeVault(map);
     let web = FakeWeb::new("{}");
     let source = r#"
 async function call(tool, input, { vault }) {
@@ -627,4 +680,122 @@ async function call(tool, input, { vault }) {
     .await
     .expect_err("logging vault placeholder must fail run");
     assert!(err.contains("placeholder"));
+}
+
+#[tokio::test]
+async fn exponential_vault_base64_fails_cleanly_without_oom() {
+    let mut map = HashMap::new();
+    map.insert(
+        String::from("tok"),
+        Opened {
+            id: None,
+            value: Secret::new(String::from("secret-tok-1234567890")),
+            hosts: vec![String::from("api.example.com")],
+        },
+    );
+    let secrets = FakeVault(map);
+    let web = FakeWeb::new("{}");
+    let source = r#"
+async function call(tool, input, { vault }) {
+  let p = vault('tok').secret();
+  for (let i = 0; i < 25; i++) {
+    p = vault.base64(p + p);
+  }
+  return { ok: true };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source,
+            hosts: &[String::from("api.example.com")],
+            tool: "bomb",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &NoTls,
+        &secrets,
+    )
+    .await
+    .expect_err("exponential vault.base64 loop must fail cleanly");
+    assert!(
+        err.contains("larger than") || err.contains("at most") || err.contains("exceed"),
+        "unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn placeholder_expansion_bomb_in_tls_write_and_fetch_body_aborts_cleanly() {
+    let mut map = HashMap::new();
+    map.insert(
+        String::from("tok"),
+        Opened {
+            id: None,
+            value: Secret::new("x".repeat(1024)),
+            hosts: vec![String::from("api.example.com")],
+        },
+    );
+    let secrets = FakeVault(map);
+    let web = FakeWeb::new("{}");
+    let fetch_bomb = r#"
+async function call(tool, input, { fetch, vault }) {
+  const s = vault('tok').secret();
+  await fetch('https://api.example.com/upload', {
+    method: 'POST',
+    body: s.repeat(50000),
+  });
+  return { ok: true };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source: fetch_bomb,
+            hosts: &[String::from("api.example.com")],
+            tool: "fetch_bomb",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &NoTls,
+        &secrets,
+    )
+    .await
+    .expect_err("placeholder expansion bomb in fetch body must fail cleanly");
+    assert!(err.contains("larger than"), "unexpected error: {err}");
+    assert!(web.seen.lock().unwrap().is_empty());
+
+    let dialer = DuplexDialer {
+        expected_host: String::from("api.example.com"),
+        expected_port: 993,
+        server: Arc::new(|_stream| {}),
+    };
+    let tls_bomb = r#"
+async function call(tool, input, { tls, vault }) {
+  const s = vault('tok').secret();
+  const conn = await tls.connect({ host: 'api.example.com', port: 993 });
+  await conn.write(s.repeat(50000));
+  return { ok: true };
+}
+"#;
+    let err = call(
+        CallRequest {
+            source: tls_bomb,
+            hosts: &[String::from("api.example.com")],
+            tool: "tls_bomb",
+            input: &json!({}),
+            state: &Map::new(),
+            now_ms: 0,
+        },
+        &web,
+        &dialer,
+        &secrets,
+    )
+    .await
+    .expect_err("placeholder expansion bomb in tls.write must fail cleanly");
+    assert!(
+        err.contains("at most") || err.contains("larger than"),
+        "unexpected error: {err}"
+    );
 }

@@ -129,6 +129,7 @@ impl ScriptConnectors {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn folder(&self) -> &Path {
         &self.folder
     }
@@ -195,6 +196,39 @@ impl ScriptConnectors {
         work(opened).map_err(|error| error.to_string())
     }
 
+    pub(crate) fn read_file_checked(&self, name: &str) -> Result<Option<String>, String> {
+        if !crate::connector_add::script_name_fits(name) {
+            return Err(format!("`{name}` is not a valid script connector name"));
+        }
+        let path = self.file_path(name);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(format!(
+                "connector `{name}` must be a regular file, not a symbolic link or directory"
+            ));
+        }
+        if meta.len() > file::MAX_FILE as u64 {
+            return Err(format!(
+                "the connector file is larger than {} KiB",
+                file::MAX_FILE / 1024
+            ));
+        }
+        let bytes = fs::read(&path).map_err(|error| error.to_string())?;
+        if bytes.len() > file::MAX_FILE {
+            return Err(format!(
+                "the connector file is larger than {} KiB",
+                file::MAX_FILE / 1024
+            ));
+        }
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| String::from("the connector file is not valid UTF-8"))
+    }
+
     pub(crate) fn list(&self) -> Result<Listing, String> {
         let entries = read_folder(&self.folder)?;
         if entries.is_empty() {
@@ -206,7 +240,14 @@ impl ScriptConnectors {
             HashMap::new()
         };
         let mut listing = Listing::default();
-        for (stem, source) in entries {
+        for (stem, read) in entries {
+            let source = match read {
+                Ok(source) => source,
+                Err(error) => {
+                    listing.broken.push(Broken { name: stem, error });
+                    continue;
+                }
+            };
             match file::parse(&source) {
                 Ok(meta) => {
                     if meta.name != stem {
@@ -251,11 +292,9 @@ impl ScriptConnectors {
 
     /// Reads and parses only `const meta` from `<name>.js` without opening SQLite.
     pub(crate) fn meta_only(&self, name: &str) -> Result<Option<ConnectorMeta>, String> {
-        let path = self.file_path(name);
-        if !path.is_file() {
+        let Some(source) = self.read_file_checked(name)? else {
             return Ok(None);
-        }
-        let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        };
         let (meta, _) = file::parse_meta_only(&source)?;
         if meta.name != name {
             return Err(format!(
@@ -267,11 +306,9 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn get(&self, name: &str) -> Result<Option<ScriptConnector>, String> {
-        let path = self.file_path(name);
-        if !path.is_file() {
+        let Some(source) = self.read_file_checked(name)? else {
             return Ok(None);
-        }
-        let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        };
         let meta = file::parse(&source)?;
         if meta.name != name {
             return Err(format!(
@@ -313,20 +350,25 @@ impl ScriptConnectors {
         checked_adding: Option<bool>,
         now: i64,
     ) -> Result<(), String> {
+        if !crate::connector_add::script_name_fits(&draft.name) {
+            return Err(format!(
+                "`{}` is not a valid script connector name",
+                draft.name
+            ));
+        }
         let _turn = Turn::wait(&self.lock)?;
         let entries = read_folder(&self.folder)?;
         let exists = entries.iter().any(|(stem, _)| stem == &draft.name);
+        let current = self.read_file_checked(&draft.name)?;
         if let Some(adding) = checked_adding {
-            if adding && exists {
+            if adding && (exists || current.is_some()) {
                 return Err(format!(
                     "a script connector named `{}` was created while the card was open; ask again",
                     draft.name
                 ));
             }
             if !adding {
-                let current_hash = fs::read_to_string(self.file_path(&draft.name))
-                    .ok()
-                    .map(|raw| file::fingerprint(&raw));
+                let current_hash = current.as_deref().map(file::fingerprint);
                 if current_hash != draft.base_hash {
                     return Err(String::from(
                         "the connector changed since the card was shown, so nothing was saved; ask again",
@@ -377,16 +419,30 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn remove(&self, name: &str, now: i64) -> Result<Option<String>, String> {
+        if !crate::connector_add::script_name_fits(name) {
+            return Err(format!("`{name}` is not a valid script connector name"));
+        }
         let _turn = Turn::wait(&self.lock)?;
         let path = self.file_path(name);
-        let prior_grant = fs::read_to_string(&path).ok().and_then(|source| {
-            file::parse_meta_only(&source)
+        let prior_grant = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+                return Err(format!(
+                    "connector `{name}` must be a regular file, not a symbolic link or directory"
+                ));
+            }
+            Ok(_) => self
+                .read_file_checked(name)
                 .ok()
-                .map(|(meta, _)| file::grant_name(&meta, &source))
-        });
-        if path.exists() {
-            fs::remove_file(&path).map_err(|error| error.to_string())?;
-        }
+                .flatten()
+                .and_then(|source| {
+                    file::parse_meta_only(&source)
+                        .ok()
+                        .map(|(meta, _)| file::grant_name(&meta, &source))
+                }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.to_string()),
+        };
+        remove_regular_file(&path)?;
         self.with(|conn| {
             let prev = row_of(conn, name)?;
             let changed_ms = prev.as_ref().map_or(now, |row| now.max(row.changed_ms + 1));
@@ -414,11 +470,9 @@ impl ScriptConnectors {
     pub(crate) fn set_ask(&self, name: &str, ask: Ask, now: i64) -> Result<Ask, String> {
         let _turn = Turn::wait(&self.lock)?;
         let ask = clamp_ask(ask);
-        let path = self.file_path(name);
-        if !path.is_file() {
+        let Some(source) = self.read_file_checked(name)? else {
             return Err(format!("no script connector named `{name}`"));
-        }
-        let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        };
         let hash = file::fingerprint(&source);
         self.with(|conn| {
             let prev = row_of(conn, name)?;
@@ -496,8 +550,13 @@ impl ScriptConnectors {
         self.with(|conn| {
             let kept = all_rows(conn)?;
             let mut present = HashMap::new();
-            for (name, source) in &entries {
-                present.insert(name.as_str(), file::fingerprint(source));
+            for (name, read) in &entries {
+                if !crate::connector_add::script_name_fits(name) {
+                    continue;
+                }
+                if let Ok(source) = read {
+                    present.insert(name.as_str(), file::fingerprint(source));
+                }
             }
             for (name, hash) in &present {
                 match kept.get(*name) {
@@ -582,7 +641,20 @@ impl ScriptConnectors {
     }
 }
 
-pub(super) fn read_folder(folder: &Path) -> Result<Vec<(String, String)>, String> {
+pub(super) fn remove_regular_file(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => Err(
+            String::from("refusing to remove non-regular connector file"),
+        ),
+        Ok(_) => fs::remove_file(path).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub(super) type FolderEntry = (String, Result<String, String>);
+
+pub(super) fn read_folder(folder: &Path) -> Result<Vec<FolderEntry>, String> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -608,17 +680,33 @@ pub(super) fn read_folder(folder: &Path) -> Result<Vec<(String, String)>, String
         let Some(stem) = file_name.strip_suffix(&format!(".{EXTENSION}")) else {
             continue;
         };
+        if meta.len() > file::MAX_FILE as u64 {
+            found.push((
+                stem.to_owned(),
+                Err(format!(
+                    "the connector file is larger than {} KiB",
+                    file::MAX_FILE / 1024
+                )),
+            ));
+            continue;
+        }
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(_) => continue,
         };
         if bytes.len() > file::MAX_FILE {
-            found.push((stem.to_owned(), String::new()));
+            found.push((
+                stem.to_owned(),
+                Err(format!(
+                    "the connector file is larger than {} KiB",
+                    file::MAX_FILE / 1024
+                )),
+            ));
             continue;
         }
         found.push((
             stem.to_owned(),
-            String::from_utf8_lossy(&bytes).into_owned(),
+            Ok(String::from_utf8_lossy(&bytes).into_owned()),
         ));
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));

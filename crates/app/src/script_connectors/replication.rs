@@ -28,6 +28,7 @@ use super::all_rows;
 use super::clamp_ask;
 use super::file;
 use super::read_folder;
+use super::remove_regular_file;
 use super::row_of;
 use super::upsert_row;
 
@@ -67,7 +68,10 @@ impl ScriptConnectors {
             let source = if row.removed {
                 String::new()
             } else {
-                fs::read_to_string(self.file_path(&name)).unwrap_or_default()
+                match self.read_file_checked(&name) {
+                    Ok(Some(source)) => source,
+                    Ok(None) | Err(_) => continue,
+                }
             };
             copies.push(ConnectorCopy {
                 name,
@@ -196,10 +200,7 @@ impl ScriptConnectors {
             let mut row_changed = false;
             if copy.changed_ms > next.changed_ms {
                 if copy.removed {
-                    let path = self.file_path(&copy.name);
-                    if path.exists() {
-                        fs::remove_file(&path).map_err(|error| error.to_string())?;
-                    }
+                    remove_regular_file(&self.file_path(&copy.name))?;
                     if existing.is_none() {
                         added_tombstones += 1;
                     }

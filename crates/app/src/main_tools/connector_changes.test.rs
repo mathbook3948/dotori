@@ -52,6 +52,7 @@ use super::LIST;
 use super::OwnerTurn;
 use super::READ;
 use super::REMOVE;
+use super::ReloadScope;
 use super::shown;
 
 struct TempDir(PathBuf);
@@ -109,6 +110,7 @@ struct Harness {
     vault: Arc<Vault>,
     asking: Arc<Asking>,
     reloads: Arc<AtomicUsize>,
+    all_reloads: Arc<AtomicUsize>,
     lines: tokio::sync::broadcast::Receiver<dotori_connectors::channel::app::Published>,
     owner: OwnerTurn,
 }
@@ -151,9 +153,14 @@ fn harness(tag: &str) -> Harness {
         RoomCards::new(Arc::clone(&app)).0,
     ));
     let reloads = Arc::new(AtomicUsize::new(0));
+    let all_reloads = Arc::new(AtomicUsize::new(0));
     let reloads_ref = Arc::clone(&reloads);
-    let reload = Arc::new(move || {
+    let all_reloads_ref = Arc::clone(&all_reloads);
+    let reload = Arc::new(move |scope: ReloadScope| {
         reloads_ref.fetch_add(1, Ordering::SeqCst);
+        if scope == ReloadScope::All {
+            all_reloads_ref.fetch_add(1, Ordering::SeqCst);
+        }
         Box::pin(async {}) as BoxFuture<'static, ()>
     });
     let tools = ConnectorTools {
@@ -175,6 +182,7 @@ fn harness(tag: &str) -> Harness {
         vault,
         asking,
         reloads,
+        all_reloads,
         lines: app.published(),
         owner,
     }
@@ -430,10 +438,146 @@ async fn remove_connector_removes_mcp_connector_and_its_vault_secrets() {
     assert_eq!(fields[shown::NAME], "linear");
     let out = h.decide(id, true).await;
     assert!(out.contains("Removed MCP connector `linear`"), "{out}");
+    assert_eq!(
+        h.all_reloads.load(Ordering::SeqCst),
+        1,
+        "removing an MCP connector must trigger synchronous ReloadScope::All"
+    );
 
     let settings = Settings::load(&h.home.settings()).expect("settings");
     assert_eq!(settings.mcp.len(), 1);
     assert_eq!(settings.mcp[0].name, "other");
     assert_eq!(h.vault.get("connector:linear#1").expect("read"), None);
     assert!(h.vault.get("connector:other#1").expect("read").is_some());
+}
+
+#[tokio::test]
+async fn full_field_edit_connector_card_rejects_concurrent_disk_change() {
+    let mut h = harness("sc-full-edit-toctou");
+    let (add_id, _) = h
+        .ask(
+            ADD,
+            json!({
+                "name": "notes",
+                "description": "Notes v1",
+                "hosts": ["api.notes.example"],
+                "tools": [{ "name": "list", "description": "List notes", "readOnly": true }],
+                "code": "async function call() { return { v: 1 }; }"
+            }),
+        )
+        .await;
+    let added = h.decide(add_id, true).await;
+    assert!(added.contains("Added script connector `notes`"), "{added}");
+
+    let (edit_id, fields) = h
+        .ask(
+            EDIT,
+            json!({
+                "name": "notes",
+                "description": "Notes v2",
+                "hosts": ["api.notes.example"],
+                "secrets": [],
+                "tools": [{ "name": "list", "description": "List notes v2", "readOnly": true }],
+                "code": "async function call() { return { v: 2 }; }"
+            }),
+        )
+        .await;
+    assert!(
+        fields
+            .get(shown::BASE_HASH)
+            .and_then(Value::as_str)
+            .is_some(),
+        "edit card must embed base_hash for anti-TOCTOU verification"
+    );
+    let (visible, _) = asked::asked_fields(EDIT, &fields.to_string(), false);
+    assert!(
+        visible.iter().all(|(key, _)| key != shown::BASE_HASH),
+        "connector_base_hash must stay hidden from the visible card"
+    );
+
+    let concurrent = crate::script_connectors::file::format(
+        &crate::script_connectors::ConnectorMeta {
+            name: String::from("notes"),
+            description: String::from("Concurrent edit"),
+            hosts: vec![String::from("api.notes.example")],
+            vault_names: Vec::new(),
+            tools: vec![crate::script_connectors::file::ToolDef {
+                name: String::from("list"),
+                description: String::from("Concurrent"),
+                read_only: true,
+                input: json!({ "type": "object", "properties": {} }),
+            }],
+        },
+        "async function call() { return { v: 99 }; }",
+    );
+    std::fs::write(h.tools.connectors.folder().join("notes.js"), &concurrent)
+        .expect("concurrent edit written");
+
+    let rejected = h.decide(edit_id, true).await;
+    assert!(
+        rejected.contains("nothing was saved"),
+        "expected TOCTOU rejection, got: {rejected}"
+    );
+    let on_disk =
+        std::fs::read_to_string(h.tools.connectors.folder().join("notes.js")).expect("read");
+    assert_eq!(
+        on_disk, concurrent,
+        "concurrent disk edit must be preserved"
+    );
+}
+
+#[tokio::test]
+async fn edit_connector_rejects_non_string_code() {
+    let mut h = harness("sc-non-string-code");
+    let (add_id, _) = h
+        .ask(
+            ADD,
+            json!({
+                "name": "ping",
+                "description": "Ping API",
+                "hosts": ["api.ping.example"],
+                "tools": [{ "name": "check", "description": "Check", "readOnly": true }],
+                "code": "async function call() { return { ok: true }; }"
+            }),
+        )
+        .await;
+    let _ = h.decide(add_id, true).await;
+
+    for bad_code in [json!(null), json!(123), json!({})] {
+        let err = h
+            .tools
+            .run(
+                &h.owner,
+                call(EDIT, json!({ "name": "ping", "code": bad_code })),
+            )
+            .await
+            .expect_err("non-string code must be rejected");
+        assert!(
+            err.detail.contains("`code`"),
+            "unexpected error: {}",
+            err.detail
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn read_connector_rejects_symlink() {
+    let h = harness("sc-read-symlink");
+    std::fs::create_dir_all(h.tools.connectors.folder()).expect("dir");
+    let secret_outside = h._dir.0.join("vault.key");
+    std::fs::write(&secret_outside, "SECRET_KEY_BYTES").expect("write");
+    std::os::unix::fs::symlink(&secret_outside, h.tools.connectors.folder().join("leak.js"))
+        .expect("symlink");
+
+    let err = h
+        .tools
+        .run(&h.owner, call(READ, json!({ "name": "leak" })))
+        .await
+        .expect_err("read_connector must reject symlink");
+    assert!(
+        !err.detail.contains("SECRET_KEY_BYTES"),
+        "symlink target must never leak: {}",
+        err.detail
+    );
 }

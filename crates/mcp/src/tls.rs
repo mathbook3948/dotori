@@ -247,13 +247,16 @@ impl<'a> TlsPool<'a> {
             return Err(String::from("the TLS connection is closed"));
         }
         let text = args.get(1).map(string).unwrap_or_default();
-        let filled = held.fill(&text, &conn.host)?;
+        let filled = held
+            .fill(&text, &conn.host, MAX_WRITE_BYTES)
+            .map_err(|error| {
+                if error.contains("expanded text is larger") {
+                    format!("a single TLS write is at most {MAX_WRITE_BYTES} bytes")
+                } else {
+                    error
+                }
+            })?;
         let len = filled.text.len();
-        if len > MAX_WRITE_BYTES {
-            return Err(format!(
-                "a single TLS write is at most {MAX_WRITE_BYTES} bytes"
-            ));
-        }
         let prev = self.total_written.fetch_add(len, Ordering::SeqCst);
         if prev.saturating_add(len) > MAX_TOTAL_WRITE {
             return Err(format!(

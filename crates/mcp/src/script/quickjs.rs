@@ -4,6 +4,7 @@
 use rquickjs::CatchResultExt;
 use rquickjs::Context;
 use rquickjs::Function;
+use rquickjs::Module;
 use rquickjs::Runtime;
 
 use crate::script::engine::BUSY;
@@ -68,26 +69,41 @@ fn stopped(error: String) -> String {
     }
 }
 
+/// Compiles `source` with QuickJS `JS_EVAL_FLAG_COMPILE_ONLY` via `Module::declare` so no
+/// bytecode ever runs. Compiling raw `source` first rejects unbalanced delimiters, wrapper
+/// breakouts, and top-level `return`; compiling the same source inside a synchronous arrow
+/// function then rejects top-level `await` and module-only `import`/`export` statements.
 pub(crate) fn check_syntax(source: &str) -> Result<(), String> {
     let engine = |error: rquickjs::Error| format!("QuickJS did not start: {error}");
     let runtime = Runtime::new().map_err(engine)?;
     runtime.set_memory_limit(MEMORY);
     runtime.set_max_stack_size(STACK);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    runtime.set_interrupt_handler(Some(Box::new(move || {
-        std::time::Instant::now() >= deadline
-    })));
     let context = Context::full(&runtime).map_err(engine)?;
     context.with(|ctx| {
-        let compile: Function = ctx
-            .eval(
-                "(src) => { new (Object.getPrototypeOf(async function () {}).constructor)(src); }",
-            )
+        Module::declare(ctx.clone(), "connector.js", source)
             .catch(&ctx)
-            .map_err(|error| error.to_string())?;
-        compile
-            .call::<_, ()>((source,))
+            .map_err(format_caught)?;
+        let wrapped = format!("const __dotori_check = () => {{\n{source}\n}};");
+        Module::declare(ctx.clone(), "connector_body.js", wrapped)
             .catch(&ctx)
-            .map_err(|error| error.to_string())
+            .map_err(format_caught)?;
+        Ok(())
     })
+}
+
+fn format_caught(error: rquickjs::CaughtError<'_>) -> String {
+    match error {
+        rquickjs::CaughtError::Exception(exc) => {
+            let name = exc
+                .as_object()
+                .get::<_, String>("name")
+                .ok()
+                .filter(|name| !name.is_empty());
+            match (name, exc.message()) {
+                (Some(name), Some(message)) => format!("{name}: {message}"),
+                _ => exc.to_string(),
+            }
+        }
+        other => other.to_string(),
+    }
 }

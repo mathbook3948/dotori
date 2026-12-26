@@ -12,6 +12,10 @@ use base64::engine::general_purpose::STANDARD;
 use dotori_secret::Secret;
 
 const OPEN: &str = "[secret:";
+pub(crate) const MAX_HOLDS: usize = 256;
+pub(crate) const MAX_HOLD_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_TOTAL_HELD_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_BASE64_INPUT_BYTES: usize = 48 * 1024;
 
 /// What the vault gives a check for a name: the account's id when it is a login, the value, and
 /// the hosts the value may be sent to.
@@ -99,15 +103,33 @@ impl Held {
 
     /// Holds `value`, sent only to `hosts`, and gives a placeholder of its own, so two holds of
     /// the same value never show the script that they are the same.
-    pub(crate) fn hold(&self, name: &str, value: &str, hosts: &[String], from: Source) -> String {
+    pub(crate) fn hold(
+        &self,
+        name: &str,
+        value: &str,
+        hosts: &[String],
+        from: Source,
+    ) -> Result<String, String> {
+        if value.len() > MAX_HOLD_BYTES {
+            return Err(format!("held value is larger than {MAX_HOLD_BYTES} bytes"));
+        }
         let mut holds = self.holds();
+        if holds.len() >= MAX_HOLDS {
+            return Err(format!("a run holds at most {MAX_HOLDS} secret values"));
+        }
+        let total: usize = holds.iter().map(|hold| hold.value.len()).sum();
+        if total.saturating_add(value.len()) > MAX_TOTAL_HELD_BYTES {
+            return Err(format!(
+                "held secret values exceed {MAX_TOTAL_HELD_BYTES} bytes in one run"
+            ));
+        }
         holds.push(Hold {
             name: name.to_owned(),
             value: value.to_owned(),
             hosts: hosts.to_vec(),
             from,
         });
-        self.placeholder(holds.len() - 1)
+        Ok(self.placeholder(holds.len() - 1))
     }
 
     pub(crate) fn holds_placeholder_str(&self, text: &str) -> bool {
@@ -128,16 +150,23 @@ impl Held {
     }
 
     /// `text` with each placeholder replaced by its value, refused when a value may not go to
-    /// `host`.
-    pub(crate) fn fill(&self, text: &str, host: &str) -> Result<Filled, String> {
+    /// `host` or when expansion would exceed `max_len` bytes.
+    pub(crate) fn fill(&self, text: &str, host: &str, max_len: usize) -> Result<Filled, String> {
         let holds = self.holds();
-        let mut filled = String::with_capacity(text.len());
+        let mut filled = String::with_capacity(text.len().min(max_len));
+        let push = |out: &mut String, piece: &str| -> Result<(), String> {
+            if out.len().saturating_add(piece.len()) > max_len {
+                return Err(format!("expanded text is larger than {max_len} bytes"));
+            }
+            out.push_str(piece);
+            Ok(())
+        };
         let mut secret = false;
         let mut rest = text;
         while let Some((before, n, after)) = self.next(rest) {
-            filled.push_str(before);
+            push(&mut filled, before)?;
             let Some(hold) = holds.get(n) else {
-                filled.push_str(&rest[before.len()..rest.len() - after.len()]);
+                push(&mut filled, &rest[before.len()..rest.len() - after.len()])?;
                 rest = after;
                 continue;
             };
@@ -152,11 +181,11 @@ impl Held {
                     hold.hosts.join(", ")
                 ));
             }
-            filled.push_str(&hold.value);
+            push(&mut filled, &hold.value)?;
             secret = true;
             rest = after;
         }
-        filled.push_str(rest);
+        push(&mut filled, rest)?;
         Ok(Filled {
             text: filled,
             secret,
@@ -291,7 +320,11 @@ impl Held {
                         None => hold.hosts.clone(),
                         Some(hosts) => hosts
                             .into_iter()
-                            .filter(|host| hold.hosts.contains(host))
+                            .filter(|host| {
+                                hold.hosts
+                                    .iter()
+                                    .any(|allowed| allowed.eq_ignore_ascii_case(host))
+                            })
                             .collect(),
                     });
                 }
@@ -299,6 +332,11 @@ impl Held {
             }
         }
         let Some(hosts) = hosts else {
+            if text.len() > MAX_BASE64_INPUT_BYTES {
+                return Err(format!(
+                    "base64 input is larger than {MAX_BASE64_INPUT_BYTES} bytes"
+                ));
+            }
             return Ok(STANDARD.encode(text));
         };
         if hosts.is_empty() {
@@ -307,9 +345,9 @@ impl Held {
                 names.join(" and ")
             ));
         }
-        let plain = self.fill(text, &hosts[0])?;
+        let plain = self.fill(text, &hosts[0], MAX_BASE64_INPUT_BYTES)?;
         names.dedup();
-        Ok(self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts, from))
+        self.hold(&names.join("+"), &STANDARD.encode(plain.text), &hosts, from)
     }
 
     fn placeholder(&self, n: usize) -> String {
