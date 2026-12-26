@@ -55,6 +55,7 @@ env:
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       js: ${{ steps.files.outputs.js }}
       native: ${{ steps.files.outputs.native }}
@@ -120,6 +121,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.js == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -151,6 +153,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.native == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -476,6 +479,7 @@ jobs:
       && ((needs.scope.result == 'failure' || needs.mobile.result == 'failure' || needs.native.result == 'failure' || needs.android.result == 'failure' || needs.turn.result == 'failure' || needs.ios.result == 'failure')
       || (needs.scope.result == 'success' && needs.mobile.result == 'success' && needs.native.result == 'success' && needs.android.result == 'success' && needs.turn.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       issues: write

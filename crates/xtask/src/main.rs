@@ -19,6 +19,8 @@ mod root_entries;
 mod secret_words;
 mod sql_schema;
 mod systems;
+#[cfg(test)]
+mod workflow_contract;
 
 use std::path::Path;
 use std::process::ExitCode;

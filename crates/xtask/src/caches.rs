@@ -16,11 +16,14 @@ use crate::publish::GitHub;
 const PAGE: usize = 100;
 const SAVING_REF: &str = "refs/heads/main";
 
-const REPLACED_BY_NEWER: [&str; 7] = [
+const WARN_HELD_BYTES: u64 = 8_500_000_000;
+
+const REPLACED_BY_NEWER: [&str; 8] = [
     "v0-rust-",
     "ccache-",
     "cocoapods-",
     "gradle-home-",
+    "gradle-build-cache-",
     "ubrn-",
     "bun-",
     "playwright-",
@@ -163,6 +166,17 @@ pub fn prune(github: &mut impl GitHub, repo: &str) -> Result<Vec<String>, String
     Ok(deleted)
 }
 
+pub fn pressure_warning(held: &[Held]) -> Option<String> {
+    let total: u64 = held.iter().map(|sum| sum.bytes).sum();
+    (total >= WARN_HELD_BYTES).then(|| {
+        format!(
+            "Actions cache holds {} MB, near GitHub's 10000 MB limit (threshold {} MB)",
+            total / 1_000_000,
+            WARN_HELD_BYTES / 1_000_000
+        )
+    })
+}
+
 /// `xtask caches`: deletes the cache entries on main that a newer entry has replaced, then prints
 /// what the repository still holds, so a family that crowds the others out shows in the log.
 pub fn run() -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -188,6 +202,9 @@ pub fn run() -> Result<Vec<String>, Box<dyn std::error::Error>> {
                 "{} MB held in all",
                 held.iter().map(|sum| sum.bytes).sum::<u64>() / 1_000_000
             );
+            if let Some(warning) = pressure_warning(&held) {
+                println!("::warning::{warning}");
+            }
         }
         Err(error) => println!("what the cache holds could not be listed: {error}"),
     }

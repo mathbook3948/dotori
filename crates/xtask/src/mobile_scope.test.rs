@@ -408,3 +408,73 @@ fn real_repository_metadata_and_lockfile_resolve_cleanly() {
     let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("read Cargo.lock");
     assert!(!lock_affects_mobile(&lock, &lock, &meta.normal_deps).unwrap());
 }
+
+#[test]
+fn mobile_workflow_scope_outputs_and_references_match_format_outputs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let yaml = std::fs::read_to_string(root.join(".github/workflows/mobile.yml"))
+        .expect("read .github/workflows/mobile.yml");
+    let contract = crate::workflow_contract::WorkflowContract::parse(&yaml);
+
+    let all_keys = crate::workflow_contract::output_keys(&MobileScope::all().format_outputs());
+    let empty_keys =
+        crate::workflow_contract::output_keys(&MobileScope::default().format_outputs());
+
+    assert_eq!(all_keys, empty_keys);
+    assert!(!contract.scope_outputs.is_empty());
+    assert_eq!(all_keys, contract.scope_outputs);
+    assert!(!contract.scope_output_refs.is_empty());
+    for referenced in &contract.scope_output_refs {
+        assert!(
+            all_keys.contains(referenced),
+            "mobile.yml references needs.scope.outputs.{referenced}, which MobileScope::format_outputs does not emit"
+        );
+    }
+}
+
+#[test]
+fn mobile_workflow_path_filters_stay_in_sync_and_cover_every_scope_trigger() {
+    use crate::workflow_contract::TriggerPath;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let yaml = std::fs::read_to_string(root.join(".github/workflows/mobile.yml"))
+        .expect("read .github/workflows/mobile.yml");
+    let contract = crate::workflow_contract::WorkflowContract::parse(&yaml);
+    let meta = MobileMetadata::load(&root).expect("load mobile metadata");
+
+    assert!(!contract.push_paths.is_empty());
+    assert_eq!(
+        contract.push_paths, contract.pull_request_paths,
+        "on.push.paths and on.pull_request.paths in mobile.yml must stay identical"
+    );
+
+    let mut required: Vec<TriggerPath<'_>> = Vec::new();
+    for dir in &meta.linked_dirs {
+        required.push(TriggerPath::Dir(dir));
+    }
+    for file in ALL_MOBILE_ROOT_FILES {
+        required.push(TriggerPath::File(file));
+    }
+    for file in MOBILE_JS_EXTERNAL {
+        required.push(TriggerPath::File(file));
+    }
+    for file in TEST_PC_FILES {
+        required.push(TriggerPath::File(file));
+    }
+    for prefix in TEST_PC_PREFIXES {
+        required.push(TriggerPath::Dir(prefix));
+    }
+    required.push(TriggerPath::Dir("crates/app/fonts/"));
+    required.push(TriggerPath::Dir("mobile/"));
+    required.push(TriggerPath::File("Cargo.lock"));
+
+    for trigger in required {
+        let label = match trigger {
+            TriggerPath::File(path) | TriggerPath::Dir(path) => path,
+        };
+        assert!(
+            trigger.is_covered_by(&contract.push_paths),
+            "mobile.yml paths filter does not cover mobile_scope trigger `{label}`"
+        );
+    }
+}

@@ -66,3 +66,58 @@ invalid:
         if: >-
           github.event_name == 'push'
           && (needs.check.result == 'failure' || needs.check.result == 'success')
+---
+id: job-without-timeout
+valid:
+  - |
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+          - run: echo ok
+  - |
+    jobs:
+      publish:
+        uses: ./.github/workflows/publish.yml
+        secrets: inherit
+invalid:
+  - |
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        steps:
+          - run: echo ok
+  - |
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        steps:
+          - run: echo ok
+            timeout-minutes: 5
+---
+id: unpinned-workflow-action
+valid:
+  - |
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+      - uses: 'gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb'
+      - uses: ./.github/workflows/publish.yml
+      - uses: "./.github/workflows/publish.yml"
+invalid:
+  - |
+    steps:
+      - uses: actions/checkout@v4
+  - |
+    steps:
+      - uses: "actions/checkout@v4"
+  - |
+    steps:
+      - uses: actions/checkout@main
+  - |
+    steps:
+      - uses: actions/checkout@3d3c42e
+  - |
+    steps:
+      - uses: actions/checkout@3D3C42E5AAC5BA805825DA76410C181273BA90B1

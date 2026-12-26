@@ -19,6 +19,7 @@ concurrency:
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       rust: ${{ steps.reach.outputs.rust }}
       systems: ${{ steps.reach.outputs.systems }}
@@ -83,6 +84,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.scope.outputs.systems) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -167,6 +169,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.scope.outputs.spared_systems) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Nothing the pull request changes can behave differently on this system, so main checks it there
         run: "true"
@@ -176,6 +179,7 @@ jobs:
     needs: [scope, check]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require scope and every scheduled check job to pass
         shell: bash
@@ -196,6 +200,7 @@ jobs:
       && (needs.scope.result == 'failure' || needs.check.result == 'failure'
       || (needs.scope.result == 'success' && needs.check.result == 'success' && needs.scope.outputs.full == 'true'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       issues: write
