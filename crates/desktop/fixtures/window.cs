@@ -6,7 +6,15 @@ public static class DotoriWindow
     [STAThread]
     public static void Main(string[] args)
     {
-        var form = new Form { Text = args[0], Width = 420, Height = 360 };
+        var form = new Form
+        {
+            Text = args[0],
+            Width = 420,
+            Height = 360,
+            StartPosition = FormStartPosition.Manual,
+            Location = new System.Drawing.Point(80, 80),
+            TopMost = true,
+        };
         var heading = new Label { Text = "Sign in to continue", AutoSize = true, Top = 10, Left = 10 };
         var email = new TextBox { AccessibleName = "Email", Top = 40, Left = 10, Width = 300 };
         var password = new TextBox
@@ -35,6 +43,7 @@ public static class DotoriWindow
         var spot = new Panel { BackColor = System.Drawing.Color.Magenta, Top = 220, Left = 200, Width = 60, Height = 28 };
         spot.MouseDown += (sender, e) => heading.Text = "The spot got " + e.Clicks + " click";
         form.Controls.AddRange(new Control[] { heading, email, password, next, chats, send, spot });
+        form.Shown += (sender, e) => form.Activate();
         if (args.Length > 1)
         {
             var stall = int.Parse(args[1]);
