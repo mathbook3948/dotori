@@ -335,8 +335,8 @@ impl ChatView {
             id,
             title,
             brief,
+            at,
             ended,
-            ..
         } = &event
             && !id.is_empty()
             && let Some(ToWindow::Job {
@@ -354,7 +354,12 @@ impl ChatView {
             }
             *known_brief = brief.clone();
             *known_ended = *ended;
-            if ended.is_none() && self.jobs.get(id).is_some_and(|now| now.ended.is_some()) {
+            if ended.is_none()
+                && self
+                    .jobs
+                    .get(id)
+                    .is_some_and(|now| now.ended.is_some_and(|end| end.at <= *at))
+            {
                 self.jobs.remove(id);
             }
             return;

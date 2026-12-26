@@ -234,6 +234,29 @@ impl Fleet {
         }
     }
 
+    /// The id of the provider a job naming none runs on, when one PC alone has providers.
+    pub(crate) fn default_provider(&self) -> Option<String> {
+        let own = self.own.lock().expect("unpoisoned").listed.clone();
+        let mut having: Vec<String> = self
+            .linked_others()
+            .into_iter()
+            .filter_map(|(_, told)| told.listed.first().map(|listed| listed.id.clone()))
+            .collect();
+        if let Some(first) = own.first() {
+            having.insert(0, first.id.clone());
+        }
+        (having.len() == 1).then(|| having.remove(0))
+    }
+
+    /// Whether `place` resolves to the PC with key `pc`.
+    pub(crate) fn place_matches(&self, place: &Place, pc: &str) -> bool {
+        match place {
+            Place::Here => self.linked.get().is_some_and(|linked| linked.own == pc),
+            Place::There(key) => key == pc,
+            Place::Nowhere(_) => false,
+        }
+    }
+
     fn listing(&self) -> Value {
         let name = |key: &str| self.linked.get().map(|linked| linked.hub.name_of(key));
         let row = |listed: &Listed, pc: Option<String>| {

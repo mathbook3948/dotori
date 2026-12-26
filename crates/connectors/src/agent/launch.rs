@@ -263,8 +263,7 @@ pub(crate) fn work_arguments(
                 .map(String::from),
             );
             if let Some(session) = resume {
-                arguments.push(String::from("--resume"));
-                arguments.push(session.to_owned());
+                arguments.push(format!("--resume={session}"));
             }
             if let Some(model) = model {
                 arguments.push(String::from("--model"));

@@ -561,4 +561,37 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
         matches!(&failed.outcome, SubSessionOutcome::Failed(why) if why.contains("cannot resume")),
         "{failed:?}"
     );
+    assert!(
+        call["params"].get("systemPrompt").is_none(),
+        "resume should not resend systemPrompt"
+    );
+
+    let fresh_no_resume: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(
+                &id,
+                json!({ "protocolVersion": 1, "agentCapabilities": {} }),
+            )],
+            "session/new" => vec![reply(&id, json!({ "sessionId": "s-ephemeral" }))],
+            "session/prompt" => vec![
+                chunk("Done.", "m3"),
+                reply(&id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (ephemeral, _) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        None,
+        fresh_no_resume,
+    )
+    .await;
+    assert_eq!(ephemeral.session, None);
 }

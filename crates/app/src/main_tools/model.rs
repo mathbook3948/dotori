@@ -88,6 +88,9 @@ impl Model for MainModel {
                                 spec.session = None;
                             }
                         } else {
+                            if spec.provider.is_none() {
+                                spec.provider = self.fleet.default_provider();
+                            }
                             spec.pc = self.fleet.runs_on(spec.provider.as_deref());
                         }
                     }

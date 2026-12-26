@@ -70,6 +70,7 @@ pub(crate) struct Session {
     id: String,
     system: Option<String>,
     images: bool,
+    resumable: bool,
 }
 
 impl Session {
@@ -128,19 +129,23 @@ impl Session {
         let own_system = capabilities
             .pointer("/sessionCapabilities/systemPrompt")
             .is_some_and(Value::is_object);
+        let can_resume = capabilities
+            .pointer("/sessionCapabilities/resume")
+            .is_some_and(Value::is_object);
+        let can_load = capabilities.get("loadSession") == Some(&Value::Bool(true));
+        let resumable = can_resume || can_load;
         let mut session = json!({ "cwd": opening.folder, "mcpServers": servers });
         let mut system = opening.system.map(str::to_owned);
-        if own_system && let Some(text) = system.take() {
+        if opening.resume.is_none()
+            && own_system
+            && let Some(text) = system.take()
+        {
             session["systemPrompt"] = json!({
                 "mode": "append",
                 "content": [{ "type": "text", "text": text }],
             });
         }
         let (opened, id) = if let Some(resume) = opening.resume {
-            let can_resume = capabilities
-                .pointer("/sessionCapabilities/resume")
-                .is_some_and(Value::is_object);
-            let can_load = capabilities.get("loadSession") == Some(&Value::Bool(true));
             let method = if can_resume {
                 "session/resume"
             } else if can_load {
@@ -164,6 +169,7 @@ impl Session {
             let id = opened
                 .get("sessionId")
                 .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
                 .unwrap_or(resume)
                 .to_owned();
             (opened, id)
@@ -178,6 +184,7 @@ impl Session {
             let id = opened
                 .get("sessionId")
                 .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
                 .ok_or_else(|| format!("{agent} opened a session without an id"))?
                 .to_owned();
             (opened, id)
@@ -200,11 +207,16 @@ impl Session {
                 )
             })?;
         }
-        Ok(Self { id, system, images })
+        Ok(Self {
+            id,
+            system,
+            images,
+            resumable,
+        })
     }
 
     pub(crate) fn id(&self) -> Option<&str> {
-        Some(&self.id)
+        self.resumable.then_some(self.id.as_str())
     }
 
     /// Sends `prompt`, answers what the agent asks until the turn ends, and gives the agent's
