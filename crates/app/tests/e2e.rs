@@ -960,6 +960,10 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         })
         .await;
     ready(&mut window).await;
+    until("the PCs link and settle on one assistant", || {
+        settled(&first, &later)
+    })
+    .await;
     assert_eq!(
         instructions(&first),
         Some(serde_json::json!(model::INSTRUCTION))
@@ -997,6 +1001,22 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
             "the link key is sealed: {keys:?}"
         );
     }
+}
+
+fn settled(first: &Path, later: &Path) -> bool {
+    let linked = |home: &Path| {
+        rusqlite::Connection::open(home.join("pc.sqlite3"))
+            .and_then(|store| {
+                store.busy_timeout(WAIT)?;
+                store.query_row(
+                    "SELECT count(*) FROM links WHERE state = 'linked'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+            })
+            .is_ok_and(|count| count > 0)
+    };
+    linked(first) && linked(later) && (holds_main(first) != holds_main(later))
 }
 
 /// Stops the daemon where it is, as a PC the others lost does, or lets it go on.
@@ -1042,6 +1062,20 @@ fn last_run(home: &Path) -> i64 {
     store
         .query_row("SELECT max(fired_ms) FROM runs", [], |row| row.get(0))
         .expect("a run")
+}
+
+#[cfg(unix)]
+fn recorded_runs(home: &Path) -> i64 {
+    let path = home.join("data").join("routines.sqlite3");
+    if !path.exists() {
+        return 0;
+    }
+    rusqlite::Connection::open(path)
+        .and_then(|store| {
+            store.busy_timeout(WAIT)?;
+            store.query_row("SELECT count(*) FROM runs", [], |row| row.get(0))
+        })
+        .unwrap_or(0)
 }
 
 /// Makes the one routine at `home` due for a time that came before it was made, so that no test
@@ -1115,6 +1149,8 @@ async fn a_pc_that_starts_apart_does_not_run_a_routine_the_other_pc_ran_while_it
     .expect("written");
     until("the routine comes over", || {
         routines_named(&later, "briefing") == 1
+            && recorded_runs(&later) == 1
+            && recorded_runs(&first) == 1
     })
     .await;
 
