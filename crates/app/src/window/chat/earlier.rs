@@ -165,13 +165,25 @@ impl ChatView {
         if self.showing != Showing::Chat {
             return;
         }
+        let topic_names: std::collections::HashMap<String, String> = self
+            .topics
+            .iter()
+            .map(|topic| (topic.id.clone(), topic.name.clone()))
+            .collect();
         match &self.find {
-            Some(find) => find.update(cx, |find, cx| find.reopen(cx)),
+            Some(find) => find.update(cx, |find, cx| {
+                find.set_topics(topic_names);
+                find.reopen(cx);
+            }),
             None => {
                 let Some(record) = self.home.as_ref().map(Home::record) else {
                     return;
                 };
-                let find = cx.new(|cx| FindView::new(record, cx));
+                let find = cx.new(|cx| {
+                    let mut view = FindView::new(record, cx);
+                    view.set_topics(topic_names);
+                    view
+                });
                 cx.subscribe(&find, |chat, _, _: &Closed, cx| chat.back_to_chat(cx))
                     .detach();
                 cx.subscribe(&find, |chat, _, picked: &Picked, cx| {
@@ -211,7 +223,9 @@ impl ChatView {
 
     fn go_to_found(&mut self, picked: Said, query: Query, cx: &mut Context<Self>) {
         self.finding = None;
-        if let Some(n) = self.latest_like(&picked.line) {
+        if picked.topic == self.topic
+            && let Some(n) = self.latest_like(&picked.line)
+        {
             self.leave_earlier(cx);
             self.selection.seek(query);
             self.go_to_line(n, cx);

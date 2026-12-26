@@ -180,6 +180,7 @@ export type Hit = {
   readonly text: string;
   readonly marks: readonly Mark[];
   readonly day: string | null;
+  readonly topic?: string | null;
 };
 
 export type Finds = {

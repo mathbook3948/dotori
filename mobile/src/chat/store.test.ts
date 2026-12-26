@@ -1088,6 +1088,9 @@ test("topics switch, carry the active topic on say and retry, and track unread o
   expect(fake.addedTopics).toEqual(["여행"]);
   expect(store.snapshot().replying).toBeNull();
 
+  store.removeTopic("work");
+  expect(fake.removedTopics).toEqual(["work"]);
+
   store.reply(line("1", "assistant", "업무 대화"));
   fake.send({
     kind: "topics",

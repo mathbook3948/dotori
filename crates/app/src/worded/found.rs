@@ -98,7 +98,13 @@ fn units(text: &str, upto: usize) -> u32 {
     u32::try_from(text[..upto].encode_utf16().count()).unwrap_or(u32::MAX)
 }
 
-fn hit(said: &Said, query: &Query, zone: &TimeZone, today: Date) -> Hit {
+fn hit(
+    said: &Said,
+    query: &Query,
+    zone: &TimeZone,
+    today: Date,
+    topics: &std::collections::HashMap<String, String>,
+) -> Hit {
     let (text, places) = snippet(&said.line, query);
     Hit {
         id: said.id.clone(),
@@ -113,6 +119,7 @@ fn hit(said: &Said, query: &Query, zone: &TimeZone, today: Date) -> Hit {
             .collect(),
         text,
         day: day(&said.line, zone, today),
+        topic: said.topic.as_deref().and_then(|id| topics.get(id)).cloned(),
     }
 }
 
@@ -124,6 +131,7 @@ pub(crate) fn found(
     typed: &str,
     before: Option<&str>,
     wanted: &AtomicBool,
+    topics: &std::collections::HashMap<String, String>,
 ) -> Finds {
     let none = String::from(words().chat.find_none);
     let query = Query::of(typed);
@@ -141,7 +149,7 @@ pub(crate) fn found(
                 hits: found
                     .lines
                     .iter()
-                    .map(|said| hit(said, &query, zone, today))
+                    .map(|said| hit(said, &query, zone, today, topics))
                     .collect(),
                 next: found.next,
                 none,

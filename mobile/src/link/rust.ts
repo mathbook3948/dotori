@@ -988,6 +988,9 @@ function findsOf(said: unknown): Finds {
                 to: countOf(field(mark, "to")),
               })),
               day: wordOrNull(row, "day"),
+              ...(wordOrNull(row, "topic") === null
+                ? {}
+                : { topic: wordOrNull(row, "topic") }),
             },
           ];
     }),

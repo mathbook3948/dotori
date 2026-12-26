@@ -5559,3 +5559,93 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
     );
     view.read_with(cx, |view, _| assert_eq!(view.topic, None));
 }
+
+#[gpui::test]
+fn topic_switcher_removes_topic_after_modal_confirmation(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("work"),
+                name: String::from("업무"),
+                preview: None,
+                last_at: None,
+                unread: false,
+            }],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+    while wired.said.try_recv().is_ok() {}
+
+    open_drawer(cx);
+    click(cx, "topic-remove-work");
+    settle_drawer(cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.drawer.is_none());
+        assert!(view.topic_remove.is_some());
+    });
+    assert_eq!(wired.said.try_recv().ok(), None);
+
+    click(cx, "modal-allow");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::RemoveTopic {
+            id: String::from("work"),
+        })
+    );
+    view.read_with(cx, |view, _| {
+        assert!(view.topic_remove.is_none());
+    });
+}
+
+#[gpui::test]
+fn reveal_with_topic_switches_to_that_topic(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("work"),
+                name: String::from("업무"),
+                preview: None,
+                last_at: None,
+                unread: true,
+            }],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+    while wired.said.try_recv().is_ok() {}
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Reveal {
+            at: Spot::End,
+            topic: Some(String::from("work")),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let sent: Vec<FromWindow> = std::iter::from_fn(|| wired.said.try_recv().ok()).collect();
+    assert!(
+        sent.contains(&FromWindow::OpenTopic {
+            topic: Some(String::from("work")),
+        }),
+        "expected OpenTopic for work, got {sent:?}"
+    );
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.topic.as_deref(), Some("work"));
+    });
+}

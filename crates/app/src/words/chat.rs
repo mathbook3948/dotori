@@ -254,6 +254,10 @@ pub(crate) struct Chat {
     pub(crate) new_topic: &'static str,
     /// The placeholder of the inline field for a new topic's name.
     pub(crate) new_topic_name: &'static str,
+    /// The confirmation modal title when deleting a topic.
+    pub(crate) remove_topic_title: &'static str,
+    /// The confirm button label when deleting a topic.
+    pub(crate) remove_topic_confirm: &'static str,
     /// The heading of the drawer's routines that run next.
     pub(crate) side_routines: &'static str,
     /// The heading of the drawer's newest remembered facts.
@@ -556,6 +560,8 @@ pub(crate) const KOREAN: Chat = Chat {
     side_topics: "주제",
     new_topic: "새 주제",
     new_topic_name: "주제 이름",
+    remove_topic_title: "이 주제를 삭제할까요?",
+    remove_topic_confirm: "삭제",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
@@ -872,6 +878,8 @@ pub(crate) const ENGLISH: Chat = Chat {
     side_topics: "Topics",
     new_topic: "New topic",
     new_topic_name: "Topic name",
+    remove_topic_title: "Delete this topic?",
+    remove_topic_confirm: "Delete",
     side_routines: "Upcoming routines",
     side_remembered: "Recent memories",
     side_skills: "Recent skills",

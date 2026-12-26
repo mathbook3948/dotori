@@ -346,7 +346,8 @@ pub(crate) async fn serve(
             Pages::new(&home),
             home.site_icons(),
             home.record(),
-        );
+        )
+        .with_topics(Topics::of(&home));
         app.keeping(Arc::new(drawer));
     }
     app.on_pc(here.clone());

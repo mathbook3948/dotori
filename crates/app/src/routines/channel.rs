@@ -286,7 +286,7 @@ async fn stop(
             },
             who: String::from("dotori"),
             text: tagged(went, &said),
-            topic: None,
+            topic: routine.meta.topic.clone(),
         })
         .await;
 }
@@ -367,7 +367,7 @@ pub(super) fn incoming(routine: &Routine, slot: i64, fired: Option<&Value>) -> O
         audience: Audience::Owner,
         at: None,
         pc: None,
-        topic: None,
+        topic: routine.meta.topic.clone(),
     })
 }
 

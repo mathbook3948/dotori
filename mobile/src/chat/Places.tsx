@@ -33,6 +33,7 @@ import { ROUTINES } from "../routines/where";
 import { skills } from "../skills";
 import { SKILL, SKILLS } from "../skills/where";
 import { menu } from "../menu";
+import { Confirm } from "../page/Confirm";
 import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
@@ -175,6 +176,7 @@ export function Places({
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
+  const [removing, setRemoving] = useState<TopicInfo | null>(null);
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -211,94 +213,113 @@ export function Places({
     shut();
   }
 
+  function confirmRemove() {
+    if (removing === null || !connected) {
+      return;
+    }
+    chat.removeTopic(removing.id);
+    shut();
+  }
+
   return (
-    <GestureDetector gesture={pan}>
-      <View
-        testID="places-layer"
-        style={styles.overlay}
-        pointerEvents={open ? "auto" : "none"}
-        accessibilityElementsHidden={!open}
-        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      >
-        <VeilBy
-          testID="places-away"
-          label={words.closeMenu}
-          shown={shown}
-          behind={behind}
-          onPress={shut}
-        />
-        <Animated.View
-          testID={open ? "places" : "places-shut"}
-          style={[styles.placesSpot, placed({ width: wide }), slid]}
+    <>
+      <GestureDetector gesture={pan}>
+        <View
+          testID="places-layer"
+          style={styles.overlay}
+          pointerEvents={open ? "auto" : "none"}
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
         >
-          <Glass styles={styles} scheme={scheme} shape="places">
-            <SafeAreaView
-              edges={["top", "bottom", "left"]}
-              style={styles.placesBody}
-            >
-              <View style={styles.placesHead}>
-                <Text style={styles.placesName}>{look.name}</Text>
-                <Pressable
-                  testID="place-find"
-                  accessibilityRole="button"
-                  accessibilityLabel={words.findMessages}
-                  onPress={going(() => FIND)}
-                  style={styles.iconButton}
-                >
-                  <Ionicons name="search" size={ICON} color={palette.text} />
-                </Pressable>
-              </View>
-              <FlatList
-                testID="places-list"
-                data={PLACES}
-                keyExtractor={(place) => place.id}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.placesList}
-                ListHeaderComponent={
-                  <TopicsSection
-                    open={open}
-                    connected={connected}
-                    defaultTitle={look.name}
-                    topic={topic}
-                    topics={topics}
-                    defaultUnread={defaultUnread}
-                    onClose={shut}
-                    onSelect={selectTopic}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                }
-                renderItem={({ item }) => (
-                  <Part
-                    place={item}
-                    rows={glanced[item.listed]}
-                    going={going}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                )}
-              />
-              <View style={styles.placesFoot}>
-                <Pressable
-                  testID="place-settings"
-                  accessibilityRole="button"
-                  onPress={going(() => SETTINGS)}
-                  style={styles.placeRow}
-                >
-                  <Ionicons
-                    name="settings-outline"
-                    size={ICON}
-                    color={palette.text}
-                  />
-                  <Text style={styles.placeText}>{words.settings}</Text>
-                </Pressable>
-              </View>
-            </SafeAreaView>
-          </Glass>
-        </Animated.View>
-      </View>
-    </GestureDetector>
+          <VeilBy
+            testID="places-away"
+            label={words.closeMenu}
+            shown={shown}
+            behind={behind}
+            onPress={shut}
+          />
+          <Animated.View
+            testID={open ? "places" : "places-shut"}
+            style={[styles.placesSpot, placed({ width: wide }), slid]}
+          >
+            <Glass styles={styles} scheme={scheme} shape="places">
+              <SafeAreaView
+                edges={["top", "bottom", "left"]}
+                style={styles.placesBody}
+              >
+                <View style={styles.placesHead}>
+                  <Text style={styles.placesName}>{look.name}</Text>
+                  <Pressable
+                    testID="place-find"
+                    accessibilityRole="button"
+                    accessibilityLabel={words.findMessages}
+                    onPress={going(() => FIND)}
+                    style={styles.iconButton}
+                  >
+                    <Ionicons name="search" size={ICON} color={palette.text} />
+                  </Pressable>
+                </View>
+                <FlatList
+                  testID="places-list"
+                  data={PLACES}
+                  keyExtractor={(place) => place.id}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.placesList}
+                  ListHeaderComponent={
+                    <TopicsSection
+                      open={open}
+                      connected={connected}
+                      defaultTitle={look.name}
+                      topic={topic}
+                      topics={topics}
+                      defaultUnread={defaultUnread}
+                      onClose={shut}
+                      onSelect={selectTopic}
+                      onRemove={setRemoving}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  }
+                  renderItem={({ item }) => (
+                    <Part
+                      place={item}
+                      rows={glanced[item.listed]}
+                      going={going}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  )}
+                />
+                <View style={styles.placesFoot}>
+                  <Pressable
+                    testID="place-settings"
+                    accessibilityRole="button"
+                    onPress={going(() => SETTINGS)}
+                    style={styles.placeRow}
+                  >
+                    <Ionicons
+                      name="settings-outline"
+                      size={ICON}
+                      color={palette.text}
+                    />
+                    <Text style={styles.placeText}>{words.settings}</Text>
+                  </Pressable>
+                </View>
+              </SafeAreaView>
+            </Glass>
+          </Animated.View>
+        </View>
+      </GestureDetector>
+      {removing === null ? null : (
+        <Confirm
+          testID="topic-remove"
+          ask={words.asks.removeTopic}
+          onYes={confirmRemove}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -311,6 +332,7 @@ function TopicsSection({
   defaultUnread,
   onClose,
   onSelect,
+  onRemove,
   styles,
   scheme,
 }: {
@@ -322,6 +344,7 @@ function TopicsSection({
   readonly defaultUnread: boolean;
   readonly onClose: () => void;
   readonly onSelect: (target: string | null) => void;
+  readonly onRemove: (target: TopicInfo) => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -391,6 +414,7 @@ function TopicsSection({
         preview={null}
         active={topic === null}
         unread={defaultUnread}
+        connected={connected}
         styles={styles}
         scheme={scheme}
         onSelect={() => onSelect(null)}
@@ -399,13 +423,16 @@ function TopicsSection({
         <TopicItem
           key={item.id}
           testID={`topic-row-${item.id}`}
+          removeTestID={`topic-remove-${item.id}`}
           title={item.name}
           preview={item.preview}
           active={topic === item.id}
           unread={item.unread}
+          connected={connected}
           styles={styles}
           scheme={scheme}
           onSelect={() => onSelect(item.id)}
+          onRemove={() => onRemove(item)}
         />
       ))}
       <View style={styles.topicDivider} />
@@ -468,52 +495,77 @@ function TopicAddBox({
 
 function TopicItem({
   testID,
+  removeTestID,
   title,
   preview,
   active,
   unread,
+  connected,
   styles,
   scheme,
   onSelect,
+  onRemove,
 }: {
   readonly testID: string;
+  readonly removeTestID?: string;
   readonly title: string;
   readonly preview: string | null;
   readonly active: boolean;
   readonly unread: boolean;
+  readonly connected: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onSelect: () => void;
+  readonly onRemove?: () => void;
 }) {
+  const palette = palettes[scheme];
   const showUnread = !active && unread;
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onSelect}
-      style={active ? styles.topicRowActive : styles.topicRow}
-    >
-      <View style={styles.topicRowWords}>
-        <Text style={styles.topicRowText} numberOfLines={1}>
-          {title}
-        </Text>
-        {preview !== null && preview !== "" ? (
-          <Text style={styles.topicPreview} numberOfLines={1}>
-            {preview}
+    <View style={active ? styles.topicRowActive : styles.topicRow}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        onPress={onSelect}
+        style={styles.topicRowMain}
+      >
+        <View style={styles.topicRowWords}>
+          <Text style={styles.topicRowText} numberOfLines={1}>
+            {title}
           </Text>
+          {preview !== null && preview !== "" ? (
+            <Text style={styles.topicPreview} numberOfLines={1}>
+              {preview}
+            </Text>
+          ) : null}
+        </View>
+        {active ? (
+          <Ionicons
+            name="checkmark"
+            size={ICON_SMALL}
+            color={palette.primary}
+          />
+        ) : showUnread ? (
+          <View style={styles.topicRowDot} />
         ) : null}
-      </View>
-      {active ? (
-        <Ionicons
-          name="checkmark"
-          size={ICON_SMALL}
-          color={palettes[scheme].primary}
-        />
-      ) : showUnread ? (
-        <View style={styles.topicRowDot} />
-      ) : null}
-    </Pressable>
+      </Pressable>
+      {onRemove === undefined ? null : (
+        <Pressable
+          testID={removeTestID}
+          accessibilityRole="button"
+          accessibilityLabel={words.removeTopic}
+          disabled={!connected}
+          onPress={onRemove}
+          style={styles.topicRemoveButton}
+        >
+          <Ionicons
+            name="trash-outline"
+            size={ICON_SMALL}
+            color={palette.muted}
+          />
+        </Pressable>
+      )}
+    </View>
   );
 }
 

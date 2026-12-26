@@ -1318,6 +1318,13 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.lg,
       backgroundColor: palette.bubble,
     },
+    topicRowMain: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
     topicRowWords: { flex: 1, gap: spacing.ring },
     topicRowText: { color: palette.text, ...typography.body },
     topicPreview: { color: palette.muted, ...typography.caption },
@@ -1326,6 +1333,13 @@ function sheet(scheme: Scheme) {
       height: spacing.sm,
       borderRadius: rounded.full,
       backgroundColor: palette.primary,
+    },
+    topicRemoveButton: {
+      width: BUTTON,
+      height: BUTTON,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.md,
     },
     topicDivider: {
       height: 1,

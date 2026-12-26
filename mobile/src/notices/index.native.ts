@@ -9,6 +9,7 @@ import {
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { isStaying, stayConnected, stopStaying } from "../../modules/stay";
+import { chat } from "../chat";
 import { pairing, sampling } from "../link";
 import type { Seat } from "../link/link";
 import { connection } from "../pc";
@@ -67,8 +68,25 @@ export const notices = noticesStore(connection.link, {
   seat,
   stays,
   appState: AppState,
-  tapped: addNotificationResponseReceivedListener,
-  openChat: () => router.navigate("/"),
+  tapped: (listener) =>
+    addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data;
+      const fromData =
+        typeof data === "object" && data !== null && "tag" in data
+          ? data["tag"]
+          : null;
+      const tag =
+        typeof fromData === "string"
+          ? fromData
+          : response.notification.request.identifier;
+      listener(tag);
+    }),
+  openChat: (topic) => {
+    router.navigate("/");
+    if (chat.snapshot().topic !== topic) {
+      chat.openTopic(topic);
+    }
+  },
   paired: {
     subscribe: connection.subscribe,
     snapshot: () => {

@@ -80,6 +80,29 @@ impl Topic {
     }
 }
 
+/// The platform notification tag for `topic` inside `chat_topic` (`None` for the default
+/// conversation), which [`parse_tag`] reads back.
+pub(crate) fn tag_for(chat_topic: Option<&str>, topic: &Topic) -> String {
+    match chat_topic {
+        Some(chat_topic) if !chat_topic.is_empty() => {
+            format!("topic:{chat_topic}:{}", topic.tag())
+        }
+        _ => topic.tag(),
+    }
+}
+
+/// Reads back the conversation topic and notification topic from a platform tag.
+pub(crate) fn parse_tag(tag: &str) -> Option<(Option<String>, Topic)> {
+    if let Some(rest) = tag.strip_prefix("topic:") {
+        let (chat_topic, inner) = rest.split_once(':')?;
+        if chat_topic.is_empty() {
+            return None;
+        }
+        return Topic::parse(inner).map(|topic| (Some(chat_topic.to_owned()), topic));
+    }
+    Topic::parse(tag).map(|topic| (None, topic))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Notice {
     pub(crate) topic: Topic,
@@ -258,7 +281,7 @@ impl Platform for Everywhere {
 /// which shows nothing and takes back what was shown.
 pub(crate) struct Notices {
     platform: Arc<dyn Platform>,
-    shown: HashSet<Topic>,
+    shown: HashSet<(Option<String>, Topic)>,
     watched: bool,
 }
 
@@ -271,15 +294,27 @@ impl Notices {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn line(&mut self, line: &ToWindow) {
+        self.line_in(None, line);
+    }
+
+    pub(crate) fn line_in(&mut self, chat_topic: Option<&str>, line: &ToWindow) {
+        let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
         match read(line) {
             Some(Change::Show(notice)) if !self.watched => {
-                self.platform
-                    .show(&notice.topic.tag(), &notice.title, &notice.body);
-                self.shown.insert(notice.topic);
+                self.platform.show(
+                    &tag_for(key_topic.as_deref(), &notice.topic),
+                    &notice.title,
+                    &notice.body,
+                );
+                self.shown.insert((key_topic, notice.topic));
             }
-            Some(Change::Withdraw(topic)) if self.shown.remove(&topic) => {
-                self.platform.withdraw(&topic.tag());
+            Some(Change::Withdraw(topic))
+                if self.shown.remove(&(key_topic.clone(), topic.clone())) =>
+            {
+                self.platform
+                    .withdraw(&tag_for(key_topic.as_deref(), &topic));
             }
             _ => {}
         }
@@ -297,11 +332,11 @@ impl Notices {
 /// Brings the owner to what the notification tagged `tag` was about: the chat window comes to
 /// the front, or opens, and shows it.
 pub(crate) fn click(app: &AppChannel, tag: &str) {
-    let Some(topic) = Topic::parse(tag) else {
+    let Some((chat_topic, topic)) = parse_tag(tag) else {
         return;
     };
     launch::open("window");
-    app.reveal(topic.spot(), None);
+    app.reveal(topic.spot(), chat_topic);
 }
 
 /// Shows a notification for what windows are shown while no window shows the conversation to the
@@ -315,7 +350,7 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
             got = published.recv() => match got {
                 Ok(published) => {
                     if let Ok(line) = serde_json::from_str::<ToWindow>(&published.line) {
-                        notices.line(&line);
+                        notices.line_in(published.topic.as_deref(), &line);
                     }
                 }
                 Err(RecvError::Lagged(_)) => {}

@@ -1501,4 +1501,49 @@ test("topic events and commands match the PC wire format", () => {
     watched: true,
     topic: "work",
   });
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "found",
+        query: "보고서",
+        found: {
+          hits: [
+            {
+              id: "r9",
+              nth: 0,
+              who: "도토리",
+              text: "보고서 정리",
+              marks: [],
+              day: "오늘",
+              topic: "업무",
+            },
+          ],
+          none: "없음",
+        },
+      }),
+      "4",
+      read,
+    ),
+  ).toEqual({
+    kind: "found",
+    query: "보고서",
+    before: null,
+    found: {
+      hits: [
+        {
+          id: "r9:0",
+          record: "r9",
+          nth: 0,
+          who: "도토리",
+          text: "보고서 정리",
+          marks: [],
+          day: "오늘",
+          topic: "업무",
+        },
+      ],
+      next: null,
+      none: "없음",
+      failed: null,
+    },
+  });
 });

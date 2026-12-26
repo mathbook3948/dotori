@@ -107,6 +107,7 @@ const ko = {
   newTopic: "새 주제",
   newTopicName: "주제 이름",
   createTopic: "만들기",
+  removeTopic: "주제 삭제",
   routines: "루틴",
   removeRoutine: "루틴 삭제",
   skills: "스킬",
@@ -209,6 +210,7 @@ const ko = {
   asks: {
     removeSkill: { title: "이 스킬을 삭제할까요?", yes: "삭제" },
     forgetFact: { title: "이 기억을 삭제할까요?", yes: "삭제" },
+    removeTopic: { title: "이 주제를 삭제할까요?", yes: "삭제" },
   },
 };
 
@@ -323,6 +325,7 @@ const en: Words = {
   newTopic: "New topic",
   newTopicName: "Topic name",
   createTopic: "Add",
+  removeTopic: "Delete topic",
   routines: "Routines",
   removeRoutine: "Delete routine",
   skills: "Skills",
@@ -425,6 +428,7 @@ const en: Words = {
   asks: {
     removeSkill: { title: "Delete this skill?", yes: "Delete" },
     forgetFact: { title: "Delete this memory?", yes: "Delete" },
+    removeTopic: { title: "Delete this topic?", yes: "Delete" },
   },
 };
 

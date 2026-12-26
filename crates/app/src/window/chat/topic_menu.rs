@@ -2,6 +2,8 @@
 //! conversation and named topics, shows unread dots and previews, and creates new topics inline
 //! without a confirmation card.
 
+use std::rc::Rc;
+
 use dotori_link::window::FromWindow;
 use dotori_link::window::TopicInfo;
 use gpui::AnyElement;
@@ -25,8 +27,10 @@ use crate::window::focus::TabStopExt;
 use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CHECK_ICON;
 use crate::window::icons::PLUS_ICON;
+use crate::window::icons::TRASH_ICON;
 use crate::window::input::Submit;
 use crate::window::line::line;
+use crate::window::modal::Modal;
 use crate::window::parts::tip;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -38,6 +42,7 @@ use super::LinkState;
 const PAD: f32 = 8.;
 const ROW_PAD: f32 = 6.;
 const SMALL_ICON: f32 = 13.;
+const REMOVE_BUTTON: f32 = 22.;
 const MD: f32 = 8.;
 
 impl ChatView {
@@ -72,6 +77,7 @@ impl ChatView {
 
     fn select_topic(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         self.shut_drawer(cx);
+        self.pending_reveal = None;
         if self.topic == target || !matches!(self.link, LinkState::Connected) {
             return;
         }
@@ -119,6 +125,60 @@ impl ChatView {
             let _ = self.say.send(FromWindow::AddTopic { name });
             self.shut_drawer(cx);
         }
+    }
+
+    fn ask_remove_topic(
+        &mut self,
+        id: String,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shut_drawer(cx);
+        self.focus_composer = false;
+        let said = &words().chat;
+        let modal = Modal::new(
+            SharedString::from(said.remove_topic_title),
+            (
+                SharedString::from(said.remove_topic_confirm),
+                Rc::new(cx.listener(move |view, _, window, cx| {
+                    view.confirm_remove_topic(id.clone(), window, cx);
+                })),
+            ),
+            cx,
+        )
+        .line(SharedString::from(name))
+        .decline((
+            SharedString::from(said.cancel),
+            Rc::new(cx.listener(|view, _, window, cx| view.decline_remove_topic(window, cx))),
+        ));
+        window.focus(&modal.focus_handle());
+        self.topic_remove = Some(modal);
+        cx.notify();
+    }
+
+    fn confirm_remove_topic(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.topic_remove = None;
+        if matches!(self.link, LinkState::Connected) {
+            let _ = self.say.send(FromWindow::RemoveTopic { id });
+        }
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn decline_remove_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.topic_remove = None;
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    pub(super) fn topic_remove_modal(&self, theme: &Theme, window: &Window) -> Option<Div> {
+        self.topic_remove.as_ref().map(|modal| {
+            div()
+                .absolute()
+                .inset_0()
+                .child(modal.render(window, theme))
+        })
     }
 
     pub(super) fn topics_section(
@@ -266,15 +326,48 @@ impl ChatView {
         let selected = self.topic.as_deref() == Some(topic.id.as_str());
         let unread = !selected && topic.unread;
         let target_id = topic.id.clone();
+        let remove_id = topic.id.clone();
+        let remove_name = topic.name.clone();
         let selector = format!("topic-row-{}", topic.id);
+        let remove_selector = format!("topic-remove-{}", topic.id);
+        let group_name = SharedString::from(format!("topic-row-group-{}", topic.id));
         let preview = topic
             .preview
             .as_deref()
             .map(str::trim)
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
+        let remove_button = div()
+            .id(ElementId::from(SharedString::from(format!(
+                "topic-remove-{}",
+                topic.id
+            ))))
+            .debug_selector(move || remove_selector.clone())
+            .flex_none()
+            .size(px(REMOVE_BUTTON))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .opacity(0.)
+            .group_hover(group_name.clone(), |button| button.opacity(1.))
+            .hover(|button| button.bg(theme.surface))
+            .child(
+                svg()
+                    .path(TRASH_ICON)
+                    .size(px(SMALL_ICON))
+                    .text_color(theme.muted),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                view.ask_remove_topic(remove_id.clone(), remove_name.clone(), window, cx);
+            }));
         div()
             .id(ElementId::from(SharedString::from(selector.clone())))
+            .group(group_name)
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()
@@ -308,6 +401,7 @@ impl ChatView {
                         )
                     }),
             )
+            .child(remove_button)
             .children(row_mark(selected, unread, theme))
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {

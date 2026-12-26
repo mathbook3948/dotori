@@ -236,6 +236,7 @@ export type ChatStore = {
   readonly closeJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => void;
   readonly addTopic: (name: string) => boolean;
+  readonly removeTopic: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -732,6 +733,12 @@ export function chatStore(
         change({ ...chat, replying: null });
       }
       return true;
+    },
+    removeTopic(id) {
+      if (id === "") {
+        return;
+      }
+      link.removeTopic(id);
     },
     detach(id) {
       change({

@@ -138,6 +138,36 @@ impl Past {
         })
     }
 
+    /// The last `count` records in `topic` before `id` that say something, oldest first.
+    pub fn before_in_topic(
+        &self,
+        id: &str,
+        topic: Option<&str>,
+        count: usize,
+    ) -> Result<Stretch, RecordError> {
+        let mut found = Vec::new();
+        for year in self.years.iter().rev() {
+            found.extend(said_in_topic(
+                year,
+                "SELECT id, line FROM records \
+                 WHERE id < ?1 AND topic IS ?2 AND text IS NOT NULL AND kind IN ('heard', 'acted') \
+                 ORDER BY id DESC LIMIT ?3",
+                id,
+                topic,
+                count - found.len(),
+            )?);
+            if found.len() == count {
+                break;
+            }
+        }
+        let more = last_of(&found, count);
+        found.reverse();
+        Ok(Stretch {
+            records: read(found),
+            more,
+        })
+    }
+
     /// The first `count` records after `id` that say something, oldest first.
     pub fn after(&self, id: &str, count: usize) -> Result<Stretch, RecordError> {
         let mut found = Vec::new();
@@ -148,6 +178,34 @@ impl Past {
                  WHERE id > ?1 AND text IS NOT NULL AND kind IN ('heard', 'acted') \
                  ORDER BY id LIMIT ?2",
                 id,
+                count - found.len(),
+            )?);
+            if found.len() == count {
+                break;
+            }
+        }
+        Ok(Stretch {
+            more: last_of(&found, count),
+            records: read(found),
+        })
+    }
+
+    /// The first `count` records in `topic` after `id` that say something, oldest first.
+    pub fn after_in_topic(
+        &self,
+        id: &str,
+        topic: Option<&str>,
+        count: usize,
+    ) -> Result<Stretch, RecordError> {
+        let mut found = Vec::new();
+        for year in &self.years {
+            found.extend(said_in_topic(
+                year,
+                "SELECT id, line FROM records \
+                 WHERE id > ?1 AND topic IS ?2 AND text IS NOT NULL AND kind IN ('heard', 'acted') \
+                 ORDER BY id LIMIT ?3",
+                id,
+                topic,
                 count - found.len(),
             )?);
             if found.len() == count {
@@ -284,6 +342,25 @@ fn said(
             query
                 .query_map(
                     params![id, i64::try_from(count).unwrap_or(i64::MAX)],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?
+                .collect()
+        })
+        .map_err(fail)
+}
+
+fn said_in_topic(
+    year: &Connection,
+    query: &str,
+    id: &str,
+    topic: Option<&str>,
+    count: usize,
+) -> Result<Vec<(String, String)>, RecordError> {
+    year.prepare_cached(query)
+        .and_then(|mut query| {
+            query
+                .query_map(
+                    params![id, topic, i64::try_from(count).unwrap_or(i64::MAX)],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?
                 .collect()

@@ -28,10 +28,24 @@ impl ChatView {
         }
     }
 
-    pub(super) fn reveal(&mut self, at: Spot, cx: &mut Context<Self>) {
+    pub(super) fn reveal(&mut self, at: Spot, topic: Option<String>, cx: &mut Context<Self>) {
         if self.showing != Showing::Chat {
             self.back_to_chat(cx);
         }
+        if self.topic != topic && matches!(self.link, LinkState::Connected) {
+            self.topic = topic.clone();
+            self.replying = None;
+            self.watched_sent = None;
+            self.pending_reveal = Some(at);
+            let _ = self.say.send(FromWindow::OpenTopic { topic });
+            cx.notify();
+            return;
+        }
+        self.pending_reveal = None;
+        self.reveal_loaded(at, cx);
+    }
+
+    pub(super) fn reveal_loaded(&mut self, at: Spot, cx: &mut Context<Self>) {
         let card =
             match at {
                 Spot::Ask { id } => self.lines.iter().position(

@@ -73,6 +73,11 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
         "maxLength": 200,
         "description": routines::ABOUT_DESCRIPTION
     });
+    let topic = json!({
+        "type": "string",
+        "maxLength": 40,
+        "description": "Optional topic id where this routine runs and posts its messages. Leave out (or empty string on edit) for the default conversation."
+    });
     [
         ToolSpec {
             name: ToolName::own(routines::ADD),
@@ -95,6 +100,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
                     "deliver_to": deliver,
+                    "topic": topic,
                     "description": description,
                     "check": check,
                     "secrets": secrets,
@@ -123,6 +129,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000 },
                     "deliver_to": deliver,
+                    "topic": topic,
                     "enabled": { "type": "boolean" },
                     "description": description,
                     "check": check,

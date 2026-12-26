@@ -70,6 +70,7 @@ pub(crate) fn keeper(home: &Home, cx: &mut App) -> Keeper {
         home.site_icons(),
         home.record(),
     )
+    .with_topics(crate::topics::Topics::of(home))
 }
 
 struct Entry {

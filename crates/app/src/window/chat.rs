@@ -11,6 +11,7 @@ use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::window::FromWindow;
 use dotori_link::window::JobNow;
+use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
 use dotori_link::window::TopicInfo;
 use gpui::AnyElement;
@@ -88,6 +89,7 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
+use crate::window::modal::Modal;
 use crate::window::motion::Animate;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
@@ -238,6 +240,8 @@ pub(crate) struct ChatView {
     default_unread: bool,
     topic_adding: bool,
     topic_input: Entity<TextInput>,
+    topic_remove: Option<Modal>,
+    pending_reveal: Option<Spot>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -743,7 +747,8 @@ impl Render for ChatView {
             )
             .children(strip)
             .child(body)
-            .children(self.line_menu(&theme, cx));
+            .children(self.line_menu(&theme, cx))
+            .children(self.topic_remove_modal(&theme, window));
         frame.resizable(root).into_any_element()
     }
 }

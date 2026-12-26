@@ -172,6 +172,8 @@ impl ChatView {
             default_unread: false,
             topic_adding: false,
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
+            topic_remove: None,
+            pending_reveal: None,
             find: None,
             looking: None,
             finding: None,
@@ -229,6 +231,8 @@ impl ChatView {
                 if self.reset_topic_adding(cx) && self.drawer.is_some() {
                     self.focus_drawer = true;
                 }
+                self.topic_remove = None;
+                self.pending_reveal = None;
                 return;
             }
             Update::Gone => return,
@@ -269,8 +273,11 @@ impl ChatView {
             ToWindow::Live { .. } => {
                 self.live = true;
                 self.forms_before.clear();
+                if let Some(at) = self.pending_reveal.take() {
+                    self.reveal_loaded(at, cx);
+                }
             }
-            ToWindow::Reveal { at, .. } => self.reveal(at, cx),
+            ToWindow::Reveal { at, topic } => self.reveal(at, topic, cx),
             ToWindow::Working { busy } => self.busy = busy,
             ToWindow::Topics {
                 list,
