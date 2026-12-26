@@ -54,6 +54,11 @@ impl Delegated {
         if id.is_empty() {
             return;
         }
+        let now = now_ms();
+        let mut last_at = self.last_at.lock().expect("unpoisoned");
+        let entry = last_at.entry(id.to_owned()).or_insert(0);
+        *entry = (*entry).max(now);
+        drop(last_at);
         if let Some(app) = self.app.get() {
             app.job(id.to_owned(), spec.title.clone(), spec.brief.clone());
         }
@@ -195,8 +200,14 @@ impl Delegated {
                     .get("now")
                     .cloned()
                     .and_then(|now| serde_json::from_value::<JobNow>(now).ok());
-                if let (Some(now), Some(app)) = (now, self.app.get()) {
-                    app.job_now(now);
+                if let Some(now) = now {
+                    let seen = now.started.max(now.ended.map_or(0, |end| end.at));
+                    let mut last_at = self.last_at.lock().expect("unpoisoned");
+                    let entry = last_at.entry(now.id.clone()).or_insert(0);
+                    *entry = (*entry).max(seen);
+                    if let Some(app) = self.app.get() {
+                        app.job_now(now);
+                    }
                 }
                 true
             }

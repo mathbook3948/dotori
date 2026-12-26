@@ -191,7 +191,9 @@ impl Handoff {
         outcome: SubSessionOutcome,
         session: Option<String>,
     ) {
-        self.delegated.settled(&spec, &outcome);
+        if spec.job.is_none() || spec.session.is_some() {
+            self.delegated.settled(&spec, &outcome);
+        }
         for _ in 0..FORWARD_TRIES {
             if let Some(returns) = self.current() {
                 match returns
@@ -454,7 +456,21 @@ impl SubSessionRunner for HandedOff {
             return Box::pin(std::future::pending());
         }
         self.handoff.delegated.handed(&spec);
-        match self.fleet.place(spec.provider.as_deref()) {
+        let place = self.fleet.place(spec.provider.as_deref());
+        if spec.job.is_some()
+            && spec.provider.is_none()
+            && let Some(expected_pc) = spec.pc.as_deref()
+            && !self.fleet.place_matches(&place, expected_pc)
+        {
+            self.handoff.fail(
+                spec,
+                String::from(
+                    "cannot continue that job: the PC that ran its session is no longer the only provider host",
+                ),
+            );
+            return Box::pin(std::future::pending());
+        }
+        match place {
             Place::Here => self.handoff.start(spec, self.inner()),
             Place::There(key) => self.handoff.offer(key, spec),
             Place::Nowhere(why) => self.handoff.fail(spec, why),

@@ -359,11 +359,15 @@ export function chatStore(
     if (known?.kind === "job") {
       const knownNow = chat.jobs.get(job.id);
       const jobs =
-        job.ended === null && knownNow !== undefined && knownNow.ended !== null
+        job.ended === null &&
+        knownNow !== undefined &&
+        knownNow.ended !== null &&
+        knownNow.ended.at <= job.at
           ? withoutJob(chat.jobs, job.id)
           : chat.jobs;
       const next: Job = {
         ...job,
+        at: known.job.at,
         title: job.title === "" ? known.job.title : job.title,
       };
       change({

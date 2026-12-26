@@ -37,6 +37,7 @@ fn alone_a_job_runs_here_on_an_own_id_or_on_none_and_nowhere_otherwise() {
     fleet.set_own(vec![listed("work-id", "Work")]);
 
     assert_eq!(fleet.place(None), Place::Here);
+    assert_eq!(fleet.default_provider().as_deref(), Some("work-id"));
     assert_eq!(fleet.place(Some("work-id")), Place::Here);
     let Place::Nowhere(why) = fleet.place(Some("Work")) else {
         panic!("a label is no id");

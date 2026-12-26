@@ -45,7 +45,11 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
             > 60_000
     );
     assert!(!arguments.iter().any(|argument| argument.contains("secret")));
-    assert!(!arguments.contains(&String::from("--resume")));
+    assert!(
+        !arguments
+            .iter()
+            .any(|argument| argument.starts_with("--resume"))
+    );
 }
 
 #[test]
@@ -57,11 +61,11 @@ fn claude_passes_resume_when_continuing_a_session() {
         None,
         Some("sess-123"),
     );
-    let at = arguments
-        .iter()
-        .position(|argument| argument == "--resume")
-        .expect("--resume flag");
-    assert_eq!(arguments[at + 1], "sess-123");
+    assert!(
+        arguments
+            .iter()
+            .any(|argument| argument == "--resume=sess-123")
+    );
 }
 
 #[cfg(unix)]

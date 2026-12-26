@@ -787,11 +787,33 @@ test("resuming a finished job updates the same card in place and drops the old e
   expect(jobs).toHaveLength(1);
   expect(jobs[0]?.after).toBe(1);
   expect(jobs[0]?.job.title).toBe(JOB.title);
+  expect(jobs[0]?.job.at).toBe(JOB.at);
   expect(jobs[0]?.job.brief).toBe("Also check Sunday.");
   expect(store.snapshot().jobs.get("j1")).toBeUndefined();
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 1100, steps: [], count: 0, ended: null },
+    now: {
+      id: "j1",
+      started: 1100,
+      steps: [],
+      count: 0,
+      ended: { at: 1500, finished: true },
+    },
+  });
+  fake.send({
+    kind: "job",
+    job: {
+      id: "j1",
+      title: "",
+      brief: "Late duplicate.",
+      at: 1200,
+      ended: null,
+    },
+  });
+  expect(store.snapshot().jobs.get("j1")?.ended?.at).toBe(1500);
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 1600, steps: [], count: 0, ended: null },
   });
   const snap = store.snapshot();
   const card = snap.cards.find((entry) => entry.kind === "job");

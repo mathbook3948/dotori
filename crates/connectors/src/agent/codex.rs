@@ -136,6 +136,7 @@ impl Session {
         let id = started
             .pointer("/thread/id")
             .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
             .or(opening.resume)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();

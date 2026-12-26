@@ -51,7 +51,8 @@ impl AppChannel {
     /// Shows a line the windows of the PC `pc` were shown as line `seq` of its run `run`, once
     /// the windows here show that run's backlog.
     pub fn show_line(&self, line: &str, pc: &str, run: &str, seq: u64) -> Followed {
-        let shown = serde_json::from_str::<ToWindow>(line).is_ok_and(|shown| {
+        let parsed = serde_json::from_str::<ToWindow>(line).ok();
+        let shown = parsed.as_ref().is_some_and(|shown| {
             !matches!(
                 shown,
                 ToWindow::BrowserAt { .. }
@@ -79,6 +80,26 @@ impl AppChannel {
                 held.behind = true;
                 return Followed::Behind;
             }
+        }
+        if let Some(ToWindow::Job {
+            id,
+            ended: None,
+            at,
+            ..
+        }) = parsed
+            && !id.is_empty()
+        {
+            self.hub.jobs.send_if_modified(|jobs| {
+                if jobs
+                    .get(&id)
+                    .is_some_and(|known| known.ended.is_some_and(|end| end.at <= at))
+                {
+                    jobs.remove(&id);
+                    true
+                } else {
+                    false
+                }
+            });
         }
         self.hub
             .publish_held(&mut held, line.to_owned(), None, None);
