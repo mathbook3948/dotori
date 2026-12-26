@@ -23,5 +23,5 @@ jobs:
         with:
           version: 2026.12.10
           cache: false
-          install_args: cargo-deny
+          install_args: rust cargo-deny
       - run: cargo deny check advisories
