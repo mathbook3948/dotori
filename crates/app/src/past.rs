@@ -52,7 +52,7 @@ pub(crate) struct Run {
 /// The raw record as a conversation.
 pub(crate) struct Past {
     record: sqlite::Past,
-    places: HashMap<ThreadRef, Option<Address>>,
+    places: HashMap<(Option<String>, ThreadRef), Option<Address>>,
 }
 
 impl Past {
@@ -152,7 +152,7 @@ impl Past {
 
 fn lines(
     record: &sqlite::Past,
-    places: &mut HashMap<ThreadRef, Option<Address>>,
+    places: &mut HashMap<(Option<String>, ThreadRef), Option<Address>>,
     kept: &Numbered,
 ) -> Result<Vec<Said>, RecordError> {
     let at = history::millis(&kept.record);
@@ -178,13 +178,14 @@ fn lines(
                     undelivered.remove(n);
                     continue;
                 }
-                if !places.contains_key(thread) {
+                let key = (kept.record.topic.clone(), *thread);
+                if !places.contains_key(&key) {
                     places.insert(
-                        *thread,
+                        key.clone(),
                         record.address(*thread, &kept.id, kept.record.topic.as_deref())?,
                     );
                 }
-                if let Some(Some(address)) = places.get(thread) {
+                if let Some(Some(address)) = places.get(&key) {
                     told.extend(history::told(address, content, *privately, at));
                 }
             }

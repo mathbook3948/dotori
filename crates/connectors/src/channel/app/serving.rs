@@ -313,8 +313,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 () = cut_off(&mut cut) => return Ok(()),
                 Some(new_topic) = switch_rx.recv() => {
-                    active_topic = new_topic;
-                    joining.set_window_topic(window, active_topic.clone());
+                    active_topic = joining.set_window_topic_checked(window, new_topic);
                     watching_send.set_topic(active_topic.clone());
                     if let Ok(line) = serde_json::to_string(&ToWindow::Again) {
                         write.send(&line).await?;
@@ -730,16 +729,13 @@ impl Watching {
         }
     }
 
-    fn set_watched(&self, watched: bool, topic: Option<String>) {
+    fn set_watched(&self, watched: bool, _topic: Option<String>) {
         let current = {
             let mut state = self
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.0 = watched;
-            if let Some(topic) = topic {
-                state.1 = Some(topic);
-            }
             state.1.clone()
         };
         self.hub.watch(self.window, watched, current);
@@ -838,6 +834,13 @@ async fn catch_up(
     last_busy: &mut Option<bool>,
 ) -> io::Result<broadcast::Receiver<Published>> {
     let (backlog, live, revealed) = hub.join(window, topic, reveals);
+    if (send_topic || topic.is_some())
+        && let Ok(line) = serde_json::to_string(&ToWindow::Topic {
+            topic: topic.clone(),
+        })
+    {
+        write.send(&line).await?;
+    }
     for line in backlog {
         write.send(&line).await?;
     }
@@ -846,13 +849,6 @@ async fn catch_up(
         if let Some(line) = now {
             write.send(&line).await?;
         }
-    }
-    if (send_topic || topic.is_some())
-        && let Ok(line) = serde_json::to_string(&ToWindow::Topic {
-            topic: topic.clone(),
-        })
-    {
-        write.send(&line).await?;
     }
     let busy = working
         .borrow_and_update()

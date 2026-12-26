@@ -396,11 +396,21 @@ impl AppChannel {
         heard
     }
 
+    /// The ids of all active named topics this PC currently knows of.
+    pub fn known_topics(&self) -> Vec<String> {
+        self.hub
+            .topics_state()
+            .known
+            .iter()
+            .map(|meta| meta.id.clone())
+            .collect()
+    }
+
     /// Replaces the known named topics and broadcasts the updated list to every window. Any
     /// window currently viewing a topic that no longer exists is returned to the default topic.
     pub fn set_topics(&self, topics: Vec<TopicMeta>) {
         let valid: HashSet<String> = topics.iter().map(|topic| topic.id.clone()).collect();
-        {
+        let stranded: Vec<u64> = {
             let mut state = self.hub.topics_state();
             state.initialized = true;
             state.known = topics;
@@ -408,18 +418,17 @@ impl AppChannel {
                 .unread
                 .retain(|topic| topic.as_ref().is_none_or(|id| valid.contains(id)));
             self.hub.broadcast_topics(&state);
-        }
-        let stranded: Vec<u64> = self
-            .hub
-            .window_topics()
-            .iter()
-            .filter_map(|(window, topic)| {
-                topic
-                    .as_ref()
-                    .filter(|id| !valid.contains(*id))
-                    .map(|_| *window)
-            })
-            .collect();
+            self.hub
+                .window_topics()
+                .iter()
+                .filter_map(|(window, topic)| {
+                    topic
+                        .as_ref()
+                        .filter(|id| !valid.contains(*id))
+                        .map(|_| *window)
+                })
+                .collect()
+        };
         for window in stranded {
             self.open_topic_for(window, None);
         }
@@ -970,11 +979,12 @@ impl Hub {
 
     fn note_event(&self, topic: &Option<String>, event: &ToWindow, may_unread: bool) {
         let preview = preview_of(event);
-        let mark_unread = may_unread && marks_unread(event) && !self.is_watched_topic(topic);
-        if preview.is_none() && !mark_unread {
+        let wants_unread = may_unread && marks_unread(event);
+        if preview.is_none() && !wants_unread {
             return;
         }
         let mut state = self.topics_state();
+        let mark_unread = wants_unread && !self.is_watched_topic(topic);
         let mut changed = false;
         if let Some((text, at)) = preview {
             let replace = state.last.get(topic).is_none_or(|(prev_text, prev_at)| {
@@ -1136,8 +1146,16 @@ impl Hub {
         }
     }
 
-    fn set_window_topic(&self, window: u64, topic: Option<String>) {
-        self.window_topics().insert(window, topic);
+    fn set_window_topic_checked(&self, window: u64, requested: Option<String>) -> Option<String> {
+        let state = self.topics_state();
+        let effective = match requested {
+            Some(id) if !state.initialized || state.known.iter().any(|meta| meta.id == id) => {
+                Some(id)
+            }
+            _ => None,
+        };
+        self.window_topics().insert(window, effective.clone());
+        effective
     }
 
     fn register_switcher(&self, window: u64, tx: mpsc::UnboundedSender<Option<String>>) {

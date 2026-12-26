@@ -710,7 +710,10 @@ pub(crate) fn ask_backlog(linked: &Linked, app: &AppChannel) {
         && main != linked.own
     {
         linked.hub.send(&main, backlog_ask(app, None));
-        for topic in app.own_topics().into_iter().flatten() {
+        let mut topics: std::collections::HashSet<String> =
+            app.own_topics().into_iter().flatten().collect();
+        topics.extend(app.known_topics());
+        for topic in topics {
             linked.hub.send(&main, backlog_ask(app, Some(&topic)));
         }
     }

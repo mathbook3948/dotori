@@ -2874,6 +2874,12 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
 
     assert_eq!(window.next().await, Some(ToWindow::Again));
     assert_eq!(
+        window.next().await,
+        Some(ToWindow::Topic {
+            topic: Some(String::from("t1")),
+        })
+    );
+    assert_eq!(
         window.next_untimed().await,
         Some(ToWindow::Reply {
             text: String::from("오사카 항공권 확인했어요"),
@@ -2885,12 +2891,6 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
         panic!("expected topics after open");
     };
     assert!(!list[0].unread, "opening a watched topic clears unread");
-    assert_eq!(
-        window.next().await,
-        Some(ToWindow::Topic {
-            topic: Some(String::from("t1")),
-        })
-    );
 
     let say_t1 = serde_json::to_string(&FromWindow::Say {
         text: String::from("호텔도 찾아줘"),

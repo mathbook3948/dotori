@@ -65,14 +65,16 @@ const OWN_TOOLS: [&str; 8] = [
     routines::EDIT,
     routines::REMOVE,
 ];
-const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
-const CHANGES: [&str; 6] = [
+const OWNER_TURN_TOOLS: [&str; 4] = [forms::ADD, topics::LIST, topics::ADD, topics::REMOVE];
+const CHANGES: [&str; 8] = [
     EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
+    topics::ADD,
+    topics::REMOVE,
 ];
 const ALLOWED_ON_A_CARD: [&str; 2] = [ADD_FACT, EDIT_INSTRUCTIONS];
 pub(crate) const MAX_LENGTH: usize = 500;
@@ -158,6 +160,18 @@ impl OwnerTurn {
                 String::from(
                     "only the owner can change memory, instructions and routines, right after \
                      they ask and before any tool or sub-session result",
+                )
+            })
+    }
+
+    pub(crate) fn direct_owner(&self) -> Result<(), String> {
+        self.current()
+            .filter(|turn| !turn.outside)
+            .map(drop)
+            .ok_or_else(|| {
+                String::from(
+                    "only the owner can add or remove topics, right after they ask and before \
+                     any tool or sub-session result",
                 )
             })
     }
