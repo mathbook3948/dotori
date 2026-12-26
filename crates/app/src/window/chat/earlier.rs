@@ -160,16 +160,28 @@ fn shown(said: Vec<Said>) -> Vec<ToWindow> {
 }
 
 impl ChatView {
+    pub(super) fn find_topic_names(&self) -> std::collections::HashMap<String, String> {
+        let mut names: std::collections::HashMap<String, String> = self
+            .home
+            .as_ref()
+            .and_then(|home| crate::topics::Topics::of(home).all().ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|topic| (topic.id, topic.name))
+            .collect();
+        for topic in &self.topics {
+            names.insert(topic.id.clone(), topic.name.clone());
+        }
+        names
+    }
+
     /// Opens the search over the conversation, as it was left.
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.showing != Showing::Chat {
             return;
         }
-        let topic_names: std::collections::HashMap<String, String> = self
-            .topics
-            .iter()
-            .map(|topic| (topic.id.clone(), topic.name.clone()))
-            .collect();
+        self.topic_remove = None;
+        let topic_names = self.find_topic_names();
         match &self.find {
             Some(find) => find.update(cx, |find, cx| {
                 find.set_topics(topic_names);
@@ -223,19 +235,53 @@ impl ChatView {
 
     fn go_to_found(&mut self, picked: Said, query: Query, cx: &mut Context<Self>) {
         self.finding = None;
+        let can_switch = picked.topic != self.topic
+            && matches!(self.link, super::LinkState::Connected)
+            && picked
+                .topic
+                .as_deref()
+                .is_none_or(|target| self.topics.iter().any(|topic| topic.id == target));
+        if can_switch {
+            let target = picked.topic.clone();
+            self.topic = target.clone();
+            self.replying = None;
+            self.watched_sent = None;
+            self.pending_reveal = None;
+            self.pending_found = Some((target.clone(), picked, query));
+            let _ = self
+                .say
+                .send(dotori_link::window::FromWindow::OpenTopic { topic: target });
+            self.back_to_chat(cx);
+            return;
+        }
+        self.pending_found = None;
+        self.open_found_in_current_topic(picked, query, cx);
+    }
+
+    pub(super) fn open_found_in_current_topic(
+        &mut self,
+        picked: Said,
+        query: Query,
+        cx: &mut Context<Self>,
+    ) {
+        self.finding = None;
         if picked.topic == self.topic
             && let Some(n) = self.latest_like(&picked.line)
         {
             self.leave_earlier(cx);
+            self.scroll.hold(self.lines.len(), self.card.kind.is_some());
             self.selection.seek(query);
             self.go_to_line(n, cx);
-            self.back_to_chat(cx);
+            if self.showing == Showing::Find {
+                self.back_to_chat(cx);
+            }
             return;
         }
         let Some(record) = self.home.as_ref().map(Home::record) else {
             return;
         };
         let id = picked.id.clone();
+        let expected_showing = self.showing;
         let read = cx.background_spawn(async move { Past::open(&record)?.around(&id, AROUND) });
         self.finding = Some(cx.spawn(async move |view, cx| {
             let read: Result<Run, RecordError> = read.await;
@@ -247,7 +293,7 @@ impl ChatView {
                         None
                     }
                 };
-                if view.showing != Showing::Find {
+                if view.showing != expected_showing {
                     return;
                 }
                 match earlier {
@@ -256,10 +302,14 @@ impl ChatView {
                         view.look_at_files(&earlier.lines, cx);
                         view.earlier = Some(earlier);
                         view.selection.seek(query);
-                        view.back_to_chat(cx);
+                        if view.showing == Showing::Find {
+                            view.back_to_chat(cx);
+                        }
                     }
                     None => {
-                        if let Some(find) = &view.find {
+                        if view.showing == Showing::Find
+                            && let Some(find) = &view.find
+                        {
                             find.update(cx, |find, cx| find.fail(cx));
                         }
                     }

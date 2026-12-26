@@ -239,6 +239,21 @@ impl Topics {
         Ok(first)
     }
 
+    /// Whether `id` names an active (non-removed) topic.
+    pub(crate) fn has_active(&self, id: &str) -> Result<bool, String> {
+        self.held(|connection| {
+            let found: Option<i64> = connection
+                .query_row(
+                    "SELECT 1 FROM topics WHERE id = ?1 AND removed = 0",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            Ok(found.is_some())
+        })
+    }
+
     /// Merges topic rows received from a linked PC using LWW (`changed_ms`).
     pub(crate) fn take(&self, copies: Vec<TopicCopy>) -> Result<bool, String> {
         if copies.is_empty() {
@@ -250,7 +265,11 @@ impl Topics {
                 .map_err(|error| error.to_string())?;
             let mut changed = false;
             for copy in copies {
-                if copy.id.trim().is_empty() || copy.id == "main" || copy.name.trim().is_empty() {
+                if copy.id.trim().is_empty()
+                    || copy.id == "main"
+                    || copy.id.contains(':')
+                    || copy.name.trim().is_empty()
+                {
                     continue;
                 }
                 let existing: Option<(i64, i64)> = tx

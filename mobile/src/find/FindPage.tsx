@@ -180,7 +180,7 @@ function Row({ hit, styles }: { readonly hit: Hit; readonly styles: Sheet }) {
           {hit.who}
         </Text>
         {topic === null ? null : (
-          <Text numberOfLines={1} style={styles.findHitDay}>
+          <Text numberOfLines={1} style={styles.findHitTopic}>
             {topic}
           </Text>
         )}

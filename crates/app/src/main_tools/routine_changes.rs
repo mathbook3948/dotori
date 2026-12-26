@@ -316,12 +316,20 @@ impl MainTools {
         let lists_tools = adding || input.get("tools").is_some();
         let now = ms(SystemTime::now());
         let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
+        let topics = self.topics.as_ref().map(|tools| Arc::clone(&tools.topics));
         let (draft, lent) = tokio::task::spawn_blocking(move || {
             let draft = if adding {
                 routines.draft_add(&input, now)
             } else {
                 routines.draft_edit(&input, now)
             }?;
+            if let (Some(topics), Some(topic_id)) = (&topics, draft.meta.topic.as_deref())
+                && !topics.has_active(topic_id)?
+            {
+                return Err(format!(
+                    "no active topic with id `{topic_id}`; call `list_topics` to get a valid topic id"
+                ));
+            }
             let lent = match (&vault, draft.meta.vault_names.is_empty()) {
                 (_, true) => Vec::new(),
                 (Some(vault), false) => grants::lent(vault, &draft.meta.vault_names)?,

@@ -53,10 +53,9 @@ impl Platform for Recorded {
 fn watching(watched: bool) -> (Notices, Arc<Recorded>) {
     speak(Language::Korean);
     let platform = Arc::new(Recorded::default());
-    (
-        Notices::new(Arc::clone(&platform) as Arc<dyn Platform>, watched),
-        platform,
-    )
+    let mut notices = Notices::new(Arc::clone(&platform) as Arc<dyn Platform>);
+    notices.watched(watched);
+    (notices, platform)
 }
 
 fn reply(text: &str) -> ToWindow {
@@ -392,4 +391,29 @@ async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click(
         revealed_with_topic(&mut lines).await,
         Some((Spot::Ask { id: 9 }, Some(String::from("work"))))
     );
+}
+
+#[test]
+fn watching_one_topic_still_notifies_other_topics_and_withdraws_selectively() {
+    let (mut notices, platform) = watching(false);
+    notices.line_if_unwatched(None, &reply("기본 답"), true);
+    notices.line_if_unwatched(Some("work"), &reply("업무 답"), false);
+    notices.line_if_unwatched(Some("home"), &reply("집 답"), false);
+    let name = identity::name();
+    assert_eq!(
+        platform.take(),
+        [
+            shown("topic:work:reply", &name, "업무 답"),
+            shown("topic:home:reply", &name, "집 답"),
+        ]
+    );
+
+    notices.withdraw_watched(|topic| topic == Some("work"));
+    assert_eq!(
+        platform.take(),
+        [Event::Withdraw(String::from("topic:work:reply"))]
+    );
+
+    notices.withdraw_watched(|topic| topic == Some("home"));
+    assert_eq!(platform.take(), [Event::WithdrawAll]);
 }

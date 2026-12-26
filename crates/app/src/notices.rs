@@ -277,20 +277,22 @@ impl Platform for Everywhere {
     }
 }
 
-/// Which notifications are shown, and whether the owner is looking at the conversation now,
-/// which shows nothing and takes back what was shown.
+/// Which notifications are currently shown so resolved prompts and watched topics can withdraw
+/// them cleanly.
 pub(crate) struct Notices {
     platform: Arc<dyn Platform>,
     shown: HashSet<(Option<String>, Topic)>,
+    #[cfg(test)]
     watched: bool,
 }
 
 impl Notices {
-    pub(crate) fn new(platform: Arc<dyn Platform>, watched: bool) -> Self {
+    pub(crate) fn new(platform: Arc<dyn Platform>) -> Self {
         Self {
             platform,
             shown: HashSet::new(),
-            watched,
+            #[cfg(test)]
+            watched: false,
         }
     }
 
@@ -299,10 +301,20 @@ impl Notices {
         self.line_in(None, line);
     }
 
+    #[cfg(test)]
     pub(crate) fn line_in(&mut self, chat_topic: Option<&str>, line: &ToWindow) {
+        self.line_if_unwatched(chat_topic, line, self.watched);
+    }
+
+    pub(crate) fn line_if_unwatched(
+        &mut self,
+        chat_topic: Option<&str>,
+        line: &ToWindow,
+        topic_watched: bool,
+    ) {
         let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
         match read(line) {
-            Some(Change::Show(notice)) if !self.watched => {
+            Some(Change::Show(notice)) if !topic_watched => {
                 self.platform.show(
                     &tag_for(key_topic.as_deref(), &notice.topic),
                     &notice.title,
@@ -320,11 +332,38 @@ impl Notices {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn watched(&mut self, watched: bool) {
         self.watched = watched;
         if watched && !self.shown.is_empty() {
             self.shown.clear();
             self.platform.withdraw_all();
+        }
+    }
+
+    pub(crate) fn withdraw_watched(&mut self, mut is_watched: impl FnMut(Option<&str>) -> bool) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let drop: Vec<(Option<String>, Topic)> = self
+            .shown
+            .iter()
+            .filter(|(chat_topic, _)| is_watched(chat_topic.as_deref()))
+            .cloned()
+            .collect();
+        if drop.is_empty() {
+            return;
+        }
+        if drop.len() == self.shown.len() {
+            self.shown.clear();
+            self.platform.withdraw_all();
+            return;
+        }
+        for (chat_topic, topic) in drop {
+            if self.shown.remove(&(chat_topic.clone(), topic.clone())) {
+                self.platform
+                    .withdraw(&tag_for(chat_topic.as_deref(), &topic));
+            }
         }
     }
 }
@@ -339,18 +378,20 @@ pub(crate) fn click(app: &AppChannel, tag: &str) {
     app.reveal(topic.spot(), chat_topic);
 }
 
-/// Shows a notification for what windows are shown while no window shows the conversation to the
-/// owner, until the channel ends.
+/// Shows a notification for what windows are shown while no window shows that topic to the owner,
+/// until the channel ends.
 pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
     let mut published = app.published();
     let mut watched = app.watched();
-    let mut notices = Notices::new(platform, *watched.borrow_and_update());
+    let _ = *watched.borrow_and_update();
+    let mut notices = Notices::new(platform);
     loop {
         tokio::select! {
             got = published.recv() => match got {
                 Ok(published) => {
                     if let Ok(line) = serde_json::from_str::<ToWindow>(&published.line) {
-                        notices.line_in(published.topic.as_deref(), &line);
+                        let topic = published.topic.as_deref();
+                        notices.line_if_unwatched(topic, &line, app.watched_topic(topic));
                     }
                 }
                 Err(RecvError::Lagged(_)) => {}
@@ -360,8 +401,8 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                 if changed.is_err() {
                     return;
                 }
-                let now = *watched.borrow_and_update();
-                notices.watched(now);
+                let _ = *watched.borrow_and_update();
+                notices.withdraw_watched(|topic| app.watched_topic(topic));
             }
         }
     }

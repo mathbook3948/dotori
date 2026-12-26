@@ -174,6 +174,7 @@ impl ChatView {
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
             topic_remove: None,
             pending_reveal: None,
+            pending_found: None,
             find: None,
             looking: None,
             finding: None,
@@ -220,6 +221,11 @@ impl ChatView {
                     self.topics.clear();
                     self.default_unread = false;
                     self.replying = None;
+                    if self.topic_remove.take().is_some() {
+                        self.focus_composer = true;
+                    }
+                    self.pending_reveal = None;
+                    self.pending_found = None;
                 }
                 self.link = LinkState::Connected;
                 return;
@@ -231,8 +237,11 @@ impl ChatView {
                 if self.reset_topic_adding(cx) && self.drawer.is_some() {
                     self.focus_drawer = true;
                 }
-                self.topic_remove = None;
+                if self.topic_remove.take().is_some() {
+                    self.focus_composer = true;
+                }
                 self.pending_reveal = None;
+                self.pending_found = None;
                 return;
             }
             Update::Gone => return,
@@ -273,8 +282,21 @@ impl ChatView {
             ToWindow::Live { .. } => {
                 self.live = true;
                 self.forms_before.clear();
-                if let Some(at) = self.pending_reveal.take() {
+                if self
+                    .pending_reveal
+                    .as_ref()
+                    .is_some_and(|(target, _)| *target == self.topic)
+                    && let Some((_, at)) = self.pending_reveal.take()
+                {
                     self.reveal_loaded(at, cx);
+                }
+                if self
+                    .pending_found
+                    .as_ref()
+                    .is_some_and(|(target, _, _)| *target == self.topic)
+                    && let Some((_, picked, query)) = self.pending_found.take()
+                {
+                    self.open_found_in_current_topic(picked, query, cx);
                 }
             }
             ToWindow::Reveal { at, topic } => self.reveal(at, topic, cx),
@@ -285,6 +307,13 @@ impl ChatView {
             } => {
                 self.topics = list;
                 self.default_unread = default_unread;
+                if let Some(find) = &self.find {
+                    let names = self.find_topic_names();
+                    find.update(cx, |find, cx| {
+                        find.set_topics(names);
+                        cx.notify();
+                    });
+                }
                 if let Some(active) = self.topic.as_deref()
                     && !self.topics.iter().any(|topic| topic.id == active)
                 {
@@ -298,6 +327,20 @@ impl ChatView {
                     self.topic = topic;
                     self.replying = None;
                     self.watched_sent = None;
+                }
+                if self
+                    .pending_reveal
+                    .as_ref()
+                    .is_some_and(|(target, _)| *target != self.topic)
+                {
+                    self.pending_reveal = None;
+                }
+                if self
+                    .pending_found
+                    .as_ref()
+                    .is_some_and(|(target, _, _)| *target != self.topic)
+                {
+                    self.pending_found = None;
                 }
             }
             ToWindow::JobNow { now } => {

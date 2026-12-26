@@ -57,6 +57,7 @@ pub(super) struct Turn {
     pub(super) fleet: Arc<Fleet>,
     pub(super) asking: Arc<Asking>,
     pub(super) toolbox: Arc<dyn Toolbox>,
+    pub(super) topics: Arc<crate::topics::Topics>,
     pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) linked: Option<Linked>,
 }
@@ -71,21 +72,24 @@ impl Turn {
             .map(|chat| (chat as Arc<dyn Channel>, true))
             .collect();
         channels.push((
-            Arc::new(RoutineChannel::new(
-                Arc::clone(&self.routines),
-                Arc::clone(&self.web),
-                Arc::clone(&self.vault),
-                Arc::clone(&self.checks),
-                self.slots.all(),
-                Arc::clone(&self.app) as Arc<dyn AppWindow>,
-                KnownRuns {
-                    record: Arc::clone(&self.runs),
-                    elsewhere: Arc::new(OtherPcs {
-                        linked: self.linked.clone(),
-                        routines: Arc::clone(&self.routines),
-                    }),
-                },
-            )) as Arc<dyn Channel>,
+            Arc::new(
+                RoutineChannel::new(
+                    Arc::clone(&self.routines),
+                    Arc::clone(&self.web),
+                    Arc::clone(&self.vault),
+                    Arc::clone(&self.checks),
+                    self.slots.all(),
+                    Arc::clone(&self.app) as Arc<dyn AppWindow>,
+                    KnownRuns {
+                        record: Arc::clone(&self.runs),
+                        elsewhere: Arc::new(OtherPcs {
+                            linked: self.linked.clone(),
+                            routines: Arc::clone(&self.routines),
+                        }),
+                    },
+                )
+                .with_topics(Arc::clone(&self.topics)),
+            ) as Arc<dyn Channel>,
             false,
         ));
         channels.push((Arc::clone(&self.decision) as Arc<dyn Channel>, false));

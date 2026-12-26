@@ -127,7 +127,7 @@ impl Keeper {
     fn topic_names(&self) -> std::collections::HashMap<String, String> {
         self.topics
             .as_ref()
-            .and_then(|topics| topics.list().ok())
+            .and_then(|topics| topics.all().ok())
             .unwrap_or_default()
             .into_iter()
             .map(|topic| (topic.id, topic.name))

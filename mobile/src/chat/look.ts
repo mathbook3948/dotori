@@ -987,6 +987,12 @@ function sheet(scheme: Scheme) {
       gap: spacing.sm,
     },
     findHitWho: { flex: 1, color: palette.muted, ...typography.caption },
+    findHitTopic: {
+      color: palette.muted,
+      ...typography.caption,
+      flexShrink: 1,
+      maxWidth: CHART,
+    },
     findHitDay: { color: palette.muted, ...typography.caption },
     findHitText: { color: palette.text, ...typography.body },
     pastRun: { flex: 1 },

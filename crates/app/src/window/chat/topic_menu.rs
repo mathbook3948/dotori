@@ -78,6 +78,7 @@ impl ChatView {
     fn select_topic(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         self.shut_drawer(cx);
         self.pending_reveal = None;
+        self.pending_found = None;
         if self.topic == target || !matches!(self.link, LinkState::Connected) {
             return;
         }
@@ -122,6 +123,8 @@ impl ChatView {
         if let Some(name) = name {
             self.topic_adding = false;
             self.replying = None;
+            self.pending_reveal = None;
+            self.pending_found = None;
             let _ = self.say.send(FromWindow::AddTopic { name });
             self.shut_drawer(cx);
         }
@@ -134,6 +137,11 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !matches!(self.link, LinkState::Connected)
+            || !self.drawer.is_some_and(|drawer| drawer.opens())
+        {
+            return;
+        }
         self.shut_drawer(cx);
         self.focus_composer = false;
         let said = &words().chat;
@@ -352,7 +360,11 @@ impl ChatView {
             .cursor_pointer()
             .opacity(0.)
             .group_hover(group_name.clone(), |button| button.opacity(1.))
-            .hover(|button| button.bg(theme.surface))
+            .in_focus(|button| button.opacity(1.))
+            .hover(|button| button.bg(theme.danger_soft))
+            .tooltip(tip(vec![SharedString::new_static(
+                words().chat.remove_topic_confirm,
+            )]))
             .child(
                 svg()
                     .path(TRASH_ICON)

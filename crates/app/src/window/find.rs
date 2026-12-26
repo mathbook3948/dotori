@@ -310,7 +310,11 @@ impl FindView {
                                     .text_color(theme.muted)
                             }))
                             .child(div().flex_1().min_w_0().child(line(who)))
-                            .children(topic.map(|topic| div().flex_none().child(line(topic))))
+                            .children(
+                                topic.map(|topic| {
+                                    div().min_w_0().max_w(px(140.)).child(line(topic))
+                                }),
+                            )
                             .children(day.map(|day| div().flex_none().child(day))),
                     )
                     .child(line(snippet).marked(places, theme.selection.into()))

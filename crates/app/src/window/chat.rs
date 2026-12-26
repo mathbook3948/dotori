@@ -241,7 +241,8 @@ pub(crate) struct ChatView {
     topic_adding: bool,
     topic_input: Entity<TextInput>,
     topic_remove: Option<Modal>,
-    pending_reveal: Option<Spot>,
+    pending_reveal: Option<(Option<String>, Spot)>,
+    pending_found: Option<(Option<String>, crate::past::Said, crate::query::Query)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

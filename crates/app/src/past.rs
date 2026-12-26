@@ -127,14 +127,26 @@ impl Past {
 
     /// The lines of the `count` records before `id` in `id`'s topic.
     pub(crate) fn before(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
-        let topic = self.record.record(id)?.and_then(|kept| kept.record.topic);
-        self.before_in_topic(id, topic.as_deref(), count)
+        let Some(kept) = self.record.record(id)? else {
+            return Ok(Run {
+                lines: Vec::new(),
+                older: None,
+                newer: None,
+            });
+        };
+        self.before_in_topic(id, kept.record.topic.as_deref(), count)
     }
 
     /// The lines of the `count` records after `id` in `id`'s topic.
     pub(crate) fn after(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
-        let topic = self.record.record(id)?.and_then(|kept| kept.record.topic);
-        self.after_in_topic(id, topic.as_deref(), count)
+        let Some(kept) = self.record.record(id)? else {
+            return Ok(Run {
+                lines: Vec::new(),
+                older: None,
+                newer: None,
+            });
+        };
+        self.after_in_topic(id, kept.record.topic.as_deref(), count)
     }
 
     fn before_in_topic(

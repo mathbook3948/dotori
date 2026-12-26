@@ -120,6 +120,8 @@ impl Meta {
                     None
                 } else if clean.chars().count() > MAX_KEY {
                     return Err(format!("`topic` is at most {MAX_KEY} characters"));
+                } else if clean == "main" || clean.contains(':') {
+                    return Err(String::from("`topic` must be a valid topic id"));
                 } else {
                     Some(clean)
                 }

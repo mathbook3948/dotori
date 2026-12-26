@@ -221,6 +221,8 @@ export function Places({
     shut();
   }
 
+  const confirmTarget = open && connected ? removing : null;
+
   return (
     <>
       <GestureDetector gesture={pan}>
@@ -311,10 +313,13 @@ export function Places({
           </Animated.View>
         </View>
       </GestureDetector>
-      {removing === null ? null : (
+      {confirmTarget === null ? null : (
         <Confirm
           testID="topic-remove"
-          ask={words.asks.removeTopic}
+          ask={{
+            title: `${confirmTarget.name}: ${words.asks.removeTopic.title}`,
+            yes: words.asks.removeTopic.yes,
+          }}
           onYes={confirmRemove}
           onClose={() => setRemoving(null)}
         />
@@ -395,7 +400,11 @@ function TopicsSection({
           onPress={toggleAdd}
           style={styles.topicAddIcon}
         >
-          <Ionicons name="add" size={ICON} color={palette.muted} />
+          <Ionicons
+            name="add"
+            size={ICON}
+            color={connected ? palette.muted : palette.line}
+          />
         </Pressable>
       </View>
       {showAdding ? (
@@ -432,7 +441,10 @@ function TopicsSection({
           styles={styles}
           scheme={scheme}
           onSelect={() => onSelect(item.id)}
-          onRemove={() => onRemove(item)}
+          onRemove={() => {
+            tick();
+            onRemove(item);
+          }}
         />
       ))}
       <View style={styles.topicDivider} />
@@ -561,7 +573,7 @@ function TopicItem({
           <Ionicons
             name="trash-outline"
             size={ICON_SMALL}
-            color={palette.muted}
+            color={connected ? palette.muted : palette.line}
           />
         </Pressable>
       )}
