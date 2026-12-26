@@ -5588,7 +5588,10 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     open_drawer(cx);
     let default_bounds = cx.debug_bounds("topic-default").expect("default row");
     let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
+    let add_bounds = cx.debug_bounds("topic-add").expect("add button");
+    let routines_bounds = cx.debug_bounds("side-routines").expect("routines heading");
     assert_eq!(default_bounds.size.height, work_bounds.size.height);
+    assert_eq!(add_bounds.center().x, routines_bounds.right() - px(14.));
     assert!(cx.debug_bounds("topic-remove-work").is_none());
 
     cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());

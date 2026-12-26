@@ -42,7 +42,9 @@ use super::LinkState;
 const PAD: f32 = 8.;
 const ROW_HEIGHT: f32 = 34.;
 const SMALL_ICON: f32 = 13.;
-const REMOVE_BUTTON: f32 = 22.;
+const RIGHT_MARK: f32 = 12.;
+const ACTION_BUTTON: f32 = 22.;
+const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
 const MD: f32 = 8.;
 
 impl ChatView {
@@ -256,7 +258,7 @@ impl ChatView {
             .id("topic-add")
             .debug_selector(|| String::from("topic-add"))
             .flex_none()
-            .size(px(22.))
+            .size(px(ACTION_BUTTON))
             .rounded(px(6.))
             .flex()
             .items_center()
@@ -282,7 +284,8 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(6.))
-            .px(px(PAD))
+            .pl(px(PAD))
+            .pr(px(ADD_RIGHT_PAD))
             .py(px(4.))
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
@@ -366,7 +369,7 @@ impl ChatView {
                 ))))
                 .debug_selector(move || remove_selector.clone())
                 .flex_none()
-                .size(px(REMOVE_BUTTON))
+                .size(px(ACTION_BUTTON))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -433,17 +436,27 @@ impl ChatView {
 fn row_mark(selected: bool, unread: bool, theme: &Theme) -> Option<Div> {
     if selected {
         Some(
-            div().flex_none().child(
-                svg()
-                    .path(CHECK_ICON)
-                    .size(px(SMALL_ICON))
-                    .text_color(theme.primary),
-            ),
+            div()
+                .flex_none()
+                .w(px(RIGHT_MARK))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path(CHECK_ICON)
+                        .size(px(SMALL_ICON))
+                        .text_color(theme.primary),
+                ),
         )
     } else if unread {
         Some(
             div()
                 .flex_none()
+                .w(px(RIGHT_MARK))
+                .flex()
+                .items_center()
+                .justify_center()
                 .text_xs()
                 .line_height(px(16.))
                 .text_color(theme.primary)
