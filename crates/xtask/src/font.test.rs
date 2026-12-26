@@ -147,8 +147,11 @@ fn a_fitted_bar_and_post_are_as_thick_as_the_source_drew_them() {
 #[test]
 fn every_stand_alone_jamo_is_smaller_with_strokes_as_thick_as_before() {
     for face in &FACES {
+        if face.italic {
+            continue;
+        }
         let bytes = source_of(face);
-        let made = made(&bytes, face.style).expect("made");
+        let made = made(&bytes, face.style, face.italic).expect("made");
         let (before, after) = (
             Source::new(&bytes).expect("source"),
             Source::new(&made).expect("made font"),
@@ -184,9 +187,9 @@ fn every_stand_alone_jamo_is_smaller_with_strokes_as_thick_as_before() {
 
 #[test]
 fn nothing_but_the_stand_alone_jamo_and_the_name_changes() {
-    for face in &FACES {
+    for face in FACES.iter().filter(|face| !face.italic) {
         let bytes = source_of(face);
-        let made = made(&bytes, face.style).expect("made");
+        let made = made(&bytes, face.style, false).expect("made");
         let (before, after) = (
             Source::new(&bytes).expect("source"),
             Source::new(&made).expect("made font"),
@@ -235,6 +238,7 @@ fn nothing_but_the_stand_alone_jamo_and_the_name_changes() {
                 .map(|text| text.chars().collect::<String>())
         };
         assert_eq!(said(FAMILY_NAME).as_deref(), Some(FAMILY));
+        assert_eq!(said(SUBFAMILY_NAME).as_deref(), Some(face.style));
         assert_eq!(said(0), {
             let name = before.font.name().expect("name");
             name.name_record()
@@ -243,6 +247,55 @@ fn nothing_but_the_stand_alone_jamo_and_the_name_changes() {
                 .and_then(|record| record.string(name.string_data()).ok())
                 .map(|text| text.chars().collect::<String>())
         });
+    }
+}
+
+#[test]
+fn italic_faces_carry_italic_metadata_and_slant_their_glyphs_forward() {
+    for face in FACES.iter().filter(|face| face.italic) {
+        let bytes = source_of(face);
+        let made = made(&bytes, face.style, true).expect("made");
+        let (before, after) = (
+            Source::new(&bytes).expect("source"),
+            Source::new(&made).expect("made font"),
+        );
+        assert!(
+            after
+                .font
+                .head()
+                .expect("head")
+                .mac_style()
+                .contains(MacStyle::ITALIC)
+        );
+        let selection = after.font.os2().expect("os2").fs_selection();
+        assert!(selection.contains(SelectionFlags::ITALIC));
+        assert!(!selection.contains(SelectionFlags::REGULAR));
+        assert_eq!(
+            after.font.post().expect("post").italic_angle(),
+            Fixed::from_f64(-SLANT_DEGREES)
+        );
+        let name = after.font.name().expect("name");
+        let said = |id: u16| {
+            name.name_record()
+                .iter()
+                .find(|record| record.name_id().to_u16() == id)
+                .and_then(|record| record.string(name.string_data()).ok())
+                .map(|text| text.chars().collect::<String>())
+        };
+        assert_eq!(said(FAMILY_NAME).as_deref(), Some(FAMILY));
+        assert_eq!(said(SUBFAMILY_NAME).as_deref(), Some(face.style));
+        let (_, was_h) = before.size(u32::from('H')).expect("H before");
+        let (_, now_h) = after.size(u32::from('H')).expect("H after");
+        assert!(
+            now_h.x > was_h.x + 100.0,
+            "{} H did not lean forward",
+            face.style
+        );
+        let glyph_ga = before.glyph_of(u32::from('가')).expect("가");
+        assert_eq!(
+            before.font.hmtx().expect("hmtx").advance(glyph_ga),
+            after.font.hmtx().expect("hmtx").advance(glyph_ga),
+        );
     }
 }
 

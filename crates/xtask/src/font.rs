@@ -9,11 +9,23 @@ use write_fonts::read::FontRef;
 use write_fonts::read::TableProvider;
 use write_fonts::read::tables::glyf::CurvePoint;
 use write_fonts::read::tables::glyf::Glyph;
+use write_fonts::read::tables::head::MacStyle;
+use write_fonts::read::tables::os2::SelectionFlags;
+use write_fonts::read::types::FWord;
+use write_fonts::read::types::Fixed;
 use write_fonts::read::types::GlyphId;
 use write_fonts::read::types::Tag;
+use write_fonts::tables::glyf::Anchor;
+use write_fonts::tables::glyf::Bbox;
+use write_fonts::tables::glyf::Component;
+use write_fonts::tables::glyf::CompositeGlyph;
 use write_fonts::tables::glyf::Contour;
 use write_fonts::tables::glyf::SimpleGlyph;
+use write_fonts::tables::head::Head;
+use write_fonts::tables::hhea::Hhea;
 use write_fonts::tables::loca::Loca;
+use write_fonts::tables::os2::Os2;
+use write_fonts::tables::post::Post;
 
 const FOLDER: &str = "crates/app/fonts";
 
@@ -25,20 +37,38 @@ pub struct Face {
     pub style: &'static str,
     pub source: &'static str,
     pub made: &'static str,
+    pub italic: bool,
 }
 
-pub const FACES: [Face; 2] = [
+pub const FACES: [Face; 4] = [
     Face {
         style: "Regular",
         source: "source/KakaoSmallSans-Regular.ttf",
         made: "DotoriSans-Regular.ttf",
+        italic: false,
     },
     Face {
         style: "Bold",
         source: "source/KakaoSmallSans-Bold.ttf",
         made: "DotoriSans-Bold.ttf",
+        italic: false,
+    },
+    Face {
+        style: "Italic",
+        source: "source/KakaoSmallSans-Regular.ttf",
+        made: "DotoriSans-Italic.ttf",
+        italic: true,
+    },
+    Face {
+        style: "Bold Italic",
+        source: "source/KakaoSmallSans-Bold.ttf",
+        made: "DotoriSans-BoldItalic.ttf",
+        italic: true,
     },
 ];
+
+/// Forward slant of the oblique faces, in degrees.
+pub const SLANT_DEGREES: f64 = 11.0;
 
 /// The jamo that stand alone, ㄱ to ㅣ. The source draws them nearly as large as a whole
 /// syllable, so a line of ㅋㅋㅋ towers over the words around it.
@@ -57,11 +87,13 @@ const WINDOWS: u16 = 3;
 const UNICODE_BMP: u16 = 1;
 const ENGLISH: u16 = 0x409;
 const FAMILY_NAME: u16 = 1;
+const SUBFAMILY_NAME: u16 = 2;
 const UNIQUE_NAME: u16 = 3;
 const FULL_NAME: u16 = 4;
 const POSTSCRIPT_NAME: u16 = 6;
 const LONG_METRIC: usize = 4;
 const SHARPEST: f64 = 0.25;
+const CARET_RISE: i16 = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dot {
@@ -320,7 +352,7 @@ fn smaller(contours: &[Vec<CurvePoint>], fit: &Fit) -> Result<SimpleGlyph, Box<d
 
 fn names(source: &FontRef, style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     let name = source.name()?;
-    let postscript = format!("{}-{style}", FAMILY.replace(' ', ""));
+    let postscript = format!("{}-{}", FAMILY.replace(' ', ""), style.replace(' ', ""));
     let mut kept: Vec<(u16, u16, String)> = Vec::new();
     for record in name.name_record() {
         if record.platform_id() != WINDOWS || record.encoding_id() != UNICODE_BMP {
@@ -329,11 +361,13 @@ fn names(source: &FontRef, style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
         let id = record.name_id().to_u16();
         let text = match id {
             FAMILY_NAME => FAMILY.to_owned(),
+            SUBFAMILY_NAME => style.to_owned(),
             FULL_NAME => format!("{FAMILY} {style}"),
             UNIQUE_NAME | POSTSCRIPT_NAME => postscript.clone(),
             _ => record.string(name.string_data())?.chars().collect(),
         };
-        if matches!(id, FAMILY_NAME | FULL_NAME) && record.language_id() != ENGLISH {
+        if matches!(id, FAMILY_NAME | SUBFAMILY_NAME | FULL_NAME) && record.language_id() != ENGLISH
+        {
             continue;
         }
         kept.push((record.language_id(), id, text));
@@ -363,9 +397,78 @@ fn names(source: &FontRef, style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(table)
 }
 
+fn slant_x(x: i16, y: i16, shear: f64) -> Result<i16, Box<dyn Error>> {
+    whole(f64::from(x) + f64::from(y) * shear)
+}
+
+fn slanted_simple(mut glyph: SimpleGlyph, shear: f64) -> Result<SimpleGlyph, Box<dyn Error>> {
+    for contour in &mut glyph.contours {
+        let mut points: Vec<CurvePoint> = Vec::from(std::mem::take(contour));
+        for point in &mut points {
+            point.x = slant_x(point.x, point.y, shear)?;
+        }
+        *contour = Contour::from(points);
+    }
+    glyph.recompute_bounding_box();
+    Ok(glyph)
+}
+
+fn resolve_composite(
+    at: usize,
+    composites: &std::collections::BTreeMap<usize, CompositeGlyph>,
+    bboxes: &mut [Option<Bbox>],
+    built: &mut [Option<Vec<u8>>],
+    shear: f64,
+) -> Result<Bbox, Box<dyn Error>> {
+    if let Some(bbox) = bboxes[at] {
+        return Ok(bbox);
+    }
+    let source = composites
+        .get(&at)
+        .ok_or_else(|| format!("composite glyph {at} references missing glyph"))?;
+    let mut parts: Vec<(Component, Bbox)> = Vec::with_capacity(source.components().len());
+    for component in source.components() {
+        let Anchor::Offset { x, y } = component.anchor else {
+            return Err(format!("composite glyph {at} uses point anchors").into());
+        };
+        let dx = slant_x(x, y, shear)?;
+        let child_at = usize::from(component.glyph.to_u16());
+        let child_box = match bboxes[child_at] {
+            Some(bbox) => bbox,
+            None => resolve_composite(child_at, composites, bboxes, built, shear)?,
+        };
+        let shifted = Bbox {
+            x_min: child_box.x_min.saturating_add(dx),
+            y_min: child_box.y_min.saturating_add(y),
+            x_max: child_box.x_max.saturating_add(dx),
+            y_max: child_box.y_max.saturating_add(y),
+        };
+        let updated = Component::new(
+            component.glyph,
+            Anchor::Offset { x: dx, y },
+            component.transform,
+            component.flags,
+        );
+        parts.push((updated, shifted));
+    }
+    let mut iter = parts.into_iter();
+    let (first, first_box) = iter
+        .next()
+        .ok_or_else(|| format!("composite glyph {at} has no components"))?;
+    let mut glyph = CompositeGlyph::new(first, first_box);
+    for (component, bbox) in iter {
+        glyph.add_component(component, bbox);
+    }
+    let bbox = glyph.bbox;
+    bboxes[at] = Some(bbox);
+    built[at] = Some(dump_table(&glyph)?);
+    Ok(bbox)
+}
+
 /// The font the app draws with, made from the bytes of one face of the source: the same font
-/// under [`FAMILY`], with each stand-alone jamo smaller and its strokes as thick as before.
-pub fn made(source: &[u8], style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+/// under [`FAMILY`], with each stand-alone jamo smaller and its strokes as thick as before, and
+/// slanted forward when `italic` is set.
+pub fn made(source: &[u8], style: &str, italic: bool) -> Result<Vec<u8>, Box<dyn Error>> {
     let source = Source::new(source)?;
     let fit = source.fit()?;
     let mut hmtx = source
@@ -375,7 +478,8 @@ pub fn made(source: &[u8], style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
         .as_bytes()
         .to_vec();
     let widths = usize::from(source.font.hhea()?.number_of_h_metrics());
-    let mut drawn = std::collections::BTreeMap::new();
+    let mut jamo_glyphs: std::collections::BTreeMap<usize, SimpleGlyph> =
+        std::collections::BTreeMap::new();
     for character in JAMO {
         let glyph = source.glyph_of(character)?;
         let at = glyph.to_u32() as usize;
@@ -384,31 +488,160 @@ pub fn made(source: &[u8], style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
         }
         let outline = smaller(&source.contours(glyph)?, &fit)?;
         hmtx[at * LONG_METRIC..at * LONG_METRIC + 2].copy_from_slice(&ADVANCE.to_be_bytes());
-        hmtx[at * LONG_METRIC + 2..(at + 1) * LONG_METRIC]
-            .copy_from_slice(&outline.bbox.x_min.to_be_bytes());
-        drawn.insert(at, dump_table(&outline)?);
+        jamo_glyphs.insert(at, outline);
     }
+
+    if !italic {
+        let mut drawn = std::collections::BTreeMap::new();
+        for (at, outline) in jamo_glyphs {
+            hmtx[at * LONG_METRIC + 2..(at + 1) * LONG_METRIC]
+                .copy_from_slice(&outline.bbox.x_min.to_be_bytes());
+            drawn.insert(at, dump_table(&outline)?);
+        }
+        let mut glyf = Vec::with_capacity(source.glyf.len());
+        let mut offsets = Vec::with_capacity(source.offsets.len());
+        for (at, span) in source.offsets.windows(2).enumerate() {
+            offsets.push(u32::try_from(glyf.len())?);
+            match drawn.get(&at) {
+                Some(outline) => glyf.extend(outline),
+                None => glyf.extend(
+                    source
+                        .glyf
+                        .get(span[0]..span[1])
+                        .ok_or("the font's glyf table is cut short")?,
+                ),
+            }
+            glyf.resize(glyf.len().next_multiple_of(4), 0);
+        }
+        offsets.push(u32::try_from(glyf.len())?);
+        let mut builder = FontBuilder::new();
+        builder
+            .add_raw(Tag::new(b"glyf"), glyf)
+            .add_raw(Tag::new(b"loca"), dump_table(&Loca::new(offsets))?)
+            .add_raw(Tag::new(b"hmtx"), hmtx)
+            .add_raw(Tag::new(b"name"), names(&source.font, style)?)
+            .copy_missing_tables(source.font.clone());
+        return Ok(builder.build());
+    }
+
+    let shear = SLANT_DEGREES.to_radians().tan();
+    let count = source.offsets.len().saturating_sub(1);
+    let read_loca = source.font.loca(None)?;
+    let read_glyf = source.font.glyf()?;
+    let mut bboxes: Vec<Option<Bbox>> = vec![None; count];
+    let mut built: Vec<Option<Vec<u8>>> = vec![None; count];
+    let mut composites: std::collections::BTreeMap<usize, CompositeGlyph> =
+        std::collections::BTreeMap::new();
+
+    for at in 0..count {
+        if let Some(jamo) = jamo_glyphs.remove(&at) {
+            let outline = slanted_simple(jamo, shear)?;
+            bboxes[at] = Some(outline.bbox);
+            built[at] = Some(dump_table(&outline)?);
+            continue;
+        }
+        let glyph_id = GlyphId::new(u32::try_from(at)?);
+        let Some(glyph) = read_loca.get_glyf(glyph_id, &read_glyf)? else {
+            continue;
+        };
+        match glyph {
+            Glyph::Simple(simple) => {
+                let outline = slanted_simple(simple.to_owned_table(), shear)?;
+                bboxes[at] = Some(outline.bbox);
+                built[at] = Some(dump_table(&outline)?);
+            }
+            Glyph::Composite(composite) => {
+                composites.insert(at, composite.to_owned_table());
+            }
+        }
+    }
+    let composite_ids: Vec<usize> = composites.keys().copied().collect();
+    for at in composite_ids {
+        resolve_composite(at, &composites, &mut bboxes, &mut built, shear)?;
+    }
+
+    let mut font_x_min = i16::MAX;
+    let mut font_y_min = i16::MAX;
+    let mut font_x_max = i16::MIN;
+    let mut font_y_max = i16::MIN;
+    let mut min_lsb = i16::MAX;
+    let mut min_rsb = i16::MAX;
+    let mut x_max_extent = i16::MIN;
+    let last_advance = u16::from_be_bytes([
+        hmtx[(widths - 1) * LONG_METRIC],
+        hmtx[(widths - 1) * LONG_METRIC + 1],
+    ]);
+
+    for (at, bbox) in bboxes.iter().enumerate() {
+        let Some(bbox) = bbox else {
+            continue;
+        };
+        let advance = if at < widths {
+            hmtx[at * LONG_METRIC + 2..(at + 1) * LONG_METRIC]
+                .copy_from_slice(&bbox.x_min.to_be_bytes());
+            u16::from_be_bytes([hmtx[at * LONG_METRIC], hmtx[at * LONG_METRIC + 1]])
+        } else {
+            let lsb_at = widths * LONG_METRIC + (at - widths) * 2;
+            hmtx[lsb_at..lsb_at + 2].copy_from_slice(&bbox.x_min.to_be_bytes());
+            last_advance
+        };
+        let width = i32::from(bbox.x_max) - i32::from(bbox.x_min);
+        let rsb = i32::from(advance) - (i32::from(bbox.x_min) + width);
+        let extent = i32::from(bbox.x_min) + width;
+        font_x_min = font_x_min.min(bbox.x_min);
+        font_y_min = font_y_min.min(bbox.y_min);
+        font_x_max = font_x_max.max(bbox.x_max);
+        font_y_max = font_y_max.max(bbox.y_max);
+        min_lsb = min_lsb.min(bbox.x_min);
+        min_rsb = min_rsb.min(i16::try_from(
+            rsb.clamp(i32::from(i16::MIN), i32::from(i16::MAX)),
+        )?);
+        x_max_extent = x_max_extent.max(i16::try_from(
+            extent.clamp(i32::from(i16::MIN), i32::from(i16::MAX)),
+        )?);
+    }
+
     let mut glyf = Vec::with_capacity(source.glyf.len());
     let mut offsets = Vec::with_capacity(source.offsets.len());
-    for (at, span) in source.offsets.windows(2).enumerate() {
+    for bytes in built {
         offsets.push(u32::try_from(glyf.len())?);
-        match drawn.get(&at) {
-            Some(outline) => glyf.extend(outline),
-            None => glyf.extend(
-                source
-                    .glyf
-                    .get(span[0]..span[1])
-                    .ok_or("the font's glyf table is cut short")?,
-            ),
+        if let Some(bytes) = bytes {
+            glyf.extend(bytes);
         }
         glyf.resize(glyf.len().next_multiple_of(4), 0);
     }
     offsets.push(u32::try_from(glyf.len())?);
+
+    let mut head: Head = source.font.head()?.to_owned_table();
+    head.mac_style |= MacStyle::ITALIC;
+    head.x_min = font_x_min;
+    head.y_min = font_y_min;
+    head.x_max = font_x_max;
+    head.y_max = font_y_max;
+
+    let mut os2: Os2 = source.font.os2()?.to_owned_table();
+    os2.fs_selection.remove(SelectionFlags::REGULAR);
+    os2.fs_selection.insert(SelectionFlags::ITALIC);
+
+    let mut post: Post = source.font.post()?.to_owned_table();
+    post.italic_angle = Fixed::from_f64(-SLANT_DEGREES);
+
+    let mut hhea: Hhea = source.font.hhea()?.to_owned_table();
+    hhea.caret_slope_rise = CARET_RISE;
+    hhea.caret_slope_run = whole(f64::from(CARET_RISE) * shear)?;
+    hhea.min_left_side_bearing = FWord::new(min_lsb);
+    hhea.min_right_side_bearing = FWord::new(min_rsb);
+    hhea.x_max_extent = FWord::new(x_max_extent);
+
     let mut builder = FontBuilder::new();
     builder
         .add_raw(Tag::new(b"glyf"), glyf)
         .add_raw(Tag::new(b"loca"), dump_table(&Loca::new(offsets))?)
         .add_raw(Tag::new(b"hmtx"), hmtx)
+        .add_raw(Tag::new(b"head"), dump_table(&head)?)
+        .add_raw(Tag::new(b"OS/2"), dump_table(&os2)?)
+        .add_raw(Tag::new(b"post"), dump_table(&post)?)
+        .add_raw(Tag::new(b"hhea"), dump_table(&hhea)?)
         .add_raw(Tag::new(b"name"), names(&source.font, style)?)
         .copy_missing_tables(source.font.clone());
     Ok(builder.build())
@@ -416,7 +649,11 @@ pub fn made(source: &[u8], style: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 
 fn wanted(workspace_root: &Path, face: &Face) -> Result<Vec<u8>, Box<dyn Error>> {
     let folder = workspace_root.join(FOLDER);
-    made(&std::fs::read(folder.join(face.source))?, face.style)
+    made(
+        &std::fs::read(folder.join(face.source))?,
+        face.style,
+        face.italic,
+    )
 }
 
 pub fn check(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
