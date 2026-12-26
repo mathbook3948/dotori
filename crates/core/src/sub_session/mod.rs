@@ -19,6 +19,19 @@ pub struct SubSessionSpec {
     /// job out. A job from before PCs were written down has none, and its PC is the one that
     /// recorded it.
     pub pc: Option<String>,
+    /// The earlier job this run continues, when the main session resumed a finished sub-session
+    /// rather than starting a fresh one. Its card in the conversation stays that job's card.
+    pub job: Option<String>,
+    /// The coding agent's own session id to resume, taken from the earlier run's result.
+    pub session: Option<String>,
+}
+
+impl SubSessionSpec {
+    /// The id of the card this job shows on in the conversation: the original job's id when
+    /// continuing an earlier job, or this run's own id.
+    pub fn card_id(&self) -> &str {
+        self.job.as_deref().unwrap_or(&self.id)
+    }
 }
 
 /// The tool that hands a job to a sub-session.
@@ -33,6 +46,23 @@ pub const LIST_PROVIDERS: &str = "list_providers";
 pub enum SubSessionOutcome {
     Finished(String),
     Failed(String),
+}
+
+/// What a sub-session run returned: its outcome and, when the coding agent kept a session that can
+/// be resumed in the same folder later, that session's id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubSessionReply {
+    pub outcome: SubSessionOutcome,
+    pub session: Option<String>,
+}
+
+impl From<SubSessionOutcome> for SubSessionReply {
+    fn from(outcome: SubSessionOutcome) -> Self {
+        Self {
+            outcome,
+            session: None,
+        }
+    }
 }
 
 /// One thing a sub-session does as it works, as dotori shows it to the owner. It names what was
@@ -75,7 +105,7 @@ impl Steps for () {
 
 pub trait SubSessionRunner: Send + Sync + 'static {
     /// Core supervises the returned future and reports exactly one outcome, `Failed` on panic.
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome>;
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply>;
 }
 
 /// The delegations in `marked` that the PC whose key is `pc` runs and that have no result yet,

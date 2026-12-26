@@ -13,13 +13,16 @@ pub(super) fn on_sub_session_done(
     state: &mut AgentState,
     sub_session: SubSessionId,
     outcome: SubSessionOutcome,
+    session: Option<String>,
 ) -> Vec<Effect> {
     let Some(spec) = state.sub_sessions.remove(&sub_session) else {
         return Vec::new();
     };
-    state
-        .conversation
-        .push(Entry::SubSessionReturned { spec, outcome });
+    state.conversation.push(Entry::SubSessionReturned {
+        spec,
+        outcome,
+        session,
+    });
     absorb(state, Arrival::Joins)
 }
 
@@ -27,6 +30,7 @@ pub(super) fn on_returned(
     state: &mut AgentState,
     spec: SubSessionSpec,
     outcome: SubSessionOutcome,
+    session: Option<String>,
     record: bool,
     ack: u64,
 ) -> Vec<Effect> {
@@ -47,9 +51,11 @@ pub(super) fn on_returned(
     if let Some(id) = started {
         state.sub_sessions.remove(&id);
     }
-    state
-        .conversation
-        .push(Entry::SubSessionReturned { spec, outcome });
+    state.conversation.push(Entry::SubSessionReturned {
+        spec,
+        outcome,
+        session,
+    });
     if !record {
         state.unrecorded += 1;
     }
@@ -64,7 +70,7 @@ fn unanswered(conversation: &[Entry], spec: &SubSessionSpec, outcome: &SubSessio
         .rev()
         .take_while(|entry| !matches!(entry, Entry::Acted { .. }))
         .any(|entry| {
-            matches!(entry, Entry::SubSessionReturned { spec: returned, outcome: came } if returned == spec && came == outcome)
+            matches!(entry, Entry::SubSessionReturned { spec: returned, outcome: came, .. } if returned == spec && came == outcome)
         })
 }
 

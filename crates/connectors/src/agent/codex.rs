@@ -117,16 +117,34 @@ impl Session {
                 },
             });
         }
+        let method = if let Some(thread_id) = opening.resume {
+            start["threadId"] = json!(thread_id);
+            "thread/resume"
+        } else {
+            "thread/start"
+        };
         let started = wire
-            .call(&mut thread, "thread/start", start)
+            .call(&mut thread, method, start)
             .await?
-            .map_err(|refused| format!("{agent} could not open a session: {}", refused.message))?;
+            .map_err(|refused| {
+                if opening.resume.is_some() {
+                    format!("{agent} could not resume the session: {}", refused.message)
+                } else {
+                    format!("{agent} could not open a session: {}", refused.message)
+                }
+            })?;
         let id = started
             .pointer("/thread/id")
             .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .or(opening.resume)
             .ok_or_else(|| format!("{agent} opened a session without an id"))?
             .to_owned();
         Ok(Self { id, only })
+    }
+
+    pub(crate) fn id(&self) -> Option<&str> {
+        Some(&self.id)
     }
 
     /// Starts a turn with `prompt`, answers what the agent asks until the turn ends, and gives

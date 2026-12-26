@@ -239,8 +239,9 @@ pub(crate) struct FnSubSessions(
 );
 
 impl SubSessionRunner for FnSubSessions {
-    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionOutcome> {
-        (self.0)(spec)
+    fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, crate::sub_session::SubSessionReply> {
+        let future = (self.0)(spec);
+        Box::pin(async move { future.await.into() })
     }
 }
 

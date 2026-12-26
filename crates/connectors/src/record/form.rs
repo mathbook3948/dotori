@@ -62,6 +62,8 @@ enum EntryForm {
     SubSessionReturned {
         spec: SpecForm,
         result: OutcomeForm,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     Refused {
         action: ActionForm,
@@ -152,6 +154,10 @@ struct SpecForm {
     provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pc: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    job: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -259,12 +265,17 @@ fn entry_form(entry: &Entry) -> EntryForm {
             },
             waits_for_owner: result.as_ref().is_ok_and(|output| output.waits_for_owner),
         },
-        Entry::SubSessionReturned { spec, outcome } => EntryForm::SubSessionReturned {
+        Entry::SubSessionReturned {
+            spec,
+            outcome,
+            session,
+        } => EntryForm::SubSessionReturned {
             spec: spec_form(spec),
             result: match outcome {
                 SubSessionOutcome::Finished(text) => OutcomeForm::Ok(text.clone()),
                 SubSessionOutcome::Failed(text) => OutcomeForm::Failed(text.clone()),
             },
+            session: session.clone(),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -328,6 +339,8 @@ fn spec_form(spec: &SubSessionSpec) -> SpecForm {
         folder: spec.folder.clone(),
         provider: spec.provider.clone(),
         pc: spec.pc.clone(),
+        job: spec.job.clone(),
+        session: spec.session.clone(),
     }
 }
 
@@ -406,12 +419,17 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 OutcomeForm::Failed(detail) => Err(ToolError { detail }),
             },
         },
-        EntryForm::SubSessionReturned { spec, result } => Entry::SubSessionReturned {
+        EntryForm::SubSessionReturned {
+            spec,
+            result,
+            session,
+        } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
                 OutcomeForm::Ok(text) => SubSessionOutcome::Finished(text),
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
+            session,
         },
         EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {
@@ -482,6 +500,8 @@ fn spec_of(form: SpecForm) -> SubSessionSpec {
         folder: form.folder,
         provider: form.provider,
         pc: form.pc,
+        job: form.job,
+        session: form.session,
     }
 }
 

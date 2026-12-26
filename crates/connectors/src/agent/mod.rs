@@ -9,6 +9,7 @@ use std::time::Duration;
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionReply;
 use dotori_mcp::server::Server;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -153,6 +154,8 @@ pub(crate) struct Opening<'a> {
     /// The only tools the agent may use, in place of its own, answered over its protocol. An
     /// agent over the Agent Client Protocol reaches them at `mcp` instead.
     pub(crate) only: Option<&'a Arc<Server>>,
+    /// The agent's own session id to resume when continuing a previous sub-session.
+    pub(crate) resume: Option<&'a str>,
 }
 
 /// One part of a prompt.
@@ -191,6 +194,14 @@ impl Session {
         })
     }
 
+    pub(crate) fn id(&self) -> Option<&str> {
+        match self {
+            Self::Acp(session) => session.id(),
+            Self::Claude(session) => session.id(),
+            Self::Codex(session) => session.id(),
+        }
+    }
+
     /// Sends `prompt` and gives the agent's last words once its turn ends, which are empty when
     /// it ended the turn without any. Each prompt starts with nothing heard.
     pub(crate) async fn prompt<L, W>(
@@ -221,13 +232,13 @@ pub(crate) struct Job<'a> {
 
 impl Job<'_> {
     /// Opens a session over `protocol` with the agent that reads `writer` and writes `reader`,
-    /// hands it the brief, and gives its answer.
+    /// hands it the brief, and gives its answer along with the agent's session id if one was seen.
     pub(crate) async fn run<R, W>(
         &self,
         protocol: Protocol,
         reader: R,
         writer: W,
-    ) -> Result<String, Ended>
+    ) -> Result<(String, Option<String>), Ended>
     where
         R: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -241,18 +252,22 @@ impl Job<'_> {
             let agent = self.opening.agent;
             return Err(Ended::Failed(format!("{agent} gave no final answer")));
         }
-        Ok(answer)
+        Ok((answer, session.id().map(str::to_owned)))
     }
 
-    /// The outcome of a run that gave `answer`.
-    pub(crate) fn outcome(&self, answer: Result<String, Ended>) -> SubSessionOutcome {
+    /// The outcome and resumable session id of a run that gave `answer`.
+    pub(crate) fn reply(&self, answer: Result<(String, Option<String>), Ended>) -> SubSessionReply {
         match answer {
-            Ok(text) => SubSessionOutcome::Finished(text),
-            Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why),
+            Ok((text, session)) => SubSessionReply {
+                outcome: SubSessionOutcome::Finished(text),
+                session,
+            },
+            Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why).into(),
             Err(Ended::Late) => SubSessionOutcome::Failed(format!(
                 "the sub-session did not finish in {:?}",
                 self.limit
-            )),
+            ))
+            .into(),
         }
     }
 }

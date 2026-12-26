@@ -757,6 +757,73 @@ test("a handed job stays one card where it was handed, as its news comes", () =>
   leave();
 });
 
+test("resuming a finished job updates the same card in place and drops the old end", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link, () => new Date(1000));
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "line", line: line("1", "owner", "hand it off") });
+  fake.send({ kind: "job", job: JOB });
+  fake.send({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 500,
+      steps: [],
+      count: 1,
+      ended: { at: 900, finished: true },
+    },
+  });
+  fake.send({
+    kind: "job",
+    job: {
+      id: "j1",
+      title: "",
+      brief: "Also check Sunday.",
+      at: 1000,
+      ended: null,
+    },
+  });
+  const jobs = store.snapshot().cards.filter((card) => card.kind === "job");
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]?.after).toBe(1);
+  expect(jobs[0]?.job.title).toBe(JOB.title);
+  expect(jobs[0]?.job.at).toBe(JOB.at);
+  expect(jobs[0]?.job.brief).toBe("Also check Sunday.");
+  expect(store.snapshot().jobs.get("j1")).toBeUndefined();
+  fake.send({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 1100,
+      steps: [],
+      count: 0,
+      ended: { at: 1500, finished: true },
+    },
+  });
+  fake.send({
+    kind: "job",
+    job: {
+      id: "j1",
+      title: "",
+      brief: "Late duplicate.",
+      at: 1200,
+      ended: null,
+    },
+  });
+  expect(store.snapshot().jobs.get("j1")?.ended?.at).toBe(1500);
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 1600, steps: [], count: 0, ended: null },
+  });
+  const snap = store.snapshot();
+  const card = snap.cards.find((entry) => entry.kind === "job");
+  expect(card?.kind).toBe("job");
+  if (card?.kind === "job") {
+    expect(going(card.job, snap.jobs.get("j1"), 2100).running).toBe(true);
+  }
+  leave();
+});
+
 test("the clock ticks only while a job runs and someone looks", async () => {
   const fake = recordingLink();
   let at = 0;

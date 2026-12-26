@@ -46,6 +46,8 @@ fn spec() -> SubSessionSpec {
         folder: Some(String::from("/home/me/project")),
         provider: Some(String::from("0192f0c8-0000-7000-8000-000000000001")),
         pc: Some(String::from("work-pc-key")),
+        job: Some(String::from("0192f0c8-0000-7000-8000-000000000099")),
+        session: Some(String::from("sess-prev")),
     }
 }
 
@@ -163,10 +165,12 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Finished(String::from("done")),
+            session: Some(String::from("sess-next")),
         },
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Failed(String::from("broke")),
+            session: None,
         },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),

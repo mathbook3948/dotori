@@ -431,3 +431,167 @@ async fn each_tool_call_the_agent_starts_is_heard_as_a_step() {
         vec![Step::Read(String::from("notes.md")), Step::Run]
     );
 }
+
+#[tokio::test]
+async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_replayed_steps() {
+    let answer: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(
+                &id,
+                json!({
+                    "protocolVersion": 1,
+                    "agentCapabilities": {
+                        "loadSession": true,
+                        "sessionCapabilities": { "resume": {} },
+                    },
+                }),
+            )],
+            "session/resume" => vec![reply(&id, json!({}))],
+            "session/prompt" => vec![
+                chunk("Resumed.", "m1"),
+                reply(&id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (resumed, heard) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        Some("s-prev"),
+        answer,
+    )
+    .await;
+    assert_eq!(
+        resumed.outcome,
+        SubSessionOutcome::Finished(String::from("Resumed."))
+    );
+    assert_eq!(resumed.session.as_deref(), Some("s-prev"));
+    let call = heard
+        .iter()
+        .find(|message| method(message) == "session/resume")
+        .expect("session/resume called");
+    assert_eq!(call["params"]["sessionId"], "s-prev");
+
+    let approver = Recorded::new(true);
+    let answer: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(
+                &id,
+                json!({
+                    "protocolVersion": 1,
+                    "agentCapabilities": { "loadSession": true },
+                }),
+            )],
+            "session/load" => vec![
+                update(json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "old",
+                    "title": "Read old.rs",
+                    "kind": "read",
+                    "locations": [{ "path": "/w/old.rs" }],
+                })),
+                chunk("Old answer.", "old-msg"),
+                reply(&id, json!({})),
+            ],
+            "session/prompt" => vec![
+                update(json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "new",
+                    "title": "ls",
+                    "kind": "execute",
+                })),
+                chunk("Loaded.", "m2"),
+                reply(&id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (loaded, _) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &approver,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        Some("s-old"),
+        answer,
+    )
+    .await;
+    assert_eq!(
+        loaded.outcome,
+        SubSessionOutcome::Finished(String::from("Loaded."))
+    );
+    assert_eq!(
+        *approver.steps.lock().expect("unpoisoned"),
+        vec![Step::Run],
+        "replayed history from session/load must not show as new steps"
+    );
+
+    let no_resume: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(
+                &id,
+                json!({ "protocolVersion": 1, "agentCapabilities": {} }),
+            )],
+            _ => Vec::new(),
+        }
+    });
+    let (failed, _) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        Some("s-old"),
+        no_resume,
+    )
+    .await;
+    assert!(
+        matches!(&failed.outcome, SubSessionOutcome::Failed(why) if why.contains("cannot resume")),
+        "{failed:?}"
+    );
+    assert!(
+        call["params"].get("systemPrompt").is_none(),
+        "resume should not resend systemPrompt"
+    );
+
+    let fresh_no_resume: Answer = Box::new(|message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(
+                &id,
+                json!({ "protocolVersion": 1, "agentCapabilities": {} }),
+            )],
+            "session/new" => vec![reply(&id, json!({ "sessionId": "s-ephemeral" }))],
+            "session/prompt" => vec![
+                chunk("Done.", "m3"),
+                reply(&id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (ephemeral, _) = fake::talk_reply(
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        None,
+        fresh_no_resume,
+    )
+    .await;
+    assert_eq!(ephemeral.session, None);
+}

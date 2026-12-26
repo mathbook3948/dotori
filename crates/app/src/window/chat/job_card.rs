@@ -53,6 +53,7 @@ impl Going {
                 });
                 Self::Ended(Some(now.clone()), end)
             }
+            (Some(now), Some(end)) if now.started > end.at => Self::Running(now.clone()),
             (now, Some(end)) => Self::Ended(now.cloned(), end),
             (Some(now), None) => Self::Running(now.clone()),
             (None, None) => Self::Waiting,
