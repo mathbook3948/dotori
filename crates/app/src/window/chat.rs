@@ -412,7 +412,10 @@ impl ChatView {
     }
 
     fn copy_selection(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
-        if self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window) {
+        if (self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window))
+            || (self.topic_input.read(cx).has_selection()
+                && self.topic_input.focus_handle(cx).is_focused(window))
+        {
             return;
         }
         if let Some(text) = self.selection.copied(|n| match self.line_at(n)? {

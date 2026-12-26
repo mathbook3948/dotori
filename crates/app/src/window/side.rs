@@ -217,7 +217,7 @@ pub(crate) fn drawer(
 }
 
 /// The button that opens the drawer: an icon button whose icon is in `text`, tinted in `primary`
-/// with a small mark when another topic has unread activity.
+/// when another topic has unread activity.
 pub(crate) fn menu_button(
     unread: bool,
     theme: &Theme,
@@ -229,23 +229,12 @@ pub(crate) fn menu_button(
         .in_tab_order(theme)
         .on_click(cx.listener(|view, _, window, cx| view.open_drawer(window, cx)));
     div()
-        .relative()
         .flex()
         .items_center()
-        .child(button)
         .when(unread, |wrap| {
-            wrap.child(
-                div()
-                    .debug_selector(|| String::from("topic-unread"))
-                    .absolute()
-                    .top(px(1.))
-                    .right(px(3.))
-                    .text_xs()
-                    .line_height(px(10.))
-                    .text_color(theme.primary)
-                    .child("•"),
-            )
+            wrap.debug_selector(|| String::from("topic-unread"))
         })
+        .child(button)
 }
 
 fn section(

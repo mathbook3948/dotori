@@ -57,12 +57,15 @@ impl ChatView {
         default_unread || other_unread
     }
 
-    pub(super) fn reset_topic_adding(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reset_topic_adding(&mut self, cx: &mut Context<Self>) -> bool {
         if self.topic_adding {
             self.topic_adding = false;
             self.topic_input.update(cx, |input, cx| {
                 let _ = input.take(cx);
             });
+            true
+        } else {
+            false
         }
     }
 
@@ -79,6 +82,11 @@ impl ChatView {
     }
 
     fn start_add_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.link, LinkState::Connected)
+            || !self.drawer.is_some_and(|drawer| drawer.opens())
+        {
+            return;
+        }
         self.topic_adding = true;
         self.topic_input.update(cx, |input, cx| {
             let _ = input.take(cx);
@@ -96,7 +104,7 @@ impl ChatView {
                 None
             } else {
                 let text = input.text().trim().to_owned();
-                if text.is_empty() {
+                if text.is_empty() || text.chars().count() > crate::topics::MAX_NAME_CHARS {
                     None
                 } else {
                     let _ = input.take(cx);
@@ -106,6 +114,7 @@ impl ChatView {
         });
         if let Some(name) = name {
             self.topic_adding = false;
+            self.replying = None;
             let _ = self.say.send(FromWindow::AddTopic { name });
             self.shut_drawer(cx);
         }
@@ -188,8 +197,14 @@ impl ChatView {
                         .py(px(5.))
                         .rounded(px(MD))
                         .bg(theme.canvas)
-                        .border_1()
-                        .border_color(theme.line)
+                        .cursor_text()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, _, window, cx| {
+                                window.focus(&view.topic_input.focus_handle(cx));
+                                cx.stop_propagation();
+                            }),
+                        )
                         .child(self.topic_input.clone()),
                 )
         });
@@ -215,13 +230,9 @@ impl ChatView {
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .when(default_selected || default_unread, |title| {
-                        title.font_weight(FontWeight::MEDIUM)
+                        title.font_weight(FontWeight::SEMIBOLD)
                     })
-                    .text_color(if default_unread {
-                        theme.primary
-                    } else {
-                        theme.text
-                    })
+                    .text_color(theme.text)
                     .child(line(all.default_topic)),
             )
             .children(row_mark(default_selected, default_unread, theme))
@@ -233,12 +244,11 @@ impl ChatView {
         let topic_rows: Vec<_> = self
             .topics
             .iter()
-            .enumerate()
-            .map(|(index, topic)| self.topic_row(index, topic, theme, cx))
+            .map(|topic| self.topic_row(topic, theme, cx))
             .collect();
 
         let divider = div()
-            .mt(px(4.))
+            .my(px(4.))
             .mx(px(PAD))
             .h(px(hairline(window)))
             .bg(theme.line);
@@ -254,13 +264,7 @@ impl ChatView {
             .child(divider)
     }
 
-    fn topic_row(
-        &self,
-        index: usize,
-        topic: &TopicInfo,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn topic_row(&self, topic: &TopicInfo, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.topic.as_deref() == Some(topic.id.as_str());
         let unread = !selected && topic.unread;
         let target_id = topic.id.clone();
@@ -272,9 +276,7 @@ impl ChatView {
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
         div()
-            .id(ElementId::from(SharedString::from(format!(
-                "topic-row-{index}"
-            ))))
+            .id(ElementId::from(SharedString::from(selector.clone())))
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()
@@ -296,9 +298,9 @@ impl ChatView {
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .when(selected || unread, |title| {
-                                title.font_weight(FontWeight::MEDIUM)
+                                title.font_weight(FontWeight::SEMIBOLD)
                             })
-                            .text_color(if unread { theme.primary } else { theme.text })
+                            .text_color(theme.text)
                             .child(line(topic.name.clone())),
                     )
                     .when_some(preview, |col, preview| {

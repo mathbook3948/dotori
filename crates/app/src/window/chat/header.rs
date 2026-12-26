@@ -87,7 +87,7 @@ fn name_pill(topic: Option<&str>, theme: &Theme) -> Div {
                 div()
                     .min_w_0()
                     .font_weight(FontWeight::NORMAL)
-                    .text_color(theme.muted)
+                    .text_color(theme.text)
                     .child(line(name.to_owned())),
             )
         })

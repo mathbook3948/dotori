@@ -5453,3 +5453,109 @@ fn topic_switcher_creates_a_new_topic_inline_without_confirmation(cx: &mut TestA
         assert!(!view.topic_adding);
     });
 }
+
+#[gpui::test]
+fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("t1"),
+                name: String::from("업무"),
+                preview: None,
+                last_at: None,
+                unread: false,
+            }],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topic {
+            topic: Some(String::from("t1")),
+        }))
+        .expect("sent");
+    wired.updates.send(owner("인용할 말")).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    right_click(cx, "line-0");
+    click(cx, "menu-reply");
+    view.read_with(cx, |view, _| assert!(view.replying.is_some()));
+
+    open_drawer(cx);
+    click(cx, "topic-add");
+    cx.simulate_input(&"가".repeat(crate::topics::MAX_NAME_CHARS + 1));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(wired.said.try_recv().ok(), None);
+    view.read_with(cx, |view, _| assert!(view.topic_adding));
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.topic_adding);
+        assert!(view.drawer.is_some());
+    });
+
+    click(cx, "topic-add");
+    wired
+        .updates
+        .send(Update::Down(String::from("dotori closed the connection")))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.topic_adding);
+        assert_eq!(view.topic.as_deref(), Some("t1"));
+        assert!(view.drawer.is_some());
+    });
+
+    cx.simulate_keystrokes("escape");
+    settle_drawer(cx);
+    view.read_with(cx, |view, _| assert!(view.drawer.is_none()));
+
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("t1"),
+                name: String::from("업무"),
+                preview: None,
+                last_at: None,
+                unread: false,
+            }],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 2 }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.topic, None);
+        assert_eq!(view.replying, None);
+    });
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topic {
+            topic: Some(String::from("t1")),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    open_drawer(cx);
+    click(cx, "topic-default");
+    settle_drawer(cx);
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::OpenTopic { topic: None })
+    );
+    view.read_with(cx, |view, _| assert_eq!(view.topic, None));
+}

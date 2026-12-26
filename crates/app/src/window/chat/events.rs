@@ -182,6 +182,7 @@ impl ChatView {
     pub(in crate::window) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
+                let reconnecting = !matches!(self.link, LinkState::Connected);
                 self.lines.clear();
                 self.earlier = None;
                 self.selection.forget();
@@ -212,6 +213,12 @@ impl ChatView {
                 self.busy = false;
                 self.working_shown = false;
                 self.watched_sent = None;
+                if reconnecting {
+                    self.topic = None;
+                    self.topics.clear();
+                    self.default_unread = false;
+                    self.replying = None;
+                }
                 self.link = LinkState::Connected;
                 return;
             }
@@ -219,8 +226,9 @@ impl ChatView {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
                 self.working_shown = false;
-                self.topic = None;
-                self.reset_topic_adding(cx);
+                if self.reset_topic_adding(cx) && self.drawer.is_some() {
+                    self.focus_drawer = true;
+                }
                 return;
             }
             Update::Gone => return,
@@ -274,12 +282,14 @@ impl ChatView {
                     && !self.topics.iter().any(|topic| topic.id == active)
                 {
                     self.topic = None;
+                    self.replying = None;
                     self.watched_sent = None;
                 }
             }
             ToWindow::Topic { topic } => {
                 if self.topic != topic {
                     self.topic = topic;
+                    self.replying = None;
                     self.watched_sent = None;
                 }
             }
