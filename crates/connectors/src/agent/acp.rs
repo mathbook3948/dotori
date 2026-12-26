@@ -7,9 +7,11 @@ use tokio::io::AsyncBufRead;
 use tokio::io::AsyncWrite;
 
 use super::Asker;
+use super::CodingAgent;
 use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
+use super::SERVER;
 use super::steps;
 use super::wire::ANSWER_LIMIT;
 use super::wire::CUT;
@@ -21,6 +23,7 @@ use super::wire::Wire;
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
 const NO_IMAGES: &str = "[A picture was here, but this agent cannot take pictures.]";
+const AUTO_MODES: [&str; 3] = ["auto", "accept-edits", "auto_edit"];
 
 #[derive(Default)]
 struct Reply {
@@ -68,9 +71,11 @@ impl Reply {
 /// A session of an agent that speaks the Agent Client Protocol.
 pub(crate) struct Session {
     id: String,
+    agent: CodingAgent,
     system: Option<String>,
     images: bool,
     resumable: bool,
+    mcp: bool,
 }
 
 impl Session {
@@ -83,8 +88,9 @@ impl Session {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut heard = Heard::new(asker, None);
-        let agent = opening.agent;
+        let mcp = opening.mcp.is_some();
+        let mut heard = Heard::new(asker, None, opening.agent, false);
+        let agent = opening.agent.program();
         let started = wire
             .call(
                 &mut heard,
@@ -115,7 +121,7 @@ impl Session {
                 }
                 json!([{
                     "type": "http",
-                    "name": "dotori",
+                    "name": SERVER,
                     "url": address.url,
                     "headers": [{
                         "name": "Authorization",
@@ -207,11 +213,16 @@ impl Session {
                 )
             })?;
         }
+        if opening.auto_mode {
+            select_auto_mode(wire, &mut heard, &id, &opened).await?;
+        }
         Ok(Self {
             id,
+            agent: opening.agent,
             system,
             images,
             resumable,
+            mcp,
         })
     }
 
@@ -231,7 +242,7 @@ impl Session {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut heard = Heard::new(asker, Some(self.id.clone()));
+        let mut heard = Heard::new(asker, Some(self.id.clone()), self.agent, self.mcp);
         let agent = wire.agent.clone();
         let mut content: Vec<Value> = Vec::new();
         for piece in prompt {
@@ -274,15 +285,19 @@ struct Heard<'a> {
     reply: Reply,
     id: Option<String>,
     replaying: bool,
+    agent: CodingAgent,
+    mcp: bool,
 }
 
 impl<'a> Heard<'a> {
-    fn new(asker: &'a dyn Asker, id: Option<String>) -> Self {
+    fn new(asker: &'a dyn Asker, id: Option<String>, agent: CodingAgent, mcp: bool) -> Self {
         Self {
             asker,
             reply: Reply::default(),
             id,
             replaying: false,
+            agent,
+            mcp,
         }
     }
 }
@@ -319,9 +334,14 @@ impl Listener for Heard<'_> {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let asker = self.asker;
-        let ask = permission_ask(params.get("toolCall").unwrap_or(&Value::Null));
-        let allowed = wire.within(self, asker.allow(ask)).await?;
+        let call = params.get("toolCall").unwrap_or(&Value::Null);
+        let allowed = if self.mcp && is_dotori_mcp_call(self.agent, call) {
+            Some(true)
+        } else {
+            let asker = self.asker;
+            let ask = permission_ask(call);
+            wire.within(self, asker.allow(ask)).await?
+        };
         let outcome = match allowed.and_then(|allowed| chosen(&options, allowed)) {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
@@ -346,6 +366,125 @@ impl Stop for Heard<'_> {
     }
 }
 
+enum ModeSwitch {
+    Config {
+        id: String,
+        values: Vec<&'static str>,
+    },
+    Session(Vec<&'static str>),
+    None,
+}
+
+async fn select_auto_mode<L, W>(
+    wire: &mut Wire<L, W>,
+    heard: &mut Heard<'_>,
+    session: &str,
+    opened: &Value,
+) -> Result<(), Ended>
+where
+    L: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    match mode_switch(opened) {
+        ModeSwitch::Config { id, values } => {
+            for value in values {
+                if wire
+                    .call(
+                        heard,
+                        "session/set_config_option",
+                        json!({ "sessionId": session, "configId": id, "value": value }),
+                    )
+                    .await?
+                    .is_ok()
+                {
+                    break;
+                }
+            }
+        }
+        ModeSwitch::Session(modes) => {
+            for mode in modes {
+                if wire
+                    .call(
+                        heard,
+                        "session/set_mode",
+                        json!({ "sessionId": session, "modeId": mode }),
+                    )
+                    .await?
+                    .is_ok()
+                {
+                    break;
+                }
+            }
+        }
+        ModeSwitch::None => {}
+    }
+    Ok(())
+}
+
+fn mode_switch(opened: &Value) -> ModeSwitch {
+    let options = opened
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if let Some(option) = options
+        .iter()
+        .find(|option| option.get("category").and_then(Value::as_str) == Some("mode"))
+        && let Some(id) = option.get("id").and_then(Value::as_str)
+    {
+        let offered = option_values(option);
+        let current = option.get("currentValue").and_then(Value::as_str);
+        let values = preferred_modes(&offered, current);
+        if !values.is_empty() {
+            return ModeSwitch::Config {
+                id: id.to_owned(),
+                values,
+            };
+        }
+        return ModeSwitch::None;
+    }
+    let available: Vec<&str> = opened
+        .pointer("/modes/availableModes")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|mode| mode.get("id").and_then(Value::as_str))
+        .collect();
+    let current = opened
+        .pointer("/modes/currentModeId")
+        .and_then(Value::as_str);
+    let modes = preferred_modes(&available, current);
+    if modes.is_empty() {
+        ModeSwitch::None
+    } else {
+        ModeSwitch::Session(modes)
+    }
+}
+
+fn preferred_modes(offered: &[&str], current: Option<&str>) -> Vec<&'static str> {
+    AUTO_MODES
+        .into_iter()
+        .filter(|mode| offered.contains(mode))
+        .take_while(|mode| Some(*mode) != current)
+        .collect()
+}
+
+fn option_values(option: &Value) -> Vec<&str> {
+    option
+        .get("options")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|entry| match entry.get("options") {
+            Some(Value::Array(grouped)) => grouped.iter().collect::<Vec<_>>(),
+            _ => vec![entry],
+        })
+        .filter_map(|entry| entry.get("value").and_then(Value::as_str))
+        .collect()
+}
+
 fn model_option(opened: &Value, model: &str) -> Result<String, String> {
     let options = opened
         .get("configOptions")
@@ -360,20 +499,57 @@ fn model_option(opened: &Value, model: &str) -> Result<String, String> {
         .get("id")
         .and_then(Value::as_str)
         .ok_or("names its model setting without an id")?;
-    let offered = option
-        .get("options")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let values = offered.iter().flat_map(|entry| match entry.get("options") {
-        Some(Value::Array(grouped)) => grouped.iter().collect::<Vec<_>>(),
-        _ => vec![entry],
-    });
-    let mut values = values.filter_map(|entry| entry.get("value").and_then(Value::as_str));
-    if values.any(|value| value == model) {
+    if option_values(option).contains(&model) {
         Ok(id.to_owned())
     } else {
         Err(format!("has no model {model}"))
+    }
+}
+
+fn is_dotori_mcp_call(agent: CodingAgent, call: &Value) -> bool {
+    match agent {
+        CodingAgent::Gemini => {
+            let Some(mcp) = call.pointer("/_meta/gemini-cli/mcp") else {
+                return false;
+            };
+            mcp.get("server_name").and_then(Value::as_str) == Some(SERVER)
+                && mcp
+                    .get("tool_name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| !name.is_empty())
+        }
+        CodingAgent::Antigravity => {
+            if call
+                .get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind != "other")
+            {
+                return false;
+            }
+            if call
+                .get("locations")
+                .and_then(Value::as_array)
+                .is_some_and(|locations| !locations.is_empty())
+            {
+                return false;
+            }
+            let Some(input) = call.get("rawInput").and_then(Value::as_object) else {
+                return false;
+            };
+            let server = input.get("ServerName").and_then(Value::as_str);
+            let tool = input.get("ToolName").and_then(Value::as_str);
+            let arguments_ok = matches!(
+                input.get("Arguments"),
+                None | Some(Value::Null | Value::Object(_))
+            );
+            server == Some(SERVER)
+                && tool.is_some_and(|name| !name.is_empty())
+                && arguments_ok
+                && input
+                    .keys()
+                    .all(|key| matches!(key.as_str(), "ServerName" | "ToolName" | "Arguments"))
+        }
+        _ => false,
     }
 }
 

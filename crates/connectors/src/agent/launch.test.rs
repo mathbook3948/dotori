@@ -28,6 +28,8 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
     assert_eq!(arguments[prompts + 1], "stdio");
     let input = at("--input-format").expect("an input format");
     assert_eq!(arguments[input + 1], "stream-json");
+    let allowed = at("--allowedTools").expect("allowed tools");
+    assert_eq!(arguments[allowed + 1], "mcp__dotori__*");
     let config = at("--mcp-config").expect("the server");
     let config: Value = serde_json::from_str(&arguments[config + 1]).expect("json");
     assert_eq!(
@@ -122,6 +124,7 @@ fn codex_serves_its_app_server_protocol() {
 fn no_server_means_no_server_arguments() {
     let claude = work_arguments(CodingAgent::ClaudeCode, SYSTEM, None, None, None);
     assert!(!claude.contains(&String::from("--mcp-config")));
+    assert!(!claude.contains(&String::from("--allowedTools")));
 }
 
 #[test]
@@ -145,9 +148,18 @@ fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() 
         Some("chosen-model"),
         None,
     );
-    assert_eq!(chosen, ["--acp", "--model", "chosen-model"]);
+    assert_eq!(
+        chosen,
+        [
+            "--acp",
+            "--approval-mode",
+            "auto_edit",
+            "--model",
+            "chosen-model",
+        ]
+    );
     let default = work_arguments(CodingAgent::Gemini, SYSTEM, None, None, None);
-    assert_eq!(default, ["--acp"]);
+    assert_eq!(default, ["--acp", "--approval-mode", "auto_edit"]);
 }
 
 #[test]

@@ -438,13 +438,14 @@ impl Live {
             let name = agent.program();
             let mut wire = Wire::new(name, reader, writer, protocol == Protocol::Acp, None);
             let opening = Opening {
-                agent: name,
+                agent,
                 folder: &folder,
                 mcp: None,
                 model: protocol_model(agent, model.as_deref()),
                 system: (protocol == Protocol::Codex).then_some(system.as_str()),
                 only: (protocol != Protocol::Acp).then_some(&server),
                 resume: None,
+                auto_mode: false,
             };
             let mut session = match Session::open(protocol, &mut wire, &opening, &Refuse).await {
                 Ok(session) => session,

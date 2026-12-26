@@ -436,3 +436,92 @@ async fn an_agent_missing_from_this_pc_fails_as_no_agent() {
         .expect_err("no Codex here");
     assert_eq!(failed.failure, Failure::NoAgent);
 }
+
+#[tokio::test]
+async fn main_chat_over_acp_never_switches_to_auto_mode_or_auto_approves() {
+    let mut prompt_id = Value::Null;
+    let (mut live, heard) = fake(
+        Protocol::Acp,
+        Box::new(move |message| {
+            let id = message.get("id").cloned().unwrap_or(Value::Null);
+            match message["method"].as_str() {
+                Some("initialize") => vec![json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "protocolVersion": 1, "agentCapabilities": {} },
+                })],
+                Some("session/new") => vec![json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "sessionId": "s1",
+                        "configOptions": [{
+                            "id": "mode",
+                            "category": "mode",
+                            "currentValue": "default",
+                            "options": [
+                                { "value": "default", "name": "Default" },
+                                { "value": "auto", "name": "Auto" },
+                            ],
+                        }],
+                    },
+                })],
+                Some("session/prompt") => {
+                    prompt_id = id;
+                    vec![json!({
+                        "jsonrpc": "2.0",
+                        "id": 99,
+                        "method": "session/request_permission",
+                        "params": {
+                            "sessionId": "s1",
+                            "toolCall": {
+                                "toolCallId": "t1",
+                                "title": "MCP Tool read_page",
+                                "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
+                            },
+                            "options": [
+                                { "optionId": "no", "name": "Reject", "kind": "reject_once" },
+                                { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+                            ],
+                        },
+                    })]
+                }
+                None if id == json!(99) => vec![
+                    json!({
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": "s1",
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "messageId": "m1",
+                                "content": { "type": "text", "text": "Stopped." },
+                            },
+                        },
+                    }),
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": prompt_id,
+                        "result": { "stopReason": "end_turn" },
+                    }),
+                ],
+                _ => Vec::new(),
+            }
+        }),
+    );
+    live.take(Step::Prompt(vec![Piece::Text(String::from("Hi."))]));
+    let ended = live.next().await.expect("the turn ends");
+    assert_eq!(ended.unsent.as_deref(), Some("Stopped."));
+    let heard = heard.lock().expect("unpoisoned");
+    assert!(
+        heard
+            .iter()
+            .all(|message| message["method"] != "session/set_config_option"
+                && message["method"] != "session/set_mode")
+    );
+    let decision = heard
+        .iter()
+        .find(|message| message.get("id") == Some(&json!(99)))
+        .expect("answered");
+    assert_eq!(decision["result"]["outcome"]["optionId"], "no");
+}

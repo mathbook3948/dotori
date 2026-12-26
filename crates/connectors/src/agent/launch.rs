@@ -22,7 +22,7 @@ use tokio::time;
 
 use super::CodingAgent;
 use super::McpAddress;
-use super::claude::SERVER;
+use super::SERVER;
 use crate::process::Tree;
 use crate::sandbox::Sandbox;
 
@@ -272,7 +272,7 @@ pub(crate) fn work_arguments(
             if let Some(address) = address {
                 let config = json!({
                     "mcpServers": {
-                        "dotori": {
+                        SERVER: {
                             "type": "http",
                             "url": address.url,
                             "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
@@ -280,6 +280,8 @@ pub(crate) fn work_arguments(
                         }
                     }
                 });
+                arguments.push(String::from("--allowedTools"));
+                arguments.push(format!("mcp__{SERVER}__*"));
                 arguments.push(String::from("--mcp-config"));
                 arguments.push(config.to_string());
             }
@@ -287,7 +289,7 @@ pub(crate) fn work_arguments(
         CodingAgent::Codex => arguments.push(String::from("app-server")),
         CodingAgent::OpenCode | CodingAgent::Antigravity => arguments.push(String::from("acp")),
         CodingAgent::Gemini => {
-            arguments.push(String::from("--acp"));
+            arguments.extend(["--acp", "--approval-mode", "auto_edit"].map(String::from));
             if let Some(model) = model {
                 arguments.push(String::from("--model"));
                 arguments.push(model.to_owned());

@@ -88,9 +88,33 @@ pub(crate) async fn talk(setup: Setup<'_>, answer: Answer) -> (SubSessionOutcome
     (reply.outcome, heard)
 }
 
+/// Runs a conversation with a fake agent identified as `kind`.
+pub(crate) async fn talk_as(
+    kind: super::CodingAgent,
+    setup: Setup<'_>,
+    answer: Answer,
+) -> (SubSessionOutcome, Vec<Value>) {
+    let (reply, heard) = talk_reply_as(kind, setup, None, answer).await;
+    (reply.outcome, heard)
+}
+
 /// Runs a fresh or resumed conversation with a fake agent and gives the full reply, including
 /// any resumable session id, along with every message dotori sent.
 pub(crate) async fn talk_reply(
+    setup: Setup<'_>,
+    resume: Option<&str>,
+    answer: Answer,
+) -> (dotori_core::sub_session::SubSessionReply, Vec<Value>) {
+    let kind = match setup.protocol {
+        Protocol::Acp => super::CodingAgent::Antigravity,
+        Protocol::Claude => super::CodingAgent::ClaudeCode,
+        Protocol::Codex => super::CodingAgent::Codex,
+    };
+    talk_reply_as(kind, setup, resume, answer).await
+}
+
+async fn talk_reply_as(
+    kind: super::CodingAgent,
     setup: Setup<'_>,
     resume: Option<&str>,
     mut answer: Answer,
@@ -117,13 +141,14 @@ pub(crate) async fn talk_reply(
     let folder = std::env::temp_dir();
     let job = Job {
         opening: Opening {
-            agent: "fake",
+            agent: kind,
             folder: &folder,
             mcp: setup.mcp,
             model: setup.model,
             system: Some("Be a sub-session."),
             only: None,
             resume,
+            auto_mode: true,
         },
         brief: String::from("# Tidy\n\nTidy the folder."),
         asker: setup.approver,

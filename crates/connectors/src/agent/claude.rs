@@ -14,6 +14,7 @@ use super::Asker;
 use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
+use super::SERVER;
 use super::launch::tail;
 use super::steps;
 use super::wire::Ended;
@@ -22,15 +23,13 @@ use super::wire::Wire;
 use super::wire::capped;
 
 const STOP_ID: &str = "dotori-stop";
-
-/// The name dotori's own tools go by when they are answered over the protocol.
-pub(crate) const SERVER: &str = "dotori";
 const INIT_ID: &str = "dotori-init";
 
 /// A session with `claude --print`, which takes its instructions and tools on the command line.
 pub(crate) struct Session {
     only: Option<Arc<Server>>,
     session: Option<String>,
+    mcp: bool,
 }
 
 impl Session {
@@ -52,7 +51,11 @@ impl Session {
             }))
             .await?;
         }
-        Ok(Self { only, session })
+        Ok(Self {
+            only,
+            session,
+            mcp: opening.mcp.is_some(),
+        })
     }
 
     pub(crate) fn id(&self) -> Option<&str> {
@@ -99,8 +102,7 @@ impl Session {
             }
             match message.get("type").and_then(Value::as_str) {
                 Some("control_request") => {
-                    let only = self.only.as_deref();
-                    answer(wire, &mut turn, asker, only, &message).await?;
+                    answer(wire, &mut turn, asker, self, &message).await?;
                 }
                 Some("result") => return result(&agent, &message, wire.stopping()),
                 Some("assistant") => heard(asker, &message),
@@ -131,7 +133,7 @@ async fn answer<L, W>(
     wire: &mut Wire<L, W>,
     turn: &mut Turn,
     asker: &dyn Asker,
-    only: Option<&Server>,
+    session: &Session,
     message: &Value,
 ) -> Result<(), Ended>
 where
@@ -142,7 +144,7 @@ where
     let request = message.get("request").unwrap_or(&Value::Null);
     let kind = request.get("subtype").and_then(Value::as_str).unwrap_or("");
     if kind == "mcp_message"
-        && let Some(server) = only
+        && let Some(server) = session.only.as_deref()
         && request.get("server_name").and_then(Value::as_str) == Some(SERVER)
     {
         let body = request.get("message").unwrap_or(&Value::Null).to_string();
@@ -181,15 +183,20 @@ where
     let text = |name: &str| request.get(name).and_then(Value::as_str).map(str::to_owned);
     let tool = text("tool_name").unwrap_or_default();
     let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
-    let ask = PermissionAsk {
-        title: text("description")
-            .or_else(|| text("display_name"))
-            .unwrap_or_else(|| tool.clone()),
-        kind: Some(tool),
-        input: Some(input.clone()),
-        paths: text("blocked_path").into_iter().collect(),
+    let allowed = if session.mcp && is_dotori_mcp_tool(&tool) {
+        Some(true)
+    } else {
+        let ask = PermissionAsk {
+            title: text("description")
+                .or_else(|| text("display_name"))
+                .unwrap_or_else(|| tool.clone()),
+            kind: Some(tool),
+            input: Some(input.clone()),
+            paths: text("blocked_path").into_iter().collect(),
+        };
+        wire.within(turn, asker.allow(ask)).await?
     };
-    let decision = match wire.within(turn, asker.allow(ask)).await? {
+    let decision = match allowed {
         Some(true) => json!({ "behavior": "allow", "updatedInput": input }),
         Some(false) => json!({ "behavior": "deny", "message": "The owner declined." }),
         None => {
@@ -201,6 +208,13 @@ where
         "response": { "subtype": "success", "request_id": id, "response": decision },
     }))
     .await
+}
+
+fn is_dotori_mcp_tool(tool: &str) -> bool {
+    tool.strip_prefix("mcp__")
+        .and_then(|rest| rest.strip_prefix(SERVER))
+        .and_then(|rest| rest.strip_prefix("__"))
+        .is_some_and(|name| !name.is_empty())
 }
 
 fn heard(asker: &dyn Asker, message: &Value) {

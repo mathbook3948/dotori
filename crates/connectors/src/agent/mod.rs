@@ -29,6 +29,9 @@ mod wire;
 pub(crate) use wire::Ended;
 pub(crate) use wire::Wire;
 
+/// The name dotori's MCP server goes by in every agent configuration.
+pub(crate) const SERVER: &str = "dotori";
+
 /// Where dotori's MCP server listens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpAddress {
@@ -142,8 +145,8 @@ impl Asker for AllowAll {
 
 /// What a session is opened with.
 pub(crate) struct Opening<'a> {
-    /// The agent's name in what dotori reports.
-    pub(crate) agent: &'a str,
+    /// The coding agent this session talks to.
+    pub(crate) agent: CodingAgent,
     pub(crate) folder: &'a Path,
     pub(crate) mcp: Option<&'a McpAddress>,
     /// The model the protocol is told, when the command line does not name it.
@@ -156,6 +159,8 @@ pub(crate) struct Opening<'a> {
     pub(crate) only: Option<&'a Arc<Server>>,
     /// The agent's own session id to resume when continuing a previous sub-session.
     pub(crate) resume: Option<&'a str>,
+    /// Whether to switch the session into an autonomous permission mode when the agent offers one.
+    pub(crate) auto_mode: bool,
 }
 
 /// One part of a prompt.
@@ -244,12 +249,12 @@ impl Job<'_> {
         W: AsyncWrite + Unpin,
     {
         let tagged = protocol == Protocol::Acp;
-        let mut wire = Wire::new(self.opening.agent, reader, writer, tagged, Some(self.limit));
+        let agent = self.opening.agent.program();
+        let mut wire = Wire::new(agent, reader, writer, tagged, Some(self.limit));
         let mut session = Session::open(protocol, &mut wire, &self.opening, self.asker).await?;
         let brief = [Piece::Text(self.brief.clone())];
         let answer = session.prompt(&mut wire, &brief, self.asker).await?;
         if answer.is_empty() {
-            let agent = self.opening.agent;
             return Err(Ended::Failed(format!("{agent} gave no final answer")));
         }
         Ok((answer, session.id().map(str::to_owned)))
