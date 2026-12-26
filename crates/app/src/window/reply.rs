@@ -41,6 +41,11 @@ pub(super) fn quote_of(line: &ToWindow) -> Option<QuoteForm> {
         ToWindow::Traffic { channel, at, .. } if channel == ROUTINE => {
             (SpeakerForm::Dotori, &[][..], *at)
         }
+        ToWindow::Traffic {
+            channel, who, at, ..
+        } if channel == crate::topics::TOPIC && who == "dotori" => {
+            (SpeakerForm::Dotori, &[][..], *at)
+        }
         _ => return None,
     };
     let said = if text.trim().is_empty() {

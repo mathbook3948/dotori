@@ -65,7 +65,13 @@ const OWN_TOOLS: [&str; 8] = [
     routines::EDIT,
     routines::REMOVE,
 ];
-const OWNER_TURN_TOOLS: [&str; 4] = [forms::ADD, topics::LIST, topics::ADD, topics::REMOVE];
+const OWNER_TURN_TOOLS: [&str; 5] = [
+    forms::ADD,
+    topics::LIST,
+    topics::SEND,
+    topics::ADD,
+    topics::REMOVE,
+];
 const CHANGES: [&str; 8] = [
     EDIT_MEMORY,
     ADD_FACT,
@@ -98,18 +104,27 @@ struct Turn {
     outside: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TopicTurn {
+    owner: Option<Turn>,
+    topic_hop: u8,
+}
+
 /// Whether the owner spoke last in each topic, as the main session's model last read it.
 #[derive(Debug, Default)]
-pub(crate) struct OwnerTurn(Mutex<HashMap<Option<String>, Turn>>);
+pub(crate) struct OwnerTurn(Mutex<HashMap<Option<String>, TopicTurn>>);
 
 impl OwnerTurn {
     fn allowed(topic: Option<String>, spoke: Spoke) -> Self {
         let mut map = HashMap::new();
         map.insert(
             topic,
-            Turn {
-                spoke,
-                outside: false,
+            TopicTurn {
+                owner: Some(Turn {
+                    spoke,
+                    outside: false,
+                }),
+                topic_hop: 0,
             },
         );
         Self(Mutex::new(map))
@@ -118,8 +133,9 @@ impl OwnerTurn {
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
         let key = topic.map(str::to_owned);
         let mut held = self.held();
-        let before = held.remove(&key);
-        if let Some((message, outside)) = owner_turn(conversation) {
+        let before = held.remove(&key).and_then(|turn| turn.owner);
+        let hop = topic_hop(conversation);
+        let owner = owner_turn(conversation).map(|(message, outside)| {
             let channel = message.address.channel.as_str().to_owned();
             let id = message.id.as_str().to_owned();
             let spoke = match before {
@@ -132,18 +148,35 @@ impl OwnerTurn {
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
-            held.insert(key, Turn { spoke, outside });
+            Turn { spoke, outside }
+        });
+        if owner.is_some() || hop > 0 {
+            held.insert(
+                key,
+                TopicTurn {
+                    owner,
+                    topic_hop: hop,
+                },
+            );
         }
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Turn>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, TopicTurn>> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn current(&self) -> Option<Turn> {
-        self.held().get(&current_topic()).cloned()
+        self.held()
+            .get(&current_topic())
+            .and_then(|turn| turn.owner.clone())
+    }
+
+    pub(crate) fn topic_hop(&self) -> u8 {
+        self.held()
+            .get(&current_topic())
+            .map_or(0, |turn| turn.topic_hop)
     }
 
     fn after_outside(&self) -> Option<Spoke> {
@@ -186,6 +219,19 @@ impl OwnerTurn {
     }
 }
 
+fn topic_hop(conversation: &[Entry]) -> u8 {
+    let Some(Entry::Heard { message, .. }) = conversation.iter().rev().find(|entry| match entry {
+        Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
+        _ => false,
+    }) else {
+        return 0;
+    };
+    if message.address.channel.as_str() != topics::TOPIC {
+        return 0;
+    }
+    topics::hop_of(&message.id).unwrap_or(1)
+}
+
 fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
     let last = conversation.iter().rposition(|entry| match entry {
         Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
@@ -195,7 +241,10 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         return None;
     };
     let channel = message.address.channel.as_str();
-    if message.sender.role != Role::Owner || channel == routines::ROUTINE {
+    if message.sender.role != Role::Owner
+        || channel == routines::ROUTINE
+        || channel == topics::TOPIC
+    {
         return None;
     }
     let since = &conversation[last + 1..];
@@ -247,7 +296,8 @@ pub(crate) struct MainTools {
     pub(crate) checks: Arc<dyn CheckToolbox>,
     /// The chat rooms the model can read back, where chat channels run.
     pub(crate) rooms: Option<Arc<RoomReading>>,
-    /// The conversation topic tools (`list_topics`, `read_topic`, `add_topic`, `remove_topic`).
+    /// The conversation topic tools (`list_topics`, `read_topic`, `send_to_topic`, `add_topic`,
+    /// `remove_topic`).
     pub(crate) topics: Option<Arc<TopicTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }

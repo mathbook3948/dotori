@@ -149,6 +149,18 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
             let result = routines::delivery(text).map_or(text.as_str(), |(_, rest)| rest);
             notice(Topic::Routine(place.clone()), place.clone(), plain(result))
         }
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            text,
+            ..
+        } if channel == crate::topics::TOPIC
+            && crate::topics::is_reply_place(place)
+            && who == "dotori" =>
+        {
+            notice(Topic::Reply, identity::name(), plain(text))
+        }
         ToWindow::Decided { id, .. } | ToWindow::Lapsed { id } => {
             Some(Change::Withdraw(Topic::Ask(*id)))
         }

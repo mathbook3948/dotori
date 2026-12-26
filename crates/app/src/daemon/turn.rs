@@ -37,6 +37,7 @@ use crate::routines::OtherPcs;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
+use crate::topics::TopicChannel;
 use crate::vault::Vault;
 
 /// The services a turn of the assistant is wired from.
@@ -51,6 +52,7 @@ pub(super) struct Turn {
     pub(super) checks: Arc<dyn CheckToolbox>,
     pub(super) runs: Arc<dyn RunRecord>,
     pub(super) decision: Arc<DecisionChannel>,
+    pub(super) topic_channel: Arc<TopicChannel>,
     pub(super) records: Arc<dyn RecordStore>,
     pub(super) desktops: Arc<Desktops>,
     pub(super) model: Arc<dyn Model>,
@@ -93,6 +95,7 @@ impl Turn {
             false,
         ));
         channels.push((Arc::clone(&self.decision) as Arc<dyn Channel>, false));
+        channels.push((Arc::clone(&self.topic_channel) as Arc<dyn Channel>, false));
         let joined = self
             .linked
             .as_ref()

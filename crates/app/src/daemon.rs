@@ -125,6 +125,7 @@ use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
 use crate::topics;
+use crate::topics::TopicChannel;
 use crate::topics::TopicTools;
 use crate::topics::Topics;
 use crate::usage;
@@ -510,6 +511,7 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
+    let (topic_channel, topic_deliver) = TopicChannel::new(Arc::clone(&topics));
     let forms = Arc::new(Forms::new(
         Arc::clone(&app),
         Arc::clone(&vault),
@@ -539,6 +541,7 @@ pub(crate) async fn serve(
             record_folder: home.record(),
             routines: Arc::clone(&routines),
             turn,
+            deliver: topic_deliver,
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -770,6 +773,7 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         runs: Arc::clone(&runs),
         decision: Arc::clone(&decision),
+        topic_channel: Arc::clone(&topic_channel),
         records: Arc::clone(&records),
         desktops: Arc::clone(&desktops),
         model: Arc::clone(&model),

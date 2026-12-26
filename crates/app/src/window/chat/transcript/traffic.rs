@@ -10,11 +10,16 @@ use gpui::px;
 use gpui::relative;
 use gpui::svg;
 
+use crate::identity;
 use crate::routines;
 use crate::routines::Deliver;
 use crate::routines::ROUTINE;
+use crate::topics;
+use crate::topics::TOPIC;
+use crate::topics::TopicPlace;
 use crate::window::hug::Edge;
 use crate::window::hug::hug;
+use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CLOCK_ICON;
 use crate::window::icons::channel_icon;
 use crate::window::line::line;
@@ -50,7 +55,9 @@ impl ChatView {
             return decided_row(theme, (place, text), pen);
         }
         let routine = channel == ROUTINE;
-        let mine = who != "dotori" && !routine;
+        let topic = channel == TOPIC;
+        let topic_reply = topic && topics::is_reply_place(place);
+        let mine = who != "dotori" && !routine && !topic_reply;
         let tagged = routine.then(|| routines::delivery(text)).flatten();
         let text = tagged.map_or(text, |(_, rest)| rest);
         let said = !text.trim().is_empty();
@@ -86,6 +93,22 @@ impl ChatView {
                             deliver.name(),
                         )))),
                 );
+            }
+        } else if topic {
+            let peer = self.topic_peer_name(n, place, who);
+            head = head.max_w_full().child(logo(BUBBLE_ICON));
+            if topic_reply {
+                head = head.child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(SharedString::from(peer)),
+                );
+            } else {
+                head = head.child(line(if mine {
+                    (words().chat.sent_from)(&peer)
+                } else {
+                    (words().chat.sent_to)(&peer)
+                }));
             }
         } else {
             head = head.max_w_full().children(channel_icon(channel).map(logo));
@@ -158,6 +181,38 @@ impl ChatView {
             Some(room) => Awaited::Known(room.as_ref()),
             None => Awaited::Reading,
         }
+    }
+
+    fn topic_peer_name(&self, n: usize, place: &str, who: &str) -> String {
+        if let Some(parsed) = TopicPlace::parse(place) {
+            match parsed.peer() {
+                None => return identity::name(),
+                Some(id) => {
+                    if let Some(found) = self.topics.iter().find(|topic| topic.id == id) {
+                        return found.name.clone();
+                    }
+                }
+            }
+        }
+        if who != "dotori"
+            && let Some(label) = topics::sender_label(who)
+        {
+            return label.to_owned();
+        }
+        if let Some(label) = self.lines_over(n).iter().rev().find_map(|line| match line {
+            ToWindow::Traffic {
+                channel,
+                place: other,
+                who,
+                ..
+            } if channel == TOPIC && other == place && who != "dotori" => {
+                topics::sender_label(who).map(str::to_owned)
+            }
+            _ => None,
+        }) {
+            return label;
+        }
+        String::from(words().chat.side_topics)
     }
 
     fn sent_with(&self, n: usize, place: &str) -> Option<Deliver> {

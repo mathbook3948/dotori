@@ -252,6 +252,15 @@ pub(crate) fn text_of(line: &ToWindow) -> Option<&str> {
             channel, who, text, ..
         } if channel == ROUTINE => (who == "dotori")
             .then(|| routines::delivery(text).map_or(text.as_str(), |(_, rest)| rest)),
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            text,
+            ..
+        } if channel == crate::topics::TOPIC => {
+            (!(crate::topics::is_reply_place(place) && who != "dotori")).then_some(text.as_str())
+        }
         ToWindow::Traffic { text, .. } => Some(text),
         _ => None,
     }

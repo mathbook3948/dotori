@@ -1,4 +1,4 @@
-import { ROUTINE, type Line, type Quote } from "../link/link";
+import { ROUTINE, TOPIC, type Line, type Quote } from "../link/link";
 
 export const QUOTE_KEPT = 300;
 
@@ -11,7 +11,10 @@ function saidOf(line: Line): string {
 }
 
 export function quotable(line: Line): boolean {
-  const here = line.origin === null || line.origin.channel === ROUTINE;
+  const here =
+    line.origin === null ||
+    line.origin.channel === ROUTINE ||
+    (line.origin.channel === TOPIC && line.speaker === "assistant");
   return here && saidOf(line) !== "";
 }
 

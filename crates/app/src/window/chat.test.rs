@@ -5714,3 +5714,61 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
         assert!(view.drawer.is_some());
     });
 }
+
+#[gpui::test]
+fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("dev-1"),
+                name: String::from("개발"),
+                preview: None,
+                last_at: None,
+                unread: false,
+            }],
+            default_unread: false,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(crate::topics::TOPIC),
+            place: String::from("req:default:dev-1:1"),
+            who: String::from("topic:도토리"),
+            text: String::from("로그인 버그 고쳐줘"),
+            at: 2,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(crate::topics::TOPIC),
+            place: String::from("reply:dev-1"),
+            who: String::from("topic:개발"),
+            text: String::from("숨겨질 내부 릴레이"),
+            at: 3,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Traffic {
+            channel: String::from(crate::topics::TOPIC),
+            place: String::from("reply:dev-1"),
+            who: String::from("dotori"),
+            text: String::from("개발 쪽에서 고쳤대요"),
+            at: 4,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("line-0").is_some());
+    assert!(cx.debug_bounds("line-1").is_none());
+    assert!(cx.debug_bounds("line-2").is_some());
+}

@@ -37,9 +37,11 @@ use crate::past::Past;
 use crate::past::Said;
 use crate::query::Query;
 use crate::routines::ROUTINE;
+use crate::topics::TOPIC;
 use crate::when::today;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CLOCK_ICON;
 use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::SEARCH_ICON;
@@ -473,6 +475,7 @@ impl Render for FindView {
 fn mark_of(said: &ToWindow) -> Option<&'static str> {
     match said {
         ToWindow::Traffic { channel, .. } if channel == ROUTINE => Some(CLOCK_ICON),
+        ToWindow::Traffic { channel, .. } if channel == TOPIC => Some(BUBBLE_ICON),
         ToWindow::Traffic { channel, .. } => channel_icon(channel),
         _ => None,
     }
