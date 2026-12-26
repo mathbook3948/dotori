@@ -108,6 +108,9 @@ impl ChatView {
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                     if view.clicked.insert(id) {
+                        if ok {
+                            dotori_native::let_any_process_come_to_front();
+                        }
                         let _ = view.say.send(FromWindow::Decide { id, ok, app_wide });
                     }
                     cx.notify();

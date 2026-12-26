@@ -85,6 +85,7 @@ impl ChatView {
                 .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                     match remedy {
                         Remedy::Retry => {
+                            dotori_native::let_any_process_come_to_front();
                             let _ = view.say.send(FromWindow::Retry {
                                 topic: view.topic.clone(),
                             });
