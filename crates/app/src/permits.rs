@@ -259,12 +259,55 @@ fn card_input(spec: &SubSessionSpec, ask: &PermissionAsk) -> String {
     let mut fields = Map::new();
     fields.insert(String::from("job"), Value::from(spec.title.clone()));
     fields.insert(String::from(PURPOSE), Value::from(ask.title.clone()));
+    let mut lifted_path: Option<String> = None;
     match &ask.input {
         Some(Value::Object(input)) => {
             let mut rest = input.clone();
+            for ignored in ["description", "timeout", "seconds", "run_in_background"] {
+                rest.remove(ignored);
+            }
             if let Some(command) = rest.remove("command").filter(|it| !it.is_null()) {
                 fields.insert(String::from("command"), command);
-                rest.remove("description");
+            }
+            if let Some(path) = rest
+                .remove("file_path")
+                .or_else(|| rest.remove("path"))
+                .filter(|it| !it.is_null())
+            {
+                lifted_path = path.as_str().map(str::to_owned);
+                fields.insert(String::from("path"), path);
+            }
+            if let Some(folder) = rest
+                .remove("cwd")
+                .or_else(|| rest.remove("folder"))
+                .filter(|it| !it.is_null())
+            {
+                fields.insert(String::from("folder"), folder);
+            }
+            if let Some(url) = rest.remove("url").filter(|it| !it.is_null()) {
+                fields.insert(String::from("url"), url);
+            }
+            if let Some(content) = rest.remove("content").filter(|it| !it.is_null()) {
+                fields.insert(String::from("content"), content);
+            }
+            if let Some(old) = rest
+                .remove("old_string")
+                .or_else(|| rest.remove("old"))
+                .filter(|it| !it.is_null())
+            {
+                fields.insert(String::from("old"), old);
+            }
+            if let Some(new) = rest
+                .remove("new_string")
+                .or_else(|| rest.remove("new"))
+                .filter(|it| !it.is_null())
+            {
+                fields.insert(String::from("new"), new);
+            }
+            if let Some(all) = rest.remove("replace_all").or_else(|| rest.remove("all"))
+                && all == Value::Bool(true)
+            {
+                fields.insert(String::from("all"), all);
             }
             if !rest.is_empty() {
                 fields.insert(String::from("details"), Value::Object(rest));
@@ -275,7 +318,10 @@ fn card_input(spec: &SubSessionSpec, ask: &PermissionAsk) -> String {
             fields.insert(String::from("details"), other.clone());
         }
     }
-    if !ask.paths.is_empty() {
+    let repeats_path = lifted_path
+        .as_deref()
+        .is_some_and(|path| ask.paths.len() == 1 && ask.paths[0] == path);
+    if !ask.paths.is_empty() && !repeats_path {
         fields.insert(String::from("paths"), json!(ask.paths));
     }
     Value::Object(fields).to_string()

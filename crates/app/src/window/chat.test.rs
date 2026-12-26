@@ -5791,3 +5791,100 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
     assert!(cx.debug_bounds("line-1").is_none());
     assert!(cx.debug_bounds("line-2").is_some());
 }
+
+#[gpui::test]
+fn a_connector_card_shows_summary_and_access_without_internal_tool_details(
+    cx: &mut TestAppContext,
+) {
+    crate::words::speak(crate::language::Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let input = serde_json::json!({
+        crate::main_tools::connector_shown::NAME: "gmail",
+        crate::main_tools::connector_shown::DESCRIPTION: "Gmail 메일을 검색하고 읽어요",
+        crate::main_tools::connector_shown::ACCESS: crate::main_tools::connector_changes::access::READ_ONLY,
+        crate::main_tools::connector_shown::HOSTS: ["imap.gmail.com"],
+        crate::main_tools::connector_shown::SECRETS: ["imap.gmail.com"],
+        crate::main_tools::connector_shown::SAVED: "async function call() {}",
+        crate::main_tools::connector_shown::ASKED: "{}",
+        "connector_tools": ["search (읽기) - Search Gmail with Gmail search syntax"],
+        "connector_test": "search({\"query\":\"newer_than:7d\"})",
+    })
+    .to_string();
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 41,
+            tool: String::from(crate::main_tools::connector_changes::ADD),
+            input,
+            at: 0,
+            face: None,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (name, description, access, host, leaked_doc, leaked_test) =
+        view.read_with(cx, |view, _| {
+            (
+                view.selection.bounds_of("gmail"),
+                view.selection.bounds_of("검색하고"),
+                view.selection.bounds_of("전용"),
+                view.selection.bounds_of("imap.gmail.com"),
+                view.selection.bounds_of("syntax"),
+                view.selection.bounds_of("newer_than"),
+            )
+        });
+    assert!(name.is_some());
+    assert!(description.is_some());
+    assert!(access.is_some());
+    assert!(host.is_some());
+    assert!(leaked_doc.is_none());
+    assert!(leaked_test.is_none());
+    let ask = cx.debug_bounds("ask-41").expect("connector card is drawn");
+    let allow = cx.debug_bounds("allow-41").expect("allow button is drawn");
+    assert!(allow.origin.x + allow.size.width <= ask.origin.x + ask.size.width);
+}
+
+#[gpui::test]
+fn a_routine_card_shows_owner_tool_labels_instead_of_internal_names(cx: &mut TestAppContext) {
+    crate::words::speak(crate::language::Language::Korean);
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let input = serde_json::json!({
+        crate::main_tools::routine_shown::NAME: "아침 확인",
+        crate::main_tools::routine_shown::SCHEDULE: "매일 오전 8시",
+        crate::main_tools::routine_shown::DESCRIPTION: "새 메일이 오면 알려 줘요",
+        crate::main_tools::routine_shown::TOOLS: ["read_desktop", "fill_login"],
+        crate::main_tools::routine_shown::HOSTS: ["mail.example.com"],
+        crate::main_tools::routine_shown::SAVED: "check",
+        crate::main_tools::routine_shown::ASKED: "{}",
+    })
+    .to_string();
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ask {
+            id: 42,
+            tool: String::from(crate::routines::ADD),
+            input,
+            at: 0,
+            face: None,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let (name, tool_label, raw_tool) = view.read_with(cx, |view, _| {
+        (
+            view.selection.bounds_of("아침"),
+            view.selection.bounds_of("열린"),
+            view.selection.bounds_of("read_desktop"),
+        )
+    });
+    assert!(name.is_some());
+    assert!(tool_label.is_some());
+    assert!(raw_tool.is_none());
+    assert!(cx.debug_bounds("allow-42").is_some());
+}
