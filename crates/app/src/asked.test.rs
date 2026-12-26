@@ -12,13 +12,17 @@ fn fields_are_named_as_the_owner_would_say() {
     assert_eq!(field_label("command"), "명령");
     assert_eq!(field_label("records_shown"), "삭제할 기록");
     assert_eq!(field_label("facts_shown"), "삭제할 기억");
-    assert_eq!(field_label("to"), "to");
+    assert_eq!(field_label("to"), "받는 사람");
+    assert_eq!(field_label("subject"), "제목");
+    assert_eq!(field_label("workspace_id"), "workspace_id");
 
     speak(Language::English);
     assert_eq!(field_label("command"), "Command");
     assert_eq!(field_label("records_shown"), "Records to delete");
     assert_eq!(field_label("facts_shown"), "Memories to delete");
-    assert_eq!(field_label("to"), "to");
+    assert_eq!(field_label("to"), "To");
+    assert_eq!(field_label("subject"), "Subject");
+    assert_eq!(field_label("workspace_id"), "workspace_id");
 }
 
 #[test]
@@ -236,7 +240,6 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
                 String::from("https://github.com/acme/skills/tree/main/pay")
             ),
             (String::from("Other files"), String::from("scripts/run.js")),
-            (String::from("Not imported"), String::from("README.md")),
         ]
     );
 }
@@ -596,5 +599,32 @@ fn a_routine_card_turns_internal_tool_names_into_owner_words() {
     assert_eq!(
         tools,
         Some("Read open windows\nAutomatic login\ngmail (search)")
+    );
+}
+
+#[test]
+fn a_file_card_uses_a_file_title_hides_all_false_and_localizes_all_true() {
+    speak(Language::Korean);
+    assert_eq!(title("write_file"), "이 파일을 저장할까요?");
+    assert_eq!(title("edit_file"), "이 파일을 수정할까요?");
+
+    let false_input = r#"{"path":"a.md","version":"v1","old":"a","new":"b","all":false}"#;
+    let (fields, _) = asked_fields("edit_file", false_input, false);
+    assert!(fields.iter().all(|(k, _)| k != "all"), "{fields:?}");
+
+    let true_input = r#"{"path":"a.md","version":"v1","old":"a","new":"b","all":true}"#;
+    let (fields, _) = asked_fields("edit_file", true_input, false);
+    assert!(
+        fields.iter().any(|(k, v)| k == "all" && v == "예"),
+        "{fields:?}"
+    );
+
+    speak(Language::English);
+    assert_eq!(title("write_file"), "Can I save this file?");
+    assert_eq!(title("edit_file"), "Can I edit this file?");
+    let (fields, _) = asked_fields("edit_file", true_input, false);
+    assert!(
+        fields.iter().any(|(k, v)| k == "all" && v == "Yes"),
+        "{fields:?}"
     );
 }

@@ -47,7 +47,6 @@ const SKILL_NAME: &str = "skill_name";
 const SKILL_DESCRIPTION: &str = "skill_description";
 const SKILL_SOURCE: &str = "skill_source";
 const SKILL_FILES: &str = "skill_files";
-const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
@@ -118,8 +117,6 @@ pub(crate) struct SkillCard {
     pub(crate) source: Option<String>,
     /// The origin the skill is bound to, if it is bound to one.
     pub(crate) origin: Option<String>,
-    /// What the source holds that a skill has no place for.
-    pub(crate) skipped: Vec<String>,
 }
 
 /// The card of a call to a skill tool, once `Drafted` worked out what it saves. A call as the
@@ -168,7 +165,6 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         files,
         source: draft.source,
         origin: draft.origin,
-        skipped: draft.skipped,
     })
 }
 
@@ -206,9 +202,6 @@ fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
             .collect();
         fields.push((String::from(SKILL_FILES), lines.join("\n")));
     }
-    if !card.skipped.is_empty() {
-        fields.push((String::from(SKILL_SKIPPED), card.skipped.join(", ")));
-    }
     fields
 }
 
@@ -226,7 +219,18 @@ pub(crate) fn field_label(key: &str) -> &str {
         "code" => chat.code_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
-        "content" => chat.content_field,
+        "content" | "body" | "text" => chat.content_field,
+        "to" | "recipient" | "recipients" => chat.to_field,
+        "cc" => chat.cc_field,
+        "bcc" => chat.bcc_field,
+        "subject" => chat.subject_field,
+        "message" => chat.message_field,
+        "name" => chat.skill_name_field,
+        "description" => chat.skill_description_field,
+        "channel" => chat.channel_field,
+        "query" => chat.query_field,
+        "date" => chat.date_field,
+        "time" => chat.time_field,
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
@@ -236,7 +240,6 @@ pub(crate) fn field_label(key: &str) -> &str {
         SKILL_DESCRIPTION => chat.skill_description_field,
         SKILL_SOURCE => chat.skill_source_field,
         SKILL_FILES => chat.skill_files_field,
-        SKILL_SKIPPED => chat.skill_skipped_field,
         FACTS_SHOWN => chat.facts_shown_field,
         FACT => chat.fact_field,
         FACT_ABOUT => chat.fact_about_field,
@@ -395,11 +398,19 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
                 }
                 _ => (shown_key(tool, key), value),
             })
-            .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
+            .filter(|(key, value)| {
+                (tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
+                    && (tool != "edit_file" || key != "all" || value != &Value::Bool(false))
+            })
             .map(|(key, value)| {
                 let shown = match value {
                     _ if is_empty(&value) => String::from(words().chat.empty_value),
                     Value::String(text) => text,
+                    Value::Bool(flag) => String::from(if flag {
+                        words().chat.yes_value
+                    } else {
+                        words().chat.no_value
+                    }),
                     Value::Array(items) if items.iter().all(Value::is_string) => items
                         .iter()
                         .filter_map(Value::as_str)
@@ -575,6 +586,8 @@ pub(crate) fn face(tool: &str, input: &str) -> AskFace {
 pub(crate) fn title(tool: &str) -> &'static str {
     let chat = &words().chat;
     match tool {
+        "write_file" => chat.asking_to_write_file,
+        "edit_file" => chat.asking_to_edit_file,
         FORGET => chat.asking_to_erase,
         skill_tools::ADD => chat.asking_to_add_skill,
         skill_tools::EDIT => chat.asking_to_edit_skill,

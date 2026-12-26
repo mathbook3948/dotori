@@ -342,3 +342,31 @@ fn the_card_shows_what_else_comes_with_a_command() {
         json!({ "dangerouslyDisableSandbox": true })
     );
 }
+
+#[test]
+fn the_card_lifts_common_agent_fields_and_drops_internal_control_keys() {
+    let edit_ask = PermissionAsk {
+        title: String::from("Edit notes"),
+        kind: Some(String::from("Edit")),
+        input: Some(json!({
+            "file_path": "/w/notes.md",
+            "old_string": "old line",
+            "new_string": "new line",
+            "replace_all": false,
+            "timeout": 5000,
+            "run_in_background": false,
+        })),
+        paths: vec![String::from("/w/notes.md")],
+    };
+    let input: Value = serde_json::from_str(&card_input(&spec(), &edit_ask)).expect("json");
+    assert_eq!(
+        input,
+        json!({
+            "job": "Tidy the downloads",
+            PURPOSE: "Edit notes",
+            "path": "/w/notes.md",
+            "old": "old line",
+            "new": "new line",
+        })
+    );
+}
