@@ -20,6 +20,7 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
         Some(&address()),
         None,
         None,
+        false,
     );
     let at = |flag: &str| arguments.iter().position(|argument| argument == flag);
     let mode = at("--permission-mode").expect("a mode");
@@ -62,6 +63,7 @@ fn claude_passes_resume_when_continuing_a_session() {
         None,
         None,
         Some("sess-123"),
+        false,
     );
     assert!(
         arguments
@@ -116,13 +118,14 @@ fn codex_serves_its_app_server_protocol() {
         Some(&address()),
         Some("chosen-model"),
         None,
+        false,
     );
     assert_eq!(arguments, ["app-server"]);
 }
 
 #[test]
 fn no_server_means_no_server_arguments() {
-    let claude = work_arguments(CodingAgent::ClaudeCode, SYSTEM, None, None, None);
+    let claude = work_arguments(CodingAgent::ClaudeCode, SYSTEM, None, None, None, false);
     assert!(!claude.contains(&String::from("--mcp-config")));
     assert!(!claude.contains(&String::from("--allowedTools")));
 }
@@ -135,6 +138,7 @@ fn opencode_speaks_the_agent_client_protocol() {
         Some(&address()),
         Some("chosen-model"),
         None,
+        false,
     );
     assert_eq!(arguments, ["acp"]);
 }
@@ -147,6 +151,7 @@ fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() 
         Some(&address()),
         Some("chosen-model"),
         None,
+        false,
     );
     assert_eq!(
         chosen,
@@ -158,7 +163,7 @@ fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() 
             "chosen-model",
         ]
     );
-    let default = work_arguments(CodingAgent::Gemini, SYSTEM, None, None, None);
+    let default = work_arguments(CodingAgent::Gemini, SYSTEM, None, None, None, false);
     assert_eq!(default, ["--acp", "--approval-mode", "auto_edit"]);
 }
 
@@ -170,8 +175,22 @@ fn antigravity_speaks_the_agent_client_protocol() {
         Some(&address()),
         Some("chosen-model"),
         None,
+        false,
     );
     assert_eq!(arguments, ["acp"]);
+}
+
+#[test]
+fn skip_permissions_switches_each_agent_to_its_non_interactive_approval_flag() {
+    let claude = work_arguments(CodingAgent::ClaudeCode, SYSTEM, None, None, None, true);
+    assert!(claude.contains(&String::from("--dangerously-skip-permissions")));
+    assert!(!claude.contains(&String::from("--permission-mode")));
+
+    let antigravity = work_arguments(CodingAgent::Antigravity, SYSTEM, None, None, None, true);
+    assert_eq!(antigravity, ["acp", "--dangerously-skip-permissions"]);
+
+    let gemini = work_arguments(CodingAgent::Gemini, SYSTEM, None, None, None, true);
+    assert_eq!(gemini, ["--acp", "--approval-mode", "yolo"]);
 }
 
 #[test]
@@ -201,7 +220,7 @@ fn antigravity_has_no_folder_of_its_own_to_point_at() {
 
 #[test]
 fn pi_prints_one_shot_with_dotoris_instructions() {
-    let arguments = work_arguments(CodingAgent::Pi, SYSTEM, None, None, None);
+    let arguments = work_arguments(CodingAgent::Pi, SYSTEM, None, None, None, false);
     assert!(arguments.contains(&String::from("--print")));
     assert!(arguments.contains(&String::from("--no-session")));
     assert!(arguments.contains(&String::from("--no-approve")));
@@ -223,13 +242,13 @@ fn pi_reaches_dotoris_tools_through_a_throwaway_extension() {
 #[test]
 fn a_model_is_asked_for_when_the_provider_names_one() {
     for agent in [CodingAgent::ClaudeCode, CodingAgent::Pi] {
-        let with = work_arguments(agent, SYSTEM, None, Some("chosen-model"), None);
+        let with = work_arguments(agent, SYSTEM, None, Some("chosen-model"), None, false);
         let at = with
             .iter()
             .position(|argument| argument == "--model")
             .expect("a model");
         assert_eq!(with[at + 1], "chosen-model");
-        let without = work_arguments(agent, SYSTEM, None, None, None);
+        let without = work_arguments(agent, SYSTEM, None, None, None, false);
         assert!(!without.contains(&String::from("--model")));
     }
 }

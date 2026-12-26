@@ -53,6 +53,9 @@ pub(crate) fn of_codex(item: &Value) -> Option<Step> {
 
 /// A tool call the Agent Client Protocol reports as it starts.
 pub(crate) fn of_acp(call: &Value) -> Option<Step> {
+    if let Some((server, tool, arguments)) = super::acp::antigravity_mcp(call) {
+        return of_mcp(server, tool, arguments);
+    }
     let input = call.get("rawInput").unwrap_or(&Value::Null);
     let at = || {
         file(call.pointer("/locations/0/path"))

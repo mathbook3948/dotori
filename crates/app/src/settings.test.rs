@@ -2010,6 +2010,7 @@ fn chatting(kind: RunnerKind, chosen: Option<RunnerKind>) -> Settings {
                 command: Some(std::env::current_exe().expect("this test")),
                 model: None,
                 account: None,
+                skip_permissions: false,
             }],
         }),
         chat_agent: chosen,

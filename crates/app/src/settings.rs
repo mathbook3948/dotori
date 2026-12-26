@@ -536,6 +536,9 @@ pub(crate) struct ProviderSettings {
     /// signs in with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) account: Option<String>,
+    /// Whether this runner skips tool permission prompts during sub-sessions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) skip_permissions: bool,
 }
 
 /// What runs sub-sessions. `providers` are the ones the owner registered.
@@ -609,6 +612,12 @@ impl RunnerKind {
     /// own tools.
     pub(crate) fn has_accounts(self) -> bool {
         matches!(self, Self::ClaudeCode | Self::Codex)
+    }
+
+    /// Whether this agent asks for permission during a sub-session, so the owner may opt to skip
+    /// those prompts. Pi never asks.
+    pub(crate) fn asks_permissions(self) -> bool {
+        self != Self::Pi
     }
 }
 

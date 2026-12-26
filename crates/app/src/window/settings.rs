@@ -356,6 +356,7 @@ impl SettingsView {
                     .unwrap_or_default(),
                 model: provider.model.unwrap_or_default(),
                 account: provider.account,
+                skip_permissions: provider.skip_permissions,
             })
             .collect();
         let provider_status = vec![ProviderStatus::Checking; providers.len()];

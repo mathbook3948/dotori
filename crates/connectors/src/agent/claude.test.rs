@@ -336,3 +336,41 @@ async fn dotori_mcp_tools_are_allowed_without_asking_when_connected() {
     );
     assert_eq!(unconnected.asked.lock().expect("unpoisoned").len(), 1);
 }
+
+#[tokio::test]
+async fn skip_permissions_allows_claude_tools_without_asking() {
+    let approver = Recorded::new(false);
+    let answer: Answer = Box::new(|message| match kind(message) {
+        "user" => vec![json!({
+            "type": "control_request",
+            "request_id": "r-skip",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "display_name": "Bash",
+                "input": { "command": "git push" },
+                "description": "git push",
+            },
+        })],
+        "control_response" => vec![finished("Done.")],
+        _ => Vec::new(),
+    });
+    let (outcome, heard) = fake::talk_skipping(
+        super::super::CodingAgent::ClaudeCode,
+        Setup {
+            protocol: Protocol::Claude,
+            approver: &approver,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(10),
+        },
+        answer,
+    )
+    .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert!(approver.asked.lock().expect("unpoisoned").is_empty());
+    assert_eq!(
+        answered(&heard, "r-skip")["response"]["response"]["behavior"],
+        "allow"
+    );
+}

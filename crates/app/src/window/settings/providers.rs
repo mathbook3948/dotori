@@ -261,6 +261,7 @@ pub(super) struct ProviderDraft {
     pub(super) command: String,
     pub(super) model: String,
     pub(super) account: Option<String>,
+    pub(super) skip_permissions: bool,
 }
 
 pub(super) struct ProviderForm {
@@ -270,6 +271,7 @@ pub(super) struct ProviderForm {
     pub(super) command: Entity<TextInput>,
     pub(super) model: Entity<TextInput>,
     pub(super) account: Option<String>,
+    pub(super) skip_permissions: bool,
     pub(super) accounts: Vec<ProviderAccount>,
     pub(super) status: ProviderStatus,
     pub(super) card_status: Vec<(Option<String>, ProviderStatus)>,

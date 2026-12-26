@@ -8,6 +8,7 @@ fn a_provider_is_chosen_by_id_or_the_first_one() {
         command: None,
         model: None,
         account: None,
+        skip_permissions: false,
     };
     let entries = vec![
         provider("claude-id", RunnerKind::ClaudeCode),

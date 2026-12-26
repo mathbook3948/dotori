@@ -27,20 +27,23 @@ impl SettingsView {
         let status = at
             .and_then(|at| self.provider_status.get(at).cloned())
             .unwrap_or_default();
-        let (label, command, model, account) = match at.and_then(|at| self.providers.get(at)) {
-            Some(provider) => (
-                provider.label.clone(),
-                provider.command.clone(),
-                provider.model.clone(),
-                provider.account.clone(),
-            ),
-            None => (
-                self.free_label(kind.default_label()),
-                String::new(),
-                String::new(),
-                None,
-            ),
-        };
+        let (label, command, model, account, skip_permissions) =
+            match at.and_then(|at| self.providers.get(at)) {
+                Some(provider) => (
+                    provider.label.clone(),
+                    provider.command.clone(),
+                    provider.model.clone(),
+                    provider.account.clone(),
+                    provider.skip_permissions,
+                ),
+                None => (
+                    self.free_label(kind.default_label()),
+                    String::new(),
+                    String::new(),
+                    None,
+                    false,
+                ),
+            };
         let mut accounts = provider_status::accounts(&self.home, kind);
         if let Some(account) = &account
             && !accounts.iter().any(|kept| &kept.id == account)
@@ -71,6 +74,7 @@ impl SettingsView {
             command: Self::text_field(provider_placeholder(kind), Some(command), cx),
             model: Self::text_field(provider_model_placeholder(kind), Some(model), cx),
             account,
+            skip_permissions,
             accounts,
             status,
             card_status: Vec::new(),
@@ -127,6 +131,7 @@ impl SettingsView {
         let command = form.command.read(cx).text().trim().to_owned();
         let model = form.model.read(cx).text().trim().to_owned();
         let account = form.account.clone();
+        let skip_permissions = kind.asks_permissions() && form.skip_permissions;
         let id = at
             .and_then(|at| self.providers.get(at))
             .map_or_else(new_provider_id, |provider| provider.id.clone());
@@ -137,6 +142,7 @@ impl SettingsView {
             command,
             model,
             account,
+            skip_permissions,
         };
         match at {
             Some(at) if at < self.providers.len() => self.providers[at] = provider,

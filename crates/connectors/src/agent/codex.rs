@@ -95,11 +95,16 @@ impl Session {
                 "dynamicTools": dynamic_tools(server).await,
             }),
             None => {
+                let (approval, sandbox) = if opening.skip_permissions {
+                    ("never", "danger-full-access")
+                } else {
+                    ("on-request", "workspace-write")
+                };
                 let mut start = json!({
                     "cwd": opening.folder,
-                    "approvalPolicy": "on-request",
+                    "approvalPolicy": approval,
                     "approvalsReviewer": "user",
-                    "sandbox": "workspace-write",
+                    "sandbox": sandbox,
                 });
                 if let Some(system) = opening.system {
                     start["developerInstructions"] = json!(system);

@@ -29,6 +29,7 @@ struct Provider {
     command: Option<PathBuf>,
     model: Option<String>,
     account: Option<PathBuf>,
+    skip_permissions: bool,
 }
 
 struct Providers {
@@ -91,6 +92,7 @@ impl Providers {
             hidden_env: self.hidden_env.clone(),
             approver: Arc::clone(&self.approver),
             steps: self.delegated.steps(&spec),
+            skip_permissions: provider.skip_permissions,
         }
         .run(spec)
         .await
@@ -120,6 +122,7 @@ pub(super) fn chosen_sub_sessions(
             command: provider.command,
             model: provider.model,
             account: provider.account.map(|account| home.account(&account)),
+            skip_permissions: provider.skip_permissions,
         })
         .collect();
     Arc::new(Providers {
