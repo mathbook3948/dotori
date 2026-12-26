@@ -48,6 +48,7 @@ impl Harness {
     fn resumed(marked: Vec<(Entry, bool)>) -> Self {
         let fresh = Self::new();
         let capacity = NonZeroUsize::new(16).expect("non-zero");
+        let marked = marked.into_iter().map(|(e, m)| (None, e, m)).collect();
         Self {
             state: AgentState::resume(
                 fresh.state.wiring.clone(),
@@ -120,7 +121,7 @@ impl Harness {
     }
 
     fn gather(&self) -> Option<GatherId> {
-        match &self.state.phase {
+        match &self.state.topic(&None).expect("default").phase {
             Phase::Thinking { gather, .. } => *gather,
             Phase::Replied { gather, .. } => Some(*gather),
             _ => None,
@@ -240,18 +241,19 @@ impl Harness {
             audience: Audience::Owner,
             at: None,
             pc: None,
+            topic: None,
         }
     }
 
     fn call_in_flight(&self) -> CallId {
-        match self.state.phase {
+        match self.state.topic(&None).expect("default").phase {
             Phase::Thinking { call, .. } => call,
             _ => panic!("no model call in flight"),
         }
     }
 
     fn running_tool(&self) -> ToolRunId {
-        match &self.state.phase {
+        match &self.state.topic(&None).expect("default").phase {
             Phase::UsingTools { waiting, .. } | Phase::Stopping { waiting } => {
                 *waiting.keys().next().expect("a running tool")
             }
@@ -261,6 +263,8 @@ impl Harness {
 
     fn thread_of(&self, text: &str) -> ThreadRef {
         self.state
+            .topic(&None)
+            .expect("default")
             .conversation
             .iter()
             .find_map(|entry| match entry {
@@ -350,6 +354,8 @@ impl Harness {
 
     fn summarized(&self) -> Vec<(&str, &str)> {
         self.state
+            .topic(&None)
+            .expect("default")
             .conversation
             .iter()
             .filter_map(|entry| match entry {
@@ -444,12 +450,26 @@ fn a_reply_that_comes_before_the_wait_ends_runs_when_the_wait_ends() {
     h.model_answers(vec![say(thread, "it leaves at nine")]);
 
     assert!(h.effects.is_empty());
-    assert!(h.state.conversation.iter().all(|entry| !acted(entry)));
+    assert!(
+        h.state
+            .topic(&None)
+            .expect("default")
+            .conversation
+            .iter()
+            .all(|entry| !acted(entry))
+    );
 
     h.gather_fires();
 
     assert_eq!(texts(&h.deliveries()), vec!["it leaves at nine"]);
-    assert!(h.state.conversation.iter().any(acted));
+    assert!(
+        h.state
+            .topic(&None)
+            .expect("default")
+            .conversation
+            .iter()
+            .any(acted)
+    );
 }
 
 #[test]
@@ -519,6 +539,8 @@ fn an_owner_message_drops_the_reply_kept_for_the_wait_and_calls_again() {
     assert_eq!(texts(&h.deliveries()), vec!["it leaves at nine"]);
     assert_eq!(
         h.state
+            .topic(&None)
+            .expect("default")
             .conversation
             .iter()
             .filter(|entry| acted(entry))
@@ -653,12 +675,12 @@ fn shutdown_while_a_reply_is_kept_stops_without_running_it() {
 #[test]
 fn the_agent_is_working_while_a_reply_is_kept() {
     let mut h = Harness::new();
-    assert!(!h.state.working());
+    assert!(!h.state.topic(&None).expect("default").working());
 
     h.owner_types("hello");
     h.model_answers(Vec::new());
 
-    assert!(h.state.working());
+    assert!(h.state.topic(&None).expect("default").working());
 }
 
 #[test]
@@ -708,7 +730,10 @@ fn a_call_that_only_asked_the_owner_waits_for_the_answer_without_calling_the_mod
     h.tool_asks_the_owner();
 
     assert!(h.model_calls().is_empty(), "the card says it all");
-    assert!(matches!(h.state.phase, Phase::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").phase,
+        Phase::Idle
+    ));
 
     h.owner_says("allowed");
 
@@ -779,7 +804,10 @@ fn a_stale_tool_result_does_not_make_an_asking_reply_call_the_model() {
     h.tool_asks_the_owner();
 
     assert!(h.model_calls().is_empty());
-    assert!(matches!(h.state.phase, Phase::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").phase,
+        Phase::Idle
+    ));
 }
 
 #[test]
@@ -814,6 +842,8 @@ fn result_of_a_cancelled_call_is_ignored() {
     assert!(h.effects.is_empty());
     assert!(
         !h.state
+            .topic(&None)
+            .expect("default")
             .conversation
             .iter()
             .any(|entry| matches!(entry, Entry::Acted { .. }))
@@ -838,7 +868,10 @@ fn redelivered_message_is_heard_once() {
     });
 
     assert!(h.effects.is_empty());
-    assert_eq!(heard(&h.state.conversation), vec!["ping"]);
+    assert_eq!(
+        heard(&h.state.topic(&None).expect("default").conversation),
+        vec!["ping"]
+    );
 }
 
 #[test]
@@ -853,7 +886,9 @@ fn a_message_keeps_the_pc_it_was_typed_on_and_the_pc_that_heard_it() {
         host: Some(String::from("Home")),
     });
 
-    let Some(Entry::Heard { message, .. }) = h.state.conversation.last() else {
+    let Some(Entry::Heard { message, .. }) =
+        h.state.topic(&None).expect("default").conversation.last()
+    else {
         panic!("heard");
     };
     assert_eq!(message.pc.as_deref(), Some("Office"));
@@ -869,7 +904,7 @@ fn model_failure_is_recorded_and_ends_the_turn() {
     h.answer(call, Err(ModelError::other("overloaded")));
 
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::ModelFailed { detail, .. }) if detail == "overloaded"
     ));
     assert!(h.model_calls().is_empty());
@@ -900,6 +935,7 @@ impl Harness {
                     failure,
                     detail,
                     origin,
+                    ..
                 } => Some((*failure, detail.as_str(), origin)),
                 _ => None,
             })
@@ -907,13 +943,13 @@ impl Harness {
     }
 
     fn retries(&mut self) {
-        self.feed(Event::Retry);
+        self.feed(Event::Retry { topic: None });
     }
 
     fn retried(&self) -> bool {
         self.effects
             .iter()
-            .any(|effect| matches!(effect, Effect::Retried))
+            .any(|effect| matches!(effect, Effect::Retried { .. }))
     }
 }
 
@@ -980,14 +1016,14 @@ fn retry_after_a_failure_calls_the_model_with_the_same_conversation() {
     let mut h = Harness::new();
     h.owner_says("hello");
     h.model_fails(Failure::Busy);
-    let before = h.state.conversation.clone();
+    let before = h.state.topic(&None).expect("default").conversation.clone();
 
     h.retries();
 
     assert!(h.retried());
     assert_eq!(h.the_model_call(), &before);
-    assert_eq!(h.state.conversation, before);
-    assert!(h.state.working());
+    assert_eq!(h.state.topic(&None).expect("default").conversation, before);
+    assert!(h.state.topic(&None).expect("default").working());
 }
 
 #[test]
@@ -1035,7 +1071,9 @@ fn retry_after_the_owner_spoke_again_does_nothing() {
     h.retries();
 
     assert!(h.effects.is_empty());
-    assert!(!retryable(&h.state.conversation));
+    assert!(!retryable(
+        &h.state.topic(&None).expect("default").conversation
+    ));
 }
 
 #[test]
@@ -1108,6 +1146,7 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
     h.model_answers(vec![say(thread, "hi")]);
 
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread,
         place: Place::new("main"),
         text: String::from("hi"),
@@ -1118,7 +1157,7 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
 
     assert!(h.effects.is_empty());
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::DeliveryFailed { text, .. }) if text == "hi"
     ));
 }
@@ -1180,7 +1219,7 @@ fn words_a_call_that_only_asks_the_owner_does_not_hold_go_at_once_with_the_card(
         h.model_calls().is_empty(),
         "the owner answers the card first"
     );
-    assert!(not_delivered(&h.state.conversation).is_empty());
+    assert!(not_delivered(&h.state.topic(&None).expect("default").conversation).is_empty());
 }
 
 #[test]
@@ -1202,7 +1241,7 @@ fn held_words_go_once_every_call_beside_them_went_through() {
             .collect::<Vec<_>>(),
         vec!["Kept it"]
     );
-    assert!(not_delivered(&h.state.conversation).is_empty());
+    assert!(not_delivered(&h.state.topic(&None).expect("default").conversation).is_empty());
 }
 
 #[test]
@@ -1218,7 +1257,10 @@ fn held_words_beside_a_failed_call_are_not_sent_and_the_model_hears_why() {
 
     assert!(h.deliveries().is_empty());
     assert_eq!(not_delivered(h.the_model_call()), vec!["Kept it"]);
-    assert_eq!(why_not_delivered(&h.state.conversation), vec![FAILED]);
+    assert_eq!(
+        why_not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec![FAILED]
+    );
 }
 
 #[test]
@@ -1232,8 +1274,14 @@ fn held_words_beside_a_call_that_only_asked_the_owner_are_not_sent() {
 
     assert!(h.deliveries().is_empty());
     assert!(h.model_calls().is_empty(), "the card says it all");
-    assert_eq!(not_delivered(&h.state.conversation), vec!["Kept it"]);
-    assert_eq!(why_not_delivered(&h.state.conversation), vec![ASKED]);
+    assert_eq!(
+        not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec!["Kept it"]
+    );
+    assert_eq!(
+        why_not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec![ASKED]
+    );
 }
 
 #[test]
@@ -1248,7 +1296,10 @@ fn held_words_are_not_sent_when_dotori_stops_before_the_calls_end() {
 
     assert!(h.stopped());
     assert!(h.deliveries().is_empty());
-    assert_eq!(not_delivered(&h.state.conversation), vec!["Kept it"]);
+    assert_eq!(
+        not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec!["Kept it"]
+    );
 }
 
 #[test]
@@ -1267,7 +1318,10 @@ fn shutdown_waits_for_running_tools() {
 
     assert!(h.stopped());
     assert!(h.model_calls().is_empty());
-    assert_eq!(tool_results(&h.state.conversation), vec!["t1"]);
+    assert_eq!(
+        tool_results(&h.state.topic(&None).expect("default").conversation),
+        vec!["t1"]
+    );
 }
 
 #[test]
@@ -1282,7 +1336,7 @@ fn what_the_owner_says_while_dotori_stops_is_kept_for_the_next_start() {
 
     assert!(h.model_calls().is_empty());
     assert_eq!(
-        heard(&h.state.conversation),
+        heard(&h.state.topic(&None).expect("default").conversation),
         vec!["read the notes", "are you there", "and here"]
     );
     h.tool_returns(Ok(String::from("notes")));
@@ -1299,6 +1353,8 @@ fn what_was_heard_and_never_answered_is_answered_at_the_next_start() {
     h.tool_returns(Ok(String::from("notes")));
     let marked = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .cloned()
@@ -1320,6 +1376,8 @@ fn a_start_after_the_last_word_was_answered_calls_no_model() {
     h.model_answers(Vec::new());
     let marked = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .cloned()
@@ -1339,6 +1397,8 @@ fn a_message_two_pcs_heard_apart_is_not_answered_again_at_the_next_start() {
     h.model_answers(Vec::new());
     let mut marked: Vec<(Entry, bool)> = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .cloned()
@@ -1352,7 +1412,7 @@ fn a_message_two_pcs_heard_apart_is_not_answered_again_at_the_next_start() {
 
     assert!(next.model_calls().is_empty());
     assert_eq!(
-        heard(&next.state.conversation),
+        heard(&next.state.topic(&None).expect("default").conversation),
         ["the seven o'clock briefing"]
     );
 }
@@ -1366,6 +1426,8 @@ fn a_reply_keeps_its_place_when_a_message_heard_twice_is_left_out() {
     h.model_answers(Vec::new());
     let mut marked: Vec<(Entry, bool)> = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .cloned()
@@ -1381,7 +1443,7 @@ fn a_reply_keeps_its_place_when_a_message_heard_twice_is_left_out() {
 
     let next = Harness::resumed(marked);
 
-    assert_eq!(next.state.conversation, kept);
+    assert_eq!(next.state.topic(&None).expect("default").conversation, kept);
 }
 
 #[test]
@@ -1415,6 +1477,7 @@ fn app_window_shows_traffic_of_other_channels() {
     let general = h.thread_of("lunch at noon?");
     h.model_answers(vec![say(general, "sure")]);
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread: general,
         place: Place::new("general"),
         text: String::from("sure"),
@@ -1428,6 +1491,7 @@ fn app_window_shows_traffic_of_other_channels() {
 
     let owner = h.thread_of("hello");
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread: owner,
         place: Place::new("main"),
         text: String::from("hi"),
@@ -1445,7 +1509,7 @@ fn reply_to_an_unknown_thread_is_refused() {
 
     assert!(h.deliveries().is_empty());
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::Refused(Action::Say { content, .. })) if content.as_str() == "hi"
     ));
 }
@@ -1502,6 +1566,8 @@ fn reply_records_how_much_of_the_conversation_it_answered() {
 
     let answered: Vec<usize> = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .filter_map(|entry| match entry {
@@ -1517,10 +1583,16 @@ fn a_heard_message_keeps_who_could_read_its_room() {
     let mut h = Harness::new();
     h.owner_says_on_slack("general", "what is on my calendar");
 
-    let audience = h.state.conversation.iter().find_map(|entry| match entry {
-        Entry::Heard { message, .. } => message.audience.clone(),
-        _ => None,
-    });
+    let audience = h
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Heard { message, .. } => message.audience.clone(),
+            _ => None,
+        });
     assert_eq!(
         audience,
         Some(Audience::People {
@@ -1565,6 +1637,7 @@ fn a_private_reply_shows_on_the_app_where_it_went() {
     }]);
 
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread: general,
         place: Place::new("D-owner"),
         text: String::from("dentist at 3"),
@@ -1645,17 +1718,23 @@ fn a_heard_message_keeps_the_time_it_came_in() {
 
     h.owner_says("hi");
 
-    let at = h.state.conversation.iter().find_map(|entry| match entry {
-        Entry::Heard { message, .. } => message.at,
-        _ => None,
-    });
+    let at = h
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Heard { message, .. } => message.at,
+            _ => None,
+        });
     assert_eq!(at, Some(SystemTime::UNIX_EPOCH));
 }
 
 fn heard_at(h: &Harness, text: &str, at: Option<SystemTime>) -> Entry {
     let mut entry = h
         .state
-        .conversation
+        .topic(&None).expect("default").conversation
         .iter()
         .find(|entry| matches!(entry, Entry::Heard { message, .. } if message.content.as_str() == text))
         .expect("message was heard")
@@ -1693,7 +1772,13 @@ fn a_heard_message_is_forgotten_by_its_channel_and_id_whatever_time_it_carries()
         entries: vec![erased],
     });
 
-    assert!(h.state.conversation.is_empty());
+    assert!(
+        h.state
+            .topic(&None)
+            .expect("default")
+            .conversation
+            .is_empty()
+    );
 }
 
 #[test]
@@ -1712,6 +1797,8 @@ fn a_reply_still_follows_the_message_it_answered_after_an_earlier_one_is_forgott
 
     let answered: Vec<usize> = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .filter_map(|entry| match entry {
@@ -1732,6 +1819,8 @@ fn a_reply_is_forgotten_as_the_record_keeps_it_after_an_earlier_forget_moved_it(
     h.model_answers(vec![say(thread, "booked")]);
     let recorded = h
         .state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .rfind(|entry| matches!(entry, Entry::Acted { .. }))
@@ -1748,6 +1837,8 @@ fn a_reply_is_forgotten_as_the_record_keeps_it_after_an_earlier_forget_moved_it(
 
     assert!(
         !h.state
+            .topic(&None)
+            .expect("default")
             .conversation
             .iter()
             .any(|entry| matches!(entry, Entry::Acted { actions, .. } if !actions.is_empty()))
@@ -1770,7 +1861,7 @@ fn a_model_call_in_flight_still_answers_the_right_entries_after_a_forget() {
 
     assert_eq!(h.deliveries().len(), 1);
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::Acted { answered: 2, .. })
     ));
 }
@@ -1779,7 +1870,7 @@ fn a_model_call_in_flight_still_answers_the_right_entries_after_a_forget() {
 fn forgetting_an_entry_that_is_not_in_the_conversation_changes_nothing() {
     let mut h = Harness::new();
     h.owner_says("hi");
-    let before = h.state.conversation.clone();
+    let before = h.state.topic(&None).expect("default").conversation.clone();
     let stranger = Entry::ModelFailed {
         failure: Failure::Other,
         detail: String::from("never happened"),
@@ -1789,7 +1880,7 @@ fn forgetting_an_entry_that_is_not_in_the_conversation_changes_nothing() {
         entries: vec![stranger],
     });
 
-    assert_eq!(h.state.conversation, before);
+    assert_eq!(h.state.topic(&None).expect("default").conversation, before);
 }
 
 #[test]
@@ -1806,11 +1897,11 @@ fn a_long_conversation_starts_a_summary_when_a_reply_finishes() {
     assert_eq!(request.previous, None);
     assert_eq!(request.conversation.len(), 4);
     assert_eq!(request.time_zone, None);
-    match &h.state.summarizing {
+    match &h.state.topic(&None).expect("default").summarizing {
         Summarizing::Running { kept, .. } => assert_eq!(kept.id.as_str(), "m3"),
         _ => panic!("a summary is running"),
     }
-    assert!(!h.state.working());
+    assert!(!h.state.topic(&None).expect("default").working());
 }
 
 #[test]
@@ -1833,7 +1924,10 @@ fn no_summary_starts_while_the_model_is_thinking() {
     h.owner_says(&long_text(2));
 
     assert!(h.summaries().is_empty());
-    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Idle
+    ));
 }
 
 #[test]
@@ -1861,7 +1955,10 @@ fn the_result_is_recorded_and_the_next_call_carries_it() {
 
     assert!(h.effects.is_empty());
     assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
-    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Idle
+    ));
     h.owner_says("hello");
     let call = h.the_model_call();
     assert!(
@@ -1879,7 +1976,10 @@ fn a_summary_done_twice_or_with_an_unknown_id_changes_nothing() {
 
     h.summary_done(unknown, "from nowhere");
     assert!(h.summarized().is_empty());
-    assert!(matches!(h.state.summarizing, Summarizing::Running { .. }));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Running { .. }
+    ));
     h.summary_done(summary, "earlier things");
     h.summary_done(summary, "again");
 
@@ -1902,7 +2002,7 @@ fn an_owner_message_during_a_summary_is_answered_as_usual() {
     assert_eq!(h.deliveries().len(), 1);
     assert_eq!(h.summarized(), vec![("m3", "earlier things")]);
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::Acted { .. })
     ));
 }
@@ -1933,7 +2033,10 @@ fn a_failed_summary_records_nothing_and_waits_for_a_step_more_before_trying_agai
         result: Err(ModelError::other("overloaded")),
     });
     assert!(h.summarized().is_empty());
-    assert!(matches!(h.state.summarizing, Summarizing::Failed { .. }));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Failed { .. }
+    ));
     h.owner_says(&"나".repeat(Room::DEFAULT.step() / 2));
     h.model_answers(Vec::new());
     assert!(h.summaries().is_empty());
@@ -1953,7 +2056,10 @@ fn erasing_during_a_summary_drops_its_result() {
     h.feed(Event::Forgotten {
         entries: vec![erased],
     });
-    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Idle
+    ));
     h.summary_done(summary, "earlier things");
 
     assert!(h.summarized().is_empty());
@@ -2012,7 +2118,10 @@ fn no_summary_starts_while_stopping() {
     );
 
     assert!(h.summaries().is_empty());
-    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Idle
+    ));
 }
 
 #[test]
@@ -2028,12 +2137,15 @@ fn a_reply_of_text_alone_calls_the_model_once_more() {
         "the model hears its text went nowhere"
     );
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::Unsent { text }) if text == "mostly the same"
     ));
     let thread = h.thread_of("will the exam change");
     h.model_answers(vec![say(thread, "mostly the same")]);
-    assert!(matches!(h.state.phase, Phase::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").phase,
+        Phase::Idle
+    ));
 }
 
 #[test]
@@ -2045,7 +2157,10 @@ fn a_second_reply_of_text_alone_ends_the_turn() {
     h.model_writes_text_only();
 
     assert!(h.model_calls().is_empty(), "one reminder is enough");
-    assert!(matches!(h.state.phase, Phase::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").phase,
+        Phase::Idle
+    ));
     assert_eq!(
         unsent(&h),
         1,
@@ -2056,6 +2171,8 @@ fn a_second_reply_of_text_alone_ends_the_turn() {
 
 fn unsent(h: &Harness) -> usize {
     h.state
+        .topic(&None)
+        .expect("default")
         .conversation
         .iter()
         .filter(|entry| matches!(entry, Entry::Unsent { .. }))
@@ -2086,7 +2203,10 @@ fn filler_after_the_answer_went_out_ends_the_turn_unasked() {
     h.model_writes_only(".");
 
     assert!(h.model_calls().is_empty(), "\".\" holds nothing to send");
-    assert!(matches!(h.state.phase, Phase::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").phase,
+        Phase::Idle
+    ));
     assert_eq!(unsent(&h), 0);
 }
 
@@ -2128,7 +2248,10 @@ fn a_summary_is_asked_as_the_next_turn_of_the_conversation_it_covers() {
     let (_, request) = h.the_summary();
 
     let branch = request.branch.as_ref().expect("asked as the next turn");
-    assert_eq!(branch.request.conversation, h.state.conversation);
+    assert_eq!(
+        branch.request.conversation,
+        h.state.topic(&None).expect("default").conversation
+    );
     assert_eq!(branch.kept.id.as_str(), "m3");
     assert!(branch.request.tools.is_empty());
 }
@@ -2142,7 +2265,7 @@ fn a_quiet_conversation_worth_summarizing_is_summarized_as_its_next_turn() {
     h.model_answers(Vec::new());
     assert!(h.summaries().is_empty());
 
-    h.feed(Event::Quiet);
+    h.feed(Event::Quiet { topic: None });
 
     let (_, request) = h.the_summary();
     assert_eq!(heard(&request.conversation), vec![quiet_text()]);
@@ -2153,10 +2276,10 @@ fn a_quiet_conversation_worth_summarizing_is_summarized_as_its_next_turn() {
             .expect("a branch")
             .request
             .conversation,
-        h.state.conversation
+        h.state.topic(&None).expect("default").conversation
     );
     assert!(matches!(
-        h.state.summarizing,
+        h.state.topic(&None).expect("default").summarizing,
         Summarizing::Running {
             reason: Reason::Quiet,
             ..
@@ -2172,7 +2295,7 @@ fn a_quiet_conversation_too_short_to_pay_for_a_summary_is_left_alone() {
     h.owner_says("short");
     h.model_answers(Vec::new());
 
-    h.feed(Event::Quiet);
+    h.feed(Event::Quiet { topic: None });
 
     assert!(h.summaries().is_empty());
 }
@@ -2184,7 +2307,7 @@ fn quiet_while_the_model_thinks_starts_no_summary() {
     h.model_answers(Vec::new());
     h.owner_says("short");
 
-    h.feed(Event::Quiet);
+    h.feed(Event::Quiet { topic: None });
 
     assert!(h.summaries().is_empty());
 }
@@ -2196,11 +2319,14 @@ fn a_quiet_summary_is_dropped_when_a_reply_is_asked_before_it_returns() {
     h.model_answers(Vec::new());
     h.owner_says("short");
     h.model_answers(Vec::new());
-    h.feed(Event::Quiet);
+    h.feed(Event::Quiet { topic: None });
     let (summary, _) = h.the_summary();
 
     h.owner_says("back again");
-    assert!(matches!(h.state.summarizing, Summarizing::Idle));
+    assert!(matches!(
+        h.state.topic(&None).expect("default").summarizing,
+        Summarizing::Idle
+    ));
     h.summary_done(summary, "earlier things");
 
     assert!(h.summarized().is_empty());
@@ -2225,7 +2351,7 @@ fn a_dropped_quiet_summary_is_stopped_too() {
     h.model_answers(Vec::new());
     h.owner_says("short");
     h.model_answers(Vec::new());
-    h.feed(Event::Quiet);
+    h.feed(Event::Quiet { topic: None });
     let (summary, _) = h.the_summary();
 
     h.owner_types("back again");
@@ -2308,6 +2434,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
     );
 
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread: me,
         place: Place::new("me"),
         text: String::new(),
@@ -2316,6 +2443,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
     assert!(h.shown().is_empty(), "files alone show no line of text");
 
     h.feed(Event::DeliveryDone {
+        topic: None,
         thread: me,
         place: Place::new("me"),
         text: String::new(),
@@ -2324,7 +2452,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         }),
     });
     assert!(matches!(
-        h.state.conversation.last(),
+        h.state.topic(&None).expect("default").conversation.last(),
         Some(Entry::DeliveryFailed { text, detail, .. })
             if text.is_empty() && detail.starts_with("not sent: report.pdf")
     ));
@@ -2358,4 +2486,108 @@ fn files_go_privately_from_a_room_other_people_read() {
         })
         .collect();
     assert_eq!(files, vec![vec![tax]]);
+}
+
+#[test]
+fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
+    let mut h = Harness::new();
+    let mut dev = h.incoming("dev", "owner", "fix login");
+    dev.topic = Some(String::from("dev"));
+    h.feed(Event::Received {
+        channel: app(),
+        incoming: dev,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    let dev_call = match h
+        .state
+        .topic(&Some(String::from("dev")))
+        .expect("dev")
+        .phase
+    {
+        Phase::Thinking { call, .. } => call,
+        _ => panic!("dev topic should be thinking"),
+    };
+    let dev_gather = match h
+        .state
+        .topic(&Some(String::from("dev")))
+        .expect("dev")
+        .phase
+    {
+        Phase::Thinking {
+            gather: Some(g), ..
+        } => g,
+        _ => panic!("dev gather"),
+    };
+    h.feed(Event::Gathered(dev_gather));
+
+    h.owner_says("dinner tonight?");
+    assert!(
+        h.cancelled().is_empty(),
+        "default chat must not cancel dev topic's model call"
+    );
+    let default_call = h.call_in_flight();
+    assert_ne!(default_call, dev_call);
+    assert_eq!(
+        heard(&h.state.topic(&None).expect("default").conversation),
+        vec!["dinner tonight?"]
+    );
+    assert_eq!(
+        heard(
+            &h.state
+                .topic(&Some(String::from("dev")))
+                .expect("dev")
+                .conversation
+        ),
+        vec!["fix login"]
+    );
+
+    h.answer(
+        dev_call,
+        Ok(ModelReply {
+            actions: vec![Action::Delegate(SubSessionSpec {
+                id: String::from("j1"),
+                title: String::from("Fix login"),
+                brief: String::from("Fix it"),
+                ..SubSessionSpec::default()
+            })],
+            trace: None,
+            unsent: None,
+        }),
+    );
+    let spawned = h
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::SpawnSubSession {
+                topic,
+                sub_session,
+                spec,
+                ..
+            } => Some((topic.clone(), *sub_session, spec.clone())),
+            _ => None,
+        })
+        .expect("spawned in dev");
+    assert_eq!(spawned.0.as_deref(), Some("dev"));
+    assert_eq!(spawned.2.topic.as_deref(), Some("dev"));
+
+    h.feed(Event::SubSessionDone {
+        sub_session: spawned.1,
+        outcome: SubSessionOutcome::Finished(String::from("fixed")),
+        session: Some(String::from("s1")),
+    });
+    assert!(
+        h.effects.iter().any(|effect| matches!(
+            effect,
+            Effect::CallModel { topic, .. } if topic.as_deref() == Some("dev")
+        )),
+        "sub-session return wakes the dev topic"
+    );
+    assert!(
+        matches!(
+            h.state.topic(&None).expect("default").phase,
+            Phase::Thinking { call, .. } if call == default_call
+        ),
+        "default topic stays untouched while dev topic handles its sub-session"
+    );
 }

@@ -238,6 +238,8 @@ pub struct Incoming {
     /// The name of the PC the owner typed it on, for a channel that runs on the owner's PCs, or
     /// `None` when they typed it on their phone.
     pub pc: Option<String>,
+    /// The topic this message belongs to, or `None` for the default conversation.
+    pub topic: Option<String>,
 }
 
 /// Who can read the room a message came from, as its channel saw it when the message arrived.

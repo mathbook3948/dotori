@@ -80,6 +80,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
         checks: Arc::new(NoCheckToolbox),
         leave: None,
         rooms: None,
+        topics: None,
         shared,
     }
 }
@@ -117,6 +118,7 @@ async fn kept(tools: &MainTools, entry: Entry) {
         .append(vec![Record {
             at: UNIX_EPOCH + Duration::from_millis(1_767_225_600_000),
             entry,
+            topic: None,
         }])
         .await
         .expect("recorded");
@@ -163,7 +165,7 @@ async fn a_fact_the_owner_asks_to_keep_rests_on_their_message_and_search_finds_i
     kept(&tools, heard(Role::Owner)).await;
     tools
         .turn
-        .heard(&[said("m0", Role::Owner), heard(Role::Owner)]);
+        .heard(None, &[said("m0", Role::Owner), heard(Role::Owner)]);
 
     let added = tools
         .run(call(
@@ -215,7 +217,7 @@ async fn memory_cannot_change_after_someone_else_or_a_tool_spoke_last() {
         vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
         Vec::new(),
     ] {
-        tools.turn.heard(&conversation);
+        tools.turn.heard(None, &conversation);
         let refused = tools
             .run(call(ADD_FACT, wish.clone()))
             .await
@@ -256,7 +258,7 @@ async fn a_vault_card_opens_anywhere_in_the_owners_turn_and_nowhere_else() {
         vec![on(confirm::DECISION, Role::Owner)],
         Vec::new(),
     ] {
-        tools.turn.heard(&conversation);
+        tools.turn.heard(None, &conversation);
         let refused = tools
             .run(call(forms::ADD, ask.clone()))
             .await
@@ -279,7 +281,7 @@ async fn a_vault_card_opens_anywhere_in_the_owners_turn_and_nowhere_else() {
             on(confirm::DECISION, Role::Owner),
         ],
     ] {
-        tools.turn.heard(&conversation);
+        tools.turn.heard(None, &conversation);
         let shown = tools
             .run(call(forms::ADD, ask.clone()))
             .await
@@ -299,7 +301,7 @@ async fn a_vault_card_opens_anywhere_in_the_owners_turn_and_nowhere_else() {
 async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
     let folder = folder();
     let tools = tools(&folder, Arc::new(Nothing));
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
 
     let early = tools
         .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
@@ -487,7 +489,7 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     granting
         .tools
         .turn
-        .heard(&[heard(Role::Owner), said("x", Role::Other)]);
+        .heard(None, &[heard(Role::Owner), said("x", Role::Other)]);
     let refused = granting
         .tools
         .run(call(routines::ADD, wish.clone()))
@@ -511,26 +513,32 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
     );
 
     let owner = heard(Role::Owner);
-    tools.turn.heard(&[
-        owner.clone(),
-        acted(LIST_ROUTINES, "a"),
-        returned("a"),
-        acted(LIST_VAULT, "b"),
-        returned("b"),
-    ]);
+    tools.turn.heard(
+        None,
+        &[
+            owner.clone(),
+            acted(LIST_ROUTINES, "a"),
+            returned("a"),
+            acted(LIST_VAULT, "b"),
+            returned("b"),
+        ],
+    );
     tools
         .run(call(routines::REMOVE, json!({ "name": "아침" })))
         .await
         .expect("removed after the reads");
     assert_eq!(tools.routines.listed(), "The owner has no routines.");
 
-    tools.turn.heard(&[
-        owner,
-        acted(LIST_ROUTINES, "a"),
-        returned("a"),
-        acted("fetch_url", "w"),
-        returned("w"),
-    ]);
+    tools.turn.heard(
+        None,
+        &[
+            owner,
+            acted(LIST_ROUTINES, "a"),
+            returned("a"),
+            acted("fetch_url", "w"),
+            returned("w"),
+        ],
+    );
     let refused = tools
         .run(call(routines::REMOVE, json!({ "name": "아침" })))
         .await
@@ -555,7 +563,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
         vec![heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
         Vec::new(),
     ] {
-        tools.turn.heard(&conversation);
+        tools.turn.heard(None, &conversation);
         let refused = tools
             .run(call(EDIT_INSTRUCTIONS, add.clone()))
             .await
@@ -572,7 +580,7 @@ async fn the_owner_asks_and_instructions_change_only_then() {
             .is_empty()
     );
 
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
     let added = tools
         .run(call(EDIT_INSTRUCTIONS, add.clone()))
         .await
@@ -584,11 +592,14 @@ async fn the_owner_asks_and_instructions_change_only_then() {
         "나를 민수 님이라고 불러 줘"
     );
 
-    tools.turn.heard(&[
-        heard(Role::Owner),
-        acted(EDIT_INSTRUCTIONS, "a"),
-        returned("a"),
-    ]);
+    tools.turn.heard(
+        None,
+        &[
+            heard(Role::Owner),
+            acted(EDIT_INSTRUCTIONS, "a"),
+            returned("a"),
+        ],
+    );
     let missed = tools
         .run(call(
             EDIT_INSTRUCTIONS,
@@ -685,6 +696,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         context: None,
         attached: Vec::new(),
         time_zone: None,
+        topic: None,
     };
     let told = || {
         seen.0
@@ -888,14 +900,14 @@ impl Granting {
     }
 
     async fn asks(&mut self, name: &str, input: Value) -> (u64, Value) {
-        self.tools.turn.heard(&[heard(Role::Owner)]);
+        self.tools.turn.heard(None, &[heard(Role::Owner)]);
         let waits = self.tools.run(call(name, input)).await.expect("a card");
         assert!(waits.waits_for_owner, "{}", waits.text);
         self.card().await
     }
 
     async fn sets(&self, name: &str, input: Value) -> String {
-        self.tools.turn.heard(&[heard(Role::Owner)]);
+        self.tools.turn.heard(None, &[heard(Role::Owner)]);
         let done = self.tools.run(call(name, input)).await.expect("saved");
         assert!(!done.waits_for_owner, "{}", done.text);
         done.text
@@ -991,7 +1003,7 @@ async fn a_routine_is_saved_only_once_the_owner_allows_the_whole_of_it_on_a_card
         .routines
         .source(&routine.stem)
         .expect("source");
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting.tools.turn.heard(None, &[heard(Role::Owner)]);
     granting
         .tools
         .run(call(routines::REMOVE, json!({ "name": "가격" })))
@@ -1167,7 +1179,7 @@ fn watch(tools: Value) -> Value {
 async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_them() {
     let folder = folder();
     let mut granting = granting(&folder);
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting.tools.turn.heard(None, &[heard(Role::Owner)]);
 
     let refused = granting
         .tools
@@ -1197,7 +1209,7 @@ async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_th
     let (id, _) = granting.asks(routines::ADD, reads).await;
     let came = granting.decide(id, true).await;
     assert!(came.contains("Set up the routine"), "{came}");
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting.tools.turn.heard(None, &[heard(Role::Owner)]);
     let edit = granting
         .tools
         .run(call(
@@ -1253,7 +1265,7 @@ async fn a_routine_with_tools_shows_them_and_its_hosts_and_its_trial_stops_befor
 async fn a_name_the_vault_lacks_shows_no_card_and_saves_nothing() {
     let folder = folder();
     let granting = granting(&folder);
-    granting.tools.turn.heard(&[heard(Role::Owner)]);
+    granting.tools.turn.heard(None, &[heard(Role::Owner)]);
     let lacking = granting
         .tools
         .run(call(routines::ADD, quotes()))
@@ -1282,7 +1294,7 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
     let mut granting = granting(&folder);
     kept(&granting.tools, heard(Role::Owner)).await;
     let searched = [heard(Role::Owner), acted("search_web", "w"), returned("w")];
-    granting.tools.turn.heard(&searched);
+    granting.tools.turn.heard(None, &searched);
     let fact = call(
         ADD_FACT,
         json!({
@@ -1312,7 +1324,7 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
         "nothing is kept before the owner allows it"
     );
     let asking = Arc::clone(&granting.tools.leave.as_ref().expect("leave").asking);
-    granting.tools.turn.heard(&[]);
+    granting.tools.turn.heard(None, &[]);
 
     let outcome = asking.decide(id, true).await.expect("decided");
 
@@ -1340,12 +1352,15 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
 async fn a_fact_asked_for_before_an_allowed_call_goes_on_a_card() {
     let folder = folder();
     let granting = granting(&folder);
-    granting.tools.turn.heard(&[
-        heard(Role::Owner),
-        acted("ownwork_read", "w"),
-        returned("w"),
-        on(confirm::DECISION, Role::Owner),
-    ]);
+    granting.tools.turn.heard(
+        None,
+        &[
+            heard(Role::Owner),
+            acted("ownwork_read", "w"),
+            returned("w"),
+            on(confirm::DECISION, Role::Owner),
+        ],
+    );
     let fact = call(ADD_FACT, json!({ "text": "1월 휴가는 21일부터다" }));
 
     assert!(granting.tools.waits_for_owner(&fact));
@@ -1357,10 +1372,10 @@ async fn a_fact_declined_on_its_card_is_not_kept() {
     let folder = folder();
     let mut granting = granting(&folder);
     kept(&granting.tools, heard(Role::Owner)).await;
-    granting
-        .tools
-        .turn
-        .heard(&[heard(Role::Owner), acted("search_web", "w"), returned("w")]);
+    granting.tools.turn.heard(
+        None,
+        &[heard(Role::Owner), acted("search_web", "w"), returned("w")],
+    );
 
     granting
         .tools
@@ -1385,7 +1400,7 @@ async fn a_fact_declined_on_its_card_is_not_kept() {
 #[test]
 fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
     let tools = tools(&folder(), Arc::new(Nothing));
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
 
     for name in CHANGES {
         assert!(tools.holds_words(&call(name, json!({}))), "{name}");
@@ -1401,7 +1416,7 @@ fn a_change_holds_the_words_beside_it_and_a_read_does_not() {
 
 async fn works_at(tools: &MainTools) {
     kept(tools, heard(Role::Owner)).await;
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
     for (text, name) in [
         ("해솔전자에 다닌다", "해솔전자"),
         ("플랫폼 2팀 회의는 월요일이다", "플랫폼 2팀"),
@@ -1440,7 +1455,7 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
     let tools = tools(&folder, Arc::new(Nothing));
     works_at(&tools).await;
     assert!(wholes(&tools, "플랫폼 2팀").is_empty());
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
 
     let tied = tools
         .run(call(
@@ -1529,12 +1544,12 @@ async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
         vec![heard(Role::Other)],
         vec![on(routines::ROUTINE, Role::Owner)],
     ] {
-        tools.turn.heard(&closed);
+        tools.turn.heard(None, &closed);
         assert!(tools.run(tie()).await.is_err());
         assert!(wholes(&tools, "플랫폼 2팀").is_empty());
     }
 
-    tools.turn.heard(&[heard(Role::Owner)]);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
     tools.run(tie()).await.expect("tied");
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
     let _ = std::fs::remove_dir_all(folder);
@@ -1600,6 +1615,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         pc: Some(String::from("pc-work")),
         job: None,
         session: None,
+        topic: None,
     };
     let still_open = SubSessionSpec {
         id: String::from("job-open"),
@@ -1610,6 +1626,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         pc: Some(String::from("pc-work")),
         job: None,
         session: None,
+        topic: None,
     };
     let conversation = vec![
         heard(Role::Owner),
@@ -1637,6 +1654,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             pc: None,
             job: Some(String::from("job-1")),
             session: None,
+            topic: None,
         }),
         Action::Delegate(SubSessionSpec {
             id: String::new(),
@@ -1647,6 +1665,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             pc: None,
             job: Some(String::from("job-1")),
             session: None,
+            topic: None,
         }),
         Action::Delegate(SubSessionSpec {
             id: String::new(),
@@ -1657,6 +1676,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             pc: None,
             job: Some(String::from("job-open")),
             session: None,
+            topic: None,
         }),
     ];
     let out = model
@@ -1666,6 +1686,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             context: None,
             attached: Vec::new(),
             time_zone: None,
+            topic: None,
         })
         .await
         .expect("completed");
@@ -1688,5 +1709,85 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
     assert_eq!(first.session.as_deref(), Some("sess-1"));
     assert_eq!(dup.session, None);
     assert_eq!(open.session, None);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn main_tools_dispatches_all_topic_tools_without_forwarding_to_shared() {
+    use dotori_connectors::channel::app::AppChannel;
+    use dotori_core::message::Audience;
+    use dotori_core::tool::Origin;
+    use dotori_core::tool::asked_from;
+
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let topics = crate::topics::Topics::new(folder.join("topics.sqlite3"));
+    let (app, _) = AppChannel::bind().expect("bound");
+    let (topic_channel, deliver) = crate::topics::TopicChannel::new(Arc::clone(&topics));
+    let _keep = topic_channel;
+    let mut main = tools(&folder, Arc::new(Nothing));
+    main.topics = Some(Arc::new(crate::topics::TopicTools {
+        topics: Arc::clone(&topics),
+        app: Arc::new(app),
+        record_folder: folder.join("record"),
+        routines: Arc::clone(&main.routines),
+        turn: Arc::clone(&main.turn),
+        deliver,
+    }));
+    main.turn.heard(None, &[heard(Role::Owner)]);
+
+    let owner = Some(Origin {
+        address: Address {
+            channel: ChannelId::parse("app").expect("app"),
+            place: Place::new("main"),
+        },
+        owner: String::from("Yuno"),
+        audience: Some(Audience::Owner),
+    });
+
+    let added = asked_from(
+        owner.clone(),
+        main.run(call(topics::ADD, json!({ "name": "개발" }))),
+    )
+    .await
+    .expect("add_topic through MainTools");
+    assert!(added.text.contains("개발"), "{}", added.text);
+
+    let listed = asked_from(owner.clone(), main.run(call(topics::LIST, json!({}))))
+        .await
+        .expect("list_topics through MainTools");
+    assert!(listed.text.contains("개발"), "{}", listed.text);
+
+    let sent = asked_from(
+        owner.clone(),
+        main.run(call(
+            topics::SAY,
+            json!({ "topic": "개발", "message": "로그인 버그 고쳐줘" }),
+        )),
+    )
+    .await
+    .expect("say_to_topic through MainTools");
+    assert!(sent.text.contains("\"sent\":true"), "{}", sent.text);
+
+    let read = asked_from(
+        owner.clone(),
+        main.run(call(topics::READ, json!({ "topic": "개발" }))),
+    )
+    .await
+    .expect("read_topic through MainTools");
+    assert!(read.text.contains("개발"), "{}", read.text);
+
+    let removed = asked_from(
+        owner,
+        main.run(call(topics::REMOVE, json!({ "topic": "개발" }))),
+    )
+    .await
+    .expect("remove_topic through MainTools");
+    assert!(
+        removed.text.contains("\"removed\":true"),
+        "{}",
+        removed.text
+    );
+
     let _ = std::fs::remove_dir_all(folder);
 }

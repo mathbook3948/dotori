@@ -2,6 +2,7 @@
 //! the owner said, what dotori answered, the traffic of the other channels, and the cards of the
 //! calls that waited for the owner with what came of them, each at the time it was recorded.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::time::UNIX_EPOCH;
 
@@ -30,6 +31,21 @@ use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
 pub(crate) const SHOWN: usize = 200;
+
+/// The last `SHOWN` lines per topic a window would have shown for `records`.
+pub(crate) fn lines_by_topic(records: &[Record]) -> BTreeMap<Option<String>, Vec<ToWindow>> {
+    let mut grouped: BTreeMap<Option<String>, Vec<Record>> = BTreeMap::new();
+    for record in records {
+        grouped
+            .entry(record.topic.clone())
+            .or_default()
+            .push(record.clone());
+    }
+    grouped
+        .into_iter()
+        .map(|(topic, group)| (topic, lines(&group)))
+        .collect()
+}
 
 /// The last `SHOWN` lines a window would have shown for `records`.
 pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {

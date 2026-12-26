@@ -36,6 +36,8 @@ use crate::screen_relay::ScreenRelay;
 use crate::settings_copies::SettingsCopies;
 use crate::skills;
 use crate::skills::Skills;
+use crate::topics;
+use crate::topics::Topics;
 use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
@@ -64,6 +66,7 @@ pub(super) struct Hearers {
     pub(super) seats: Arc<Seats>,
     pub(super) routines: Arc<Routines>,
     pub(super) skills: Arc<Skills>,
+    pub(super) topics: Arc<Topics>,
     pub(super) usage: Arc<Usage>,
     pub(super) copies: Arc<Copies>,
     pub(super) words: mpsc::UnboundedSender<Heard>,
@@ -120,6 +123,9 @@ impl Hearers {
                 continue;
             }
             if skills::hear(&self.skills, &self.linked.hub, &heard) {
+                continue;
+            }
+            if topics::hear(&self.topics, &self.app, &self.linked.hub, &heard) {
                 continue;
             }
             if usage::hear(&self.usage, &self.linked.hub, &heard) {

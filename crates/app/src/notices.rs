@@ -80,6 +80,29 @@ impl Topic {
     }
 }
 
+/// The platform notification tag for `topic` inside `chat_topic` (`None` for the default
+/// conversation), which [`parse_tag`] reads back.
+pub(crate) fn tag_for(chat_topic: Option<&str>, topic: &Topic) -> String {
+    match chat_topic {
+        Some(chat_topic) if !chat_topic.is_empty() => {
+            format!("topic:{chat_topic}:{}", topic.tag())
+        }
+        _ => topic.tag(),
+    }
+}
+
+/// Reads back the conversation topic and notification topic from a platform tag.
+pub(crate) fn parse_tag(tag: &str) -> Option<(Option<String>, Topic)> {
+    if let Some(rest) = tag.strip_prefix("topic:") {
+        let (chat_topic, inner) = rest.split_once(':')?;
+        if chat_topic.is_empty() {
+            return None;
+        }
+        return Topic::parse(inner).map(|topic| (Some(chat_topic.to_owned()), topic));
+    }
+    Topic::parse(tag).map(|topic| (None, topic))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Notice {
     pub(crate) topic: Topic,
@@ -125,6 +148,18 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
         } if channel == ROUTINE && who == "dotori" => {
             let result = routines::delivery(text).map_or(text.as_str(), |(_, rest)| rest);
             notice(Topic::Routine(place.clone()), place.clone(), plain(result))
+        }
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            text,
+            ..
+        } if channel == crate::topics::TOPIC
+            && crate::topics::is_reply_place(place)
+            && who == "dotori" =>
+        {
+            notice(Topic::Reply, identity::name(), plain(text))
         }
         ToWindow::Decided { id, .. } | ToWindow::Lapsed { id } => {
             Some(Change::Withdraw(Topic::Ask(*id)))
@@ -254,37 +289,62 @@ impl Platform for Everywhere {
     }
 }
 
-/// Which notifications are shown, and whether the owner is looking at the conversation now,
-/// which shows nothing and takes back what was shown.
+/// Which notifications are currently shown so resolved prompts and watched topics can withdraw
+/// them cleanly.
 pub(crate) struct Notices {
     platform: Arc<dyn Platform>,
-    shown: HashSet<Topic>,
+    shown: HashSet<(Option<String>, Topic)>,
+    #[cfg(test)]
     watched: bool,
 }
 
 impl Notices {
-    pub(crate) fn new(platform: Arc<dyn Platform>, watched: bool) -> Self {
+    pub(crate) fn new(platform: Arc<dyn Platform>) -> Self {
         Self {
             platform,
             shown: HashSet::new(),
-            watched,
+            #[cfg(test)]
+            watched: false,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn line(&mut self, line: &ToWindow) {
+        self.line_in(None, line);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn line_in(&mut self, chat_topic: Option<&str>, line: &ToWindow) {
+        self.line_if_unwatched(chat_topic, line, self.watched);
+    }
+
+    pub(crate) fn line_if_unwatched(
+        &mut self,
+        chat_topic: Option<&str>,
+        line: &ToWindow,
+        topic_watched: bool,
+    ) {
+        let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
         match read(line) {
-            Some(Change::Show(notice)) if !self.watched => {
-                self.platform
-                    .show(&notice.topic.tag(), &notice.title, &notice.body);
-                self.shown.insert(notice.topic);
+            Some(Change::Show(notice)) if !topic_watched => {
+                self.platform.show(
+                    &tag_for(key_topic.as_deref(), &notice.topic),
+                    &notice.title,
+                    &notice.body,
+                );
+                self.shown.insert((key_topic, notice.topic));
             }
-            Some(Change::Withdraw(topic)) if self.shown.remove(&topic) => {
-                self.platform.withdraw(&topic.tag());
+            Some(Change::Withdraw(topic))
+                if self.shown.remove(&(key_topic.clone(), topic.clone())) =>
+            {
+                self.platform
+                    .withdraw(&tag_for(key_topic.as_deref(), &topic));
             }
             _ => {}
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn watched(&mut self, watched: bool) {
         self.watched = watched;
         if watched && !self.shown.is_empty() {
@@ -292,30 +352,58 @@ impl Notices {
             self.platform.withdraw_all();
         }
     }
+
+    pub(crate) fn withdraw_watched(&mut self, mut is_watched: impl FnMut(Option<&str>) -> bool) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let drop: Vec<(Option<String>, Topic)> = self
+            .shown
+            .iter()
+            .filter(|(chat_topic, _)| is_watched(chat_topic.as_deref()))
+            .cloned()
+            .collect();
+        if drop.is_empty() {
+            return;
+        }
+        if drop.len() == self.shown.len() {
+            self.shown.clear();
+            self.platform.withdraw_all();
+            return;
+        }
+        for (chat_topic, topic) in drop {
+            if self.shown.remove(&(chat_topic.clone(), topic.clone())) {
+                self.platform
+                    .withdraw(&tag_for(chat_topic.as_deref(), &topic));
+            }
+        }
+    }
 }
 
 /// Brings the owner to what the notification tagged `tag` was about: the chat window comes to
 /// the front, or opens, and shows it.
 pub(crate) fn click(app: &AppChannel, tag: &str) {
-    let Some(topic) = Topic::parse(tag) else {
+    let Some((chat_topic, topic)) = parse_tag(tag) else {
         return;
     };
     launch::open("window");
-    app.reveal(topic.spot());
+    app.reveal(topic.spot(), chat_topic);
 }
 
-/// Shows a notification for what windows are shown while no window shows the conversation to the
-/// owner, until the channel ends.
+/// Shows a notification for what windows are shown while no window shows that topic to the owner,
+/// until the channel ends.
 pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
     let mut published = app.published();
     let mut watched = app.watched();
-    let mut notices = Notices::new(platform, *watched.borrow_and_update());
+    let _ = *watched.borrow_and_update();
+    let mut notices = Notices::new(platform);
     loop {
         tokio::select! {
             got = published.recv() => match got {
                 Ok(published) => {
                     if let Ok(line) = serde_json::from_str::<ToWindow>(&published.line) {
-                        notices.line(&line);
+                        let topic = published.topic.as_deref();
+                        notices.line_if_unwatched(topic, &line, app.watched_topic(topic));
                     }
                 }
                 Err(RecvError::Lagged(_)) => {}
@@ -325,8 +413,8 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                 if changed.is_err() {
                     return;
                 }
-                let now = *watched.borrow_and_update();
-                notices.watched(now);
+                let _ = *watched.borrow_and_update();
+                notices.withdraw_watched(|topic| app.watched_topic(topic));
             }
         }
     }

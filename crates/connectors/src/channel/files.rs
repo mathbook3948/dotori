@@ -118,6 +118,7 @@ impl Arrivals {
                     audience: arrival.audience,
                     at: None,
                     pc: None,
+                    topic: None,
                 };
                 if inbox.push(incoming).await.is_err() {
                     return;

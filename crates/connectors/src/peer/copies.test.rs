@@ -49,6 +49,7 @@ fn failed(detail: &str) -> Record {
             failure: Failure::Other,
             detail: detail.to_owned(),
         },
+        topic: None,
     }
 }
 

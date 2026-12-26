@@ -56,6 +56,7 @@ impl RecordStore for Earlier {
                     call: ToolCallId::new("c"),
                     result: Ok(ToolOutput::from("done")),
                 },
+                topic: None,
             }]
         } else {
             Vec::new()

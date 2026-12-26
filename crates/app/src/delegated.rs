@@ -60,7 +60,12 @@ impl Delegated {
         *entry = (*entry).max(now);
         drop(last_at);
         if let Some(app) = self.app.get() {
-            app.job(id.to_owned(), spec.title.clone(), spec.brief.clone());
+            app.job(
+                spec.topic.as_deref(),
+                id.to_owned(),
+                spec.title.clone(),
+                spec.brief.clone(),
+            );
         }
     }
 

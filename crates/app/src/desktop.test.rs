@@ -1573,8 +1573,8 @@ async fn an_act_asked_for_before_the_model_read_the_owner_s_new_words_is_not_don
     let (tools, _) = allowed_notes("heed").await;
     let heed = tools.desktops.heed();
     let focus = || act(json!({ "window": "5", "element": 1, "action": "focus" }));
-    heed.spoke("m1");
-    heed.asked(&[owner_said("m0")]);
+    heed.spoke(None, "m1");
+    heed.asked(None, &[owner_said("m0")]);
     let failed = tools.run(focus()).await.expect_err("not done");
     assert!(
         failed.detail.contains("said something new"),
@@ -1582,7 +1582,7 @@ async fn an_act_asked_for_before_the_model_read_the_owner_s_new_words_is_not_don
         failed.detail
     );
 
-    heed.asked(&[owner_said("m0"), owner_said("m1")]);
+    heed.asked(None, &[owner_said("m0"), owner_said("m1")]);
     tools
         .run(focus())
         .await
@@ -1592,12 +1592,12 @@ async fn an_act_asked_for_before_the_model_read_the_owner_s_new_words_is_not_don
 #[test]
 fn words_count_as_read_once_a_request_holds_them_or_words_said_after_them() {
     let heed = Heed::default();
-    heed.spoke("m1");
-    heed.spoke("m2");
-    heed.spoke("m3");
-    heed.asked(&[owner_said("m2")]);
+    heed.spoke(None, "m1");
+    heed.spoke(None, "m2");
+    heed.spoke(None, "m3");
+    heed.asked(None, &[owner_said("m2")]);
     assert!(heed.spoke_since(), "m3 is not read yet");
-    heed.asked(&[owner_said("m3")]);
+    heed.asked(None, &[owner_said("m3")]);
     assert!(!heed.spoke_since());
 }
 

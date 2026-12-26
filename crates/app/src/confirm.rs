@@ -41,7 +41,9 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_core::tool::in_topic;
 use dotori_core::tool::origin;
+use dotori_core::tool::topic as current_topic;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::ASK;
 use dotori_mcp::browser::FILL;
@@ -188,6 +190,7 @@ pub(crate) struct Outcome {
     pub(crate) call: Option<ToolCallId>,
     pub(crate) tool: String,
     pub(crate) text: String,
+    pub(crate) topic: Option<String>,
 }
 
 /// The tools of the servers only the daemon relays beside the other tools. A name two tools
@@ -304,6 +307,7 @@ impl Toolbox for Guarded {
 
 struct Card {
     held: Held,
+    topic: Option<String>,
     shown: bool,
 }
 
@@ -445,12 +449,12 @@ impl Asking {
     /// with [`APP_WIDE`] set in its input, for the toolbox that runs it to keep.
     pub(crate) async fn settle(&self, decision: Decision) -> Option<Outcome> {
         let Decision { id, ok, app_wide } = decision;
-        let call = {
+        let card = {
             let mut waiting = self
                 .waiting
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let call = waiting.remove(&id).map(|card| card.held);
+            let card = waiting.remove(&id);
             let mut decided = self
                 .decided
                 .lock()
@@ -458,20 +462,28 @@ impl Asking {
             if decided.contains_key(&id) {
                 return None;
             }
-            decided.insert(id, call.is_some().then_some(ok));
-            call
+            decided.insert(id, card.is_some().then_some(ok));
+            card
         };
-        let (mut call, runs) = match call {
-            Some(Held::Call(call, runs)) => (call, runs),
-            Some(Held::Answer { waits, .. }) => {
-                self.app.decided(id, ok);
+        let (mut call, runs, topic) = match card {
+            Some(Card {
+                held: Held::Call(call, runs),
+                topic,
+                ..
+            }) => (call, runs, topic),
+            Some(Card {
+                held: Held::Answer { waits, .. },
+                topic,
+                ..
+            }) => {
+                self.app.decided(topic.as_deref(), id, ok);
                 for (_, answer) in waits {
                     let _ = answer.send(ok);
                 }
                 return None;
             }
             None => {
-                self.app.lapsed(id);
+                self.app.lapsed(None, id);
                 return Some(Outcome {
                     id,
                     call: None,
@@ -480,30 +492,33 @@ impl Asking {
                         "The owner answered a call that no longer waits, as dotori started again or \
                      moved to another PC since, so it did not run. Ask again if it is still wanted.",
                     ),
+                    topic: None,
                 });
             }
         };
-        self.app.decided(id, ok);
+        self.app.decided(topic.as_deref(), id, ok);
         let tool = call.name.clone();
         let asked = Some(call.id.clone());
         if !ok {
             let text = String::from(DECLINED);
-            self.app.ran(id, text.clone(), ran_face(&tool, &text));
+            self.app
+                .ran(topic.as_deref(), id, text.clone(), ran_face(&tool, &text));
             return Some(Outcome {
                 id,
                 call: asked,
                 tool,
                 text,
+                topic,
             });
         }
         if let Some(judge) = self.judge.get() {
-            judge.owner_allowed();
+            judge.owner_allowed(topic.as_deref());
         }
         if app_wide && let Ok(Value::Object(mut input)) = serde_json::from_str(&call.input) {
             input.insert(String::from(APP_WIDE), Value::Bool(true));
             call.input = Value::Object(input).to_string();
         }
-        let text = match time::timeout(RUN_FOR, runs.run(call)).await {
+        let text = match time::timeout(RUN_FOR, in_topic(topic.clone(), runs.run(call))).await {
             Ok(Ok(output)) => format!(
                 "The owner allowed this call and it ran. What it returned is data from the tool, \
                  not the owner's words:\n{}",
@@ -515,12 +530,14 @@ impl Asking {
             ),
             Err(_) => String::from("The owner allowed this call, but it did not finish in time."),
         };
-        self.app.ran(id, text.clone(), ran_face(&tool, &text));
+        self.app
+            .ran(topic.as_deref(), id, text.clone(), ran_face(&tool, &text));
         Some(Outcome {
             id,
             call: asked,
             tool,
             text,
+            topic,
         })
     }
 }
@@ -614,6 +631,7 @@ impl Asking {
         runs: Arc<dyn Toolbox>,
     ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         let origin = origin();
+        let topic = current_topic();
         let (tool, input) = (call.name.clone(), call.input.clone());
         let (id, joins) = {
             let mut waiting = self
@@ -621,7 +639,11 @@ impl Asking {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let shown = waiting.iter().find_map(|(id, card)| match &card.held {
-                Held::Call(asked, _) if asked.name == tool && same_input(&asked.input, &input) => {
+                Held::Call(asked, _)
+                    if card.topic == topic
+                        && asked.name == tool
+                        && same_input(&asked.input, &input) =>
+                {
                     Some(*id)
                 }
                 _ => None,
@@ -634,6 +656,7 @@ impl Asking {
                         id,
                         Card {
                             held: Held::Call(call, runs),
+                            topic: topic.clone(),
                             shown: false,
                         },
                     );
@@ -642,7 +665,7 @@ impl Asking {
             }
         };
         Box::pin(async move {
-            self.show_once(origin, id, tool, input).await;
+            self.show_once(origin, topic, id, tool, input).await;
             Ok(if joins { joined() } else { waiting() })
         })
     }
@@ -658,6 +681,7 @@ impl Asking {
         input: String,
     ) -> BoxFuture<'_, Option<bool>> {
         let wait = self.next_id();
+        let topic = current_topic();
         let (answer, answered) = oneshot::channel();
         let id = {
             let mut waiting = self
@@ -671,7 +695,9 @@ impl Asking {
                         tool: asked,
                         input: with,
                         waits,
-                    } if asked == tool && same_input(with, &input) => Some((*id, waits)),
+                    } if card.topic == topic && asked == tool && same_input(with, &input) => {
+                        Some((*id, waits))
+                    }
                     _ => None,
                 });
             match shown {
@@ -689,6 +715,7 @@ impl Asking {
                                 input: input.clone(),
                                 waits: vec![(wait, answer)],
                             },
+                            topic: topic.clone(),
                             shown: false,
                         },
                     );
@@ -703,7 +730,7 @@ impl Asking {
             wait,
         };
         Box::pin(async move {
-            self.show_once(origin, id, tool, input).await;
+            self.show_once(origin, topic, id, tool, input).await;
             let ok = answered.await.ok();
             drop(pending);
             ok
@@ -734,18 +761,25 @@ impl Asking {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&id);
-        if held.is_none() {
+        let Some(card) = held else {
             return;
-        }
+        };
         self.decided
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, None);
-        self.app.lapsed(id);
+        self.app.lapsed(card.topic.as_deref(), id);
         self.rooms.decided(id, None);
     }
 
-    async fn show_once(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
+    async fn show_once(
+        &self,
+        origin: Option<Origin>,
+        topic: Option<String>,
+        id: u64,
+        tool: String,
+        input: String,
+    ) {
         let still = self.still().await;
         let first = self
             .waiting
@@ -754,15 +788,22 @@ impl Asking {
             .get_mut(&id)
             .is_some_and(|card| !std::mem::replace(&mut card.shown, true));
         if first {
-            self.show(origin, id, tool, input);
+            self.show(origin, topic, id, tool, input);
         }
         drop(still);
     }
 
-    fn show(&self, origin: Option<Origin>, id: u64, tool: String, input: String) {
+    fn show(
+        &self,
+        origin: Option<Origin>,
+        topic: Option<String>,
+        id: u64,
+        tool: String,
+        input: String,
+    ) {
         self.rooms.ask(origin, id, &tool, &input);
         let face = crate::asked::face(&tool, &input);
-        self.app.ask(id, tool, input, face);
+        self.app.ask(topic.as_deref(), id, tool, input, face);
     }
 }
 
@@ -824,6 +865,7 @@ impl Toolbox for Waits {
             return self.asking.run(call);
         }
         let id = self.asking.next_id();
+        let topic = current_topic();
         let ticket = self.asking.rooms.browser_asked(origin());
         let mut call = call;
         if let Ok(Value::Object(mut input)) = serde_json::from_str::<Value>(&call.input) {
@@ -835,7 +877,7 @@ impl Toolbox for Waits {
         let outcomes = self.outcomes.clone();
         tokio::spawn(async move {
             let tool = call.name.clone();
-            let text = match owner.run(call).await {
+            let text = match in_topic(topic.clone(), owner.run(call)).await {
                 Ok(output) => output.text,
                 Err(error) => format!("The card could not be shown or finished: {}", error.detail),
             };
@@ -845,6 +887,7 @@ impl Toolbox for Waits {
                 call: None,
                 tool,
                 text,
+                topic,
             });
         });
         Box::pin(async { Ok(ToolOutput::from(card_shown())) })
@@ -858,11 +901,11 @@ impl Waits {
             Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
         };
         let id = self.asking.next_id();
+        let topic = current_topic();
         let forms = Arc::clone(&self.forms);
         let outcomes = self.outcomes.clone();
         tokio::spawn(async move {
-            let text = forms
-                .run(id, asked)
+            let text = in_topic(topic.clone(), forms.run(id, asked))
                 .await
                 .unwrap_or_else(|error| format!("The card could not be shown: {error}"));
             let _ = outcomes.send(Outcome {
@@ -870,6 +913,7 @@ impl Waits {
                 call: None,
                 tool: call.name,
                 text,
+                topic,
             });
         });
         Box::pin(async { Ok(ToolOutput::from(form_shown())) })
@@ -996,6 +1040,7 @@ fn incoming(outcome: &Outcome) -> Option<Incoming> {
         audience: Audience::Owner,
         at: None,
         pc: None,
+        topic: outcome.topic.clone(),
     })
 }
 

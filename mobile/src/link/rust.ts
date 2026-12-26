@@ -2,6 +2,7 @@ import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
 import {
   ROUTINE,
+  TOPIC,
   type Ask,
   AskRow,
   Block,
@@ -47,6 +48,7 @@ import {
   SkillPage,
   Thread,
   Tone,
+  TopicInfo,
   Speaker,
   Undo,
 } from "./link";
@@ -358,13 +360,18 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     typeof who !== "string" ||
     typeof text !== "string" ||
     channel === DECISION ||
-    (channel === ROUTINE && who !== "dotori")
+    (channel === ROUTINE && who !== "dotori") ||
+    (channel === TOPIC && place.startsWith("reply:") && who !== "dotori")
   ) {
     return null;
   }
   const tagged = channel === ROUTINE ? DELIVERY.exec(text) : null;
   const told = tagged === null ? text : text.slice(tagged[0].length);
   const deliver = tagged?.[1] ?? null;
+  const label =
+    channel === TOPIC && who !== "dotori" && who.startsWith("topic:")
+      ? who.slice("topic:".length)
+      : undefined;
   return {
     id,
     speaker: who === "dotori" ? "assistant" : "owner",
@@ -372,6 +379,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
       channel,
       place,
       alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+      ...(label !== undefined && label !== "" ? { label } : {}),
     },
     text: told,
     files: [],
@@ -540,6 +548,16 @@ export function heardEvent(
   if (field(said, "kind") === "working") {
     return { kind: "working", busy: field(said, "busy") === true };
   }
+  if (field(said, "kind") === "topics") {
+    return {
+      kind: "topics",
+      list: topicsOf(said),
+      defaultUnread: field(said, "default_unread") === true,
+    };
+  }
+  if (field(said, "kind") === "topic") {
+    return { kind: "topic", topic: wordOrNull(said, "topic") };
+  }
   if (field(said, "kind") === "model_failed") {
     return failedOf(said);
   }
@@ -681,6 +699,7 @@ export function sayLine(
   quote: Quote | null,
   carried: readonly Carried[] = [],
   id: string | null = null,
+  topic: string | null = null,
 ): string {
   return JSON.stringify({
     kind: "say",
@@ -690,10 +709,51 @@ export function sayLine(
     ...(quote === null
       ? {}
       : { quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at } }),
+    ...(topic === null ? {} : { topic }),
   });
 }
 
 export const RETRY = JSON.stringify({ kind: "retry" });
+
+export function retryLine(topic: string | null = null): string {
+  return topic === null ? RETRY : JSON.stringify({ kind: "retry", topic });
+}
+
+export function openTopicLine(topic: string | null): string {
+  return JSON.stringify({
+    kind: "open_topic",
+    ...(topic === null ? {} : { topic }),
+  });
+}
+
+export function addTopicLine(name: string): string {
+  return JSON.stringify({ kind: "add_topic", name });
+}
+
+export function removeTopicLine(id: string): string {
+  return JSON.stringify({ kind: "remove_topic", id });
+}
+
+function topicsOf(said: object): readonly TopicInfo[] {
+  return listed(said, "list").flatMap((row) => {
+    const id = wordOrNull(row, "id");
+    const name = wordOrNull(row, "name");
+    if (id === null || id === "" || name === null || name === "") {
+      return [];
+    }
+    const lastAt = field(row, "last_at");
+    return [
+      {
+        id,
+        name,
+        preview: wordOrNull(row, "preview"),
+        lastAt:
+          typeof lastAt === "number" && Number.isFinite(lastAt) ? lastAt : null,
+        unread: field(row, "unread") === true,
+      },
+    ];
+  });
+}
 
 export const WATCH_SCREEN = JSON.stringify({ kind: "watch_screen" });
 
@@ -836,8 +896,15 @@ function settingsPageOf(said: unknown): SettingsPage {
   };
 }
 
-export function watchedLine(watched: boolean): string {
-  return JSON.stringify({ kind: "watched", watched });
+export function watchedLine(
+  watched: boolean,
+  topic: string | null = null,
+): string {
+  return JSON.stringify({
+    kind: "watched",
+    watched,
+    ...(topic === null ? {} : { topic }),
+  });
 }
 
 export function noticesLine(stays: boolean, push: Seat | null): string {
@@ -928,6 +995,9 @@ function findsOf(said: unknown): Finds {
                 to: countOf(field(mark, "to")),
               })),
               day: wordOrNull(row, "day"),
+              ...(wordOrNull(row, "topic") === null
+                ? {}
+                : { topic: wordOrNull(row, "topic") }),
             },
           ];
     }),
@@ -1224,14 +1294,14 @@ export function rustLink(line: WindowLine, read: Read): Link {
         receivers.delete(receive);
       };
     },
-    say(text, quote, carried, id) {
-      return line.say(sayLine(text, quote, carried, id));
+    say(text, quote, carried, id, topic = null) {
+      return line.say(sayLine(text, quote, carried, id, topic));
     },
     decide(id, ok) {
       return line.say(decideLine(id, ok));
     },
-    retry() {
-      return line.say(RETRY);
+    retry(topic = null) {
+      return line.say(retryLine(topic));
     },
     answerForm(id, values) {
       return line.say(fillLine(id, values));
@@ -1293,11 +1363,20 @@ export function rustLink(line: WindowLine, read: Read): Link {
     setSetting(part, row, value, was) {
       return line.say(setSettingLine(part, row, value, was));
     },
-    watched(watched) {
-      return line.say(watchedLine(watched));
+    watched(watched, topic = null) {
+      return line.say(watchedLine(watched, topic));
     },
     notices(stays, push) {
       return line.say(noticesLine(stays, push));
+    },
+    openTopic(topic) {
+      return line.say(openTopicLine(topic));
+    },
+    addTopic(name) {
+      return line.say(addTopicLine(name));
+    },
+    removeTopic(id) {
+      return line.say(removeTopicLine(id));
     },
     close() {
       receivers.clear();

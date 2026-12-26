@@ -25,10 +25,13 @@ pub(super) async fn fill_forms(
     }
 }
 
-/// Retries the last turn each time a window asks.
-pub(super) async fn retry_when_asked(mut asked: mpsc::UnboundedReceiver<()>, route: Arc<Route>) {
-    while asked.recv().await.is_some() {
-        route.retry().await;
+/// Retries the last turn of the requested topic each time a window asks.
+pub(super) async fn retry_when_asked(
+    mut asked: mpsc::UnboundedReceiver<Option<String>>,
+    route: Arc<Route>,
+) {
+    while let Some(topic) = asked.recv().await {
+        route.retry(topic).await;
     }
 }
 

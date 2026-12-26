@@ -124,6 +124,7 @@ impl Setup {
             .append(vec![Record {
                 at: UNIX_EPOCH + Duration::from_millis(AT_MS + self.said as u64 * 60_000),
                 entry,
+                topic: None,
             }])
             .await
             .expect("recorded");
@@ -914,6 +915,7 @@ async fn a_summary_is_followed_only_once_it_is_stored() {
             .append(vec![Record {
                 at: UNIX_EPOCH + Duration::from_millis(AT_MS + 120_000),
                 entry: summary,
+                topic: None,
             }])
             .await
     });

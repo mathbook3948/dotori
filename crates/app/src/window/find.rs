@@ -37,9 +37,11 @@ use crate::past::Past;
 use crate::past::Said;
 use crate::query::Query;
 use crate::routines::ROUTINE;
+use crate::topics::TOPIC;
 use crate::when::today;
 use crate::window::focus::FocusExt;
 use crate::window::focus::TabStopExt;
+use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CLOCK_ICON;
 use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::SEARCH_ICON;
@@ -85,6 +87,7 @@ enum State {
 pub(crate) struct FindView {
     record: PathBuf,
     zone: TimeZone,
+    topics: std::collections::HashMap<String, String>,
     input: Entity<TextInput>,
     focus: FocusHandle,
     query: Query,
@@ -117,6 +120,7 @@ impl FindView {
         Self {
             record,
             zone: TimeZone::system(),
+            topics: std::collections::HashMap::new(),
             input,
             focus: cx.focus_handle(),
             query: Query::default(),
@@ -130,6 +134,11 @@ impl FindView {
             wheel: Wheel::over(list.clone()),
             list,
         }
+    }
+
+    /// Updates the topic id -> display name lookup used on search hit rows.
+    pub(crate) fn set_topics(&mut self, topics: std::collections::HashMap<String, String>) {
+        self.topics = topics;
     }
 
     /// Shows the card again as it was left. What was said since then is looked for too.
@@ -256,6 +265,11 @@ impl FindView {
             return div().into_any_element();
         };
         let who = found::who(&said.line);
+        let topic = said
+            .topic
+            .as_deref()
+            .and_then(|id| self.topics.get(id))
+            .cloned();
         let icon = mark_of(&said.line);
         let (snippet, places) = found::snippet(&said.line, &self.found_for);
         let day = found::day(&said.line, &self.zone, today);
@@ -298,6 +312,11 @@ impl FindView {
                                     .text_color(theme.muted)
                             }))
                             .child(div().flex_1().min_w_0().child(line(who)))
+                            .children(
+                                topic.map(|topic| {
+                                    div().min_w_0().max_w(px(140.)).child(line(topic))
+                                }),
+                            )
                             .children(day.map(|day| div().flex_none().child(day))),
                     )
                     .child(line(snippet).marked(places, theme.selection.into()))
@@ -456,6 +475,7 @@ impl Render for FindView {
 fn mark_of(said: &ToWindow) -> Option<&'static str> {
     match said {
         ToWindow::Traffic { channel, .. } if channel == ROUTINE => Some(CLOCK_ICON),
+        ToWindow::Traffic { channel, .. } if channel == TOPIC => Some(BUBBLE_ICON),
         ToWindow::Traffic { channel, .. } => channel_icon(channel),
         _ => None,
     }

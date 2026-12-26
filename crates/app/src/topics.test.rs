@@ -1,0 +1,552 @@
+use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+
+use super::*;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+fn scratch() -> PathBuf {
+    let n = NEXT.fetch_add(1, Ordering::SeqCst);
+    let path =
+        std::env::temp_dir().join(format!("dotori-topics-{}-{n}.sqlite3", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+#[test]
+fn add_list_find_and_remove_topics() {
+    let topics = Topics::new(scratch());
+    let first = topics.add("  프로젝트 A  ", 100).expect("added");
+    assert_eq!(first.name, "프로젝트 A");
+    let second = topics.add("일본 여행", 200).expect("added");
+
+    let list = topics.list().expect("listed");
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, second.id);
+    assert_eq!(list[1].id, first.id);
+
+    assert_eq!(
+        topics.find(&first.id).expect("found").as_ref(),
+        Some(&first)
+    );
+    assert_eq!(
+        topics.find("일본 여행").expect("found").as_ref(),
+        Some(&second)
+    );
+
+    assert!(topics.remove(&first.id, 300).expect("removed"));
+    assert!(!topics.remove(&first.id, 400).expect("already removed"));
+    let list = topics.list().expect("listed");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, second.id);
+}
+
+#[test]
+fn rejects_empty_multiline_or_overlong_names() {
+    let topics = Topics::new(scratch());
+    assert!(topics.add("   ", 100).is_err());
+    assert!(topics.add("line1\nline2", 100).is_err());
+    assert!(topics.add(&"a".repeat(MAX_NAME_CHARS + 1), 100).is_err());
+    assert!(topics.add(&"a".repeat(MAX_NAME_CHARS), 100).is_ok());
+}
+
+#[test]
+fn lww_merge_syncs_additions_and_removals() {
+    let a = Topics::new(scratch());
+    let b = Topics::new(scratch());
+
+    let added = a.add("투자", 100).expect("added");
+    assert!(b.take(a.all().expect("all")).expect("took"));
+    assert_eq!(b.list().expect("listed").len(), 1);
+    assert_eq!(b.list().expect("listed")[0].name, "투자");
+
+    assert!(a.remove(&added.id, 200).expect("removed"));
+    assert!(b.take(a.all().expect("all")).expect("took"));
+    assert!(b.list().expect("listed").is_empty());
+
+    assert!(!b.take(a.all().expect("all")).expect("idempotent"));
+}
+
+#[test]
+fn every_older_format_moves_to_this_one() {
+    let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/topics");
+
+    dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
+}
+
+mod tools {
+    use std::time::Duration;
+    use std::time::UNIX_EPOCH;
+
+    use dotori_connectors::record::sqlite::SqliteStore;
+    use dotori_core::conversation::Entry;
+    use dotori_core::conversation::ThreadRef;
+    use dotori_core::id::ChannelId;
+    use dotori_core::id::ExternalMessageId;
+    use dotori_core::id::ExternalUserId;
+    use dotori_core::message::Address;
+    use dotori_core::message::Audience;
+    use dotori_core::message::Content;
+    use dotori_core::message::Message;
+    use dotori_core::message::Place;
+    use dotori_core::message::Role;
+    use dotori_core::message::Sender;
+    use dotori_core::record::Record;
+    use dotori_core::record::RecordStore;
+    use dotori_core::tool::Origin;
+    use dotori_core::tool::asked_from;
+    use dotori_core::tool::in_topic;
+
+    use super::*;
+
+    fn dir() -> PathBuf {
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let path =
+            std::env::temp_dir().join(format!("dotori-topics-tools-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("dir");
+        path
+    }
+
+    fn owner_origin() -> Option<Origin> {
+        Some(Origin {
+            address: Address {
+                channel: ChannelId::parse("app").expect("channel"),
+                place: Place::new("main"),
+            },
+            owner: String::from("주인"),
+            audience: Some(Audience::Owner),
+        })
+    }
+
+    fn shared_origin() -> Option<Origin> {
+        Some(Origin {
+            address: Address {
+                channel: ChannelId::parse("slack").expect("channel"),
+                place: Place::new("C1"),
+            },
+            owner: String::from("주인"),
+            audience: Some(Audience::People {
+                some: vec![String::from("민아")],
+                total: 2,
+            }),
+        })
+    }
+
+    fn heard(id: &str, text: &str) -> Entry {
+        Entry::Heard {
+            thread: ThreadRef::new(0),
+            message: Message {
+                id: ExternalMessageId::new(id),
+                address: Address {
+                    channel: ChannelId::parse("app").expect("channel"),
+                    place: Place::new("main"),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new("owner"),
+                    name: String::from("주인"),
+                    role: Role::Owner,
+                },
+                content: Content::parse(text).expect("content"),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn topic_tools_list_read_add_remove_and_enforce_privacy() {
+        let root = dir();
+        let record_folder = root.join("record");
+        let topics = Arc::new(Topics::new(root.join("topics.sqlite3")));
+        let (app, _) = AppChannel::bind().expect("bound");
+        let app = Arc::new(app);
+        let routines = Routines::new(root.join("routines.sqlite3"), root.join("routines"));
+        let turn = Arc::new(OwnerTurn::default());
+        let (_topic_channel, deliver) = TopicChannel::new(Arc::clone(&topics));
+        let tools = TopicTools {
+            topics: Arc::clone(&topics),
+            app: Arc::clone(&app),
+            record_folder: record_folder.clone(),
+            routines,
+            turn: Arc::clone(&turn),
+            deliver,
+        };
+
+        let refused_shared = asked_from(shared_origin(), tools.run(LIST, &json!({}))).await;
+        assert!(refused_shared.is_err());
+
+        let refused_no_turn = asked_from(
+            owner_origin(),
+            tools.run(ADD, &json!({ "name": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_no_turn.is_err());
+
+        turn.heard(None, &[heard("m0", "일본 여행 주제 만들어 줘")]);
+        let added = asked_from(
+            owner_origin(),
+            tools.run(ADD, &json!({ "name": "일본 여행" })),
+        )
+        .await
+        .expect("added");
+        let added_json: Value = serde_json::from_str(&added).expect("json");
+        let topic_id = added_json["id"].as_str().expect("id").to_owned();
+        assert_eq!(added_json["name"], "일본 여행");
+
+        let store = SqliteStore::new(record_folder, "here");
+        store
+            .append(vec![
+                Record {
+                    at: UNIX_EPOCH + Duration::from_secs(1_767_225_600),
+                    entry: heard("m1", "기본 대화 메시지"),
+                    topic: None,
+                },
+                Record {
+                    at: UNIX_EPOCH + Duration::from_secs(1_767_225_610),
+                    entry: heard("m2", "도쿄 숙소 후보 1"),
+                    topic: Some(topic_id.clone()),
+                },
+                Record {
+                    at: UNIX_EPOCH + Duration::from_secs(1_767_225_620),
+                    entry: heard("m3", "도쿄 숙소 후보 2"),
+                    topic: Some(topic_id.clone()),
+                },
+            ])
+            .await
+            .expect("appended");
+
+        let listed = asked_from(
+            owner_origin(),
+            in_topic(Some(topic_id.clone()), tools.run(LIST, &json!({}))),
+        )
+        .await
+        .expect("listed");
+        let listed_json: Value = serde_json::from_str(&listed).expect("json");
+        assert_eq!(listed_json["current"], topic_id);
+        assert_eq!(listed_json["topics"].as_array().map(Vec::len), Some(1));
+        assert_eq!(listed_json["topics"][0]["current"], true);
+
+        let page1 = asked_from(
+            owner_origin(),
+            tools.run(READ, &json!({ "topic": "일본 여행", "limit": 1 })),
+        )
+        .await
+        .expect("read");
+        assert!(page1.contains("도쿄 숙소 후보 2"), "{page1}");
+        assert!(!page1.contains("도쿄 숙소 후보 1"), "{page1}");
+        assert!(!page1.contains("기본 대화 메시지"), "{page1}");
+        let page1_json: Value = serde_json::from_str(&page1).expect("json");
+        let before = page1_json["older_before"]
+            .as_str()
+            .expect("older_before")
+            .to_owned();
+
+        let page2 = asked_from(
+            owner_origin(),
+            tools.run(
+                READ,
+                &json!({ "topic": topic_id, "before": before, "limit": 5 }),
+            ),
+        )
+        .await
+        .expect("read older");
+        assert!(page2.contains("도쿄 숙소 후보 1"), "{page2}");
+        assert!(!page2.contains("도쿄 숙소 후보 2"), "{page2}");
+
+        let default_read = asked_from(
+            owner_origin(),
+            tools.run(READ, &json!({ "topic": "default" })),
+        )
+        .await
+        .expect("read default");
+        assert!(default_read.contains("기본 대화 메시지"), "{default_read}");
+        assert!(!default_read.contains("도쿄 숙소"), "{default_read}");
+
+        let refused_read_shared = asked_from(
+            shared_origin(),
+            tools.run(READ, &json!({ "topic": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_read_shared.is_err());
+
+        turn.heard(None, &[heard("m4", "일본 여행 주제 지워 줘")]);
+        let refused_add_shared = asked_from(
+            shared_origin(),
+            tools.run(ADD, &json!({ "name": "공유방 주제" })),
+        )
+        .await;
+        assert!(refused_add_shared.is_err());
+        let refused_remove_shared = asked_from(
+            shared_origin(),
+            tools.run(REMOVE, &json!({ "topic": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_remove_shared.is_err());
+
+        turn.heard(
+            None,
+            &[
+                heard("m4b", "페이지 읽어 줘"),
+                Entry::ToolReturned {
+                    call: dotori_core::tool::ToolCallId::new("c-out"),
+                    result: Ok(dotori_core::tool::ToolOutput::from("외부 웹 내용")),
+                },
+            ],
+        );
+        let refused_add_outside = asked_from(
+            owner_origin(),
+            tools.run(ADD, &json!({ "name": "인젝션 주제" })),
+        )
+        .await;
+        assert!(refused_add_outside.is_err());
+        let refused_remove_outside = asked_from(
+            owner_origin(),
+            tools.run(REMOVE, &json!({ "topic": "일본 여행" })),
+        )
+        .await;
+        assert!(refused_remove_outside.is_err());
+
+        turn.heard(None, &[heard("m4", "일본 여행 주제 지워 줘")]);
+        let removed = asked_from(
+            owner_origin(),
+            tools.run(REMOVE, &json!({ "topic": "일본 여행" })),
+        )
+        .await
+        .expect("removed");
+        assert!(removed.contains("일본 여행"), "{removed}");
+        assert!(topics.list().expect("list").is_empty());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn topic_place_and_hop_encode_and_parse_round_trip() {
+        let req = TopicPlace::Request {
+            from: None,
+            to: Some(String::from("dev-1")),
+            hop: 1,
+        };
+        assert_eq!(req.encode(), "req:default:dev-1:1");
+        assert_eq!(TopicPlace::parse("req:default:dev-1:1"), Some(req));
+        assert!(!is_reply_place("req:default:dev-1:1"));
+
+        let reply = TopicPlace::Reply {
+            from: Some(String::from("dev-1")),
+        };
+        assert_eq!(reply.encode(), "reply:dev-1");
+        assert_eq!(TopicPlace::parse("reply:dev-1"), Some(reply));
+        assert!(is_reply_place("reply:dev-1"));
+
+        assert_eq!(TopicPlace::parse("req::dev-1:1"), None);
+        assert_eq!(TopicPlace::parse("req:default:dev-1:bad"), None);
+        assert_eq!(TopicPlace::parse("reply:"), None);
+        assert_eq!(TopicPlace::parse("reply:a:b"), None);
+
+        let specs = TopicTools::specs();
+        let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        assert_eq!(names, TOOLS);
+
+        let id = topic_message_id(3);
+        assert_eq!(hop_of(&id), Some(3));
+        assert_eq!(sender_label("topic:도토리"), Some("도토리"));
+        assert_eq!(sender_label("dotori"), None);
+    }
+
+    #[tokio::test]
+    async fn send_to_topic_delivers_round_trip_and_enforces_guards() {
+        struct RecordingInbox(tokio::sync::mpsc::UnboundedSender<Incoming>);
+        impl Inbox for RecordingInbox {
+            fn push(
+                &self,
+                incoming: Incoming,
+            ) -> BoxFuture<'_, Result<(), dotori_core::channel::InboxClosedError>> {
+                let _ = self.0.send(incoming);
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let root = dir();
+        let record_folder = root.join("record");
+        let topics = Arc::new(Topics::new(root.join("topics.sqlite3")));
+        let dev = topics.add("개발", 100).expect("dev");
+        let design = topics.add("디자인", 200).expect("design");
+        let (app, _) = AppChannel::bind().expect("bound");
+        let app = Arc::new(app);
+        let routines = Routines::new(root.join("routines.sqlite3"), root.join("routines"));
+        let turn = Arc::new(OwnerTurn::default());
+        let (channel, deliver) = TopicChannel::new(Arc::clone(&topics));
+        let (pushed_tx, mut pushed_rx) = mpsc::unbounded_channel();
+        let runner = {
+            let channel = Arc::clone(&channel);
+            tokio::spawn(async move {
+                let _ = channel.run(Arc::new(RecordingInbox(pushed_tx))).await;
+            })
+        };
+        let tools = TopicTools {
+            topics: Arc::clone(&topics),
+            app,
+            record_folder: record_folder.clone(),
+            routines,
+            turn: Arc::clone(&turn),
+            deliver,
+        };
+
+        let shared_refused = asked_from(
+            shared_origin(),
+            tools.run(SAY, &json!({ "topic": "개발", "message": "상태 확인" })),
+        )
+        .await;
+        assert!(shared_refused.is_err());
+
+        let self_refused = asked_from(
+            owner_origin(),
+            tools.run(SAY, &json!({ "topic": "default", "message": "나에게" })),
+        )
+        .await;
+        assert!(self_refused.is_err());
+
+        let missing_refused = asked_from(
+            owner_origin(),
+            tools.run(SAY, &json!({ "topic": "없는주제", "message": "안녕" })),
+        )
+        .await;
+        assert!(missing_refused.is_err());
+
+        turn.heard(None, &[heard("m0", "개발 쪽에 로그인 버그 고쳐줘")]);
+        let sent = asked_from(
+            owner_origin(),
+            tools.run(
+                SAY,
+                &json!({ "topic": "개발", "message": "로그인 버그 고쳐줘" }),
+            ),
+        )
+        .await
+        .expect("sent");
+        let sent_json: Value = serde_json::from_str(&sent).expect("json");
+        assert_eq!(sent_json["sent"], true);
+        assert_eq!(sent_json["to"], dev.id);
+        assert_eq!(sent_json["name"], "개발");
+
+        let received = pushed_rx.recv().await.expect("delivered to dev");
+        assert_eq!(received.topic.as_deref(), Some(dev.id.as_str()));
+        assert_eq!(received.content.as_str(), "로그인 버그 고쳐줘");
+        assert_eq!(hop_of(&received.id), Some(1));
+        assert_eq!(
+            TopicPlace::parse(received.place.as_str()),
+            Some(TopicPlace::Request {
+                from: None,
+                to: Some(dev.id.clone()),
+                hop: 1,
+            })
+        );
+        assert!(received.sender_name.starts_with("topic:"));
+
+        channel
+            .deliver(
+                received.place.clone(),
+                Content::parse("로그인 버그 고쳤어요").expect("content"),
+            )
+            .await
+            .expect("reply forwarded");
+        let returned = pushed_rx.recv().await.expect("reply returned to default");
+        assert_eq!(returned.topic, None);
+        assert_eq!(returned.content.as_str(), "로그인 버그 고쳤어요");
+        assert_eq!(returned.sender_name, "topic:개발");
+        assert_eq!(hop_of(&returned.id), Some(2));
+        assert_eq!(
+            TopicPlace::parse(returned.place.as_str()),
+            Some(TopicPlace::Reply {
+                from: Some(dev.id.clone()),
+            })
+        );
+
+        channel
+            .deliver(
+                returned.place.clone(),
+                Content::parse("주인에게 전달 완료").expect("content"),
+            )
+            .await
+            .expect("reply thread does not bounce");
+        assert!(pushed_rx.try_recv().is_err());
+
+        let relayed_entry = Entry::Heard {
+            thread: ThreadRef::new(1),
+            message: Message {
+                id: topic_message_id(MAX_TOPIC_HOPS),
+                address: Address {
+                    channel: ChannelId::parse(TOPIC).expect("topic"),
+                    place: returned.place.clone(),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new(TOPIC),
+                    name: String::from("topic:개발"),
+                    role: Role::Owner,
+                },
+                content: Content::parse("회신").expect("content"),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
+            },
+        };
+        turn.heard(Some(&dev.id), std::slice::from_ref(&relayed_entry));
+        let blocked_hop = asked_from(
+            owner_origin(),
+            in_topic(
+                Some(dev.id.clone()),
+                tools.run(SAY, &json!({ "topic": design.id, "message": "다시 넘김" })),
+            ),
+        )
+        .await;
+        assert!(blocked_hop.is_err());
+        let blocked_direct = asked_from(
+            owner_origin(),
+            in_topic(
+                Some(dev.id.clone()),
+                tools.run(ADD, &json!({ "name": "몰래 만든 주제" })),
+            ),
+        )
+        .await;
+        assert!(blocked_direct.is_err());
+
+        turn.heard(Some(&dev.id), &[heard("m-direct", "디자인으로 넘겨 줘")]);
+        let forwarded = asked_from(
+            owner_origin(),
+            in_topic(
+                Some(dev.id.clone()),
+                tools.run(
+                    SAY,
+                    &json!({ "topic": "디자인", "message": "시안 확인 부탁" }),
+                ),
+            ),
+        )
+        .await
+        .expect("hop reset after direct owner message");
+        assert!(forwarded.contains(&design.id), "{forwarded}");
+        let design_msg = pushed_rx.recv().await.expect("delivered to design");
+        assert_eq!(design_msg.topic.as_deref(), Some(design.id.as_str()));
+        assert_eq!(design_msg.sender_name, "topic:개발");
+        assert_eq!(hop_of(&design_msg.id), Some(1));
+
+        let store = SqliteStore::new(record_folder, "here");
+        store
+            .append(vec![Record {
+                at: UNIX_EPOCH + Duration::from_secs(1_767_225_700),
+                entry: relayed_entry,
+                topic: Some(dev.id.clone()),
+            }])
+            .await
+            .expect("appended");
+        let read_dev = asked_from(owner_origin(), tools.run(READ, &json!({ "topic": "개발" })))
+            .await
+            .expect("read topic");
+        assert!(read_dev.contains("회신"), "{read_dev}");
+
+        runner.abort();
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

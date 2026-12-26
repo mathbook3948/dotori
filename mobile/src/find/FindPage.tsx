@@ -151,6 +151,11 @@ function Hits({
 
 function Row({ hit, styles }: { readonly hit: Hit; readonly styles: Sheet }) {
   const router = useRouter();
+  const topic =
+    hit.topic === undefined || hit.topic === null || hit.topic === ""
+      ? null
+      : hit.topic;
+  const speaker = topic === null ? hit.who : `${hit.who}, ${topic}`;
 
   function opened() {
     tick();
@@ -164,8 +169,8 @@ function Row({ hit, styles }: { readonly hit: Hit; readonly styles: Sheet }) {
       accessibilityRole="button"
       accessibilityLabel={
         hit.day === null
-          ? `${hit.who}, ${hit.text}`
-          : `${hit.who}, ${hit.day}, ${hit.text}`
+          ? `${speaker}, ${hit.text}`
+          : `${speaker}, ${hit.day}, ${hit.text}`
       }
       onPress={opened}
       style={styles.findHit}
@@ -174,6 +179,11 @@ function Row({ hit, styles }: { readonly hit: Hit; readonly styles: Sheet }) {
         <Text numberOfLines={1} style={styles.findHitWho}>
           {hit.who}
         </Text>
+        {topic === null ? null : (
+          <Text numberOfLines={1} style={styles.findHitTopic}>
+            {topic}
+          </Text>
+        )}
         {hit.day === null ? null : (
           <Text style={styles.findHitDay}>{hit.day}</Text>
         )}

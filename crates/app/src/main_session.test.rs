@@ -43,6 +43,7 @@ fn said(text: &str) -> Incoming {
         audience: Audience::Owner,
         at: None,
         pc: Some(String::from("집")),
+        topic: None,
     }
 }
 
@@ -318,7 +319,7 @@ mod two_pcs {
     }
 
     fn replies(app: &AppChannel) -> Vec<String> {
-        app.backlog()
+        app.backlog(None)
             .lines
             .iter()
             .filter_map(|line| match serde_json::from_str(line) {
@@ -489,18 +490,18 @@ mod two_pcs {
     #[tokio::test]
     async fn a_pc_that_links_while_dotori_is_at_work_shows_it_at_work() {
         let main_app = app();
-        main_app.working(true);
+        main_app.working(None, true);
         let later_app = app();
 
         let pcs = two_pcs(Arc::clone(&main_app), later_app, &[]).await;
 
         until("the later PC shows dotori at work", || {
-            pcs.later_app.is_working()
+            pcs.later_app.is_working(None)
         })
         .await;
-        main_app.working(false);
+        main_app.working(None, false);
         until("the later PC shows dotori done", || {
-            !pcs.later_app.is_working()
+            !pcs.later_app.is_working(None)
         })
         .await;
     }
@@ -523,13 +524,13 @@ mod two_pcs {
         };
         assert!(hear(&later, &later_app, &later_route, &heard).await);
         assert!(
-            !later_app.is_working(),
+            !later_app.is_working(None),
             "while this PC answers, another PC's work does not show here"
         );
 
         later_app.answerer_changed(Answerer::Pc(peer));
         assert!(
-            later_app.is_working(),
+            later_app.is_working(None),
             "once this PC yields to that peer, what the peer told already shows"
         );
     }
@@ -563,7 +564,7 @@ mod two_pcs {
         })
         .await;
         assert_eq!(replies(&main_app), replies(&pcs.later_app));
-        assert!(pcs.later_app.own_lines().is_empty());
+        assert!(pcs.later_app.own_lines(None).is_empty());
     }
 
     #[tokio::test]
@@ -655,7 +656,7 @@ mod two_pcs {
     }
 
     fn shown(app: &AppChannel, wanted: &str) -> usize {
-        app.backlog()
+        app.backlog(None)
             .lines
             .iter()
             .filter(|line| {

@@ -1,5 +1,12 @@
 import type { Ionicons } from "@expo/vector-icons";
-import { ROUTINE, type Origin, type Room, type Speaker } from "../link/link";
+import {
+  ROUTINE,
+  TOPIC,
+  type Origin,
+  type Room,
+  type Speaker,
+  type TopicInfo,
+} from "../link/link";
 import { filled, words as kept } from "../words";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
@@ -9,6 +16,7 @@ const LOGOS: ReadonlyMap<string, Glyph> = new Map<string, Glyph>([
   ["discord", "logo-discord"],
   ["telegram", "paper-plane-outline"],
   ["routine", "alarm-outline"],
+  ["topic", "chatbubble-outline"],
 ]);
 
 export function logoOf(channel: string): Glyph | null {
@@ -22,6 +30,7 @@ type OriginWords = {
   readonly sentFrom: string;
   readonly directRoom: string;
   readonly threadRoom: string;
+  readonly topics?: string;
 };
 
 const APPS: ReadonlyMap<string, string> = new Map([
@@ -67,11 +76,54 @@ export type Head =
     }
   | { readonly kind: "room"; readonly said: string };
 
+function peerKeyOf(place: string): string | null {
+  if (place.startsWith("req:")) {
+    const parts = place.split(":");
+    const from = parts[1];
+    return parts.length === 4 && from !== undefined && from !== ""
+      ? from
+      : null;
+  }
+  if (place.startsWith("reply:")) {
+    const key = place.slice("reply:".length);
+    return key !== "" && !key.includes(":") ? key : null;
+  }
+  return null;
+}
+
+function topicPeerName(
+  origin: Origin,
+  topics: readonly TopicInfo[],
+  assistantName: string,
+  fallback: string,
+): string {
+  const key = peerKeyOf(origin.place);
+  if (key === "default" && assistantName !== "") {
+    return assistantName;
+  }
+  if (key !== null && key !== "default") {
+    const found = topics.find((topic) => topic.id === key);
+    if (found !== undefined) {
+      return found.name;
+    }
+  }
+  if (
+    origin.label !== undefined &&
+    origin.label !== null &&
+    origin.label !== ""
+  ) {
+    return origin.label;
+  }
+  return fallback;
+}
+
 export function headOf(
   origin: Origin,
   speaker: Speaker,
   room: Room | null,
   words: OriginWords = kept,
+  topics: readonly TopicInfo[] = [],
+  assistantName = "",
 ): Head {
   if (origin.channel === ROUTINE) {
     return {
@@ -81,6 +133,23 @@ export function headOf(
         origin.alsoTo === null
           ? null
           : filled(words.alsoSent, { name: appName(origin.alsoTo, words) }),
+    };
+  }
+  if (origin.channel === TOPIC) {
+    const name = topicPeerName(
+      origin,
+      topics,
+      assistantName,
+      words.topics ?? kept.topics,
+    );
+    if (origin.place.startsWith("reply:")) {
+      return { kind: "routine", name, also: null };
+    }
+    return {
+      kind: "room",
+      said: filled(speaker === "owner" ? words.sentFrom : words.sentTo, {
+        name,
+      }),
     };
   }
   const name = roomName(origin.channel, room, words);

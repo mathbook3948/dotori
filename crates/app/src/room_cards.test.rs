@@ -378,7 +378,7 @@ async fn the_owners_press_decides_as_a_window_would_and_the_card_says_who() {
         decided.map(|decided| (decided.id, decided.ok)),
         Some((7, true))
     );
-    desk.app.decided(7, true);
+    desk.app.decided(None, 7, true);
 
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
@@ -410,11 +410,11 @@ async fn the_first_answer_wins_and_a_second_press_is_ignored() {
         Some((7, false))
     );
 
-    desk.app.decided(8, false);
+    desk.app.decided(None, 8, false);
     let (_, _, said) = desk.settled().await;
     assert_eq!(said, "김민지 님이 거절했어요");
     desk.press(&second, 1, "2");
-    desk.app.decided(7, false);
+    desk.app.decided(None, 7, false);
     let (posted, _, said) = desk.settled().await;
     assert_eq!(
         (posted.message.as_str(), said.as_str()),
@@ -442,7 +442,7 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
     desk.posted().await;
     desk.posted().await;
 
-    desk.app.lapsed(7);
+    desk.app.lapsed(None, 7);
     assert_eq!(
         desk.settled().await.2,
         "요청이 만료됐어요. 다시 부탁해 보세요."
@@ -754,7 +754,7 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
             .map(|decided| (decided.id, decided.ok)),
         Some((7, true))
     );
-    desk.app.decided(7, true);
+    desk.app.decided(None, 7, true);
     let mut settled = [desk.settled().await, desk.settled().await];
     settled.sort_by(|one, other| one.0.message.cmp(&other.0.message));
     assert_eq!(settled[0].1.as_ref(), Some(&card));
@@ -848,6 +848,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
     time::sleep(Duration::from_millis(20)).await;
     for _ in 0..3 {
         let _ = published.send(Published {
+            topic: None,
             line: String::from("{}"),
             origin: None,
             seq: 0,
@@ -934,9 +935,9 @@ async fn the_owners_press_tries_again_and_the_card_says_who_did() {
     desk.press(&card, 0, "1");
     assert_eq!(
         time::timeout(WAIT, retries.recv()).await.expect("in time"),
-        Some(())
+        Some(None)
     );
-    desk.app.retried();
+    desk.app.retried(None);
 
     let (posted, kept, said) = desk.settled().await;
     assert_eq!(posted.message, "1");
@@ -956,7 +957,7 @@ async fn a_second_press_of_the_same_card_tries_again_only_once() {
 
     assert_eq!(
         time::timeout(WAIT, retries.recv()).await.expect("in time"),
-        Some(())
+        Some(None)
     );
     time::sleep(Duration::from_millis(50)).await;
     assert!(retries.try_recv().is_err());
@@ -969,7 +970,7 @@ async fn a_try_from_the_window_settles_the_rooms_card_too() {
     desk.cards.failed(from("slack"), Failure::Busy);
     desk.posted().await;
 
-    desk.app.retried();
+    desk.app.retried(None);
 
     assert_eq!(desk.settled().await.2, "김민지 님이 다시 시도했어요");
 }
@@ -1005,12 +1006,14 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
         desk.app.take_backlog(
             "main",
             dotori_connectors::channel::app::Backlog {
+                topic: None,
                 run: String::from("r1"),
                 lines: Vec::new(),
                 seq: 0,
             },
         );
         desk.app.show_line(
+            None,
             &serde_json::to_string(&line).expect("json"),
             "main",
             "r1",

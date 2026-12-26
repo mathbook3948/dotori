@@ -85,7 +85,9 @@ impl ChatView {
                 .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                     match remedy {
                         Remedy::Retry => {
-                            let _ = view.say.send(FromWindow::Retry);
+                            let _ = view.say.send(FromWindow::Retry {
+                                topic: view.topic.clone(),
+                            });
                         }
                         Remedy::Settings => view.open_settings(Some(Part::Model), window, cx),
                     }

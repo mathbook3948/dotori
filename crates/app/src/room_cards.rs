@@ -411,7 +411,7 @@ impl RoomCards {
             }
         };
         match answer {
-            Some(Answer::Retry) => self.app.retry(),
+            Some(Answer::Retry) => self.app.retry(None),
             Some(Answer::Call { id, ok }) => self.app.decide(id, ok),
             Some(Answer::LogIn {
                 card,

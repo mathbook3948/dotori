@@ -53,10 +53,9 @@ impl Platform for Recorded {
 fn watching(watched: bool) -> (Notices, Arc<Recorded>) {
     speak(Language::Korean);
     let platform = Arc::new(Recorded::default());
-    (
-        Notices::new(Arc::clone(&platform) as Arc<dyn Platform>, watched),
-        platform,
-    )
+    let mut notices = Notices::new(Arc::clone(&platform) as Arc<dyn Platform>);
+    notices.watched(watched);
+    (notices, platform)
 }
 
 fn reply(text: &str) -> ToWindow {
@@ -320,6 +319,12 @@ async fn a_click_opens_the_window_at_what_the_notification_was_about() {
 async fn revealed(
     lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>>,
 ) -> Option<Spot> {
+    revealed_with_topic(lines).await.map(|(spot, _)| spot)
+}
+
+async fn revealed_with_topic(
+    lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>>,
+) -> Option<(Spot, Option<String>)> {
     loop {
         let line = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
             .await
@@ -327,9 +332,88 @@ async fn revealed(
             .expect("read")
             .expect("a line");
         match serde_json::from_str(&line) {
-            Ok(ToWindow::Reveal { at }) => return Some(at),
+            Ok(ToWindow::Reveal { at, topic }) => return Some((at, topic)),
             Ok(ToWindow::Working { .. }) => {}
             other => panic!("not a reveal: {other:?}"),
         }
     }
+}
+
+#[tokio::test]
+async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click() {
+    let (mut notices, platform) = watching(false);
+    notices.line_in(Some("work"), &reply("업무 답변"));
+    notices.line_in(Some("work"), &ask(9));
+    notices.line_in(Some("work"), &ToWindow::Decided { id: 9, ok: true });
+    let name = identity::name();
+    assert_eq!(
+        platform.take(),
+        [
+            shown("topic:work:reply", &name, "업무 답변"),
+            shown(
+                "topic:work:ask:9",
+                asked::title("send_email"),
+                "팀에 메일을 보내요"
+            ),
+            Event::Withdraw(String::from("topic:work:ask:9")),
+        ]
+    );
+    assert_eq!(
+        parse_tag("topic:work:ask:9"),
+        Some((Some(String::from("work")), Topic::Ask(9)))
+    );
+    assert_eq!(parse_tag("topic::reply"), None);
+
+    let (app, door) = AppChannel::bind().expect("bind");
+    let app = Arc::new(app);
+    let _channel = tokio::spawn({
+        let app = Arc::clone(&app);
+        async move {
+            let _ = app.run(Arc::new(Nobody)).await;
+        }
+    });
+    let stream = door.dial().await.expect("dial");
+    let (read, mut write) = stream.into_split();
+    let hello = serde_json::to_string(&Hello::default()).expect("json");
+    write
+        .write_all(format!("{hello}\n").as_bytes())
+        .await
+        .expect("sent");
+    let mut lines = tokio::io::BufReader::new(read).lines();
+    loop {
+        let line = lines.next_line().await.expect("read").expect("a line");
+        if matches!(serde_json::from_str(&line), Ok(ToWindow::Live { .. })) {
+            break;
+        }
+    }
+    click(&app, "topic:work:ask:9");
+    assert_eq!(
+        revealed_with_topic(&mut lines).await,
+        Some((Spot::Ask { id: 9 }, Some(String::from("work"))))
+    );
+}
+
+#[test]
+fn watching_one_topic_still_notifies_other_topics_and_withdraws_selectively() {
+    let (mut notices, platform) = watching(false);
+    notices.line_if_unwatched(None, &reply("기본 답"), true);
+    notices.line_if_unwatched(Some("work"), &reply("업무 답"), false);
+    notices.line_if_unwatched(Some("home"), &reply("집 답"), false);
+    let name = identity::name();
+    assert_eq!(
+        platform.take(),
+        [
+            shown("topic:work:reply", &name, "업무 답"),
+            shown("topic:home:reply", &name, "집 답"),
+        ]
+    );
+
+    notices.withdraw_watched(|topic| topic == Some("work"));
+    assert_eq!(
+        platform.take(),
+        [Event::Withdraw(String::from("topic:work:reply"))]
+    );
+
+    notices.withdraw_watched(|topic| topic == Some("home"));
+    assert_eq!(platform.take(), [Event::WithdrawAll]);
 }

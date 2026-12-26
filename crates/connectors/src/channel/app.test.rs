@@ -119,6 +119,7 @@ impl Window {
             carried: Vec::new(),
             text: text.to_owned(),
             id: None,
+            topic: None,
         })
         .expect("json");
         send(&mut self.write, &line).await.expect("sent");
@@ -245,6 +246,7 @@ async fn a_window_on_this_pc_cannot_carry_files_over() {
         }],
         text: String::from("carried"),
         id: None,
+        topic: None,
     })
     .expect("json");
     send(&mut window.write, &line).await.expect("sent");
@@ -273,6 +275,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             },
             who: String::from("Alice"),
             text: String::from("ping"),
+            topic: None,
         })
         .await
         .expect("shown");
@@ -306,7 +309,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
 #[tokio::test]
 async fn windows_hear_when_dotori_starts_and_stops_working() {
     let (channel, address, _inbox) = start().await;
-    channel.working(true);
+    channel.working(None, true);
     let mut window = Window::open(&address).await;
 
     assert_eq!(
@@ -319,7 +322,7 @@ async fn windows_hear_when_dotori_starts_and_stops_working() {
     };
     assert!(at >= before - 60_000 && at <= dotori_core::clock::now_ms());
 
-    channel.working(false);
+    channel.working(None, false);
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Working { busy: false })
@@ -333,32 +336,32 @@ fn pc(key: &str) -> Answerer {
 #[tokio::test]
 async fn work_shows_as_the_pc_that_answers_now_told_it_in_whichever_order_they_come() {
     let (channel, _address, _inbox) = start().await;
-    channel.working(true);
-    assert!(channel.is_working(), "alone, this PC answers");
+    channel.working(None, true);
+    assert!(channel.is_working(None), "alone, this PC answers");
 
-    channel.working_elsewhere("first", true);
+    channel.working_elsewhere("first", None, true);
     channel.answerer_changed(pc("first"));
-    assert!(channel.is_working(), "told before the PC was named");
+    assert!(channel.is_working(None), "told before the PC was named");
 
     channel.answerer_changed(pc("second"));
-    assert!(!channel.is_working(), "another PC answers now");
-    channel.working_elsewhere("first", true);
-    assert!(!channel.is_working(), "a late word of the PC before");
-    channel.working_elsewhere("second", true);
-    assert!(channel.is_working());
+    assert!(!channel.is_working(None), "another PC answers now");
+    channel.working_elsewhere("first", None, true);
+    assert!(!channel.is_working(None), "a late word of the PC before");
+    channel.working_elsewhere("second", None, true);
+    assert!(channel.is_working(None));
 
     channel.answerer_changed(Answerer::Nobody);
-    assert!(!channel.is_working(), "no PC answers");
+    assert!(!channel.is_working(None), "no PC answers");
     channel.answerer_changed(pc("second"));
-    assert!(channel.is_working(), "the same PC answers again");
+    assert!(channel.is_working(None), "the same PC answers again");
 
     channel.answerer_changed(Answerer::Here);
     assert!(
-        !channel.is_working(),
+        !channel.is_working(None),
         "what this PC told before it lost its turn"
     );
-    channel.working(true);
-    assert!(channel.is_working());
+    channel.working(None, true);
+    assert!(channel.is_working(None));
 }
 
 fn persona(name: &str) -> Persona {
@@ -399,7 +402,7 @@ async fn a_window_hears_the_assistant_as_it_joins_and_again_once_it_changes() {
 #[tokio::test]
 async fn windows_hear_again_whether_dotori_works_while_nothing_changes() {
     let (channel, address, _inbox) = start_telling_every(Duration::from_millis(50)).await;
-    channel.working(true);
+    channel.working(None, true);
     let mut window = Window::open(&address).await;
     assert_eq!(
         window.next_raw().await,
@@ -499,7 +502,8 @@ async fn a_window_that_cannot_prove_the_secret_never_gets_in() {
 async fn message_ids_never_repeat() {
     let (channel, _address, _inbox) = start().await;
 
-    let words = |text| channel.incoming(None, Content::parse(text).expect("words"), None, None);
+    let words =
+        |text| channel.incoming(None, Content::parse(text).expect("words"), None, None, None);
 
     assert_ne!(words("one").id, words("two").id);
 }
@@ -598,12 +602,14 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
         .await
         .expect("delivered");
     channel.show_line(
+        None,
         r#"{"kind":"reply","text":"elsewhere","at":1700000000000}"#,
         "main",
         "r1",
         1,
     );
     channel.show_line(
+        None,
         r#"{"kind":"owner","text":"from an older dotori"}"#,
         "main",
         "r1",
@@ -642,19 +648,22 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
         .deliver(Place::new(MAIN), Content::parse("now").expect("words"))
         .await
         .expect("delivered");
-    channel.show_earlier(&[
-        ToWindow::Owner {
-            quote: None,
-            text: String::from("yesterday"),
-            files: Vec::new(),
-            at: 1,
-        },
-        ToWindow::Reply {
-            files: Vec::new(),
-            text: String::from("answered"),
-            at: 2,
-        },
-    ]);
+    channel.show_earlier(
+        None,
+        &[
+            ToWindow::Owner {
+                quote: None,
+                text: String::from("yesterday"),
+                files: Vec::new(),
+                at: 1,
+            },
+            ToWindow::Reply {
+                files: Vec::new(),
+                text: String::from("answered"),
+                at: 2,
+            },
+        ],
+    );
     let mut window = Window::open(&address).await;
 
     assert_eq!(
@@ -788,8 +797,8 @@ async fn a_failure_and_a_retry_reach_windows_and_a_late_window_gets_the_backlog(
     let (channel, address, _inbox) = start().await;
     let mut window = Window::open(&address).await;
 
-    channel.failed(Failure::Busy, String::from("overloaded"), None);
-    channel.retried();
+    channel.failed(None, Failure::Busy, String::from("overloaded"), None);
+    channel.retried(None);
 
     let Some(ToWindow::ModelFailed {
         failure,
@@ -824,7 +833,7 @@ fn a_failure_is_written_with_its_cause_in_snake_case() {
         r#"{"kind":"model_failed","failure":"unreachable","detail":"offline","at":5}"#
     );
     assert_eq!(
-        serde_json::to_string(&FromWindow::Retry).expect("json"),
+        serde_json::to_string(&FromWindow::Retry { topic: None }).expect("json"),
         r#"{"kind":"retry"}"#
     );
 }
@@ -834,7 +843,7 @@ async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let mut retries = channel.retries();
     let mut window = Window::open(&address).await;
-    let line = serde_json::to_string(&FromWindow::Retry).expect("json");
+    let line = serde_json::to_string(&FromWindow::Retry { topic: None }).expect("json");
     send(&mut window.write, &line).await.expect("sent");
 
     time::timeout(WAIT, retries.recv())
@@ -892,7 +901,7 @@ async fn an_ask_to_quit_gets_no_backlog_however_long_it_is() {
             at,
         })
         .collect();
-    channel.show_earlier(&earlier);
+    channel.show_earlier(None, &earlier);
     let asked = channel.quit_asked();
     let mut asking = Window::greet(
         &address,
@@ -916,11 +925,11 @@ async fn a_try_from_somewhere_other_than_a_window_is_heard_like_a_windows() {
     let (channel, _address, _inbox) = start().await;
     let mut retries = channel.retries();
 
-    channel.retry();
+    channel.retry(None);
 
     assert_eq!(
         time::timeout(WAIT, retries.recv()).await.expect("in time"),
-        Some(())
+        Some(None)
     );
 }
 
@@ -929,12 +938,13 @@ async fn a_failure_shown_on_another_pc_reaches_the_windows_here() {
     let (channel, address, _inbox) = start().await;
     follow_main(&channel);
     channel.show_line(
+        None,
         r#"{"kind":"model_failed","failure":"key","detail":"no","at":1}"#,
         "main",
         "r1",
         1,
     );
-    channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
+    channel.show_line(None, r#"{"kind":"retried"}"#, "main", "r1", 2);
     let mut window = Window::open(&address).await;
 
     assert_eq!(
@@ -967,13 +977,16 @@ fn general(place: &str, name: &str) -> ToWindow {
 #[tokio::test]
 async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
     let (channel, address, _inbox) = start().await;
-    channel.show_earlier(&[ToWindow::Traffic {
-        channel: String::from("discord"),
-        place: String::from("30/40"),
-        who: String::from("Yuno"),
-        text: String::from("hi"),
-        at: 1,
-    }]);
+    channel.show_earlier(
+        None,
+        &[ToWindow::Traffic {
+            channel: String::from("discord"),
+            place: String::from("30/40"),
+            who: String::from("Yuno"),
+            text: String::from("hi"),
+            at: 1,
+        }],
+    );
     let mut live = Window::open(&address).await;
     assert!(matches!(live.next().await, Some(ToWindow::Traffic { .. })));
 
@@ -1011,8 +1024,8 @@ async fn a_name_from_another_pc_is_passed_over() {
     let (channel, address, _inbox) = start().await;
     follow_main(&channel);
     let line = serde_json::to_string(&general("30/40", "#general")).expect("json");
-    channel.show_line(&line, "main", "r1", 1);
-    channel.show_line(r#"{"kind":"retried"}"#, "main", "r1", 2);
+    channel.show_line(None, &line, "main", "r1", 1);
+    channel.show_line(None, r#"{"kind":"retried"}"#, "main", "r1", 2);
     let mut window = Window::open(&address).await;
 
     assert_eq!(window.next_raw().await, Some(ToWindow::Retried));
@@ -1024,13 +1037,16 @@ async fn names_of_places_no_longer_shown_are_let_go() {
     for n in 0..=BACKLOG {
         channel.named(String::from("discord"), n.to_string(), None);
     }
-    channel.show_earlier(&[ToWindow::Traffic {
-        channel: String::from("discord"),
-        place: String::from("kept"),
-        who: String::from("Yuno"),
-        text: String::from("hi"),
-        at: 1,
-    }]);
+    channel.show_earlier(
+        None,
+        &[ToWindow::Traffic {
+            channel: String::from("discord"),
+            place: String::from("kept"),
+            who: String::from("Yuno"),
+            text: String::from("hi"),
+            at: 1,
+        }],
+    );
     channel.named(String::from("discord"), String::from("kept"), None);
     let mut window = Window::open(&address).await;
 
@@ -1074,6 +1090,7 @@ fn backlog(run: &str, lines: &[&str], seq: u64) -> Backlog {
         run: run.to_owned(),
         lines: lines.iter().map(|line| said(line)).collect(),
         seq,
+        topic: None,
     }
 }
 
@@ -1106,7 +1123,7 @@ async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
     assert_eq!(window.next().await, reply("hello"));
     assert_eq!(window.next().await, reply("what should I call you?"));
     assert_eq!(
-        channel.backlog().lines,
+        channel.backlog(None).lines,
         [said("hello"), said("what should I call you?")]
     );
 }
@@ -1117,9 +1134,9 @@ async fn only_later_lines_of_the_run_whose_backlog_was_taken_are_shown() {
     channel.take_backlog("main", backlog("r1", &["hello"], 5));
 
     let followed = [
-        channel.show_line(&said("hello"), "main", "r1", 5),
-        channel.show_line(&said("nice to meet you"), "main", "r1", 6),
-        channel.show_line(&said("nice to meet you"), "main", "r1", 6),
+        channel.show_line(None, &said("hello"), "main", "r1", 5),
+        channel.show_line(None, &said("nice to meet you"), "main", "r1", 6),
+        channel.show_line(None, &said("nice to meet you"), "main", "r1", 6),
     ];
     let mut window = Window::open(&address).await;
 
@@ -1137,26 +1154,26 @@ async fn a_line_from_a_restarted_or_another_pc_asks_for_its_backlog_once() {
     channel.take_backlog("main", backlog("r1", &["hello"], 500));
 
     let restarted = [
-        channel.show_line(&said("after a restart"), "main", "r2", 1),
-        channel.show_line(&said("and more"), "main", "r2", 2),
+        channel.show_line(None, &said("after a restart"), "main", "r2", 1),
+        channel.show_line(None, &said("and more"), "main", "r2", 2),
     ];
-    channel.ask_failed();
-    let again = channel.show_line(&said("and more"), "main", "r2", 3);
+    channel.ask_failed(None);
+    let again = channel.show_line(None, &said("and more"), "main", "r2", 3);
     channel.take_backlog(
         "main",
         backlog("r2", &["after a restart", "and more", "x"], 3),
     );
-    let moved = channel.show_line(&said("from the next PC"), "next", "r9", 1);
+    let moved = channel.show_line(None, &said("from the next PC"), "next", "r9", 1);
     let never_taken = {
         let (fresh, _, _) = start().await;
-        fresh.show_line(&said("hello"), "main", "r1", 1)
+        fresh.show_line(None, &said("hello"), "main", "r1", 1)
     };
 
     assert_eq!(restarted, [Followed::Behind, Followed::Passed]);
     assert_eq!(again, Followed::Behind);
     assert_eq!(moved, Followed::Behind);
     assert_eq!(never_taken, Followed::Behind);
-    assert_eq!(channel.backlog().lines.len(), 3);
+    assert_eq!(channel.backlog(None).lines.len(), 3);
 }
 
 #[tokio::test]
@@ -1176,7 +1193,7 @@ async fn a_backlog_numbers_its_last_line() {
     let second = published.recv().await.expect("published");
 
     assert_eq!((first.seq, second.seq), (1, 2));
-    assert_eq!(channel.backlog().seq, 2);
+    assert_eq!(channel.backlog(None).seq, 2);
 }
 
 #[tokio::test]
@@ -1201,13 +1218,16 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
     let mut window = Window::open(&address).await;
     window.next().await;
 
-    assert!(there.add_lines(here.own_lines()));
-    assert!(!there.add_lines(here.own_lines()), "a line is added once");
-    here.take_backlog("there", there.backlog());
+    assert!(there.add_lines(None, here.own_lines(None)));
+    assert!(
+        !there.add_lines(None, here.own_lines(None)),
+        "a line is added once"
+    );
+    here.take_backlog("there", there.backlog(None));
 
     assert_eq!(window.next().await, Some(ToWindow::Again));
     let texts: Vec<String> = here
-        .backlog()
+        .backlog(None)
         .lines
         .iter()
         .filter_map(|line| match serde_json::from_str(line) {
@@ -1216,7 +1236,7 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
         })
         .collect();
     assert_eq!(texts, ["there", "here"]);
-    assert!(here.own_lines().is_empty());
+    assert!(here.own_lines(None).is_empty());
 }
 
 #[tokio::test]
@@ -1491,6 +1511,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         carried: Vec::new(),
         quote: None,
         id: None,
+        topic: None,
     }));
 
     let incoming = time::timeout(WAIT, home.inbox.recv())
@@ -1510,6 +1531,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
         }],
         quote: None,
         id: None,
+        topic: None,
     }));
     let incoming = time::timeout(WAIT, home.inbox.recv())
         .await
@@ -1639,7 +1661,11 @@ async fn a_phone_that_links_as_a_pc_is_hung_up_on() {
 }
 
 async fn say_watched(window: &mut Window, watched: bool) {
-    let line = serde_json::to_string(&FromWindow::Watched { watched }).expect("json");
+    let line = serde_json::to_string(&FromWindow::Watched {
+        watched,
+        topic: None,
+    })
+    .expect("json");
     send(&mut window.write, &line).await.expect("sent");
 }
 
@@ -1701,15 +1727,16 @@ async fn a_reveal_reaches_open_windows_and_is_not_kept_in_the_conversation() {
         Some(ToWindow::Live { .. })
     ));
 
-    channel.reveal(Spot::Ask { id: 7 });
+    channel.reveal(Spot::Ask { id: 7 }, None);
 
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Reveal {
-            at: Spot::Ask { id: 7 }
+            at: Spot::Ask { id: 7 },
+            topic: None,
         })
     );
-    assert!(channel.backlog().lines.is_empty());
+    assert!(channel.backlog(None).lines.is_empty());
 }
 
 #[tokio::test]
@@ -1719,7 +1746,7 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
         .deliver(Place::new(MAIN), Content::parse("hi").expect("words"))
         .await
         .expect("delivered");
-    channel.reveal(Spot::Form { id: 3 });
+    channel.reveal(Spot::Form { id: 3 }, None);
 
     let mut window = Window::open(&address).await;
 
@@ -1735,7 +1762,8 @@ async fn a_window_that_connects_soon_after_a_reveal_hears_it_once_caught_up() {
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Reveal {
-            at: Spot::Form { id: 3 }
+            at: Spot::Form { id: 3 },
+            topic: None,
         })
     );
 }
@@ -1750,7 +1778,7 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
     tokio::spawn(async move {
         let _ = running.run(Arc::new(Collect(tx))).await;
     });
-    channel.reveal(Spot::End);
+    channel.reveal(Spot::End, None);
 
     let mut window = Window::open(&address).await;
 
@@ -1762,11 +1790,12 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
         window.next_raw().await,
         Some(ToWindow::Live { .. })
     ));
-    channel.reveal(Spot::Ask { id: 1 });
+    channel.reveal(Spot::Ask { id: 1 }, None);
     assert_eq!(
         window.next_raw().await,
         Some(ToWindow::Reveal {
-            at: Spot::Ask { id: 1 }
+            at: Spot::Ask { id: 1 },
+            topic: None,
         })
     );
 }
@@ -1774,7 +1803,7 @@ async fn a_reveal_nobody_heard_in_time_is_let_go() {
 #[tokio::test]
 async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
     let (channel, address, _inbox) = start().await;
-    channel.reveal(Spot::Form { id: 3 });
+    channel.reveal(Spot::Form { id: 3 }, None);
     let mut first = Window::open(&address).await;
     assert_eq!(
         first.next_raw().await,
@@ -1787,7 +1816,8 @@ async fn a_reveal_a_window_took_is_not_heard_by_the_next_window() {
     assert_eq!(
         first.next_raw().await,
         Some(ToWindow::Reveal {
-            at: Spot::Form { id: 3 }
+            at: Spot::Form { id: 3 },
+            topic: None,
         })
     );
 
@@ -1818,10 +1848,13 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
         Some(ToWindow::Working { busy: false })
     );
     assert!(matches!(open.next_raw().await, Some(ToWindow::Live { .. })));
-    channel.reveal(Spot::End);
+    channel.reveal(Spot::End, None);
     assert_eq!(
         open.next_raw().await,
-        Some(ToWindow::Reveal { at: Spot::End })
+        Some(ToWindow::Reveal {
+            at: Spot::End,
+            topic: None,
+        })
     );
     drop(open);
 
@@ -1846,10 +1879,17 @@ async fn a_reveal_sent_to_an_open_window_is_not_held_for_one_that_connects_later
 #[tokio::test]
 async fn a_reveal_never_goes_to_other_pcs_windows() {
     let (channel, _address, _inbox) = start().await;
-    let line = serde_json::to_string(&ToWindow::Reveal { at: Spot::End }).expect("json");
+    let line = serde_json::to_string(&ToWindow::Reveal {
+        at: Spot::End,
+        topic: None,
+    })
+    .expect("json");
 
-    assert_eq!(channel.show_line(&line, "other", "r1", 1), Followed::Passed);
-    assert!(channel.backlog().lines.is_empty());
+    assert_eq!(
+        channel.show_line(None, &line, "other", "r1", 1),
+        Followed::Passed
+    );
+    assert!(channel.backlog(None).lines.is_empty());
 }
 
 #[tokio::test]
@@ -1867,7 +1907,7 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
         Some(ToWindow::Live { .. })
     ));
 
-    home.channel.reveal(Spot::Ask { id: 4 });
+    home.channel.reveal(Spot::Ask { id: 4 }, None);
     let mut desk = Window::open(&home.address).await;
 
     assert_eq!(
@@ -1878,7 +1918,8 @@ async fn a_reveal_waits_for_a_window_here_while_only_a_phone_is_open() {
     assert_eq!(
         desk.next_raw().await,
         Some(ToWindow::Reveal {
-            at: Spot::Ask { id: 4 }
+            at: Spot::Ask { id: 4 },
+            topic: None,
         })
     );
     home.channel
@@ -1977,6 +2018,7 @@ impl Keeping for Shelf {
                 text: format!("{query} before {before:?}"),
                 marks: vec![Mark { from: 0, to: 1 }],
                 day: None,
+                topic: None,
             }],
             ..Finds::default()
         }
@@ -2577,6 +2619,7 @@ fn traffic_from(who: &str) -> Traffic {
         },
         who: who.to_owned(),
         text: String::from("ping"),
+        topic: None,
     }
 }
 
@@ -2585,20 +2628,23 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
     let (channel, address, _inbox) = start().await;
     channel.shape(only_bob);
     let mut published = channel.published();
-    channel.show_earlier(&[
-        ToWindow::Traffic {
-            channel: String::from("slack"),
-            place: String::from("C1"),
-            who: String::from("Alice"),
-            text: String::from("before"),
-            at: 1,
-        },
-        ToWindow::Reply {
-            files: Vec::new(),
-            text: String::from("kept"),
-            at: 2,
-        },
-    ]);
+    channel.show_earlier(
+        None,
+        &[
+            ToWindow::Traffic {
+                channel: String::from("slack"),
+                place: String::from("C1"),
+                who: String::from("Alice"),
+                text: String::from("before"),
+                at: 1,
+            },
+            ToWindow::Reply {
+                files: Vec::new(),
+                text: String::from("kept"),
+                at: 2,
+            },
+        ],
+    );
     channel.show(traffic_from("Alice")).await.expect("shown");
     channel.show(traffic_from("Bob")).await.expect("shown");
     let mut window = Window::open(&address).await;
@@ -2662,6 +2708,7 @@ async fn say_named(window: &mut Window, text: &str, id: &str) {
         carried: Vec::new(),
         text: text.to_owned(),
         id: Some(id.to_owned()),
+        topic: None,
     })
     .expect("json");
     send(&mut window.write, &line).await.expect("sent");
@@ -2765,6 +2812,7 @@ async fn words_name_this_pc_when_typed_on_it_and_no_pc_when_typed_on_a_phone() {
         carried: Vec::new(),
         quote: None,
         id: None,
+        topic: None,
     }));
     let away_typed = time::timeout(WAIT, home.inbox.recv())
         .await
@@ -2773,4 +2821,92 @@ async fn words_name_this_pc_when_typed_on_it_and_no_pc_when_typed_on_a_phone() {
 
     assert_eq!(typed.pc.as_deref(), Some("Desk"));
     assert_eq!(away_typed.pc, None);
+}
+
+#[tokio::test]
+async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
+    let (channel, address, mut inbox) = start().await;
+    channel.set_topics(vec![TopicMeta {
+        id: String::from("t1"),
+        name: String::from("여행"),
+        created_ms: 100,
+    }]);
+    let mut window = Window::open(&address).await;
+    say_watched(&mut window, true).await;
+    let mut watched = channel.watched();
+    becomes(&mut watched, true).await;
+
+    let Some(ToWindow::Topics {
+        list,
+        default_unread,
+    }) = window.next().await
+    else {
+        panic!("expected initial topics list");
+    };
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, "t1");
+    assert!(!list[0].unread);
+    assert!(!default_unread);
+
+    channel
+        .deliver(
+            place_of_topic(Some("t1")),
+            Content::parse("오사카 항공권 확인했어요").expect("words"),
+        )
+        .await
+        .expect("delivered");
+
+    let Some(ToWindow::Topics {
+        list,
+        default_unread,
+    }) = window.next().await
+    else {
+        panic!("expected unread topic update");
+    };
+    assert!(list[0].unread);
+    assert_eq!(list[0].preview.as_deref(), Some("오사카 항공권 확인했어요"));
+    assert!(!default_unread);
+
+    let open = serde_json::to_string(&FromWindow::OpenTopic {
+        topic: Some(String::from("t1")),
+    })
+    .expect("json");
+    send(&mut window.write, &open).await.expect("sent");
+
+    assert_eq!(window.next().await, Some(ToWindow::Again));
+    assert_eq!(
+        window.next().await,
+        Some(ToWindow::Topic {
+            topic: Some(String::from("t1")),
+        })
+    );
+    assert_eq!(
+        window.next_untimed().await,
+        Some(ToWindow::Reply {
+            text: String::from("오사카 항공권 확인했어요"),
+            files: Vec::new(),
+            at: 0,
+        })
+    );
+    let Some(ToWindow::Topics { list, .. }) = window.next().await else {
+        panic!("expected topics after open");
+    };
+    assert!(!list[0].unread, "opening a watched topic clears unread");
+
+    let say_t1 = serde_json::to_string(&FromWindow::Say {
+        text: String::from("호텔도 찾아줘"),
+        files: Vec::new(),
+        carried: Vec::new(),
+        quote: None,
+        id: None,
+        topic: Some(String::from("t1")),
+    })
+    .expect("json");
+    send(&mut window.write, &say_t1).await.expect("sent");
+    let incoming = time::timeout(WAIT, inbox.recv())
+        .await
+        .expect("in time")
+        .expect("pushed");
+    assert_eq!(incoming.topic.as_deref(), Some("t1"));
+    assert_eq!(incoming.place.as_str(), "t1");
 }

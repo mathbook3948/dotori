@@ -124,6 +124,10 @@ use crate::skill_tools::Shelf;
 use crate::skills;
 use crate::skills::Skills;
 use crate::tools;
+use crate::topics;
+use crate::topics::TopicChannel;
+use crate::topics::TopicTools;
+use crate::topics::Topics;
 use crate::usage;
 use crate::usage::Usage;
 use crate::vault;
@@ -329,6 +333,7 @@ pub(crate) async fn serve(
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
+    let topics = Topics::of(&home);
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
@@ -343,7 +348,8 @@ pub(crate) async fn serve(
             Pages::new(&home),
             home.site_icons(),
             home.record(),
-        );
+        )
+        .with_topics(Arc::clone(&topics));
         app.keeping(Arc::new(drawer));
     }
     app.on_pc(here.clone());
@@ -505,6 +511,7 @@ pub(crate) async fn serve(
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
+    let (topic_channel, topic_deliver) = TopicChannel::new(Arc::clone(&topics));
     let forms = Arc::new(Forms::new(
         Arc::clone(&app),
         Arc::clone(&vault),
@@ -517,7 +524,7 @@ pub(crate) async fn serve(
         Arc::new(move || asking.cards_wait() || forms.waits())
     });
     let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
-        turn,
+        turn: Arc::clone(&turn),
         memory: Arc::clone(&memory),
         store: records.clone(),
         settings: home.settings(),
@@ -527,6 +534,14 @@ pub(crate) async fn serve(
         rooms: Some(Arc::new(RoomReading {
             chats: slots.all(),
             routines: Arc::clone(&routines),
+        })),
+        topics: Some(Arc::new(TopicTools {
+            topics: Arc::clone(&topics),
+            app: Arc::clone(&app),
+            record_folder: home.record(),
+            routines: Arc::clone(&routines),
+            turn,
+            deliver: topic_deliver,
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -549,9 +564,19 @@ pub(crate) async fn serve(
         }),
     });
     match records.load().await {
-        Ok(earlier) => app.show_earlier(&history::lines(&earlier)),
+        Ok(earlier) => {
+            for (topic, lines) in history::lines_by_topic(&earlier) {
+                app.show_earlier(topic.as_deref(), &lines);
+            }
+        }
         Err(error) => eprintln!("dotori: the earlier conversation cannot be shown: {error}"),
     }
+    topics.sync_to(&app);
+    tokio::spawn(topics::handle_actions(
+        app.topic_actions(),
+        Arc::clone(&topics),
+        Arc::clone(&app),
+    ));
     tokio::spawn(room_names::follow(
         Arc::clone(&app),
         slots.all(),
@@ -664,6 +689,7 @@ pub(crate) async fn serve(
             Arc::clone(&linked.hub),
         ));
         tokio::spawn(skills::share(Arc::clone(&skills), Arc::clone(&linked.hub)));
+        tokio::spawn(topics::share(Arc::clone(&topics), Arc::clone(&linked.hub)));
         tokio::spawn(usage::share(Arc::clone(&usage), Arc::clone(&linked.hub)));
         let (words_tx, words) = mpsc::unbounded_channel::<Heard>();
         tokio::spawn(hearing::pass_on(
@@ -704,6 +730,7 @@ pub(crate) async fn serve(
                 seats,
                 routines: Arc::clone(&routines),
                 skills: Arc::clone(&skills),
+                topics: Arc::clone(&topics),
                 usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,
@@ -746,12 +773,14 @@ pub(crate) async fn serve(
         checks: Arc::clone(&checks),
         runs: Arc::clone(&runs),
         decision: Arc::clone(&decision),
+        topic_channel: Arc::clone(&topic_channel),
         records: Arc::clone(&records),
         desktops: Arc::clone(&desktops),
         model: Arc::clone(&model),
         fleet: Arc::clone(&fleet),
         asking: Arc::clone(&asking),
         toolbox: Arc::clone(&toolbox),
+        topics: Arc::clone(&topics),
         sub_sessions: Arc::clone(&sub_sessions),
         linked: linked.clone(),
     };

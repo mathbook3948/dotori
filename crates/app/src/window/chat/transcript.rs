@@ -333,6 +333,8 @@ impl ChatView {
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
+            | ToWindow::Topics { .. }
+            | ToWindow::Topic { .. }
             | ToWindow::Quitting => {
                 return None;
             }
@@ -468,6 +470,17 @@ impl ChatView {
                 (form_card::came_chip(theme, &came.form, &came.closed), None)
             }
             ToWindow::Traffic { channel, who, .. } if channel == ROUTINE && who != "dotori" => {
+                return None;
+            }
+            ToWindow::Traffic {
+                channel,
+                place,
+                who,
+                ..
+            } if channel == crate::topics::TOPIC
+                && crate::topics::is_reply_place(place)
+                && who != "dotori" =>
+            {
                 return None;
             }
             ToWindow::Traffic {

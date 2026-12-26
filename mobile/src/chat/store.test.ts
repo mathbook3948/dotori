@@ -13,7 +13,9 @@ import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
 import { going } from "./jobs";
 import {
+  activeTopicName,
   chatStore,
+  hasOtherUnreadTopic,
   roomKey,
   waitsOnOwner,
   type ChatStore,
@@ -36,11 +38,16 @@ function line(id: string, speaker: Line["speaker"], text: string): Line {
 
 function recordingLink() {
   const said: [string, Quote | null][] = [];
+  const saidTopics: (string | null | undefined)[] = [];
   const names: string[] = [];
   const carried: (readonly Carried[])[] = [];
   const decided: [number, boolean][] = [];
   const retried: true[] = [];
+  const retriedTopics: (string | null | undefined)[] = [];
   const filled: [number, Readonly<Record<string, string>> | null][] = [];
+  const openedTopics: (string | null)[] = [];
+  const addedTopics: string[] = [];
+  const removedTopics: string[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -51,8 +58,9 @@ function recordingLink() {
         receiver = null;
       };
     },
-    say(text, quote, files, id) {
+    say(text, quote, files, id, topic) {
       said.push([text, quote]);
+      saidTopics.push(topic);
       carried.push(files);
       names.push(id);
       return true;
@@ -61,8 +69,9 @@ function recordingLink() {
       decided.push([id, ok]);
       return true;
     },
-    retry() {
+    retry(topic) {
       retried.push(true);
+      retriedTopics.push(topic);
       return true;
     },
     answerForm(id, values) {
@@ -90,6 +99,18 @@ function recordingLink() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    openTopic(topic) {
+      openedTopics.push(topic);
+      return true;
+    },
+    addTopic(name) {
+      addedTopics.push(name);
+      return true;
+    },
+    removeTopic(id) {
+      removedTopics.push(id);
+      return true;
+    },
     close() {
       receiver = null;
     },
@@ -97,11 +118,16 @@ function recordingLink() {
   return {
     link,
     said,
+    saidTopics,
     names,
     carried,
     decided,
     retried,
+    retriedTopics,
     filled,
+    openedTopics,
+    addedTopics,
+    removedTopics,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -206,6 +232,9 @@ test("a reply that the link refuses stays in the composer", () => {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    openTopic: () => false,
+    addTopic: () => false,
+    removeTopic: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -959,4 +988,149 @@ test("a backlog sent again replaces the lines shown before it in one change", ()
   fake.send({ kind: "live", at: null });
   expect(heard).toBe(cleared + 1);
   expect(store.snapshot().lines.map((said) => said.text)).toEqual(["new"]);
+});
+
+test("topics switch, carry the active topic on say and retry, and track unread on other topics", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  store.subscribe(() => {});
+
+  fake.send({
+    kind: "topics",
+    list: [
+      {
+        id: "work",
+        name: "업무",
+        preview: "확인했어요",
+        lastAt: 100,
+        unread: true,
+      },
+      { id: "life", name: "생활", preview: null, lastAt: 50, unread: false },
+    ],
+    defaultUnread: false,
+  });
+
+  expect(
+    activeTopicName(store.snapshot().topic, store.snapshot().topics),
+  ).toBeNull();
+  expect(
+    hasOtherUnreadTopic(
+      store.snapshot().topic,
+      store.snapshot().topics,
+      store.snapshot().defaultUnread,
+    ),
+  ).toBe(true);
+
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "assistant", "기본 대화") });
+  fake.send({ kind: "live", at: null });
+  const recordBefore = store.snapshot().record;
+
+  store.openTopic("work");
+  expect(fake.openedTopics).toEqual(["work"]);
+
+  fake.send({ kind: "again" });
+  fake.send({ kind: "topic", topic: "work" });
+  fake.send({ kind: "line", line: line("1", "assistant", "업무 대화") });
+  fake.send({ kind: "live", at: null });
+
+  expect(store.snapshot().record).toBe(recordBefore + 1);
+  expect(store.snapshot().topic).toBe("work");
+  expect(activeTopicName(store.snapshot().topic, store.snapshot().topics)).toBe(
+    "업무",
+  );
+  expect(
+    hasOtherUnreadTopic(
+      store.snapshot().topic,
+      store.snapshot().topics,
+      store.snapshot().defaultUnread,
+    ),
+  ).toBe(false);
+
+  fake.send({
+    kind: "topics",
+    list: [
+      {
+        id: "work",
+        name: "업무",
+        preview: "보고서",
+        lastAt: 100,
+        unread: false,
+      },
+      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+    ],
+    defaultUnread: true,
+  });
+  expect(
+    hasOtherUnreadTopic(
+      store.snapshot().topic,
+      store.snapshot().topics,
+      store.snapshot().defaultUnread,
+    ),
+  ).toBe(true);
+
+  expect(store.say("보고서 정리해 줘")).toBe(true);
+  expect(fake.saidTopics).toEqual(["work"]);
+
+  fake.send({
+    kind: "failed",
+    failure: "other",
+    detail: "err",
+  });
+  store.retry();
+  expect(fake.retriedTopics).toEqual(["work"]);
+
+  store.reply(line("1", "assistant", "업무 대화"));
+  expect(store.snapshot().replying).not.toBeNull();
+  expect(store.addTopic("   ")).toBe(false);
+  expect(store.addTopic("가".repeat(61))).toBe(false);
+  expect(store.addTopic("  여행  ")).toBe(true);
+  expect(fake.addedTopics).toEqual(["여행"]);
+  expect(store.snapshot().replying).toBeNull();
+
+  store.removeTopic("work");
+  expect(fake.removedTopics).toEqual(["work"]);
+
+  store.reply(line("1", "assistant", "업무 대화"));
+  fake.send({
+    kind: "topics",
+    list: [
+      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+    ],
+    defaultUnread: false,
+  });
+  expect(store.snapshot().topic).toBeNull();
+  expect(store.snapshot().replying).toBeNull();
+
+  fake.send({ kind: "topic", topic: "home" });
+  expect(store.snapshot().topic).toBe("home");
+  fake.send({ kind: "closed" });
+  expect(store.snapshot().topic).toBeNull();
+  expect(store.snapshot().topics).toHaveLength(1);
+});
+
+test("openTopic queues until live when the link is temporarily disconnected", () => {
+  const fake = recordingLink();
+  let connected = false;
+  const gatedLink: Link = {
+    ...fake.link,
+    openTopic(topic) {
+      if (!connected) {
+        return false;
+      }
+      return fake.link.openTopic(topic);
+    },
+  };
+  const store = chatStore(gatedLink);
+  store.subscribe(() => {});
+
+  store.openTopic("work");
+  expect(fake.openedTopics).toEqual([]);
+  expect(store.snapshot().topic).toBeNull();
+
+  connected = true;
+  fake.send({ kind: "again" });
+  fake.send({ kind: "live", at: null });
+  expect(fake.openedTopics).toEqual(["work"]);
+  expect(store.snapshot().topic).toBe("work");
 });

@@ -32,16 +32,23 @@ pub trait Channel: Send + Sync + 'static {
 pub trait AppWindow: Channel {
     fn show(&self, traffic: Traffic) -> BoxFuture<'_, Result<(), ChannelError>>;
 
-    /// Whether the assistant is at work now, thinking or running tools. Core calls this each
-    /// time that changes, and with false when it stops.
-    fn working(&self, _busy: bool) {}
+    /// Whether the assistant is at work now in `topic`, thinking or running tools. Core calls this
+    /// each time that changes, and with false when it stops.
+    fn working(&self, _topic: Option<&str>, _busy: bool) {}
 
     /// Core calls this when the model could not answer and nothing more is under way. `origin`
     /// is where the owner last spoke, if a card should go there too.
-    fn failed(&self, _failure: Failure, _detail: String, _origin: Option<Origin>) {}
+    fn failed(
+        &self,
+        _topic: Option<&str>,
+        _failure: Failure,
+        _detail: String,
+        _origin: Option<Origin>,
+    ) {
+    }
 
     /// Core calls this when the owner's ask to try again was taken and the model is called again.
-    fn retried(&self) {}
+    fn retried(&self, _topic: Option<&str>) {}
 
     /// The name of the PC the main session runs on now, stamped on every message as it arrives.
     fn host(&self) -> Option<String> {
@@ -51,6 +58,7 @@ pub trait AppWindow: Channel {
 
 #[derive(Clone, Debug)]
 pub struct Traffic {
+    pub topic: Option<String>,
     pub address: Address,
     pub who: String,
     pub text: String,

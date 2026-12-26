@@ -105,6 +105,7 @@ mod skills;
 mod split_model;
 mod tidy;
 mod tools;
+mod topics;
 #[cfg(feature = "window")]
 mod tray;
 mod update;

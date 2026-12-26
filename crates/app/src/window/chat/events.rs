@@ -167,6 +167,16 @@ impl ChatView {
             jump: None,
             latest_fade: None,
             watched_sent: None,
+            topic: None,
+            topics: Vec::new(),
+            default_unread: false,
+            topic_adding: false,
+            topic_add_focus: cx.focus_handle(),
+            topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
+            hovered_topic: None,
+            topic_remove: None,
+            pending_reveal: None,
+            pending_found: None,
             find: None,
             looking: None,
             finding: None,
@@ -177,6 +187,7 @@ impl ChatView {
     pub(in crate::window) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         let event = match update {
             Update::Connected => {
+                let reconnecting = !matches!(self.link, LinkState::Connected);
                 self.lines.clear();
                 self.earlier = None;
                 self.selection.forget();
@@ -188,6 +199,7 @@ impl ChatView {
                 self.came.clear();
                 self.copied = None;
                 self.hovered = None;
+                self.hovered_topic = None;
                 self.leaving.clear();
                 self.turned = None;
                 self.decided.clear();
@@ -207,6 +219,17 @@ impl ChatView {
                 self.busy = false;
                 self.working_shown = false;
                 self.watched_sent = None;
+                if reconnecting {
+                    self.topic = None;
+                    self.topics.clear();
+                    self.default_unread = false;
+                    self.replying = None;
+                    if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
+                        self.focus_composer = true;
+                    }
+                    self.pending_reveal = None;
+                    self.pending_found = None;
+                }
                 self.link = LinkState::Connected;
                 return;
             }
@@ -214,6 +237,12 @@ impl ChatView {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
                 self.working_shown = false;
+                self.hovered_topic = None;
+                if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
+                    self.focus_composer = true;
+                }
+                self.pending_reveal = None;
+                self.pending_found = None;
                 return;
             }
             Update::Gone => return,
@@ -254,9 +283,67 @@ impl ChatView {
             ToWindow::Live { .. } => {
                 self.live = true;
                 self.forms_before.clear();
+                if self
+                    .pending_reveal
+                    .as_ref()
+                    .is_some_and(|(target, _)| *target == self.topic)
+                    && let Some((_, at)) = self.pending_reveal.take()
+                {
+                    self.reveal_loaded(at, cx);
+                }
+                if self
+                    .pending_found
+                    .as_ref()
+                    .is_some_and(|(target, _, _)| *target == self.topic)
+                    && let Some((_, picked, query)) = self.pending_found.take()
+                {
+                    self.open_found_in_current_topic(picked, query, cx);
+                }
             }
-            ToWindow::Reveal { at } => self.reveal(at, cx),
+            ToWindow::Reveal { at, topic } => self.reveal(at, topic, cx),
             ToWindow::Working { busy } => self.busy = busy,
+            ToWindow::Topics {
+                list,
+                default_unread,
+            } => {
+                self.topics = list;
+                self.default_unread = default_unread;
+                if let Some(find) = &self.find {
+                    let names = self.find_topic_names();
+                    find.update(cx, |find, cx| {
+                        find.set_topics(names);
+                        cx.notify();
+                    });
+                }
+                if let Some(active) = self.topic.as_deref()
+                    && !self.topics.iter().any(|topic| topic.id == active)
+                {
+                    self.topic = None;
+                    self.replying = None;
+                    self.watched_sent = None;
+                }
+            }
+            ToWindow::Topic { topic } => {
+                if self.topic != topic {
+                    self.topic = topic;
+                    self.replying = None;
+                    self.watched_sent = None;
+                }
+                if self
+                    .pending_reveal
+                    .as_ref()
+                    .is_some_and(|(target, _)| *target != self.topic)
+                {
+                    self.pending_reveal = None;
+                }
+                if self
+                    .pending_found
+                    .as_ref()
+                    .is_some_and(|(target, _, _)| *target != self.topic)
+                {
+                    self.pending_found = None;
+                }
+            }
             ToWindow::JobNow { now } => {
                 self.jobs.insert(now.id.clone(), now);
             }

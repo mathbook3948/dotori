@@ -80,6 +80,8 @@ pub enum FromWindow {
         quote: Option<QuoteForm>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
     },
     /// The owner allows (`ok`) or declines a call dotori asked about. With `app_wide`, the owner
     /// also lets dotori act on that app from now on without asking.
@@ -104,8 +106,11 @@ pub enum FromWindow {
     /// The owner splits another name of a group back off into the group it was, on the memory
     /// page. It is not the owner's words to the agent.
     SplitGroupName { id: String },
-    /// The owner asks to call the model again after it failed.
-    Retry,
+    /// The owner asks to call the model again after it failed in `topic`.
+    Retry {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
     Fill {
         id: u64,
@@ -114,7 +119,21 @@ pub enum FromWindow {
     /// Whether the owner can see the conversation in this window now: it is in front and shows
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
-    Watched { watched: bool },
+    Watched {
+        watched: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// Switches this window to `topic` (`None` for the default conversation). The daemon answers
+    /// with [`ToWindow::Topic`], that topic's backlog, working state, and [`ToWindow::Live`].
+    OpenTopic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// Creates a new named topic and switches this window to it.
+    AddTopic { name: String },
+    /// Removes the named topic `id`. Any window viewing it returns to the default conversation.
+    RemoveTopic { id: String },
     /// How a window on another device, such as a phone, hears notifications: as lines while it
     /// `stays` connected in the background, and through `push` while it sleeps. Sent after each
     /// connect and whenever either changes.
@@ -396,6 +415,8 @@ pub struct Hit {
     pub marks: Vec<Mark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 /// A stretch of a text, counted in UTF-16 code units as a phone counts them.
@@ -944,9 +965,26 @@ pub enum ToWindow {
     /// the conversation from the PC that runs the main session.
     Again,
     /// The owner asks to see `at`, as by clicking a notification about it. The window turns to
-    /// the conversation and scrolls there. Never kept in the conversation, and a window that
-    /// connects soon after hears it once it is caught up.
-    Reveal { at: Spot },
+    /// the conversation (and switches to `topic` when set) and scrolls there. Never kept in the
+    /// conversation, and a window that connects soon after hears it once it is caught up.
+    Reveal {
+        at: Spot,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
+    /// The owner's named topics with their latest line preview and unread state, sent on connect
+    /// and whenever the list or any unread mark changes. Never kept in the conversation.
+    Topics {
+        list: Vec<TopicInfo>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        default_unread: bool,
+    },
+    /// Everything that follows until [`ToWindow::Live`] (and live lines after it) belongs to
+    /// `topic` (`None` for the default conversation). Replaces the window's shown conversation.
+    Topic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        topic: Option<String>,
+    },
     /// A line from the browser's screen, as the screen door writes it to a window on this PC.
     /// Sent only to the window that watches the screen through its line, and never kept in the
     /// conversation.
@@ -1014,6 +1052,20 @@ pub enum ToWindow {
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
+}
+
+/// One named topic in the owner's topic switcher, with an optional one-line preview and unread
+/// indicator.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopicInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 #[cfg(test)]

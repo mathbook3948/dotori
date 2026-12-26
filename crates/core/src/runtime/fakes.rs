@@ -59,6 +59,7 @@ pub(crate) fn incoming(id: &str, place: &str, sender: &str, text: &str) -> Incom
         audience: Audience::Owner,
         at: None,
         pc: None,
+        topic: None,
     }
 }
 
@@ -168,15 +169,21 @@ impl AppWindow for FakeChannel {
         Box::pin(async { Ok(()) })
     }
 
-    fn working(&self, busy: bool) {
+    fn working(&self, _topic: Option<&str>, busy: bool) {
         let _ = self.working.send(busy);
     }
 
-    fn failed(&self, failure: Failure, detail: String, origin: Option<Origin>) {
+    fn failed(
+        &self,
+        _topic: Option<&str>,
+        failure: Failure,
+        detail: String,
+        origin: Option<Origin>,
+    ) {
         let _ = self.failed.send((failure, detail, origin));
     }
 
-    fn retried(&self) {
+    fn retried(&self, _topic: Option<&str>) {
         let _ = self.retried.send(());
     }
 }
