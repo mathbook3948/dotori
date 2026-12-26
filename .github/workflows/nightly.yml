@@ -164,6 +164,7 @@ jobs:
       && ((needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.ios.result == 'failure')
       || (needs.mobile-windows.result == 'success' && needs.android-windows.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       issues: write

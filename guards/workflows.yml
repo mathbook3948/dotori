@@ -73,3 +73,44 @@ rule:
     has:
       field: value
       regex: (always|failure)\(\)
+---
+id: job-without-timeout
+language: yaml
+severity: error
+message: "Every workflow job with `runs-on` sets `timeout-minutes`."
+files:
+  - .github/workflows/*.yml
+rule:
+  kind: block_mapping
+  has:
+    kind: block_mapping_pair
+    has:
+      field: key
+      regex: ^runs-on$
+  not:
+    has:
+      kind: block_mapping_pair
+      has:
+        field: key
+        regex: ^timeout-minutes$
+---
+id: unpinned-workflow-action
+language: yaml
+severity: error
+message: "Pin workflow actions to a full 40-character lowercase commit SHA."
+files:
+  - .github/workflows/*.yml
+rule:
+  kind: block_mapping_pair
+  all:
+    - has:
+        field: key
+        regex: ^uses$
+    - not:
+        has:
+          field: value
+          regex: ^["']?\./
+    - not:
+        has:
+          field: value
+          regex: ^["']?[^"'\s@]+@[0-9a-f]{40}["']?$
