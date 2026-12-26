@@ -29,10 +29,11 @@ impl Exclusive {
     }
 
     /// Takes the lock like `try_take`, trying again until `within` passes. A check with `held`
-    /// holds the lock for a moment, so one refusal does not mean another process keeps it, and
-    /// the tries go on at least as long as such a check can last.
+    /// holds a shared lock for a moment, so one refusal does not mean another process keeps it,
+    /// and the tries go on at least as long as such a check can last.
     pub(crate) fn try_take_within(path: &Path, within: Duration) -> Result<Option<Self>, String> {
         let until = Instant::now() + within.max(CHECK);
+        let mut wait = Duration::ZERO;
         loop {
             if let Some(lock) = Self::try_take(path)? {
                 return Ok(Some(lock));
@@ -40,19 +41,30 @@ impl Exclusive {
             if Instant::now() >= until {
                 return Ok(None);
             }
-            thread::sleep(RETRY);
+            if wait.is_zero() {
+                thread::yield_now();
+                wait = Duration::from_millis(1);
+            } else {
+                thread::sleep(wait);
+                wait = (wait * 2).min(RETRY);
+            }
         }
     }
 
-    /// Whether a process holds the lock right now. The check itself holds the lock while it
-    /// looks, far shorter than the time `try_take_within` keeps trying for.
+    /// Whether a process holds the lock right now. The check itself holds a shared lock while it
+    /// looks, so concurrent checks do not mistake each other for a holder and stay far shorter
+    /// than the time `try_take_within` keeps trying for.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
-        if !path.exists() {
-            return Ok(false);
-        }
-        let file = open(path)?;
-        match file.try_lock() {
-            Ok(()) => Ok(false),
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        match file.try_lock_shared() {
+            Ok(()) => {
+                let _ = file.unlock();
+                Ok(false)
+            }
             Err(TryLockError::WouldBlock) => Ok(true),
             Err(TryLockError::Error(error)) => Err(format!("{}: {error}", path.display())),
         }
