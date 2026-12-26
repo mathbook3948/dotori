@@ -1439,3 +1439,83 @@ fn a_file_that_cannot_be_read_is_not_taken_for_one_the_owner_removed() {
         .expect("there");
     assert_eq!(kept.source, "x = 1");
 }
+
+#[test]
+fn routine_topic_round_trips_and_routes_incoming_runs() {
+    let routines = routines();
+    let added = routines
+        .draft_add(
+            &json!({
+                "name": "업무 브리핑",
+                "description": "업무 요약을 보내요",
+                "schedule": { "at": "09:00" },
+                "task": "오늘 업무를 정리해 줘",
+                "topic": "work",
+            }),
+            1_000,
+        )
+        .expect("draft add");
+    assert_eq!(added.meta.topic.as_deref(), Some("work"));
+    routines.save(&added, 1_000).expect("save");
+
+    let listing = routines.list().expect("list");
+    assert_eq!(listing.routines[0].meta.topic.as_deref(), Some("work"));
+    let incoming = channel::incoming(
+        &listing.routines[0],
+        2_000,
+        None,
+        listing.routines[0].meta.topic.clone(),
+    )
+    .expect("incoming");
+    assert_eq!(incoming.topic.as_deref(), Some("work"));
+
+    assert!(
+        routines
+            .draft_add(
+                &json!({
+                    "name": "금지된 주제",
+                    "schedule": { "at": "09:00" },
+                    "task": "테스트",
+                    "topic": "main",
+                }),
+                1_000,
+            )
+            .is_err()
+    );
+    assert!(
+        routines
+            .draft_add(
+                &json!({
+                    "name": "콜론 주제",
+                    "schedule": { "at": "09:00" },
+                    "task": "테스트",
+                    "topic": "bad:id",
+                }),
+                1_000,
+            )
+            .is_err()
+    );
+
+    let topics = crate::topics::Topics::new(folder().join("topics.sqlite3"));
+    let created = topics.add("업무", 1_000).expect("add topic");
+    assert_eq!(
+        channel::resolve_topic(Some(&topics), Some(&created.id)),
+        Some(created.id.clone())
+    );
+    topics.remove(&created.id, 2_000).expect("remove topic");
+    assert_eq!(
+        channel::resolve_topic(Some(&topics), Some(&created.id)),
+        None
+    );
+
+    let cleared = routines
+        .draft_edit(
+            &json!({
+                "name": "업무 브리핑",
+                "topic": "",
+            }),
+            2_000,
+        )
+        .expect("draft edit");
+    assert_eq!(cleared.meta.topic, None);
+}

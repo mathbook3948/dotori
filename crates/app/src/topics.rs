@@ -1,12 +1,13 @@
 //! Conversation topics: per-topic storage in `topics.sqlite3`, LWW peer sync across linked PCs,
-//! window topic action handling, and the main session's topic tools (`list_topics`, `read_topic`,
-//! `add_topic`, `remove_topic`).
+//! window topic action handling, cross-topic delivery (`TopicChannel`), and the main session's
+//! topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`, `remove_topic`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use dotori_connectors::channel::TOPIC as TOPIC_CHANNEL;
 use dotori_connectors::channel::app::APP;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::TopicAction;
@@ -16,10 +17,20 @@ use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::record::sqlite::Numbered;
 use dotori_connectors::record::sqlite::Past;
 use dotori_connectors::versioned;
+use dotori_core::BoxFuture;
+use dotori_core::channel::Channel;
+use dotori_core::channel::ChannelError;
+use dotori_core::channel::Inbox;
 use dotori_core::clock::now_ms;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::id::ChannelId;
+use dotori_core::id::ExternalMessageId;
+use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
+use dotori_core::message::Content;
+use dotori_core::message::Incoming;
+use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
@@ -38,16 +49,29 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc;
 
 use crate::home::Home;
+use crate::identity;
 use crate::main_tools::OwnerTurn;
 use crate::routines::Routines;
 
+pub(crate) const TOPIC: &str = TOPIC_CHANNEL;
 pub(crate) const LIST: &str = "list_topics";
 pub(crate) const READ: &str = "read_topic";
+pub(crate) const SAY: &str = "say_to_topic";
 pub(crate) const ADD: &str = "add_topic";
 pub(crate) const REMOVE: &str = "remove_topic";
-pub(crate) const TOOLS: [&str; 4] = [LIST, READ, ADD, REMOVE];
+pub(crate) const TOOLS: [&str; 5] = [LIST, READ, SAY, ADD, REMOVE];
 pub(crate) const MAX_NAME_CHARS: usize = 60;
+pub(crate) const MAX_TOPIC_HOPS: u8 = 4;
 
+const LIST_NAME: ToolName = ToolName::own(LIST);
+const READ_NAME: ToolName = ToolName::own(READ);
+const SAY_NAME: ToolName = ToolName::own(SAY);
+const ADD_NAME: ToolName = ToolName::own(ADD);
+const REMOVE_NAME: ToolName = ToolName::own(REMOVE);
+
+const DEFAULT_PLACE: &str = "default";
+const SENDER_PREFIX: &str = "topic:";
+const MAX_SEND_CHARS: usize = 8_000;
 const DEFAULT_LIMIT: usize = 20;
 const MAX_LIMIT: usize = 50;
 const MESSAGE_CHARS: usize = 1500;
@@ -239,6 +263,21 @@ impl Topics {
         Ok(first)
     }
 
+    /// Whether `id` names an active (non-removed) topic.
+    pub(crate) fn has_active(&self, id: &str) -> Result<bool, String> {
+        self.held(|connection| {
+            let found: Option<i64> = connection
+                .query_row(
+                    "SELECT 1 FROM topics WHERE id = ?1 AND removed = 0",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            Ok(found.is_some())
+        })
+    }
+
     /// Merges topic rows received from a linked PC using LWW (`changed_ms`).
     pub(crate) fn take(&self, copies: Vec<TopicCopy>) -> Result<bool, String> {
         if copies.is_empty() {
@@ -250,7 +289,12 @@ impl Topics {
                 .map_err(|error| error.to_string())?;
             let mut changed = false;
             for copy in copies {
-                if copy.id.trim().is_empty() || copy.id == "main" || copy.name.trim().is_empty() {
+                if copy.id.trim().is_empty()
+                    || copy.id == "main"
+                    || copy.id == DEFAULT_PLACE
+                    || copy.id.contains(':')
+                    || copy.name.trim().is_empty()
+                {
                     continue;
                 }
                 let existing: Option<(i64, i64)> = tx
@@ -430,24 +474,215 @@ pub(crate) async fn handle_actions(
     }
 }
 
-/// The main session's tools for reading and managing conversation topics.
+/// What a `channel = "topic"` place identifies: either an outgoing request from one topic to
+/// another (whose `say` replies forward back automatically), or a reply returned to the requester.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TopicPlace {
+    Request {
+        from: Option<String>,
+        to: Option<String>,
+        hop: u8,
+    },
+    Reply {
+        from: Option<String>,
+    },
+}
+
+impl TopicPlace {
+    pub(crate) fn encode(&self) -> String {
+        match self {
+            Self::Request { from, to, hop } => {
+                format!(
+                    "req:{}:{}:{hop}",
+                    from.as_deref().unwrap_or(DEFAULT_PLACE),
+                    to.as_deref().unwrap_or(DEFAULT_PLACE),
+                )
+            }
+            Self::Reply { from } => {
+                format!("reply:{}", from.as_deref().unwrap_or(DEFAULT_PLACE))
+            }
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        if let Some(rest) = raw.strip_prefix("req:") {
+            let mut parts = rest.split(':');
+            let from = parts.next()?;
+            let to = parts.next()?;
+            let hop = parts.next()?;
+            if parts.next().is_some() || from.is_empty() || to.is_empty() {
+                return None;
+            }
+            return Some(Self::Request {
+                from: decode_place_key(from),
+                to: decode_place_key(to),
+                hop: hop.parse().ok()?,
+            });
+        }
+        let from = raw.strip_prefix("reply:")?;
+        if from.is_empty() || from.contains(':') {
+            return None;
+        }
+        Some(Self::Reply {
+            from: decode_place_key(from),
+        })
+    }
+
+    /// The other topic involved in this cross-topic message (`None` for the default conversation).
+    pub(crate) fn peer(&self) -> Option<&str> {
+        match self {
+            Self::Request { from, .. } | Self::Reply { from } => from.as_deref(),
+        }
+    }
+}
+
+fn decode_place_key(raw: &str) -> Option<String> {
+    (raw != DEFAULT_PLACE).then(|| raw.to_owned())
+}
+
+/// Whether `place` on the `topic` channel carries a reply returned to a requesting topic.
+pub(crate) fn is_reply_place(place: &str) -> bool {
+    matches!(TopicPlace::parse(place), Some(TopicPlace::Reply { .. }))
+}
+
+/// The display label carried in a `topic` channel sender name, stripping the `topic:` tag.
+pub(crate) fn sender_label(who: &str) -> Option<&str> {
+    who.strip_prefix(SENDER_PREFIX)
+        .filter(|label| !label.is_empty())
+}
+
+/// The cross-topic forwarding hop recorded in a `topic` channel message id.
+pub(crate) fn hop_of(id: &ExternalMessageId) -> Option<u8> {
+    id.as_str()
+        .strip_prefix("topic-")?
+        .rsplit_once("-h")?
+        .1
+        .parse()
+        .ok()
+}
+
+fn tagged_sender(label: &str) -> String {
+    format!("{SENDER_PREFIX}{label}")
+}
+
+fn topic_message_id(hop: u8) -> ExternalMessageId {
+    ExternalMessageId::new(format!("topic-{}-h{hop}", uuid::Uuid::now_v7()))
+}
+
+/// Internal channel that delivers `say_to_topic` requests and automatically returns each
+/// target topic's `say` replies back to the requesting topic.
+pub(crate) struct TopicChannel {
+    id: ChannelId,
+    topics: Arc<Topics>,
+    tx: mpsc::UnboundedSender<Incoming>,
+    rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<Incoming>>,
+}
+
+impl TopicChannel {
+    pub(crate) fn new(topics: Arc<Topics>) -> (Arc<Self>, mpsc::UnboundedSender<Incoming>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let channel = Arc::new(Self {
+            id: ChannelId::parse(TOPIC).expect("a valid channel id"),
+            topics,
+            tx: tx.clone(),
+            rx: tokio::sync::Mutex::new(rx),
+        });
+        (channel, tx)
+    }
+}
+
+impl Channel for TopicChannel {
+    fn id(&self) -> &ChannelId {
+        &self.id
+    }
+
+    fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(async move {
+            let mut rx = self.rx.lock().await;
+            while let Some(incoming) = rx.recv().await {
+                if inbox.push(incoming).await.is_err() {
+                    eprintln!("dotori: a topic message could not reach the main session");
+                    return Ok(());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(async move {
+            let Some(TopicPlace::Request { from, to, hop }) = TopicPlace::parse(place.as_str())
+            else {
+                return Ok(());
+            };
+            if let Some(ref target_id) = from {
+                let topics = Arc::clone(&self.topics);
+                let id = target_id.clone();
+                let active = tokio::task::spawn_blocking(move || topics.has_active(&id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false);
+                if !active {
+                    return Ok(());
+                }
+            }
+            let sender_display = match &to {
+                None => identity::name(),
+                Some(id) => {
+                    let topics = Arc::clone(&self.topics);
+                    let lookup = id.clone();
+                    tokio::task::spawn_blocking(move || topics.find(&lookup))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .flatten()
+                        .map_or_else(|| id.clone(), |meta| meta.name)
+                }
+            };
+            let reply = Incoming {
+                id: topic_message_id(hop.saturating_add(1)),
+                place: Place::new(TopicPlace::Reply { from: to }.encode()),
+                sender_id: ExternalUserId::new(TOPIC),
+                sender_name: tagged_sender(&sender_display),
+                content,
+                audience: Audience::Owner,
+                at: None,
+                pc: None,
+                topic: from,
+            };
+            self.tx.send(reply).map_err(|_| ChannelError {
+                detail: String::from("topic delivery is not running"),
+            })
+        })
+    }
+
+    fn private_place(&self) -> Place {
+        Place::new("owner")
+    }
+}
+
+/// The main session's tools for reading, messaging and managing conversation topics.
 pub(crate) struct TopicTools {
     pub(crate) topics: Arc<Topics>,
     pub(crate) app: Arc<AppChannel>,
     pub(crate) record_folder: PathBuf,
     pub(crate) routines: Arc<Routines>,
     pub(crate) turn: Arc<OwnerTurn>,
+    pub(crate) deliver: mpsc::UnboundedSender<Incoming>,
 }
 
 impl TopicTools {
-    pub(crate) fn specs() -> [ToolSpec; 4] {
+    pub(crate) fn specs() -> [ToolSpec; 5] {
         [
             ToolSpec {
-                name: ToolName::own(LIST),
+                name: LIST_NAME.clone(),
                 description: String::from(
-                    "Lists the owner's conversation topics in dotori, including the default \
-                     conversation and any named topics, and marks which topic you are currently \
-                     answering in.",
+                    "Lists the owner's conversation channels in dotori (called `topics` in tool \
+                     names and shown to the owner as channels / 채널), including the default \
+                     conversation and any named channels, and marks which one you are currently \
+                     answering in. Use it before `say_to_topic` or `read_topic` when you need \
+                     a channel's name or id.",
                 ),
                 input_schema: json!({
                     "type": "object",
@@ -457,11 +692,11 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(READ),
+                name: READ_NAME.clone(),
                 description: String::from(
-                    "Reads recent messages from another conversation topic in dotori (or the \
+                    "Reads recent messages from another conversation channel in dotori (or the \
                      default conversation when `topic` is omitted or `default`). Use it when the \
-                     owner refers to something discussed in another topic. Only available when \
+                     owner refers to something discussed in another channel. Only available when \
                      answering the owner privately. Pass `before` from the result to read older \
                      messages.",
                 ),
@@ -470,7 +705,7 @@ impl TopicTools {
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Topic id or name from `list_topics`, or `default` for the default conversation."
+                            "description": "Channel id or name from `list_topics`, or `default` for the default conversation."
                         },
                         "before": {
                             "type": "string",
@@ -488,10 +723,39 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(ADD),
+                name: SAY_NAME.clone(),
                 description: String::from(
-                    "Creates a new named conversation topic when the owner asks to start or add \
-                     a topic.",
+                    "Sends a message, question or task to another conversation channel in dotori \
+                     so that channel handles it in its own separate context. Pass a channel id or \
+                     name from `list_topics`, or `default` for the default conversation. When \
+                     the target channel replies on that thread, its answer is delivered back here \
+                     automatically. Do not call this to answer an incoming `channel=\"topic\"` \
+                     request (answer that thread with `say` instead). Only available when \
+                     answering the owner privately.",
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "topic": {
+                            "type": "string",
+                            "description": "Target channel id or name from `list_topics`, or `default` for the default conversation."
+                        },
+                        "message": {
+                            "type": "string",
+                            "maxLength": MAX_SEND_CHARS,
+                            "description": "The request, question or information to send to that channel."
+                        }
+                    },
+                    "required": ["topic", "message"],
+                    "additionalProperties": false
+                })
+                .to_string(),
+            },
+            ToolSpec {
+                name: ADD_NAME.clone(),
+                description: String::from(
+                    "Creates a new named conversation channel when the owner asks to start or \
+                     add a channel.",
                 ),
                 input_schema: json!({
                     "type": "object",
@@ -499,7 +763,7 @@ impl TopicTools {
                         "name": {
                             "type": "string",
                             "maxLength": MAX_NAME_CHARS,
-                            "description": "Short topic name."
+                            "description": "Short channel name."
                         }
                     },
                     "required": ["name"],
@@ -508,17 +772,17 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(REMOVE),
+                name: REMOVE_NAME.clone(),
                 description: String::from(
-                    "Removes a named conversation topic by its id or name when the owner asks to \
-                     delete it.",
+                    "Removes a named conversation channel by its id or name when the owner asks \
+                     to delete it.",
                 ),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Topic id or name from `list_topics`."
+                            "description": "Channel id or name from `list_topics`."
                         }
                     },
                     "required": ["topic"],
@@ -575,18 +839,8 @@ impl TopicTools {
                     .map(str::trim)
                     .filter(|value| !value.is_empty());
                 let (target_id, target_name) = match raw_topic {
-                    None | Some("default") => (None, String::from("default")),
-                    Some(query) => {
-                        let topics = Arc::clone(&self.topics);
-                        let owned = query.to_owned();
-                        let found = tokio::task::spawn_blocking(move || topics.find(&owned))
-                            .await
-                            .map_err(|error| error.to_string())??;
-                        match found {
-                            Some(meta) => (Some(meta.id), meta.name),
-                            None => return Err(format!("there is no topic `{query}`")),
-                        }
-                    }
+                    None | Some(DEFAULT_PLACE) => (None, String::from(DEFAULT_PLACE)),
+                    Some(query) => resolve_target(&self.topics, query).await?,
                 };
                 let before = input
                     .get("before")
@@ -625,6 +879,89 @@ impl TopicTools {
                 .await
                 .map_err(|error| error.to_string())??;
                 Ok(page)
+            }
+            SAY => {
+                if !owner_only {
+                    return Err(String::from(
+                        "topics are private to the owner and cannot be messaged from a shared room",
+                    ));
+                }
+                let hop = self.turn.topic_hop();
+                if hop >= MAX_TOPIC_HOPS {
+                    return Err(String::from(
+                        "topic forwarding limit reached; answer the current thread instead of \
+                         forwarding to another topic",
+                    ));
+                }
+                let query = input
+                    .get("topic")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or("`topic` is required")?;
+                let (target_id, target_name) = if query == DEFAULT_PLACE {
+                    (None, identity::name())
+                } else {
+                    resolve_target(&self.topics, query).await?
+                };
+                let here = current_topic();
+                if here == target_id {
+                    return Err(String::from(
+                        "you are already in this topic; answer here instead of sending to yourself",
+                    ));
+                }
+                let raw_message = input
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or("`message` is required")?;
+                if raw_message.chars().count() > MAX_SEND_CHARS {
+                    return Err(format!(
+                        "`message` must be at most {MAX_SEND_CHARS} characters"
+                    ));
+                }
+                let content =
+                    Content::parse(raw_message.to_owned()).map_err(|error| error.to_string())?;
+                let source_display = match &here {
+                    None => identity::name(),
+                    Some(id) => {
+                        let topics = Arc::clone(&self.topics);
+                        let lookup = id.clone();
+                        tokio::task::spawn_blocking(move || topics.find(&lookup))
+                            .await
+                            .map_err(|error| error.to_string())??
+                            .map_or_else(|| id.clone(), |meta| meta.name)
+                    }
+                };
+                let next_hop = hop.saturating_add(1);
+                let incoming = Incoming {
+                    id: topic_message_id(next_hop),
+                    place: Place::new(
+                        TopicPlace::Request {
+                            from: here,
+                            to: target_id.clone(),
+                            hop: next_hop,
+                        }
+                        .encode(),
+                    ),
+                    sender_id: ExternalUserId::new(TOPIC),
+                    sender_name: tagged_sender(&source_display),
+                    content,
+                    audience: Audience::Owner,
+                    at: None,
+                    pc: None,
+                    topic: target_id.clone(),
+                };
+                self.deliver
+                    .send(incoming)
+                    .map_err(|_| String::from("topic delivery is not running"))?;
+                Ok(json!({
+                    "sent": true,
+                    "to": target_id.as_deref().unwrap_or(DEFAULT_PLACE),
+                    "name": target_name,
+                })
+                .to_string())
             }
             ADD => {
                 if !owner_only {
@@ -687,6 +1024,28 @@ impl TopicTools {
                 .to_string())
             }
             _ => Err(format!("unknown topic tool `{tool}`")),
+        }
+    }
+}
+
+async fn resolve_target(
+    topics: &Arc<Topics>,
+    query: &str,
+) -> Result<(Option<String>, String), String> {
+    let store = Arc::clone(topics);
+    let owned = query.to_owned();
+    let found = tokio::task::spawn_blocking(move || store.find(&owned))
+        .await
+        .map_err(|error| error.to_string())??;
+    match found {
+        Some(meta) => Ok((Some(meta.id), meta.name)),
+        None => {
+            let assistant = identity::name();
+            if query.eq_ignore_ascii_case(&assistant) {
+                Ok((None, assistant))
+            } else {
+                Err(format!("there is no topic `{query}`"))
+            }
         }
     }
 }
@@ -771,6 +1130,18 @@ fn record_messages(
             }
             out.push(item);
         }
+        Entry::Heard { message, .. } if message.address.channel.as_str() == TOPIC => {
+            let mut item = json!({
+                "id": id,
+                "role": "topic",
+                "from": sender_label(&message.sender.name).unwrap_or(message.sender.name.as_str()),
+                "text": clipped(message.content.as_str()),
+            });
+            if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+                item["time"] = json!(time);
+            }
+            out.push(item);
+        }
         Entry::Acted { actions, .. } => {
             for action in actions {
                 if let Action::Say {
@@ -779,13 +1150,16 @@ fn record_messages(
                     && !content.as_str().trim().is_empty()
                 {
                     if topic.is_none() {
-                        let is_app = *app_threads.entry(*thread).or_insert_with(|| {
+                        let is_own = *app_threads.entry(*thread).or_insert_with(|| {
                             past.address(*thread, id, None)
                                 .ok()
                                 .flatten()
-                                .is_some_and(|address| address.channel.as_str() == APP)
+                                .is_some_and(|address| {
+                                    let channel = address.channel.as_str();
+                                    channel == APP || channel == TOPIC
+                                })
                         });
-                        if !is_app {
+                        if !is_own {
                             continue;
                         }
                     }

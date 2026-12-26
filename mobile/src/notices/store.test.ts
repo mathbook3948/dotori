@@ -83,8 +83,9 @@ function testPhone(
   let pairedNow = true;
   let pairing: (() => void) | null = null;
   let left = 0;
-  let tap: (() => void) | null = null;
+  let tap: ((tag: string | null) => void) | null = null;
   let chats = 0;
+  const openedTopics: (string | null)[] = [];
   const phone: Phone = {
     shelf,
     seat,
@@ -107,8 +108,9 @@ function testPhone(
         },
       };
     },
-    openChat: () => {
+    openChat: (topic) => {
       chats += 1;
+      openedTopics.push(topic);
     },
     paired: {
       subscribe(listener) {
@@ -126,8 +128,9 @@ function testPhone(
   return {
     phone,
     state: (state: string) => changed?.(state),
-    tap: () => tap?.(),
+    tap: (tag: string | null = null) => tap?.(tag),
     chats: () => chats,
+    openedTopics,
     listening: () => changed !== null && tap !== null && pairing !== null,
     unpair: () => {
       pairedNow = false;
@@ -281,4 +284,18 @@ test("an Android phone in the background asks whether its service still runs, an
   expect(asked).toEqual([true, false]);
   expect(fake.said.at(-1)).toBe("notices:true:none");
   expect(shown).toEqual(["show:reply:다 했어요"]);
+});
+
+test("tapping a topic-tagged notification opens that topic, and default tags open the default conversation", () => {
+  const fake = testLink();
+  const device = testPhone(testShelf().shelf);
+  const notices = noticesStore(fake.link, device.phone);
+  notices.subscribe(() => {});
+
+  device.tap("topic:work:reply");
+  device.tap("topic:life:ask:7");
+  device.tap("reply");
+  device.tap("topic::reply");
+
+  expect(device.openedTopics).toEqual(["work", "life", null, null]);
 });

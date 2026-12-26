@@ -31,6 +31,7 @@ pub(crate) struct Said {
     pub(crate) id: String,
     pub(crate) nth: usize,
     pub(crate) line: ToWindow,
+    pub(crate) topic: Option<String>,
 }
 
 /// Lines found, newest first.
@@ -108,22 +109,53 @@ impl Past {
         failed.map_or(Ok(found), Err)
     }
 
-    /// The conversation around the record `id`, with up to `count` records on either side.
+    /// The conversation around the record `id` in its topic, with up to `count` records on either
+    /// side.
     pub(crate) fn around(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
-        let mut run = self.before(id, count)?;
-        if let Some(here) = self.record.record(id)? {
+        let here = self.record.record(id)?;
+        let topic = here.as_ref().and_then(|kept| kept.record.topic.clone());
+        let mut run = self.before_in_topic(id, topic.as_deref(), count)?;
+        if let Some(here) = here {
             run.lines
                 .extend(lines(&self.record, &mut self.places, &here)?);
         }
-        let after = self.after(id, count)?;
+        let after = self.after_in_topic(id, topic.as_deref(), count)?;
         run.lines.extend(after.lines);
         run.newer = after.newer;
         Ok(run)
     }
 
-    /// The lines of the `count` records before `id`.
+    /// The lines of the `count` records before `id` in `id`'s topic.
     pub(crate) fn before(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
-        let stretch = self.record.before(id, count)?;
+        let Some(kept) = self.record.record(id)? else {
+            return Ok(Run {
+                lines: Vec::new(),
+                older: None,
+                newer: None,
+            });
+        };
+        self.before_in_topic(id, kept.record.topic.as_deref(), count)
+    }
+
+    /// The lines of the `count` records after `id` in `id`'s topic.
+    pub(crate) fn after(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
+        let Some(kept) = self.record.record(id)? else {
+            return Ok(Run {
+                lines: Vec::new(),
+                older: None,
+                newer: None,
+            });
+        };
+        self.after_in_topic(id, kept.record.topic.as_deref(), count)
+    }
+
+    fn before_in_topic(
+        &mut self,
+        id: &str,
+        topic: Option<&str>,
+        count: usize,
+    ) -> Result<Run, RecordError> {
+        let stretch = self.record.before_in_topic(id, topic, count)?;
         Ok(Run {
             lines: self.lines(&stretch.records)?,
             older: stretch.more,
@@ -131,9 +163,13 @@ impl Past {
         })
     }
 
-    /// The lines of the `count` records after `id`.
-    pub(crate) fn after(&mut self, id: &str, count: usize) -> Result<Run, RecordError> {
-        let stretch = self.record.after(id, count)?;
+    fn after_in_topic(
+        &mut self,
+        id: &str,
+        topic: Option<&str>,
+        count: usize,
+    ) -> Result<Run, RecordError> {
+        let stretch = self.record.after_in_topic(id, topic, count)?;
         Ok(Run {
             lines: self.lines(&stretch.records)?,
             older: None,
@@ -201,6 +237,7 @@ fn lines(
             id: kept.id.clone(),
             nth,
             line,
+            topic: kept.record.topic.clone(),
         })
         .collect())
 }
@@ -215,6 +252,15 @@ pub(crate) fn text_of(line: &ToWindow) -> Option<&str> {
             channel, who, text, ..
         } if channel == ROUTINE => (who == "dotori")
             .then(|| routines::delivery(text).map_or(text.as_str(), |(_, rest)| rest)),
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            text,
+            ..
+        } if channel == crate::topics::TOPIC => {
+            (!(crate::topics::is_reply_place(place) && who != "dotori")).then_some(text.as_str())
+        }
         ToWindow::Traffic { text, .. } => Some(text),
         _ => None,
     }

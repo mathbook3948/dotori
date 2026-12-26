@@ -1711,3 +1711,83 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
     assert_eq!(open.session, None);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[tokio::test]
+async fn main_tools_dispatches_all_topic_tools_without_forwarding_to_shared() {
+    use dotori_connectors::channel::app::AppChannel;
+    use dotori_core::message::Audience;
+    use dotori_core::tool::Origin;
+    use dotori_core::tool::asked_from;
+
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let topics = crate::topics::Topics::new(folder.join("topics.sqlite3"));
+    let (app, _) = AppChannel::bind().expect("bound");
+    let (topic_channel, deliver) = crate::topics::TopicChannel::new(Arc::clone(&topics));
+    let _keep = topic_channel;
+    let mut main = tools(&folder, Arc::new(Nothing));
+    main.topics = Some(Arc::new(crate::topics::TopicTools {
+        topics: Arc::clone(&topics),
+        app: Arc::new(app),
+        record_folder: folder.join("record"),
+        routines: Arc::clone(&main.routines),
+        turn: Arc::clone(&main.turn),
+        deliver,
+    }));
+    main.turn.heard(None, &[heard(Role::Owner)]);
+
+    let owner = Some(Origin {
+        address: Address {
+            channel: ChannelId::parse("app").expect("app"),
+            place: Place::new("main"),
+        },
+        owner: String::from("Yuno"),
+        audience: Some(Audience::Owner),
+    });
+
+    let added = asked_from(
+        owner.clone(),
+        main.run(call(topics::ADD, json!({ "name": "개발" }))),
+    )
+    .await
+    .expect("add_topic through MainTools");
+    assert!(added.text.contains("개발"), "{}", added.text);
+
+    let listed = asked_from(owner.clone(), main.run(call(topics::LIST, json!({}))))
+        .await
+        .expect("list_topics through MainTools");
+    assert!(listed.text.contains("개발"), "{}", listed.text);
+
+    let sent = asked_from(
+        owner.clone(),
+        main.run(call(
+            topics::SAY,
+            json!({ "topic": "개발", "message": "로그인 버그 고쳐줘" }),
+        )),
+    )
+    .await
+    .expect("say_to_topic through MainTools");
+    assert!(sent.text.contains("\"sent\":true"), "{}", sent.text);
+
+    let read = asked_from(
+        owner.clone(),
+        main.run(call(topics::READ, json!({ "topic": "개발" }))),
+    )
+    .await
+    .expect("read_topic through MainTools");
+    assert!(read.text.contains("개발"), "{}", read.text);
+
+    let removed = asked_from(
+        owner,
+        main.run(call(topics::REMOVE, json!({ "topic": "개발" }))),
+    )
+    .await
+    .expect("remove_topic through MainTools");
+    assert!(
+        removed.text.contains("\"removed\":true"),
+        "{}",
+        removed.text
+    );
+
+    let _ = std::fs::remove_dir_all(folder);
+}

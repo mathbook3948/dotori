@@ -1452,21 +1452,34 @@ impl AppWindow for AppChannel {
 }
 
 fn marks_unread(event: &ToWindow) -> bool {
-    matches!(
-        event,
+    match event {
         ToWindow::Reply { .. }
-            | ToWindow::Ask { .. }
-            | ToWindow::Form { .. }
-            | ToWindow::ModelFailed { .. }
-            | ToWindow::Traffic { .. }
-    )
+        | ToWindow::Ask { .. }
+        | ToWindow::Form { .. }
+        | ToWindow::ModelFailed { .. } => true,
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            ..
+        } if channel == super::TOPIC => place.starts_with("reply:") && who == "dotori",
+        ToWindow::Traffic { .. } => true,
+        _ => false,
+    }
 }
 
 fn preview_of(event: &ToWindow) -> Option<(String, i64)> {
     let (text, at) = match event {
-        ToWindow::Reply { text, at, .. }
-        | ToWindow::Owner { text, at, .. }
-        | ToWindow::Traffic { text, at, .. } => (text.as_str(), *at),
+        ToWindow::Reply { text, at, .. } | ToWindow::Owner { text, at, .. } => (text.as_str(), *at),
+        ToWindow::Traffic {
+            channel,
+            place,
+            who,
+            ..
+        } if channel == super::TOPIC && place.starts_with("reply:") && who != "dotori" => {
+            return None;
+        }
+        ToWindow::Traffic { text, at, .. } => (text.as_str(), *at),
         _ => return None,
     };
     let line = text

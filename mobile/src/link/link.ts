@@ -41,6 +41,7 @@ export type Origin = {
   readonly channel: string;
   readonly place: string;
   readonly alsoTo: string | null;
+  readonly label?: string | null;
 };
 
 export type Line = {
@@ -140,6 +141,7 @@ export type Room =
     };
 
 export const ROUTINE = "routine";
+export const TOPIC = "topic";
 
 export type RoutineRow = {
   readonly id: string;
@@ -180,6 +182,7 @@ export type Hit = {
   readonly text: string;
   readonly marks: readonly Mark[];
   readonly day: string | null;
+  readonly topic?: string | null;
 };
 
 export type Finds = {

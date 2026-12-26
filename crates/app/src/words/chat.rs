@@ -254,6 +254,12 @@ pub(crate) struct Chat {
     pub(crate) new_topic: &'static str,
     /// The placeholder of the inline field for a new topic's name.
     pub(crate) new_topic_name: &'static str,
+    /// The confirm button label when creating a new topic.
+    pub(crate) create_topic: &'static str,
+    /// The confirmation modal title when deleting a topic.
+    pub(crate) remove_topic_title: &'static str,
+    /// The confirm button label when deleting a topic.
+    pub(crate) remove_topic_confirm: &'static str,
     /// The heading of the drawer's routines that run next.
     pub(crate) side_routines: &'static str,
     /// The heading of the drawer's newest remembered facts.
@@ -553,9 +559,12 @@ pub(crate) const KOREAN: Chat = Chat {
     keep_account: |host| format!("{host} 계정을 금고에 저장"),
     keep_id: "저장할 아이디",
     menu: "메뉴",
-    side_topics: "주제",
-    new_topic: "새 주제",
-    new_topic_name: "주제 이름",
+    side_topics: "채널",
+    new_topic: "새 채널",
+    new_topic_name: "채널 이름",
+    create_topic: "만들기",
+    remove_topic_title: "이 채널을 삭제할까요?",
+    remove_topic_confirm: "삭제",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
@@ -869,9 +878,12 @@ pub(crate) const ENGLISH: Chat = Chat {
     keep_account: |host| format!("Save the {host} account in the vault"),
     keep_id: "Username to save",
     menu: "Menu",
-    side_topics: "Topics",
-    new_topic: "New topic",
-    new_topic_name: "Topic name",
+    side_topics: "Channels",
+    new_topic: "New channel",
+    new_topic_name: "Channel name",
+    create_topic: "Add",
+    remove_topic_title: "Delete this channel?",
+    remove_topic_confirm: "Delete",
     side_routines: "Upcoming routines",
     side_remembered: "Recent memories",
     side_skills: "Recent skills",

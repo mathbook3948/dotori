@@ -2,6 +2,7 @@ import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
 import {
   ROUTINE,
+  TOPIC,
   type Ask,
   AskRow,
   Block,
@@ -359,13 +360,18 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     typeof who !== "string" ||
     typeof text !== "string" ||
     channel === DECISION ||
-    (channel === ROUTINE && who !== "dotori")
+    (channel === ROUTINE && who !== "dotori") ||
+    (channel === TOPIC && place.startsWith("reply:") && who !== "dotori")
   ) {
     return null;
   }
   const tagged = channel === ROUTINE ? DELIVERY.exec(text) : null;
   const told = tagged === null ? text : text.slice(tagged[0].length);
   const deliver = tagged?.[1] ?? null;
+  const label =
+    channel === TOPIC && who !== "dotori" && who.startsWith("topic:")
+      ? who.slice("topic:".length)
+      : undefined;
   return {
     id,
     speaker: who === "dotori" ? "assistant" : "owner",
@@ -373,6 +379,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
       channel,
       place,
       alsoTo: deliver === null || deliver === "chat" ? null : deliver,
+      ...(label !== undefined && label !== "" ? { label } : {}),
     },
     text: told,
     files: [],
@@ -988,6 +995,9 @@ function findsOf(said: unknown): Finds {
                 to: countOf(field(mark, "to")),
               })),
               day: wordOrNull(row, "day"),
+              ...(wordOrNull(row, "topic") === null
+                ? {}
+                : { topic: wordOrNull(row, "topic") }),
             },
           ];
     }),

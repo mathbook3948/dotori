@@ -62,6 +62,8 @@ pub(crate) struct Meta {
     pub(crate) schedule: Schedule,
     pub(crate) task: String,
     pub(crate) deliver_to: Deliver,
+    /// Optional topic id where this routine runs and posts its messages.
+    pub(crate) topic: Option<String>,
     pub(crate) enabled: bool,
     /// What its check opens from the vault with `vault(name)`, once the owner allowed it.
     pub(crate) vault_names: Vec<String>,
@@ -82,6 +84,7 @@ impl Meta {
             "schedule",
             "task",
             "deliver_to",
+            "topic",
             "enabled",
             "secrets",
             "tools",
@@ -108,6 +111,22 @@ impl Meta {
             }
             Ok(found)
         };
+        let topic = match fields.get("topic") {
+            None | Some(Value::Null) => None,
+            Some(found) => {
+                let raw = found.as_str().ok_or("`topic` is text")?;
+                let clean = without_invisible_marks(&one_line(raw));
+                if clean.is_empty() {
+                    None
+                } else if clean.chars().count() > MAX_KEY {
+                    return Err(format!("`topic` is at most {MAX_KEY} characters"));
+                } else if clean == "main" || clean.contains(':') {
+                    return Err(String::from("`topic` must be a valid topic id"));
+                } else {
+                    Some(clean)
+                }
+            }
+        };
         Ok(Self {
             name: text("name", MAX_NAME, true)?,
             description: text("description", MAX_DESCRIPTION, false)?,
@@ -117,6 +136,7 @@ impl Meta {
                 None => Deliver::Chat,
                 Some(deliver) => Deliver::parse(deliver.as_str().unwrap_or_default())?,
             },
+            topic,
             enabled: match fields.get("enabled") {
                 None => true,
                 Some(enabled) => enabled.as_bool().ok_or("`enabled` is true or false")?,
@@ -143,6 +163,9 @@ impl Meta {
                 String::from("deliver_to"),
                 Value::from(self.deliver_to.name()),
             );
+        }
+        if let Some(topic) = &self.topic {
+            fields.insert(String::from("topic"), Value::from(topic.clone()));
         }
         if !self.enabled {
             fields.insert(String::from("enabled"), Value::from(false));

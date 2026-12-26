@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
+  useId,
   useState,
   useSyncExternalStore,
   type ComponentRef,
@@ -33,6 +34,9 @@ import { ROUTINES } from "../routines/where";
 import { skills } from "../skills";
 import { SKILL, SKILLS } from "../skills/where";
 import { menu } from "../menu";
+import { Confirm } from "../page/Confirm";
+import { Sheet as ModalSheet, SheetHead } from "../page/Sheet";
+import { sheet as sheetStore } from "../page/store";
 import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
@@ -175,6 +179,8 @@ export function Places({
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<TopicInfo | null>(null);
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -211,153 +217,199 @@ export function Places({
     shut();
   }
 
+  function submitAdd(name: string) {
+    if (connected && chat.addTopic(name)) {
+      shut();
+    }
+  }
+
+  function confirmRemove(target: TopicInfo) {
+    if (connected) {
+      chat.removeTopic(target.id);
+      shut();
+    }
+  }
+
+  const modalsActive = open && connected;
+
   return (
-    <GestureDetector gesture={pan}>
-      <View
-        testID="places-layer"
-        style={styles.overlay}
-        pointerEvents={open ? "auto" : "none"}
-        accessibilityElementsHidden={!open}
-        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
-      >
-        <VeilBy
-          testID="places-away"
-          label={words.closeMenu}
-          shown={shown}
-          behind={behind}
-          onPress={shut}
-        />
-        <Animated.View
-          testID={open ? "places" : "places-shut"}
-          style={[styles.placesSpot, placed({ width: wide }), slid]}
+    <>
+      <GestureDetector gesture={pan}>
+        <View
+          testID="places-layer"
+          style={styles.overlay}
+          pointerEvents={open ? "auto" : "none"}
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? "auto" : "no-hide-descendants"}
         >
-          <Glass styles={styles} scheme={scheme} shape="places">
-            <SafeAreaView
-              edges={["top", "bottom", "left"]}
-              style={styles.placesBody}
-            >
-              <View style={styles.placesHead}>
-                <Text style={styles.placesName}>{look.name}</Text>
-                <Pressable
-                  testID="place-find"
-                  accessibilityRole="button"
-                  accessibilityLabel={words.findMessages}
-                  onPress={going(() => FIND)}
-                  style={styles.iconButton}
-                >
-                  <Ionicons name="search" size={ICON} color={palette.text} />
-                </Pressable>
-              </View>
-              <FlatList
-                testID="places-list"
-                data={PLACES}
-                keyExtractor={(place) => place.id}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.placesList}
-                ListHeaderComponent={
-                  <TopicsSection
-                    open={open}
-                    connected={connected}
-                    defaultTitle={look.name}
-                    topic={topic}
-                    topics={topics}
-                    defaultUnread={defaultUnread}
-                    onClose={shut}
-                    onSelect={selectTopic}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                }
-                renderItem={({ item }) => (
-                  <Part
-                    place={item}
-                    rows={glanced[item.listed]}
-                    going={going}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                )}
-              />
-              <View style={styles.placesFoot}>
-                <Pressable
-                  testID="place-settings"
-                  accessibilityRole="button"
-                  onPress={going(() => SETTINGS)}
-                  style={styles.placeRow}
-                >
-                  <Ionicons
-                    name="settings-outline"
-                    size={ICON}
-                    color={palette.text}
-                  />
-                  <Text style={styles.placeText}>{words.settings}</Text>
-                </Pressable>
-              </View>
-            </SafeAreaView>
-          </Glass>
-        </Animated.View>
-      </View>
-    </GestureDetector>
+          <VeilBy
+            testID="places-away"
+            label={words.closeMenu}
+            shown={shown}
+            behind={behind}
+            onPress={shut}
+          />
+          <Animated.View
+            testID={open ? "places" : "places-shut"}
+            style={[styles.placesSpot, placed({ width: wide }), slid]}
+          >
+            <Glass styles={styles} scheme={scheme} shape="places">
+              <SafeAreaView
+                edges={["top", "bottom", "left"]}
+                style={styles.placesBody}
+              >
+                <View style={styles.placesHead}>
+                  <Text style={styles.placesName}>{look.name}</Text>
+                  <Pressable
+                    testID="place-find"
+                    accessibilityRole="button"
+                    accessibilityLabel={words.findMessages}
+                    onPress={going(() => FIND)}
+                    style={styles.iconButton}
+                  >
+                    <Ionicons name="search" size={ICON} color={palette.text} />
+                  </Pressable>
+                </View>
+                <FlatList
+                  testID="places-list"
+                  data={PLACES}
+                  keyExtractor={(place) => place.id}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.placesList}
+                  ListHeaderComponent={
+                    <TopicsSection
+                      connected={connected}
+                      defaultTitle={look.name}
+                      topic={topic}
+                      topics={topics}
+                      defaultUnread={defaultUnread}
+                      onAdd={() => setAdding(connected)}
+                      onSelect={selectTopic}
+                      onRemove={setRemoving}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  }
+                  renderItem={({ item }) => (
+                    <Part
+                      place={item}
+                      rows={glanced[item.listed]}
+                      going={going}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  )}
+                />
+                <View style={styles.placesFoot}>
+                  <Pressable
+                    testID="place-settings"
+                    accessibilityRole="button"
+                    onPress={going(() => SETTINGS)}
+                    style={styles.placeRow}
+                  >
+                    <Ionicons
+                      name="settings-outline"
+                      size={ICON}
+                      color={palette.text}
+                    />
+                    <Text style={styles.placeText}>{words.settings}</Text>
+                  </Pressable>
+                </View>
+              </SafeAreaView>
+            </Glass>
+          </Animated.View>
+        </View>
+      </GestureDetector>
+      <TopicModals
+        active={modalsActive}
+        adding={adding}
+        removing={removing}
+        styles={styles}
+        scheme={scheme}
+        onAddSubmit={submitAdd}
+        onAddClose={() => setAdding(false)}
+        onRemoveConfirm={confirmRemove}
+        onRemoveClose={() => setRemoving(null)}
+      />
+    </>
+  );
+}
+
+function TopicModals({
+  active,
+  adding,
+  removing,
+  styles,
+  scheme,
+  onAddSubmit,
+  onAddClose,
+  onRemoveConfirm,
+  onRemoveClose,
+}: {
+  readonly active: boolean;
+  readonly adding: boolean;
+  readonly removing: TopicInfo | null;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onAddSubmit: (name: string) => void;
+  readonly onAddClose: () => void;
+  readonly onRemoveConfirm: (target: TopicInfo) => void;
+  readonly onRemoveClose: () => void;
+}) {
+  if (!active) {
+    return null;
+  }
+  return (
+    <>
+      {adding ? (
+        <AddTopicSheet
+          connected={active}
+          styles={styles}
+          scheme={scheme}
+          onSubmit={onAddSubmit}
+          onClose={onAddClose}
+        />
+      ) : null}
+      {removing === null ? null : (
+        <Confirm
+          testID="topic-remove"
+          ask={{
+            title: `${removing.name}: ${words.asks.removeTopic.title}`,
+            yes: words.asks.removeTopic.yes,
+          }}
+          onYes={() => onRemoveConfirm(removing)}
+          onClose={onRemoveClose}
+        />
+      )}
+    </>
   );
 }
 
 function TopicsSection({
-  open,
   connected,
   defaultTitle,
   topic,
   topics,
   defaultUnread,
-  onClose,
+  onAdd,
   onSelect,
+  onRemove,
   styles,
   scheme,
 }: {
-  readonly open: boolean;
   readonly connected: boolean;
   readonly defaultTitle: string;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
-  readonly onClose: () => void;
+  readonly onAdd: () => void;
   readonly onSelect: (target: string | null) => void;
+  readonly onRemove: (target: TopicInfo) => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const palette = palettes[scheme];
-  const [wasOpen, setWasOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
-  if (wasOpen !== open) {
-    setWasOpen(open);
-    if (!open) {
-      setAdding(false);
-      setDraft("");
-    }
-  }
-  const showAdding = open && adding;
-
-  function toggleAdd() {
-    if (!connected) {
-      return;
-    }
-    setAdding((was) => {
-      if (was) {
-        setDraft("");
-      }
-      return !was;
-    });
-  }
-
-  function submitTopic() {
-    if (connected && chat.addTopic(draft)) {
-      tick();
-      setAdding(false);
-      setDraft("");
-      onClose();
-    }
-  }
 
   return (
     <View testID="place-topics">
@@ -369,28 +421,22 @@ function TopicsSection({
           accessibilityRole="button"
           accessibilityLabel={words.newTopic}
           disabled={!connected}
-          onPress={toggleAdd}
+          onPress={onAdd}
           style={styles.topicAddIcon}
         >
-          <Ionicons name="add" size={ICON} color={palette.muted} />
+          <Ionicons
+            name="add"
+            size={ICON}
+            color={connected ? palette.muted : palette.line}
+          />
         </Pressable>
       </View>
-      {showAdding ? (
-        <TopicAddBox
-          connected={connected}
-          draft={draft}
-          onDraft={setDraft}
-          onSubmit={submitTopic}
-          styles={styles}
-          scheme={scheme}
-        />
-      ) : null}
       <TopicItem
         testID="topic-default"
         title={defaultTitle}
-        preview={null}
         active={topic === null}
         unread={defaultUnread}
+        connected={connected}
         styles={styles}
         scheme={scheme}
         onSelect={() => onSelect(null)}
@@ -399,13 +445,18 @@ function TopicsSection({
         <TopicItem
           key={item.id}
           testID={`topic-row-${item.id}`}
+          removeTestID={`topic-remove-${item.id}`}
           title={item.name}
-          preview={item.preview}
           active={topic === item.id}
           unread={item.unread}
+          connected={connected}
           styles={styles}
           scheme={scheme}
           onSelect={() => onSelect(item.id)}
+          onRemove={() => {
+            tick();
+            onRemove(item);
+          }}
         />
       ))}
       <View style={styles.topicDivider} />
@@ -413,107 +464,154 @@ function TopicsSection({
   );
 }
 
-function TopicAddBox({
+function AddTopicSheet({
   connected,
-  draft,
-  onDraft,
-  onSubmit,
   styles,
   scheme,
+  onSubmit,
+  onClose,
 }: {
   readonly connected: boolean;
-  readonly draft: string;
-  readonly onDraft: (value: string) => void;
-  readonly onSubmit: () => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly onSubmit: (name: string) => void;
+  readonly onClose: () => void;
 }) {
   const palette = palettes[scheme];
+  const id = useId();
+  const [draft, setDraft] = useState("");
   const trimmed = draft.trim();
   const ready =
     connected && trimmed !== "" && Array.from(trimmed).length <= MAX_TOPIC_NAME;
+
+  function submit() {
+    if (!ready) {
+      return;
+    }
+    tick();
+    sheetStore.leave(id, () => {
+      onClose();
+      onSubmit(trimmed);
+    });
+  }
+
   return (
-    <View style={styles.topicAddBox}>
-      <TextInput
-        testID="topic-add-input"
-        value={draft}
-        onChangeText={onDraft}
-        placeholder={words.newTopicName}
-        placeholderTextColor={palette.muted}
-        maxLength={MAX_TOPIC_NAME}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={onSubmit}
-        style={styles.topicAddInput}
-      />
-      <Pressable
-        testID="topic-add-submit"
-        accessibilityRole="button"
-        accessibilityLabel={words.createTopic}
-        disabled={!ready}
-        onPress={onSubmit}
-        style={ready ? styles.topicAddButton : styles.topicAddButtonOff}
-      >
-        <Text
-          style={
-            ready ? styles.topicAddButtonText : styles.topicAddButtonOffText
-          }
+    <ModalSheet id={id} testID="topic-add-sheet" onClose={onClose}>
+      <SheetHead id={id}>
+        <View style={styles.topicModalHead}>
+          <Text accessibilityRole="header" style={styles.topicModalTitle}>
+            {words.newTopic}
+          </Text>
+        </View>
+      </SheetHead>
+      <View style={styles.topicModalField}>
+        <TextInput
+          testID="topic-add-input"
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={words.newTopicName}
+          placeholderTextColor={palette.muted}
+          maxLength={MAX_TOPIC_NAME}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={submit}
+          style={styles.topicAddInput}
+        />
+      </View>
+      <View style={styles.topicModalButtons}>
+        <Pressable
+          testID="topic-add-cancel"
+          accessibilityRole="button"
+          onPress={() => sheetStore.leave(id, onClose)}
+          style={styles.topicModalCancel}
         >
-          {words.createTopic}
-        </Text>
-      </Pressable>
-    </View>
+          <Text style={styles.topicModalCancelText}>{words.cancel}</Text>
+        </Pressable>
+        <Pressable
+          testID="topic-add-submit"
+          accessibilityRole="button"
+          accessibilityLabel={words.createTopic}
+          disabled={!ready}
+          onPress={submit}
+          style={ready ? styles.topicModalSubmit : styles.topicAddButtonOff}
+        >
+          <Text
+            style={
+              ready ? styles.topicModalSubmitText : styles.topicAddButtonOffText
+            }
+          >
+            {words.createTopic}
+          </Text>
+        </Pressable>
+      </View>
+    </ModalSheet>
   );
 }
 
 function TopicItem({
   testID,
+  removeTestID,
   title,
-  preview,
   active,
   unread,
+  connected,
   styles,
   scheme,
   onSelect,
+  onRemove,
 }: {
   readonly testID: string;
+  readonly removeTestID?: string;
   readonly title: string;
-  readonly preview: string | null;
   readonly active: boolean;
   readonly unread: boolean;
+  readonly connected: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onSelect: () => void;
+  readonly onRemove?: () => void;
 }) {
+  const palette = palettes[scheme];
   const showUnread = !active && unread;
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onSelect}
-      style={active ? styles.topicRowActive : styles.topicRow}
-    >
-      <View style={styles.topicRowWords}>
+    <View style={active ? styles.topicRowActive : styles.topicRow}>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        onPress={onSelect}
+        style={styles.topicRowMain}
+      >
         <Text style={styles.topicRowText} numberOfLines={1}>
           {title}
         </Text>
-        {preview !== null && preview !== "" ? (
-          <Text style={styles.topicPreview} numberOfLines={1}>
-            {preview}
-          </Text>
+        {active ? (
+          <Ionicons
+            name="checkmark"
+            size={ICON_SMALL}
+            color={palette.primary}
+          />
+        ) : showUnread ? (
+          <View style={styles.topicRowDot} />
         ) : null}
-      </View>
-      {active ? (
-        <Ionicons
-          name="checkmark"
-          size={ICON_SMALL}
-          color={palettes[scheme].primary}
-        />
-      ) : showUnread ? (
-        <View style={styles.topicRowDot} />
-      ) : null}
-    </Pressable>
+      </Pressable>
+      {onRemove === undefined ? null : (
+        <Pressable
+          testID={removeTestID}
+          accessibilityRole="button"
+          accessibilityLabel={words.removeTopic}
+          disabled={!connected}
+          onPress={onRemove}
+          style={styles.topicRemoveButton}
+        >
+          <Ionicons
+            name="trash-outline"
+            size={ICON_SMALL}
+            color={connected ? palette.muted : palette.line}
+          />
+        </Pressable>
+      )}
+    </View>
   );
 }
 

@@ -2018,6 +2018,7 @@ impl Keeping for Shelf {
                 text: format!("{query} before {before:?}"),
                 marks: vec![Mark { from: 0, to: 1 }],
                 day: None,
+                topic: None,
             }],
             ..Finds::default()
         }

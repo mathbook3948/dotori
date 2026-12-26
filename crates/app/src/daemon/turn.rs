@@ -37,6 +37,7 @@ use crate::routines::OtherPcs;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
+use crate::topics::TopicChannel;
 use crate::vault::Vault;
 
 /// The services a turn of the assistant is wired from.
@@ -51,12 +52,14 @@ pub(super) struct Turn {
     pub(super) checks: Arc<dyn CheckToolbox>,
     pub(super) runs: Arc<dyn RunRecord>,
     pub(super) decision: Arc<DecisionChannel>,
+    pub(super) topic_channel: Arc<TopicChannel>,
     pub(super) records: Arc<dyn RecordStore>,
     pub(super) desktops: Arc<Desktops>,
     pub(super) model: Arc<dyn Model>,
     pub(super) fleet: Arc<Fleet>,
     pub(super) asking: Arc<Asking>,
     pub(super) toolbox: Arc<dyn Toolbox>,
+    pub(super) topics: Arc<crate::topics::Topics>,
     pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) linked: Option<Linked>,
 }
@@ -71,24 +74,28 @@ impl Turn {
             .map(|chat| (chat as Arc<dyn Channel>, true))
             .collect();
         channels.push((
-            Arc::new(RoutineChannel::new(
-                Arc::clone(&self.routines),
-                Arc::clone(&self.web),
-                Arc::clone(&self.vault),
-                Arc::clone(&self.checks),
-                self.slots.all(),
-                Arc::clone(&self.app) as Arc<dyn AppWindow>,
-                KnownRuns {
-                    record: Arc::clone(&self.runs),
-                    elsewhere: Arc::new(OtherPcs {
-                        linked: self.linked.clone(),
-                        routines: Arc::clone(&self.routines),
-                    }),
-                },
-            )) as Arc<dyn Channel>,
+            Arc::new(
+                RoutineChannel::new(
+                    Arc::clone(&self.routines),
+                    Arc::clone(&self.web),
+                    Arc::clone(&self.vault),
+                    Arc::clone(&self.checks),
+                    self.slots.all(),
+                    Arc::clone(&self.app) as Arc<dyn AppWindow>,
+                    KnownRuns {
+                        record: Arc::clone(&self.runs),
+                        elsewhere: Arc::new(OtherPcs {
+                            linked: self.linked.clone(),
+                            routines: Arc::clone(&self.routines),
+                        }),
+                    },
+                )
+                .with_topics(Arc::clone(&self.topics)),
+            ) as Arc<dyn Channel>,
             false,
         ));
         channels.push((Arc::clone(&self.decision) as Arc<dyn Channel>, false));
+        channels.push((Arc::clone(&self.topic_channel) as Arc<dyn Channel>, false));
         let joined = self
             .linked
             .as_ref()

@@ -1088,6 +1088,9 @@ test("topics switch, carry the active topic on say and retry, and track unread o
   expect(fake.addedTopics).toEqual(["여행"]);
   expect(store.snapshot().replying).toBeNull();
 
+  store.removeTopic("work");
+  expect(fake.removedTopics).toEqual(["work"]);
+
   store.reply(line("1", "assistant", "업무 대화"));
   fake.send({
     kind: "topics",
@@ -1104,4 +1107,30 @@ test("topics switch, carry the active topic on say and retry, and track unread o
   fake.send({ kind: "closed" });
   expect(store.snapshot().topic).toBeNull();
   expect(store.snapshot().topics).toHaveLength(1);
+});
+
+test("openTopic queues until live when the link is temporarily disconnected", () => {
+  const fake = recordingLink();
+  let connected = false;
+  const gatedLink: Link = {
+    ...fake.link,
+    openTopic(topic) {
+      if (!connected) {
+        return false;
+      }
+      return fake.link.openTopic(topic);
+    },
+  };
+  const store = chatStore(gatedLink);
+  store.subscribe(() => {});
+
+  store.openTopic("work");
+  expect(fake.openedTopics).toEqual([]);
+  expect(store.snapshot().topic).toBeNull();
+
+  connected = true;
+  fake.send({ kind: "again" });
+  fake.send({ kind: "live", at: null });
+  expect(fake.openedTopics).toEqual(["work"]);
+  expect(store.snapshot().topic).toBe("work");
 });

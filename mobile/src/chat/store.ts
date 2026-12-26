@@ -236,6 +236,7 @@ export type ChatStore = {
   readonly closeJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => void;
   readonly addTopic: (name: string) => boolean;
+  readonly removeTopic: (id: string) => void;
 };
 
 const EMPTY: Chat = {
@@ -307,6 +308,7 @@ export function chatStore(
   let named = 0;
   let unheard: readonly Unheard[] = [];
   let shownTopic: string | null = null;
+  let pendingTopic: string | null | undefined = undefined;
 
   function pcClock(): number {
     return now().getTime() - ahead;
@@ -626,6 +628,13 @@ export function chatStore(
           names = event.at !== null;
           caughtUp();
           sayAgain();
+          if (pendingTopic !== undefined) {
+            const target = pendingTopic;
+            pendingTopic = undefined;
+            if (target !== chat.topic && link.openTopic(target)) {
+              change({ ...chat, topic: target, replying: null });
+            }
+          }
         } else if (live) {
           hear(event);
         } else {
@@ -714,10 +723,14 @@ export function chatStore(
     },
     openTopic(topic) {
       if (topic === chat.topic) {
+        pendingTopic = undefined;
         return;
       }
       if (link.openTopic(topic)) {
+        pendingTopic = undefined;
         change({ ...chat, topic, replying: null });
+      } else {
+        pendingTopic = topic;
       }
     },
     addTopic(name) {
@@ -732,6 +745,12 @@ export function chatStore(
         change({ ...chat, replying: null });
       }
       return true;
+    },
+    removeTopic(id) {
+      if (id === "") {
+        return;
+      }
+      link.removeTopic(id);
     },
     detach(id) {
       change({

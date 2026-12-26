@@ -3,12 +3,15 @@ import {
   dismissAllNotificationsAsync,
   dismissNotificationAsync,
   getExpoPushTokenAsync,
+  getLastNotificationResponseAsync,
   requestPermissionsAsync,
   setNotificationHandler,
+  type NotificationResponse,
 } from "expo-notifications";
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { isStaying, stayConnected, stopStaying } from "../../modules/stay";
+import { chat } from "../chat";
 import { pairing, sampling } from "../link";
 import type { Seat } from "../link/link";
 import { connection } from "../pc";
@@ -21,6 +24,17 @@ const shelf: Shelf = {
   take: (tag) => void dismissNotificationAsync(tag).catch(() => {}),
   takeAll: () => void dismissAllNotificationsAsync().catch(() => {}),
 };
+
+function tagOf(response: NotificationResponse): string {
+  const data = response.notification.request.content.data;
+  const fromData =
+    typeof data === "object" && data !== null && "tag" in data
+      ? data["tag"]
+      : null;
+  return typeof fromData === "string"
+    ? fromData
+    : response.notification.request.identifier;
+}
 
 async function seat(): Promise<Seat | null> {
   if (sampling) {
@@ -67,8 +81,36 @@ export const notices = noticesStore(connection.link, {
   seat,
   stays,
   appState: AppState,
-  tapped: addNotificationResponseReceivedListener,
-  openChat: () => router.navigate("/"),
+  tapped: (listener) => {
+    let active = true;
+    let lastId: string | null = null;
+    const handle = (response: NotificationResponse) => {
+      const id = response.notification.request.identifier;
+      if (id === lastId) {
+        return;
+      }
+      lastId = id;
+      listener(tagOf(response));
+    };
+    const sub = addNotificationResponseReceivedListener(handle);
+    void getLastNotificationResponseAsync()
+      .then((response) => {
+        if (active && response !== null) {
+          handle(response);
+        }
+      })
+      .catch(() => {});
+    return {
+      remove() {
+        active = false;
+        sub.remove();
+      },
+    };
+  },
+  openChat: (topic) => {
+    router.navigate("/");
+    chat.openTopic(topic);
+  },
   paired: {
     subscribe: connection.subscribe,
     snapshot: () => {

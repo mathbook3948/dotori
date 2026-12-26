@@ -368,6 +368,9 @@ impl Routines {
                     routine.meta.deliver_to.name()
                 ));
             }
+            if let Some(topic) = &routine.meta.topic {
+                line.push_str(&format!("; topic: {topic}"));
+            }
             if routine.checks {
                 line.push_str("; a check script runs first");
             }
@@ -405,6 +408,7 @@ impl Routines {
             "schedule",
             "task",
             "deliver_to",
+            "topic",
             "secrets",
             "tools",
             "hosts",
@@ -464,6 +468,7 @@ impl Routines {
             "schedule",
             "task",
             "deliver_to",
+            "topic",
             "enabled",
             "secrets",
             "tools",

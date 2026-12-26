@@ -644,6 +644,40 @@ test("lines from other chat apps and routines read as the PC window shows them",
       read,
     ),
   ).toBeNull();
+  expect(
+    heardEvent(
+      '{"kind":"traffic","channel":"topic","place":"reply:dev-1","who":"topic:개발","text":"고쳤어요","at":1}',
+      "1",
+      read,
+    ),
+  ).toBeNull();
+  const topicReq = heardEvent(
+    '{"kind":"traffic","channel":"topic","place":"req:default:dev-1:1","who":"topic:도토리","text":"버그 고쳐줘","at":2}',
+    "2",
+    read,
+  );
+  expect(topicReq?.kind === "line" ? topicReq.line.speaker : null).toBe(
+    "owner",
+  );
+  expect(topicReq?.kind === "line" ? topicReq.line.origin : null).toEqual({
+    channel: "topic",
+    place: "req:default:dev-1:1",
+    alsoTo: null,
+    label: "도토리",
+  });
+  const topicReply = heardEvent(
+    '{"kind":"traffic","channel":"topic","place":"reply:dev-1","who":"dotori","text":"개발 쪽에서 고쳤대요","at":3}',
+    "3",
+    read,
+  );
+  expect(topicReply?.kind === "line" ? topicReply.line.speaker : null).toBe(
+    "assistant",
+  );
+  expect(topicReply?.kind === "line" ? topicReply.line.origin : null).toEqual({
+    channel: "topic",
+    place: "reply:dev-1",
+    alsoTo: null,
+  });
 });
 
 test("a room's name reads with its server and thread", () => {
@@ -1500,5 +1534,50 @@ test("topic events and commands match the PC wire format", () => {
     kind: "watched",
     watched: true,
     topic: "work",
+  });
+  expect(
+    heardEvent(
+      JSON.stringify({
+        kind: "found",
+        query: "보고서",
+        found: {
+          hits: [
+            {
+              id: "r9",
+              nth: 0,
+              who: "도토리",
+              text: "보고서 정리",
+              marks: [],
+              day: "오늘",
+              topic: "업무",
+            },
+          ],
+          none: "없음",
+        },
+      }),
+      "4",
+      read,
+    ),
+  ).toEqual({
+    kind: "found",
+    query: "보고서",
+    before: null,
+    found: {
+      hits: [
+        {
+          id: "r9:0",
+          record: "r9",
+          nth: 0,
+          who: "도토리",
+          text: "보고서 정리",
+          marks: [],
+          day: "오늘",
+          topic: "업무",
+        },
+      ],
+      next: null,
+      none: "없음",
+      failed: null,
+    },
   });
 });
