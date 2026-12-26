@@ -346,6 +346,10 @@ mod tools {
         assert_eq!(TopicPlace::parse("reply:"), None);
         assert_eq!(TopicPlace::parse("reply:a:b"), None);
 
+        let specs = TopicTools::specs();
+        let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        assert_eq!(names, TOOLS);
+
         let id = topic_message_id(3);
         assert_eq!(hop_of(&id), Some(3));
         assert_eq!(sender_label("topic:도토리"), Some("도토리"));
@@ -393,21 +397,21 @@ mod tools {
 
         let shared_refused = asked_from(
             shared_origin(),
-            tools.run(SEND, &json!({ "topic": "개발", "message": "상태 확인" })),
+            tools.run(SAY, &json!({ "topic": "개발", "message": "상태 확인" })),
         )
         .await;
         assert!(shared_refused.is_err());
 
         let self_refused = asked_from(
             owner_origin(),
-            tools.run(SEND, &json!({ "topic": "default", "message": "나에게" })),
+            tools.run(SAY, &json!({ "topic": "default", "message": "나에게" })),
         )
         .await;
         assert!(self_refused.is_err());
 
         let missing_refused = asked_from(
             owner_origin(),
-            tools.run(SEND, &json!({ "topic": "없는주제", "message": "안녕" })),
+            tools.run(SAY, &json!({ "topic": "없는주제", "message": "안녕" })),
         )
         .await;
         assert!(missing_refused.is_err());
@@ -416,7 +420,7 @@ mod tools {
         let sent = asked_from(
             owner_origin(),
             tools.run(
-                SEND,
+                SAY,
                 &json!({ "topic": "개발", "message": "로그인 버그 고쳐줘" }),
             ),
         )
@@ -494,7 +498,7 @@ mod tools {
             owner_origin(),
             in_topic(
                 Some(dev.id.clone()),
-                tools.run(SEND, &json!({ "topic": design.id, "message": "다시 넘김" })),
+                tools.run(SAY, &json!({ "topic": design.id, "message": "다시 넘김" })),
             ),
         )
         .await;
@@ -515,7 +519,7 @@ mod tools {
             in_topic(
                 Some(dev.id.clone()),
                 tools.run(
-                    SEND,
+                    SAY,
                     &json!({ "topic": "디자인", "message": "시안 확인 부탁" }),
                 ),
             ),

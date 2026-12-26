@@ -1,6 +1,6 @@
 //! Conversation topics: per-topic storage in `topics.sqlite3`, LWW peer sync across linked PCs,
 //! window topic action handling, cross-topic delivery (`TopicChannel`), and the main session's
-//! topic tools (`list_topics`, `read_topic`, `send_to_topic`, `add_topic`, `remove_topic`).
+//! topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`, `remove_topic`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,12 +56,18 @@ use crate::routines::Routines;
 pub(crate) const TOPIC: &str = TOPIC_CHANNEL;
 pub(crate) const LIST: &str = "list_topics";
 pub(crate) const READ: &str = "read_topic";
-pub(crate) const SEND: &str = "send_to_topic";
+pub(crate) const SAY: &str = "say_to_topic";
 pub(crate) const ADD: &str = "add_topic";
 pub(crate) const REMOVE: &str = "remove_topic";
-pub(crate) const TOOLS: [&str; 5] = [LIST, READ, SEND, ADD, REMOVE];
+pub(crate) const TOOLS: [&str; 5] = [LIST, READ, SAY, ADD, REMOVE];
 pub(crate) const MAX_NAME_CHARS: usize = 60;
 pub(crate) const MAX_TOPIC_HOPS: u8 = 4;
+
+const LIST_NAME: ToolName = ToolName::own(LIST);
+const READ_NAME: ToolName = ToolName::own(READ);
+const SAY_NAME: ToolName = ToolName::own(SAY);
+const ADD_NAME: ToolName = ToolName::own(ADD);
+const REMOVE_NAME: ToolName = ToolName::own(REMOVE);
 
 const DEFAULT_PLACE: &str = "default";
 const SENDER_PREFIX: &str = "topic:";
@@ -563,7 +569,7 @@ fn topic_message_id(hop: u8) -> ExternalMessageId {
     ExternalMessageId::new(format!("topic-{}-h{hop}", uuid::Uuid::now_v7()))
 }
 
-/// Internal channel that delivers `send_to_topic` requests and automatically returns each
+/// Internal channel that delivers `say_to_topic` requests and automatically returns each
 /// target topic's `say` replies back to the requesting topic.
 pub(crate) struct TopicChannel {
     id: ChannelId,
@@ -670,11 +676,11 @@ impl TopicTools {
     pub(crate) fn specs() -> [ToolSpec; 5] {
         [
             ToolSpec {
-                name: ToolName::own(LIST),
+                name: LIST_NAME.clone(),
                 description: String::from(
                     "Lists the owner's conversation topics in dotori, including the default \
                      conversation and any named topics, and marks which topic you are currently \
-                     answering in. Use it before `send_to_topic` or `read_topic` when you need \
+                     answering in. Use it before `say_to_topic` or `read_topic` when you need \
                      a topic's name or id.",
                 ),
                 input_schema: json!({
@@ -685,7 +691,7 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(READ),
+                name: READ_NAME.clone(),
                 description: String::from(
                     "Reads recent messages from another conversation topic in dotori (or the \
                      default conversation when `topic` is omitted or `default`). Use it when the \
@@ -716,7 +722,7 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(SEND),
+                name: SAY_NAME.clone(),
                 description: String::from(
                     "Sends a message, question or task to another conversation topic in dotori \
                      so that topic handles it in its own separate context. Pass a topic id or \
@@ -745,7 +751,7 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(ADD),
+                name: ADD_NAME.clone(),
                 description: String::from(
                     "Creates a new named conversation topic when the owner asks to start or add \
                      a topic.",
@@ -765,7 +771,7 @@ impl TopicTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(REMOVE),
+                name: REMOVE_NAME.clone(),
                 description: String::from(
                     "Removes a named conversation topic by its id or name when the owner asks to \
                      delete it.",
@@ -873,7 +879,7 @@ impl TopicTools {
                 .map_err(|error| error.to_string())??;
                 Ok(page)
             }
-            SEND => {
+            SAY => {
                 if !owner_only {
                     return Err(String::from(
                         "topics are private to the owner and cannot be messaged from a shared room",

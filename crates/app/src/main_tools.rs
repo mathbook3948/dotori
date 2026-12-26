@@ -68,7 +68,7 @@ const OWN_TOOLS: [&str; 8] = [
 const OWNER_TURN_TOOLS: [&str; 5] = [
     forms::ADD,
     topics::LIST,
-    topics::SEND,
+    topics::SAY,
     topics::ADD,
     topics::REMOVE,
 ];
@@ -296,7 +296,7 @@ pub(crate) struct MainTools {
     pub(crate) checks: Arc<dyn CheckToolbox>,
     /// The chat rooms the model can read back, where chat channels run.
     pub(crate) rooms: Option<Arc<RoomReading>>,
-    /// The conversation topic tools (`list_topics`, `read_topic`, `send_to_topic`, `add_topic`,
+    /// The conversation topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`,
     /// `remove_topic`).
     pub(crate) topics: Option<Arc<TopicTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
