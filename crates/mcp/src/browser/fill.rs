@@ -191,6 +191,7 @@ impl Browser {
             return Err(String::from(IN_ADDRESS));
         }
         done?;
+        self.note_login_change();
         let shown = self.released(&shown?, &stored)?;
         let shown = fetch::window(&shown, 0, SHOWN);
         let shown = if now.in_popup() {

@@ -1469,7 +1469,13 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
         stayed: Vec::new(),
     };
     b_logins.carry(newer.clone());
-    take_logins(&running.cdp, b_logins.as_ref(), &Sites::default()).await;
+    take_logins(
+        &running.cdp,
+        b_logins.as_ref(),
+        &Bound::default(),
+        &Sites::default(),
+    )
+    .await;
     let names: Vec<String> = running
         .cdp
         .send("Storage.getCookies", json!({}), None)
@@ -1603,7 +1609,13 @@ async fn a_login_bound_to_a_pc_stays_there_while_the_others_move() {
     )
     .await;
     b_logins.carry(from_a);
-    take_logins(&b_running.cdp, b_logins.as_ref(), &b.bound.sites()).await;
+    take_logins(
+        &b_running.cdp,
+        b_logins.as_ref(),
+        &b.bound,
+        &b.bound.sites(),
+    )
+    .await;
     assert_eq!(
         cookies_of(&b_running).await,
         [
@@ -1627,7 +1639,13 @@ async fn a_login_bound_to_a_pc_stays_there_while_the_others_move() {
         stayed: Vec::new(),
     };
     a_logins.carry(from_b);
-    take_logins(&a_running.cdp, a_logins.as_ref(), &a.bound.sites()).await;
+    take_logins(
+        &a_running.cdp,
+        a_logins.as_ref(),
+        &a.bound,
+        &a.bound.sites(),
+    )
+    .await;
     assert_eq!(
         cookies_of(&a_running).await,
         [

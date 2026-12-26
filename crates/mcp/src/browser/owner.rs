@@ -502,6 +502,7 @@ impl Browser {
         self.unfit().await;
         self.leave_owner_footprint(trail::RETURN).await;
         drop(held);
+        self.note_login_change();
         self.hand_back(back);
         true
     }

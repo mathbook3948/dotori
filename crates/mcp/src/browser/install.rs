@@ -86,6 +86,15 @@ pub(super) fn profile_for(base: &Path, kind: Kind) -> PathBuf {
     })
 }
 
+pub(super) fn profile(executable: Option<&Path>, downloads: &Path, profiles: &Path) -> PathBuf {
+    let kind = executable
+        .filter(|path| path.is_file())
+        .map(|_| Kind::Custom)
+        .or_else(|| detect(downloads).map(|chosen| chosen.kind))
+        .unwrap_or(Kind::Testing);
+    profile_for(profiles, kind)
+}
+
 pub(super) fn fetch(install: Arc<std::sync::Mutex<Install>>, downloads: PathBuf) {
     if tokio::runtime::Handle::try_current().is_err() {
         *install.lock().expect("unpoisoned") =

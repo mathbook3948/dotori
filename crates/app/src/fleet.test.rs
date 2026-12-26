@@ -111,6 +111,7 @@ fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
         Some(Told {
             listed: vec![listed("work-id", "Work")],
             carries: true,
+            bound_logins: 0,
         })
     );
 }
@@ -126,9 +127,10 @@ fn a_pc_that_cannot_carry_the_conversation_says_so_and_one_that_says_nothing_can
     };
 
     fleet.set_carries(false);
+    fleet.set_bound_logins(2);
     assert!(fleet.hear(&heard(
         "home-pc",
-        json!({ "kind": "providers", "providers": [], "carries": false })
+        json!({ "kind": "providers", "providers": [], "carries": false, "bound_logins": 1 })
     )));
     assert!(fleet.hear(&heard(
         "old-pc",
@@ -137,9 +139,10 @@ fn a_pc_that_cannot_carry_the_conversation_says_so_and_one_that_says_nothing_can
 
     let others = fleet.others.lock().expect("unpoisoned");
     assert!(!others["home-pc"].carries);
+    assert_eq!(others["home-pc"].bound_logins, 1);
     assert!(others["old-pc"].carries);
-    assert_eq!(
-        message(&fleet.own.lock().expect("unpoisoned"))["carries"],
-        false
-    );
+    assert_eq!(others["old-pc"].bound_logins, 0);
+    let sent = message(&fleet.own.lock().expect("unpoisoned"));
+    assert_eq!(sent["carries"], false);
+    assert_eq!(sent["bound_logins"], 2);
 }

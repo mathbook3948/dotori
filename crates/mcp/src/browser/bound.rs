@@ -14,11 +14,14 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde_json::Value;
+use tokio::sync::Notify;
 
 const KEPT: &str = "dotori-bound";
+const STAYED: &str = "dotori-stayed";
 
 /// Sites, each named by its host, such as `example.com`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,13 +30,7 @@ pub struct Sites(BTreeSet<String>);
 impl Sites {
     /// Whether a cookie for `domain` belongs to one of the sites.
     pub fn hold(&self, domain: &str) -> bool {
-        let domain = domain.trim_start_matches('.');
-        self.0.iter().any(|site| {
-            domain == site
-                || domain
-                    .strip_suffix(site.as_str())
-                    .is_some_and(|under| under.ends_with('.'))
-        })
+        self.0.iter().any(|site| domain_under(domain, site))
     }
 
     /// Whether the cookie belongs to one of the sites.
@@ -52,6 +49,10 @@ impl Sites {
     pub(super) fn names(&self) -> Vec<String> {
         self.0.iter().cloned().collect()
     }
+
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
 }
 
 impl<const N: usize> From<[&str; N]> for Sites {
@@ -63,7 +64,9 @@ impl<const N: usize> From<[&str; N]> for Sites {
 #[derive(Debug, Default)]
 struct Told {
     file: Option<PathBuf>,
+    stayed_file: Option<PathBuf>,
     sessions: BTreeSet<(String, String)>,
+    stayed: BTreeSet<String>,
 }
 
 impl Told {
@@ -80,27 +83,46 @@ impl Told {
             eprintln!("dotori: {}: {error}", file.display());
         }
     }
+
+    fn keep_stayed(&self) {
+        let Some(file) = &self.stayed_file else {
+            return;
+        };
+        let lines: String = self.stayed.iter().map(|site| format!("{site}\n")).collect();
+        if let Err(error) = std::fs::write(file, lines) {
+            eprintln!("dotori: {}: {error}", file.display());
+        }
+    }
 }
 
-/// The bound sessions the running browser holds.
+/// The bound sessions the running browser holds, plus sites another PC kept back when it sent
+/// its copy so this PC does not wipe a third PC's cookies for them.
 #[derive(Debug, Default)]
 pub(crate) struct Bound {
     told: Mutex<Told>,
+    changed: Option<Arc<Notify>>,
 }
 
 impl Bound {
+    /// A tracker that wakes `changed` whenever this browser's bound sessions change.
+    pub(super) fn notifying(changed: Arc<Notify>) -> Self {
+        Self {
+            told: Mutex::default(),
+            changed: Some(changed),
+        }
+    }
+
     /// Starts over for the browser starting on `profile`, with what the browser there told last.
     pub(super) fn open(&self, profile: &Path) {
         let file = profile.join(KEPT);
-        let sessions = std::fs::read_to_string(&file)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| line.split_once(' '))
-            .map(|(site, id)| (site.to_owned(), id.to_owned()))
-            .collect();
+        let stayed_file = profile.join(STAYED);
+        let sessions = read_sessions(&file);
+        let stayed = read_stayed(&stayed_file);
         *self.told.lock().expect("unpoisoned") = Told {
             file: Some(file),
+            stayed_file: Some(stayed_file),
             sessions,
+            stayed,
         };
     }
 
@@ -151,7 +173,39 @@ impl Bound {
         change(&mut told.sessions);
         if told.sessions != before {
             told.keep();
+            if let Some(changed) = &self.changed {
+                changed.notify_one();
+            }
         }
+    }
+
+    /// Records the sites another PC kept back when sending `brought`, so this PC still names them
+    /// in `stayed` while it has no cookies of its own for them.
+    pub(super) fn keep_stayed(&self, stayed: &[String], brought: &[Value]) {
+        let mut told = self.told.lock().expect("unpoisoned");
+        let before = told.stayed.clone();
+        let incoming: BTreeSet<String> = stayed.iter().filter_map(|site| host_of(site)).collect();
+        told.stayed
+            .retain(|site| incoming.contains(site) || !any_cookie_for(brought, site));
+        told.stayed.extend(incoming);
+        if told.stayed != before {
+            told.keep_stayed();
+        }
+    }
+
+    /// The sites to name as `stayed` alongside `cookies`: every site bound to this PC, plus any
+    /// site another PC kept back that `cookies` still has no cookies for.
+    pub(super) fn stayed_for(&self, cookies: &[Value]) -> Vec<String> {
+        let mut told = self.told.lock().expect("unpoisoned");
+        let before = told.stayed.clone();
+        told.stayed.retain(|site| !any_cookie_for(cookies, site));
+        if told.stayed != before {
+            told.keep_stayed();
+        }
+        let mut names: BTreeSet<String> =
+            told.sessions.iter().map(|(site, _)| site.clone()).collect();
+        names.extend(told.stayed.iter().cloned());
+        names.into_iter().collect()
     }
 
     /// The sites with a login bound to this PC.
@@ -166,6 +220,50 @@ impl Bound {
                 .collect(),
         )
     }
+}
+
+/// The sites recorded as bound in `profile`, read directly without starting a browser.
+pub(super) fn sites_in(profile: &Path) -> Sites {
+    Sites(
+        read_sessions(&profile.join(KEPT))
+            .into_iter()
+            .map(|(site, _)| site)
+            .collect(),
+    )
+}
+
+fn read_sessions(file: &Path) -> BTreeSet<(String, String)> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(site, id)| (site.to_owned(), id.to_owned()))
+        .collect()
+}
+
+fn read_stayed(file: &Path) -> BTreeSet<String> {
+    std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(host_of)
+        .collect()
+}
+
+fn domain_under(domain: &str, site: &str) -> bool {
+    let domain = domain.trim_start_matches('.');
+    domain == site
+        || domain
+            .strip_suffix(site)
+            .is_some_and(|under| under.ends_with('.'))
+}
+
+fn any_cookie_for(cookies: &[Value], site: &str) -> bool {
+    cookies.iter().any(|cookie| {
+        cookie
+            .get("domain")
+            .and_then(Value::as_str)
+            .is_some_and(|domain| domain_under(domain, site))
+    })
 }
 
 fn key_of(session: &Value) -> Option<(String, String)> {

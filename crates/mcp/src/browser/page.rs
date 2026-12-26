@@ -565,6 +565,11 @@ pub(super) async fn follow_popup(
     if let Some(agent) = agent {
         page("Emulation.setUserAgentOverride", agent.clone()).await?;
     }
+    let _ = page(
+        "Network.enableDeviceBoundSessions",
+        json!({ "enable": true }),
+    )
+    .await;
     page("Page.enable", json!({})).await?;
     page(
         "Page.setInterceptFileChooserDialog",

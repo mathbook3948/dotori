@@ -32,8 +32,15 @@ impl Logins for PcStore {
     }
 
     fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        let sealed = sealed_copy(&self.seal_key()?, OURS, copy)?;
-        self.with(|connection| Self::put_login_copy(connection, OURS, copy.at, &sealed))
+        let key = self.seal_key()?;
+        let sealed = sealed_copy(&key, OURS, copy)?;
+        self.with(|connection| {
+            immediate(connection, |connection| {
+                let newest = Self::newest_at(connection, &key)?;
+                let at = copy.at.max(newest.saturating_add(1));
+                Self::put_login_copy(connection, OURS, at, &sealed)
+            })
+        })
     }
 
     fn newer(&self) -> Option<LoginCopy> {
@@ -144,6 +151,18 @@ impl PcStore {
             .unwrap_or(0))
     }
 
+    fn newest_at(connection: &Connection, key: &Key) -> rusqlite::Result<i64> {
+        Ok([
+            Self::login_copy(connection, key, OURS)?.map(|copy| copy.at),
+            Self::login_copy(connection, key, THEIRS)?.map(|copy| copy.at),
+            Some(Self::logins_taken(connection)?),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(0))
+    }
+
     /// Keeps a copy of the browser's logins another PC sent, if it is newer than any copy here
     /// and any taken in before. Says whether it was.
     pub(crate) fn keep_theirs(&self, copy: &LoginCopy) -> Result<bool, String> {
@@ -151,15 +170,7 @@ impl PcStore {
         let sealed = sealed_copy(&key, THEIRS, copy)?;
         self.with(|connection| {
             immediate(connection, |connection| {
-                let newest = [
-                    Self::login_copy(connection, &key, OURS)?.map(|copy| copy.at),
-                    Self::login_copy(connection, &key, THEIRS)?.map(|copy| copy.at),
-                    Some(Self::logins_taken(connection)?),
-                ]
-                .into_iter()
-                .flatten()
-                .max()
-                .unwrap_or(0);
+                let newest = Self::newest_at(connection, &key)?;
                 if copy.at <= newest {
                     return Ok(false);
                 }

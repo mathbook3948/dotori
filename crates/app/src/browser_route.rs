@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -66,6 +67,22 @@ pub(crate) struct BrowserRoute {
     waiting: Mutex<Waiting>,
     next: AtomicU64,
     running: Mutex<HashMap<(String, u64), tokio::task::AbortHandle>>,
+    active: Arc<AtomicUsize>,
+}
+
+struct InFlight(Arc<AtomicUsize>);
+
+impl InFlight {
+    fn start(active: Arc<AtomicUsize>) -> Self {
+        active.fetch_add(1, Ordering::SeqCst);
+        Self(active)
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 struct Abandoned<'a> {
@@ -96,7 +113,13 @@ impl BrowserRoute {
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             running: Mutex::new(HashMap::new()),
+            active: Arc::new(AtomicUsize::new(0)),
         })
+    }
+
+    /// Whether this PC is running a browser tool call right now.
+    pub(crate) fn busy(&self) -> bool {
+        self.active.load(Ordering::SeqCst) > 0
     }
 
     /// The browser tools only the main session has, sent where the browser is like the others.
@@ -106,12 +129,23 @@ impl BrowserRoute {
         })
     }
 
+    fn track_browser(&self, name: &str) -> Option<InFlight> {
+        dotori_mcp::browser::TOOLS
+            .contains(&name)
+            .then(|| InFlight::start(Arc::clone(&self.active)))
+    }
+
     fn here(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if MAIN_TOOLS.contains(&call.name.as_str()) {
+        let guard = self.track_browser(&call.name);
+        let fut = if MAIN_TOOLS.contains(&call.name.as_str()) {
             self.owner.run(call)
         } else {
             self.local.run(call)
-        }
+        };
+        Box::pin(async move {
+            let _guard = guard;
+            fut.await
+        })
     }
 
     async fn routed(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
@@ -184,11 +218,16 @@ impl BrowserRoute {
     }
 
     fn here_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if MAIN_TOOLS.contains(&call.name.as_str()) {
+        let guard = self.track_browser(&call.name);
+        let fut = if MAIN_TOOLS.contains(&call.name.as_str()) {
             self.owner.run_in(tab, call)
         } else {
             self.local.run_in(tab, call)
-        }
+        };
+        Box::pin(async move {
+            let _guard = guard;
+            fut.await
+        })
     }
 
     fn browser_pc(&self, name: &str) -> Where<'_> {

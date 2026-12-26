@@ -28,6 +28,7 @@ use crate::settings::RunnerKind;
 
 const PROVIDERS: &str = "providers";
 const CARRIES: &str = "carries";
+const BOUND_LOGINS: &str = "bound_logins";
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +62,7 @@ pub(crate) enum Place {
 struct Told {
     listed: Vec<Listed>,
     carries: bool,
+    bound_logins: usize,
 }
 
 impl Default for Told {
@@ -68,6 +70,7 @@ impl Default for Told {
         Self {
             listed: Vec::new(),
             carries: true,
+            bound_logins: 0,
         }
     }
 }
@@ -96,6 +99,12 @@ impl Fleet {
         self.tell(|own| own.carries = carries);
     }
 
+    /// Takes how many hardware-bound browser logins this PC holds, and tells the linked PCs when
+    /// it changed.
+    pub(crate) fn set_bound_logins(&self, count: usize) {
+        self.tell(|own| own.bound_logins = count);
+    }
+
     fn tell(&self, change: impl FnOnce(&mut Told)) {
         let mut own = self.own.lock().expect("unpoisoned");
         let before = own.clone();
@@ -111,6 +120,14 @@ impl Fleet {
     /// Whether a linked PC can carry the main conversation, as it last told.
     pub(crate) fn another_carries(&self) -> bool {
         self.linked_others().iter().any(|(_, told)| told.carries)
+    }
+
+    /// Whether a linked PC holds strictly more hardware-bound browser logins than this PC.
+    pub(crate) fn another_holds_more_bound_logins(&self) -> bool {
+        let own = self.own.lock().expect("unpoisoned").bound_logins;
+        self.linked_others()
+            .iter()
+            .any(|(_, told)| told.bound_logins > own)
     }
 
     /// Sends this PC's providers to a PC that just linked, and keeps the providers another PC
@@ -130,6 +147,12 @@ impl Fleet {
                     .get(CARRIES)
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
+                let bound_logins = heard
+                    .message
+                    .get(BOUND_LOGINS)
+                    .and_then(Value::as_u64)
+                    .and_then(|count| usize::try_from(count).ok())
+                    .unwrap_or(0);
                 let listed = heard
                     .message
                     .get(PROVIDERS)
@@ -141,10 +164,14 @@ impl Fleet {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.others
-                    .lock()
-                    .expect("unpoisoned")
-                    .insert(heard.public_key.clone(), Told { listed, carries });
+                self.others.lock().expect("unpoisoned").insert(
+                    heard.public_key.clone(),
+                    Told {
+                        listed,
+                        carries,
+                        bound_logins,
+                    },
+                );
                 true
             }
             _ => false,
@@ -281,7 +308,12 @@ impl Fleet {
 }
 
 fn message(own: &Told) -> Value {
-    json!({ "kind": PROVIDERS, PROVIDERS: own.listed, CARRIES: own.carries })
+    json!({
+        "kind": PROVIDERS,
+        PROVIDERS: own.listed,
+        CARRIES: own.carries,
+        BOUND_LOGINS: own.bound_logins,
+    })
 }
 
 /// The main session's toolbox with `list_providers` added while any provider is there to name.

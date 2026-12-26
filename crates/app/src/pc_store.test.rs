@@ -162,6 +162,33 @@ fn only_logins_newer_than_any_here_are_kept_and_each_is_taken_once() {
     assert_eq!(store.ours(), Some(copy(10)));
 }
 
+#[test]
+fn a_new_copy_kept_here_moves_past_a_copy_taken_from_a_faster_clock() {
+    let a = Scratch::new();
+    let b = Scratch::new();
+    let (a_store, b_store) = (a.store(), b.store());
+
+    let from_a = copy(1_000_000);
+    a_store.keep_ours(&from_a).expect("a kept");
+    assert!(b_store.keep_theirs(&from_a).expect("b took"));
+    b_store.taken(from_a.at).expect("b marked taken");
+
+    let from_b = copy(999_000);
+    b_store.keep_ours(&from_b).expect("b kept");
+    let shared_by_b = b_store.ours().expect("b has ours");
+
+    assert!(
+        shared_by_b.at > from_a.at,
+        "a copy made after taking another PC's must outrank it even with a slower clock: {} <= {}",
+        shared_by_b.at,
+        from_a.at
+    );
+    assert!(
+        a_store.keep_theirs(&shared_by_b).expect("a checked"),
+        "the first PC must accept the newer copy from the PC with a slower clock"
+    );
+}
+
 fn copied(from: &Scratch) -> Scratch {
     let to = Scratch::new();
     std::fs::create_dir_all(&to.home.root).expect("made");
