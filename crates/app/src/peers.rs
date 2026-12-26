@@ -129,13 +129,22 @@ pub(crate) async fn start(
     home: &Home,
     settings: &Settings,
 ) -> Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)> {
-    let started = match config(home, settings) {
-        Ok(config) => Hub::start(config).await,
-        Err(error) => Err(error),
-    };
-    started
+    start_at(home, settings, listen(settings))
+        .await
         .inspect_err(|error| eprintln!("dotori: this PC runs alone: {error}"))
         .ok()
+}
+
+async fn start_at(
+    home: &Home,
+    settings: &Settings,
+    address: Option<SocketAddr>,
+) -> Result<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>), String> {
+    let config = HubConfig {
+        listen: address,
+        ..config(home, settings)?
+    };
+    Hub::start(config).await
 }
 
 /// What the windows call this PC: the name the owner gave it, or else `unnamed`.
