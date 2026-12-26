@@ -49,7 +49,8 @@ impl ChatView {
         let erase = tool == crate::forget::FORGET;
         let all = self.whole.contains(&id);
         let skill = asked::skill_card(tool, input);
-        let (fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
+        let (mut fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
+        let summary = summary_header(&mut fields);
         let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
             key == dotori_connectors::tool::basic::PURPOSE
                 || key == crate::forget::FACTS_SHOWN
@@ -333,6 +334,19 @@ impl ChatView {
                     .flex()
                     .flex_col()
                     .gap_3()
+                    .children(summary.as_ref().map(|(name, description, mono)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .when(*mono, |el| el.font_family(MONO))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(prose_in(name, Some(pen))),
+                            )
+                            .children(description.as_deref().map(|text| prose_in(text, Some(pen))))
+                    }))
                     .children(
                         lead.iter()
                             .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
@@ -375,6 +389,26 @@ impl ChatView {
 }
 
 const RECORDS_FIRST: usize = 5;
+
+fn take_field(fields: &mut Vec<(String, String)>, key: &str) -> Option<String> {
+    let pos = fields.iter().position(|(k, _)| k == key)?;
+    Some(fields.remove(pos).1)
+}
+
+fn summary_header(fields: &mut Vec<(String, String)>) -> Option<(String, Option<String>, bool)> {
+    use crate::main_tools::connector_shown;
+    use crate::main_tools::routine_shown;
+
+    if let Some(name) = take_field(fields, connector_shown::NAME) {
+        let description = take_field(fields, connector_shown::DESCRIPTION);
+        return Some((name, description, true));
+    }
+    if let Some(name) = take_field(fields, routine_shown::NAME) {
+        let description = take_field(fields, routine_shown::DESCRIPTION);
+        return Some((name, description, false));
+    }
+    None
+}
 
 fn record_parts(line: &str) -> (Option<&str>, &str) {
     let stamp = line.get(..16).filter(|stamp| {
