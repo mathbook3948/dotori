@@ -76,6 +76,29 @@ fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
 }
 
 #[test]
+fn concurrent_checks_on_a_free_lock_never_report_it_held() {
+    let path = std::env::temp_dir()
+        .join(format!("dotori-lock-shared-{}", std::process::id()))
+        .join("daemon.lock");
+    let _ = fs::remove_file(&path);
+    drop(Exclusive::try_take(&path).expect("checked").expect("free"));
+
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for _ in 0..1_000 {
+                    assert!(!Exclusive::held(&path).expect("checked"));
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("checked without false positives");
+    }
+}
+
+#[test]
 fn a_turn_asked_for_while_another_holds_it_comes_once_that_one_lets_go() {
     let path = std::env::temp_dir()
         .join(format!("dotori-lock-turn-{}", std::process::id()))
