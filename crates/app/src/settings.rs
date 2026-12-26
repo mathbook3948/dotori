@@ -619,6 +619,8 @@ pub(crate) enum ModelSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_model: Option<String>,
@@ -632,6 +634,8 @@ pub(crate) enum ModelSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_model: Option<String>,
     },
     OpenaiCompatible {
@@ -641,6 +645,8 @@ pub(crate) enum ModelSettings {
         max_tokens: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary_context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_model: Option<String>,
     },
@@ -672,6 +678,33 @@ impl ModelSettings {
             Self::Openai { summary_model, .. } | Self::OpenaiCompatible { summary_model, .. } => {
                 summary_model.as_deref().unwrap_or(self.chat_model())
             }
+        }
+    }
+
+    /// The context window set for the chat model, in tokens.
+    pub(crate) fn context_window(&self) -> Option<u32> {
+        match self {
+            Self::Anthropic { context_window, .. }
+            | Self::Openai { context_window, .. }
+            | Self::OpenaiCompatible { context_window, .. } => *context_window,
+        }
+    }
+
+    /// The context window set for the summary model, in tokens.
+    pub(crate) fn summary_context_window(&self) -> Option<u32> {
+        match self {
+            Self::Anthropic {
+                summary_context_window,
+                ..
+            }
+            | Self::Openai {
+                summary_context_window,
+                ..
+            }
+            | Self::OpenaiCompatible {
+                summary_context_window,
+                ..
+            } => *summary_context_window,
         }
     }
 }
@@ -734,6 +767,7 @@ impl Default for ModelSettings {
             base_url: None,
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             effort: None,
             summary_model: None,
         }

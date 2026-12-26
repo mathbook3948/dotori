@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_connectors::llm::openai::DEFAULT_BASE_URL as OPENAI_ADDRESS;
-use dotori_core::carried::DEFAULT_CONTEXT_WINDOW;
 use gpui::App;
 use gpui::Div;
 use gpui::Entity;
@@ -281,8 +280,18 @@ impl SettingsView {
         };
         self.max_tokens
             .update(cx, |input, cx| input.set_placeholder(reply, cx));
+        let model_form = self.form(cx);
         self.context_window.update(cx, |input, cx| {
-            input.set_placeholder(SharedString::from(DEFAULT_CONTEXT_WINDOW.to_string()), cx)
+            input.set_placeholder(
+                SharedString::from(model_form.default_context_window().to_string()),
+                cx,
+            )
+        });
+        self.summary_context_window.update(cx, |input, cx| {
+            input.set_placeholder(
+                SharedString::from(model_form.default_summary_context_window().to_string()),
+                cx,
+            )
         });
         self.embedding.dimensions.update(cx, |input, cx| {
             input.set_placeholder(SharedString::new_static(said.server_chooses), cx)

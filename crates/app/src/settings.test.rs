@@ -108,6 +108,7 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
             model: String::from("m"),
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             summary_model: None,
         },
         ..Settings::default()
@@ -182,6 +183,7 @@ fn an_openai_compatible_server_needs_an_address_and_a_model() {
             model: String::from("qwen3"),
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             summary_model: None,
         }
     );
@@ -209,6 +211,7 @@ fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
             base_url: None,
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             summary_model: None,
         }
     );
@@ -353,6 +356,7 @@ fn a_form_round_trips_through_the_settings_it_shows() {
         base_url: None,
         max_tokens: Some(8000),
         context_window: Some(400_000),
+        summary_context_window: Some(150_000),
         effort: Some(String::from("low")),
         summary_model: None,
     };
@@ -373,6 +377,7 @@ fn a_form_round_trips_through_the_settings_it_shows() {
             model: String::from("qwen3"),
             max_tokens: Some(8000),
             context_window: Some(400_000),
+            summary_context_window: Some(150_000),
             summary_model: None,
         }
     );
@@ -1394,6 +1399,227 @@ async fn a_separate_summary_model_does_not_inherit_the_chat_context_window() {
     assert!(inner.chars().count() <= Room::for_window(100_000, DEFAULT_MAX_TOKENS).kept());
 }
 
+async fn capture_summary(
+    model_json: impl FnOnce(std::net::SocketAddr) -> Value,
+    messages: usize,
+) -> (Value, Room) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("has address");
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        use tokio::io::AsyncWriteExt;
+
+        let (mut stream, _) = listener.accept().await.expect("accepted");
+        let mut read = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let length = loop {
+            let n = stream.read(&mut buffer).await.expect("readable");
+            assert!(n > 0, "closed before headers ended");
+            read.extend_from_slice(&buffer[..n]);
+            if let Some(end) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&read[..end]).into_owned();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())?
+                    })
+                    .unwrap_or(0);
+                read.drain(..end + 4);
+                break length;
+            }
+        };
+        while read.len() < length {
+            let n = stream.read(&mut buffer).await.expect("readable");
+            assert!(n > 0, "closed before body ended");
+            read.extend_from_slice(&buffer[..n]);
+        }
+        let _ = tx.send(String::from_utf8_lossy(&read).into_owned());
+        let reply = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"summary"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":2}}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        stream
+            .write_all(response.as_bytes())
+            .await
+            .expect("writable");
+        let _ = stream.shutdown().await;
+    });
+
+    let settings = parse(json!({ "model": model_json(address) })).expect("parsed");
+    let model = settings
+        .model(&home(), |_: &str| Some(Secret::from("k")))
+        .expect("built");
+    let room = model.room();
+    let conversation: Vec<dotori_core::conversation::Entry> = (0..messages)
+        .map(|n| dotori_core::conversation::Entry::Heard {
+            thread: dotori_core::conversation::ThreadRef::new(0),
+            message: dotori_core::message::Message {
+                id: dotori_core::id::ExternalMessageId::new(format!("m{n:02}")),
+                address: dotori_core::message::Address {
+                    channel: dotori_core::id::ChannelId::parse("app").expect("valid"),
+                    place: dotori_core::message::Place::new("main"),
+                },
+                sender: dotori_core::message::Sender {
+                    id: dotori_core::id::ExternalUserId::new("me"),
+                    name: String::from("Me"),
+                    role: dotori_core::message::Role::Owner,
+                },
+                content: dotori_core::message::Content::parse(format!(
+                    "m{n:02}{}",
+                    "가".repeat(20_000)
+                ))
+                .expect("non-empty"),
+                audience: None,
+                at: None,
+                host: None,
+                pc: None,
+            },
+        })
+        .collect();
+    let summary = model
+        .summarize(dotori_core::llm::SummaryRequest {
+            previous: None,
+            conversation,
+            time_zone: Some(String::from("UTC")),
+            branch: None,
+        })
+        .await
+        .expect("summary");
+    assert_eq!(summary, "summary");
+    let captured: Value = serde_json::from_str(&rx.await.expect("captured")).expect("json");
+    (captured, room)
+}
+
+#[test]
+fn summary_context_window_round_trips_in_json_and_omits_none() {
+    let bare = serde_json::to_value(Settings::default()).expect("json");
+    assert!(bare["model"].get("summary_context_window").is_none());
+
+    for value in [
+        json!({"model": {"provider": "anthropic", "summary_context_window": 180000}}),
+        json!({"model": {"provider": "openai", "model": "gpt-5", "summary_context_window": 120000}}),
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://localhost:11434/v1",
+                "model": "qwen3",
+                "summary_context_window": 64000
+            }
+        }),
+    ] {
+        let parsed = parse(value).expect("parsed");
+        let serialized = serde_json::to_value(&parsed).expect("json");
+        assert_eq!(
+            serialized["model"]["summary_context_window"].as_u64(),
+            parsed.model.summary_context_window().map(u64::from)
+        );
+        assert_eq!(kept("summary-window", &parsed), parsed);
+    }
+}
+
+#[tokio::test]
+async fn a_summary_context_window_overrides_haiku_default_and_same_model_window() {
+    let (overridden, _) = capture_summary(
+        |address| {
+            json!({
+                "provider": "anthropic",
+                "base_url": format!("http://{address}"),
+                "summary_context_window": 200000
+            })
+        },
+        6,
+    )
+    .await;
+    assert_eq!(overridden["model"], DEFAULT_SUMMARY_MODEL);
+    let prompt = overridden["messages"][0]["content"]
+        .as_str()
+        .expect("user message");
+    assert!(prompt.contains("m00"));
+    assert!(prompt.contains("m05"));
+
+    let (same_model, room) = capture_summary(
+        |address| {
+            json!({
+                "provider": "anthropic",
+                "base_url": format!("http://{address}"),
+                "model": DEFAULT_MODEL,
+                "summary_model": DEFAULT_MODEL,
+                "context_window": 400000,
+                "summary_context_window": 80000
+            })
+        },
+        6,
+    )
+    .await;
+    assert_eq!(room, Room::for_window(400_000, DEFAULT_MAX_TOKENS));
+    assert_eq!(same_model["model"], DEFAULT_MODEL);
+    let prompt = same_model["messages"][0]["content"]
+        .as_str()
+        .expect("user message");
+    assert!(!prompt.contains("m00"));
+    assert!(prompt.contains("m05"));
+    let inner = prompt
+        .strip_prefix("<conversation>\n")
+        .and_then(|text| text.strip_suffix("\n</conversation>"))
+        .expect("conversation tags");
+    assert!(inner.chars().count() <= Room::for_window(80_000, DEFAULT_MAX_TOKENS).kept());
+}
+
+#[test]
+fn form_default_context_windows_match_provider_and_summary_model() {
+    let anthropic_default = Form::default();
+    assert_eq!(anthropic_default.default_context_window(), 256_000);
+    assert_eq!(anthropic_default.default_summary_context_window(), 100_000);
+
+    let haiku_chat = Form {
+        model: Some(String::from(DEFAULT_SUMMARY_MODEL)),
+        ..Form::default()
+    };
+    assert_eq!(haiku_chat.default_context_window(), 100_000);
+    assert_eq!(haiku_chat.default_summary_context_window(), 100_000);
+
+    let haiku_chat_custom = Form {
+        context_window: Some(180_000),
+        ..haiku_chat
+    };
+    assert_eq!(haiku_chat_custom.default_summary_context_window(), 180_000);
+
+    let same_anthropic = Form {
+        summary_model: Some(String::from(DEFAULT_MODEL)),
+        context_window: Some(400_000),
+        ..Form::default()
+    };
+    assert_eq!(same_anthropic.default_summary_context_window(), 400_000);
+
+    let opus_summary = Form {
+        summary_model: Some(String::from("claude-opus-5-5")),
+        context_window: Some(400_000),
+        ..Form::default()
+    };
+    assert_eq!(opus_summary.default_summary_context_window(), 256_000);
+
+    let openai_same = Form {
+        provider: Provider::Openai,
+        model: Some(String::from("gpt-5")),
+        context_window: Some(128_000),
+        ..Form::default()
+    };
+    assert_eq!(openai_same.default_context_window(), 256_000);
+    assert_eq!(openai_same.default_summary_context_window(), 128_000);
+
+    let openai_split = Form {
+        summary_model: Some(String::from("gpt-5-mini")),
+        ..openai_same
+    };
+    assert_eq!(openai_split.default_summary_context_window(), 256_000);
+}
+
 #[test]
 fn a_saved_part_is_kept_with_the_time_it_changed_and_a_save_that_changes_nothing_keeps_it() {
     let path = store("part-times");
@@ -1470,6 +1696,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
         model: String::from("mine"),
         max_tokens: None,
         context_window: None,
+        summary_context_window: None,
         summary_model: None,
     };
     let saving = std::thread::spawn({
@@ -1492,6 +1719,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
             model: String::from("theirs"),
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             summary_model: None,
         };
         vec![("model", 150)]
@@ -1524,6 +1752,7 @@ fn a_part_first_given_its_default_is_not_a_choice_but_going_back_to_it_is() {
         model: String::from("m"),
         max_tokens: None,
         context_window: None,
+        summary_context_window: None,
         summary_model: None,
     };
     settings.save_parts(&path, &["model"]).expect("saved");

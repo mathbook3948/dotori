@@ -110,6 +110,7 @@ pub(crate) struct SettingsView {
     base_url: Entity<TextInput>,
     api_key: Entity<TextInput>,
     context_window: Entity<TextInput>,
+    summary_context_window: Entity<TextInput>,
     max_tokens: Entity<TextInput>,
     effort: Entity<TextInput>,
     providers: Vec<ProviderDraft>,
@@ -481,6 +482,11 @@ impl SettingsView {
             base_url: field("", form.base_url, cx),
             api_key,
             context_window: field("", form.context_window.map(|tokens| tokens.to_string()), cx),
+            summary_context_window: field(
+                "",
+                form.summary_context_window.map(|tokens| tokens.to_string()),
+                cx,
+            ),
             max_tokens: field("", form.max_tokens.map(|tokens| tokens.to_string()), cx),
             effort: field("", form.effort, cx),
             providers,
@@ -622,6 +628,11 @@ impl SettingsView {
             cx,
         );
         fill(
+            &self.summary_context_window,
+            next.summary_context_window.map(|tokens| tokens.to_string()),
+            cx,
+        );
+        fill(
             &self.max_tokens,
             next.max_tokens.map(|tokens| tokens.to_string()),
             cx,
@@ -651,6 +662,7 @@ impl SettingsView {
             (&self.base_url, "model"),
             (&self.api_key, "model"),
             (&self.context_window, "model"),
+            (&self.summary_context_window, "model"),
             (&self.max_tokens, "model"),
             (&self.effort, "model"),
             (&self.embedding.base_url, "memory"),

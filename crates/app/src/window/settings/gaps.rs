@@ -110,6 +110,7 @@ impl SettingsView {
         if parts.contains(&"model") {
             let counts = [
                 (&self.context_window, LARGEST_CONTEXT_WINDOW),
+                (&self.summary_context_window, LARGEST_CONTEXT_WINDOW),
                 (&self.max_tokens, LARGEST_MAX_TOKENS),
             ];
             let mut unreadable = false;

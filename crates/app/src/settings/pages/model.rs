@@ -43,6 +43,7 @@ pub(super) const SUMMARY_MODEL: &str = "summary_model";
 pub(super) const API_KEY: &str = "api_key";
 pub(super) const EFFORT: &str = "effort";
 pub(super) const CONTEXT_WINDOW: &str = "context_window";
+pub(super) const SUMMARY_CONTEXT_WINDOW: &str = "summary_context_window";
 pub(super) const MAX_TOKENS: &str = "max_tokens";
 /// The rows of the memory search, by what follows this in their ids.
 pub(super) const SEARCH: &str = "search:";
@@ -179,6 +180,11 @@ impl Pages {
             number(form.context_window, said.default_pick),
         ));
         rows.push(row(
+            SUMMARY_CONTEXT_WINDOW,
+            said.summary_context_window,
+            number(form.summary_context_window, said.default_pick),
+        ));
+        rows.push(row(
             MAX_TOKENS,
             said.max_tokens,
             number(form.max_tokens, said.default_pick),
@@ -296,6 +302,9 @@ impl Pages {
             EFFORT => form.effort = not_empty(value),
             CONTEXT_WINDOW => {
                 form.context_window = counted(value, LARGEST_CONTEXT_WINDOW)?;
+            }
+            SUMMARY_CONTEXT_WINDOW => {
+                form.summary_context_window = counted(value, LARGEST_CONTEXT_WINDOW)?;
             }
             MAX_TOKENS => form.max_tokens = counted(value, LARGEST_MAX_TOKENS)?,
             _ => return Err(String::from(said.not_on_phone)),

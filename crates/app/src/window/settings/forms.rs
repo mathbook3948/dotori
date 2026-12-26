@@ -31,6 +31,13 @@ impl SettingsView {
             context_window: typed_count(&self.context_window, LARGEST_CONTEXT_WINDOW, cx)
                 .ok()
                 .flatten(),
+            summary_context_window: typed_count(
+                &self.summary_context_window,
+                LARGEST_CONTEXT_WINDOW,
+                cx,
+            )
+            .ok()
+            .flatten(),
             max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
                 .ok()
                 .flatten(),
@@ -92,7 +99,7 @@ impl SettingsView {
         let text = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         match part {
             "model" => format!(
-                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "{:?}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 self.provider,
                 text(&self.model),
                 text(&self.summary_model),
@@ -100,6 +107,7 @@ impl SettingsView {
                 text(&self.api_key),
                 text(&self.effort),
                 text(&self.context_window),
+                text(&self.summary_context_window),
                 text(&self.max_tokens),
             ),
             "chat_agent" => format!("{:?}", self.chat_kind()),

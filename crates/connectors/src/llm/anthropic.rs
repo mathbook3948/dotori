@@ -377,7 +377,9 @@ fn is_haiku(model: &str) -> bool {
     model.starts_with("claude-haiku-")
 }
 
-fn default_context_window(model: &str) -> Option<u32> {
+/// The context window `model` defaults to when none is configured, if it differs from the general
+/// default.
+pub fn default_context_window(model: &str) -> Option<u32> {
     is_haiku(model).then_some(HAIKU_CONTEXT_WINDOW)
 }
 
