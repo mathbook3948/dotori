@@ -161,6 +161,8 @@ pub(crate) struct Opening<'a> {
     pub(crate) resume: Option<&'a str>,
     /// Whether to switch the session into an autonomous permission mode when the agent offers one.
     pub(crate) auto_mode: bool,
+    /// Whether the owner opted to skip tool permission prompts for this sub-session runner.
+    pub(crate) skip_permissions: bool,
 }
 
 /// One part of a prompt.

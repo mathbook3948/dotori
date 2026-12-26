@@ -69,6 +69,7 @@ impl SettingsView {
                     command: command(provider),
                     model: model(provider),
                     account: provider.account.clone(),
+                    skip_permissions: provider.skip_permissions,
                 })
                 .collect(),
         })
@@ -116,12 +117,13 @@ impl SettingsView {
                 .iter()
                 .map(|provider| {
                     format!(
-                        "{:?}|{}|{}|{}|{:?}",
+                        "{:?}|{}|{}|{}|{:?}|{}",
                         provider.kind,
                         provider.label,
                         provider.command,
                         provider.model,
                         provider.account,
+                        provider.skip_permissions,
                     )
                 })
                 .collect::<Vec<_>>()

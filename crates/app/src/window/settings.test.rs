@@ -3261,6 +3261,65 @@ fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_runner_can_skip_permissions_and_pi_hides_the_switch(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "providers-skip-permissions",
+        json!({
+            "sub_sessions": {
+                "providers": [
+                    {
+                        "id": "0192f0c8-0000-7000-8000-000000000010",
+                        "label": "Antigravity",
+                        "kind": "antigravity"
+                    },
+                    {
+                        "id": "0192f0c8-0000-7000-8000-000000000011",
+                        "label": "Pi",
+                        "kind": "pi"
+                    }
+                ]
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-sub-sessions");
+    click(cx, "provider-1");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view
+            .provider_form
+            .get()
+            .and_then(|form| form.at)),
+        Some(1),
+        "Pi row opened"
+    );
+    assert!(
+        cx.debug_bounds("provider-skip-permissions").is_none(),
+        "Pi never asks for permission so it hides the switch"
+    );
+
+    click(cx, "provider-0");
+    settle(cx);
+    assert!(
+        cx.debug_bounds("provider-skip-permissions").is_some(),
+        "Antigravity shows the skip-permissions switch"
+    );
+    click(cx, "provider-skip-permissions");
+    click(cx, "provider-save");
+    settle(cx);
+
+    let saved = Settings::load(&home.settings()).expect("saved");
+    let providers = saved.sub_sessions.expect("providers").providers;
+    assert!(providers[0].skip_permissions);
+    assert!(!providers[1].skip_permissions);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-edit-remove", claude_account_settings());
     let settings = Settings::load(&home.settings()).expect("loaded");

@@ -1493,6 +1493,53 @@ fn a_failed_card_marks_an_error_whatever_it_printed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_sub_session_permission_card_clears_dots_once_settled(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for event in [
+        ToWindow::Ask {
+            id: 19,
+            tool: String::from(crate::permits::SUB_SESSION_ASK),
+            input: String::from(r#"{"job":"작업","purpose":"확인"}"#),
+            at: 0,
+            face: None,
+        },
+        ToWindow::Decided { id: 19, ok: true },
+    ] {
+        wired.updates.send(Update::Event(event)).expect("sent");
+    }
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("card-working-19").is_some(),
+        "an approved card waits with dots until Ran arrives"
+    );
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Ran {
+            id: 19,
+            text: String::new(),
+            face: Some(dotori_link::window::RanFace::default()),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("ask-19").is_some(), "the card stays shown");
+    assert!(
+        cx.debug_bounds("card-working-19").is_none(),
+        "the dots clear once the card settles"
+    );
+    assert!(
+        cx.debug_bounds("came-status").is_none(),
+        "a settled sub-session approval adds no status line"
+    );
+    assert!(
+        cx.debug_bounds("came-error").is_none(),
+        "a settled sub-session approval shows no error"
+    );
+}
+
+#[gpui::test]
 fn every_kind_of_card_takes_the_same_width_whatever_it_holds(cx: &mut TestAppContext) {
     let (_view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

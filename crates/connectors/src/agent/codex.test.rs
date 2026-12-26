@@ -423,3 +423,28 @@ async fn resuming_a_thread_calls_thread_resume_with_the_saved_id() {
             .any(|message| method(message) == "thread/start")
     );
 }
+
+#[tokio::test]
+async fn skip_permissions_starts_codex_without_approvals_or_sandbox() {
+    let (outcome, heard) = fake::talk_skipping(
+        super::super::CodingAgent::Codex,
+        Setup {
+            protocol: Protocol::Codex,
+            approver: &AllowAll,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(5),
+        },
+        working(|_| {
+            vec![
+                said("Done.", "final_answer"),
+                ended("completed", Value::Null),
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    let started = sent(&heard, "thread/start");
+    assert_eq!(started["params"]["approvalPolicy"], "never");
+    assert_eq!(started["params"]["sandbox"], "danger-full-access");
+}

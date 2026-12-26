@@ -30,6 +30,7 @@ pub(crate) struct Session {
     only: Option<Arc<Server>>,
     session: Option<String>,
     mcp: bool,
+    skip_permissions: bool,
 }
 
 impl Session {
@@ -55,6 +56,7 @@ impl Session {
             only,
             session,
             mcp: opening.mcp.is_some(),
+            skip_permissions: opening.skip_permissions,
         })
     }
 
@@ -183,7 +185,7 @@ where
     let text = |name: &str| request.get(name).and_then(Value::as_str).map(str::to_owned);
     let tool = text("tool_name").unwrap_or_default();
     let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
-    let allowed = if session.mcp && is_dotori_mcp_tool(&tool) {
+    let allowed = if session.skip_permissions || (session.mcp && is_dotori_mcp_tool(&tool)) {
         Some(true)
     } else {
         let ask = PermissionAsk {

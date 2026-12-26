@@ -239,6 +239,7 @@ pub(crate) fn work_arguments(
     address: Option<&McpAddress>,
     model: Option<&str>,
     resume: Option<&str>,
+    skip_permissions: bool,
 ) -> Vec<String> {
     let mut arguments: Vec<String> = Vec::new();
     match agent {
@@ -253,8 +254,16 @@ pub(crate) fn work_arguments(
                     "--verbose",
                     "--permission-prompt-tool",
                     "stdio",
-                    "--permission-mode",
-                    "auto",
+                ]
+                .map(String::from),
+            );
+            if skip_permissions {
+                arguments.push(String::from("--dangerously-skip-permissions"));
+            } else {
+                arguments.extend(["--permission-mode", "auto"].map(String::from));
+            }
+            arguments.extend(
+                [
                     "--disallowedTools",
                     "WebFetch",
                     "--append-system-prompt",
@@ -287,9 +296,20 @@ pub(crate) fn work_arguments(
             }
         }
         CodingAgent::Codex => arguments.push(String::from("app-server")),
-        CodingAgent::OpenCode | CodingAgent::Antigravity => arguments.push(String::from("acp")),
+        CodingAgent::OpenCode => arguments.push(String::from("acp")),
+        CodingAgent::Antigravity => {
+            arguments.push(String::from("acp"));
+            if skip_permissions {
+                arguments.push(String::from("--dangerously-skip-permissions"));
+            }
+        }
         CodingAgent::Gemini => {
-            arguments.extend(["--acp", "--approval-mode", "auto_edit"].map(String::from));
+            let approval = if skip_permissions {
+                "yolo"
+            } else {
+                "auto_edit"
+            };
+            arguments.extend(["--acp", "--approval-mode", approval].map(String::from));
             if let Some(model) = model {
                 arguments.push(String::from("--model"));
                 arguments.push(model.to_owned());

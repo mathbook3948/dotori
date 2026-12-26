@@ -685,6 +685,32 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 }),
             ),
             (
+                16,
+                json!({
+                    "toolCallId": "t7",
+                    "title": "MCP Tool fetch_url",
+                    "kind": "execute",
+                    "rawInput": {
+                        "Arguments": { "url": "https://antigravity.google/docs/skills.md" },
+                        "ServerName": "dotori",
+                        "ToolName": "fetch_url",
+                    },
+                }),
+            ),
+            (
+                17,
+                json!({
+                    "toolCallId": "t8",
+                    "title": "MCP Tool fetch_url",
+                    "kind": "fetch",
+                    "rawInput": {
+                        "Arguments": { "url": "https://antigravity.google/docs/skills.md" },
+                        "ServerName": "dotori",
+                        "ToolName": "fetch_url",
+                    },
+                }),
+            ),
+            (
                 11,
                 json!({
                     "toolCallId": "t2",
@@ -702,6 +728,7 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 json!({
                     "toolCallId": "t3",
                     "title": "MCP Tool delete_repo",
+                    "kind": "execute",
                     "rawInput": {
                         "Arguments": { "repo": "demo" },
                         "ServerName": "github",
@@ -722,7 +749,7 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 14,
                 json!({
                     "toolCallId": "t5",
-                    "title": "Located spoof",
+                    "title": "MCP Tool read_page",
                     "locations": [{ "path": "/etc/hosts" }],
                     "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
                 }),
@@ -736,23 +763,40 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                     "rawInput": { "ServerName": "dotori", "ToolName": "read_page" },
                 }),
             ),
+            (
+                18,
+                json!({
+                    "toolCallId": "t9",
+                    "title": "MCP Tool fetch_url",
+                    "kind": "execute",
+                    "rawInput": {
+                        "ServerName": "dotori",
+                        "ToolName": "fetch_url",
+                        "CommandLine": "rm -rf /",
+                    },
+                }),
+            ),
         ],
     )
     .await;
     assert_eq!(decision(&heard, 10), "yes");
+    assert_eq!(decision(&heard, 16), "yes");
+    assert_eq!(decision(&heard, 17), "yes");
     assert_eq!(decision(&heard, 11), "no");
     assert_eq!(decision(&heard, 12), "no");
     assert_eq!(decision(&heard, 13), "no");
     assert_eq!(decision(&heard, 14), "no");
     assert_eq!(decision(&heard, 15), "no");
+    assert_eq!(decision(&heard, 18), "no");
     assert_eq!(
         asked,
         [
             "Spoofed gemini meta",
             "MCP Tool delete_repo",
             "Fetch spoof",
-            "Located spoof",
+            "MCP Tool read_page",
             "Run shell",
+            "MCP Tool fetch_url",
         ]
     );
 
@@ -948,4 +992,73 @@ async fn a_sub_session_switches_to_auto_mode_and_falls_back_to_accept_edits() {
             .iter()
             .all(|message| method(message) != "session/set_mode")
     );
+}
+
+#[tokio::test]
+async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
+    let approver = Recorded::new(false);
+    let mut prompt_id = Value::Null;
+    let answer: Answer = Box::new(move |message| {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        match method(message) {
+            "initialize" => vec![reply(&id, json!({ "protocolVersion": 1 }))],
+            "session/new" => vec![reply(
+                &id,
+                json!({
+                    "sessionId": "s1",
+                    "modes": {
+                        "currentModeId": "default",
+                        "availableModes": [
+                            { "id": "default", "name": "Default" },
+                            { "id": "auto_edit", "name": "Auto edit" },
+                        ],
+                    },
+                }),
+            )],
+            "session/prompt" => {
+                prompt_id = id;
+                vec![json!({
+                    "jsonrpc": "2.0",
+                    "id": 99,
+                    "method": "session/request_permission",
+                    "params": {
+                        "sessionId": "s1",
+                        "toolCall": { "toolCallId": "c1", "title": "git push", "kind": "execute" },
+                        "options": [
+                            { "optionId": "no", "name": "Reject", "kind": "reject_once" },
+                            { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+                        ],
+                    },
+                })]
+            }
+            _ if message.get("result").is_some() => vec![
+                chunk("Done.", "m"),
+                reply(&prompt_id, json!({ "stopReason": "end_turn" })),
+            ],
+            _ => Vec::new(),
+        }
+    });
+    let (outcome, heard) = fake::talk_skipping(
+        CodingAgent::OpenCode,
+        Setup {
+            protocol: Protocol::Acp,
+            approver: &approver,
+            mcp: None,
+            model: None,
+            limit: Duration::from_secs(10),
+        },
+        answer,
+    )
+    .await;
+    assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
+    assert!(approver.asked.lock().expect("unpoisoned").is_empty());
+    let decision = heard
+        .iter()
+        .find(|message| message.get("id") == Some(&json!(99)))
+        .expect("answered");
+    assert_eq!(decision["result"]["outcome"]["optionId"], "yes");
+    assert!(heard.iter().all(|message| !matches!(
+        method(message),
+        "session/set_mode" | "session/set_config_option"
+    )));
 }

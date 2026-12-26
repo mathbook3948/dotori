@@ -80,6 +80,14 @@ async fn a_request_waits_for_the_owner_on_a_card_of_its_own() {
         shown(&published.recv().await.expect("decided").line),
         ToWindow::Decided { id, ok: true }
     );
+    assert_eq!(
+        shown(&published.recv().await.expect("ran").line),
+        ToWindow::Ran {
+            id,
+            text: String::new(),
+            face: Some(dotori_link::window::RanFace::default()),
+        }
+    );
     assert!(
         asking.decide(id, true).await.is_none(),
         "a second click is ignored"
@@ -216,6 +224,14 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
     assert_eq!(
         shown(&published.recv().await.expect("decided").line),
         ToWindow::Decided { id, ok: true }
+    );
+    assert_eq!(
+        shown(&published.recv().await.expect("ran").line),
+        ToWindow::Ran {
+            id,
+            text: String::new(),
+            face: Some(dotori_link::window::RanFace::default()),
+        }
     );
     while lock(&permits.shown).answered.is_empty() {
         tokio::task::yield_now().await;

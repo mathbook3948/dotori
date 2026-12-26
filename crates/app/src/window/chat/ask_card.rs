@@ -173,12 +173,18 @@ impl ChatView {
                     Some(div().flex().flex_col().gap_1p5().children(came))
                 }
             }
-            (Some(Some(true)), None) => {
-                Some(div().child(thinking(theme.muted, ("card-working", id))))
-            }
+            (Some(Some(true)), None) => Some(
+                div()
+                    .debug_selector(move || format!("card-working-{id}"))
+                    .child(thinking(theme.muted, ("card-working", id))),
+            ),
             (Some(Some(false)), _) => Some(pill(theme.muted, theme.canvas, words().chat.declined)),
             (Some(None), _) => Some(pill(theme.warn, theme.warn_soft, asked::lapsed())),
-            (None, _) if clicked => Some(div().child(thinking(theme.muted, ("card-working", id)))),
+            (None, _) if clicked => Some(
+                div()
+                    .debug_selector(move || format!("card-working-{id}"))
+                    .child(thinking(theme.muted, ("card-working", id))),
+            ),
             (None, _) => Some(
                 div()
                     .flex()

@@ -51,6 +51,8 @@ pub struct CliRunner {
     pub approver: Arc<dyn Approver>,
     /// Hears what the agent does, for an agent that tells.
     pub steps: Arc<dyn Steps>,
+    /// Whether the owner opted to skip tool permission prompts for this runner.
+    pub skip_permissions: bool,
 }
 
 impl std::fmt::Debug for CliRunner {
@@ -61,6 +63,7 @@ impl std::fmt::Debug for CliRunner {
             .field("model", &self.model)
             .field("account", &self.account)
             .field("private", &self.private)
+            .field("skip_permissions", &self.skip_permissions)
             .finish_non_exhaustive()
     }
 }
@@ -114,6 +117,7 @@ impl CliRunner {
             address.as_ref(),
             model,
             resume,
+            self.skip_permissions,
         );
         if protocol.is_none() {
             arguments.push(String::from("--"));
@@ -155,6 +159,7 @@ impl CliRunner {
                 only: None,
                 resume,
                 auto_mode: true,
+                skip_permissions: self.skip_permissions,
             },
             brief,
             asker: &asking,

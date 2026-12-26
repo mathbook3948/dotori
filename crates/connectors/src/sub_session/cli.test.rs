@@ -53,6 +53,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let spec = |title: &str| SubSessionSpec {
         title: String::from(title),
@@ -103,6 +104,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let spec = |at: Option<&Path>| SubSessionSpec {
         title: String::from("t"),
@@ -172,6 +174,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -217,6 +220,7 @@ async fn pi_gives_its_last_text() {
             hidden_env: Vec::new(),
             approver: Arc::new(AllowAll),
             steps: Arc::new(()),
+            skip_permissions: false,
         };
         let outcome = runner
             .run(SubSessionSpec {
@@ -281,6 +285,7 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -357,6 +362,7 @@ async fn codex_runs_one_thread_over_its_app_server() {
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -415,6 +421,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
     let outcome = runner
         .run(SubSessionSpec {
@@ -480,6 +487,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
+        skip_permissions: false,
     };
 
     let outcome = runner

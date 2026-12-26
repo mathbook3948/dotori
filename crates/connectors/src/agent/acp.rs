@@ -76,6 +76,7 @@ pub(crate) struct Session {
     images: bool,
     resumable: bool,
     mcp: bool,
+    skip_permissions: bool,
 }
 
 impl Session {
@@ -89,7 +90,8 @@ impl Session {
         W: AsyncWrite + Unpin,
     {
         let mcp = opening.mcp.is_some();
-        let mut heard = Heard::new(asker, None, opening.agent, false);
+        let skip_permissions = opening.skip_permissions;
+        let mut heard = Heard::new(asker, None, opening.agent, false, skip_permissions);
         let agent = opening.agent.program();
         let started = wire
             .call(
@@ -213,7 +215,7 @@ impl Session {
                 )
             })?;
         }
-        if opening.auto_mode {
+        if opening.auto_mode && !skip_permissions {
             select_auto_mode(wire, &mut heard, &id, &opened).await?;
         }
         Ok(Self {
@@ -223,6 +225,7 @@ impl Session {
             images,
             resumable,
             mcp,
+            skip_permissions,
         })
     }
 
@@ -242,7 +245,13 @@ impl Session {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut heard = Heard::new(asker, Some(self.id.clone()), self.agent, self.mcp);
+        let mut heard = Heard::new(
+            asker,
+            Some(self.id.clone()),
+            self.agent,
+            self.mcp,
+            self.skip_permissions,
+        );
         let agent = wire.agent.clone();
         let mut content: Vec<Value> = Vec::new();
         for piece in prompt {
@@ -287,10 +296,17 @@ struct Heard<'a> {
     replaying: bool,
     agent: CodingAgent,
     mcp: bool,
+    skip_permissions: bool,
 }
 
 impl<'a> Heard<'a> {
-    fn new(asker: &'a dyn Asker, id: Option<String>, agent: CodingAgent, mcp: bool) -> Self {
+    fn new(
+        asker: &'a dyn Asker,
+        id: Option<String>,
+        agent: CodingAgent,
+        mcp: bool,
+        skip_permissions: bool,
+    ) -> Self {
         Self {
             asker,
             reply: Reply::default(),
@@ -298,6 +314,7 @@ impl<'a> Heard<'a> {
             replaying: false,
             agent,
             mcp,
+            skip_permissions,
         }
     }
 }
@@ -335,7 +352,8 @@ impl Listener for Heard<'_> {
             .cloned()
             .unwrap_or_default();
         let call = params.get("toolCall").unwrap_or(&Value::Null);
-        let allowed = if self.mcp && is_dotori_mcp_call(self.agent, call) {
+        let allowed = if self.skip_permissions || (self.mcp && is_dotori_mcp_call(self.agent, call))
+        {
             Some(true)
         } else {
             let asker = self.asker;
@@ -506,6 +524,33 @@ fn model_option(opened: &Value, model: &str) -> Result<String, String> {
     }
 }
 
+/// The server, tool name, and arguments of an Antigravity `call_mcp_tool` request.
+/// Antigravity sends lazy-loaded MCP calls with `kind: "execute"` or other non-`"other"` kinds,
+/// so the dispatcher is identified by its title, absent file locations, and exact `rawInput` shape.
+pub(crate) fn antigravity_mcp(call: &Value) -> Option<(&str, &str, &Value)> {
+    if call
+        .get("locations")
+        .and_then(Value::as_array)
+        .is_some_and(|locations| !locations.is_empty())
+    {
+        return None;
+    }
+    let input = call.get("rawInput").and_then(Value::as_object)?;
+    let server = input.get("ServerName").and_then(Value::as_str)?;
+    let tool = input
+        .get("ToolName")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())?;
+    let arguments = input.get("Arguments").unwrap_or(&Value::Null);
+    let arguments_ok = matches!(arguments, Value::Null | Value::Object(_));
+    let keys_ok = input
+        .keys()
+        .all(|key| matches!(key.as_str(), "ServerName" | "ToolName" | "Arguments"));
+    let title = call.get("title").and_then(Value::as_str)?;
+    let title_ok = title == "call_mcp_tool" || title.strip_prefix("MCP Tool ") == Some(tool);
+    (arguments_ok && keys_ok && title_ok).then_some((server, tool, arguments))
+}
+
 fn is_dotori_mcp_call(agent: CodingAgent, call: &Value) -> bool {
     match agent {
         CodingAgent::Gemini => {
@@ -519,35 +564,7 @@ fn is_dotori_mcp_call(agent: CodingAgent, call: &Value) -> bool {
                     .is_some_and(|name| !name.is_empty())
         }
         CodingAgent::Antigravity => {
-            if call
-                .get("kind")
-                .and_then(Value::as_str)
-                .is_some_and(|kind| kind != "other")
-            {
-                return false;
-            }
-            if call
-                .get("locations")
-                .and_then(Value::as_array)
-                .is_some_and(|locations| !locations.is_empty())
-            {
-                return false;
-            }
-            let Some(input) = call.get("rawInput").and_then(Value::as_object) else {
-                return false;
-            };
-            let server = input.get("ServerName").and_then(Value::as_str);
-            let tool = input.get("ToolName").and_then(Value::as_str);
-            let arguments_ok = matches!(
-                input.get("Arguments"),
-                None | Some(Value::Null | Value::Object(_))
-            );
-            server == Some(SERVER)
-                && tool.is_some_and(|name| !name.is_empty())
-                && arguments_ok
-                && input
-                    .keys()
-                    .all(|key| matches!(key.as_str(), "ServerName" | "ToolName" | "Arguments"))
+            antigravity_mcp(call).is_some_and(|(server, _, _)| server == SERVER)
         }
         _ => false,
     }

@@ -446,6 +446,7 @@ impl Live {
                 only: (protocol != Protocol::Acp).then_some(&server),
                 resume: None,
                 auto_mode: false,
+                skip_permissions: false,
             };
             let mut session = match Session::open(protocol, &mut wire, &opening, &Refuse).await {
                 Ok(session) => session,

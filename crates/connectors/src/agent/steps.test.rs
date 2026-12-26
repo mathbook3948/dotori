@@ -147,6 +147,30 @@ fn acp_tool_calls_read_as_steps_by_their_kind() {
             json!({ "kind": "other", "title": "dotori/fetch_url", "rawInput": { "url": "https://x.example" } }),
             Some(Step::Open(String::from("x.example"))),
         ),
+        (
+            json!({
+                "kind": "execute",
+                "title": "MCP Tool fetch_url",
+                "rawInput": {
+                    "ServerName": "dotori",
+                    "ToolName": "fetch_url",
+                    "Arguments": { "url": "https://antigravity.google/docs/skills.md" },
+                },
+            }),
+            Some(Step::Open(String::from("antigravity.google"))),
+        ),
+        (
+            json!({
+                "kind": "execute",
+                "title": "MCP Tool lookup_color",
+                "rawInput": {
+                    "ServerName": "colors",
+                    "ToolName": "lookup_color",
+                    "Arguments": { "name": "navy" },
+                },
+            }),
+            Some(Step::Use(String::from("colors"))),
+        ),
         (json!({ "title": "something" }), None),
         (json!({ "kind": "edit", "title": "Edit" }), None),
     ];

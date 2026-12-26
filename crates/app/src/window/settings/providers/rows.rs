@@ -401,6 +401,28 @@ impl SettingsView {
                 [],
             ));
         }
+        if form.kind.asks_permissions() {
+            const SKIP: &str = "provider-skip-permissions";
+            fields = fields.child(form::row_beside(
+                theme,
+                words.provider_skip_permissions,
+                super::super::fields::switch(
+                    theme,
+                    SKIP,
+                    form.skip_permissions,
+                    self.flipped(SKIP),
+                )
+                .in_tab_order(theme)
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(form) = view.provider_form.get_mut() {
+                        form.skip_permissions = !form.skip_permissions;
+                    }
+                    view.slid(SKIP, 0);
+                    cx.notify();
+                })),
+                [form::about(words.provider_skip_permissions_about)],
+            ));
+        }
         fields
             .children(
                 form.note

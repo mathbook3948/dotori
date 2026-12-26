@@ -98,6 +98,16 @@ pub(crate) async fn talk_as(
     (reply.outcome, heard)
 }
 
+/// Runs a conversation with a fake agent with `skip_permissions` enabled.
+pub(crate) async fn talk_skipping(
+    kind: super::CodingAgent,
+    setup: Setup<'_>,
+    answer: Answer,
+) -> (SubSessionOutcome, Vec<Value>) {
+    let (reply, heard) = talk_reply_with(kind, setup, None, true, answer).await;
+    (reply.outcome, heard)
+}
+
 /// Runs a fresh or resumed conversation with a fake agent and gives the full reply, including
 /// any resumable session id, along with every message dotori sent.
 pub(crate) async fn talk_reply(
@@ -117,6 +127,16 @@ async fn talk_reply_as(
     kind: super::CodingAgent,
     setup: Setup<'_>,
     resume: Option<&str>,
+    answer: Answer,
+) -> (dotori_core::sub_session::SubSessionReply, Vec<Value>) {
+    talk_reply_with(kind, setup, resume, false, answer).await
+}
+
+async fn talk_reply_with(
+    kind: super::CodingAgent,
+    setup: Setup<'_>,
+    resume: Option<&str>,
+    skip_permissions: bool,
     mut answer: Answer,
 ) -> (dotori_core::sub_session::SubSessionReply, Vec<Value>) {
     let (ours, theirs) = tokio::io::duplex(1 << 16);
@@ -149,6 +169,7 @@ async fn talk_reply_as(
             only: None,
             resume,
             auto_mode: true,
+            skip_permissions,
         },
         brief: String::from("# Tidy\n\nTidy the folder."),
         asker: setup.approver,

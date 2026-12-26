@@ -499,11 +499,15 @@ impl Asking {
                 ..
             }) => (call, runs, topic),
             Some(Card {
-                held: Held::Answer { waits, .. },
+                held: Held::Answer { tool, waits, .. },
                 topic,
                 ..
             }) => {
                 self.app.decided(topic.as_deref(), id, ok);
+                if ok {
+                    self.app
+                        .ran(topic.as_deref(), id, String::new(), ran_face(&tool, ""));
+                }
                 for (_, answer) in waits {
                     let _ = answer.send(ok);
                 }
