@@ -252,6 +252,7 @@ test("the model page holds what the PC's settings hold, each group under its nam
     "api_key",
     "effort",
     "context_window",
+    "summary_context_window",
     "max_tokens",
   ]) {
     await page.getByTestId(`setting-${row}`).waitFor();

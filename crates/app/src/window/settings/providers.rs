@@ -108,6 +108,15 @@ impl SettingsView {
                 theme,
                 window,
                 cx,
+                words.summary_context_window,
+                [],
+                &self.summary_context_window,
+                self.alarmed(&self.summary_context_window),
+            ))
+            .child(field_ringed(
+                theme,
+                window,
+                cx,
                 words.max_tokens,
                 [],
                 &self.max_tokens,

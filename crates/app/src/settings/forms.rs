@@ -1,7 +1,11 @@
 //! What the settings window's Slack, Telegram, Discord and model fields hold, checked and turned
 //! into the settings they describe.
 
+use dotori_connectors::llm::anthropic;
 use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
+use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
+use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
+use dotori_core::carried::DEFAULT_CONTEXT_WINDOW;
 use dotori_http::WebAddress;
 
 use crate::words::words;
@@ -142,6 +146,7 @@ pub(crate) struct Form {
     pub(crate) base_url: Option<String>,
     pub(crate) max_tokens: Option<u32>,
     pub(crate) context_window: Option<u32>,
+    pub(crate) summary_context_window: Option<u32>,
     pub(crate) effort: Option<String>,
 }
 
@@ -153,6 +158,7 @@ impl Form {
                 base_url,
                 max_tokens,
                 context_window,
+                summary_context_window,
                 effort,
                 summary_model,
             } => Self {
@@ -162,6 +168,7 @@ impl Form {
                 base_url,
                 max_tokens,
                 context_window,
+                summary_context_window,
                 effort,
             },
             ModelSettings::Openai {
@@ -169,6 +176,7 @@ impl Form {
                 base_url,
                 max_tokens,
                 context_window,
+                summary_context_window,
                 summary_model,
             } => Self {
                 provider: Provider::Openai,
@@ -177,6 +185,7 @@ impl Form {
                 base_url,
                 max_tokens,
                 context_window,
+                summary_context_window,
                 effort: None,
             },
             ModelSettings::OpenaiCompatible {
@@ -184,6 +193,7 @@ impl Form {
                 model,
                 max_tokens,
                 context_window,
+                summary_context_window,
                 summary_model,
             } => Self {
                 provider: Provider::OpenaiCompatible,
@@ -192,8 +202,48 @@ impl Form {
                 base_url: Some(base_url),
                 max_tokens,
                 context_window,
+                summary_context_window,
                 effort: None,
             },
+        }
+    }
+
+    /// The context window the chat model takes while the setting is left unset.
+    pub(crate) fn default_context_window(&self) -> u32 {
+        match self.provider {
+            Provider::Anthropic => {
+                let chat = self.model.as_deref().unwrap_or(DEFAULT_MODEL);
+                anthropic::default_context_window(chat).unwrap_or(DEFAULT_CONTEXT_WINDOW)
+            }
+            Provider::Openai | Provider::OpenaiCompatible => DEFAULT_CONTEXT_WINDOW,
+        }
+    }
+
+    /// The context window the summary model takes while its setting is left unset.
+    pub(crate) fn default_summary_context_window(&self) -> u32 {
+        let chat = match self.provider {
+            Provider::Anthropic => self.model.as_deref().unwrap_or(DEFAULT_MODEL),
+            Provider::Openai | Provider::OpenaiCompatible => self.model.as_deref().unwrap_or(""),
+        };
+        let summary = match self.provider {
+            Provider::Anthropic => self
+                .summary_model
+                .as_deref()
+                .unwrap_or(DEFAULT_SUMMARY_MODEL),
+            Provider::Openai | Provider::OpenaiCompatible => {
+                self.summary_model.as_deref().unwrap_or(chat)
+            }
+        };
+        if summary == chat {
+            return self
+                .context_window
+                .unwrap_or_else(|| self.default_context_window());
+        }
+        match self.provider {
+            Provider::Anthropic => {
+                anthropic::default_context_window(summary).unwrap_or(DEFAULT_CONTEXT_WINDOW)
+            }
+            Provider::Openai | Provider::OpenaiCompatible => DEFAULT_CONTEXT_WINDOW,
         }
     }
 
@@ -223,6 +273,7 @@ impl Form {
                     .max_tokens
                     .filter(|tokens| *tokens != DEFAULT_MAX_TOKENS),
                 context_window: self.context_window,
+                summary_context_window: self.summary_context_window,
                 effort: self.effort,
                 summary_model: self.summary_model,
             }),
@@ -232,6 +283,7 @@ impl Form {
                     base_url: self.base_url,
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
+                    summary_context_window: self.summary_context_window,
                     summary_model: self.summary_model,
                 }),
                 None => Err(String::from(words().settings.openai_needs_model)),
@@ -242,6 +294,7 @@ impl Form {
                     model,
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
+                    summary_context_window: self.summary_context_window,
                     summary_model: self.summary_model,
                 }),
                 _ => Err(String::from(words().settings.openai_needs_address)),

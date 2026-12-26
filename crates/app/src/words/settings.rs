@@ -125,6 +125,7 @@ pub(crate) struct Settings {
     /// The thinking efforts, from `low` to `max`.
     pub(crate) efforts: [&'static str; 5],
     pub(crate) context_window: &'static str,
+    pub(crate) summary_context_window: &'static str,
     pub(crate) max_tokens: &'static str,
     /// The placeholder of an empty reply limit for an OpenAI compatible server.
     pub(crate) server_chooses: &'static str,
@@ -447,6 +448,7 @@ pub(crate) const KOREAN: Settings = Settings {
     effort_hint: "높을수록 깊이 생각하지만 답변이 느려지고 비용이 늘어요",
     efforts: ["낮음", "보통", "높음", "매우 높음", "최대"],
     context_window: "컨텍스트 크기",
+    summary_context_window: "보조 컨텍스트 크기",
     max_tokens: "최대 답변 길이",
     server_chooses: "서버 기본값",
     capacity_range: |most| format!("1부터 {most}까지의 정수를 입력해 주세요"),
@@ -771,6 +773,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     effort_hint: "Higher effort thinks deeper, but replies come slower and cost more.",
     efforts: ["Low", "Medium", "High", "Extra high", "Max"],
     context_window: "Context window",
+    summary_context_window: "Background context",
     max_tokens: "Longest reply",
     server_chooses: "Server default",
     capacity_range: |most| format!("Enter a whole number from 1 to {most}."),

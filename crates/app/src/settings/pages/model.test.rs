@@ -35,6 +35,7 @@ fn compatible(base_url: &str, model: &str) -> ModelSettings {
         model: model.to_owned(),
         max_tokens: None,
         context_window: None,
+        summary_context_window: None,
         summary_model: None,
     }
 }
@@ -64,6 +65,7 @@ fn the_part_holds_what_the_settings_window_shows_for_the_models_under_the_same_n
             API_KEY,
             EFFORT,
             CONTEXT_WINDOW,
+            SUMMARY_CONTEXT_WINDOW,
             MAX_TOKENS,
             "search:by",
             "search:model",
@@ -195,6 +197,36 @@ fn sizes_are_whole_numbers_and_a_reply_fits_the_window() {
     let page = set(&pages, CONTEXT_WINDOW, "");
     assert_eq!(page.note, None);
     assert_eq!(text_of(&page, CONTEXT_WINDOW).as_deref(), Some(""));
+}
+
+#[test]
+fn summary_context_window_is_validated_kept_and_cleared() {
+    let (_folder, pages) = pages();
+    let said = &words().settings;
+
+    let page = set(&pages, SUMMARY_CONTEXT_WINDOW, "many");
+    assert_eq!(
+        page.note,
+        Some((said.capacity_range)(LARGEST_CONTEXT_WINDOW))
+    );
+    assert_eq!(kept(&pages).model.summary_context_window(), None);
+
+    let page = set(&pages, SUMMARY_CONTEXT_WINDOW, "80000");
+    assert_eq!(page.note, None);
+    assert_eq!(
+        text_of(&page, SUMMARY_CONTEXT_WINDOW).as_deref(),
+        Some("80000")
+    );
+    assert_eq!(kept(&pages).model.summary_context_window(), Some(80_000));
+
+    let page = set(&pages, SUMMARY_CONTEXT_WINDOW, "8000");
+    assert_eq!(page.note, None);
+    assert_eq!(kept(&pages).model.summary_context_window(), Some(8_000));
+
+    let page = set(&pages, SUMMARY_CONTEXT_WINDOW, "");
+    assert_eq!(page.note, None);
+    assert_eq!(text_of(&page, SUMMARY_CONTEXT_WINDOW).as_deref(), Some(""));
+    assert_eq!(kept(&pages).model.summary_context_window(), None);
 }
 
 #[test]

@@ -244,6 +244,11 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       digits(kept["context_window"] ?? "", usual),
     ),
     row(
+      "summary_context_window",
+      say("보조 컨텍스트 크기", "Background context"),
+      digits(kept["summary_context_window"] ?? "", usual),
+    ),
+    row(
       "max_tokens",
       say("최대 답변 길이", "Longest reply"),
       digits(kept["max_tokens"] ?? "", usual),

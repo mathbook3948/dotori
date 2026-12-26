@@ -4652,6 +4652,7 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
             base_url: None,
             max_tokens: None,
             context_window: None,
+            summary_context_window: None,
             summary_model: None,
         }
     );
@@ -5038,6 +5039,173 @@ fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext)
         panic!("the provider is still Anthropic");
     };
     assert_eq!(context_window, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_owner_sets_the_summary_context_window_and_invalid_input_alarms_it(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("summary-capacity", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.summary_context_window.clone(),
+        "120000",
+    );
+    let ModelSettings::Anthropic {
+        summary_context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(summary_context_window, Some(120_000));
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.summary_context_window)));
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.summary_context_window.clone(),
+        "8000",
+    );
+    let ModelSettings::Anthropic {
+        summary_context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(summary_context_window, Some(8_000));
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.summary_context_window)));
+
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.summary_context_window.clone(),
+        "lots",
+    );
+    let ModelSettings::Anthropic {
+        summary_context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(
+        summary_context_window,
+        Some(8_000),
+        "invalid input does not overwrite the saved value"
+    );
+    assert!(view.read_with(cx, |view, _| view.alarmed(&view.summary_context_window)));
+
+    type_and_leave(&view, cx, |view, _| view.summary_context_window.clone(), "");
+    let ModelSettings::Anthropic {
+        summary_context_window,
+        ..
+    } = saved_model(&home)
+    else {
+        panic!("the provider is still Anthropic");
+    };
+    assert_eq!(summary_context_window, None);
+    assert!(!view.read_with(cx, |view, _| view.alarmed(&view.summary_context_window)));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn each_provider_keeps_its_own_summary_context_window(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "summary-capacity-providers",
+        json!({
+            "model": {
+                "provider": "anthropic",
+                "summary_context_window": 150000
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.summary_context_window.read(cx).text().to_owned()
+        })
+    };
+    assert_eq!(shown(cx), "150000");
+
+    click(cx, "openai-compatible");
+    assert_eq!(shown(cx), "");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.summary_context_window.clone(),
+        "64000",
+    );
+
+    click(cx, "anthropic");
+    assert_eq!(shown(cx), "150000");
+    click(cx, "openai-compatible");
+    assert_eq!(shown(cx), "64000");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn context_window_placeholders_follow_the_chosen_models(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("summary-capacity-placeholders", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+    click(cx, "section-model");
+    let placeholders = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            (
+                view.context_window.read(cx).placeholder().to_owned(),
+                view.summary_context_window
+                    .read(cx)
+                    .placeholder()
+                    .to_owned(),
+            )
+        })
+    };
+
+    assert_eq!(
+        placeholders(cx),
+        (String::from("256000"), String::from("100000"))
+    );
+
+    type_and_leave(&view, cx, |view, _| view.context_window.clone(), "400000");
+    assert_eq!(
+        placeholders(cx),
+        (String::from("256000"), String::from("100000"))
+    );
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-claude-sonnet-5-6");
+    assert_eq!(
+        placeholders(cx),
+        (String::from("256000"), String::from("400000"))
+    );
+
+    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-claude-opus-5-5");
+    assert_eq!(
+        placeholders(cx),
+        (String::from("256000"), String::from("256000"))
+    );
+
+    click(cx, "model-picker");
+    click(cx, "model-picker-claude-haiku-5-5");
+    assert_eq!(
+        placeholders(cx),
+        (String::from("100000"), String::from("256000"))
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -79,9 +79,9 @@ impl Settings {
     }
 
     /// Builds the main session's model, reading keys through `key` and counting the tokens of
-    /// every call on `meter`. While the summary model is not the chat model, the work behind the
-    /// conversation goes to a second model. A coding agent chosen to carry the conversation does
-    /// all of it, and needs no key.
+    /// every call on `meter`. While the summary model is not the chat model, or carries a context
+    /// window of its own, the work behind the conversation goes to a second model. A coding agent
+    /// chosen to carry the conversation does all of it, and needs no key.
     pub(crate) fn counted_model(
         &self,
         home: &Home,
@@ -117,17 +117,26 @@ impl Settings {
             .map_err(ModelError::Other)?;
             return Ok(Arc::new(model));
         }
+        let chat_window = self.model.context_window();
         let chat = self.model_named(
             self.model.chat_model(),
-            context_window(&self.model),
+            chat_window,
             &system,
             &key,
             meter.clone(),
         )?;
-        if self.model.summary_model() == self.model.chat_model() {
+        let same_model = self.model.summary_model() == self.model.chat_model();
+        let summary_window = self.model.summary_context_window();
+        if same_model && (summary_window.is_none() || summary_window == chat_window) {
             return Ok(chat);
         }
-        let summary = self.model_named(self.model.summary_model(), None, &system, &key, meter)?;
+        let summary = self.model_named(
+            self.model.summary_model(),
+            summary_window,
+            &system,
+            &key,
+            meter,
+        )?;
         Ok(Arc::new(Split::new(chat, summary)))
     }
 
@@ -216,14 +225,6 @@ impl Settings {
                 ))
             }
         }
-    }
-}
-
-fn context_window(model: &ModelSettings) -> Option<u32> {
-    match model {
-        ModelSettings::Anthropic { context_window, .. }
-        | ModelSettings::Openai { context_window, .. }
-        | ModelSettings::OpenaiCompatible { context_window, .. } => *context_window,
     }
 }
 
