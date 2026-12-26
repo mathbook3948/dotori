@@ -678,10 +678,11 @@ impl TopicTools {
             ToolSpec {
                 name: LIST_NAME.clone(),
                 description: String::from(
-                    "Lists the owner's conversation topics in dotori, including the default \
-                     conversation and any named topics, and marks which topic you are currently \
+                    "Lists the owner's conversation channels in dotori (called `topics` in tool \
+                     names and shown to the owner as channels / 채널), including the default \
+                     conversation and any named channels, and marks which one you are currently \
                      answering in. Use it before `say_to_topic` or `read_topic` when you need \
-                     a topic's name or id.",
+                     a channel's name or id.",
                 ),
                 input_schema: json!({
                     "type": "object",
@@ -693,9 +694,9 @@ impl TopicTools {
             ToolSpec {
                 name: READ_NAME.clone(),
                 description: String::from(
-                    "Reads recent messages from another conversation topic in dotori (or the \
+                    "Reads recent messages from another conversation channel in dotori (or the \
                      default conversation when `topic` is omitted or `default`). Use it when the \
-                     owner refers to something discussed in another topic. Only available when \
+                     owner refers to something discussed in another channel. Only available when \
                      answering the owner privately. Pass `before` from the result to read older \
                      messages.",
                 ),
@@ -704,7 +705,7 @@ impl TopicTools {
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Topic id or name from `list_topics`, or `default` for the default conversation."
+                            "description": "Channel id or name from `list_topics`, or `default` for the default conversation."
                         },
                         "before": {
                             "type": "string",
@@ -724,10 +725,10 @@ impl TopicTools {
             ToolSpec {
                 name: SAY_NAME.clone(),
                 description: String::from(
-                    "Sends a message, question or task to another conversation topic in dotori \
-                     so that topic handles it in its own separate context. Pass a topic id or \
+                    "Sends a message, question or task to another conversation channel in dotori \
+                     so that channel handles it in its own separate context. Pass a channel id or \
                      name from `list_topics`, or `default` for the default conversation. When \
-                     the target topic replies on that thread, its answer is delivered back here \
+                     the target channel replies on that thread, its answer is delivered back here \
                      automatically. Do not call this to answer an incoming `channel=\"topic\"` \
                      request (answer that thread with `say` instead). Only available when \
                      answering the owner privately.",
@@ -737,12 +738,12 @@ impl TopicTools {
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Target topic id or name from `list_topics`, or `default` for the default conversation."
+                            "description": "Target channel id or name from `list_topics`, or `default` for the default conversation."
                         },
                         "message": {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
-                            "description": "The request, question or information to send to that topic."
+                            "description": "The request, question or information to send to that channel."
                         }
                     },
                     "required": ["topic", "message"],
@@ -753,8 +754,8 @@ impl TopicTools {
             ToolSpec {
                 name: ADD_NAME.clone(),
                 description: String::from(
-                    "Creates a new named conversation topic when the owner asks to start or add \
-                     a topic.",
+                    "Creates a new named conversation channel when the owner asks to start or \
+                     add a channel.",
                 ),
                 input_schema: json!({
                     "type": "object",
@@ -762,7 +763,7 @@ impl TopicTools {
                         "name": {
                             "type": "string",
                             "maxLength": MAX_NAME_CHARS,
-                            "description": "Short topic name."
+                            "description": "Short channel name."
                         }
                     },
                     "required": ["name"],
@@ -773,15 +774,15 @@ impl TopicTools {
             ToolSpec {
                 name: REMOVE_NAME.clone(),
                 description: String::from(
-                    "Removes a named conversation topic by its id or name when the owner asks to \
-                     delete it.",
+                    "Removes a named conversation channel by its id or name when the owner asks \
+                     to delete it.",
                 ),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Topic id or name from `list_topics`."
+                            "description": "Channel id or name from `list_topics`."
                         }
                     },
                     "required": ["topic"],

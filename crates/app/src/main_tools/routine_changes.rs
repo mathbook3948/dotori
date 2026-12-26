@@ -76,7 +76,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
     let topic = json!({
         "type": "string",
         "maxLength": 40,
-        "description": "Optional topic id where this routine runs and posts its messages. Leave out (or empty string on edit) for the default conversation."
+        "description": "Optional conversation channel id (from `list_topics`) where this routine runs and posts its messages. Leave out (or empty string on edit) for the default conversation."
     });
     [
         ToolSpec {

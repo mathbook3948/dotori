@@ -65,13 +65,8 @@ const OWN_TOOLS: [&str; 8] = [
     routines::EDIT,
     routines::REMOVE,
 ];
-const OWNER_TURN_TOOLS: [&str; 5] = [
-    forms::ADD,
-    topics::LIST,
-    topics::SAY,
-    topics::ADD,
-    topics::REMOVE,
-];
+const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
+const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
 const CHANGES: [&str; 8] = [
     EDIT_MEMORY,
     ADD_FACT,
@@ -258,7 +253,8 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         .filter_map(|action| match action {
             Action::UseTool(call)
                 if OWN_TOOLS.contains(&call.name.as_str())
-                    || OWNER_TURN_TOOLS.contains(&call.name.as_str()) =>
+                    || OWNER_TURN_TOOLS.contains(&call.name.as_str())
+                    || OWN_TOPIC_TOOLS.contains(&call.name.as_str()) =>
             {
                 Some(call.id.as_str())
             }
