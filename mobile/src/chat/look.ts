@@ -401,8 +401,6 @@ function sheet(scheme: Scheme) {
     },
     dayText: { color: palette.muted, ...typography.caption, fontWeight: 500 },
     head: { alignItems: "center", paddingTop: HEAD_TOP, gap: spacing.xs },
-    headPress: { alignItems: "center", gap: spacing.xs },
-    plateBox: { position: "relative" },
     plate: {
       width: PLATE,
       height: PLATE,
@@ -1282,45 +1280,55 @@ function sheet(scheme: Scheme) {
       ...typography.body,
       textAlign: "right",
     },
-    topicMenuPlace: {
-      position: "absolute",
-      left: 0,
-      right: 0,
+    topicHead: {
+      flexDirection: "row",
       alignItems: "center",
-    },
-    topicMenu: {
-      width: size.picker,
+      gap: spacing.lg,
+      paddingLeft: spacing.xl,
+      paddingRight: spacing.md,
       paddingVertical: spacing.xs,
-      borderRadius: rounded.xl,
     },
-    topicList: { maxHeight: size.picker },
-    topicIconBox: {
-      width: ICON,
-      height: ICON,
+    topicHeadText: {
+      flex: 1,
+      color: palette.text,
+      ...typography.title,
+      fontWeight: 500,
+    },
+    topicAddIcon: {
+      width: BUTTON,
+      height: BUTTON,
       alignItems: "center",
       justifyContent: "center",
+      borderRadius: rounded.lg,
     },
     topicRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
+      gap: spacing.sm,
+      paddingLeft: spacing.xl + ICON + spacing.lg,
+      paddingRight: spacing.md,
+      paddingVertical: spacing.xs,
       marginHorizontal: spacing.xs,
       borderRadius: rounded.lg,
     },
     topicRowActive: {
       flexDirection: "row",
       alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
+      gap: spacing.sm,
+      paddingLeft: spacing.xl + ICON + spacing.lg,
+      paddingRight: spacing.md,
+      paddingVertical: spacing.xs,
       marginHorizontal: spacing.xs,
       borderRadius: rounded.lg,
       backgroundColor: palette.bubble,
     },
     topicRowWords: { flex: 1, gap: spacing.ring },
-    topicRowText: { color: palette.text, ...typography.body, fontWeight: 500 },
+    topicRowText: { color: palette.text, ...typography.body },
+    topicRowTextUnread: {
+      color: palette.primary,
+      ...typography.body,
+      fontWeight: 500,
+    },
     topicPreview: { color: palette.muted, ...typography.caption },
     topicRowDot: {
       width: spacing.sm,
@@ -1331,22 +1339,14 @@ function sheet(scheme: Scheme) {
     topicDivider: {
       height: 1,
       marginVertical: spacing.xs,
-      marginHorizontal: spacing.md,
+      marginHorizontal: spacing.xl,
       backgroundColor: palette.line,
     },
-    topicAddRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      paddingHorizontal: spacing.lg,
-      height: MENU_ROW,
-    },
-    topicAddText: { color: palette.muted, ...typography.body },
     topicAddBox: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
-      paddingHorizontal: spacing.md,
+      paddingHorizontal: spacing.lg,
       paddingVertical: spacing.xs,
     },
     topicAddInput: {
@@ -1354,7 +1354,7 @@ function sheet(scheme: Scheme) {
       color: palette.text,
       ...typography.body,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
+      paddingVertical: spacing.xs,
       borderRadius: rounded.lg,
       backgroundColor: palette.canvas,
       outlineStyle: "solid",
@@ -1396,5 +1396,3 @@ export const sheets = { light: sheet("light"), dark: sheet("dark") };
 export const HEAD = size.picture;
 
 export const head = moves(HEAD);
-
-export const topicFigure = moves(ICON);

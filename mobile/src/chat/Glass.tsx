@@ -14,7 +14,6 @@ type Shape = Exclude<
   | "plate"
   | "name"
   | "menu"
-  | "topicMenu"
   | "places"
   | "findGlass"
   | "toLatestButton"

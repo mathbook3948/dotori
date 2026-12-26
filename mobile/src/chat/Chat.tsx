@@ -43,7 +43,6 @@ import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
 import { Places, useSiding, type Siding } from "./Places";
 import { ChatFoot } from "./ChatFoot";
-import { TopicMenu } from "./TopicMenu";
 import {
   EXPAND_MS,
   GLASS,
@@ -156,7 +155,6 @@ function ChatTop({
   expanded,
   behind,
   onOpenMenu,
-  onToggleTopics,
   onMeasured,
 }: {
   readonly over: number;
@@ -167,7 +165,6 @@ function ChatTop({
   readonly expanded: boolean;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
   readonly onOpenMenu: () => void;
-  readonly onToggleTopics: () => void;
   readonly onMeasured: (height: number) => void;
 }) {
   return (
@@ -185,11 +182,9 @@ function ChatTop({
         <View pointerEvents="box-none">
           <ChatHead
             topicName={topicName}
-            unread={topicUnread}
             styles={styles}
             scheme={scheme}
             behind={behind}
-            onToggleTopics={onToggleTopics}
           />
           <View style={styles.menuSpot}>
             <GlassButton
@@ -201,6 +196,13 @@ function ChatTop({
               expanded={expanded}
               behind={behind}
             />
+            {topicUnread ? (
+              <View
+                testID="topic-unread"
+                pointerEvents="none"
+                style={styles.topicDot}
+              />
+            ) : null}
           </View>
         </View>
       </SafeAreaView>
@@ -284,8 +286,6 @@ function ChatOverlays({
   topic,
   topics,
   defaultUnread,
-  topicMenu,
-  over,
   styles,
   scheme,
   behind,
@@ -300,8 +300,6 @@ function ChatOverlays({
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
-  readonly topicMenu: boolean;
-  readonly over: number;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
@@ -309,18 +307,15 @@ function ChatOverlays({
 }) {
   return (
     <>
-      <Places styles={styles} scheme={scheme} siding={siding} behind={behind} />
-      {topicMenu ? (
-        <TopicMenu
-          topic={topic}
-          topics={topics}
-          defaultUnread={defaultUnread}
-          over={over}
-          styles={styles}
-          scheme={scheme}
-          behind={behind}
-        />
-      ) : null}
+      <Places
+        styles={styles}
+        scheme={scheme}
+        siding={siding}
+        behind={behind}
+        topic={topic}
+        topics={topics}
+        defaultUnread={defaultUnread}
+      />
       {openedJob === undefined ? null : (
         <JobSheet
           job={openedJob}
@@ -498,7 +493,6 @@ export function Chat() {
     topic,
     topics,
     defaultUnread,
-    topicMenu,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const topicName = activeTopicName(topic, topics);
   const topicUnread = hasOtherUnreadTopic(topic, topics, defaultUnread);
@@ -534,7 +528,7 @@ export function Chat() {
   const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
   const sliding = usePanGesture({
     runOnJS: true,
-    enabled: !siding.open && held === null && looked === null && !topicMenu,
+    enabled: !siding.open && held === null && looked === null,
     activeOffsetX: START_SLIDE,
     failOffsetX: -START_SLIDE,
     failOffsetY: [-STAY_STILL, STAY_STILL],
@@ -623,11 +617,6 @@ export function Chat() {
     siding.show();
   }
 
-  function toggleTopics() {
-    tick();
-    chat.toggleTopicMenu();
-  }
-
   function pulled() {
     void connection.refresh();
   }
@@ -704,7 +693,6 @@ export function Chat() {
               expanded={siding.open}
               behind={behind}
               onOpenMenu={openMenu}
-              onToggleTopics={toggleTopics}
               onMeasured={setOver}
             />
             <ToLatestButton
@@ -744,8 +732,6 @@ export function Chat() {
         topic={topic}
         topics={topics}
         defaultUnread={defaultUnread}
-        topicMenu={topicMenu}
-        over={over}
         styles={styles}
         scheme={scheme}
         behind={behind}

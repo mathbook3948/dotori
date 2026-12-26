@@ -189,7 +189,6 @@ export type Chat = {
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
-  readonly topicMenu: boolean;
 };
 
 export function activeTopicName(
@@ -235,8 +234,6 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
-  readonly toggleTopicMenu: () => void;
-  readonly closeTopicMenu: () => void;
   readonly openTopic: (topic: string | null) => void;
   readonly addTopic: (name: string) => boolean;
 };
@@ -262,7 +259,6 @@ const EMPTY: Chat = {
   topic: null,
   topics: [],
   defaultUnread: false,
-  topicMenu: false,
 };
 
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
@@ -526,7 +522,6 @@ export function chatStore(
         topic: chat.topic,
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
-        topicMenu: chat.topicMenu,
       });
     } else if (event.kind === "topics") {
       const activeGone =
@@ -558,8 +553,8 @@ export function chatStore(
       }
     } else if (event.kind === "closed") {
       carrying = new Map();
-      if (chat.working || chat.topic !== null || chat.topicMenu) {
-        change({ ...chat, working: false, topic: null, topicMenu: false });
+      if (chat.working || chat.topic !== null) {
+        change({ ...chat, working: false, topic: null });
       }
     }
   }
@@ -605,10 +600,10 @@ export function chatStore(
       keepTicking(chat);
       heard ??=
         back?.addEventListener("hardwareBackPress", () => {
-          if (chat.looked === null && chat.held === null && !chat.topicMenu) {
+          if (chat.looked === null && chat.held === null) {
             return false;
           }
-          change({ ...chat, looked: null, held: null, topicMenu: false });
+          change({ ...chat, looked: null, held: null });
           return true;
         }) ?? null;
       close ??= link.open((event) => {
@@ -711,34 +706,17 @@ export function chatStore(
         change({ ...chat, opened: null });
       }
     },
-    toggleTopicMenu() {
-      change({ ...chat, topicMenu: !chat.topicMenu, held: null });
-    },
-    closeTopicMenu() {
-      if (chat.topicMenu) {
-        change({ ...chat, topicMenu: false });
-      }
-    },
     openTopic(topic) {
       if (topic === chat.topic) {
-        if (chat.topicMenu) {
-          change({ ...chat, topicMenu: false });
-        }
         return;
       }
       if (link.openTopic(topic)) {
-        change({ ...chat, topic, topicMenu: false, replying: null });
-      } else if (chat.topicMenu) {
-        change({ ...chat, topicMenu: false });
+        change({ ...chat, topic, replying: null });
       }
     },
     addTopic(name) {
       const trimmed = name.trim();
-      if (trimmed === "" || !link.addTopic(trimmed)) {
-        return false;
-      }
-      change({ ...chat, topicMenu: false });
-      return true;
+      return trimmed !== "" && link.addTopic(trimmed);
     },
     detach(id) {
       change({

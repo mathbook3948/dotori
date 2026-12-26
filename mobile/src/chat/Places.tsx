@@ -1,7 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useSyncExternalStore, type ComponentRef, type RefObject } from "react";
+import {
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type RefObject,
+} from "react";
 import { useRouter, type Href } from "expo-router";
-import { FlatList, Keyboard, Pressable, Text, View } from "react-native";
+import {
+  FlatList,
+  Keyboard,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -13,7 +25,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { tick } from "../feel";
 import { FIND } from "../find/where";
 import { glance } from "../glance";
-import type { Glance, Glimpse } from "../link/link";
+import type { Glance, Glimpse, TopicInfo } from "../link/link";
 import { memory } from "../memory";
 import { FACT, MEMORY } from "../memory/where";
 import { persona } from "../persona";
@@ -25,10 +37,11 @@ import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
 import { words } from "../words";
-import { ICON, type Sheet } from "./look";
+import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE, landsOpen, slidTo } from "./slide";
 import { Glass } from "./Glass";
+import { chat } from ".";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
 
@@ -141,17 +154,31 @@ export function Places({
   scheme,
   siding,
   behind,
+  topic,
+  topics,
+  defaultUnread,
 }: {
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly siding: Siding;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
+  readonly topic: string | null;
+  readonly topics: readonly TopicInfo[];
+  readonly defaultUnread: boolean;
 }) {
   const router = useRouter();
   const palette = palettes[scheme];
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  function close() {
+    setAdding(false);
+    setDraft("");
+    shut();
+  }
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -174,9 +201,22 @@ export function Places({
   function going(to: () => Href) {
     return () => {
       tick();
-      shut();
+      close();
       router.navigate(to());
     };
+  }
+
+  function selectTopic(target: string | null) {
+    tick();
+    chat.openTopic(target);
+    close();
+  }
+
+  function submitTopic() {
+    if (chat.addTopic(draft)) {
+      tick();
+      close();
+    }
   }
 
   return (
@@ -193,7 +233,7 @@ export function Places({
           label={words.closeMenu}
           shown={shown}
           behind={behind}
-          onPress={shut}
+          onPress={close}
         />
         <Animated.View
           testID={open ? "places" : "places-shut"}
@@ -220,8 +260,24 @@ export function Places({
                 testID="places-list"
                 data={PLACES}
                 keyExtractor={(place) => place.id}
+                keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.placesList}
+                ListHeaderComponent={
+                  <TopicsSection
+                    topic={topic}
+                    topics={topics}
+                    defaultUnread={defaultUnread}
+                    adding={adding}
+                    draft={draft}
+                    onStartAdd={() => setAdding((was) => !was)}
+                    onDraft={setDraft}
+                    onSubmit={submitTopic}
+                    onSelect={selectTopic}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                }
                 renderItem={({ item }) => (
                   <Part
                     place={item}
@@ -252,6 +308,161 @@ export function Places({
         </Animated.View>
       </View>
     </GestureDetector>
+  );
+}
+
+function TopicsSection({
+  topic,
+  topics,
+  defaultUnread,
+  adding,
+  draft,
+  onStartAdd,
+  onDraft,
+  onSubmit,
+  onSelect,
+  styles,
+  scheme,
+}: {
+  readonly topic: string | null;
+  readonly topics: readonly TopicInfo[];
+  readonly defaultUnread: boolean;
+  readonly adding: boolean;
+  readonly draft: string;
+  readonly onStartAdd: () => void;
+  readonly onDraft: (value: string) => void;
+  readonly onSubmit: () => void;
+  readonly onSelect: (target: string | null) => void;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const palette = palettes[scheme];
+  const ready = draft.trim() !== "";
+
+  return (
+    <View testID="place-topics">
+      <View style={styles.topicHead}>
+        <Ionicons name="chatbubble-outline" size={ICON} color={palette.text} />
+        <Text style={styles.topicHeadText}>{words.topics}</Text>
+        <Pressable
+          testID="topic-add"
+          accessibilityRole="button"
+          accessibilityLabel={words.newTopic}
+          onPress={onStartAdd}
+          style={styles.topicAddIcon}
+        >
+          <Ionicons name="add" size={ICON} color={palette.muted} />
+        </Pressable>
+      </View>
+      {adding ? (
+        <View style={styles.topicAddBox}>
+          <TextInput
+            testID="topic-add-input"
+            value={draft}
+            onChangeText={onDraft}
+            placeholder={words.newTopicName}
+            placeholderTextColor={palette.muted}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={onSubmit}
+            style={styles.topicAddInput}
+          />
+          <Pressable
+            testID="topic-add-submit"
+            accessibilityRole="button"
+            accessibilityLabel={words.createTopic}
+            disabled={!ready}
+            onPress={onSubmit}
+            style={ready ? styles.topicAddButton : styles.topicAddButtonOff}
+          >
+            <Text
+              style={
+                ready ? styles.topicAddButtonText : styles.topicAddButtonOffText
+              }
+            >
+              {words.createTopic}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <TopicItem
+        testID="topic-default"
+        title={words.defaultTopic}
+        preview={null}
+        active={topic === null}
+        unread={defaultUnread}
+        styles={styles}
+        scheme={scheme}
+        onSelect={() => onSelect(null)}
+      />
+      {topics.map((item) => (
+        <TopicItem
+          key={item.id}
+          testID={`topic-row-${item.id}`}
+          title={item.name}
+          preview={item.preview}
+          active={topic === item.id}
+          unread={item.unread}
+          styles={styles}
+          scheme={scheme}
+          onSelect={() => onSelect(item.id)}
+        />
+      ))}
+      <View style={styles.topicDivider} />
+    </View>
+  );
+}
+
+function TopicItem({
+  testID,
+  title,
+  preview,
+  active,
+  unread,
+  styles,
+  scheme,
+  onSelect,
+}: {
+  readonly testID: string;
+  readonly title: string;
+  readonly preview: string | null;
+  readonly active: boolean;
+  readonly unread: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onSelect: () => void;
+}) {
+  const showUnread = !active && unread;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onSelect}
+      style={active ? styles.topicRowActive : styles.topicRow}
+    >
+      <View style={styles.topicRowWords}>
+        <Text
+          style={showUnread ? styles.topicRowTextUnread : styles.topicRowText}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+        {preview !== null && preview !== "" ? (
+          <Text style={styles.topicPreview} numberOfLines={1}>
+            {preview}
+          </Text>
+        ) : null}
+      </View>
+      {active ? (
+        <Ionicons
+          name="checkmark"
+          size={ICON_SMALL}
+          color={palettes[scheme].primary}
+        />
+      ) : showUnread ? (
+        <View style={styles.topicRowDot} />
+      ) : null}
+    </Pressable>
   );
 }
 

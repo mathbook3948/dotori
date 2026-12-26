@@ -1021,11 +1021,7 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     ),
   ).toBe(true);
 
-  store.toggleTopicMenu();
-  expect(store.snapshot().topicMenu).toBe(true);
-
   store.openTopic("work");
-  expect(store.snapshot().topicMenu).toBe(false);
   expect(fake.openedTopics).toEqual(["work"]);
 
   fake.send({ kind: "topic", topic: "work" });
@@ -1059,10 +1055,8 @@ test("topics switch, carry the active topic on say and retry, and track unread o
   expect(store.addTopic("   ")).toBe(false);
   expect(store.addTopic("  여행  ")).toBe(true);
   expect(fake.addedTopics).toEqual(["여행"]);
-  expect(store.snapshot().topicMenu).toBe(false);
 
   fake.send({ kind: "closed" });
   expect(store.snapshot().topic).toBeNull();
-  expect(store.snapshot().topicMenu).toBe(false);
   expect(store.snapshot().topics).toHaveLength(2);
 });
