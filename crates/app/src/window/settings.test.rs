@@ -7024,3 +7024,64 @@ fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
     assert_eq!(shown(&view, cx), "");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[gpui::test]
+fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("script-connector-ui", json!({}));
+    let connectors = crate::script_connectors::ScriptConnectors::of(&home);
+    let meta = crate::script_connectors::ConnectorMeta {
+        name: String::from("imap"),
+        description: String::from("Read mail"),
+        hosts: vec![String::from("imap.gmail.com")],
+        vault_names: Vec::new(),
+        tools: vec![crate::script_connectors::file::ToolDef {
+            name: String::from("inbox"),
+            description: String::from("List inbox"),
+            read_only: true,
+            input: json!({ "type": "object", "properties": {} }),
+        }],
+    };
+    let source =
+        crate::script_connectors::file::format(&meta, "async function call() { return {}; }");
+    let draft = crate::script_connectors::Draft {
+        name: String::from("imap"),
+        meta,
+        source,
+        base_hash: None,
+    };
+    connectors.save(&draft, 1000).expect("saved");
+    let vault = Vault::without_keychain(&root);
+    crate::grants::allow_connector(&vault, &draft.grant_key()).expect("granted");
+
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    cx.run_until_parked();
+
+    click(cx, "section-connectors");
+    assert!(
+        !view.read_with(cx, |view, _| view.picks_connector()),
+        "having a script connector should show the list instead of the empty picker"
+    );
+
+    view.update(cx, |view, cx| {
+        view.script_open = Some(String::from("imap"));
+        cx.notify();
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "script-ask-imap-every");
+    assert_eq!(
+        connectors.get("imap").expect("get").expect("present").ask,
+        Ask::Every
+    );
+
+    click(cx, "forget-script-connector-imap");
+    assert!(connectors.get("imap").expect("get").is_none());
+    assert!(
+        !crate::grants::connector_granted(&vault, &draft.grant_key()).expect("checked"),
+        "removing script connector from settings should clear its vault grant"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

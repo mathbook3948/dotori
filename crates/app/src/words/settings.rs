@@ -288,6 +288,10 @@ pub(crate) struct Settings {
     pub(crate) connector_name_taken: fn(&str) -> String,
     /// What a connector that wants its owner to sign in says under its address.
     pub(crate) connector_needs_login: &'static str,
+    /// What a script connector whose file changed without owner approval says.
+    pub(crate) connector_needs_approval: &'static str,
+    /// What a script connector whose name collides with an MCP connector says.
+    pub(crate) connector_conflict: &'static str,
     /// The names of the connectors table's columns: the connector, and the address or program
     /// it runs at.
     pub(crate) connector_column: &'static str,
@@ -623,6 +627,8 @@ pub(crate) const KOREAN: Settings = Settings {
     vault_needs_name: "이름을 입력해 주세요",
     connector_name_taken: |name| format!("`{name}` 이름은 이미 사용하고 있어요"),
     connector_needs_login: "도구를 사용하려면 로그인이 필요해요",
+    connector_needs_approval: "파일이 바뀌어 대화에서 다시 승인이 필요해요",
+    connector_conflict: "같은 이름의 외부 커넥터가 있어 멈춰 있어요",
     connector_column: "커넥터",
     provider_column: "실행기",
     provider_account_column: "계정",
@@ -950,6 +956,8 @@ pub(crate) const ENGLISH: Settings = Settings {
     vault_needs_name: "Enter a name.",
     connector_name_taken: |name| format!("`{name}` is already used."),
     connector_needs_login: "Sign in to use its tools.",
+    connector_needs_approval: "The file changed. Re-approve it in chat to use its tools.",
+    connector_conflict: "Paused because an external connector has the same name.",
     connector_column: "Connector",
     provider_column: "Runner",
     provider_account_column: "Account",

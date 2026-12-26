@@ -19,12 +19,16 @@ use dotori_mcp::relay::State;
 use crate::about;
 use crate::accounts;
 use crate::channel_states;
+use crate::connector_add;
 use crate::connector_states;
+use crate::grants;
 use crate::home::Home;
 use crate::instructions;
 use crate::language::Language;
 use crate::pc_store::PcStore;
 use crate::releases::Release;
+use crate::script_connectors;
+use crate::script_connectors::ScriptConnectors;
 use crate::secrets;
 use crate::vault::Vault;
 use crate::words::facts;
@@ -54,6 +58,7 @@ const LICENSE: &str = "license";
 const SOURCE: &str = "source";
 const ISSUES: &str = "issues";
 const ASKS: &str = "ask:";
+const SCRIPT_ASKS: &str = "script_ask:";
 const SECRETS: &str = "secret:";
 const CONNECTORS: &str = "mcp";
 
@@ -63,6 +68,7 @@ pub(crate) struct Pages {
     path: PathBuf,
     vault: std::sync::Arc<Vault>,
     store: PcStore,
+    script_connectors: std::sync::Arc<ScriptConnectors>,
     lookups: std::sync::Arc<Lookups>,
     typed: std::sync::Arc<Mutex<Typed>>,
 }
@@ -79,6 +85,7 @@ impl Pages {
             path: home.settings(),
             vault: std::sync::Arc::new(Vault::new(home)),
             store: PcStore::new(home),
+            script_connectors: ScriptConnectors::of(home),
             lookups: std::sync::Arc::new(Lookups::new()),
             typed: std::sync::Arc::default(),
         }
@@ -118,11 +125,24 @@ impl Pages {
         value: &str,
         was: Option<&str>,
     ) -> SettingsPage {
-        let set = match part {
-            SettingsPart::Model => self.set_model(row, value),
+        let set = match (part, row) {
+            (SettingsPart::Model, _) => self.set_model(row, value),
+            (SettingsPart::Connectors, row) if row.starts_with(SCRIPT_ASKS) => {
+                self.set_script_ask(&row[SCRIPT_ASKS.len()..], value)
+            }
             _ => set(&self.path, part, row, value, was),
         };
         self.worded(part, set.err())
+    }
+
+    fn set_script_ask(&self, name: &str, value: &str) -> Result<(), String> {
+        let ask = [Ask::Auto, Ask::Changes, Ask::Every]
+            .into_iter()
+            .find(|ask| ask.id() == value)
+            .ok_or_else(|| value.to_owned())?;
+        self.script_connectors
+            .set_ask(name, ask, dotori_core::clock::now_ms())?;
+        Ok(())
     }
 
     fn worded(&self, part: SettingsPart, note: Option<String>) -> SettingsPage {
@@ -194,6 +214,35 @@ impl Pages {
                 )
             }
         }));
+        if let Ok(listing) = self.script_connectors.list() {
+            for item in listing.connectors {
+                let conflict = connector_add::taken_by_mcp(&settings.mcp, &item.name);
+                let approved =
+                    grants::connector_granted(&self.vault, &item.grant_key).unwrap_or(false);
+                let under = if conflict {
+                    Some(said.connector_conflict.to_owned())
+                } else if !approved {
+                    Some(said.connector_needs_approval.to_owned())
+                } else {
+                    Some(item.meta.hosts.join(", "))
+                };
+                rows.push(SettingsRow {
+                    under,
+                    ..row(
+                        format!("{SCRIPT_ASKS}{}", item.name),
+                        &item.name,
+                        SettingsValue::Choice {
+                            chosen: script_connectors::clamp_ask(item.ask).id().to_owned(),
+                            options: [Ask::Auto, Ask::Changes, Ask::Every]
+                                .into_iter()
+                                .map(|ask| option(ask.id(), ask.word()))
+                                .collect(),
+                            blank: String::new(),
+                        },
+                    )
+                });
+            }
+        }
         rows
     }
 

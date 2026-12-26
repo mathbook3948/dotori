@@ -437,3 +437,66 @@ fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
     let about = serde_json::to_string(&pages.page(SettingsPart::About)).expect("json");
     assert!(!about.contains(&*folder.0.to_string_lossy()));
 }
+
+#[test]
+fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
+    let (_folder, pages) = pages();
+    let meta = crate::script_connectors::ConnectorMeta {
+        name: String::from("gmail"),
+        description: String::from("Gmail IMAP"),
+        hosts: vec![String::from("imap.gmail.com")],
+        vault_names: Vec::new(),
+        tools: vec![crate::script_connectors::file::ToolDef {
+            name: String::from("list"),
+            description: String::from("List"),
+            read_only: true,
+            input: serde_json::json!({ "type": "object", "properties": {} }),
+        }],
+    };
+    let source =
+        crate::script_connectors::file::format(&meta, "async function call() { return {}; }");
+    let draft = crate::script_connectors::Draft {
+        name: String::from("gmail"),
+        meta,
+        source,
+        base_hash: None,
+    };
+    pages.script_connectors.save(&draft, 1000).expect("saved");
+    crate::grants::allow_connector(&pages.vault, &draft.grant_key()).expect("granted");
+
+    let shown = pages.page(SettingsPart::Connectors);
+    let row = shown
+        .rows
+        .iter()
+        .find(|row| row.id == "script_ask:gmail")
+        .expect("script connector row");
+    assert_eq!(row.under.as_deref(), Some("imap.gmail.com"));
+    let SettingsValue::Choice {
+        chosen, options, ..
+    } = &row.value
+    else {
+        panic!("expected Choice");
+    };
+    assert_eq!(chosen, "changes");
+    let option_ids: Vec<&str> = options.iter().map(|opt| opt.id.as_str()).collect();
+    assert_eq!(option_ids, ["auto", "changes", "every"]);
+
+    let rejected = pages.set(SettingsPart::Connectors, "script_ask:gmail", "never", None);
+    assert!(rejected.note.is_some());
+
+    let updated = pages.set(SettingsPart::Connectors, "script_ask:gmail", "every", None);
+    assert_eq!(updated.note, None);
+    assert_eq!(
+        text_of(&updated, "script_ask:gmail").as_deref(),
+        Some("every")
+    );
+    assert_eq!(
+        pages
+            .script_connectors
+            .get("gmail")
+            .expect("get")
+            .expect("present")
+            .ask,
+        Ask::Every
+    );
+}

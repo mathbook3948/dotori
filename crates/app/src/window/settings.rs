@@ -138,6 +138,9 @@ pub(crate) struct SettingsView {
     discord_owner: Entity<TextInput>,
     discord_token: Entity<TextInput>,
     connectors: Vec<RelaySettings>,
+    script_connectors: Arc<crate::script_connectors::ScriptConnectors>,
+    script_listing: crate::script_connectors::Listing,
+    script_open: Option<String>,
     connector_form: Folding<ConnectorForm>,
     vault_form: Folding<VaultForm>,
     connector_picking: bool,
@@ -368,10 +371,13 @@ impl SettingsView {
         let named = secrets::named(&vault).unwrap_or_default();
         let connector_states = connector_states::read(&PcStore::new(&home));
         let channel_states = channel_states::read(&PcStore::new(&home));
+        let script_connectors = crate::script_connectors::ScriptConnectors::of(&home);
+        let script_listing = script_connectors.list().unwrap_or_default();
         let watch_vault = {
             let watched = Arc::new(Vault::new(&home));
             let states_store = PcStore::new(&home);
             let settings_path = home.settings();
+            let watched_scripts = Arc::clone(&script_connectors);
             cx.spawn(async move |view, cx| {
                 let mut seen = None;
                 loop {
@@ -383,7 +389,8 @@ impl SettingsView {
                     seen = changes;
                     let states_at = states_store.clone();
                     let settings_at = settings_path.clone();
-                    let (states, links, kept) = cx
+                    let scripts_at = Arc::clone(&watched_scripts);
+                    let (states, links, kept, script_listing) = cx
                         .background_spawn(async move {
                             (
                                 connector_states::read(&states_at),
@@ -394,6 +401,7 @@ impl SettingsView {
                                         settings.commands_ask,
                                     )
                                 }),
+                                scripts_at.list().unwrap_or_default(),
                             )
                         })
                         .await;
@@ -408,6 +416,10 @@ impl SettingsView {
                         if view.connector_states != states {
                             view.connector_states = states;
                             view.look_up_site_icons(cx);
+                            cx.notify();
+                        }
+                        if view.script_listing != script_listing {
+                            view.script_listing = script_listing;
                             cx.notify();
                         }
                         if view.channel_states != links {
@@ -518,6 +530,9 @@ impl SettingsView {
             discord_owner: field("123456789012345678", discord.owner, cx),
             discord_token,
             connectors,
+            script_connectors,
+            script_listing,
+            script_open: None,
             connector_form: Folding::default(),
             vault_form: Folding::default(),
             connector_picking: false,
