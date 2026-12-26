@@ -37,6 +37,9 @@ impl Kind {
 fn kept(vault: &Vault) -> Result<Vec<(Kind, Secret<String>)>, String> {
     let mut found = Vec::new();
     for name in vault.names()? {
+        if crate::grants::is_grant(&name) {
+            continue;
+        }
         let Some(value) = vault.get(&name)? else {
             continue;
         };
@@ -71,6 +74,23 @@ fn holds(text: &str, value: &str) -> bool {
         let after = text[at + value.len()..].chars().next();
         !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
     })
+}
+
+/// Refuses `text` when it holds a secret the vault keeps, for files such as script connectors
+/// that are read by the model and replicated to other PCs.
+pub(crate) fn check_source(vault: &Vault, label: &str, text: &str) -> Result<(), String> {
+    let stored = kept(vault)
+        .map_err(|error| format!("the vault cannot be read, so nothing was saved: {error}"))?;
+    for (kind, value) in &stored {
+        if holds(text, value.expose()) {
+            return Err(format!(
+                "`{label}` holds {} from the vault; read it with `vault(name)` instead of putting \
+                 the value in code",
+                kind.said()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses `files` when any of them holds a secret the vault keeps, and says which file and

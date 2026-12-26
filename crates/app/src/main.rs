@@ -87,6 +87,7 @@ mod routines;
 mod sandbox;
 mod screen_link;
 mod screen_relay;
+mod script_connectors;
 mod search_eval;
 mod secrets;
 #[cfg(target_os = "linux")]

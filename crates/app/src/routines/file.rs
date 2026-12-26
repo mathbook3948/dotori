@@ -372,9 +372,10 @@ pub(crate) fn key_for(name: &str) -> String {
     }
 }
 
-fn without_invisible_marks(text: &str) -> String {
+/// Removes invisible formatting and direction control characters.
+pub(crate) fn without_invisible_marks(text: &str) -> String {
     text.chars()
-        .filter(|c| {
+        .filter(|&c| {
             !matches!(
                 c,
                 '\u{200B}'..='\u{200F}'
@@ -402,22 +403,29 @@ fn pretty(meta: &Meta) -> String {
     serde_json::to_string_pretty(&meta.to_json()).unwrap_or_else(|_| String::from("{}"))
 }
 
-fn meta_literal(source: &str) -> Result<(Value, (usize, usize)), String> {
-    let mut at = 0;
+/// Reads the `const meta = { ... };` object literal from `source` without running JavaScript,
+/// returning the parsed JSON value and the byte range of the literal.
+pub(crate) fn meta_literal(source: &str) -> Result<(Value, (usize, usize)), String> {
+    let mut reader = Reader {
+        text: source,
+        at: 0,
+    };
     let start = loop {
-        let Some(found) = source[at..].find(HEAD) else {
+        reader.blank();
+        if reader.rest().starts_with(HEAD) {
+            let after_head = reader.at + HEAD.len();
+            let after = &source[after_head..];
+            if after.trim_start().starts_with('=') {
+                let equals = after_head + after.find('=').unwrap_or(0);
+                break equals + 1;
+            }
+        }
+        let Some(nl) = reader.rest().find('\n') else {
             return Err(String::from(
                 "the file has no `const meta = { ... };` at the start of a line",
             ));
         };
-        let found = at + found;
-        let line_start = source[..found].rfind('\n').map_or(0, |at| at + 1);
-        let after = &source[found + HEAD.len()..];
-        if source[line_start..found].trim().is_empty() && after.trim_start().starts_with('=') {
-            let equals = found + HEAD.len() + after.find('=').unwrap_or(0);
-            break equals + 1;
-        }
-        at = found + HEAD.len();
+        reader.at += nl + 1;
     };
     let mut reader = Reader {
         text: source,

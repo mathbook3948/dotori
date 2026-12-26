@@ -22,6 +22,84 @@ use crate::secrets;
 use crate::vault::Vault;
 
 const PREFIX: &str = "grant:";
+const CONNECTOR_PREFIX: &str = "connector_grant:";
+const CONNECTOR_MARKER: &str = "1";
+
+/// Whether `name` is a vault grant key rather than an API key or secret.
+pub(crate) fn is_grant(name: &str) -> bool {
+    name.starts_with(PREFIX) || name.starts_with(CONNECTOR_PREFIX)
+}
+
+/// Serializes `value` with object keys sorted recursively, regardless of `serde_json/preserve_order`.
+pub(crate) fn canonical_json(value: &serde_json::Value) -> String {
+    let mut out = String::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &serde_json::Value, out: &mut String) {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).unwrap_or_default());
+                out.push(':');
+                write_canonical(&map[key], out);
+            }
+            out.push('}');
+        }
+        serde_json::Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        other => {
+            out.push_str(&serde_json::to_string(other).unwrap_or_default());
+        }
+    }
+}
+
+/// The vault key holding the owner's approval for a script connector with canonical metadata and code.
+pub(crate) fn connector_key(canonical_meta: &str, code: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(canonical_meta.as_bytes());
+    hash.update([0]);
+    hash.update(code.as_bytes());
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{CONNECTOR_PREFIX}{digest}")
+}
+
+/// Whether the owner has approved the script connector grant `key`.
+pub(crate) fn connector_granted(vault: &Vault, key: &str) -> Result<bool, String> {
+    Ok(vault.get(key)?.is_some())
+}
+
+/// Records the owner's approval for the script connector grant `key`.
+pub(crate) fn allow_connector(vault: &Vault, key: &str) -> Result<(), String> {
+    vault.set(key, CONNECTOR_MARKER, now_ms())
+}
+
+/// Removes one specific prior script connector grant `key` without sweeping unrelated grants.
+pub(crate) fn remove_connector_grant(vault: &Vault, key: &str) -> Result<(), String> {
+    if key.starts_with(CONNECTOR_PREFIX) && vault.get(key)?.is_some() {
+        vault.remove(key, now_ms())?;
+    }
+    Ok(())
+}
 
 /// What a check asks the owner's leave for: the secrets it opens from the vault and the tools it
 /// calls.
