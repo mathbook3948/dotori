@@ -41,6 +41,7 @@ import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE, landsOpen, slidTo } from "./slide";
 import { Glass } from "./Glass";
+import { MAX_TOPIC_NAME } from "./store";
 import { chat } from ".";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
@@ -111,6 +112,7 @@ export function useSiding(wide: number): Siding {
   const shown = useSharedValue(menu.snapshot() ? 1 : 0);
 
   function slideShut() {
+    Keyboard.dismiss();
     shown.set(withTiming(0, SLIDE));
   }
 
@@ -154,6 +156,7 @@ export function Places({
   scheme,
   siding,
   behind,
+  connected,
   topic,
   topics,
   defaultUnread,
@@ -162,6 +165,7 @@ export function Places({
   readonly scheme: Scheme;
   readonly siding: Siding;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
+  readonly connected: boolean;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
@@ -171,14 +175,6 @@ export function Places({
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
-
-  function close() {
-    setAdding(false);
-    setDraft("");
-    shut();
-  }
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -201,22 +197,18 @@ export function Places({
   function going(to: () => Href) {
     return () => {
       tick();
-      close();
+      shut();
       router.navigate(to());
     };
   }
 
   function selectTopic(target: string | null) {
+    if (target !== topic && !connected) {
+      return;
+    }
     tick();
     chat.openTopic(target);
-    close();
-  }
-
-  function submitTopic() {
-    if (chat.addTopic(draft)) {
-      tick();
-      close();
-    }
+    shut();
   }
 
   return (
@@ -233,7 +225,7 @@ export function Places({
           label={words.closeMenu}
           shown={shown}
           behind={behind}
-          onPress={close}
+          onPress={shut}
         />
         <Animated.View
           testID={open ? "places" : "places-shut"}
@@ -265,14 +257,12 @@ export function Places({
                 contentContainerStyle={styles.placesList}
                 ListHeaderComponent={
                   <TopicsSection
+                    open={open}
+                    connected={connected}
                     topic={topic}
                     topics={topics}
                     defaultUnread={defaultUnread}
-                    adding={adding}
-                    draft={draft}
-                    onStartAdd={() => setAdding((was) => !was)}
-                    onDraft={setDraft}
-                    onSubmit={submitTopic}
+                    onClose={shut}
                     onSelect={selectTopic}
                     styles={styles}
                     scheme={scheme}
@@ -312,32 +302,59 @@ export function Places({
 }
 
 function TopicsSection({
+  open,
+  connected,
   topic,
   topics,
   defaultUnread,
-  adding,
-  draft,
-  onStartAdd,
-  onDraft,
-  onSubmit,
+  onClose,
   onSelect,
   styles,
   scheme,
 }: {
+  readonly open: boolean;
+  readonly connected: boolean;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
-  readonly adding: boolean;
-  readonly draft: string;
-  readonly onStartAdd: () => void;
-  readonly onDraft: (value: string) => void;
-  readonly onSubmit: () => void;
+  readonly onClose: () => void;
   readonly onSelect: (target: string | null) => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const palette = palettes[scheme];
-  const ready = draft.trim() !== "";
+  const [wasOpen, setWasOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setAdding(false);
+      setDraft("");
+    }
+  }
+  const showAdding = open && adding;
+
+  function toggleAdd() {
+    if (!connected) {
+      return;
+    }
+    setAdding((was) => {
+      if (was) {
+        setDraft("");
+      }
+      return !was;
+    });
+  }
+
+  function submitTopic() {
+    if (connected && chat.addTopic(draft)) {
+      tick();
+      setAdding(false);
+      setDraft("");
+      onClose();
+    }
+  }
 
   return (
     <View testID="place-topics">
@@ -348,42 +365,22 @@ function TopicsSection({
           testID="topic-add"
           accessibilityRole="button"
           accessibilityLabel={words.newTopic}
-          onPress={onStartAdd}
+          disabled={!connected}
+          onPress={toggleAdd}
           style={styles.topicAddIcon}
         >
           <Ionicons name="add" size={ICON} color={palette.muted} />
         </Pressable>
       </View>
-      {adding ? (
-        <View style={styles.topicAddBox}>
-          <TextInput
-            testID="topic-add-input"
-            value={draft}
-            onChangeText={onDraft}
-            placeholder={words.newTopicName}
-            placeholderTextColor={palette.muted}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={onSubmit}
-            style={styles.topicAddInput}
-          />
-          <Pressable
-            testID="topic-add-submit"
-            accessibilityRole="button"
-            accessibilityLabel={words.createTopic}
-            disabled={!ready}
-            onPress={onSubmit}
-            style={ready ? styles.topicAddButton : styles.topicAddButtonOff}
-          >
-            <Text
-              style={
-                ready ? styles.topicAddButtonText : styles.topicAddButtonOffText
-              }
-            >
-              {words.createTopic}
-            </Text>
-          </Pressable>
-        </View>
+      {showAdding ? (
+        <TopicAddBox
+          connected={connected}
+          draft={draft}
+          onDraft={setDraft}
+          onSubmit={submitTopic}
+          styles={styles}
+          scheme={scheme}
+        />
       ) : null}
       <TopicItem
         testID="topic-default"
@@ -413,6 +410,59 @@ function TopicsSection({
   );
 }
 
+function TopicAddBox({
+  connected,
+  draft,
+  onDraft,
+  onSubmit,
+  styles,
+  scheme,
+}: {
+  readonly connected: boolean;
+  readonly draft: string;
+  readonly onDraft: (value: string) => void;
+  readonly onSubmit: () => void;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const palette = palettes[scheme];
+  const trimmed = draft.trim();
+  const ready =
+    connected && trimmed !== "" && Array.from(trimmed).length <= MAX_TOPIC_NAME;
+  return (
+    <View style={styles.topicAddBox}>
+      <TextInput
+        testID="topic-add-input"
+        value={draft}
+        onChangeText={onDraft}
+        placeholder={words.newTopicName}
+        placeholderTextColor={palette.muted}
+        maxLength={MAX_TOPIC_NAME}
+        autoFocus
+        returnKeyType="done"
+        onSubmitEditing={onSubmit}
+        style={styles.topicAddInput}
+      />
+      <Pressable
+        testID="topic-add-submit"
+        accessibilityRole="button"
+        accessibilityLabel={words.createTopic}
+        disabled={!ready}
+        onPress={onSubmit}
+        style={ready ? styles.topicAddButton : styles.topicAddButtonOff}
+      >
+        <Text
+          style={
+            ready ? styles.topicAddButtonText : styles.topicAddButtonOffText
+          }
+        >
+          {words.createTopic}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function TopicItem({
   testID,
   title,
@@ -437,6 +487,7 @@ function TopicItem({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       onPress={onSelect}
       style={active ? styles.topicRowActive : styles.topicRow}
     >

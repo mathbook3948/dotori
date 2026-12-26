@@ -1021,14 +1021,20 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     ),
   ).toBe(true);
 
+  fake.send({ kind: "again" });
+  fake.send({ kind: "line", line: line("1", "assistant", "기본 대화") });
+  fake.send({ kind: "live", at: null });
+  const recordBefore = store.snapshot().record;
+
   store.openTopic("work");
   expect(fake.openedTopics).toEqual(["work"]);
 
-  fake.send({ kind: "topic", topic: "work" });
   fake.send({ kind: "again" });
-  fake.send({ kind: "line", line: line("10", "assistant", "업무 대화") });
+  fake.send({ kind: "topic", topic: "work" });
+  fake.send({ kind: "line", line: line("1", "assistant", "업무 대화") });
   fake.send({ kind: "live", at: null });
 
+  expect(store.snapshot().record).toBe(recordBefore + 1);
   expect(store.snapshot().topic).toBe("work");
   expect(activeTopicName(store.snapshot().topic, store.snapshot().topics)).toBe(
     "업무",
@@ -1041,6 +1047,28 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     ),
   ).toBe(false);
 
+  fake.send({
+    kind: "topics",
+    list: [
+      {
+        id: "work",
+        name: "업무",
+        preview: "보고서",
+        lastAt: 100,
+        unread: false,
+      },
+      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+    ],
+    defaultUnread: true,
+  });
+  expect(
+    hasOtherUnreadTopic(
+      store.snapshot().topic,
+      store.snapshot().topics,
+      store.snapshot().defaultUnread,
+    ),
+  ).toBe(true);
+
   expect(store.say("보고서 정리해 줘")).toBe(true);
   expect(fake.saidTopics).toEqual(["work"]);
 
@@ -1052,11 +1080,28 @@ test("topics switch, carry the active topic on say and retry, and track unread o
   store.retry();
   expect(fake.retriedTopics).toEqual(["work"]);
 
+  store.reply(line("1", "assistant", "업무 대화"));
+  expect(store.snapshot().replying).not.toBeNull();
   expect(store.addTopic("   ")).toBe(false);
+  expect(store.addTopic("가".repeat(61))).toBe(false);
   expect(store.addTopic("  여행  ")).toBe(true);
   expect(fake.addedTopics).toEqual(["여행"]);
+  expect(store.snapshot().replying).toBeNull();
 
+  store.reply(line("1", "assistant", "업무 대화"));
+  fake.send({
+    kind: "topics",
+    list: [
+      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+    ],
+    defaultUnread: false,
+  });
+  expect(store.snapshot().topic).toBeNull();
+  expect(store.snapshot().replying).toBeNull();
+
+  fake.send({ kind: "topic", topic: "home" });
+  expect(store.snapshot().topic).toBe("home");
   fake.send({ kind: "closed" });
   expect(store.snapshot().topic).toBeNull();
-  expect(store.snapshot().topics).toHaveLength(2);
+  expect(store.snapshot().topics).toHaveLength(1);
 });

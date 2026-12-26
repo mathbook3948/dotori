@@ -282,6 +282,8 @@ type Unheard = {
   readonly topic: string | null;
 };
 
+export const MAX_TOPIC_NAME = 60;
+
 export function chatStore(
   link: Link,
   now: () => Date = () => new Date(),
@@ -304,6 +306,7 @@ export function chatStore(
   let names = false;
   let named = 0;
   let unheard: readonly Unheard[] = [];
+  let shownTopic: string | null = null;
 
   function pcClock(): number {
     return now().getTime() - ahead;
@@ -532,10 +535,11 @@ export function chatStore(
         topics: event.list,
         defaultUnread: event.defaultUnread,
         topic: activeGone ? null : chat.topic,
+        replying: activeGone ? null : chat.replying,
       });
     } else if (event.kind === "topic") {
       if (event.topic !== chat.topic) {
-        change({ ...chat, topic: event.topic });
+        change({ ...chat, topic: event.topic, replying: null });
       }
     } else if (event.kind === "working") {
       if (event.busy !== chat.working) {
@@ -580,8 +584,10 @@ export function chatStore(
     quiet = false;
     const items = itemsOf(chat.lines, chat.cards);
     const same =
+      chat.topic === shownTopic &&
       items.length === shown.length &&
       items.every((item, at) => item.id === shown[at]?.id);
+    shownTopic = chat.topic;
     chat = {
       ...chat,
       days: daysOf(chat.lines, now()),
@@ -716,7 +722,16 @@ export function chatStore(
     },
     addTopic(name) {
       const trimmed = name.trim();
-      return trimmed !== "" && link.addTopic(trimmed);
+      if (trimmed === "" || Array.from(trimmed).length > MAX_TOPIC_NAME) {
+        return false;
+      }
+      if (!link.addTopic(trimmed)) {
+        return false;
+      }
+      if (chat.replying !== null) {
+        change({ ...chat, replying: null });
+      }
+      return true;
     },
     detach(id) {
       change({

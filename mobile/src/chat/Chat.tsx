@@ -283,6 +283,7 @@ function ChatOverlays({
   clock,
   held,
   looked,
+  connected,
   topic,
   topics,
   defaultUnread,
@@ -297,6 +298,7 @@ function ChatOverlays({
   readonly clock: number;
   readonly held: Held | null;
   readonly looked: Looked | null;
+  readonly connected: boolean;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
@@ -312,6 +314,7 @@ function ChatOverlays({
         scheme={scheme}
         siding={siding}
         behind={behind}
+        connected={connected}
         topic={topic}
         topics={topics}
         defaultUnread={defaultUnread}
@@ -514,10 +517,17 @@ export function Chat() {
   const [onScreen, setOnScreen] = useState(false);
   const [top, setTop] = useState<string | null>(null);
   const [away, setAway] = useState(false);
+  const [shownTopic, setShownTopic] = useState<string | null>(null);
   const [known, setKnown] = useState(0);
+  const topicChanged = shownTopic !== topic;
+  if (topicChanged) {
+    setShownTopic(topic);
+    setAway(false);
+    setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
+  }
   if (known !== record) {
     setKnown(record);
-    if (!away) {
+    if (!away || topicChanged) {
       setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
     }
   }
@@ -591,6 +601,7 @@ export function Chat() {
       over,
       under,
       top,
+      topic,
     );
   }
 
@@ -729,6 +740,7 @@ export function Chat() {
         clock={clock}
         held={held}
         looked={looked}
+        connected={phase === "open"}
         topic={topic}
         topics={topics}
         defaultUnread={defaultUnread}

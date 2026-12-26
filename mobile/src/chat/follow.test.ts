@@ -165,3 +165,40 @@ test("thinking shows on an empty conversation before the first line arrives", ()
   handleContentSize(track, spy.port, 140, [], false, 0, 60, 80, null);
   expect(spy.screen.at(-1)).toBe(false);
 });
+
+test("switching topics while scrolled up resets follow and latest indicator", () => {
+  const track = createTrack();
+  const spy = spyPort();
+  const items = itemsOf(4);
+
+  handleResize(track, spy.port, 400, items, 60, 80, null);
+  handleContentSize(track, spy.port, 1200, items, false, 1, 60, 80, null, null);
+  track.steered = true;
+  handleScroll(
+    track,
+    spy.port,
+    { offsetY: 100, contentHeight: 1200, viewHeight: 400 },
+    1,
+  );
+  expect(track.following).toBe(false);
+  expect(track.aimed).toBe(true);
+  expect(spy.away.at(-1)).toBe(true);
+
+  const other = itemsOf(2);
+  handleContentSize(
+    track,
+    spy.port,
+    300,
+    other,
+    false,
+    2,
+    60,
+    80,
+    null,
+    "work",
+  );
+  expect(track.following).toBe(true);
+  expect(track.aimed).toBe(false);
+  expect(spy.latest.at(-1)).toBe(false);
+  expect(spy.away.at(-1)).toBe(false);
+});

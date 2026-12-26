@@ -37,7 +37,9 @@ export function ChatHead({
       </Glass>
       <Glass styles={styles} scheme={scheme} shape="name" behind={behind}>
         <View style={styles.nameRow}>
-          <Text style={styles.nameText}>{look.name}</Text>
+          <Text style={styles.nameText} numberOfLines={1}>
+            {look.name}
+          </Text>
           {topicName === null ? null : (
             <Text
               testID="topic-name"
