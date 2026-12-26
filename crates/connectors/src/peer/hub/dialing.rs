@@ -118,15 +118,24 @@ fn random_or_zero() -> u64 {
 }
 
 impl Hub {
+    /// Binds a TCP listener at `address` so callers can claim the port before loading secrets.
+    pub async fn bind(address: SocketAddr) -> Result<TcpListener, String> {
+        TcpListener::bind(address)
+            .await
+            .map_err(|error| format!("cannot listen on {address}: {error}"))
+    }
+
     /// Starts listening at `address` unless this PC listens already, as when the owner lets the
     /// others reach it while dotori runs, and says where it listens.
     pub async fn listen_at(self: &Arc<Self>, address: SocketAddr) -> Result<SocketAddr, String> {
         if let Some(listening) = self.listening() {
             return Ok(listening);
         }
-        let listener = TcpListener::bind(address)
-            .await
-            .map_err(|error| format!("cannot listen on {address}: {error}"))?;
+        let listener = Self::bind(address).await?;
+        self.listen_on(listener)
+    }
+
+    pub(super) fn listen_on(self: &Arc<Self>, listener: TcpListener) -> Result<SocketAddr, String> {
         let bound = listener.local_addr().map_err(|error| error.to_string())?;
         let mut listening = self.listening.lock().expect("unpoisoned");
         if let Some((address, _)) = listening.as_ref() {

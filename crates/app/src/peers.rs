@@ -21,6 +21,11 @@ use crate::settings::Settings;
 
 const PORT_VARIABLE: &str = "DOTORI_PEER_PORT";
 const LEASE_RENEW_VARIABLE: &str = "DOTORI_LEASE_RENEW_MS";
+const DEFAULT_PORT: u16 = if cfg!(debug_assertions) {
+    PORT + 1
+} else {
+    PORT
+};
 
 /// Where this PC listens for the others: nowhere unless the settings let them, else every
 /// address at its port.
@@ -30,12 +35,13 @@ pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
 }
 
 /// The port this PC listens on for the others: the one `DOTORI_PEER_PORT` names, else the usual
-/// one, so that several PCs can run on one machine without taking each other's port.
+/// one (one higher in a debug build, so a dev build does not collide with an installed dotori),
+/// so that several PCs can run on one machine without taking each other's port.
 pub(crate) fn port() -> u16 {
     std::env::var(PORT_VARIABLE)
         .ok()
         .and_then(|port| port.parse().ok())
-        .unwrap_or(PORT)
+        .unwrap_or(DEFAULT_PORT)
 }
 
 /// How fast this PC's leases move: the usual pace, or in a debug build every
@@ -140,11 +146,15 @@ async fn start_at(
     settings: &Settings,
     address: Option<SocketAddr>,
 ) -> Result<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>), String> {
+    let listener = match address {
+        Some(address) => Some(Hub::bind(address).await?),
+        None => None,
+    };
     let config = HubConfig {
         listen: address,
         ..config(home, settings)?
     };
-    Hub::start(config).await
+    Hub::start_with_listener(config, listener)
 }
 
 /// What the windows call this PC: the name the owner gave it, or else `unnamed`.

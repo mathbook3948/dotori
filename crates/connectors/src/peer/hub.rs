@@ -32,6 +32,7 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use serde_json::value::RawValue;
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
@@ -192,6 +193,19 @@ impl Hub {
     pub async fn start(
         config: HubConfig,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
+        let listener = match config.listen {
+            Some(address) => Some(Self::bind(address).await?),
+            None => None,
+        };
+        Self::start_with_listener(config, listener)
+    }
+
+    /// Starts dialing the approved PCs and, when `listener` is given, accepts connections on
+    /// that bound socket instead of binding `config.listen`.
+    pub fn start_with_listener(
+        config: HubConfig,
+        listener: Option<TcpListener>,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
         let mut seen = config.keep.seen();
         for peer in seen.peers.values_mut() {
             if peer.state == LinkState::Linked {
@@ -226,8 +240,8 @@ impl Hub {
         });
         hub.pcs_changed(&hub.book());
         let _ = hub.write_seen();
-        if let Some(address) = hub.config.listen {
-            hub.listen_at(address).await?;
+        if let Some(listener) = listener {
+            hub.listen_on(listener)?;
         }
         tokio::spawn(Arc::clone(&hub).dial_all());
         Ok((hub, hearing))
