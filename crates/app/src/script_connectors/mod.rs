@@ -47,13 +47,13 @@ const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 /// Clamps script connector ask policy: `Ask::Never` is never allowed for script connectors.
 pub(crate) fn clamp_ask(ask: Ask) -> Ask {
     match ask {
-        Ask::Never => Ask::Changes,
+        Ask::Never => Ask::Auto,
         other => other,
     }
 }
 
 pub(crate) fn parse_ask(text: &str) -> Ask {
-    parse_ask_strict(text).unwrap_or(Ask::Changes)
+    parse_ask_strict(text).unwrap_or(Ask::Auto)
 }
 
 pub(crate) fn parse_ask_strict(text: &str) -> Option<Ask> {
@@ -264,7 +264,7 @@ impl ScriptConnectors {
                     let grant_name = file::grant_name(&meta, &source);
                     let ask = rows
                         .get(&meta.name)
-                        .map_or(Ask::Changes, |row| clamp_ask(row.ask));
+                        .map_or(Ask::Auto, |row| clamp_ask(row.ask));
                     let last_error = self.last_error(&meta.name);
                     listing.connectors.push(ScriptConnector {
                         name: meta.name.clone(),
@@ -323,7 +323,7 @@ impl ScriptConnectors {
         } else {
             None
         };
-        let ask = row.map_or(Ask::Changes, |row| clamp_ask(row.ask));
+        let ask = row.map_or(Ask::Auto, |row| clamp_ask(row.ask));
         Ok(Some(ScriptConnector {
             name: meta.name.clone(),
             meta,
@@ -395,8 +395,8 @@ impl ScriptConnectors {
                 Some(row) if !row.removed => {
                     (row.state, row.state_ms, clamp_ask(row.ask), row.ask_ms)
                 }
-                Some(row) => (String::from("{}"), 0, Ask::Changes, now.max(row.ask_ms + 1)),
-                None => (String::from("{}"), 0, Ask::Changes, now),
+                Some(row) => (String::from("{}"), 0, Ask::Auto, now.max(row.ask_ms + 1)),
+                None => (String::from("{}"), 0, Ask::Auto, now),
             };
             upsert_row(
                 conn,
@@ -456,7 +456,7 @@ impl ScriptConnectors {
                     removed: true,
                     state: String::from("{}"),
                     state_ms: 0,
-                    ask: Ask::Changes,
+                    ask: Ask::Auto,
                     ask_ms,
                 },
             )?;
@@ -579,7 +579,7 @@ impl ScriptConnectors {
                                 removed: false,
                                 state: String::from("{}"),
                                 state_ms: 0,
-                                ask: Ask::Changes,
+                                ask: Ask::Auto,
                                 ask_ms: now,
                             },
                         )?;

@@ -180,8 +180,9 @@ fn replication_separates_file_state_and_ask_timestamps() {
 
     let v2 = sample_draft("svc", true, "async function call() { return { v: 2 }; }");
     a.save(&v2, 3000).unwrap();
+    assert_eq!(a.get("svc").unwrap().unwrap().ask, Ask::Auto);
     a.set_ask("svc", Ask::Every, 3100).unwrap();
-    assert_eq!(clamp_ask(Ask::Never), Ask::Changes);
+    assert_eq!(clamp_ask(Ask::Never), Ask::Auto);
     let a_copies = a.copies().unwrap();
     b.take(&a_copies, 3200).unwrap();
     assert_eq!(b.get("svc").unwrap().unwrap().ask, Ask::Every);

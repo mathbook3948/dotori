@@ -178,9 +178,10 @@ impl ConnectorTools {
                     "Creates a dynamic script connector in `data/connectors/<name>.js` for HTTP \
                      APIs or implicit-TLS protocols (such as IMAP or SMTP). Always shows the owner \
                      an approval card first. Read-only tools (`readOnly: true`) run without asking \
-                     under the default `changes` policy and can be called in routine checks; write \
-                     tools (`readOnly: false`) always ask on a card. Optionally pass `test` for a \
-                     post-approval dry-run of a `readOnly: true` tool before saving.",
+                     under the default `auto` policy and can be called in routine checks; write \
+                     tools (`readOnly: false`) are judged automatically or ask on a card. \
+                     Optionally pass `test` for a post-approval dry-run of a `readOnly: true` tool \
+                     before saving.",
                 ),
                 input_schema: json!({
                     "type": "object",
