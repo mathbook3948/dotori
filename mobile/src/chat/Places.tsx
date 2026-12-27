@@ -7,14 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { useRouter, type Href } from "expo-router";
-import {
-  FlatList,
-  Keyboard,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Keyboard, Pressable, Text, TextInput, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -25,14 +18,11 @@ import Animated, {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { tick } from "../feel";
 import { FIND } from "../find/where";
-import { glance } from "../glance";
-import type { Glance, Glimpse, TopicInfo } from "../link/link";
-import { memory } from "../memory";
-import { FACT, MEMORY } from "../memory/where";
+import type { TopicInfo } from "../link/link";
+import { MEMORY } from "../memory/where";
 import { persona } from "../persona";
 import { ROUTINES } from "../routines/where";
-import { skills } from "../skills";
-import { SKILL, SKILLS } from "../skills/where";
+import { SKILLS } from "../skills/where";
 import { menu } from "../menu";
 import { Confirm } from "../page/Confirm";
 import { Sheet as ModalSheet, SheetHead } from "../page/Sheet";
@@ -55,8 +45,6 @@ type Place = {
   readonly icon: Glyph;
   readonly name: "routines" | "memory" | "skills";
   readonly to: string;
-  readonly listed: keyof Glance;
-  readonly opened: (id: string) => Href;
 };
 
 const PLACES: readonly Place[] = [
@@ -65,30 +53,18 @@ const PLACES: readonly Place[] = [
     icon: "alarm-outline",
     name: "routines",
     to: ROUTINES,
-    listed: "coming",
-    opened: (id) => ({ pathname: ROUTINES, params: { id } }),
   },
   {
     id: "memory",
     icon: "document-text-outline",
     name: "memory",
     to: MEMORY,
-    listed: "learned",
-    opened(id) {
-      memory.open(id);
-      return { pathname: FACT, params: { id } };
-    },
   },
   {
     id: "skills",
     icon: "book-outline",
     name: "skills",
     to: SKILLS,
-    listed: "changed",
-    opened(name) {
-      skills.open(name);
-      return SKILL;
-    },
   },
 ];
 
@@ -123,7 +99,6 @@ export function useSiding(wide: number): Siding {
   function show() {
     Keyboard.dismiss();
     shown.set(withTiming(1, SLIDE));
-    glance.look();
     menu.open(slideShut);
   }
 
@@ -177,7 +152,6 @@ export function Places({
   const router = useRouter();
   const palette = palettes[scheme];
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const glanced = useSyncExternalStore(glance.subscribe, glance.snapshot);
   const { open, shown, wide, shut, dragged, dropped } = siding;
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<TopicInfo | null>(null);
@@ -270,37 +244,36 @@ export function Places({
                     <Ionicons name="search" size={ICON} color={palette.text} />
                   </Pressable>
                 </View>
-                <FlatList
-                  testID="places-list"
-                  data={PLACES}
-                  keyExtractor={(place) => place.id}
-                  keyboardShouldPersistTaps="handled"
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={styles.placesList}
-                  ListHeaderComponent={
-                    <TopicsSection
-                      connected={connected}
-                      defaultTitle={look.name}
-                      topic={topic}
-                      topics={topics}
-                      defaultUnread={defaultUnread}
-                      onAdd={() => setAdding(connected)}
-                      onSelect={selectTopic}
-                      onRemove={setRemoving}
-                      styles={styles}
-                      scheme={scheme}
-                    />
-                  }
-                  renderItem={({ item }) => (
-                    <Part
-                      place={item}
-                      rows={glanced[item.listed]}
-                      going={going}
-                      styles={styles}
-                      scheme={scheme}
-                    />
-                  )}
-                />
+                <View testID="places-list" style={styles.placesList}>
+                  <TopicsSection
+                    connected={connected}
+                    defaultTitle={look.name}
+                    topic={topic}
+                    topics={topics}
+                    defaultUnread={defaultUnread}
+                    onAdd={() => setAdding(connected)}
+                    onSelect={selectTopic}
+                    onRemove={setRemoving}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                  {PLACES.map((place) => (
+                    <Pressable
+                      key={place.id}
+                      testID={`place-${place.id}`}
+                      accessibilityRole="button"
+                      onPress={going(() => place.to)}
+                      style={styles.placeRow}
+                    >
+                      <Ionicons
+                        name={place.icon}
+                        size={ICON}
+                        color={palette.text}
+                      />
+                      <Text style={styles.placeText}>{words[place.name]}</Text>
+                    </Pressable>
+                  ))}
+                </View>
                 <View style={styles.placesFoot}>
                   <Pressable
                     testID="place-settings"
@@ -640,55 +613,6 @@ function TopicItem({
           />
         </Pressable>
       )}
-    </View>
-  );
-}
-
-function Part({
-  place,
-  rows,
-  going,
-  styles,
-  scheme,
-}: {
-  readonly place: Place;
-  readonly rows: readonly Glimpse[];
-  readonly going: (to: () => Href) => () => void;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-}) {
-  return (
-    <View>
-      <Pressable
-        testID={`place-${place.id}`}
-        accessibilityRole="button"
-        onPress={going(() => place.to)}
-        style={styles.placeRow}
-      >
-        <Ionicons name={place.icon} size={ICON} color={palettes[scheme].text} />
-        <Text style={styles.placeText}>{words[place.name]}</Text>
-      </Pressable>
-      {rows.map((row) => (
-        <Pressable
-          key={row.id}
-          testID={`glimpse-${place.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={
-            row.under === null ? row.title : `${row.title}, ${row.under}`
-          }
-          onPress={going(() => place.opened(row.id))}
-          style={styles.glimpse}
-        >
-          <Text numberOfLines={1} style={styles.glimpseTitle}>
-            {row.title}
-          </Text>
-          {row.under === null ? null : (
-            <Text numberOfLines={1} style={styles.glimpseUnder}>
-              {row.under}
-            </Text>
-          )}
-        </Pressable>
-      ))}
     </View>
   );
 }

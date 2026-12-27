@@ -997,15 +997,7 @@ function sheet(scheme: Scheme) {
     findHitText: { color: palette.text, ...typography.body },
     pastRun: { flex: 1 },
     findMark: { backgroundColor: palette.selection },
-    placesList: { gap: spacing.xs, paddingBottom: spacing.lg },
-    glimpse: {
-      gap: spacing.ring,
-      paddingLeft: spacing.xl + ICON + spacing.lg,
-      paddingRight: spacing.xl,
-      paddingVertical: spacing.sm,
-    },
-    glimpseTitle: { color: palette.text, ...typography.body },
-    glimpseUnder: { color: palette.muted, ...typography.caption },
+    placesList: { flex: 1, gap: spacing.xs },
     routineSought: {
       position: "absolute",
       top: 0,
@@ -1354,7 +1346,7 @@ function sheet(scheme: Scheme) {
     },
     topicDivider: {
       height: 1,
-      marginVertical: spacing.xs,
+      marginVertical: spacing.sm,
       marginHorizontal: spacing.xl,
       backgroundColor: palette.line,
     },
