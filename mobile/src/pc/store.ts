@@ -349,6 +349,13 @@ export function connectionStore(
       settings: (part) => current?.settings(part) ?? false,
       setSetting: (part, row, value, was) =>
         current?.setSetting(part, row, value, was) ?? false,
+      vault: () => current?.vault() ?? false,
+      changeSecret: (name, hosts, value) =>
+        current?.changeSecret(name, hosts, value) ?? false,
+      forgetSecret: (name) => current?.forgetSecret(name) ?? false,
+      changeSite: (name, site, id, password, trusted) =>
+        current?.changeSite(name, site, id, password, trusted) ?? false,
+      unlinkSite: (name) => current?.unlinkSite(name) ?? false,
       usage: (span) => current?.usage(span) ?? false,
       watched: (watched, topic) => current?.watched(watched, topic) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,

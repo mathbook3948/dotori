@@ -7,10 +7,19 @@ import { browser } from "./browser";
 import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
+import { vault } from "./vault";
 
 const browserHeld = {
   focus: () => browser.hold(true),
   blur: () => browser.hold(false),
+};
+
+const vaultFocused = {
+  focus: () => vault.refresh(),
+};
+
+const vaultItemLeft = {
+  blur: () => vault.cancelPending(),
 };
 
 const chatSeen = {
@@ -32,6 +41,8 @@ export function Shell() {
           <Stack.Screen name="index" listeners={chatSeen} />
           <Stack.Screen name="fact" dangerouslySingular={eachFact} />
           <Stack.Screen name="browser" listeners={browserHeld} />
+          <Stack.Screen name="vault" listeners={vaultFocused} />
+          <Stack.Screen name="vault-item" listeners={vaultItemLeft} />
         </Stack>
       </KeyboardProvider>
     </GestureHandlerRootView>

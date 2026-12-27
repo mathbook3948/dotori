@@ -34,6 +34,11 @@ function counting() {
     splitFact: () => false,
     settings: () => false,
     setSetting: () => false,
+    vault: () => false,
+    changeSecret: () => false,
+    forgetSecret: () => false,
+    changeSite: () => false,
+    unlinkSite: () => false,
     usage(span) {
       said.push(span);
       return true;

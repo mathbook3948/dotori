@@ -347,6 +347,43 @@ export type SettingsPage = {
   readonly late: boolean;
 };
 
+export type VaultField = "hosts" | "value" | "label" | "id";
+
+export type VaultNote = {
+  readonly item: string | null;
+  readonly field: VaultField | null;
+  readonly text: string;
+};
+
+export type VaultItem =
+  | {
+      readonly kind: "secret";
+      readonly id: string;
+      readonly name: string;
+      readonly hosts: readonly string[];
+      readonly label: string;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: "site";
+      readonly id: string;
+      readonly site: string;
+      readonly host: string;
+      readonly username: string | null;
+      readonly account: string;
+      readonly detail: string;
+      readonly trusted: boolean;
+      readonly canTrust: boolean;
+    };
+
+export type VaultList = {
+  readonly about: string;
+  readonly items: readonly VaultItem[];
+  readonly empty: string;
+  readonly noMatch: string;
+  readonly note: VaultNote | null;
+};
+
 export type SpanName = {
   readonly id: UsageSpan;
   readonly span: UsageSpan;
@@ -491,6 +528,7 @@ export type LinkEvent =
     }
   | { readonly kind: "usage"; readonly usage: UsageReport }
   | { readonly kind: "settings"; readonly page: SettingsPage }
+  | { readonly kind: "vault"; readonly list: VaultList }
   | { readonly kind: "persona"; readonly persona: Persona }
   | {
       readonly kind: "named";
@@ -566,6 +604,21 @@ export type Link = {
     value: string,
     was: string | null,
   ) => boolean;
+  readonly vault: () => boolean;
+  readonly changeSecret: (
+    name: string,
+    hosts: readonly string[],
+    value: string,
+  ) => boolean;
+  readonly forgetSecret: (name: string) => boolean;
+  readonly changeSite: (
+    name: string,
+    site: string,
+    id: string,
+    password: string,
+    trusted: boolean,
+  ) => boolean;
+  readonly unlinkSite: (name: string) => boolean;
   readonly watched: (watched: boolean, topic?: string | null) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly openTopic: (topic: string | null) => boolean;

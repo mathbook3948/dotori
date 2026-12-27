@@ -9,6 +9,7 @@ import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
+import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
 import { connectorsOf } from "./where";
@@ -39,6 +40,13 @@ function partNamed(named: string | undefined): SettingsPart {
 export function PartPage() {
   const { part: named } = useLocalSearchParams<{ part?: string }>();
   const part = partNamed(named);
+  if (part === "vault") {
+    return <VaultPage />;
+  }
+  return <SettingPartView part={part} />;
+}
+
+function SettingPartView({ part }: { readonly part: SettingsPart }) {
   const shown = settings.of(part);
   const page = useSyncExternalStore(shown.subscribe, shown.snapshot);
   return (

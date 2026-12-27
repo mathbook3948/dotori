@@ -36,6 +36,11 @@ import {
   rustPairing,
   sayLine,
   watchedLine,
+  VAULT,
+  changeSecretLine,
+  forgetSecretLine,
+  changeSiteLine,
+  unlinkSiteLine,
   type RustCalls,
 } from "./rust";
 import { DEVICE, memoryVault, PC, type Vault } from "./vault";
@@ -1052,6 +1057,95 @@ test("the skills page and an opened skill read as the PC words them", () => {
     kind: "remove_skill",
     name: "a",
     base: "seen",
+  });
+});
+
+test("the vault page reads as the PC words it and vault changes encode cleanly", () => {
+  const listed = {
+    kind: "vault_listed",
+    list: {
+      about: "Encrypted",
+      items: [
+        {
+          kind: "secret",
+          id: "secret:bank",
+          name: "bank",
+          hosts: ["api.bank.example.com", 42],
+          label: "Token",
+          detail: "Sent only to these hosts",
+        },
+        {
+          kind: "site",
+          id: "site:https://github.com#1",
+          site: "GitHub",
+          host: "github.com",
+          username: "alice",
+          account: "alice",
+          detail: "Logs in automatically",
+          trusted: true,
+          can_trust: true,
+        },
+        { kind: "unknown", id: "bad" },
+      ],
+      empty: "Empty",
+      no_match: "No matches",
+      note: { item: "secret:bank", field: "hosts", text: "Bad hosts" },
+    },
+  };
+  expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
+    kind: "vault",
+    list: {
+      about: "Encrypted",
+      items: [
+        {
+          kind: "secret",
+          id: "secret:bank",
+          name: "bank",
+          hosts: ["api.bank.example.com"],
+          label: "Token",
+          detail: "Sent only to these hosts",
+        },
+        {
+          kind: "site",
+          id: "site:https://github.com#1",
+          site: "GitHub",
+          host: "github.com",
+          username: "alice",
+          account: "alice",
+          detail: "Logs in automatically",
+          trusted: true,
+          canTrust: true,
+        },
+      ],
+      empty: "Empty",
+      noMatch: "No matches",
+      note: { item: "secret:bank", field: "hosts", text: "Bad hosts" },
+    },
+  });
+  expect(JSON.parse(VAULT)).toEqual({ kind: "vault" });
+  expect(JSON.parse(changeSecretLine("bank", ["a.com"], "tok"))).toEqual({
+    kind: "change_secret",
+    name: "bank",
+    hosts: ["a.com"],
+    value: "tok",
+  });
+  expect(JSON.parse(forgetSecretLine("bank"))).toEqual({
+    kind: "forget_secret",
+    name: "bank",
+  });
+  expect(
+    JSON.parse(changeSiteLine("site:1", "GitHub", "alice", "pw", true)),
+  ).toEqual({
+    kind: "change_site",
+    name: "site:1",
+    site: "GitHub",
+    id: "alice",
+    password: "pw",
+    trusted: true,
+  });
+  expect(JSON.parse(unlinkSiteLine("site:1"))).toEqual({
+    kind: "unlink_site",
+    name: "site:1",
   });
 });
 

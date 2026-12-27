@@ -1,0 +1,181 @@
+import type { Link, SiteIcon, VaultList } from "../link/link";
+
+export type Shelf = {
+  readonly list: VaultList | null;
+  readonly icons: ReadonlyMap<string, SiteIcon>;
+  readonly opened: string | null;
+  readonly saving: string | null;
+};
+
+type Pending = {
+  readonly item: string;
+  readonly onSaved: () => void;
+};
+
+export type VaultStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => Shelf;
+  readonly refresh: () => void;
+  readonly open: (id: string) => void;
+  readonly cancelPending: () => void;
+  readonly changeSecret: (
+    id: string,
+    name: string,
+    hosts: readonly string[],
+    value: string,
+    onSaved: () => void,
+  ) => void;
+  readonly forgetSecret: (id: string, name: string) => void;
+  readonly changeSite: (
+    id: string,
+    site: string,
+    username: string,
+    password: string,
+    trusted: boolean,
+    onSaved: () => void,
+  ) => void;
+  readonly unlinkSite: (id: string) => void;
+};
+
+function mergeIcons(
+  before: ReadonlyMap<string, SiteIcon>,
+  incoming: readonly SiteIcon[],
+): ReadonlyMap<string, SiteIcon> {
+  const merged = new Map(before);
+  for (const icon of incoming) {
+    merged.set(icon.site, icon);
+  }
+  return merged;
+}
+
+export function vaultStore(link: Link): VaultStore {
+  const listeners = new Set<() => void>();
+  let shelf: Shelf = {
+    list: null,
+    icons: new Map(),
+    opened: null,
+    saving: null,
+  };
+  let pending: Pending | null = null;
+  let unhear: (() => void) | null = null;
+
+  function change(next: Shelf) {
+    shelf = next;
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+
+  function dropItem(id: string) {
+    const list = shelf.list;
+    change({
+      ...shelf,
+      opened: shelf.opened === id ? null : shelf.opened,
+      saving: null,
+      list:
+        list === null
+          ? null
+          : {
+              ...list,
+              note: null,
+              items: list.items.filter((item) => item.id !== id),
+            },
+    });
+  }
+
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      if (unhear === null) {
+        unhear = link.open((event) => {
+          if (event.kind === "vault") {
+            const done =
+              pending !== null && event.list.note === null
+                ? pending.onSaved
+                : null;
+            pending = null;
+            change({ ...shelf, list: event.list, saving: null });
+            done?.();
+          } else if (event.kind === "siteIcons") {
+            change({
+              ...shelf,
+              icons: mergeIcons(shelf.icons, event.icons),
+            });
+          } else if (event.kind === "again") {
+            pending = null;
+            if (shelf.saving !== null) {
+              change({ ...shelf, saving: null });
+            }
+            link.vault();
+          }
+        });
+        link.vault();
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          pending = null;
+          unhear?.();
+          unhear = null;
+        }
+      };
+    },
+    snapshot: () => shelf,
+    refresh() {
+      if (unhear !== null) {
+        link.vault();
+      }
+    },
+    open(id) {
+      pending = null;
+      change({
+        ...shelf,
+        opened: id,
+        saving: null,
+        list: shelf.list === null ? null : { ...shelf.list, note: null },
+      });
+    },
+    cancelPending() {
+      pending = null;
+      if (shelf.saving !== null) {
+        change({ ...shelf, saving: null });
+      }
+    },
+    changeSecret(id, name, hosts, value, onSaved) {
+      if (!link.changeSecret(name, hosts, value)) {
+        return;
+      }
+      pending = { item: id, onSaved };
+      change({
+        ...shelf,
+        saving: id,
+        list: shelf.list === null ? null : { ...shelf.list, note: null },
+      });
+    },
+    forgetSecret(id, name) {
+      if (!link.forgetSecret(name)) {
+        return;
+      }
+      pending = null;
+      dropItem(id);
+    },
+    changeSite(id, site, username, password, trusted, onSaved) {
+      if (!link.changeSite(id, site, username, password, trusted)) {
+        return;
+      }
+      pending = { item: id, onSaved };
+      change({
+        ...shelf,
+        saving: id,
+        list: shelf.list === null ? null : { ...shelf.list, note: null },
+      });
+    },
+    unlinkSite(id) {
+      if (!link.unlinkSite(id)) {
+        return;
+      }
+      pending = null;
+      dropItem(id);
+    },
+  };
+}

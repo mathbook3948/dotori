@@ -21,6 +21,7 @@ import type {
   SkillList,
   SkillPage,
   UsageReport,
+  VaultList,
   Word,
 } from "./link";
 import { encoded } from "../attach/base64";
@@ -500,6 +501,56 @@ export const SAMPLE_SITE_ICONS: readonly SiteIcon[] = [
     reading: false,
   },
 ];
+
+export const SAMPLE_VAULT: VaultList = {
+  about: "저장한 값은 암호화해 보관하고, AI에게는 보여 주지 않아요",
+  items: [
+    {
+      kind: "secret",
+      id: "secret:bank",
+      name: "bank",
+      hosts: ["bank.example.com"],
+      label: "토큰",
+      detail: "입력한 주소에만 전송해요",
+    },
+    {
+      kind: "site",
+      id: "site:https://shop.example.com#a1",
+      site: "책방",
+      host: "shop.example.com",
+      username: "reader@example.com",
+      account: "reader@example.com",
+      detail: "자동으로 로그인해요",
+      trusted: true,
+      canTrust: true,
+    },
+    {
+      kind: "site",
+      id: "site:https://github.com#b2",
+      site: "GitHub",
+      host: "github.com",
+      username: "jung-yunho3948",
+      account: "jung-yunho3948",
+      detail: "로그인할 때마다 승인을 요청해요",
+      trusted: false,
+      canTrust: true,
+    },
+    {
+      kind: "site",
+      id: "site:https://sailingstoneworkspace.slack.com#c3",
+      site: "Slack (sailingstoneworkspace)",
+      host: "sailingstoneworkspace.slack.com",
+      username: "yhjung@sailingstone.io",
+      account: "yhjung@sailingstone.io",
+      detail: "로그인할 때마다 승인을 요청해요",
+      trusted: false,
+      canTrust: false,
+    },
+  ],
+  empty: "아직 금고에 저장한 항목이 없어요",
+  noMatch: "일치하는 항목이 없어요",
+  note: null,
+};
 
 function withMore<Row extends { readonly id: string; readonly name: string }>(
   rows: readonly Row[],
