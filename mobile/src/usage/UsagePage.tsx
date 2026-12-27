@@ -259,7 +259,9 @@ function Row({
       <View>
         {row.first ? null : <View style={styles.pageSeam} />}
         <View testID="usage-row" style={styles.countedLine}>
-          <Text style={styles.countedName}>{row.name}</Text>
+          <Text numberOfLines={1} style={styles.countedName}>
+            {row.name}
+          </Text>
           <Text
             testID="usage-count"
             numberOfLines={1}

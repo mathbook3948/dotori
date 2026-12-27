@@ -1153,7 +1153,7 @@ test("a PC that has used no tokens says so on the usage page", async () => {
 });
 
 for (const width of [375, 180]) {
-  test(`at ${String(width)} points wide every usage count stays whole on one line, clear of its name`, async () => {
+  test(`at ${String(width)} points wide every usage row stays on one line with a whole count and truncated long names`, async () => {
     const page = await opened("light");
     await page.setViewportSize({ width, height: 852 });
     await page.getByTestId("menu").click();
@@ -1163,15 +1163,33 @@ for (const width of [375, 180]) {
     const counts = await page.getByTestId("usage-count").evaluateAll((all) =>
       all.map((count) => {
         const drawn = count.getBoundingClientRect();
-        const name = count.previousElementSibling?.getBoundingClientRect();
+        const label = count.previousElementSibling;
+        const name = label?.getBoundingClientRect();
         const lines =
           drawn.height / Number.parseFloat(getComputedStyle(count).lineHeight);
-        const clear =
-          name === undefined ||
-          drawn.left >= name.right ||
-          drawn.top >= name.bottom;
+        const nameLines =
+          label === null || name === undefined
+            ? 0
+            : name.height /
+              Number.parseFloat(getComputedStyle(label).lineHeight);
+        const beside =
+          name !== undefined &&
+          drawn.left >= name.right &&
+          Math.abs(drawn.top - name.top) < 2;
         const whole = count.scrollWidth <= count.clientWidth;
-        return { text: count.textContent, lines, clear, whole };
+        const ellipsized =
+          label !== null &&
+          getComputedStyle(label).textOverflow === "ellipsis" &&
+          label.scrollWidth > label.clientWidth;
+        return {
+          name: label?.textContent ?? "",
+          text: count.textContent,
+          lines,
+          nameLines,
+          beside,
+          whole,
+          ellipsized,
+        };
       }),
     );
     expect(counts.length).toBe(
@@ -1182,13 +1200,24 @@ for (const width of [375, 180]) {
       .evaluate((drawn) => drawn.scrollWidth <= drawn.clientWidth);
     expect(total).toBe(true);
     for (const count of counts) {
-      expect(count).toEqual({
+      expect({
+        text: count.text,
+        lines: count.lines,
+        nameLines: count.nameLines,
+        beside: count.beside,
+        whole: count.whole,
+      }).toEqual({
         text: count.text,
         lines: 1,
-        clear: true,
+        nameLines: 1,
+        beside: true,
         whole: true,
       });
     }
+    const longModel = counts.find(
+      (count) => count.name === "deepseek/deepseek-v4.1-flash-santa",
+    );
+    expect(longModel?.ellipsized).toBe(true);
   });
 }
 
