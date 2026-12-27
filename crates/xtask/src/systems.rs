@@ -32,7 +32,7 @@ const PLATFORM_WORDS: [&str; 8] = [
 ];
 const BUILD_SCRIPT_CONDITION: &str = "CARGO_CFG_";
 const READ_BY_RUST: &str = "mobile/src/character.gen.ts";
-const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".claude/", "mobile/"];
+const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".agents/", "mobile/"];
 const GUARD_ONLY_DIRS: [&str; 4] = [".github/", "guards/", "guard-tests/", ".githooks/"];
 const GUARD_ONLY_FILES: [&str; 1] = ["sgconfig.yml"];
 const ROOT_WORKSPACE_FILES: [&str; 8] = [

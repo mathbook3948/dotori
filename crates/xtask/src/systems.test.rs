@@ -386,7 +386,7 @@ fn a_crate_manifest_or_fixture_runs_everywhere_but_stays_scoped_to_affected_crat
 fn docs_agent_notes_mobile_and_unembedded_guards_need_the_guards_alone() {
     let changed = [
         "docs/engineering/testing.md",
-        ".claude/skills/a/SKILL.md",
+        ".agents/skills/a/SKILL.md",
         "mobile/app/index.tsx",
         "README.md",
         "guards/root-entries.txt",
