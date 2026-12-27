@@ -788,6 +788,13 @@ export const SAMPLE_USAGE: UsageReport = {
         figures: figures(["2,902,979", "10,864,115", "26,279", "206,728"]),
         total: "1,400만 토큰",
       },
+      {
+        id: "2:deepseek/deepseek-v4.1-flash-santa",
+        first: false,
+        name: "deepseek/deepseek-v4.1-flash-santa",
+        figures: figures(["1,100,000", "9,800,000", "250,000", "100,000"]),
+        total: "1,125만 토큰",
+      },
     ],
   },
   works: {
