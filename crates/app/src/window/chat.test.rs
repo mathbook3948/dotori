@@ -5899,9 +5899,7 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     let default_bounds = cx.debug_bounds("topic-default").expect("default row");
     let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
     let add_bounds = cx.debug_bounds("topic-add").expect("add button");
-    let heading_label = cx
-        .debug_bounds("side-topics-label")
-        .expect("topics heading label");
+    let heading_bounds = cx.debug_bounds("side-topics").expect("topics heading");
     let default_label = cx
         .debug_bounds("topic-default-label")
         .expect("default channel label");
@@ -5913,8 +5911,8 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
         .expect("default channel mark");
     let routines_bounds = cx.debug_bounds("side-routines").expect("routines heading");
     assert_eq!(default_bounds.size.height, work_bounds.size.height);
-    assert_eq!(default_label.left(), heading_label.left());
-    assert_eq!(work_label.left(), heading_label.left());
+    assert_eq!(default_label.left(), heading_bounds.left() + px(8.));
+    assert_eq!(work_label.left(), heading_bounds.left() + px(8.));
     assert_eq!(add_bounds.center().x, routines_bounds.right() - px(14.));
     assert_eq!(default_mark.center().x, add_bounds.center().x);
     assert!(cx.debug_bounds("topic-remove-work").is_none());
