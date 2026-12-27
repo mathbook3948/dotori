@@ -106,6 +106,53 @@ fn the_request_starts_with_the_system_prompt_and_lists_function_tools() {
     assert_eq!(body["tools"][0]["function"]["name"], "say");
     assert_eq!(body["tools"][1]["function"]["parameters"]["type"], "object");
     assert_eq!(body["parallel_tool_calls"], true);
+    assert!(body.get("reasoning_effort").is_none());
+}
+
+#[test]
+fn effort_is_sent_only_when_set_and_only_for_chat_and_branched_summaries() {
+    let mut config = config();
+    config.effort = Some(String::from("none"));
+
+    let chat = sent(&config, &request(vec![heard("hi")]));
+    assert_eq!(chat["reasoning_effort"], "none");
+
+    let branched_summary: Value = serde_json::from_str(
+        &summary_body(
+            &config,
+            &branched("two"),
+            &Files::default(),
+            ALL,
+            Room::DEFAULT,
+        )
+        .expect("body"),
+    )
+    .expect("json");
+    assert_eq!(branched_summary["reasoning_effort"], "none");
+
+    let standalone_summary: Value = serde_json::from_str(
+        &summary_body(
+            &config,
+            &branched("gone"),
+            &Files::default(),
+            ALL,
+            Room::DEFAULT,
+        )
+        .expect("body"),
+    )
+    .expect("json");
+    assert!(standalone_summary.get("reasoning_effort").is_none());
+
+    let task: Value =
+        serde_json::from_str(&task_body(&config, &task_request()).expect("body")).expect("json");
+    assert!(task.get("reasoning_effort").is_none());
+
+    config.effort = Some(String::from("   "));
+    assert!(
+        sent(&config, &request(vec![heard("hi")]))
+            .get("reasoning_effort")
+            .is_none()
+    );
 }
 
 #[test]

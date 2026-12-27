@@ -83,6 +83,14 @@ fn body_of(
     if let Some(max_tokens) = config.max_tokens {
         body["max_tokens"] = json!(max_tokens);
     }
+    if let Some(effort) = config
+        .effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|effort| !effort.is_empty())
+    {
+        body["reasoning_effort"] = json!(effort);
+    }
     Ok(body)
 }
 

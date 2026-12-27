@@ -101,10 +101,43 @@ fn the_request_carries_the_instructions_flat_function_tools_and_stores_nothing()
     assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
     assert_eq!(body["parallel_tool_calls"], true);
     assert!(body.get("max_output_tokens").is_none());
+    assert!(body.get("reasoning").is_none());
     assert_eq!(body["input"][0]["role"], "user");
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["name"], "say");
     assert_eq!(body["tools"][1]["parameters"]["type"], "object");
+}
+
+#[test]
+fn effort_is_sent_only_when_set_and_only_for_chat_and_branched_summaries() {
+    let mut config = config();
+    config.effort = Some(String::from("low"));
+
+    let chat = sent(&config, &request(vec![heard("hi")]));
+    assert_eq!(chat["reasoning"], json!({ "effort": "low" }));
+
+    let branched_summary: Value = serde_json::from_str(
+        &summary_body(&config, &branched("two"), &Files::default(), Room::DEFAULT).expect("body"),
+    )
+    .expect("json");
+    assert_eq!(branched_summary["reasoning"], json!({ "effort": "low" }));
+
+    let standalone_summary: Value = serde_json::from_str(
+        &summary_body(&config, &branched("gone"), &Files::default(), Room::DEFAULT).expect("body"),
+    )
+    .expect("json");
+    assert!(standalone_summary.get("reasoning").is_none());
+
+    let task: Value =
+        serde_json::from_str(&task_body(&config, &task_request()).expect("body")).expect("json");
+    assert!(task.get("reasoning").is_none());
+
+    config.effort = Some(String::from("   "));
+    assert!(
+        sent(&config, &request(vec![heard("hi")]))
+            .get("reasoning")
+            .is_none()
+    );
 }
 
 #[test]

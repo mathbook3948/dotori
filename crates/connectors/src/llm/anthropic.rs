@@ -312,7 +312,12 @@ fn body_of(
         },
     });
     let mut body = with_fallbacks(body, &config.model);
-    if let Some(effort) = &config.effort {
+    if let Some(effort) = config
+        .effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|effort| !effort.is_empty())
+    {
         body["output_config"] = json!({ "effort": effort });
     }
     Ok(body)
