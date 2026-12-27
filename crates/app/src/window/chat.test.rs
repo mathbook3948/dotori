@@ -5912,9 +5912,13 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
         .debug_bounds("topic-default-mark")
         .expect("default channel mark");
     let routines_bounds = cx.debug_bounds("side-routines").expect("routines heading");
+    let routines_empty_label = cx
+        .debug_bounds("side-routines-empty-label")
+        .expect("routines empty label");
     assert_eq!(default_bounds.size.height, work_bounds.size.height);
     assert_eq!(default_label.left(), heading_label.left());
     assert_eq!(work_label.left(), heading_label.left());
+    assert_eq!(routines_empty_label.left(), heading_label.left());
     assert_eq!(add_bounds.center().x, routines_bounds.right() - px(14.));
     assert_eq!(default_mark.center().x, add_bounds.center().x);
     assert!(cx.debug_bounds("topic-remove-work").is_none());

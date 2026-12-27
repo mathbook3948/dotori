@@ -53,6 +53,9 @@ const SMALL: (f32, f32) = (13., 18.);
 const CAPTION: (f32, f32) = (12., 16.);
 const GAP: f32 = 16.;
 const PAD: f32 = 8.;
+const ROW_GAP: f32 = 6.;
+const SMALL_ICON: f32 = 13.;
+const ROW_LEFT_PAD: f32 = PAD + SMALL_ICON + ROW_GAP;
 const ROW_PAD: f32 = 6.;
 const XS: f32 = 4.;
 const EMPTY_PAD: f32 = 12.;
@@ -257,7 +260,7 @@ fn section(
         .debug_selector(move || id.to_owned())
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(ROW_GAP))
         .px(px(PAD))
         .py(px(4.))
         .rounded(px(MD))
@@ -270,7 +273,7 @@ fn section(
             svg()
                 .path(icon)
                 .flex_none()
-                .size(px(13.))
+                .size(px(SMALL_ICON))
                 .text_color(theme.muted),
         )
         .child(div().flex_1().min_w_0().child(heading))
@@ -286,12 +289,17 @@ fn section(
     let nothing = rows.is_empty().then(|| {
         div()
             .debug_selector(move || format!("{id}-empty"))
-            .px(px(PAD))
+            .pl(px(ROW_LEFT_PAD))
+            .pr(px(PAD))
             .py(px(EMPTY_PAD))
             .text_size(px(SMALL.0))
             .line_height(px(SMALL.1))
             .text_color(theme.muted)
-            .child(empty)
+            .child(
+                div()
+                    .debug_selector(move || format!("{id}-empty-label"))
+                    .child(empty),
+            )
     });
     let rows = rows.into_iter().enumerate().map(|(n, entry)| {
         div()
@@ -300,13 +308,15 @@ fn section(
             .flex()
             .flex_col()
             .min_w_0()
-            .px(px(PAD))
+            .pl(px(ROW_LEFT_PAD))
+            .pr(px(PAD))
             .py(px(ROW_PAD))
             .rounded(px(MD))
             .cursor_pointer()
             .hover(|row| row.bg(theme.bubble))
             .child(
                 div()
+                    .debug_selector(move || format!("{id}-{n}-label"))
                     .min_w_0()
                     .text_size(px(SMALL.0))
                     .line_height(px(SMALL.1))
