@@ -641,21 +641,21 @@ test("lines from other chat apps and routines read as the PC window shows them",
       "1",
       read,
     ),
-  ).toBeNull();
+  ).toEqual({ kind: "turn" });
   expect(
     heardEvent(
       '{"kind":"traffic","channel":"routine","place":"r","who":"Yuno","text":"go","at":1}',
       "1",
       read,
     ),
-  ).toBeNull();
+  ).toEqual({ kind: "turn" });
   expect(
     heardEvent(
       '{"kind":"traffic","channel":"topic","place":"reply:dev-1","who":"topic:개발","text":"고쳤어요","at":1}',
       "1",
       read,
     ),
-  ).toBeNull();
+  ).toEqual({ kind: "turn" });
   const topicReq = heardEvent(
     '{"kind":"traffic","channel":"topic","place":"req:default:dev-1:1","who":"topic:도토리","text":"버그 고쳐줘","at":2}',
     "2",

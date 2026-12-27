@@ -494,6 +494,7 @@ export type LinkEvent =
       readonly detail: string;
     }
   | { readonly kind: "retried" }
+  | { readonly kind: "turn" }
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "jobNow"; readonly now: JobNow }

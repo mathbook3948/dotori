@@ -78,7 +78,6 @@ import {
 import {
   activeTopicName,
   hasOtherUnreadTopic,
-  waitsOnOwner,
   type Frame,
   type Held,
   type Item,
@@ -485,6 +484,7 @@ export function Chat() {
     looked,
     sought,
     working,
+    waitsOnOwner,
     days,
     drafts,
     tooLarge,
@@ -506,7 +506,7 @@ export function Chat() {
     connection.subscribe,
     connection.snapshot,
   );
-  const thinking = working && phase === "open" && !cards.some(waitsOnOwner);
+  const thinking = working && phase === "open" && !waitsOnOwner;
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const styles = sheets[scheme];

@@ -132,6 +132,7 @@ impl ChatView {
             follow: Follow::Kept,
             busy: false,
             working_shown: false,
+            waited_from: 0,
             rows,
             working,
             head,
@@ -218,6 +219,7 @@ impl ChatView {
                 self.jump = None;
                 self.busy = false;
                 self.working_shown = false;
+                self.waited_from = 0;
                 self.watched_sent = None;
                 if reconnecting {
                     self.topic = None;
