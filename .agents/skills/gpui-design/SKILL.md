@@ -36,11 +36,11 @@ Run it, do not trust the code. `demo.sh` next to this file drives the real windo
 
 ```bash
 home=<scratchpad>/demo-home
-bash .claude/skills/gpui-design/demo.sh start "$home"
-bash .claude/skills/gpui-design/demo.sh talk "$home"
-bash .claude/skills/gpui-design/demo.sh shot "$home" "$home/light.png" light
-bash .claude/skills/gpui-design/demo.sh shot "$home" "$home/dark.png" dark
-bash .claude/skills/gpui-design/demo.sh stop "$home"
+bash .agents/skills/gpui-design/demo.sh start "$home"
+bash .agents/skills/gpui-design/demo.sh talk "$home"
+bash .agents/skills/gpui-design/demo.sh shot "$home" "$home/light.png" light
+bash .agents/skills/gpui-design/demo.sh shot "$home" "$home/dark.png" dark
+bash .agents/skills/gpui-design/demo.sh stop "$home"
 ```
 
 `settings "$home" <out.png> [look]` opens the settings window instead. It is taller than a screen, and scrolling does not reach GPUI under Xvfb, so to see all of it run a second, tall Xvfb (for example `Xvfb :98 -screen 0 900x3800x24` with `openbox`), open `dotori settings` there with `DOTORI_HOME` and `DOTORI_THEME` set, make the window tall with `xdotool windowsize`, and capture it with `import`.
@@ -53,12 +53,12 @@ On macOS, `mac.sh` next to this file does the same without touching the owner's 
 
 ```bash
 home=<scratchpad>/mac-home
-bash .claude/skills/gpui-design/mac.sh start "$home" 'printf "%s\n" src "    main.rs"' '폴더 구조를 보여 줘요'
-bash .claude/skills/gpui-design/mac.sh say "$home" "이거 실행해 줘"
-bash .claude/skills/gpui-design/mac.sh allow "$home"
-bash .claude/skills/gpui-design/mac.sh shot "$home" "$home/light.png" light ko
-bash .claude/skills/gpui-design/mac.sh shot "$home" "$home/dark.png" dark en
-bash .claude/skills/gpui-design/mac.sh stop "$home"
+bash .agents/skills/gpui-design/mac.sh start "$home" 'printf "%s\n" src "    main.rs"' '폴더 구조를 보여 줘요'
+bash .agents/skills/gpui-design/mac.sh say "$home" "이거 실행해 줘"
+bash .agents/skills/gpui-design/mac.sh allow "$home"
+bash .agents/skills/gpui-design/mac.sh shot "$home" "$home/light.png" light ko
+bash .agents/skills/gpui-design/mac.sh shot "$home" "$home/dark.png" dark en
+bash .agents/skills/gpui-design/mac.sh stop "$home"
 ```
 
 The second and third arguments of `start` replace the command the fake model asks to run and what it says that command does. Without them it asks for the default `mv` of `~/Downloads`, which stays inside `<home>`.
@@ -67,11 +67,11 @@ On Windows, `win.ps1` next to this file does the same without touching the owner
 
 ```powershell
 $home_ = "<scratchpad>\unseen-home"
-& .claude\skills\gpui-design\win.ps1 start $home_ settings light
-& .claude\skills\gpui-design\win.ps1 click $home_ 170 535
-& .claude\skills\gpui-design\win.ps1 move $home_ 242 207
-& .claude\skills\gpui-design\win.ps1 shot $home_ "$home_\hover.png"
-& .claude\skills\gpui-design\win.ps1 stop $home_
+& .agents\skills\gpui-design\win.ps1 start $home_ settings light
+& .agents\skills\gpui-design\win.ps1 click $home_ 170 535
+& .agents\skills\gpui-design\win.ps1 move $home_ 242 207
+& .agents\skills\gpui-design\win.ps1 shot $home_ "$home_\hover.png"
+& .agents\skills\gpui-design\win.ps1 stop $home_
 ```
 
 - The window opens on a desktop of its own that is never shown, so it cannot take focus. Input reaches it as window messages, and `shot` asks the window to draw itself.

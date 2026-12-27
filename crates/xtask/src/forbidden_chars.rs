@@ -2,7 +2,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
-const VENDORED_SKILLS: &str = ".claude/skills/";
+const VENDORED_SKILLS: &str = ".agents/skills/";
 
 const SPACED_BULLET: &str = " \u{2022} ";
 
