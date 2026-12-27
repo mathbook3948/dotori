@@ -3113,7 +3113,7 @@ async fn a_kept_account_is_never_filled_into_a_page_of_another_origin() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn the_owner_picks_one_of_several_accounts_and_trust_moves_to_it() {
+async fn the_owner_picks_one_of_several_accounts_and_trusts_it_beside_the_others() {
     let accounts = Arc::new(KeptHere::default());
     accounts
         .keep(&account("me@example.com", "first-pass"))
@@ -3168,12 +3168,22 @@ async fn the_owner_picks_one_of_several_accounts_and_trust_moves_to_it() {
         .filter(|account| account.trusted)
         .map(|account| account.id)
         .collect();
-    assert_eq!(trusted, [Some(String::from("family@example.com"))]);
+    assert_eq!(
+        trusted,
+        [
+            Some(String::from("me@example.com")),
+            Some(String::from("family@example.com"))
+        ],
+        "trusting one account leaves the other trusted"
+    );
 
     window.open("https://shop.test/login").await;
     window.read().await;
     window
-        .call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 4 }))
+        .call(
+            FILL_LOGIN,
+            json!({ "id": 1, "password": 2, "submit": 4, "account": "me@example.com" }),
+        )
         .await
         .expect("joined")
         .expect("logged in without asking");
@@ -3181,7 +3191,7 @@ async fn the_owner_picks_one_of_several_accounts_and_trust_moves_to_it() {
         window
             .in_page("document.getElementById('said').textContent")
             .await,
-        "got family@example.com 11 false"
+        "got me@example.com 10 false"
     );
 
     window
@@ -3189,19 +3199,16 @@ async fn the_owner_picks_one_of_several_accounts_and_trust_moves_to_it() {
         .await
         .expect("joined")
         .expect("read");
-    let named = window.call(
-        FILL_LOGIN,
-        json!({ "id": 1, "password": 2, "submit": 4, "account": "me@example.com" }),
-    );
+    let unnamed = window.call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 4 }));
     let asked = window.card().await;
     window
         .answer(json!({ "kind": "fill", "id": asked["id"], "allow": false }))
         .await;
-    named.await.expect("joined").expect("declined");
+    unnamed.await.expect("joined").expect("declined");
     assert_eq!(
         asked["accounts"],
-        json!(["me"]),
-        "the account the model named, which is not trusted, is asked about alone"
+        json!(["me", "family"]),
+        "with two trusted and none named, the owner picks"
     );
     let textarea = window
         .call(FILL_LOGIN, json!({ "id": 2, "password": 2, "submit": 4 }))

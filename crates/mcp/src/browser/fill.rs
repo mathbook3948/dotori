@@ -643,13 +643,6 @@ impl Browser {
             ));
         }
         if trust {
-            for mut other in now
-                .into_iter()
-                .filter(|other| other.trusted && *other != account)
-            {
-                other.trusted = false;
-                accounts.keep(&other)?;
-            }
             account.trusted = true;
             account.page = Some(card.path.clone());
             accounts.keep(&account)?;
@@ -1009,7 +1002,7 @@ fn still_sealed() -> String {
 
 fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
     let why = if trusted.len() > 1 {
-        "several kept accounts are marked as trusted"
+        "several kept accounts are marked as trusted and no `account` named one"
     } else {
         "no one kept account is marked as trusted for this page"
     };
