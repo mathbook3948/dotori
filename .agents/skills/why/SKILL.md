@@ -6,13 +6,13 @@ disable-model-invocation: true
 
 # Why
 
-Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `${CLAUDE_SKILL_DIR}/../<name>/SKILL.md` and follow it, and treat a `/name` in these steps the same way. Principles are `${CLAUDE_SKILL_DIR}/../principles/<name>.md`. Do not call siblings through the `Skill` tool, because they are user-invoked only.
+Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `../<name>/SKILL.md` (relative to this `SKILL.md`'s directory) and follow it, and treat a `/name` in these steps the same way. Principles are `../principles/<name>.md`. Do not rely on an agent-specific skill-invocation tool.
 
 Investigate the motivation and intent behind code. The companion `how` skill answers what the code does and how it works. `why` answers what forces led to its shape.
 
-Investigators and the synthesizer run on Sonnet (`model: "sonnet"`). Pick each subagent's model per the Subagents section of the **rigor-mode** skill.
+Investigators and the synthesizer run on a balanced, default-tier coding model (in Claude Code, `sonnet`). Pick each subagent's model tier per the Subagents section of the **rigor-mode** skill.
 
-Every spawn is `subagent_type: "general-purpose"`. **Do not use the read-only `Explore` type.** It lacks the MCP tools the investigators and the synthesizer's citation spot-checks need. Investigators still shouldn't write anything, so every brief says so.
+When subagents are available, use tool-capable subagents with MCP/integration access (in Claude Code, `subagent_type: "general-purpose"`, **not** the read-only `Explore` type, which lacks MCP tools). Investigators still shouldn't write anything, so every brief says so. If parallel subagents are unavailable, run them sequentially in fresh-context subagents. Only if subagents are unavailable altogether, query each available source sequentially in the current context, synthesize afterward, and note that investigation and synthesis ran in the same context (reduced independence).
 
 ## Operating Posture
 
@@ -34,7 +34,7 @@ Before spawning investigators, build the seed context inline: file paths and lin
 
 ### Discovery
 
-Before spawning investigators, list the MCP servers and tools available in this session (the `mcp__<server>__<tool>` tools you can call, or `claude mcp list`).
+Before spawning investigators, list the MCP servers and external integration tools available in this session (using your agent's tool listing or MCP config, e.g. `mcp__<server>__<tool>` tools or `claude mcp list` in Claude Code).
 
 Map each available MCP to one evidence category:
 

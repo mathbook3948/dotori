@@ -6,13 +6,13 @@ disable-model-invocation: true
 
 # Architect
 
-Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `${CLAUDE_SKILL_DIR}/../<name>/SKILL.md` and follow it, and treat a `/name` in these steps the same way. Principles are `${CLAUDE_SKILL_DIR}/../principles/<name>.md`. Do not call siblings through the `Skill` tool, because they are user-invoked only.
+Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `../<name>/SKILL.md` (relative to this `SKILL.md`'s directory) and follow it, and treat a `/name` in these steps the same way. Principles are `../principles/<name>.md`. Do not rely on an agent-specific skill-invocation tool.
 
 Sketch types, function signatures, class shapes, and module boundaries with `not implemented` bodies and pseudocode. Synthesize across multiple independent design attempts, then fill in code against the chosen sketch.
 
 ## Start
 
-Open a todo list (TodoWrite) with one entry per phase before starting.
+Open a task checklist (using your agent's todo/plan tool if available, otherwise a markdown checklist in your notes or reply) with one entry per phase before starting.
 
 1. Ground
 2. Sketch
@@ -30,7 +30,7 @@ Skip Phase A only when the work is genuinely greenfield with no surrounding syst
 
 Run the **arena** skill with the design-sketch task and the Phase A grounding artifacts. Pass `references/runner-prompt.md` as each runner's prompt.
 
-Runners and the judge run on Sonnet by default. Run them on Opus when the sketch settles a major design decision: new module boundaries, a public API, a core data model, or another one-way door. Dropout handling follows the **arena** skill.
+Runners and the judge run on a balanced, default-tier coding model by default. Run them on a high-capability reasoning model (in Claude Code, `opus`) when the sketch settles a major design decision: new module boundaries, a public API, a core data model, or another one-way door. Pick each subagent's model tier per the Subagents section of the **rigor-mode** skill. Dropout handling follows the **arena** skill.
 
 Design it twice. Require at least two structurally distinct candidates before synthesis, even when the first looks sufficient. This is the **exhaust-the-design-space** principle made concrete. Whole-shape alternatives, not point fixes inside one shape.
 

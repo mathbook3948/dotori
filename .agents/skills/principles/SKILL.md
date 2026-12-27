@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Principles
 
-Each principle is one file in this folder, `${CLAUDE_SKILL_DIR}/<name>.md`. Each entry below names when it applies. Read the file in full before you apply a principle, and when you apply one, name the decision it changed. A citation with no decision behind it means the rule was named, not applied.
+Each principle is one file in this folder, `./<name>.md` (relative to this `SKILL.md`'s directory). Each entry below names when it applies. Read the file in full before you apply a principle, and when you apply one, name the decision it changed. A citation with no decision behind it means the rule was named, not applied.
 
 Use the names to steer. "Apply prove it works, run the real import flow" redirects work more precisely than a paragraph of instructions.
 

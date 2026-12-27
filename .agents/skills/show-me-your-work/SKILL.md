@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Show me your work
 
-Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `${CLAUDE_SKILL_DIR}/../<name>/SKILL.md` and follow it, and treat a `/name` in these steps the same way. Principles are `${CLAUDE_SKILL_DIR}/../principles/<name>.md`. Do not call siblings through the `Skill` tool, because they are user-invoked only.
+Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `../<name>/SKILL.md` (relative to this `SKILL.md`'s directory) and follow it, and treat a `/name` in these steps the same way. Principles are `../principles/<name>.md`. Do not rely on an agent-specific skill-invocation tool.
 
 Keep one canonical log.
 
@@ -56,7 +56,7 @@ Commit it only when the work is ambitious enough that a reviewer needs the trail
 
 ## Audit the log against the transcript
 
-At the end of the run, before handing back, check the log told the truth. Read this run's transcript in this workspace's Claude Code project folder, `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the workspace path with each `/` and `.` changed to `-`. Don't glob across `~/.claude/projects/*/`. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
+At the end of the run, before handing back, check the log told the truth. When a session transcript is available (via a user-provided path, `$AGENT_TRANSCRIPTS_DIR`, or a known local store such as Claude Code's `~/.claude/projects/<slug>/<session-id>.jsonl`, where `<slug>` is the workspace path with each `\`, `/`, `:`, and `.` changed to `-`), read only this workspace's folder. Don't glob across `~/.claude/projects/*/`. That reads unrelated private chats. If no transcript store is available, audit the log against your current chat context, git history, saved command outputs, and files on disk, and note that no raw transcript was read. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
 
 - Check that every row maps to a real decision or action.
 - Check that each row's evidence resolves and shows what the row claims.
@@ -66,7 +66,7 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Independent review of the trail
 
-Before handing back, spawn a fresh-context subagent that did none of the work, on Sonnet (Opus when the run touched security-sensitive code). Self-review in the working context is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Pick each subagent's model per the Subagents section of the **rigor-mode** skill.
+Before handing back, spawn a fresh-context subagent that did none of the work, preferring another vendor's or model family's model when available, otherwise on a default-tier coding model (high-capability reasoning model when the run touched security-sensitive code). Self-review in the working context is not a substitute when subagents are available; if your agent has no subagent feature, perform a strict separate review pass against the artifacts on disk and note in the Attention header that it ran in the same context. The reviewer reads the audit trail and the run's transcript (if available) or artifacts, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Pick each subagent's model tier per the Subagents section of the **rigor-mode** skill.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.

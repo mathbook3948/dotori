@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Benchmark checklist
 
+Relative paths in this file are resolved from this `SKILL.md`'s directory (sibling skills live at `../<name>/SKILL.md`).
+
 Use this when you produce a performance number: a PR's before and after, a regression claim, a hillclimb harness, or a library or config choice. Answer each question with evidence from a run, not a guess about the code.
 
 For a quick ballpark the user asked for, one run is enough. Still check questions 4 and 7, and say that it is one run. Skip the rest unless that run looks wrong. A choice between options is never a ballpark.
@@ -31,9 +33,9 @@ For a quick ballpark the user asked for, one run is enough. Still check question
 - Lead with the verdict: faster, slower, no measurable difference, or inconclusive.
 - Give the number with its unit, the run count, the range, and the limiter. For example, "p50 41 ms → 33 ms, median of 7 runs per side, range 32 to 35 ms after, bound by JSON parsing on one core."
 - Call the verdict inconclusive when you claim a difference but cannot name the limiter, when a side ran untuned, or when you could not check questions 4 and 7. Name the gap.
-- Keep a PR body to one primary number, per the Opening a PR playbook (`${CLAUDE_SKILL_DIR}/../rigor-mode/playbooks/opening-a-pr.md`). Put the runs, range, and limiter evidence in a linked artifact or notes file.
+- Keep a PR body to one primary number, per the Opening a PR playbook (`../rigor-mode/playbooks/opening-a-pr.md`). Put the runs, range, and limiter evidence in a linked artifact or notes file.
 
 ## Other perf material
 
-- Vet the Perf issue playbook's (`${CLAUDE_SKILL_DIR}/../rigor-mode/playbooks/perf-issue.md`) baseline before the playbook plans from it, and every number after that.
-- Vet the Hillclimb playbook's (`${CLAUDE_SKILL_DIR}/../rigor-mode/playbooks/hillclimb.md`) harness before it is frozen. The frozen harness then prints error and work counts, so each keep-or-revert checks questions 4 and 7 for free.
+- Vet the Perf issue playbook's (`../rigor-mode/playbooks/perf-issue.md`) baseline before the playbook plans from it, and every number after that.
+- Vet the Hillclimb playbook's (`../rigor-mode/playbooks/hillclimb.md`) harness before it is frozen. The frozen harness then prints error and work counts, so each keep-or-revert checks questions 4 and 7 for free.

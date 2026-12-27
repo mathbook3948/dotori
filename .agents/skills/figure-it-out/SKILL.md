@@ -6,13 +6,13 @@ disable-model-invocation: true
 
 # Figure it out
 
-Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `${CLAUDE_SKILL_DIR}/../<name>/SKILL.md` and follow it, and treat a `/name` in these steps the same way. Principles are `${CLAUDE_SKILL_DIR}/../principles/<name>.md`. Do not call siblings through the `Skill` tool, because they are user-invoked only.
+Sibling skills named in bold, such as the **how** skill, live next to this one. To run one, read `../<name>/SKILL.md` (relative to this `SKILL.md`'s directory) and follow it, and treat a `/name` in these steps the same way. Principles are `../principles/<name>.md`. Do not rely on an agent-specific skill-invocation tool.
 
 When the task matches no playbook, design one. The deliverable before any code is the workflow itself: a sequence of phases that scales rigor to the task, runs the scientific method, and leaves a decision trail a human can audit after stepping away.
 
 ## Start
 
-Open a todo list (TodoWrite) whose first item is to read the Principles section of the **rigor-mode** skill. Then add the phases below as todos.
+Open a task checklist (using your agent's todo/plan tool if available, otherwise a markdown checklist in your notes or reply) whose first item is to read the Principles section of the **rigor-mode** skill. Then add the phases below as todos.
 
 ## Phase A: Frame
 
