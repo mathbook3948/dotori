@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { browser } from "./browser";
+import { connectors } from "./connectors";
 import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
@@ -20,6 +21,14 @@ const vaultFocused = {
 
 const vaultItemLeft = {
   blur: () => vault.cancelPending(),
+};
+
+const connectorsFocused = {
+  focus: () => connectors.refresh(),
+};
+
+const connectorEditLeft = {
+  blur: () => connectors.cancelPending(),
 };
 
 const chatSeen = {
@@ -43,6 +52,9 @@ export function Shell() {
           <Stack.Screen name="browser" listeners={browserHeld} />
           <Stack.Screen name="vault" listeners={vaultFocused} />
           <Stack.Screen name="vault-item" listeners={vaultItemLeft} />
+          <Stack.Screen name="connectors" listeners={connectorsFocused} />
+          <Stack.Screen name="connector-item" listeners={connectorEditLeft} />
+          <Stack.Screen name="connector-form" listeners={connectorEditLeft} />
         </Stack>
       </KeyboardProvider>
     </GestureHandlerRootView>

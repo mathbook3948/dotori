@@ -39,6 +39,12 @@ function counting() {
     forgetSecret: () => false,
     changeSite: () => false,
     unlinkSite: () => false,
+    connectors: () => false,
+    addConnector: () => false,
+    changeConnector: () => false,
+    removeConnector: () => false,
+    setScriptConnectorAsk: () => false,
+    removeScriptConnector: () => false,
     usage(span) {
       said.push(span);
       return true;

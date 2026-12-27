@@ -1098,28 +1098,32 @@ test("a connector asks as chosen in a sheet", async () => {
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
   await page.getByTestId("settings-connectors").waitFor();
-  const asks = page.getByTestId("setting-ask:notion");
-  expect(await asks.count()).toBe(0);
   await page.getByTestId("settings-connectors").click();
-  await asks.getByText("모든 작업", { exact: true }).waitFor();
-  await asks.click();
-  await page
-    .getByTestId("choice-sheet")
-    .getByText(wordsFor("ko").connectorAsk, { exact: true })
-    .waitFor();
-  expect(
-    await page.getByTestId("choice-every").getAttribute("aria-checked"),
-  ).toBe("true");
-  await page.getByTestId("choice-changes").click();
-  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
-  await asks.getByText("데이터 변경", { exact: true }).waitFor();
+  await page.getByTestId("connectors").waitFor();
   expect(
     await page
-      .getByTestId("setting-page")
+      .getByTestId("connectors")
       .getByTestId("setting-telegram")
       .count(),
   ).toBe(0);
-});
+  await page.getByTestId("connector-item-mcp:notion").click();
+  await page.getByTestId("connector-item-page").waitFor();
+  const asks = page.getByTestId("connector-ask-row");
+  await asks.getByText("자동 판단", { exact: true }).waitFor();
+  await asks.click();
+  await page
+    .getByTestId("connector-ask-sheet")
+    .getByText(wordsFor("ko").connectorAsk, { exact: true })
+    .waitFor();
+  expect(
+    await page.getByTestId("connector-ask-auto").getAttribute("aria-checked"),
+  ).toBe("true");
+  await page.getByTestId("connector-ask-changes").click();
+  await page.getByTestId("connector-ask-sheet").waitFor({ state: "detached" });
+  await asks.getByText("데이터 변경", { exact: true }).waitFor();
+  await page.getByTestId("connector-save").click();
+  await page.getByTestId("connectors-rows").waitFor();
+}, 15_000);
 
 test("the menu opens the settings, where the usage counts over the span chosen", async () => {
   const page = await opened("light");

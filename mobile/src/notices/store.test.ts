@@ -47,6 +47,12 @@ function testLink() {
     forgetSecret: () => false,
     changeSite: () => false,
     unlinkSite: () => false,
+    connectors: () => false,
+    addConnector: () => false,
+    changeConnector: () => false,
+    removeConnector: () => false,
+    setScriptConnectorAsk: () => false,
+    removeScriptConnector: () => false,
     usage: () => false,
     watched(watched) {
       said.push(`watched:${String(watched)}`);

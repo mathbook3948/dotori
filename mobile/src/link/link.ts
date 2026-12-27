@@ -384,6 +384,105 @@ export type VaultList = {
   readonly note: VaultNote | null;
 };
 
+export type ConnectorTone = "warn" | "danger";
+
+export type ConnectorStatus = {
+  readonly tone: ConnectorTone;
+  readonly text: string;
+  readonly needsLogin: boolean;
+};
+
+export type ConnectorField = "name" | "where" | "token" | "client";
+
+export type ConnectorNote = {
+  readonly item: string | null;
+  readonly field: ConnectorField | null;
+  readonly text: string;
+};
+
+export type ConnectorPreset = {
+  readonly id: string;
+  readonly title: string;
+  readonly about: string;
+  readonly address: string;
+  readonly ask: string;
+  readonly pcOnly: boolean;
+  readonly tokenPage: string | null;
+};
+
+export type ConnectorItem =
+  | {
+      readonly kind: "mcp";
+      readonly id: string;
+      readonly name: string;
+      readonly location: string;
+      readonly byProgram: boolean;
+      readonly address: string;
+      readonly program: string;
+      readonly args: string;
+      readonly multiPart: boolean;
+      readonly hasToken: boolean;
+      readonly asksToken: boolean;
+      readonly tokenPage: string | null;
+      readonly clientId: string;
+      readonly hasClientSecret: boolean;
+      readonly hasLogin: boolean;
+      readonly ask: string;
+      readonly askLabel: string;
+      readonly icon: string | null;
+      readonly status: ConnectorStatus | null;
+    }
+  | {
+      readonly kind: "script";
+      readonly id: string;
+      readonly name: string;
+      readonly description: string;
+      readonly hosts: string;
+      readonly ask: string;
+      readonly askLabel: string;
+      readonly status: ConnectorStatus | null;
+    }
+  | {
+      readonly kind: "broken";
+      readonly id: string;
+      readonly name: string;
+      readonly status: string;
+    };
+
+export type ConnectorList = {
+  readonly items: readonly ConnectorItem[];
+  readonly presets: readonly ConnectorPreset[];
+  readonly mcpAsks: readonly SettingsOption[];
+  readonly scriptAsks: readonly SettingsOption[];
+  readonly empty: string;
+  readonly noMatch: string;
+  readonly note: ConnectorNote | null;
+};
+
+export type AddConnectorInput = {
+  readonly preset: string | null;
+  readonly name: string;
+  readonly byProgram: boolean;
+  readonly address: string;
+  readonly program: string;
+  readonly args: string;
+  readonly token: string;
+  readonly ask: string;
+};
+
+export type ChangeConnectorInput = {
+  readonly was: string;
+  readonly name: string;
+  readonly byProgram: boolean;
+  readonly address: string;
+  readonly program: string;
+  readonly args: string;
+  readonly token: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly ask: string;
+};
+
 export type SpanName = {
   readonly id: UsageSpan;
   readonly span: UsageSpan;
@@ -530,6 +629,7 @@ export type LinkEvent =
   | { readonly kind: "usage"; readonly usage: UsageReport }
   | { readonly kind: "settings"; readonly page: SettingsPage }
   | { readonly kind: "vault"; readonly list: VaultList }
+  | { readonly kind: "connectors"; readonly list: ConnectorList }
   | { readonly kind: "persona"; readonly persona: Persona }
   | {
       readonly kind: "named";
@@ -620,6 +720,12 @@ export type Link = {
     trusted: boolean,
   ) => boolean;
   readonly unlinkSite: (name: string) => boolean;
+  readonly connectors: () => boolean;
+  readonly addConnector: (input: AddConnectorInput) => boolean;
+  readonly changeConnector: (input: ChangeConnectorInput) => boolean;
+  readonly removeConnector: (name: string) => boolean;
+  readonly setScriptConnectorAsk: (name: string, ask: string) => boolean;
+  readonly removeScriptConnector: (name: string) => boolean;
   readonly watched: (watched: boolean, topic?: string | null) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly openTopic: (topic: string | null) => boolean;

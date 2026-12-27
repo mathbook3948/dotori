@@ -3,11 +3,20 @@ import { blocksOf } from "./blocks";
 import {
   ROUTINE,
   TOPIC,
+  type AddConnectorInput,
   type Ask,
   AskRow,
   Block,
   Came,
   Carried,
+  type ChangeConnectorInput,
+  type ConnectorField,
+  type ConnectorItem,
+  type ConnectorList,
+  type ConnectorNote,
+  type ConnectorPreset,
+  type ConnectorStatus,
+  type ConnectorTone,
   Failure,
   Finds,
   Glance,
@@ -37,6 +46,7 @@ import {
   FactPage,
   Figure,
   MemoryList,
+  type SettingsOption,
   SettingsPage,
   SettingsPart,
   SettingsValue,
@@ -600,6 +610,9 @@ export function heardEvent(
   if (field(said, "kind") === "vault_listed") {
     return { kind: "vault", list: vaultListOf(field(said, "list")) };
   }
+  if (field(said, "kind") === "connectors_listed") {
+    return { kind: "connectors", list: connectorListOf(field(said, "list")) };
+  }
   if (field(said, "kind") === "site_icons") {
     return { kind: "siteIcons", icons: siteIconsOf(said) };
   }
@@ -886,6 +899,50 @@ export function changeSiteLine(
 
 export function unlinkSiteLine(name: string): string {
   return JSON.stringify({ kind: "unlink_site", name });
+}
+
+export const CONNECTORS = JSON.stringify({ kind: "connectors" });
+
+export function addConnectorLine(input: AddConnectorInput): string {
+  return JSON.stringify({
+    kind: "add_connector",
+    ...(input.preset === null ? {} : { preset: input.preset }),
+    name: input.name,
+    by_program: input.byProgram,
+    address: input.address,
+    program: input.program,
+    args: input.args,
+    token: input.token,
+    ask: input.ask,
+  });
+}
+
+export function changeConnectorLine(input: ChangeConnectorInput): string {
+  return JSON.stringify({
+    kind: "change_connector",
+    was: input.was,
+    name: input.name,
+    by_program: input.byProgram,
+    address: input.address,
+    program: input.program,
+    args: input.args,
+    token: input.token,
+    client_id: input.clientId,
+    client_secret: input.clientSecret,
+    ask: input.ask,
+  });
+}
+
+export function removeConnectorLine(name: string): string {
+  return JSON.stringify({ kind: "remove_connector", name });
+}
+
+export function setScriptConnectorAskLine(name: string, ask: string): string {
+  return JSON.stringify({ kind: "set_script_connector_ask", name, ask });
+}
+
+export function removeScriptConnectorLine(name: string): string {
+  return JSON.stringify({ kind: "remove_script_connector", name });
 }
 
 const PARTS: readonly SettingsPart[] = [
@@ -1254,6 +1311,146 @@ function vaultListOf(said: unknown): VaultList {
   };
 }
 
+const CONNECTOR_TONES: readonly ConnectorTone[] = ["warn", "danger"];
+const CONNECTOR_FIELDS: readonly ConnectorField[] = [
+  "name",
+  "where",
+  "token",
+  "client",
+];
+
+function httpsUrlOf(said: object, key: string): string | null {
+  const url = wordOrNull(said, key);
+  return url !== null && url.startsWith("https://") ? url : null;
+}
+
+function connectorStatusOf(said: unknown): ConnectorStatus | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const tone = CONNECTOR_TONES.find((named) => named === field(said, "tone"));
+  const text = wordOrNull(said, "text");
+  return tone === undefined || text === null
+    ? null
+    : {
+        tone,
+        text,
+        needsLogin: field(said, "needs_login") === true,
+      };
+}
+
+function connectorNoteOf(said: unknown): ConnectorNote | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const text = wordOrNull(said, "text");
+  return text === null
+    ? null
+    : {
+        item: wordOrNull(said, "item"),
+        field:
+          CONNECTOR_FIELDS.find((named) => named === field(said, "field")) ??
+          null,
+        text,
+      };
+}
+
+function connectorPresetOf(row: object): ConnectorPreset | null {
+  const id = wordOrNull(row, "id");
+  const title = wordOrNull(row, "title");
+  if (id === null || title === null) {
+    return null;
+  }
+  return {
+    id,
+    title,
+    about: wordOf(row, "about"),
+    address: wordOf(row, "address"),
+    ask: wordOf(row, "ask"),
+    pcOnly: field(row, "pc_only") === true,
+    tokenPage: httpsUrlOf(row, "token_page"),
+  };
+}
+
+function connectorItemOf(row: object): ConnectorItem | null {
+  const kind = field(row, "kind");
+  const id = wordOrNull(row, "id");
+  const name = wordOrNull(row, "name");
+  if (id === null || name === null) {
+    return null;
+  }
+  if (kind === "mcp") {
+    return {
+      kind: "mcp",
+      id,
+      name,
+      location: wordOf(row, "location"),
+      byProgram: field(row, "by_program") === true,
+      address: wordOf(row, "address"),
+      program: wordOf(row, "program"),
+      args: wordOf(row, "args"),
+      multiPart: field(row, "multi_part") === true,
+      hasToken: field(row, "has_token") === true,
+      asksToken: field(row, "asks_token") === true,
+      tokenPage: httpsUrlOf(row, "token_page"),
+      clientId: wordOf(row, "client_id"),
+      hasClientSecret: field(row, "has_client_secret") === true,
+      hasLogin: field(row, "has_login") === true,
+      ask: wordOf(row, "ask"),
+      askLabel: wordOf(row, "ask_label"),
+      icon: wordOrNull(row, "icon"),
+      status: connectorStatusOf(field(row, "status")),
+    };
+  }
+  if (kind === "script") {
+    return {
+      kind: "script",
+      id,
+      name,
+      description: wordOf(row, "description"),
+      hosts: wordOf(row, "hosts"),
+      ask: wordOf(row, "ask"),
+      askLabel: wordOf(row, "ask_label"),
+      status: connectorStatusOf(field(row, "status")),
+    };
+  }
+  if (kind === "broken") {
+    return {
+      kind: "broken",
+      id,
+      name,
+      status: wordOf(row, "status"),
+    };
+  }
+  return null;
+}
+
+function optionsOf(said: object, key: string): readonly SettingsOption[] {
+  return listed(said, key).map((option) => ({
+    id: wordOf(option, "id"),
+    label: wordOf(option, "label"),
+  }));
+}
+
+function connectorListOf(said: unknown): ConnectorList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    items: listed(list, "items").flatMap((row) => {
+      const parsed = connectorItemOf(row);
+      return parsed === null ? [] : [parsed];
+    }),
+    presets: listed(list, "presets").flatMap((row) => {
+      const parsed = connectorPresetOf(row);
+      return parsed === null ? [] : [parsed];
+    }),
+    mcpAsks: optionsOf(list, "mcp_asks"),
+    scriptAsks: optionsOf(list, "script_asks"),
+    empty: wordOf(list, "empty"),
+    noMatch: wordOf(list, "no_match"),
+    note: connectorNoteOf(field(list, "note")),
+  };
+}
+
 const SPANS: readonly UsageSpan[] = ["today", "week", "month", "all"];
 
 function spanOf(said: unknown): UsageSpan {
@@ -1520,6 +1717,24 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     unlinkSite(name) {
       return line.say(unlinkSiteLine(name));
+    },
+    connectors() {
+      return line.say(CONNECTORS);
+    },
+    addConnector(input) {
+      return line.say(addConnectorLine(input));
+    },
+    changeConnector(input) {
+      return line.say(changeConnectorLine(input));
+    },
+    removeConnector(name) {
+      return line.say(removeConnectorLine(name));
+    },
+    setScriptConnectorAsk(name, ask) {
+      return line.say(setScriptConnectorAskLine(name, ask));
+    },
+    removeScriptConnector(name) {
+      return line.say(removeScriptConnectorLine(name));
     },
     watched(watched, topic = null) {
       return line.say(watchedLine(watched, topic));

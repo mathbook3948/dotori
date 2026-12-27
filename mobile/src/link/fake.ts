@@ -3,6 +3,7 @@ import { plainBlocks } from "./blocks";
 import {
   ROUTINE,
   type Block,
+  type ConnectorList,
   type Line,
   type Link,
   type LinkEvent,
@@ -17,7 +18,17 @@ import {
 } from "./link";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
+  fakeAddConnector,
+  fakeChangeConnector,
+  fakeRemoveConnector,
+  fakeRemoveScriptConnector,
+  fakeSetScriptAsk,
+  initialConnectors,
+  localizedConnectors,
+} from "./fakeConnectors";
+import {
   SAMPLE_ASK,
+  SAMPLE_CONNECTOR_ICONS,
   SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
@@ -174,12 +185,17 @@ export function fakeLink(
   let vault: VaultList = pc.bare
     ? { ...SAMPLE_VAULT, items: [] }
     : SAMPLE_VAULT;
+  let connectors: ConnectorList = initialConnectors(pc.bare);
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [] }
     : SAMPLE_MEMORY;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
   const split = new Set<string>();
+
+  function inEnglish(): boolean {
+    return kept[LANGUAGE_ROW] === "en";
+  }
 
   function answer(event: LinkEvent) {
     if (!pc.quiet) {
@@ -196,6 +212,14 @@ export function fakeLink(
   function listVault(list: VaultList) {
     vault = { ...list, note: null };
     return answer({ kind: "vault", list });
+  }
+
+  function listConnectors(next: {
+    readonly kept: ConnectorList;
+    readonly sent: ConnectorList;
+  }) {
+    connectors = next.kept;
+    return answer({ kind: "connectors", list: next.sent });
   }
 
   function listRoutines(list: RoutineList) {
@@ -842,6 +866,36 @@ export function fakeLink(
           (item) => !(item.kind === "site" && item.id === name),
         ),
       });
+    },
+    connectors() {
+      if (!pc.bare) {
+        answer({ kind: "siteIcons", icons: SAMPLE_CONNECTOR_ICONS });
+      }
+      return answer({
+        kind: "connectors",
+        list: localizedConnectors(connectors, inEnglish()),
+      });
+    },
+    addConnector(input) {
+      return listConnectors(fakeAddConnector(connectors, input, inEnglish()));
+    },
+    changeConnector(input) {
+      return listConnectors(
+        fakeChangeConnector(connectors, input, inEnglish()),
+      );
+    },
+    removeConnector(name) {
+      return listConnectors(fakeRemoveConnector(connectors, name, inEnglish()));
+    },
+    setScriptConnectorAsk(name, ask) {
+      return listConnectors(
+        fakeSetScriptAsk(connectors, name, ask, inEnglish()),
+      );
+    },
+    removeScriptConnector(name) {
+      return listConnectors(
+        fakeRemoveScriptConnector(connectors, name, inEnglish()),
+      );
     },
     watched: () => true,
     notices: () => true,

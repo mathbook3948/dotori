@@ -356,6 +356,14 @@ export function connectionStore(
       changeSite: (name, site, id, password, trusted) =>
         current?.changeSite(name, site, id, password, trusted) ?? false,
       unlinkSite: (name) => current?.unlinkSite(name) ?? false,
+      connectors: () => current?.connectors() ?? false,
+      addConnector: (input) => current?.addConnector(input) ?? false,
+      changeConnector: (input) => current?.changeConnector(input) ?? false,
+      removeConnector: (name) => current?.removeConnector(name) ?? false,
+      setScriptConnectorAsk: (name, ask) =>
+        current?.setScriptConnectorAsk(name, ask) ?? false,
+      removeScriptConnector: (name) =>
+        current?.removeScriptConnector(name) ?? false,
       usage: (span) => current?.usage(span) ?? false,
       watched: (watched, topic) => current?.watched(watched, topic) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,
