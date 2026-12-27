@@ -1320,11 +1320,15 @@ test("the places list does not scroll even after adding channels", async () => {
   const list = await page.getByTestId("places-list").evaluate((node) => ({
     scrollHeight: node.scrollHeight,
     clientHeight: node.clientHeight,
-    overflowY: getComputedStyle(node).overflowY,
   }));
   expect(list.scrollHeight).toBeLessThanOrEqual(list.clientHeight);
-  expect(list.overflowY).not.toBe("scroll");
-  expect(list.overflowY).not.toBe("auto");
+  await page.setViewportSize({ width: 393, height: 420 });
+  const compact = await page.getByTestId("places-list").evaluate((node) => ({
+    scrollHeight: node.scrollHeight,
+    clientHeight: node.clientHeight,
+  }));
+  expect(compact.scrollHeight).toBeGreaterThan(compact.clientHeight);
+  expect(await inView(page, page.getByTestId("place-settings"))).toBe(true);
 }, 15_000);
 
 test("a routine opened from far down its page is brought into view", async () => {

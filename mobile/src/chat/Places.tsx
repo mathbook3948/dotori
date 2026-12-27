@@ -7,7 +7,14 @@ import {
   type RefObject,
 } from "react";
 import { useRouter, type Href } from "expo-router";
-import { Keyboard, Pressable, Text, TextInput, View } from "react-native";
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -244,7 +251,14 @@ export function Places({
                     <Ionicons name="search" size={ICON} color={palette.text} />
                   </Pressable>
                 </View>
-                <View testID="places-list" style={styles.placesList}>
+                <ScrollView
+                  testID="places-list"
+                  style={styles.placesList}
+                  contentContainerStyle={styles.placesListContent}
+                  bounces={false}
+                  alwaysBounceVertical={false}
+                  showsVerticalScrollIndicator={false}
+                >
                   <TopicsSection
                     connected={connected}
                     defaultTitle={look.name}
@@ -273,7 +287,7 @@ export function Places({
                       <Text style={styles.placeText}>{words[place.name]}</Text>
                     </Pressable>
                   ))}
-                </View>
+                </ScrollView>
                 <View style={styles.placesFoot}>
                   <Pressable
                     testID="place-settings"

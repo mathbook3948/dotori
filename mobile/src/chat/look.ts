@@ -997,7 +997,8 @@ function sheet(scheme: Scheme) {
     findHitText: { color: palette.text, ...typography.body },
     pastRun: { flex: 1 },
     findMark: { backgroundColor: palette.selection },
-    placesList: { flex: 1, gap: spacing.xs },
+    placesList: { flex: 1 },
+    placesListContent: { gap: spacing.xs },
     routineSought: {
       position: "absolute",
       top: 0,
