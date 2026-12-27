@@ -40,8 +40,10 @@ use super::ChatView;
 use super::LinkState;
 
 const PAD: f32 = 8.;
+const ROW_GAP: f32 = 6.;
 const ROW_HEIGHT: f32 = 34.;
 const SMALL_ICON: f32 = 13.;
+const ROW_LEFT_PAD: f32 = PAD + SMALL_ICON + ROW_GAP;
 const RIGHT_MARK: f32 = 12.;
 const ACTION_BUTTON: f32 = 22.;
 const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
@@ -283,7 +285,7 @@ impl ChatView {
             .debug_selector(|| String::from("side-topics"))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(ROW_GAP))
             .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .py(px(4.))
@@ -297,7 +299,13 @@ impl ChatView {
                     .size(px(SMALL_ICON))
                     .text_color(theme.muted),
             )
-            .child(div().flex_1().min_w_0().child(all.side_topics))
+            .child(
+                div()
+                    .debug_selector(|| String::from("side-topics-label"))
+                    .flex_1()
+                    .min_w_0()
+                    .child(all.side_topics),
+            )
             .child(add_button);
 
         let default_selected = self.topic.is_none();
@@ -307,15 +315,17 @@ impl ChatView {
             .debug_selector(|| String::from("topic-default"))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
-            .px(px(PAD))
+            .pl(px(ROW_LEFT_PAD))
+            .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
             .cursor_pointer()
             .when(default_selected, |row| row.bg(theme.bubble))
             .hover(|row| row.bg(theme.bubble))
             .child(
                 div()
+                    .debug_selector(|| String::from("topic-default-label"))
                     .flex_1()
                     .min_w_0()
                     .text_size(px(13.))
@@ -323,7 +333,12 @@ impl ChatView {
                     .text_color(theme.text)
                     .child(line(identity::name())),
             )
-            .children(row_mark(default_selected, default_unread, theme))
+            .children(row_mark(
+                Some("topic-default-mark"),
+                default_selected,
+                default_unread,
+                theme,
+            ))
             .in_tab_order(theme)
             .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
                 view.select_topic(None, cx);
@@ -392,14 +407,16 @@ impl ChatView {
                     view.ask_remove_topic(remove_id.clone(), remove_name.clone(), window, cx);
                 }))
         });
+        let label_selector = format!("topic-row-label-{}", topic.id);
         div()
             .id(ElementId::from(SharedString::from(selector.clone())))
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
-            .px(px(PAD))
+            .pl(px(ROW_LEFT_PAD))
+            .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
             .cursor_pointer()
             .when(selected || hovered, |row| row.bg(theme.bubble))
@@ -416,6 +433,7 @@ impl ChatView {
             }))
             .child(
                 div()
+                    .debug_selector(move || label_selector.clone())
                     .flex_1()
                     .min_w_0()
                     .text_size(px(13.))
@@ -424,7 +442,7 @@ impl ChatView {
                     .child(line(topic.name.clone())),
             )
             .children(remove_button)
-            .children(row_mark(selected, unread, theme))
+            .children(row_mark(None, selected, unread, theme))
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 view.select_topic(Some(target_id.clone()), cx);
@@ -433,30 +451,36 @@ impl ChatView {
     }
 }
 
-fn row_mark(selected: bool, unread: bool, theme: &Theme) -> Option<Div> {
+fn row_mark(
+    selector: Option<&'static str>,
+    selected: bool,
+    unread: bool,
+    theme: &Theme,
+) -> Option<Div> {
+    let slot = || {
+        let mut wrap = div()
+            .flex_none()
+            .w(px(ACTION_BUTTON))
+            .flex()
+            .items_center()
+            .justify_center();
+        if let Some(name) = selector {
+            wrap = wrap.debug_selector(move || String::from(name));
+        }
+        wrap
+    };
     if selected {
         Some(
-            div()
-                .flex_none()
-                .w(px(RIGHT_MARK))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    svg()
-                        .path(CHECK_ICON)
-                        .size(px(SMALL_ICON))
-                        .text_color(theme.primary),
-                ),
+            slot().child(
+                svg()
+                    .path(CHECK_ICON)
+                    .size(px(SMALL_ICON))
+                    .text_color(theme.primary),
+            ),
         )
     } else if unread {
         Some(
-            div()
-                .flex_none()
-                .w(px(RIGHT_MARK))
-                .flex()
-                .items_center()
-                .justify_center()
+            slot()
                 .text_xs()
                 .line_height(px(16.))
                 .text_color(theme.primary)

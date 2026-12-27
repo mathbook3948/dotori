@@ -5899,14 +5899,32 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     let default_bounds = cx.debug_bounds("topic-default").expect("default row");
     let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
     let add_bounds = cx.debug_bounds("topic-add").expect("add button");
+    let heading_label = cx
+        .debug_bounds("side-topics-label")
+        .expect("topics heading label");
+    let default_label = cx
+        .debug_bounds("topic-default-label")
+        .expect("default channel label");
+    let work_label = cx
+        .debug_bounds("topic-row-label-work")
+        .expect("work channel label");
+    let default_mark = cx
+        .debug_bounds("topic-default-mark")
+        .expect("default channel mark");
     let routines_bounds = cx.debug_bounds("side-routines").expect("routines heading");
     assert_eq!(default_bounds.size.height, work_bounds.size.height);
+    assert_eq!(default_label.left(), heading_label.left());
+    assert_eq!(work_label.left(), heading_label.left());
     assert_eq!(add_bounds.center().x, routines_bounds.right() - px(14.));
+    assert_eq!(default_mark.center().x, add_bounds.center().x);
     assert!(cx.debug_bounds("topic-remove-work").is_none());
 
     cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("topic-remove-work").is_some());
+    let remove_bounds = cx
+        .debug_bounds("topic-remove-work")
+        .expect("remove button on hover");
+    assert_eq!(remove_bounds.center().x, add_bounds.center().x);
 
     click(cx, "topic-remove-work");
     settle_drawer(cx);
