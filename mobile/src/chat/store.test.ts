@@ -1177,7 +1177,7 @@ test("waitsOnOwner watches only open ask and form cards after the last turn", ()
   send({ kind: "ask", ask: ask(12) });
   expect(store.snapshot().waitsOnOwner).toBe(true);
 
-  send({ kind: "failed", failure: "rateLimit", detail: "429" });
+  send({ kind: "failed", failure: "busy", detail: "429" });
   expect(store.snapshot().waitsOnOwner).toBe(false);
 
   send({ kind: "ask", ask: ask(13) });
@@ -1191,7 +1191,7 @@ test("waitsOnOwner watches only open ask and form cards after the last turn", ()
 
   send({
     kind: "job",
-    job: { ...JOB, ended: { status: "done", at: 9_000, summary: "done" } },
+    job: { ...JOB, ended: { at: 9_000, finished: true } },
   });
   expect(store.snapshot().waitsOnOwner).toBe(false);
 
