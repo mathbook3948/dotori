@@ -234,7 +234,11 @@ impl SettingsView {
     }
 
     fn effort_picks(&self, cx: &App) -> Picker {
-        let choices = choices::efforts(self.model.read(cx).text(), self.effort.read(cx).text());
+        let choices = choices::efforts(
+            self.provider,
+            self.model.read(cx).text(),
+            self.effort.read(cx).text(),
+        );
         Picker::of(EFFORT_PICKER, choices)
     }
 

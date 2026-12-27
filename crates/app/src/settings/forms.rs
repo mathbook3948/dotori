@@ -177,6 +177,7 @@ impl Form {
                 max_tokens,
                 context_window,
                 summary_context_window,
+                effort,
                 summary_model,
             } => Self {
                 provider: Provider::Openai,
@@ -186,7 +187,7 @@ impl Form {
                 max_tokens,
                 context_window,
                 summary_context_window,
-                effort: None,
+                effort,
             },
             ModelSettings::OpenaiCompatible {
                 base_url,
@@ -194,6 +195,7 @@ impl Form {
                 max_tokens,
                 context_window,
                 summary_context_window,
+                effort,
                 summary_model,
             } => Self {
                 provider: Provider::OpenaiCompatible,
@@ -203,7 +205,7 @@ impl Form {
                 max_tokens,
                 context_window,
                 summary_context_window,
-                effort: None,
+                effort,
             },
         }
     }
@@ -284,6 +286,7 @@ impl Form {
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
                     summary_context_window: self.summary_context_window,
+                    effort: self.effort,
                     summary_model: self.summary_model,
                 }),
                 None => Err(String::from(words().settings.openai_needs_model)),
@@ -295,6 +298,7 @@ impl Form {
                     max_tokens: self.max_tokens,
                     context_window: self.context_window,
                     summary_context_window: self.summary_context_window,
+                    effort: self.effort,
                     summary_model: self.summary_model,
                 }),
                 _ => Err(String::from(words().settings.openai_needs_address)),

@@ -262,7 +262,7 @@ test("the model page holds what the PC's settings hold, each group under its nam
   }
 });
 
-test("another provider takes its own model, and an effort it lacks goes away", async () => {
+test("another provider takes its own model and offers its own effort choices", async () => {
   const page = await opened("");
   await went(page, {
     name: "model",
@@ -270,8 +270,13 @@ test("another provider takes its own model, and an effort it lacks goes away", a
   });
   await page.getByTestId("setting-provider").click();
   await page.getByTestId("choice-openai").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await showing(page, "setting-chat_model", "모델을 선택해 주세요");
-  expect(await page.getByTestId("setting-effort").count()).toBe(0);
+  await showing(page, "setting-effort", "서버 기본값");
+  await page.getByTestId("setting-effort").click();
+  await page.getByTestId("choice-none").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
+  await showing(page, "setting-effort", "없음");
 });
 
 test("a row that has run behind the page head still takes a press", async () => {

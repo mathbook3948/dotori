@@ -36,6 +36,7 @@ fn compatible(base_url: &str, model: &str) -> ModelSettings {
         max_tokens: None,
         context_window: None,
         summary_context_window: None,
+        effort: None,
         summary_model: None,
     }
 }
@@ -227,6 +228,62 @@ fn summary_context_window_is_validated_kept_and_cleared() {
     assert_eq!(page.note, None);
     assert_eq!(text_of(&page, SUMMARY_CONTEXT_WINDOW).as_deref(), Some(""));
     assert_eq!(kept(&pages).model.summary_context_window(), None);
+}
+
+#[test]
+fn effort_is_set_and_cleared_on_openai_and_openai_compatible_pages() {
+    let (_folder, pages) = pages();
+    Settings::change_part(&pages.path, MODEL, |settings| {
+        settings.model = compatible(HERE, "qwen3");
+    })
+    .expect("saved");
+
+    let page = pages.page(SettingsPart::Model);
+    assert_eq!(text_of(&page, EFFORT).as_deref(), Some(""));
+
+    let page = set(&pages, EFFORT, "none");
+    assert_eq!(page.note, None);
+    assert_eq!(text_of(&page, EFFORT).as_deref(), Some("none"));
+    assert!(matches!(
+        kept(&pages).model,
+        ModelSettings::OpenaiCompatible { ref effort, .. } if effort.as_deref() == Some("none")
+    ));
+
+    let page = set(&pages, EFFORT, "");
+    assert_eq!(page.note, None);
+    assert_eq!(text_of(&page, EFFORT).as_deref(), Some(""));
+    assert!(matches!(
+        kept(&pages).model,
+        ModelSettings::OpenaiCompatible { effort: None, .. }
+    ));
+
+    Settings::change_part(&pages.path, MODEL, |settings| {
+        settings.model = ModelSettings::Openai {
+            model: String::from("gpt-6"),
+            base_url: None,
+            max_tokens: None,
+            context_window: None,
+            summary_context_window: None,
+            effort: None,
+            summary_model: None,
+        };
+    })
+    .expect("saved");
+
+    let page = set(&pages, EFFORT, "low");
+    assert_eq!(page.note, None);
+    assert_eq!(text_of(&page, EFFORT).as_deref(), Some("low"));
+    assert!(matches!(
+        kept(&pages).model,
+        ModelSettings::Openai { ref effort, .. } if effort.as_deref() == Some("low")
+    ));
+
+    let page = set(&pages, EFFORT, "");
+    assert_eq!(page.note, None);
+    assert!(matches!(
+        kept(&pages).model,
+        ModelSettings::Openai { effort: None, .. }
+    ));
 }
 
 #[test]

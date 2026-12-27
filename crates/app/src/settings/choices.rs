@@ -16,8 +16,6 @@ const CLAUDE_MODELS: [(&str, &str); 4] = [
     (DEFAULT_SUMMARY_MODEL, "Claude Haiku 5.5"),
 ];
 
-const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-
 /// One thing the owner can pick: the value the settings keep, empty for the default, and its
 /// words.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,37 +115,116 @@ fn models(
     Choices::of(chosen.to_owned(), all, at)
 }
 
-fn default_effort(model: &str) -> &'static str {
-    match model {
-        "claude-opus-5-6" | "claude-opus-5-5" | "claude-sonnet-5-6" | "claude-haiku-5-5" => {
-            "medium"
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Effort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    fn value(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
         }
-        _ => "high",
+    }
+
+    fn label(self) -> &'static str {
+        let efforts = &words().settings.efforts;
+        match self {
+            Self::None => efforts.none,
+            Self::Minimal => efforts.minimal,
+            Self::Low => efforts.low,
+            Self::Medium => efforts.medium,
+            Self::High => efforts.high,
+            Self::Xhigh => efforts.xhigh,
+            Self::Max => efforts.max,
+        }
     }
 }
 
-/// How hard the chat model `model` thinks, `typed` in the settings.
-pub(crate) fn efforts(model: &str, typed: &str) -> Choices {
-    let model = model.trim();
-    let usual = default_effort(if model.is_empty() {
-        DEFAULT_MODEL
-    } else {
-        model
-    });
-    let all = EFFORTS
-        .iter()
-        .zip(words().settings.efforts)
-        .map(|(level, label)| {
-            if *level == usual {
-                Choice::default(label)
+const ANTHROPIC_EFFORTS: [Effort; 5] = [
+    Effort::Low,
+    Effort::Medium,
+    Effort::High,
+    Effort::Xhigh,
+    Effort::Max,
+];
+
+const OPENAI_EFFORTS: [Effort; 6] = [
+    Effort::None,
+    Effort::Minimal,
+    Effort::Low,
+    Effort::Medium,
+    Effort::High,
+    Effort::Xhigh,
+];
+
+const OPENAI_COMPATIBLE_EFFORTS: [Effort; 7] = [
+    Effort::None,
+    Effort::Minimal,
+    Effort::Low,
+    Effort::Medium,
+    Effort::High,
+    Effort::Xhigh,
+    Effort::Max,
+];
+
+fn default_effort(model: &str) -> Effort {
+    match model {
+        "claude-opus-5-6" | "claude-opus-5-5" | "claude-sonnet-5-6" | "claude-haiku-5-5" => {
+            Effort::Medium
+        }
+        _ => Effort::High,
+    }
+}
+
+fn server_efforts(levels: &[Effort], typed: &str) -> Choices {
+    let mut all = vec![Choice::new("", words().settings.server_chooses)];
+    all.extend(
+        levels
+            .iter()
+            .map(|effort| Choice::new(effort.value(), effort.label())),
+    );
+    Choices::of(typed.trim().to_owned(), all, 1)
+}
+
+pub(crate) fn efforts(provider: Provider, model: &str, typed: &str) -> Choices {
+    match provider {
+        Provider::Anthropic => {
+            let model = model.trim();
+            let usual = default_effort(if model.is_empty() {
+                DEFAULT_MODEL
             } else {
-                Choice::new(level, label)
-            }
-        })
-        .collect();
-    let typed = typed.trim();
-    let chosen = if typed == usual { "" } else { typed };
-    Choices::of(chosen.to_owned(), all, 0)
+                model
+            });
+            let all = ANTHROPIC_EFFORTS
+                .into_iter()
+                .map(|effort| {
+                    if effort == usual {
+                        Choice::default(effort.label())
+                    } else {
+                        Choice::new(effort.value(), effort.label())
+                    }
+                })
+                .collect();
+            let typed = typed.trim();
+            let chosen = if typed == usual.value() { "" } else { typed };
+            Choices::of(chosen.to_owned(), all, 0)
+        }
+        Provider::Openai => server_efforts(&OPENAI_EFFORTS, typed),
+        Provider::OpenaiCompatible => server_efforts(&OPENAI_COMPATIBLE_EFFORTS, typed),
+    }
 }
 
 /// `typed` as a whole number of 1 to `largest`, or `None` when nothing is typed.

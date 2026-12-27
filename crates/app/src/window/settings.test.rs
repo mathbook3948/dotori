@@ -2566,6 +2566,93 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn an_openai_compatible_model_picks_and_clears_its_effort(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "compatible-effort",
+        json!({
+            "model": {
+                "provider": "openai-compatible",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "qwen3"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "effort-picker");
+    click(cx, "effort-picker-none");
+    let ModelSettings::OpenaiCompatible { effort, .. } = saved_model(&home) else {
+        panic!("an OpenAI compatible model");
+    };
+    assert_eq!(effort.as_deref(), Some("none"));
+
+    click(cx, "effort-picker");
+    click(cx, "effort-picker-low");
+    let ModelSettings::OpenaiCompatible { effort, .. } = saved_model(&home) else {
+        panic!("an OpenAI compatible model");
+    };
+    assert_eq!(effort.as_deref(), Some("low"));
+
+    click(cx, "effort-picker");
+    click(cx, "effort-picker-default");
+    let ModelSettings::OpenaiCompatible { effort, .. } = saved_model(&home) else {
+        panic!("an OpenAI compatible model");
+    };
+    assert_eq!(effort, None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn openai_effort_choices_exclude_max_and_stay_isolated_across_providers(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home(
+        "openai-effort-isolation",
+        json!({
+            "model": {
+                "provider": "openai",
+                "model": "gpt-6"
+            }
+        }),
+    );
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = listed);
+    cx.run_until_parked();
+    click(cx, "section-model");
+
+    click(cx, "effort-picker");
+    let (_, picks) = view
+        .read_with(cx, |view, cx| view.shown_picks(cx))
+        .expect("effort menu open");
+    assert!(picks.iter().any(|pick| pick.value == "none"));
+    assert!(!picks.iter().any(|pick| pick.value == "max"));
+
+    click(cx, "effort-picker-none");
+    let ModelSettings::Openai { effort, .. } = saved_model(&home) else {
+        panic!("an OpenAI model");
+    };
+    assert_eq!(effort.as_deref(), Some("none"));
+
+    click(cx, "anthropic");
+    let ModelSettings::Anthropic { effort, .. } = saved_model(&home) else {
+        panic!("an Anthropic model");
+    };
+    assert_eq!(effort, None);
+
+    click(cx, "openai");
+    let ModelSettings::Openai { effort, .. } = saved_model(&home) else {
+        panic!("an OpenAI model");
+    };
+    assert_eq!(effort.as_deref(), Some("none"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
 fn the_summary_model_is_picked_from_the_claude_models_and_haiku_is_the_default(
     cx: &mut TestAppContext,
 ) {
@@ -4712,6 +4799,7 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         }
     );

@@ -109,6 +109,7 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         },
         ..Settings::default()
@@ -184,6 +185,7 @@ fn an_openai_compatible_server_needs_an_address_and_a_model() {
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         }
     );
@@ -212,6 +214,7 @@ fn openai_needs_a_model_and_reads_its_key_under_openais_name() {
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         }
     );
@@ -339,6 +342,23 @@ fn settings_written_back_read_the_same() {
         parse(json!({"model": {"provider": "anthropic", "effort": "low"}})).expect("parsed");
 
     assert_eq!(kept("written-back", &settings), settings);
+
+    let openai = parse(json!({
+        "model": {"provider": "openai", "model": "gpt-6", "effort": "low"}
+    }))
+    .expect("parsed");
+    assert_eq!(kept("written-back-openai", &openai), openai);
+
+    let compatible = parse(json!({
+        "model": {
+            "provider": "openai-compatible",
+            "base_url": "http://localhost:11434/v1",
+            "model": "qwen3",
+            "effort": "none"
+        }
+    }))
+    .expect("parsed");
+    assert_eq!(kept("written-back-compatible", &compatible), compatible);
 }
 
 #[test]
@@ -368,19 +388,30 @@ fn a_form_round_trips_through_the_settings_it_shows() {
         provider: Provider::OpenaiCompatible,
         model: Some(String::from("qwen3")),
         base_url: Some(String::from("http://localhost:11434/v1")),
-        ..form
+        ..form.clone()
     };
-    assert_eq!(
-        switched.settings().expect("valid"),
-        ModelSettings::OpenaiCompatible {
-            base_url: String::from("http://localhost:11434/v1"),
-            model: String::from("qwen3"),
-            max_tokens: Some(8000),
-            context_window: Some(400_000),
-            summary_context_window: Some(150_000),
-            summary_model: None,
-        }
-    );
+    let compatible = ModelSettings::OpenaiCompatible {
+        base_url: String::from("http://localhost:11434/v1"),
+        model: String::from("qwen3"),
+        max_tokens: Some(8000),
+        context_window: Some(400_000),
+        summary_context_window: Some(150_000),
+        effort: Some(String::from("low")),
+        summary_model: None,
+    };
+    assert_eq!(switched.settings().expect("valid"), compatible);
+    assert_eq!(Form::of(&compatible).settings().expect("valid"), compatible);
+
+    let openai = ModelSettings::Openai {
+        model: String::from("gpt-6"),
+        base_url: None,
+        max_tokens: Some(8000),
+        context_window: Some(400_000),
+        summary_context_window: Some(150_000),
+        effort: Some(String::from("none")),
+        summary_model: None,
+    };
+    assert_eq!(Form::of(&openai).settings().expect("valid"), openai);
 }
 
 #[test]
@@ -1524,6 +1555,125 @@ fn summary_context_window_round_trips_in_json_and_omits_none() {
 }
 
 #[tokio::test]
+async fn openai_and_compatible_effort_reaches_the_wire() {
+    async fn capture_chat(
+        model_json: impl FnOnce(std::net::SocketAddr) -> Value,
+        reply: &'static str,
+    ) -> Value {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let address = listener.local_addr().expect("addr");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            use tokio::io::AsyncWriteExt;
+
+            let (mut stream, _) = listener.accept().await.expect("accepted");
+            let mut buffer = [0u8; 4096];
+            let mut read = Vec::new();
+            let header_end = loop {
+                let n = stream.read(&mut buffer).await.expect("readable");
+                assert!(n > 0, "closed before headers ended");
+                read.extend_from_slice(&buffer[..n]);
+                if let Some(pos) = read.windows(4).position(|window| window == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let length = String::from_utf8_lossy(&read[..header_end])
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .expect("content-length");
+            while read.len() < header_end + length {
+                let n = stream.read(&mut buffer).await.expect("readable");
+                assert!(n > 0, "closed before body ended");
+                read.extend_from_slice(&buffer[..n]);
+            }
+            let _ = tx.send(String::from_utf8_lossy(&read[header_end..]).into_owned());
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .await
+                .expect("writable");
+            let _ = stream.shutdown().await;
+        });
+
+        let settings = parse(json!({ "model": model_json(address) })).expect("parsed");
+        let model = settings
+            .model(&home(), |_: &str| Some(Secret::from("k")))
+            .expect("built");
+        let entry = dotori_core::conversation::Entry::Heard {
+            thread: dotori_core::conversation::ThreadRef::new(0),
+            message: dotori_core::message::Message {
+                id: dotori_core::id::ExternalMessageId::new("m1"),
+                address: dotori_core::message::Address {
+                    channel: dotori_core::id::ChannelId::parse("app").expect("valid"),
+                    place: dotori_core::message::Place::new("main"),
+                },
+                sender: dotori_core::message::Sender {
+                    id: dotori_core::id::ExternalUserId::new("me"),
+                    name: String::from("Me"),
+                    role: dotori_core::message::Role::Owner,
+                },
+                content: dotori_core::message::Content::parse("hi").expect("non-empty"),
+                audience: None,
+                at: None,
+                host: None,
+                pc: None,
+            },
+        };
+        let _ = model
+            .complete(dotori_core::llm::ModelRequest {
+                conversation: vec![entry],
+                tools: Vec::new(),
+                context: None,
+                attached: Vec::new(),
+                time_zone: Some(String::from("UTC")),
+                topic: None,
+            })
+            .await
+            .expect("reply");
+        serde_json::from_str(&rx.await.expect("captured")).expect("json")
+    }
+
+    let openai = capture_chat(
+        |address| {
+            json!({
+                "provider": "openai",
+                "base_url": format!("http://{address}/v1"),
+                "model": "gpt-6",
+                "effort": "low"
+            })
+        },
+        r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"ok\"}","status":"completed"}]}"#,
+    )
+    .await;
+    assert_eq!(openai["reasoning"], json!({ "effort": "low" }));
+
+    let compatible = capture_chat(
+        |address| {
+            json!({
+                "provider": "openai-compatible",
+                "base_url": format!("http://{address}/v1"),
+                "model": "deepseek-v4.1-flash-santa",
+                "effort": "none"
+            })
+        },
+        r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"ok\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+    )
+    .await;
+    assert_eq!(compatible["reasoning_effort"], "none");
+}
+
+#[tokio::test]
 async fn a_summary_context_window_overrides_haiku_default_and_same_model_window() {
     let (overridden, _) = capture_summary(
         |address| {
@@ -1697,6 +1847,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
         max_tokens: None,
         context_window: None,
         summary_context_window: None,
+        effort: None,
         summary_model: None,
     };
     let saving = std::thread::spawn({
@@ -1720,6 +1871,7 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         };
         vec![("model", 150)]
@@ -1753,6 +1905,7 @@ fn a_part_first_given_its_default_is_not_a_choice_but_going_back_to_it_is() {
         max_tokens: None,
         context_window: None,
         summary_context_window: None,
+        effort: None,
         summary_model: None,
     };
     settings.save_parts(&path, &["model"]).expect("saved");

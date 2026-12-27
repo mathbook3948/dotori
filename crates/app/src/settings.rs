@@ -679,6 +679,8 @@ pub(crate) enum ModelSettings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_model: Option<String>,
     },
     OpenaiCompatible {
@@ -690,6 +692,8 @@ pub(crate) enum ModelSettings {
         context_window: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_context_window: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary_model: Option<String>,
     },
@@ -794,11 +798,6 @@ impl Provider {
 
     /// Whether dotori knows its models and picks one when the settings name none.
     pub(crate) fn knows_models(self) -> bool {
-        self == Self::Anthropic
-    }
-
-    /// Whether the settings name how hard its model thinks.
-    pub(crate) fn has_effort(self) -> bool {
         self == Self::Anthropic
     }
 }
