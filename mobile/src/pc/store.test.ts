@@ -98,6 +98,11 @@ function testLink() {
       said.push(`set:${part}:${row}:${value}`);
       return true;
     },
+    vault: () => false,
+    changeSecret: () => false,
+    forgetSecret: () => false,
+    changeSite: () => false,
+    unlinkSite: () => false,
     usage(span) {
       said.push(`usage:${span}`);
       return true;

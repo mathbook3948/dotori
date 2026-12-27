@@ -69,7 +69,7 @@ test("a part with nothing in it says so, and an unnamed PC shows the name it goe
     name: "vault",
     steps: ["menu", "place-settings", "settings-vault"],
   });
-  await page.getByTestId("setting-empty").waitFor();
+  await page.getByTestId("vault-empty").waitFor();
   await page.getByTestId("back").filter({ visible: true }).click();
   await page.getByTestId("settings-about").click();
   const pc = page.getByTestId("setting-pc");

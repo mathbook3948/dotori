@@ -42,6 +42,11 @@ function testLink() {
     splitFact: () => false,
     settings: () => false,
     setSetting: () => false,
+    vault: () => false,
+    changeSecret: () => false,
+    forgetSecret: () => false,
+    changeSite: () => false,
+    unlinkSite: () => false,
     usage: () => false,
     watched(watched) {
       said.push(`watched:${String(watched)}`);

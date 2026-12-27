@@ -330,6 +330,7 @@ impl ChatView {
             | ToWindow::Kept { .. }
             | ToWindow::Taken { .. }
             | ToWindow::SettingsShown { .. }
+            | ToWindow::VaultListed { .. }
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }

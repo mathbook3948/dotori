@@ -207,6 +207,35 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         was: Option<String>,
     },
+    /// A window on another device asks for the vault page, as [`ToWindow::VaultListed`].
+    Vault,
+    /// A window on another device changes a named secret in the vault, then hears
+    /// [`ToWindow::VaultListed`]. Leaving `value` empty keeps the existing value unless `hosts`
+    /// widens beyond the hosts it was given for.
+    ChangeSecret {
+        name: String,
+        hosts: Vec<String>,
+        #[serde(default)]
+        value: Secret<String>,
+    },
+    /// A window on another device removes a named secret from the vault, then hears
+    /// [`ToWindow::VaultListed`].
+    ForgetSecret { name: String },
+    /// A window on another device changes a linked site account in the vault, then hears
+    /// [`ToWindow::VaultListed`]. Leaving `password` empty keeps the existing password.
+    ChangeSite {
+        name: String,
+        site: String,
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        password: Secret<String>,
+        #[serde(default)]
+        trusted: bool,
+    },
+    /// A window on another device unlinks a site account from the vault, then hears
+    /// [`ToWindow::VaultListed`].
+    UnlinkSite { name: String },
 }
 
 /// A part of this PC's settings a window on another device opens. `Index` lists the others.
@@ -1046,12 +1075,77 @@ pub enum ToWindow {
     UsageShown { usage: Box<UsageReport> },
     /// A settings part, worded by this PC, for the window on another device that asked.
     SettingsShown { page: SettingsPage },
+    /// The vault page, worded by this PC, for the window on another device that asked or changed
+    /// an entry.
+    VaultListed { list: VaultList },
     /// The assistant as this PC names and draws it, sent as a window joins and again when the
     /// owner changes it.
     Persona { persona: Persona },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
+}
+
+/// The vault page worded by this PC: its caption, each named secret and linked site account, what
+/// it says when nothing is kept or nothing matches a search, and why the last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultList {
+    pub about: String,
+    #[serde(default)]
+    pub items: Vec<VaultItem>,
+    pub empty: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_match: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<VaultNote>,
+}
+
+/// Why the last change to the vault did not take: the row it was for, the field that was refused,
+/// and the worded reason.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<VaultField>,
+    pub text: String,
+}
+
+/// Which field of a vault edit was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultField {
+    Hosts,
+    Value,
+    Label,
+    Id,
+}
+
+/// One entry in the vault: either a named token or a linked site account. Never holds a secret
+/// value or password.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VaultItem {
+    Secret {
+        id: String,
+        name: String,
+        hosts: Vec<String>,
+        label: String,
+        detail: String,
+    },
+    Site {
+        id: String,
+        site: String,
+        host: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<String>,
+        account: String,
+        detail: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        trusted: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        can_trust: bool,
+    },
 }
 
 /// One named topic in the owner's topic switcher, with an optional one-line preview and unread

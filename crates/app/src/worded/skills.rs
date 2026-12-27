@@ -69,8 +69,13 @@ pub(crate) fn origins(listing: &Listing) -> Vec<String> {
 /// device. A site whose icon is still to be asked for says so, and one that gave none has no
 /// picture.
 pub(crate) fn icons(folder: &Path, icons: &Path) -> Vec<SiteIcon> {
+    icons_for(origins(&skills::list(folder)), icons)
+}
+
+/// The icon of each site in `origins`, keyed by host, as `icons` keeps it now.
+pub(crate) fn icons_for(origins: impl IntoIterator<Item = String>, icons: &Path) -> Vec<SiteIcon> {
     let mut sites: BTreeMap<String, SiteIcon> = BTreeMap::new();
-    for origin in origins(&skills::list(folder)) {
+    for origin in origins {
         let site = accounts::host(&origin);
         let (picture, reading) = match site_icons::kept(icons, &Source::Site(origin)) {
             Kept::Icon(path) => (std::fs::read(path).ok(), false),

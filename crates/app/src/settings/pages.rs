@@ -99,6 +99,11 @@ impl Pages {
         self
     }
 
+    /// The vault backing this PC's settings.
+    pub(crate) fn vault(&self) -> &Vault {
+        &self.vault
+    }
+
     /// The part `part` now.
     pub(crate) fn page(&self, part: SettingsPart) -> SettingsPage {
         self.worded(part, None)

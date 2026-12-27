@@ -43,6 +43,11 @@ function desk() {
       }
       return line.up;
     },
+    vault: () => false,
+    changeSecret: () => false,
+    forgetSecret: () => false,
+    changeSite: () => false,
+    unlinkSite: () => false,
     usage: () => false,
     watched: () => false,
     notices: () => false,

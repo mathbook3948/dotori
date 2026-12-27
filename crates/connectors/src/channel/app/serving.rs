@@ -430,6 +430,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let receiving = async {
         let mut parts = kept::OpenParts::new(own_out.clone());
         let mut skills = kept::OpenSkills::new(own_out.clone());
+        let mut vault = kept::OpenVault::new(own_out.clone());
         let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named, topic) = match said {
@@ -602,6 +603,50 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }) => {
                     if let Some(keeping) = &keeping {
                         parts.set(keeping, part, row, value, was).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Vault) => {
+                    if let Some(keeping) = &keeping {
+                        vault.open(keeping).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::ChangeSecret { name, hosts, value }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::ChangeSecret { name, hosts, value };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::ForgetSecret { name }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::ForgetSecret { name }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::ChangeSite {
+                    name,
+                    site,
+                    id,
+                    password,
+                    trusted,
+                }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::ChangeSite {
+                            name,
+                            site,
+                            id,
+                            password,
+                            trusted,
+                        };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::UnlinkSite { name }) => {
+                    if let Some(keeping) = &keeping {
+                        kept::answer(keeping, kept::Asked::UnlinkSite { name }, &own_out).await;
                     }
                     continue;
                 }

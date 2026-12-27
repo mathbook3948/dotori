@@ -12,6 +12,8 @@ import {
   type RoutineList,
   type SkillList,
   type TopicInfo,
+  type VaultList,
+  type VaultNote,
 } from "./link";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
@@ -79,6 +81,7 @@ import {
   SAMPLE_SITE_ICONS,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
+  SAMPLE_VAULT,
   sampleRoutines,
   sampleSkills,
   SAMPLE_ROUTINE_TOLD,
@@ -168,6 +171,9 @@ export function fakeLink(
   let skills: SkillList = pc.bare
     ? { ...SAMPLE_SKILLS, skills: [], broken: [] }
     : sampleSkills(pc.more);
+  let vault: VaultList = pc.bare
+    ? { ...SAMPLE_VAULT, items: [] }
+    : SAMPLE_VAULT;
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [] }
     : SAMPLE_MEMORY;
@@ -185,6 +191,11 @@ export function fakeLink(
   function listSkills(list: SkillList) {
     skills = list;
     return answer({ kind: "skills", list });
+  }
+
+  function listVault(list: VaultList) {
+    vault = { ...list, note: null };
+    return answer({ kind: "vault", list });
   }
 
   function listRoutines(list: RoutineList) {
@@ -729,6 +740,107 @@ export function fakeLink(
       return answer({
         kind: "settings",
         page: settingsPage(part, kept, note, pc.bare),
+      });
+    },
+    vault() {
+      if (!pc.bare) {
+        answer({ kind: "siteIcons", icons: SAMPLE_SITE_ICONS });
+      }
+      return listVault(vault);
+    },
+    changeSecret(name, hosts, value) {
+      const cleaned = hosts
+        .map((host) => host.trim().toLowerCase())
+        .filter((host) => host !== "");
+      const id = `secret:${name}`;
+      const found = vault.items.find(
+        (item) => item.kind === "secret" && item.name === name,
+      );
+      if (cleaned.length === 0 || cleaned.some((host) => !host.includes("."))) {
+        const note: VaultNote = {
+          item: id,
+          field: "hosts",
+          text: "api.example.com처럼 호스트 이름만 쉼표로 구분해 적어 주세요",
+        };
+        return answer({ kind: "vault", list: { ...vault, note } });
+      }
+      if (found?.kind === "secret") {
+        const existing = new Set(found.hosts);
+        if (
+          value.trim() === "" &&
+          cleaned.some((host) => !existing.has(host))
+        ) {
+          const note: VaultNote = {
+            item: id,
+            field: "value",
+            text: "새 주소를 추가하려면 값을 다시 입력해 주세요",
+          };
+          return answer({ kind: "vault", list: { ...vault, note } });
+        }
+      }
+      return listVault({
+        ...vault,
+        items: vault.items.map((item) =>
+          item.kind === "secret" && item.name === name
+            ? { ...item, hosts: cleaned }
+            : item,
+        ),
+      });
+    },
+    forgetSecret(name) {
+      return listVault({
+        ...vault,
+        items: vault.items.filter(
+          (item) => !(item.kind === "secret" && item.name === name),
+        ),
+      });
+    },
+    changeSite(name, site, id, _password, trusted) {
+      const label = site.trim();
+      if (label === "") {
+        const note: VaultNote = {
+          item: name,
+          field: "label",
+          text: "이름을 입력해 주세요",
+        };
+        return answer({ kind: "vault", list: { ...vault, note } });
+      }
+      const nextId = id.trim();
+      const target = vault.items.find(
+        (item) => item.kind === "site" && item.id === name,
+      );
+      return listVault({
+        ...vault,
+        items: vault.items.map((item) => {
+          if (item.kind !== "site") {
+            return item;
+          }
+          if (item.id === name) {
+            const allowTrust = trusted && (item.trusted || item.canTrust);
+            return {
+              ...item,
+              site: label,
+              username: nextId === "" ? null : nextId,
+              account: nextId === "" ? "아이디 없는 계정" : nextId,
+              trusted: allowTrust,
+              detail: allowTrust
+                ? "자동으로 로그인해요"
+                : "로그인할 때마다 승인을 요청해요",
+            };
+          }
+          if (target?.kind === "site" && item.host === target.host) {
+            return { ...item, site: label };
+          }
+          return item;
+        }),
+      });
+    },
+    unlinkSite(name) {
+      return listVault({
+        ...vault,
+        items: vault.items.filter(
+          (item) => !(item.kind === "site" && item.id === name),
+        ),
       });
     },
     watched: () => true,

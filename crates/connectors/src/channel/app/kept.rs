@@ -22,6 +22,8 @@ use dotori_link::window::ToWindow;
 use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
+use dotori_link::window::VaultList;
+use dotori_secret::Secret;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -75,6 +77,30 @@ pub trait Keeping: Send + Sync + 'static {
         value: &str,
         was: Option<&str>,
     ) -> SettingsPage;
+    /// The vault page now.
+    fn vault(&self) -> VaultList;
+    /// The icon of each linked site in the vault, as this PC keeps it now, without asking
+    /// anything.
+    fn vault_icons(&self) -> Vec<SiteIcon>;
+    /// Asks the linked sites in the vault that this PC keeps no icon of for their icons.
+    /// Blocks while it asks.
+    fn read_vault_icons(&self);
+    /// Changes a named secret in the vault, then the page, saying why when that did not take.
+    fn change_secret(&self, name: &str, hosts: &[String], value: &Secret<String>) -> VaultList;
+    /// Removes a named secret from the vault, then the page, saying why when that did not take.
+    fn forget_secret(&self, name: &str) -> VaultList;
+    /// Changes a linked site account in the vault, then the page, saying why when that did not
+    /// take.
+    fn change_site(
+        &self,
+        name: &str,
+        site: &str,
+        id: &str,
+        password: &Secret<String>,
+        trusted: bool,
+    ) -> VaultList;
+    /// Unlinks a site account from the vault, then the page, saying why when that did not take.
+    fn unlink_site(&self, name: &str) -> VaultList;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -87,15 +113,53 @@ impl std::fmt::Debug for dyn Keeping {
 pub(super) enum Asked {
     Glance,
     Routines,
-    Turn { id: String, on: bool },
-    Remove { id: String },
+    Turn {
+        id: String,
+        on: bool,
+    },
+    Remove {
+        id: String,
+    },
     Skills,
-    Skill { name: String },
-    RemoveSkill { name: String, base: String },
-    Memory { query: String },
-    Fact { id: String },
-    Usage { span: UsageSpan },
-    Past { id: String, toward: Toward },
+    Skill {
+        name: String,
+    },
+    RemoveSkill {
+        name: String,
+        base: String,
+    },
+    Memory {
+        query: String,
+    },
+    Fact {
+        id: String,
+    },
+    Usage {
+        span: UsageSpan,
+    },
+    Past {
+        id: String,
+        toward: Toward,
+    },
+    Vault,
+    ChangeSecret {
+        name: String,
+        hosts: Vec<String>,
+        value: Secret<String>,
+    },
+    ForgetSecret {
+        name: String,
+    },
+    ChangeSite {
+        name: String,
+        site: String,
+        id: String,
+        password: Secret<String>,
+        trusted: bool,
+    },
+    UnlinkSite {
+        name: String,
+    },
 }
 
 /// The search one window on another device runs. A search can take long, so it runs beside the
@@ -240,28 +304,73 @@ impl OpenSkills {
     }
 
     pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
-        self.asking = JoinSet::new();
-        let icons = worked(keeping, |keeping| keeping.skill_icons())
-            .await
-            .unwrap_or_default();
-        let waiting = icons.iter().any(|icon| icon.reading);
-        say_icons(&self.out, icons);
-        answer(keeping, Asked::Skills, &self.out).await;
-        if waiting {
-            let (keeping, out) = (Arc::clone(keeping), self.out.clone());
-            self.asking.spawn(async move {
-                let read = worked(&keeping, |keeping| {
-                    keeping.read_skill_icons();
-                    keeping.skill_icons()
-                });
-                if let Some(mut icons) = read.await {
-                    for icon in &mut icons {
-                        icon.reading = false;
-                    }
-                    say_icons(&out, icons);
-                }
-            });
+        open_with_icons(
+            &mut self.asking,
+            &self.out,
+            keeping,
+            Asked::Skills,
+            Keeping::skill_icons,
+            Keeping::read_skill_icons,
+        )
+        .await;
+    }
+}
+
+/// The vault page one window on another device has open, with the same cached-then-fetched site
+/// icon delivery as [`OpenSkills`].
+pub(super) struct OpenVault {
+    out: mpsc::UnboundedSender<String>,
+    asking: JoinSet<()>,
+}
+
+impl OpenVault {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            asking: JoinSet::new(),
         }
+    }
+
+    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
+        open_with_icons(
+            &mut self.asking,
+            &self.out,
+            keeping,
+            Asked::Vault,
+            Keeping::vault_icons,
+            Keeping::read_vault_icons,
+        )
+        .await;
+    }
+}
+
+async fn open_with_icons(
+    asking: &mut JoinSet<()>,
+    out: &mpsc::UnboundedSender<String>,
+    keeping: &Arc<dyn Keeping>,
+    asked: Asked,
+    current: fn(&dyn Keeping) -> Vec<SiteIcon>,
+    read: fn(&dyn Keeping),
+) {
+    *asking = JoinSet::new();
+    let icons = worked(keeping, current).await.unwrap_or_default();
+    let waiting = icons.iter().any(|icon| icon.reading);
+    say_icons(out, icons);
+    answer(keeping, asked, out).await;
+    if waiting {
+        let (keeping, out) = (Arc::clone(keeping), out.clone());
+        asking.spawn(async move {
+            let fetched = worked(&keeping, move |keeping| {
+                read(keeping);
+                current(keeping)
+            });
+            if let Some(mut icons) = fetched.await {
+                for icon in &mut icons {
+                    icon.reading = false;
+                }
+                say_icons(&out, icons);
+            }
+        });
     }
 }
 
@@ -359,6 +468,27 @@ pub(super) async fn answer(
             run: keeping.past(&id, toward),
             id,
             toward,
+        },
+        Asked::Vault => ToWindow::VaultListed {
+            list: keeping.vault(),
+        },
+        Asked::ChangeSecret { name, hosts, value } => ToWindow::VaultListed {
+            list: keeping.change_secret(&name, &hosts, &value),
+        },
+        Asked::ForgetSecret { name } => ToWindow::VaultListed {
+            list: keeping.forget_secret(&name),
+        },
+        Asked::ChangeSite {
+            name,
+            site,
+            id,
+            password,
+            trusted,
+        } => ToWindow::VaultListed {
+            list: keeping.change_site(&name, &site, &id, &password, trusted),
+        },
+        Asked::UnlinkSite { name } => ToWindow::VaultListed {
+            list: keeping.unlink_site(&name),
         },
     })
     .await;

@@ -9,6 +9,8 @@ import { Page } from "../page/Page";
 import { Group, PreviewRow } from "../page/Rows";
 import { placed, spacing, useScheme } from "../theme";
 import { USAGE } from "../usage/where";
+import { vault as vaultStore } from "../vault";
+import { VAULT } from "../vault/where";
 import { filled, words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
 import { SettingRow } from "./PartPage";
@@ -48,7 +50,7 @@ type Pages = {
   readonly instructions: SettingsPage | null;
   readonly model: SettingsPage | null;
   readonly connectors: SettingsPage | null;
-  readonly vault: SettingsPage | null;
+  readonly vaultCount: number | null;
 };
 
 function useShown(part: SettingsPart): SettingsPage | null {
@@ -61,7 +63,10 @@ export function IndexPage() {
   const instructions = useShown("instructions");
   const model = useShown("model");
   const connectors = useShown("connectors");
-  const vault = useShown("vault");
+  const { list: keptVault } = useSyncExternalStore(
+    vaultStore.subscribe,
+    vaultStore.snapshot,
+  );
   const { choosing: asked } = useLocalSearchParams<{ choosing?: string }>();
   const [choosing, setChoosing] = useState<string | null>(asked ?? null);
   return (
@@ -75,7 +80,7 @@ export function IndexPage() {
               instructions,
               model,
               connectors,
-              vault,
+              vaultCount: keptVault === null ? null : keptVault.items.length,
             }}
             away={away}
             choosing={choosing}
@@ -129,9 +134,9 @@ function opens(id: string, label: string, value: string, to: Href): Item {
 function shelvesOf(pages: Pages): readonly Shelf[] {
   const instructionsRow = pages.instructions?.rows.at(0);
   const kept =
-    pages.vault === null
+    pages.vaultCount === null
       ? ""
-      : filled(words.keptCount, { count: String(pages.vault.rows.length) });
+      : filled(words.keptCount, { count: String(pages.vaultCount) });
   const shelves: readonly Shelf[] = [
     {
       id: "assistant",
@@ -180,7 +185,7 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
                 settingFor("connectors"),
               ),
             ]),
-        opens("vault", words.partVault, kept, settingFor("vault")),
+        opens("vault", words.partVault, kept, VAULT),
         opens("about", words.partAbout, "", ABOUT),
       ],
     },

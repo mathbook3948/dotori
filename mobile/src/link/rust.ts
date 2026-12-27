@@ -51,6 +51,10 @@ import {
   TopicInfo,
   Speaker,
   Undo,
+  VaultField,
+  VaultItem,
+  VaultList,
+  VaultNote,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
 import { DEVICE, deviceOf, PC, pcsOf, SEAL, sealOf, type Vault } from "./vault";
@@ -572,6 +576,9 @@ export function heardEvent(
   if (field(said, "kind") === "skills_listed") {
     return { kind: "skills", list: skillListOf(field(said, "list")) };
   }
+  if (field(said, "kind") === "vault_listed") {
+    return { kind: "vault", list: vaultListOf(field(said, "list")) };
+  }
   if (field(said, "kind") === "site_icons") {
     return { kind: "siteIcons", icons: siteIconsOf(said) };
   }
@@ -820,6 +827,41 @@ export function setSettingLine(
       ? { kind: "set_setting", part, row, value }
       : { kind: "set_setting", part, row, value, was },
   );
+}
+
+export const VAULT = JSON.stringify({ kind: "vault" });
+
+export function changeSecretLine(
+  name: string,
+  hosts: readonly string[],
+  value: string,
+): string {
+  return JSON.stringify({ kind: "change_secret", name, hosts, value });
+}
+
+export function forgetSecretLine(name: string): string {
+  return JSON.stringify({ kind: "forget_secret", name });
+}
+
+export function changeSiteLine(
+  name: string,
+  site: string,
+  id: string,
+  password: string,
+  trusted: boolean,
+): string {
+  return JSON.stringify({
+    kind: "change_site",
+    name,
+    site,
+    id,
+    password,
+    trusted,
+  });
+}
+
+export function unlinkSiteLine(name: string): string {
+  return JSON.stringify({ kind: "unlink_site", name });
 }
 
 const PARTS: readonly SettingsPart[] = [
@@ -1111,6 +1153,83 @@ function skillListOf(said: unknown): SkillList {
   };
 }
 
+const VAULT_FIELDS: readonly VaultField[] = ["hosts", "value", "label", "id"];
+
+function vaultFieldOf(said: unknown): VaultField | null {
+  return VAULT_FIELDS.find((named) => named === said) ?? null;
+}
+
+function vaultNoteOf(said: unknown): VaultNote | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const text = wordOrNull(said, "text");
+  return text === null
+    ? null
+    : {
+        item: wordOrNull(said, "item"),
+        field: vaultFieldOf(field(said, "field")),
+        text,
+      };
+}
+
+function vaultItemOf(row: object): VaultItem | null {
+  const kind = field(row, "kind");
+  const id = wordOrNull(row, "id");
+  if (id === null) {
+    return null;
+  }
+  if (kind === "secret") {
+    const name = wordOrNull(row, "name");
+    const hostsRaw: unknown = field(row, "hosts");
+    const hosts = Array.isArray(hostsRaw)
+      ? hostsRaw.filter((host): host is string => typeof host === "string")
+      : [];
+    return name === null
+      ? null
+      : {
+          kind: "secret",
+          id,
+          name,
+          hosts,
+          label: wordOf(row, "label"),
+          detail: wordOf(row, "detail"),
+        };
+  }
+  if (kind === "site") {
+    const site = wordOrNull(row, "site");
+    const host = wordOrNull(row, "host");
+    return site === null || host === null
+      ? null
+      : {
+          kind: "site",
+          id,
+          site,
+          host,
+          username: wordOrNull(row, "username"),
+          account: wordOf(row, "account"),
+          detail: wordOf(row, "detail"),
+          trusted: field(row, "trusted") === true,
+          canTrust: field(row, "can_trust") === true,
+        };
+  }
+  return null;
+}
+
+function vaultListOf(said: unknown): VaultList {
+  const list = typeof said === "object" && said !== null ? said : {};
+  return {
+    about: wordOf(list, "about"),
+    items: listed(list, "items").flatMap((row) => {
+      const parsed = vaultItemOf(row);
+      return parsed === null ? [] : [parsed];
+    }),
+    empty: wordOf(list, "empty"),
+    noMatch: wordOf(list, "no_match"),
+    note: vaultNoteOf(field(list, "note")),
+  };
+}
+
 const SPANS: readonly UsageSpan[] = ["today", "week", "month", "all"];
 
 function spanOf(said: unknown): UsageSpan {
@@ -1362,6 +1481,21 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     setSetting(part, row, value, was) {
       return line.say(setSettingLine(part, row, value, was));
+    },
+    vault() {
+      return line.say(VAULT);
+    },
+    changeSecret(name, hosts, value) {
+      return line.say(changeSecretLine(name, hosts, value));
+    },
+    forgetSecret(name) {
+      return line.say(forgetSecretLine(name));
+    },
+    changeSite(name, site, id, password, trusted) {
+      return line.say(changeSiteLine(name, site, id, password, trusted));
+    },
+    unlinkSite(name) {
+      return line.say(unlinkSiteLine(name));
     },
     watched(watched, topic = null) {
       return line.say(watchedLine(watched, topic));
