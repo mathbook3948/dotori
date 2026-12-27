@@ -8,3 +8,4 @@ pub(crate) mod outcome;
 pub(crate) mod routines;
 pub(crate) mod skills;
 pub(crate) mod usage;
+pub(crate) mod vault;

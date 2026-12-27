@@ -82,6 +82,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Kept { .. }
         | ToWindow::Taken { .. }
         | ToWindow::SettingsShown { .. }
+        | ToWindow::VaultListed { .. }
         | ToWindow::Persona { .. }
         | ToWindow::Pcs { .. }
         | ToWindow::Topics { .. }

@@ -2197,6 +2197,61 @@ impl Keeping for Shelf {
             late: false,
         }
     }
+
+    fn vault(&self) -> dotori_link::window::VaultList {
+        dotori_link::window::VaultList {
+            about: String::from("Encrypted"),
+            items: vec![dotori_link::window::VaultItem::Site {
+                id: String::from("site:https://shop.example.com#1"),
+                site: String::from("Shop"),
+                host: String::from("shop.example.com"),
+                username: Some(String::from("alice")),
+                account: String::from("alice"),
+                detail: String::from("Asks"),
+                trusted: false,
+                can_trust: true,
+            }],
+            empty: String::from("Empty"),
+            no_match: String::from("No matches"),
+            note: None,
+        }
+    }
+
+    fn vault_icons(&self) -> Vec<SiteIcon> {
+        self.skill_icons()
+    }
+
+    fn read_vault_icons(&self) {
+        self.read_skill_icons();
+    }
+
+    fn change_secret(
+        &self,
+        _: &str,
+        _: &[String],
+        _: &dotori_secret::Secret<String>,
+    ) -> dotori_link::window::VaultList {
+        self.vault()
+    }
+
+    fn forget_secret(&self, _: &str) -> dotori_link::window::VaultList {
+        self.vault()
+    }
+
+    fn change_site(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &dotori_secret::Secret<String>,
+        _: bool,
+    ) -> dotori_link::window::VaultList {
+        self.vault()
+    }
+
+    fn unlink_site(&self, _: &str) -> dotori_link::window::VaultList {
+        dotori_link::window::VaultList::default()
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -2909,4 +2964,39 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
         .expect("pushed");
     assert_eq!(incoming.topic.as_deref(), Some("t1"));
     assert_eq!(incoming.place.as_str(), "t1");
+}
+
+#[tokio::test]
+async fn a_phone_hears_vault_icons_and_changes() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+
+    assert!(window.say(&FromWindow::Vault));
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("expected initial site icons before vault list");
+    };
+    assert_eq!(icons.len(), 1);
+    assert!(icons[0].reading);
+
+    let Some(ToWindow::VaultListed { list }) = heard(&window).await else {
+        panic!("expected vault list");
+    };
+    assert_eq!(list.items.len(), 1);
+
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("expected refreshed site icons");
+    };
+    assert!(!icons[0].reading);
+    assert!(icons[0].picture.is_some());
+
+    assert!(window.say(&FromWindow::UnlinkSite {
+        name: String::from("site:https://shop.example.com#1"),
+    }));
+    let Some(ToWindow::VaultListed { list }) = heard(&window).await else {
+        panic!("expected updated vault list after unlink");
+    };
+    assert!(list.items.is_empty());
 }

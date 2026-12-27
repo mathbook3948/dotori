@@ -23,7 +23,9 @@ use dotori_link::window::SkillPage;
 use dotori_link::window::Toward;
 use dotori_link::window::UsageReport;
 use dotori_link::window::UsageSpan;
+use dotori_link::window::VaultList;
 use dotori_memory::Memory;
+use dotori_secret::Secret;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::civil::DateTime;
@@ -43,6 +45,7 @@ use super::routines::coming_at;
 use super::routines::next_at;
 use super::skills;
 use super::usage;
+use super::vault;
 
 const LISTED: usize = 3;
 const FACTS: usize = 2;
@@ -304,6 +307,45 @@ impl Keeping for Keeper {
         was: Option<&str>,
     ) -> SettingsPage {
         self.pages.set(part, row, value, was)
+    }
+
+    fn vault(&self) -> VaultList {
+        vault::listed(self.pages.vault(), None)
+    }
+
+    fn vault_icons(&self) -> Vec<SiteIcon> {
+        vault::icons(self.pages.vault(), &self.icons)
+    }
+
+    fn read_vault_icons(&self) {
+        let wanted: Vec<Source> = vault::origins(self.pages.vault())
+            .into_iter()
+            .map(Source::Site)
+            .collect();
+        (self.read_icons)(&self.icons, &wanted);
+    }
+
+    fn change_secret(&self, name: &str, hosts: &[String], value: &Secret<String>) -> VaultList {
+        vault::change_secret(self.pages.vault(), name, hosts, value)
+    }
+
+    fn forget_secret(&self, name: &str) -> VaultList {
+        vault::forget_secret(self.pages.vault(), name)
+    }
+
+    fn change_site(
+        &self,
+        name: &str,
+        site: &str,
+        id: &str,
+        password: &Secret<String>,
+        trusted: bool,
+    ) -> VaultList {
+        vault::change_site(self.pages.vault(), name, site, id, password, trusted)
+    }
+
+    fn unlink_site(&self, name: &str) -> VaultList {
+        vault::unlink_site(self.pages.vault(), name)
     }
 }
 
