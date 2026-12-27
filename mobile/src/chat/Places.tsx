@@ -8,9 +8,9 @@ import {
 } from "react";
 import { useRouter, type Href } from "expo-router";
 import {
+  FlatList,
   Keyboard,
   Pressable,
-  ScrollView,
   Text,
   TextInput,
   View,
@@ -251,29 +251,31 @@ export function Places({
                     <Ionicons name="search" size={ICON} color={palette.text} />
                   </Pressable>
                 </View>
-                <ScrollView
+                <FlatList
                   testID="places-list"
+                  data={PLACES}
+                  keyExtractor={(place) => place.id}
                   style={styles.placesList}
                   contentContainerStyle={styles.placesListContent}
                   bounces={false}
                   alwaysBounceVertical={false}
                   showsVerticalScrollIndicator={false}
-                >
-                  <TopicsSection
-                    connected={connected}
-                    defaultTitle={look.name}
-                    topic={topic}
-                    topics={topics}
-                    defaultUnread={defaultUnread}
-                    onAdd={() => setAdding(connected)}
-                    onSelect={selectTopic}
-                    onRemove={setRemoving}
-                    styles={styles}
-                    scheme={scheme}
-                  />
-                  {PLACES.map((place) => (
+                  ListHeaderComponent={
+                    <TopicsSection
+                      connected={connected}
+                      defaultTitle={look.name}
+                      topic={topic}
+                      topics={topics}
+                      defaultUnread={defaultUnread}
+                      onAdd={() => setAdding(connected)}
+                      onSelect={selectTopic}
+                      onRemove={setRemoving}
+                      styles={styles}
+                      scheme={scheme}
+                    />
+                  }
+                  renderItem={({ item: place }) => (
                     <Pressable
-                      key={place.id}
                       testID={`place-${place.id}`}
                       accessibilityRole="button"
                       onPress={going(() => place.to)}
@@ -286,8 +288,8 @@ export function Places({
                       />
                       <Text style={styles.placeText}>{words[place.name]}</Text>
                     </Pressable>
-                  ))}
-                </ScrollView>
+                  )}
+                />
                 <View style={styles.placesFoot}>
                   <Pressable
                     testID="place-settings"
