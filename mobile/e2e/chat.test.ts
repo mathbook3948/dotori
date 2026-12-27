@@ -1689,3 +1689,31 @@ test("a bubble that wraps is as wide as its widest line, at every phone width", 
     }
   }
 }, 15_000);
+
+test("the topic add, default checkmark, and remove icons line up on the right edge", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await settledBox(page.getByTestId("places"));
+  await page.getByTestId("topic-add").click();
+  await page.getByTestId("topic-add-input").fill("여행");
+  await page.getByTestId("topic-add-submit").click();
+  await page.getByTestId("places").waitFor({ state: "detached" });
+  await page.getByTestId("menu").click();
+  await settledBox(page.getByTestId("places"));
+  await page.getByTestId("topic-row-topic-1").waitFor();
+  await page.getByTestId("topic-default").click();
+  await page.getByTestId("places").waitFor({ state: "detached" });
+  await page.getByTestId("menu").click();
+  await settledBox(page.getByTestId("places"));
+  await page.getByTestId("topic-default-mark").waitFor();
+  await page.getByTestId("topic-remove-topic-1").waitFor();
+  const find = await settledBox(page.getByTestId("place-find"));
+  const add = await settledBox(page.getByTestId("topic-add"));
+  const mark = await settledBox(page.getByTestId("topic-default-mark"));
+  const remove = await settledBox(page.getByTestId("topic-remove-topic-1"));
+  const center = (box: { readonly x: number; readonly width: number }) =>
+    box.x + box.width / 2;
+  expect(Math.abs(center(add) - center(find))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(center(mark) - center(add))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(center(remove) - center(add))).toBeLessThanOrEqual(0.5);
+}, 15_000);
