@@ -190,6 +190,7 @@ impl Settings {
             ModelSettings::Openai {
                 base_url,
                 max_tokens,
+                effort,
                 ..
             } => {
                 let api_key = key(OPENAI_KEY).ok_or_else(|| ModelError::MissingKey {
@@ -202,6 +203,7 @@ impl Settings {
                 }
                 config.max_tokens = *max_tokens;
                 config.context_window = context_window;
+                config.effort.clone_from(effort);
                 config.system = system.to_owned();
                 config.meter = meter;
                 Ok(Arc::new(
@@ -211,12 +213,14 @@ impl Settings {
             ModelSettings::OpenaiCompatible {
                 base_url,
                 max_tokens,
+                effort,
                 ..
             } => {
                 let mut config = OpenAiCompatibleConfig::new(base_url.clone(), id.to_owned());
                 config.api_key = key(MODEL_KEY);
                 config.max_tokens = *max_tokens;
                 config.context_window = context_window;
+                config.effort.clone_from(effort);
                 config.system = system.to_owned();
                 config.meter = meter;
                 Ok(Arc::new(

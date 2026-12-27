@@ -40,10 +40,39 @@ fn another_provider_offers_only_what_it_lists_and_the_summary_can_follow_the_cha
 
 #[test]
 fn the_usual_effort_depends_on_the_model() {
-    assert_eq!(values(&efforts("", ""))[1], "");
-    assert_eq!(values(&efforts("claude-sonnet-5-5", ""))[2], "");
-    assert_eq!(values(&efforts("claude-opus-5-5", "high"))[1], "");
-    assert_eq!(efforts("claude-opus-5-5", "high").chosen, "high");
+    let claude = Provider::Anthropic;
+    assert_eq!(values(&efforts(claude, "", ""))[1], "");
+    assert_eq!(values(&efforts(claude, "claude-sonnet-5-5", ""))[2], "");
+    assert_eq!(values(&efforts(claude, "claude-opus-5-5", "high"))[1], "");
+    assert_eq!(efforts(claude, "claude-opus-5-5", "high").chosen, "high");
+}
+
+#[test]
+fn openai_and_compatible_efforts_start_with_the_server_default_and_preserve_unknowns() {
+    let openai = efforts(Provider::Openai, "gpt-6", "");
+    assert_eq!(
+        values(&openai),
+        ["", "none", "minimal", "low", "medium", "high", "xhigh"]
+    );
+    assert!(!openai.all[0].default);
+    assert_eq!(openai.chosen, "");
+    assert_eq!(openai.shown(), Some(words().settings.server_chooses));
+
+    let compatible = efforts(Provider::OpenaiCompatible, "qwen3", "none");
+    assert_eq!(
+        values(&compatible),
+        [
+            "", "none", "minimal", "low", "medium", "high", "xhigh", "max"
+        ]
+    );
+    assert!(!compatible.all[0].default);
+    assert_eq!(compatible.chosen, "none");
+    assert_eq!(compatible.shown(), Some(words().settings.efforts.none));
+
+    let custom = efforts(Provider::Openai, "gpt-6", "max");
+    assert!(custom.unnamed);
+    assert_eq!(values(&custom)[..3], ["", "max", "none"]);
+    assert_eq!(custom.shown(), Some("max"));
 }
 
 #[test]

@@ -46,6 +46,8 @@ pub struct OpenAiCompatibleConfig {
     pub max_tokens: Option<u32>,
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
+    /// How hard the model thinks, such as `none`, `low`, or `high`. `None` leaves the server default.
+    pub effort: Option<String>,
     pub system: String,
     /// Where the tokens of each answered call are counted. `None` counts nothing.
     pub meter: Option<Arc<dyn Meter>>,
@@ -59,6 +61,7 @@ impl OpenAiCompatibleConfig {
             api_key: None,
             max_tokens: None,
             context_window: None,
+            effort: None,
             system: String::from(DEFAULT_SYSTEM),
             meter: None,
         }

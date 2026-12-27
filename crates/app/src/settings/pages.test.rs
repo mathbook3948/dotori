@@ -193,6 +193,7 @@ fn an_openai_model_cannot_be_left_empty() {
             max_tokens: None,
             context_window: None,
             summary_context_window: None,
+            effort: None,
             summary_model: None,
         };
     })

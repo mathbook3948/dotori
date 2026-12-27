@@ -122,29 +122,22 @@ impl SettingsView {
                 &self.max_tokens,
                 self.alarmed(&self.max_tokens),
             ));
-        let fields = div().flex().flex_col().gap_4();
-        let fields = if !self.provider.has_effort() {
-            fields
-                .child(address)
-                .child(model)
-                .child(summary)
-                .child(key)
-                .child(capacity)
-        } else {
-            let effort = form::row(
-                theme,
-                words.effort,
-                self.effort_picker(theme, window, cx, Sits::Settings),
-                [form::about(words.effort_hint)],
-            );
-            fields
-                .child(address)
-                .child(model)
-                .child(summary)
-                .child(key)
-                .child(effort)
-                .child(capacity)
-        };
+        let effort = form::row(
+            theme,
+            words.effort,
+            self.effort_picker(theme, window, cx, Sits::Settings),
+            [form::about(words.effort_hint)],
+        );
+        let fields = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(address)
+            .child(model)
+            .child(summary)
+            .child(key)
+            .child(effort)
+            .child(capacity);
         let chat = (!self.chat_kinds().is_empty()).then(|| {
             form::row(
                 theme,

@@ -168,12 +168,50 @@ function searchRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
   ];
 }
 
+function effortOptions(
+  provider: string,
+  chosen: string,
+  say: Say,
+): readonly SettingsOption[] {
+  const options: readonly SettingsOption[] =
+    provider === "anthropic"
+      ? [
+          { id: "low", label: say("낮음", "Low") },
+          { id: "", label: say("보통", "Medium") },
+          { id: "high", label: say("높음", "High") },
+          { id: "xhigh", label: say("매우 높음", "Extra high") },
+          { id: "max", label: say("최대", "Max") },
+        ]
+      : [
+          { id: "", label: say("서버 기본값", "Server default") },
+          { id: "none", label: say("없음", "None") },
+          { id: "minimal", label: say("최소", "Minimal") },
+          { id: "low", label: say("낮음", "Low") },
+          { id: "medium", label: say("보통", "Medium") },
+          { id: "high", label: say("높음", "High") },
+          { id: "xhigh", label: say("매우 높음", "Extra high") },
+          ...(provider === "openai"
+            ? []
+            : [{ id: "max", label: say("최대", "Max") }]),
+        ];
+  if (chosen === "" || options.some((option) => option.id === chosen)) {
+    return options;
+  }
+  const at = provider === "anthropic" ? 0 : 1;
+  return [
+    ...options.slice(0, at),
+    { id: chosen, label: chosen },
+    ...options.slice(at),
+  ];
+}
+
 function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
   const provider = kept["provider"] ?? "anthropic";
   const claude = provider === "anthropic";
   const models = claude ? CLAUDE_MODELS : SERVED;
   const choose = say("모델을 선택해 주세요", "Choose a model");
   const usual = say("서버 기본값", "Server default");
+  const effort = kept["effort"] ?? "";
   return [
     row(
       "provider",
@@ -223,21 +261,11 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       kind: "secret",
       set: (kept["api_key"] ?? "") !== "",
     }),
-    ...(claude
-      ? [
-          row(
-            "effort",
-            say("추론 강도", "Reasoning effort"),
-            choice(kept["effort"] ?? "", [
-              { id: "low", label: say("낮음", "Low") },
-              { id: "", label: say("보통", "Medium") },
-              { id: "high", label: say("높음", "High") },
-              { id: "xhigh", label: say("매우 높음", "Extra high") },
-              { id: "max", label: say("최대", "Max") },
-            ]),
-          ),
-        ]
-      : []),
+    row(
+      "effort",
+      say("추론 강도", "Reasoning effort"),
+      choice(effort, effortOptions(provider, effort, say)),
+    ),
     row(
       "context_window",
       say("컨텍스트 크기", "Context window"),

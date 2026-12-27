@@ -166,14 +166,12 @@ impl Pages {
             },
         ));
         rows.push(row(API_KEY, said.api_key, self.secret(provider.key_name())));
-        if provider.has_effort() {
-            let effort = form.effort.clone().unwrap_or_default();
-            rows.push(row(
-                EFFORT,
-                said.effort,
-                choice(choices::efforts(&model, &effort), ""),
-            ));
-        }
+        let effort = form.effort.clone().unwrap_or_default();
+        rows.push(row(
+            EFFORT,
+            said.effort,
+            choice(choices::efforts(provider, &model, &effort), ""),
+        ));
         rows.push(row(
             CONTEXT_WINDOW,
             said.context_window,

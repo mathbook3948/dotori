@@ -56,6 +56,8 @@ pub struct OpenAiConfig {
     pub max_tokens: Option<u32>,
     /// The model's context window in tokens. `None` carries the default amount of conversation.
     pub context_window: Option<u32>,
+    /// How hard the model thinks, such as `none`, `low`, or `high`. `None` leaves the API default.
+    pub effort: Option<String>,
     pub system: String,
     /// Where the tokens of each answered call are counted. `None` counts nothing.
     pub meter: Option<Arc<dyn Meter>>,
@@ -69,6 +71,7 @@ impl OpenAiConfig {
             base_url: String::from(DEFAULT_BASE_URL),
             max_tokens: None,
             context_window: None,
+            effort: None,
             system: String::from(DEFAULT_SYSTEM),
             meter: None,
         }
@@ -278,6 +281,14 @@ fn body_of(
     body["tools"] = json!(tools);
     body["parallel_tool_calls"] = json!(true);
     body["include"] = json!(["reasoning.encrypted_content"]);
+    if let Some(effort) = config
+        .effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|effort| !effort.is_empty())
+    {
+        body["reasoning"] = json!({ "effort": effort });
+    }
     Ok(body)
 }
 

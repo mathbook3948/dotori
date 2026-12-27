@@ -41,11 +41,7 @@ impl SettingsView {
             max_tokens: typed_count(&self.max_tokens, LARGEST_MAX_TOKENS, cx)
                 .ok()
                 .flatten(),
-            effort: self
-                .provider
-                .has_effort()
-                .then(|| typed(&self.effort, cx))
-                .flatten(),
+            effort: typed(&self.effort, cx),
         }
     }
 

@@ -152,7 +152,8 @@ impl SettingsView {
         };
         picker.sits = sits;
         let empty = picker.picks.is_empty();
-        let unchosen = picker.chosen.is_empty() && !picker.picks.iter().any(|pick| pick.default);
+        let unchosen =
+            picker.chosen.is_empty() && !picker.picks.iter().any(|pick| pick.value.is_empty());
         let drawn = self.drawn.clone();
         let input = picker.input.clone();
         let editable = input.is_some();
@@ -165,17 +166,11 @@ impl SettingsView {
             (false, false) => Outline::Clear,
         };
         let text = match &input {
-            Some(input)
-                if editing
-                    || (picker.chosen.is_empty()
-                        && !picker.picks.iter().any(|pick| pick.default)) =>
-            {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(input.clone())
-                    .into_any_element()
-            }
+            Some(input) if editing || unchosen => div()
+                .flex_1()
+                .min_w_0()
+                .child(input.clone())
+                .into_any_element(),
             Some(_) => {
                 let focus = input
                     .as_ref()
