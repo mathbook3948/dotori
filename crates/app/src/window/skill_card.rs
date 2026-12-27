@@ -85,16 +85,6 @@ pub(crate) fn skill_view(theme: &Theme, id: u64, card: &SkillCard, pen: &Pen) ->
             ),
         ));
     }
-    if !card.skipped.is_empty() {
-        view = view.child(labelled(
-            theme,
-            chat.skill_skipped_field,
-            div()
-                .text_xs()
-                .text_color(theme.muted)
-                .child(prose_in(&card.skipped.join(", "), Some(pen))),
-        ));
-    }
     view
 }
 

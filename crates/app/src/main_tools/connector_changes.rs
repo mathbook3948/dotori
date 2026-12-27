@@ -51,16 +51,21 @@ pub(crate) const MUTATING: [&str; 3] = [ADD, EDIT, REMOVE];
 /// Card field keys for connector approval cards.
 pub(crate) mod shown {
     pub(crate) const NAME: &str = "connector_name";
-    pub(crate) const KIND: &str = "connector_kind";
     pub(crate) const DESCRIPTION: &str = "connector_description";
+    pub(crate) const ACCESS: &str = "connector_access";
     pub(crate) const HOSTS: &str = "connector_hosts";
     pub(crate) const SECRETS: &str = "connector_secrets";
-    pub(crate) const TOOLS: &str = "connector_tools";
-    pub(crate) const TEST: &str = "connector_test";
     pub(crate) const NOTE: &str = "connector_note";
     pub(crate) const ASKED: &str = "connector_asked";
     pub(crate) const SAVED: &str = "connector_saved";
     pub(crate) const BASE_HASH: &str = "connector_base_hash";
+}
+
+/// Canonical access level values carried in [`shown::ACCESS`].
+pub(crate) mod access {
+    pub(crate) const READ_ONLY: &str = "read_only";
+    pub(crate) const WRITE: &str = "write";
+    pub(crate) const READ_WRITE: &str = "read_write";
 }
 
 /// Which connector runtimes need a synchronous reload after a chat mutation.
@@ -109,7 +114,6 @@ enum RemoveTarget {
     Script {
         name: String,
         description: String,
-        hosts: Vec<String>,
         snapshot: String,
     },
 }
@@ -559,14 +563,13 @@ impl ConnectorTools {
                 && let Some(raw) = connectors.read_file_checked(&name)?
             {
                 let snapshot = file::fingerprint(&raw);
-                let (description, hosts) = match file::parse(&raw) {
-                    Ok(meta) => (meta.description, meta.hosts),
-                    Err(error) => (format!("(broken file: {error})"), Vec::new()),
+                let description = match file::parse(&raw) {
+                    Ok(meta) => meta.description,
+                    Err(_) => String::new(),
                 };
                 return Ok(RemoveTarget::Script {
                     name,
                     description,
-                    hosts,
                     snapshot,
                 });
             }
@@ -789,41 +792,29 @@ fn parse_test(given: Option<&Value>) -> Result<Option<TrialSpec>, String> {
     Ok(Some(TrialSpec { tool, input }))
 }
 
+fn access_level(tools: &[file::ToolDef]) -> &'static str {
+    let has_read = tools.iter().any(|t| t.read_only);
+    let has_write = tools.iter().any(|t| !t.read_only);
+    match (has_read, has_write) {
+        (true, false) => access::READ_ONLY,
+        (false, true) => access::WRITE,
+        _ => access::READ_WRITE,
+    }
+}
+
 fn write_card(prepared: &PreparedWrite) -> Map<String, Value> {
     let meta = &prepared.draft.meta;
-    let chat = &words().chat;
     let mut fields = Map::new();
     fields.insert(String::from(shown::NAME), json!(meta.name));
     fields.insert(String::from(shown::DESCRIPTION), json!(meta.description));
+    fields.insert(
+        String::from(shown::ACCESS),
+        json!(access_level(&meta.tools)),
+    );
     fields.insert(String::from(shown::HOSTS), json!(meta.hosts));
     if !prepared.lent.is_empty() {
-        let lines: Vec<String> = prepared
-            .lent
-            .iter()
-            .map(|lent| (chat.grant_line)(&lent.name, &lent.hosts.join(", ")))
-            .collect();
+        let lines = crate::asked::vault_lines(&prepared.lent, &meta.hosts);
         fields.insert(String::from(shown::SECRETS), json!(lines));
-    }
-    let tool_lines: Vec<String> = meta
-        .tools
-        .iter()
-        .map(|t| {
-            let badge = if t.read_only {
-                chat.connector_tool_read_only
-            } else {
-                chat.connector_tool_write
-            };
-            format!("{} ({}) - {}", t.name, badge, t.description)
-        })
-        .collect();
-    fields.insert(String::from(shown::TOOLS), json!(tool_lines));
-    if let Some(trial) = &prepared.test {
-        let shown_input =
-            serde_json::to_string(&trial.input).unwrap_or_else(|_| String::from("{}"));
-        fields.insert(
-            String::from(shown::TEST),
-            json!(format!("{}({})", trial.tool, shown_input)),
-        );
     }
     fields.insert(String::from(shown::SAVED), json!(prepared.draft.source));
     if let Some(base_hash) = &prepared.draft.base_hash {
@@ -838,22 +829,6 @@ fn remove_card(target: &RemoveTarget) -> Map<String, Value> {
     match target {
         RemoveTarget::Mcp { server, snapshot } => {
             fields.insert(String::from(shown::NAME), json!(server.name));
-            let place = server
-                .url
-                .clone()
-                .or_else(|| server.command.clone())
-                .unwrap_or_else(|| {
-                    server
-                        .parts
-                        .iter()
-                        .map(|p| p.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                });
-            fields.insert(
-                String::from(shown::KIND),
-                json!(format!("{} ({})", chat.connector_kind_mcp, place)),
-            );
             fields.insert(
                 String::from(shown::NOTE),
                 json!(chat.connector_remove_mcp_note),
@@ -863,16 +838,11 @@ fn remove_card(target: &RemoveTarget) -> Map<String, Value> {
         RemoveTarget::Script {
             name,
             description,
-            hosts,
             snapshot,
         } => {
             fields.insert(String::from(shown::NAME), json!(name));
-            fields.insert(String::from(shown::KIND), json!(chat.connector_kind_custom));
             if !description.is_empty() {
                 fields.insert(String::from(shown::DESCRIPTION), json!(description));
-            }
-            if !hosts.is_empty() {
-                fields.insert(String::from(shown::HOSTS), json!(hosts));
             }
             fields.insert(
                 String::from(shown::NOTE),

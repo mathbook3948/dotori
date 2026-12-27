@@ -292,13 +292,18 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
         )
         .await;
     assert_eq!(fields[shown::NAME], "mail");
-    assert!(fields[shown::TEST].as_str().unwrap().contains("inbox"));
+    assert_eq!(fields[shown::ACCESS], super::access::READ_WRITE);
+    assert_eq!(fields[shown::SECRETS], json!(["mail_pw"]));
+    assert!(fields.get("connector_test").is_none());
+    assert!(fields.get("connector_tools").is_none());
     let (shown_pairs, _) = asked::asked_fields(ADD, &fields.to_string(), true);
     assert!(
-        shown_pairs
-            .iter()
-            .all(|(_, value)| !value.contains("async function call")),
-        "hidden card fields must not leak code: {shown_pairs:?}"
+        shown_pairs.iter().all(|(_, value)| {
+            !value.contains("async function call")
+                && !value.contains("Read inbox")
+                && !value.contains("Send mail")
+        }),
+        "hidden card fields and LLM tool docstrings must stay off the card: {shown_pairs:?}"
     );
     assert!(h.tools.connectors.get("mail").expect("get").is_none());
 

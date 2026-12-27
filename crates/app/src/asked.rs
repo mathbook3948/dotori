@@ -7,6 +7,7 @@ use dotori_link::form;
 use dotori_link::form::Closed;
 use dotori_link::form::Entry;
 use dotori_link::form::Form;
+use dotori_link::form::Lent;
 use dotori_link::window::AskFace;
 use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
@@ -46,16 +47,18 @@ const SKILL_NAME: &str = "skill_name";
 const SKILL_DESCRIPTION: &str = "skill_description";
 const SKILL_SOURCE: &str = "skill_source";
 const SKILL_FILES: &str = "skill_files";
-const SKILL_SKIPPED: &str = "skill_skipped";
 const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 1] = ["seconds"];
 const FILE_HIDDEN: [&str; 1] = [VERSION];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
 const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
-const CONNECTOR_HIDDEN: [&str; 3] = [
+const CONNECTOR_HIDDEN: [&str; 6] = [
     connector_shown::ASKED,
     connector_shown::SAVED,
     connector_shown::BASE_HASH,
+    "connector_kind",
+    "connector_tools",
+    "connector_test",
 ];
 const FACT: &str = "fact";
 const FACT_ABOUT: &str = "fact_about";
@@ -114,8 +117,6 @@ pub(crate) struct SkillCard {
     pub(crate) source: Option<String>,
     /// The origin the skill is bound to, if it is bound to one.
     pub(crate) origin: Option<String>,
-    /// What the source holds that a skill has no place for.
-    pub(crate) skipped: Vec<String>,
 }
 
 /// The card of a call to a skill tool, once `Drafted` worked out what it saves. A call as the
@@ -164,7 +165,6 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         files,
         source: draft.source,
         origin: draft.origin,
-        skipped: draft.skipped,
     })
 }
 
@@ -202,9 +202,6 @@ fn skill_fields(card: &SkillCard) -> Vec<(String, String)> {
             .collect();
         fields.push((String::from(SKILL_FILES), lines.join("\n")));
     }
-    if !card.skipped.is_empty() {
-        fields.push((String::from(SKILL_SKIPPED), card.skipped.join(", ")));
-    }
     fields
 }
 
@@ -222,7 +219,18 @@ pub(crate) fn field_label(key: &str) -> &str {
         "code" => chat.code_field,
         "files" => chat.files_field,
         "site" => chat.site_field,
-        "content" => chat.content_field,
+        "content" | "body" | "text" => chat.content_field,
+        "to" | "recipient" | "recipients" => chat.to_field,
+        "cc" => chat.cc_field,
+        "bcc" => chat.bcc_field,
+        "subject" => chat.subject_field,
+        "message" => chat.message_field,
+        "name" => chat.skill_name_field,
+        "description" => chat.skill_description_field,
+        "channel" => chat.channel_field,
+        "query" => chat.query_field,
+        "date" => chat.date_field,
+        "time" => chat.time_field,
         "old" => chat.old_field,
         "new" => chat.new_field,
         "all" => chat.all_field,
@@ -232,7 +240,6 @@ pub(crate) fn field_label(key: &str) -> &str {
         SKILL_DESCRIPTION => chat.skill_description_field,
         SKILL_SOURCE => chat.skill_source_field,
         SKILL_FILES => chat.skill_files_field,
-        SKILL_SKIPPED => chat.skill_skipped_field,
         FACTS_SHOWN => chat.facts_shown_field,
         FACT => chat.fact_field,
         FACT_ABOUT => chat.fact_about_field,
@@ -247,17 +254,82 @@ pub(crate) fn field_label(key: &str) -> &str {
         routine_shown::TOOLS => chat.routine_tools_field,
         routine_shown::HOSTS => chat.routine_hosts_field,
         connector_shown::NAME => chat.connector_name_field,
-        connector_shown::KIND => chat.connector_kind_field,
         connector_shown::DESCRIPTION => chat.connector_description_field,
+        connector_shown::ACCESS => chat.connector_access_field,
         connector_shown::HOSTS => chat.connector_hosts_field,
         connector_shown::SECRETS => chat.connector_secrets_field,
-        connector_shown::TOOLS => chat.connector_tools_field,
-        connector_shown::TEST => chat.connector_test_field,
         connector_shown::NOTE => chat.connector_note_field,
         INPUT => chat.input_field,
         "job" => chat.job_field,
         "details" => chat.details_field,
         "paths" => chat.paths_field,
+        other => other,
+    }
+}
+
+/// Formats vault secret grants for a card without repeating hosts already shown on the card or
+/// repeating a secret name that is itself the single host.
+pub(crate) fn vault_lines(lent: &[Lent], shown_hosts: &[String]) -> Vec<String> {
+    let chat = &words().chat;
+    lent.iter()
+        .map(|item| {
+            if same_hosts(&item.hosts, shown_hosts) {
+                item.name.clone()
+            } else if item.hosts.len() == 1 && item.hosts[0].eq_ignore_ascii_case(&item.name) {
+                (chat.form_hosts)(&item.hosts[0])
+            } else {
+                (chat.grant_line)(&item.name, &item.hosts.join(", "))
+            }
+        })
+        .collect()
+}
+
+fn same_hosts(a: &[String], b: &[String]) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.iter()
+            .all(|host| b.iter().any(|other| host.eq_ignore_ascii_case(other)))
+        && b.iter()
+            .all(|host| a.iter().any(|other| host.eq_ignore_ascii_case(other)))
+}
+
+fn routine_tool_name(tool: &str) -> String {
+    if let Some(label) = (words().chat.routine_tool_label)(tool) {
+        return label.to_owned();
+    }
+    if let Some((server, action)) = tool.split_once("__") {
+        return format!("{server} ({action})");
+    }
+    tool.to_owned()
+}
+
+fn routine_tools(value: Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| match item {
+                    Value::String(name) => Value::String(routine_tool_name(&name)),
+                    other => other,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+fn connector_access(value: Value) -> Value {
+    let chat = &words().chat;
+    match value {
+        Value::String(level) => Value::String(
+            match level.as_str() {
+                connector_changes::access::READ_ONLY => chat.connector_access_read_only,
+                connector_changes::access::WRITE => chat.connector_access_write,
+                connector_changes::access::READ_WRITE => chat.connector_access_read_write,
+                other => other,
+            }
+            .to_owned(),
+        ),
         other => other,
     }
 }
@@ -318,13 +390,27 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
                 (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
+                (routines::ADD | routines::EDIT, routine_shown::TOOLS) => {
+                    (key, routine_tools(value))
+                }
+                (connector_changes::ADD | connector_changes::EDIT, connector_shown::ACCESS) => {
+                    (key, connector_access(value))
+                }
                 _ => (shown_key(tool, key), value),
             })
-            .filter(|(_, value)| tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
+            .filter(|(key, value)| {
+                (tool != EDIT_INSTRUCTIONS || value.as_str() != Some(""))
+                    && (tool != "edit_file" || key != "all" || value != &Value::Bool(false))
+            })
             .map(|(key, value)| {
                 let shown = match value {
                     _ if is_empty(&value) => String::from(words().chat.empty_value),
                     Value::String(text) => text,
+                    Value::Bool(flag) => String::from(if flag {
+                        words().chat.yes_value
+                    } else {
+                        words().chat.no_value
+                    }),
                     Value::Array(items) if items.iter().all(Value::is_string) => items
                         .iter()
                         .filter_map(Value::as_str)
@@ -500,6 +586,8 @@ pub(crate) fn face(tool: &str, input: &str) -> AskFace {
 pub(crate) fn title(tool: &str) -> &'static str {
     let chat = &words().chat;
     match tool {
+        "write_file" => chat.asking_to_write_file,
+        "edit_file" => chat.asking_to_edit_file,
         FORGET => chat.asking_to_erase,
         skill_tools::ADD => chat.asking_to_add_skill,
         skill_tools::EDIT => chat.asking_to_edit_skill,

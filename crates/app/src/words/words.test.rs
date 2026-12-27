@@ -82,6 +82,27 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             "chat.skill_origin_note",
             (chat.skill_origin_note)("https://example.com"),
         ),
+        (
+            "chat.routine_tool_label",
+            [
+                "read_file",
+                "read_document",
+                "read_desktop",
+                "screenshot_desktop",
+                "act_on_desktop",
+                "read_page",
+                "run_in_browser",
+                "fill_login",
+                "fetch_url",
+                "search_memory",
+                "search_web",
+                "read_skill",
+            ]
+            .into_iter()
+            .filter_map(chat.routine_tool_label)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        ),
         ("chat.related_records", (chat.related_records)(2)),
         ("chat.erase_count", (chat.erase_count)(2, 3)),
         ("chat.more_records", (chat.more_records)(3)),

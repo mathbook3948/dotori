@@ -12,13 +12,17 @@ fn fields_are_named_as_the_owner_would_say() {
     assert_eq!(field_label("command"), "명령");
     assert_eq!(field_label("records_shown"), "삭제할 기록");
     assert_eq!(field_label("facts_shown"), "삭제할 기억");
-    assert_eq!(field_label("to"), "to");
+    assert_eq!(field_label("to"), "받는 사람");
+    assert_eq!(field_label("subject"), "제목");
+    assert_eq!(field_label("workspace_id"), "workspace_id");
 
     speak(Language::English);
     assert_eq!(field_label("command"), "Command");
     assert_eq!(field_label("records_shown"), "Records to delete");
     assert_eq!(field_label("facts_shown"), "Memories to delete");
-    assert_eq!(field_label("to"), "to");
+    assert_eq!(field_label("to"), "To");
+    assert_eq!(field_label("subject"), "Subject");
+    assert_eq!(field_label("workspace_id"), "workspace_id");
 }
 
 #[test]
@@ -236,7 +240,6 @@ fn a_skill_card_reads_as_rows_with_the_owners_labels_for_a_chat_room() {
                 String::from("https://github.com/acme/skills/tree/main/pay")
             ),
             (String::from("Other files"), String::from("scripts/run.js")),
-            (String::from("Not imported"), String::from("README.md")),
         ]
     );
 }
@@ -485,5 +488,143 @@ fn an_address_shows_its_whole_host_and_cuts_only_a_long_path() {
     assert_eq!(
         short_url("https://mcp.notion.com/mcp"),
         "https://mcp.notion.com/mcp"
+    );
+}
+
+#[test]
+fn vault_lines_drop_redundant_hosts_and_self_named_stutter() {
+    let lent = |name: &str, hosts: &[&str]| Lent {
+        name: String::from(name),
+        hosts: hosts.iter().map(|h| (*h).to_owned()).collect(),
+    };
+    speak(Language::Korean);
+    assert_eq!(
+        vault_lines(
+            &[lent("imap.gmail.com", &["imap.gmail.com"])],
+            &[String::from("imap.gmail.com")]
+        ),
+        ["imap.gmail.com"]
+    );
+    assert_eq!(
+        vault_lines(
+            &[lent("mail_pw", &["api.mail.example"])],
+            &[String::from("api.mail.example")]
+        ),
+        ["mail_pw"]
+    );
+    assert_eq!(
+        vault_lines(&[lent("imap.gmail.com", &["imap.gmail.com"])], &[]),
+        ["imap.gmail.com에만 전송해요"]
+    );
+    assert_eq!(
+        vault_lines(&[lent("quotes", &["api.quotes.example"])], &[]),
+        ["quotes: api.quotes.example에만 전송해요"]
+    );
+    assert_eq!(
+        vault_lines(
+            &[lent("multi", &["a.example", "b.example"])],
+            &[String::from("a.example")]
+        ),
+        ["multi: a.example, b.example에만 전송해요"]
+    );
+}
+
+#[test]
+fn a_connector_card_shows_access_summary_and_hides_legacy_internal_fields() {
+    let input = json!({
+        connector_shown::NAME: "gmail",
+        connector_shown::DESCRIPTION: "Gmail 메일을 읽어요",
+        connector_shown::ACCESS: connector_changes::access::READ_ONLY,
+        connector_shown::HOSTS: ["imap.gmail.com"],
+        connector_shown::SECRETS: ["imap.gmail.com"],
+        connector_shown::SAVED: "code",
+        connector_shown::ASKED: "{}",
+        "connector_tools": ["search (읽기) - Search Gmail"],
+        "connector_test": "search({})",
+        "connector_kind": "직접 만든 커넥터",
+    })
+    .to_string();
+
+    speak(Language::Korean);
+    let (fields, _) = asked_fields(connector_changes::ADD, &input, false);
+    let rows: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(k, v)| (field_label(k), v.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("커넥터", "gmail"),
+            ("설명", "Gmail 메일을 읽어요"),
+            ("권한", "읽기 전용"),
+            ("접속하는 곳", "imap.gmail.com"),
+            ("금고", "imap.gmail.com"),
+        ]
+    );
+
+    speak(Language::English);
+    let (fields, _) = asked_fields(connector_changes::ADD, &input, false);
+    assert!(
+        fields
+            .iter()
+            .any(|(k, v)| field_label(k) == "Access" && v == "Read-only"),
+        "{fields:?}"
+    );
+}
+
+#[test]
+fn a_routine_card_turns_internal_tool_names_into_owner_words() {
+    let input = json!({
+        routine_shown::NAME: "메일 확인",
+        routine_shown::SCHEDULE: "5분마다",
+        routine_shown::TOOLS: ["read_desktop", "fill_login", "gmail__search"],
+        routine_shown::HOSTS: ["imap.gmail.com"],
+    })
+    .to_string();
+
+    speak(Language::Korean);
+    let (fields, _) = asked_fields(routines::ADD, &input, false);
+    let tools = fields
+        .iter()
+        .find(|(k, _)| k == routine_shown::TOOLS)
+        .map(|(_, v)| v.as_str());
+    assert_eq!(tools, Some("열린 창 읽기\n자동 로그인\ngmail (search)"));
+
+    speak(Language::English);
+    let (fields, _) = asked_fields(routines::ADD, &input, false);
+    let tools = fields
+        .iter()
+        .find(|(k, _)| k == routine_shown::TOOLS)
+        .map(|(_, v)| v.as_str());
+    assert_eq!(
+        tools,
+        Some("Read open windows\nAutomatic login\ngmail (search)")
+    );
+}
+
+#[test]
+fn a_file_card_uses_a_file_title_hides_all_false_and_localizes_all_true() {
+    speak(Language::Korean);
+    assert_eq!(title("write_file"), "이 파일을 저장할까요?");
+    assert_eq!(title("edit_file"), "이 파일을 수정할까요?");
+
+    let false_input = r#"{"path":"a.md","version":"v1","old":"a","new":"b","all":false}"#;
+    let (fields, _) = asked_fields("edit_file", false_input, false);
+    assert!(fields.iter().all(|(k, _)| k != "all"), "{fields:?}");
+
+    let true_input = r#"{"path":"a.md","version":"v1","old":"a","new":"b","all":true}"#;
+    let (fields, _) = asked_fields("edit_file", true_input, false);
+    assert!(
+        fields.iter().any(|(k, v)| k == "all" && v == "예"),
+        "{fields:?}"
+    );
+
+    speak(Language::English);
+    assert_eq!(title("write_file"), "Can I save this file?");
+    assert_eq!(title("edit_file"), "Can I edit this file?");
+    let (fields, _) = asked_fields("edit_file", true_input, false);
+    assert!(
+        fields.iter().any(|(k, v)| k == "all" && v == "Yes"),
+        "{fields:?}"
     );
 }
