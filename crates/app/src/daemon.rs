@@ -353,7 +353,10 @@ pub(crate) async fn serve(
             Arc::clone(&skills),
             Arc::clone(&usage),
             Pages::new(&home).with_script_connectors(Arc::clone(&script_connectors)),
-            home.site_icons(),
+            crate::worded::drawer::IconFolders {
+                sites: home.site_icons(),
+                connectors: home.connector_icons(),
+            },
             home.record(),
         )
         .with_topics(Arc::clone(&topics));

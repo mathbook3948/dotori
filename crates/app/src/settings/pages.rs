@@ -104,6 +104,21 @@ impl Pages {
         &self.vault
     }
 
+    /// The settings file backing this PC's settings.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// This PC's local state store.
+    pub(crate) fn store(&self) -> &PcStore {
+        &self.store
+    }
+
+    /// The script connectors backing this PC's settings.
+    pub(crate) fn script_connectors(&self) -> &ScriptConnectors {
+        &self.script_connectors
+    }
+
     /// The part `part` now.
     pub(crate) fn page(&self, part: SettingsPart) -> SettingsPage {
         self.worded(part, None)
@@ -207,8 +222,14 @@ impl Pages {
             .collect();
         let states = connector_states::read(&self.store);
         rows.extend(settings.mcp.iter().map(|relay| {
+            let state = connector_states::worst(
+                relay
+                    .servers()
+                    .iter()
+                    .filter_map(|(part, _)| states.get(part)),
+            );
             SettingsRow {
-                under: match states.get(&relay.name) {
+                under: match state {
                     Some(State::NeedsLogin) => Some(said.connector_needs_login.to_owned()),
                     Some(State::Failed(why)) => Some((said.connector_failed)(*why)),
                     _ => None,

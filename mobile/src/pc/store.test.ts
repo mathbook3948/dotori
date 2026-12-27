@@ -103,6 +103,12 @@ function testLink() {
     forgetSecret: () => false,
     changeSite: () => false,
     unlinkSite: () => false,
+    connectors: () => false,
+    addConnector: () => false,
+    changeConnector: () => false,
+    removeConnector: () => false,
+    setScriptConnectorAsk: () => false,
+    removeScriptConnector: () => false,
     usage(span) {
       said.push(`usage:${span}`);
       return true;

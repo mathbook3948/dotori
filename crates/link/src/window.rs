@@ -236,6 +236,56 @@ pub enum FromWindow {
     /// A window on another device unlinks a site account from the vault, then hears
     /// [`ToWindow::VaultListed`].
     UnlinkSite { name: String },
+    /// A window on another device asks for the connectors page, as [`ToWindow::ConnectorsListed`].
+    Connectors,
+    /// A window on another device adds an MCP connector, then hears [`ToWindow::ConnectorsListed`].
+    AddConnector {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
+        name: String,
+        #[serde(default)]
+        by_program: bool,
+        #[serde(default)]
+        address: String,
+        #[serde(default)]
+        program: String,
+        #[serde(default)]
+        args: String,
+        #[serde(default)]
+        token: Secret<String>,
+        ask: String,
+    },
+    /// A window on another device changes an MCP connector, then hears
+    /// [`ToWindow::ConnectorsListed`]. Leaving `token` or `client_secret` empty keeps the existing
+    /// value while the connector still reaches the same place.
+    ChangeConnector {
+        was: String,
+        name: String,
+        #[serde(default)]
+        by_program: bool,
+        #[serde(default)]
+        address: String,
+        #[serde(default)]
+        program: String,
+        #[serde(default)]
+        args: String,
+        #[serde(default)]
+        token: Secret<String>,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        client_secret: Secret<String>,
+        ask: String,
+    },
+    /// A window on another device removes an MCP connector, then hears
+    /// [`ToWindow::ConnectorsListed`].
+    RemoveConnector { name: String },
+    /// A window on another device changes a script connector's ask policy, then hears
+    /// [`ToWindow::ConnectorsListed`].
+    SetScriptConnectorAsk { name: String, ask: String },
+    /// A window on another device removes a script connector, then hears
+    /// [`ToWindow::ConnectorsListed`].
+    RemoveScriptConnector { name: String },
 }
 
 /// A part of this PC's settings a window on another device opens. `Index` lists the others.
@@ -1078,6 +1128,9 @@ pub enum ToWindow {
     /// The vault page, worded by this PC, for the window on another device that asked or changed
     /// an entry.
     VaultListed { list: VaultList },
+    /// The connectors page, worded by this PC, for the window on another device that asked or
+    /// changed a connector.
+    ConnectorsListed { list: ConnectorList },
     /// The assistant as this PC names and draws it, sent as a window joins and again when the
     /// owner changes it.
     Persona { persona: Persona },
@@ -1146,6 +1199,134 @@ pub enum VaultItem {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         can_trust: bool,
     },
+}
+
+/// How loudly a connector status reads: worth a look or failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorTone {
+    Warn,
+    Danger,
+}
+
+/// What a connector says under its row when it needs sign-in, approval, or failed to connect.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorStatus {
+    pub tone: ConnectorTone,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_login: bool,
+}
+
+/// Which field of a connector add or edit form was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorField {
+    Name,
+    Where,
+    Token,
+    Client,
+}
+
+/// Why the last change to connectors did not take: the row it was for, the field that was refused,
+/// and the worded reason.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<ConnectorField>,
+    pub text: String,
+}
+
+/// One ready-made connector the owner has not added yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorPreset {
+    pub id: String,
+    pub title: String,
+    pub about: String,
+    pub address: String,
+    pub ask: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pc_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_page: Option<String>,
+}
+
+/// One entry on the connectors page: an MCP server, a script connector, or a broken script file.
+/// Never holds a token or client secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectorItem {
+    Mcp {
+        id: String,
+        name: String,
+        location: String,
+        #[serde(default)]
+        by_program: bool,
+        #[serde(default)]
+        address: String,
+        #[serde(default)]
+        program: String,
+        #[serde(default)]
+        args: String,
+        #[serde(default)]
+        multi_part: bool,
+        #[serde(default)]
+        has_token: bool,
+        #[serde(default)]
+        asks_token: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_page: Option<String>,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        has_client_secret: bool,
+        #[serde(default)]
+        has_login: bool,
+        ask: String,
+        ask_label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<ConnectorStatus>,
+    },
+    Script {
+        id: String,
+        name: String,
+        #[serde(default)]
+        description: String,
+        hosts: String,
+        ask: String,
+        ask_label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<ConnectorStatus>,
+    },
+    Broken {
+        id: String,
+        name: String,
+        status: String,
+    },
+}
+
+/// The connectors page worded by this PC: every kept connector, the ready-made presets not yet
+/// taken, the approval choices for MCP and script connectors, empty and no-match copy, and why the
+/// last change did not take.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorList {
+    #[serde(default)]
+    pub items: Vec<ConnectorItem>,
+    #[serde(default)]
+    pub presets: Vec<ConnectorPreset>,
+    #[serde(default)]
+    pub mcp_asks: Vec<SettingsOption>,
+    #[serde(default)]
+    pub script_asks: Vec<SettingsOption>,
+    pub empty: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_match: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<ConnectorNote>,
 }
 
 /// One named topic in the owner's topic switcher, with an optional one-line preview and unread

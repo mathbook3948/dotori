@@ -43,6 +43,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::DRAWER;
 use crate::window::wheel::Wheels;
 use crate::worded::drawer::Held;
+use crate::worded::drawer::IconFolders;
 use crate::worded::drawer::Keeper;
 use crate::worded::drawer::worded;
 use crate::words::words;
@@ -67,7 +68,10 @@ pub(crate) fn keeper(home: &Home, cx: &mut App) -> Keeper {
         Skills::of(home),
         Usage::of(home),
         Pages::new(home),
-        home.site_icons(),
+        IconFolders {
+            sites: home.site_icons(),
+            connectors: home.connector_icons(),
+        },
         home.record(),
     )
     .with_topics(crate::topics::Topics::of(home))

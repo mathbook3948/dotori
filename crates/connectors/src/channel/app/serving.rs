@@ -431,6 +431,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         let mut parts = kept::OpenParts::new(own_out.clone());
         let mut skills = kept::OpenSkills::new(own_out.clone());
         let mut vault = kept::OpenVault::new(own_out.clone());
+        let mut connectors = kept::OpenConnectors::new(own_out.clone());
         let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named, topic) = match said {
@@ -647,6 +648,87 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 Some(FromWindow::UnlinkSite { name }) => {
                     if let Some(keeping) = &keeping {
                         kept::answer(keeping, kept::Asked::UnlinkSite { name }, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::Connectors) => {
+                    if let Some(keeping) = &keeping {
+                        connectors.open(keeping).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::AddConnector {
+                    preset,
+                    name,
+                    by_program,
+                    address,
+                    program,
+                    args,
+                    token,
+                    ask,
+                }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::AddConnector(kept::AddConnector {
+                            preset,
+                            name,
+                            by_program,
+                            address,
+                            program,
+                            args,
+                            token,
+                            ask,
+                        });
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::ChangeConnector {
+                    was,
+                    name,
+                    by_program,
+                    address,
+                    program,
+                    args,
+                    token,
+                    client_id,
+                    client_secret,
+                    ask,
+                }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::ChangeConnector(kept::ChangeConnector {
+                            was,
+                            name,
+                            by_program,
+                            address,
+                            program,
+                            args,
+                            token,
+                            client_id,
+                            client_secret,
+                            ask,
+                        });
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveConnector { name }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::RemoveConnector { name };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::SetScriptConnectorAsk { name, ask }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::SetScriptConnectorAsk { name, ask };
+                        kept::answer(keeping, asked, &own_out).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::RemoveScriptConnector { name }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::RemoveScriptConnector { name };
+                        kept::answer(keeping, asked, &own_out).await;
                     }
                     continue;
                 }

@@ -2252,6 +2252,134 @@ impl Keeping for Shelf {
     fn unlink_site(&self, _: &str) -> dotori_link::window::VaultList {
         dotori_link::window::VaultList::default()
     }
+
+    fn connectors(&self) -> dotori_link::window::ConnectorList {
+        dotori_link::window::ConnectorList {
+            items: vec![
+                dotori_link::window::ConnectorItem::Mcp {
+                    id: String::from("mcp:github"),
+                    name: String::from("github"),
+                    location: String::from("https://api.githubcopilot.com/mcp/"),
+                    by_program: false,
+                    address: String::from("https://api.githubcopilot.com/mcp/"),
+                    program: String::new(),
+                    args: String::new(),
+                    multi_part: false,
+                    has_token: true,
+                    asks_token: true,
+                    token_page: Some(String::from("https://github.com/settings/tokens")),
+                    client_id: String::new(),
+                    has_client_secret: false,
+                    has_login: false,
+                    ask: String::from("auto"),
+                    ask_label: String::from("Automatic"),
+                    icon: Some(String::from("connector:github")),
+                    status: None,
+                },
+                dotori_link::window::ConnectorItem::Script {
+                    id: String::from("script:gmail"),
+                    name: String::from("gmail"),
+                    description: String::from("Gmail IMAP"),
+                    hosts: String::from("imap.gmail.com"),
+                    ask: String::from("auto"),
+                    ask_label: String::from("Automatic"),
+                    status: None,
+                },
+            ],
+            empty: String::from("No connectors yet."),
+            no_match: String::from("No matches"),
+            ..dotori_link::window::ConnectorList::default()
+        }
+    }
+
+    fn connector_icons(&self) -> Vec<SiteIcon> {
+        let read = self.icons_read.load(Ordering::SeqCst);
+        vec![SiteIcon {
+            site: String::from("connector:github"),
+            picture: read.then(|| String::from("cGljdHVyZQ==")),
+            reading: !read,
+        }]
+    }
+
+    fn read_connector_icons(&self) {
+        self.read_skill_icons();
+    }
+
+    fn add_connector(&self, input: &AddConnector) -> dotori_link::window::ConnectorList {
+        let mut list = self.connectors();
+        list.items.push(dotori_link::window::ConnectorItem::Mcp {
+            id: format!("mcp:{}", input.name),
+            name: input.name.clone(),
+            location: input.address.clone(),
+            by_program: input.by_program,
+            address: input.address.clone(),
+            program: input.program.clone(),
+            args: input.args.clone(),
+            multi_part: false,
+            has_token: !input.token.expose().is_empty(),
+            asks_token: true,
+            token_page: None,
+            client_id: String::new(),
+            has_client_secret: false,
+            has_login: false,
+            ask: input.ask.clone(),
+            ask_label: input.ask.clone(),
+            icon: None,
+            status: None,
+        });
+        list
+    }
+
+    fn change_connector(&self, input: &ChangeConnector) -> dotori_link::window::ConnectorList {
+        let mut list = self.connectors();
+        for item in &mut list.items {
+            if let dotori_link::window::ConnectorItem::Mcp { name, ask, .. } = item
+                && name == &input.was
+            {
+                *name = input.name.clone();
+                *ask = input.ask.clone();
+            }
+        }
+        list
+    }
+
+    fn remove_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
+        let mut list = self.connectors();
+        list.items.retain(|item| match item {
+            dotori_link::window::ConnectorItem::Mcp { name: kept, .. } => kept != name,
+            _ => true,
+        });
+        list
+    }
+
+    fn set_script_connector_ask(
+        &self,
+        name: &str,
+        ask: &str,
+    ) -> dotori_link::window::ConnectorList {
+        let mut list = self.connectors();
+        for item in &mut list.items {
+            if let dotori_link::window::ConnectorItem::Script {
+                name: kept,
+                ask: current,
+                ..
+            } = item
+                && kept == name
+            {
+                *current = ask.to_owned();
+            }
+        }
+        list
+    }
+
+    fn remove_script_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
+        let mut list = self.connectors();
+        list.items.retain(|item| match item {
+            dotori_link::window::ConnectorItem::Script { name: kept, .. } => kept != name,
+            _ => true,
+        });
+        list
+    }
 }
 
 fn shelf() -> Arc<Shelf> {
@@ -2999,4 +3127,98 @@ async fn a_phone_hears_vault_icons_and_changes() {
         panic!("expected updated vault list after unlink");
     };
     assert!(list.items.is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_hears_connector_icons_and_changes() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+
+    assert!(window.say(&FromWindow::Connectors));
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("expected initial site icons before connectors list");
+    };
+    assert_eq!(icons.len(), 1);
+    assert_eq!(icons[0].site, "connector:github");
+    assert!(icons[0].reading);
+
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list");
+    };
+    assert_eq!(list.items.len(), 2);
+
+    let Some(ToWindow::SiteIcons { icons }) = heard(&window).await else {
+        panic!("expected refreshed connector icons");
+    };
+    assert_eq!(icons[0].site, "connector:github");
+    assert!(!icons[0].reading);
+    assert!(icons[0].picture.is_some());
+
+    assert!(window.say(&FromWindow::AddConnector {
+        preset: Some(String::from("context7")),
+        name: String::from("context7"),
+        by_program: false,
+        address: String::from("https://mcp.context7.com/mcp"),
+        program: String::new(),
+        args: String::new(),
+        token: Secret::new(String::from("tok-1")),
+        ask: String::from("never"),
+    }));
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list after add");
+    };
+    assert_eq!(list.items.len(), 3);
+
+    assert!(window.say(&FromWindow::ChangeConnector {
+        was: String::from("github"),
+        name: String::from("gh"),
+        by_program: false,
+        address: String::from("https://api.githubcopilot.com/mcp/"),
+        program: String::new(),
+        args: String::new(),
+        token: Secret::new(String::new()),
+        client_id: String::new(),
+        client_secret: Secret::new(String::new()),
+        ask: String::from("every"),
+    }));
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list after change");
+    };
+    assert!(matches!(
+        &list.items[0],
+        dotori_link::window::ConnectorItem::Mcp { name, ask, .. }
+            if name == "gh" && ask == "every"
+    ));
+
+    assert!(window.say(&FromWindow::RemoveConnector {
+        name: String::from("github"),
+    }));
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list after remove");
+    };
+    assert_eq!(list.items.len(), 1);
+
+    assert!(window.say(&FromWindow::SetScriptConnectorAsk {
+        name: String::from("gmail"),
+        ask: String::from("every"),
+    }));
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list after script ask update");
+    };
+    assert!(matches!(
+        &list.items[1],
+        dotori_link::window::ConnectorItem::Script { name, ask, .. }
+            if name == "gmail" && ask == "every"
+    ));
+
+    assert!(window.say(&FromWindow::RemoveScriptConnector {
+        name: String::from("gmail"),
+    }));
+    let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+        panic!("expected connectors list after script remove");
+    };
+    assert_eq!(list.items.len(), 1);
 }

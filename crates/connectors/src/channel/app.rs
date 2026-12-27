@@ -1535,6 +1535,8 @@ mod kept;
 mod screen;
 mod serving;
 
+pub use kept::AddConnector;
+pub use kept::ChangeConnector;
 pub use kept::Keeping;
 pub use screen::ScreenDoor;
 pub use serving::LINE_LONGEST;

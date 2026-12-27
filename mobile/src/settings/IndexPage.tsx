@@ -2,6 +2,8 @@ import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
+import { connectors as connectorsStore } from "../connectors";
+import { CONNECTORS } from "../connectors/where";
 import { Arrived } from "../page/Arrived";
 import { useListEnd, useHeadRoom } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
@@ -14,14 +16,7 @@ import { VAULT } from "../vault/where";
 import { filled, words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
 import { SettingRow } from "./PartPage";
-import {
-  ABOUT,
-  CHAT_BY,
-  CHAT_MODEL,
-  connectorsOf,
-  PC_ROW,
-  settingFor,
-} from "./where";
+import { ABOUT, CHAT_BY, CHAT_MODEL, PC_ROW, settingFor } from "./where";
 import { settings } from ".";
 
 type Item =
@@ -50,6 +45,7 @@ type Pages = {
   readonly instructions: SettingsPage | null;
   readonly model: SettingsPage | null;
   readonly connectors: SettingsPage | null;
+  readonly connectorsCount: number | null;
   readonly vaultCount: number | null;
 };
 
@@ -63,6 +59,10 @@ export function IndexPage() {
   const instructions = useShown("instructions");
   const model = useShown("model");
   const connectors = useShown("connectors");
+  const { list: keptConnectors } = useSyncExternalStore(
+    connectorsStore.subscribe,
+    connectorsStore.snapshot,
+  );
   const { list: keptVault } = useSyncExternalStore(
     vaultStore.subscribe,
     vaultStore.snapshot,
@@ -80,6 +80,8 @@ export function IndexPage() {
               instructions,
               model,
               connectors,
+              connectorsCount:
+                keptConnectors === null ? null : keptConnectors.items.length,
               vaultCount: keptVault === null ? null : keptVault.items.length,
             }}
             away={away}
@@ -131,12 +133,16 @@ function opens(id: string, label: string, value: string, to: Href): Item {
   return { kind: "opens", id, label, value, to };
 }
 
+function countLabel(count: number | null): string {
+  return count === null
+    ? ""
+    : filled(words.keptCount, { count: String(count) });
+}
+
 function shelvesOf(pages: Pages): readonly Shelf[] {
   const instructionsRow = pages.instructions?.rows.at(0);
-  const kept =
-    pages.vaultCount === null
-      ? ""
-      : filled(words.keptCount, { count: String(pages.vaultCount) });
+  const kept = countLabel(pages.vaultCount);
+  const keptConnectors = countLabel(pages.connectorsCount);
   const shelves: readonly Shelf[] = [
     {
       id: "assistant",
@@ -174,17 +180,7 @@ function shelvesOf(pages: Pages): readonly Shelf[] {
       id: "pc",
       name: words.shelfPc,
       items: [
-        ...(connectorsOf(pages.connectors).length === 0 &&
-        (pages.connectors?.note ?? null) === null
-          ? []
-          : [
-              opens(
-                "connectors",
-                words.partConnectors,
-                "",
-                settingFor("connectors"),
-              ),
-            ]),
+        opens("connectors", words.partConnectors, keptConnectors, CONNECTORS),
         opens("vault", words.partVault, kept, VAULT),
         opens("about", words.partAbout, "", ABOUT),
       ],

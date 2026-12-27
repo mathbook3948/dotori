@@ -58,6 +58,12 @@ function harness() {
       sent.push(`unlinkSite:${name}`);
       return true;
     },
+    connectors: () => false,
+    addConnector: () => false,
+    changeConnector: () => false,
+    removeConnector: () => false,
+    setScriptConnectorAsk: () => false,
+    removeScriptConnector: () => false,
     watched: () => false,
     notices: () => false,
     openTopic: () => false,

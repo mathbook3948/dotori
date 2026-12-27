@@ -10,6 +10,8 @@ import type {
   Ask,
   Block,
   Came,
+  ConnectorList,
+  ConnectorPreset,
   FactPage,
   Figure,
   FormAsk,
@@ -17,6 +19,7 @@ import type {
   MemoryList,
   RoutineList,
   Run,
+  SettingsOption,
   SiteIcon,
   SkillList,
   SkillPage,
@@ -548,6 +551,163 @@ export const SAMPLE_VAULT: VaultList = {
     },
   ],
   empty: "아직 금고에 저장한 항목이 없어요",
+  noMatch: "일치하는 항목이 없어요",
+  note: null,
+};
+
+const SAMPLE_CONNECTOR_PNG = SAMPLE_SITE_ICONS[0]?.picture ?? null;
+
+export const SAMPLE_CONNECTOR_ICONS: readonly SiteIcon[] = [
+  {
+    site: "connector:notion",
+    picture: SAMPLE_CONNECTOR_PNG,
+    reading: false,
+  },
+];
+
+export const SAMPLE_MCP_ASKS: readonly SettingsOption[] = [
+  { id: "auto", label: "자동 판단" },
+  { id: "never", label: "없음" },
+  { id: "changes", label: "데이터 변경" },
+  { id: "every", label: "모든 작업" },
+];
+
+export const SAMPLE_MCP_ASKS_EN: readonly SettingsOption[] = [
+  { id: "auto", label: "Automatic" },
+  { id: "never", label: "Nothing" },
+  { id: "changes", label: "Data changes" },
+  { id: "every", label: "Everything" },
+];
+
+export const SAMPLE_SCRIPT_ASKS: readonly SettingsOption[] = [
+  { id: "auto", label: "자동 판단" },
+  { id: "changes", label: "데이터 변경" },
+  { id: "every", label: "모든 작업" },
+];
+
+export const SAMPLE_SCRIPT_ASKS_EN: readonly SettingsOption[] = [
+  { id: "auto", label: "Automatic" },
+  { id: "changes", label: "Data changes" },
+  { id: "every", label: "Everything" },
+];
+
+export const SAMPLE_CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
+  {
+    id: "zapier",
+    title: "Zapier",
+    about: "여러 앱의 자동화 작업을 실행해요",
+    address: "https://mcp.zapier.com/api/mcp/mcp",
+    ask: "auto",
+    pcOnly: false,
+    tokenPage: "https://mcp.zapier.com",
+  },
+  {
+    id: "firecrawl",
+    title: "Firecrawl",
+    about: "웹 페이지 본문을 깔끔하게 읽어 와요",
+    address: "https://mcp.firecrawl.dev/mcp",
+    ask: "never",
+    pcOnly: false,
+    tokenPage: "https://www.firecrawl.dev/app/api-keys",
+  },
+  {
+    id: "context7",
+    title: "Context7",
+    about: "최신 라이브러리 문서를 찾아봐요",
+    address: "https://mcp.context7.com/mcp",
+    ask: "never",
+    pcOnly: false,
+    tokenPage: "https://context7.com/dashboard",
+  },
+  {
+    id: "linear",
+    title: "Linear",
+    about: "이슈와 프로젝트 진행 상황을 관리해요",
+    address: "https://mcp.linear.app/mcp",
+    ask: "auto",
+    pcOnly: true,
+    tokenPage: null,
+  },
+  {
+    id: "kakao",
+    title: "카카오",
+    about: "카카오톡과 지도, 캘린더를 연결해요",
+    address: "https://playmcp.kakao.com/mcp",
+    ask: "auto",
+    pcOnly: true,
+    tokenPage: null,
+  },
+];
+
+export const SAMPLE_CONNECTORS: ConnectorList = {
+  items: [
+    {
+      kind: "mcp",
+      id: "mcp:notion",
+      name: "notion",
+      location: "https://mcp.notion.com/mcp",
+      byProgram: false,
+      address: "https://mcp.notion.com/mcp",
+      program: "",
+      args: "",
+      multiPart: false,
+      hasToken: false,
+      asksToken: false,
+      tokenPage: null,
+      clientId: "",
+      hasClientSecret: false,
+      hasLogin: true,
+      ask: "auto",
+      askLabel: "자동 판단",
+      icon: "connector:notion",
+      status: {
+        tone: "warn",
+        text: "도구를 사용하려면 로그인이 필요해요",
+        needsLogin: true,
+      },
+    },
+    {
+      kind: "mcp",
+      id: "mcp:github",
+      name: "github",
+      location: "https://api.githubcopilot.com/mcp/",
+      byProgram: false,
+      address: "https://api.githubcopilot.com/mcp/",
+      program: "",
+      args: "",
+      multiPart: false,
+      hasToken: true,
+      asksToken: true,
+      tokenPage: "https://github.com/settings/personal-access-tokens",
+      clientId: "",
+      hasClientSecret: false,
+      hasLogin: false,
+      ask: "changes",
+      askLabel: "데이터 변경",
+      icon: null,
+      status: null,
+    },
+    {
+      kind: "script",
+      id: "script:ownwork",
+      name: "ownwork",
+      description: "사내 근태와 휴가를 조회하고 신청해요",
+      hosts: "work.example.com",
+      ask: "changes",
+      askLabel: "데이터 변경",
+      status: null,
+    },
+    {
+      kind: "broken",
+      id: "broken:legacy_sync",
+      name: "legacy_sync",
+      status: "커넥터를 읽지 못했어요. 대화창에서 수정해 달라고 부탁해 보세요.",
+    },
+  ],
+  presets: SAMPLE_CONNECTOR_PRESETS,
+  mcpAsks: SAMPLE_MCP_ASKS,
+  scriptAsks: SAMPLE_SCRIPT_ASKS,
+  empty: "아직 연결한 커넥터가 없어요",
   noMatch: "일치하는 항목이 없어요",
   note: null,
 };

@@ -331,6 +331,7 @@ impl ChatView {
             | ToWindow::Taken { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::VaultListed { .. }
+            | ToWindow::ConnectorsListed { .. }
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }

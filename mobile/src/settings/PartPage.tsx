@@ -8,11 +8,11 @@ import { useListEnd, useHeadRoom } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
+import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
-import { connectorsOf } from "./where";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -43,6 +43,9 @@ export function PartPage() {
   if (part === "vault") {
     return <VaultPage />;
   }
+  if (part === "connectors") {
+    return <ConnectorsPage />;
+  }
   return <SettingPartView part={part} />;
 }
 
@@ -53,24 +56,9 @@ function SettingPartView({ part }: { readonly part: SettingsPart }) {
     <Page testID="setting-page" title={words[TITLES[part]]}>
       <Arrived
         value={page}
-        render={(arrived, away) =>
-          part === "connectors" ? (
-            <Rows
-              page={{
-                ...arrived,
-                empty: words.nothingYet,
-                rows: connectorsOf(arrived).map((row) => ({
-                  ...row,
-                  group: words.connectorAsk,
-                })),
-              }}
-              under={words.connectorAsk}
-              away={away}
-            />
-          ) : (
-            <Rows page={arrived} under={null} away={away} />
-          )
-        }
+        render={(arrived, away) => (
+          <Rows page={arrived} under={null} away={away} />
+        )}
       />
     </Page>
   );

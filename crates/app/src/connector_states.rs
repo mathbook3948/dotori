@@ -42,6 +42,15 @@ pub(crate) fn read(store: &PcStore) -> BTreeMap<String, State> {
     })
 }
 
+/// The most urgent state among a connector's servers: login needed before failure before connected.
+pub(crate) fn worst<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State> {
+    states.max_by_key(|state| match state {
+        State::NeedsLogin => 2,
+        State::Failed(_) => 1,
+        State::Connected { .. } => 0,
+    })
+}
+
 #[cfg(test)]
 #[path = "connector_states.test.rs"]
 mod tests;
