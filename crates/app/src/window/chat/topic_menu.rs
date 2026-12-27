@@ -43,7 +43,6 @@ const PAD: f32 = 8.;
 const ROW_GAP: f32 = 6.;
 const ROW_HEIGHT: f32 = 34.;
 const SMALL_ICON: f32 = 13.;
-const ROW_LEFT_PAD: f32 = PAD + SMALL_ICON + ROW_GAP;
 const RIGHT_MARK: f32 = 12.;
 const ACTION_BUTTON: f32 = 22.;
 const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
@@ -317,7 +316,7 @@ impl ChatView {
             .items_center()
             .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
-            .pl(px(ROW_LEFT_PAD))
+            .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
             .cursor_pointer()
@@ -415,7 +414,7 @@ impl ChatView {
             .items_center()
             .gap(px(ROW_GAP))
             .h(px(ROW_HEIGHT))
-            .pl(px(ROW_LEFT_PAD))
+            .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
             .cursor_pointer()
