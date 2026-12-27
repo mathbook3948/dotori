@@ -196,10 +196,12 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  off the rest.\n\
                  - It needs the owner partway, such as a choice. Ask before or after, and hand off \
                  the work in between.\n\
-                 - It needs a tool the sub-session does not have: connectors, the owner's screen, \
-                 channels, rooms, memory, instructions or routines. Those jobs stay yours.\n\
-                 - It takes at most three calls of the tools a sub-session also has: pages, \
-                 browser screenshots, shell commands and file changes.\n\
+                 - It needs connectors, the owner's screen, channels, rooms, saving or changing \
+                 memory, instructions or routines, which a sub-session may not have. Do that part \
+                 yourself and hand off the rest, with what it returned in the brief.\n\
+                 - It takes at most three calls of the tools a sub-session also has, such as \
+                 fetching or browsing pages, reading documents or files, shell commands and file \
+                 changes.\n\
                  Hand off everything else. Once what you do yourself goes past that limit, stop \
                  and hand off the rest, with what you found so far in the brief.\n\
                  To continue a finished job in the same sub-session context, pass its `job` id \
