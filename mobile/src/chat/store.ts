@@ -85,7 +85,7 @@ export type Item =
   | { readonly kind: "line"; readonly id: string; readonly line: Line }
   | { readonly kind: "card"; readonly id: string; readonly card: Card };
 
-export function waitsOnOwner(card: Card): boolean {
+function waitsOnOwner(card: Card): boolean {
   if (card.kind === "ask") {
     return card.answer === "waiting" || card.answer === "sent";
   }
@@ -175,6 +175,7 @@ export type Chat = {
   readonly looked: Looked | null;
   readonly sought: Sought | null;
   readonly working: boolean;
+  readonly waitsOnOwner: boolean;
   readonly days: ReadonlyMap<string, string>;
   readonly cards: readonly Card[];
   readonly items: readonly Item[];
@@ -246,6 +247,7 @@ const EMPTY: Chat = {
   looked: null,
   sought: null,
   working: false,
+  waitsOnOwner: false,
   days: new Map(),
   cards: [],
   items: [],
@@ -309,9 +311,14 @@ export function chatStore(
   let unheard: readonly Unheard[] = [];
   let shownTopic: string | null = null;
   let pendingTopic: string | null | undefined = undefined;
+  let waitedFrom = 0;
 
   function pcClock(): number {
     return now().getTime() - ahead;
+  }
+
+  function waitingNow(cards: readonly Card[]): boolean {
+    return cards.slice(waitedFrom).some(waitsOnOwner);
   }
 
   function running(next: Chat): boolean {
@@ -343,7 +350,7 @@ export function chatStore(
       next.lines === chat.lines && next.cards === chat.cards
         ? next.items
         : itemsOf(next.lines, next.cards);
-    chat = { ...next, days, items };
+    chat = { ...next, days, items, waitsOnOwner: waitingNow(next.cards) };
     keepTicking(chat);
     for (const listener of listeners) {
       listener();
@@ -351,6 +358,7 @@ export function chatStore(
   }
 
   function receive(line: Line) {
+    waitedFrom = chat.cards.length;
     change({ ...chat, lines: [...chat.lines, line] });
   }
 
@@ -406,6 +414,9 @@ export function chatStore(
         at: known.job.at,
         title: job.title === "" ? known.job.title : job.title,
       };
+      if (job.ended !== null) {
+        waitedFrom = chat.cards.length;
+      }
       change({
         ...chat,
         cards: chat.cards.map((card) =>
@@ -417,9 +428,13 @@ export function chatStore(
       return;
     }
     const handing: Card = { kind: "job", id, job, after: chat.lines.length };
+    const cards = [...chat.cards, handing];
+    if (job.ended !== null) {
+      waitedFrom = cards.length;
+    }
     change({
       ...chat,
-      cards: [...chat.cards, handing],
+      cards,
       clock: pcClock(),
     });
   }
@@ -465,25 +480,40 @@ export function chatStore(
       tried: "no",
       after: chat.lines.length,
     };
-    change({ ...chat, cards: [...chat.cards, card] });
+    const cards = [...chat.cards, card];
+    waitedFrom = cards.length;
+    change({ ...chat, cards });
   }
 
   function retried() {
-    if (
-      chat.cards.some((card) => card.kind === "failed" && card.tried !== "yes")
-    ) {
+    waitedFrom = chat.cards.length;
+    const hasUntried = chat.cards.some(
+      (card) => card.kind === "failed" && card.tried !== "yes",
+    );
+    if (hasUntried || chat.waitsOnOwner) {
       change({
         ...chat,
-        cards: chat.cards.map((card) =>
-          card.kind === "failed" ? { ...card, tried: "yes" } : card,
-        ),
+        cards: hasUntried
+          ? chat.cards.map((card) =>
+              card.kind === "failed" ? { ...card, tried: "yes" } : card,
+            )
+          : chat.cards,
       });
+    }
+  }
+
+  function advanceTurn() {
+    waitedFrom = chat.cards.length;
+    if (chat.waitsOnOwner) {
+      change({ ...chat });
     }
   }
 
   function hear(event: LinkEvent) {
     if (event.kind === "line") {
       receive(event.line);
+    } else if (event.kind === "turn") {
+      advanceTurn();
     } else if (event.kind === "ask") {
       asked(event.ask);
     } else if (event.kind === "decided") {
@@ -513,6 +543,7 @@ export function chatStore(
     } else if (event.kind === "retried") {
       retried();
     } else if (event.kind === "again") {
+      waitedFrom = 0;
       change({
         ...EMPTY,
         record: chat.record,
@@ -594,6 +625,7 @@ export function chatStore(
       ...chat,
       days: daysOf(chat.lines, now()),
       items,
+      waitsOnOwner: waitingNow(chat.cards),
       record: same ? chat.record : chat.record + 1,
     };
     keepTicking(chat);

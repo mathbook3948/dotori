@@ -17,7 +17,6 @@ import {
   chatStore,
   hasOtherUnreadTopic,
   roomKey,
-  waitsOnOwner,
   type ChatStore,
   type Draft,
   soughtNext,
@@ -667,14 +666,14 @@ test("a form card is answered once and closes as the PC says", () => {
     onPc: false,
   };
   send({ kind: "form", form });
-  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(true);
+  expect(store.snapshot().waitsOnOwner).toBe(true);
   store.answerForm(4, { value: "secret" });
   store.answerForm(4, null);
   expect(filled).toEqual([[4, { value: "secret" }]]);
   send({ kind: "formClosed", id: 4, said: "kept" });
   const card = store.snapshot().cards[0];
   expect(card?.kind === "form" ? card.said : null).toBe("kept");
-  expect(store.snapshot().cards.some(waitsOnOwner)).toBe(false);
+  expect(store.snapshot().waitsOnOwner).toBe(false);
   send({ kind: "form", form: { ...form, id: 5, onPc: true } });
   store.answerForm(5, { value: "x" });
   store.answerForm(5, null);
@@ -1133,4 +1132,108 @@ test("openTopic queues until live when the link is temporarily disconnected", ()
   fake.send({ kind: "live", at: null });
   expect(fake.openedTopics).toEqual(["work"]);
   expect(store.snapshot().topic).toBe("work");
+});
+
+test("waitsOnOwner watches only open ask and form cards after the last turn", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const leave = store.subscribe(() => {});
+  const form = {
+    id: 40,
+    title: "t",
+    lines: [],
+    fields: [{ id: "value", label: "v", hidden: false }],
+    keep: "k",
+    later: "l",
+    onPc: false,
+  };
+
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(10) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "job", job: JOB });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "line", line: line("1", "owner", "moving on") });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "closed" });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "form", form });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "line", line: line("2", "assistant", "okay") });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(11) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "turn" });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(12) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "failed", failure: "rateLimit", detail: "429" });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(13) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({ kind: "retried" });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(14) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  send({
+    kind: "job",
+    job: { ...JOB, ended: { status: "done", at: 9_000, summary: "done" } },
+  });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "ask", ask: ask(15) });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  store.decide(15, true);
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  send({ kind: "decided", id: 15, ok: true });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "form", form: { ...form, id: 41 } });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  store.answerForm(41, { value: "hi" });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  send({ kind: "formClosed", id: 41, said: "saved" });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  leave();
+});
+
+test("waitsOnOwner reflects replayed turns and trailing cards across again/live", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const leave = store.subscribe(() => {});
+
+  send({ kind: "again" });
+  send({ kind: "ask", ask: ask(20) });
+  send({ kind: "line", line: line("1", "owner", "later") });
+  send({ kind: "live", at: 1_000 });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "again" });
+  send({ kind: "ask", ask: ask(21) });
+  send({ kind: "turn" });
+  send({ kind: "live", at: 1_000 });
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "again" });
+  send({ kind: "line", line: line("1", "owner", "before") });
+  send({ kind: "ask", ask: ask(22) });
+  send({ kind: "live", at: 1_000 });
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+
+  leave();
 });

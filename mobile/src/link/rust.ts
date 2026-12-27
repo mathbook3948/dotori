@@ -349,6 +349,29 @@ export function roomOf(room: unknown): Room | null {
     : null;
 }
 
+function isHiddenTurn(said: object): boolean {
+  if (field(said, "kind") !== "traffic") {
+    return false;
+  }
+  const channel = field(said, "channel");
+  const place = field(said, "place");
+  const who = field(said, "who");
+  const text = field(said, "text");
+  if (
+    typeof channel !== "string" ||
+    typeof place !== "string" ||
+    typeof who !== "string" ||
+    typeof text !== "string"
+  ) {
+    return false;
+  }
+  return (
+    channel === DECISION ||
+    (channel === ROUTINE && who !== "dotori") ||
+    (channel === TOPIC && place.startsWith("reply:") && who !== "dotori")
+  );
+}
+
 function elsewhereOf(said: object, id: string, read: Read): Line | null {
   const channel = field(said, "channel");
   const place = field(said, "place");
@@ -359,9 +382,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     typeof place !== "string" ||
     typeof who !== "string" ||
     typeof text !== "string" ||
-    channel === DECISION ||
-    (channel === ROUTINE && who !== "dotori") ||
-    (channel === TOPIC && place.startsWith("reply:") && who !== "dotori")
+    isHiddenTurn(said)
   ) {
     return null;
   }
@@ -689,6 +710,9 @@ export function heardEvent(
   }
   if (CARDS.has(field(said, "kind"))) {
     return cardEvent(said, read);
+  }
+  if (isHiddenTurn(said)) {
+    return { kind: "turn" };
   }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };

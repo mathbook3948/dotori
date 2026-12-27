@@ -196,6 +196,7 @@ pub(crate) struct ChatView {
     follow: Follow,
     busy: bool,
     working_shown: bool,
+    waited_from: usize,
     rows: Entity<Rows>,
     working: Entity<WorkingView>,
     head: Entity<Head>,
@@ -344,6 +345,22 @@ impl ChatView {
     }
 
     fn show(&mut self, event: ToWindow, now: Instant) {
+        let advances = matches!(
+            event,
+            ToWindow::Owner { .. }
+                | ToWindow::Reply { .. }
+                | ToWindow::Traffic { .. }
+                | ToWindow::ModelFailed { .. }
+                | ToWindow::Retried
+                | ToWindow::Job { ended: Some(_), .. }
+        );
+        self.append_shown(event, now);
+        if advances {
+            self.waited_from = self.lines.len();
+        }
+    }
+
+    fn append_shown(&mut self, event: ToWindow, now: Instant) {
         if let ToWindow::Job {
             id,
             title,
@@ -409,11 +426,13 @@ impl ChatView {
     }
 
     fn waits_on_the_owner(&self) -> bool {
-        self.forms.values().any(FormCard::waits)
-            || self.lines.iter().any(|line| match line {
+        self.lines[self.waited_from.min(self.lines.len())..]
+            .iter()
+            .any(|line| match line {
                 ToWindow::Ask { id, .. } => {
                     !self.decided.contains_key(id) && !self.clicked.contains(id)
                 }
+                ToWindow::Form { id, .. } => self.forms.get(id).is_some_and(FormCard::waits),
                 _ => false,
             })
     }

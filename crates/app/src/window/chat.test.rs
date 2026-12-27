@@ -785,6 +785,269 @@ fn dotori_shows_it_works_while_the_daemon_says_so_and_not_while_it_waits_on_the_
 }
 
 #[gpui::test]
+fn an_earlier_unclicked_ask_does_not_hide_the_working_row(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        Update::Event(ToWindow::Ask {
+            id: 10,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::Working { busy: true }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            !view.shows_working(),
+            "a trailing unclicked ask suppresses the working mark"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_none(),
+        "working row stays hidden while the trailing ask waits"
+    );
+
+    wired.updates.send(owner("다음 질문")).expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.shows_working(),
+            "a newer owner line past an unclicked ask restores the working mark"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_some(),
+        "working row renders once a newer owner line follows the unclicked ask"
+    );
+}
+
+#[gpui::test]
+fn an_earlier_unanswered_form_does_not_hide_the_working_row(cx: &mut TestAppContext) {
+    use dotori_link::form::Form;
+
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        Update::Event(ToWindow::Form {
+            id: 11,
+            form: Form::Secret {
+                name: String::from("todoist"),
+                hosts: vec![String::from("api.todoist.com")],
+                login: false,
+                replaces: None,
+            },
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::Working { busy: true }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            !view.shows_working(),
+            "a trailing unanswered form suppresses the working mark"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_none(),
+        "working row stays hidden while the trailing form waits"
+    );
+
+    wired.updates.send(owner("그건 나중에")).expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.shows_working(),
+            "a newer owner line past an unanswered form restores the working mark"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_some(),
+        "working row renders once a newer owner line follows the unanswered form"
+    );
+}
+
+#[gpui::test]
+fn clicking_a_trailing_ask_restores_the_working_row_even_with_an_older_unclicked_ask(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        Update::Event(ToWindow::Ask {
+            id: 10,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 0,
+            face: None,
+        }),
+        owner("다음 질문"),
+        Update::Event(ToWindow::Ask {
+            id: 12,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"pwd"}"#),
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::Working { busy: true }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            !view.shows_working(),
+            "a new trailing ask suppresses the working mark"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_none(),
+        "working row stays hidden while the trailing ask waits"
+    );
+
+    click(cx, "allow-12");
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.shows_working(),
+            "clicking the trailing ask restores the working mark even with an older unclicked ask above"
+        );
+    });
+    assert!(
+        cx.debug_bounds("working").is_some(),
+        "working row renders once the trailing ask is clicked"
+    );
+}
+
+#[gpui::test]
+fn retry_after_model_failure_and_an_unclicked_ask_shows_the_working_row(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        owner("도와줘"),
+        Update::Event(ToWindow::Ask {
+            id: 20,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::ModelFailed {
+            failure: dotori_core::llm::Failure::Busy,
+            detail: String::from("busy"),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Retried),
+        Update::Event(ToWindow::Working { busy: true }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.shows_working());
+    });
+    assert!(cx.debug_bounds("working").is_some());
+}
+
+#[gpui::test]
+fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        owner("둘 다 봐줘"),
+        Update::Event(ToWindow::Ask {
+            id: 30,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::Ask {
+            id: 31,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"pwd"}"#),
+            at: 0,
+            face: None,
+        }),
+        Update::Event(ToWindow::Decided { id: 31, ok: true }),
+        Update::Event(ToWindow::Ran {
+            id: 31,
+            text: String::from("ran pwd"),
+            face: None,
+        }),
+        Update::Event(ToWindow::Traffic {
+            channel: String::from("decision"),
+            place: String::from("run_shell"),
+            who: String::from("Yuno"),
+            text: String::from("ran pwd"),
+            at: 0,
+        }),
+        Update::Event(ToWindow::Working { busy: true }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.shows_working());
+    });
+    assert!(cx.debug_bounds("working").is_some());
+
+    for update in [
+        Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("scan"),
+            brief: String::from("running"),
+            at: 1,
+            ended: None,
+        }),
+        Update::Event(ToWindow::Ask {
+            id: 32,
+            tool: String::from("run_shell"),
+            input: String::from(r#"{"command":"ls"}"#),
+            at: 2,
+            face: None,
+        }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(!view.shows_working());
+    });
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("scan"),
+            brief: String::from("done"),
+            at: 3,
+            ended: Some(dotori_link::window::JobEnd {
+                at: 3,
+                finished: true,
+            }),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.shows_working());
+    });
+}
+
+#[gpui::test]
 fn the_line_under_the_composer_shows_only_what_keeps_dotori_out_of_reach(cx: &mut TestAppContext) {
     speak(Language::Korean);
     let (view, cx, wired) = open(cx);
