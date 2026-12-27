@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use dotori_link::window::ConnectorList;
 use dotori_link::window::FactPage;
 use dotori_link::window::Finds;
 use dotori_link::window::Glance;
@@ -27,6 +28,34 @@ use dotori_secret::Secret;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
+
+/// Input for adding an MCP connector from a window on another device.
+#[derive(Clone, Debug)]
+pub struct AddConnector {
+    pub preset: Option<String>,
+    pub name: String,
+    pub by_program: bool,
+    pub address: String,
+    pub program: String,
+    pub args: String,
+    pub token: Secret<String>,
+    pub ask: String,
+}
+
+/// Input for editing an MCP connector from a window on another device.
+#[derive(Clone, Debug)]
+pub struct ChangeConnector {
+    pub was: String,
+    pub name: String,
+    pub by_program: bool,
+    pub address: String,
+    pub program: String,
+    pub args: String,
+    pub token: Secret<String>,
+    pub client_id: String,
+    pub client_secret: Secret<String>,
+    pub ask: String,
+}
 
 /// Reads and changes what this PC keeps for a window on another device.
 pub trait Keeping: Send + Sync + 'static {
@@ -101,6 +130,23 @@ pub trait Keeping: Send + Sync + 'static {
     ) -> VaultList;
     /// Unlinks a site account from the vault, then the page, saying why when that did not take.
     fn unlink_site(&self, name: &str) -> VaultList;
+    /// The connectors page now.
+    fn connectors(&self) -> ConnectorList;
+    /// The icon of each connector on the connectors page, as this PC keeps it now, without asking
+    /// anything.
+    fn connector_icons(&self) -> Vec<SiteIcon>;
+    /// Asks the connectors that this PC keeps no icon of for their icons. Blocks while it asks.
+    fn read_connector_icons(&self);
+    /// Adds an MCP connector, then the page, saying why when that did not take.
+    fn add_connector(&self, input: &AddConnector) -> ConnectorList;
+    /// Changes an MCP connector, then the page, saying why when that did not take.
+    fn change_connector(&self, input: &ChangeConnector) -> ConnectorList;
+    /// Removes an MCP connector, then the page, saying why when that did not take.
+    fn remove_connector(&self, name: &str) -> ConnectorList;
+    /// Changes a script connector's ask policy, then the page, saying why when that did not take.
+    fn set_script_connector_ask(&self, name: &str, ask: &str) -> ConnectorList;
+    /// Removes a script connector, then the page, saying why when that did not take.
+    fn remove_script_connector(&self, name: &str) -> ConnectorList;
 }
 
 impl std::fmt::Debug for dyn Keeping {
@@ -158,6 +204,19 @@ pub(super) enum Asked {
         trusted: bool,
     },
     UnlinkSite {
+        name: String,
+    },
+    Connectors,
+    AddConnector(AddConnector),
+    ChangeConnector(ChangeConnector),
+    RemoveConnector {
+        name: String,
+    },
+    SetScriptConnectorAsk {
+        name: String,
+        ask: String,
+    },
+    RemoveScriptConnector {
         name: String,
     },
 }
@@ -344,6 +403,34 @@ impl OpenVault {
     }
 }
 
+/// The connectors page one window on another device has open, with the same cached-then-fetched
+/// icon delivery as [`OpenSkills`].
+pub(super) struct OpenConnectors {
+    out: mpsc::UnboundedSender<String>,
+    asking: JoinSet<()>,
+}
+
+impl OpenConnectors {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            asking: JoinSet::new(),
+        }
+    }
+
+    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
+        open_with_icons(
+            &mut self.asking,
+            &self.out,
+            keeping,
+            Asked::Connectors,
+            Keeping::connector_icons,
+            Keeping::read_connector_icons,
+        )
+        .await;
+    }
+}
+
 async fn open_with_icons(
     asking: &mut JoinSet<()>,
     out: &mpsc::UnboundedSender<String>,
@@ -489,6 +576,24 @@ pub(super) async fn answer(
         },
         Asked::UnlinkSite { name } => ToWindow::VaultListed {
             list: keeping.unlink_site(&name),
+        },
+        Asked::Connectors => ToWindow::ConnectorsListed {
+            list: keeping.connectors(),
+        },
+        Asked::AddConnector(input) => ToWindow::ConnectorsListed {
+            list: keeping.add_connector(&input),
+        },
+        Asked::ChangeConnector(input) => ToWindow::ConnectorsListed {
+            list: keeping.change_connector(&input),
+        },
+        Asked::RemoveConnector { name } => ToWindow::ConnectorsListed {
+            list: keeping.remove_connector(&name),
+        },
+        Asked::SetScriptConnectorAsk { name, ask } => ToWindow::ConnectorsListed {
+            list: keeping.set_script_connector_ask(&name, &ask),
+        },
+        Asked::RemoveScriptConnector { name } => ToWindow::ConnectorsListed {
+            list: keeping.remove_script_connector(&name),
         },
     })
     .await;

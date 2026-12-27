@@ -352,6 +352,10 @@ pub(crate) struct Settings {
     /// The caption under that section's title.
     pub(crate) vault_about: &'static str,
     pub(crate) vault_empty: &'static str,
+    /// What the connectors page says while no connector is set up.
+    pub(crate) connectors_empty: &'static str,
+    /// What a phone says when a connector sign-in requires the PC's browser.
+    pub(crate) connector_login_on_pc: &'static str,
     /// What the connections part on a phone says while no messenger or connector is set up.
     pub(crate) connections_empty: &'static str,
     pub(crate) vault_search: &'static str,
@@ -702,6 +706,8 @@ pub(crate) const KOREAN: Settings = Settings {
     not_on_phone: "이 설정은 PC에서 바꿔 주세요",
     vault_about: "저장한 값은 암호화해 보관하고, AI에게는 보여 주지 않아요",
     vault_empty: "아직 금고에 저장한 항목이 없어요",
+    connectors_empty: "아직 연결한 커넥터가 없어요",
+    connector_login_on_pc: "브라우저 로그인은 PC의 설정 창에서 진행해 주세요",
     connections_empty: "아직 연결한 메신저나 커넥터가 없어요",
     vault_search: "금고 검색",
     no_id: "아이디 없는 계정",
@@ -1048,6 +1054,8 @@ pub(crate) const ENGLISH: Settings = Settings {
     not_on_phone: "Change this setting on the PC.",
     vault_about: "Everything here is stored encrypted, and the AI never sees a value.",
     vault_empty: "Nothing in the vault yet.",
+    connectors_empty: "No connectors yet.",
+    connector_login_on_pc: "Sign in to this connector from Settings on your PC.",
     connections_empty: "No messenger or connector is set up yet.",
     vault_search: "Search the vault",
     no_id: "No username",

@@ -501,3 +501,47 @@ fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
         Ask::Every
     );
 }
+
+#[test]
+fn legacy_connectors_part_reports_worst_state_across_multi_part_servers() {
+    let (_folder, pages) = pages();
+    Settings::change_part(&pages.path, CONNECTORS, |settings| {
+        settings.mcp = vec![super::super::RelaySettings {
+            name: String::from("suite"),
+            parts: vec![
+                super::super::RelayPart {
+                    name: String::from("docs"),
+                    url: String::from("https://suite.example.com/docs"),
+                },
+                super::super::RelayPart {
+                    name: String::from("mail"),
+                    url: String::from("https://suite.example.com/mail"),
+                },
+            ],
+            ..super::super::RelaySettings::default()
+        }];
+    })
+    .expect("saved");
+    connector_states::write(
+        &pages.store,
+        crate::pc_store::Relayer::Daemon,
+        &[
+            (
+                String::from("suite_docs"),
+                State::Failed(dotori_mcp::relay::Trouble::Late),
+            ),
+            (String::from("suite_mail"), State::NeedsLogin),
+        ],
+    );
+
+    let shown = pages.page(SettingsPart::Connectors);
+    let row = shown
+        .rows
+        .iter()
+        .find(|row| row.id == "ask:suite")
+        .expect("suite row");
+    assert_eq!(
+        row.under.as_deref(),
+        Some(words().settings.connector_needs_login)
+    );
+}

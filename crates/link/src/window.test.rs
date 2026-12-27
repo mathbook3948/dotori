@@ -205,3 +205,185 @@ fn a_settings_row_from_before_groups_and_blank_choices_still_reads() {
         }
     );
 }
+
+#[test]
+fn connector_commands_round_trip_and_redact_secrets_in_debug() {
+    let add = FromWindow::AddConnector {
+        preset: Some(String::from("github")),
+        name: String::from("github"),
+        by_program: false,
+        address: String::from("https://api.githubcopilot.com/mcp/"),
+        program: String::new(),
+        args: String::new(),
+        token: Secret::new(String::from("ghp-super-secret-token")),
+        ask: String::from("auto"),
+    };
+    let debug_add = format!("{add:?}");
+    assert!(!debug_add.contains("ghp-super-secret-token"), "{debug_add}");
+    let round_add: FromWindow =
+        serde_json::from_value(serde_json::to_value(&add).expect("add json")).expect("add back");
+    assert_eq!(round_add, add);
+
+    let change = FromWindow::ChangeConnector {
+        was: String::from("notion"),
+        name: String::from("my-notion"),
+        by_program: false,
+        address: String::from("https://mcp.notion.com/mcp"),
+        program: String::new(),
+        args: String::new(),
+        token: Secret::new(String::from("tok-secret-value")),
+        client_id: String::from("cid-1"),
+        client_secret: Secret::new(String::from("csec-secret-value")),
+        ask: String::from("changes"),
+    };
+    let debug_change = format!("{change:?}");
+    assert!(!debug_change.contains("tok-secret-value"), "{debug_change}");
+    assert!(
+        !debug_change.contains("csec-secret-value"),
+        "{debug_change}"
+    );
+    let round_change: FromWindow =
+        serde_json::from_value(serde_json::to_value(&change).expect("change json"))
+            .expect("change back");
+    assert_eq!(round_change, change);
+
+    for cmd in [
+        FromWindow::Connectors,
+        FromWindow::RemoveConnector {
+            name: String::from("github"),
+        },
+        FromWindow::SetScriptConnectorAsk {
+            name: String::from("gmail"),
+            ask: String::from("every"),
+        },
+        FromWindow::RemoveScriptConnector {
+            name: String::from("gmail"),
+        },
+    ] {
+        let json = serde_json::to_value(&cmd).expect("cmd json");
+        let back: FromWindow = serde_json::from_value(json).expect("cmd back");
+        assert_eq!(back, cmd);
+    }
+
+    let minimal_add: FromWindow = serde_json::from_value(json!({
+        "kind": "add_connector",
+        "name": "local",
+        "ask": "never"
+    }))
+    .expect("minimal add");
+    assert_eq!(
+        minimal_add,
+        FromWindow::AddConnector {
+            preset: None,
+            name: String::from("local"),
+            by_program: false,
+            address: String::new(),
+            program: String::new(),
+            args: String::new(),
+            token: Secret::new(String::new()),
+            ask: String::from("never"),
+        }
+    );
+}
+
+#[test]
+fn connectors_listed_round_trips_with_all_item_kinds_and_notes() {
+    let listed = ToWindow::ConnectorsListed {
+        list: ConnectorList {
+            items: vec![
+                ConnectorItem::Mcp {
+                    id: String::from("mcp:github"),
+                    name: String::from("github"),
+                    location: String::from("https://api.githubcopilot.com/mcp/"),
+                    by_program: false,
+                    address: String::from("https://api.githubcopilot.com/mcp/"),
+                    program: String::new(),
+                    args: String::new(),
+                    multi_part: false,
+                    has_token: true,
+                    asks_token: true,
+                    token_page: Some(String::from("https://github.com/settings/tokens")),
+                    client_id: String::new(),
+                    has_client_secret: false,
+                    has_login: false,
+                    ask: String::from("auto"),
+                    ask_label: String::from("Automatic"),
+                    icon: Some(String::from("connector:github")),
+                    status: Some(ConnectorStatus {
+                        tone: ConnectorTone::Warn,
+                        text: String::from("Sign in to use its tools."),
+                        needs_login: true,
+                    }),
+                },
+                ConnectorItem::Script {
+                    id: String::from("script:gmail"),
+                    name: String::from("gmail"),
+                    description: String::from("Gmail IMAP"),
+                    hosts: String::from("imap.gmail.com"),
+                    ask: String::from("changes"),
+                    ask_label: String::from("Data changes"),
+                    status: Some(ConnectorStatus {
+                        tone: ConnectorTone::Danger,
+                        text: String::from("Conflict"),
+                        needs_login: false,
+                    }),
+                },
+                ConnectorItem::Broken {
+                    id: String::from("broken:bad"),
+                    name: String::from("bad"),
+                    status: String::from("Broken"),
+                },
+            ],
+            presets: vec![
+                ConnectorPreset {
+                    id: String::from("notion"),
+                    title: String::from("Notion"),
+                    about: String::from("Pages"),
+                    address: String::from("https://mcp.notion.com/mcp"),
+                    ask: String::from("auto"),
+                    pc_only: true,
+                    token_page: None,
+                },
+                ConnectorPreset {
+                    id: String::from("context7"),
+                    title: String::from("Context7"),
+                    about: String::from("Docs"),
+                    address: String::from("https://mcp.context7.com/mcp"),
+                    ask: String::from("never"),
+                    pc_only: false,
+                    token_page: Some(String::from("https://context7.com/dashboard")),
+                },
+            ],
+            mcp_asks: vec![SettingsOption {
+                id: String::from("auto"),
+                label: String::from("Automatic"),
+            }],
+            script_asks: vec![SettingsOption {
+                id: String::from("every"),
+                label: String::from("Everything"),
+            }],
+            empty: String::from("No connectors yet."),
+            no_match: String::from("No matches"),
+            note: Some(ConnectorNote {
+                item: Some(String::from("add")),
+                field: Some(ConnectorField::Token),
+                text: String::from("Token required"),
+            }),
+        },
+    };
+
+    let value = serde_json::to_value(&listed).expect("listed json");
+    assert_eq!(value["kind"], "connectors_listed");
+    assert_eq!(value["list"]["items"][0]["kind"], "mcp");
+    assert_eq!(value["list"]["items"][1]["kind"], "script");
+    assert_eq!(value["list"]["items"][2]["kind"], "broken");
+    assert!(
+        value["list"]["items"][1]["status"]
+            .get("needs_login")
+            .is_none()
+    );
+    assert!(value["list"]["presets"][1].get("pc_only").is_none());
+
+    let back: ToWindow = serde_json::from_value(value).expect("listed back");
+    assert_eq!(back, listed);
+}

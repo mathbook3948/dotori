@@ -6,8 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use dotori_connectors::channel::app::AddConnector;
+use dotori_connectors::channel::app::ChangeConnector;
 use dotori_connectors::channel::app::Keeping;
 use dotori_core::clock::now_ms;
+use dotori_link::window::ConnectorList;
 use dotori_link::window::FactPage;
 use dotori_link::window::Finds;
 use dotori_link::window::Glance;
@@ -38,6 +41,7 @@ use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::when::near_day;
 
+use super::connectors;
 use super::found;
 use super::memory;
 use super::routines;
@@ -50,6 +54,13 @@ use super::vault;
 const LISTED: usize = 3;
 const FACTS: usize = 2;
 const SKILLS: usize = 3;
+
+/// Cache folders for site icons (skills/vault) and connector icons, kept separate so unused-icon
+/// pruning on one never deletes icons from the other.
+pub(crate) struct IconFolders {
+    pub(crate) sites: PathBuf,
+    pub(crate) connectors: PathBuf,
+}
 
 /// A routine as the drawer lists it: the file stem it is kept under, its name and when it runs
 /// next.
@@ -94,6 +105,7 @@ pub(crate) struct Keeper {
     usage: Arc<Usage>,
     pages: Pages,
     icons: PathBuf,
+    connector_icons: PathBuf,
     read_icons: fn(&Path, &[Source]) -> bool,
     record: PathBuf,
     topics: Option<Arc<crate::topics::Topics>>,
@@ -106,7 +118,7 @@ impl Keeper {
         skills: Arc<Skills>,
         usage: Arc<Usage>,
         pages: Pages,
-        icons: PathBuf,
+        icons: IconFolders,
         record: PathBuf,
     ) -> Self {
         Self {
@@ -115,7 +127,8 @@ impl Keeper {
             skills,
             usage,
             pages,
-            icons,
+            icons: icons.sites,
+            connector_icons: icons.connectors,
             read_icons: site_icons::refresh,
             record,
             topics: None,
@@ -346,6 +359,76 @@ impl Keeping for Keeper {
 
     fn unlink_site(&self, name: &str) -> VaultList {
         vault::unlink_site(self.pages.vault(), name)
+    }
+
+    fn connectors(&self) -> ConnectorList {
+        connectors::listed(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            None,
+        )
+    }
+
+    fn connector_icons(&self) -> Vec<SiteIcon> {
+        connectors::icons(self.pages.path(), self.pages.store(), &self.connector_icons)
+    }
+
+    fn read_connector_icons(&self) {
+        let wanted = connectors::sources(self.pages.path(), self.pages.store());
+        (self.read_icons)(&self.connector_icons, &wanted);
+    }
+
+    fn add_connector(&self, input: &AddConnector) -> ConnectorList {
+        connectors::add_mcp(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            input,
+        )
+    }
+
+    fn change_connector(&self, input: &ChangeConnector) -> ConnectorList {
+        connectors::change_mcp(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            input,
+        )
+    }
+
+    fn remove_connector(&self, name: &str) -> ConnectorList {
+        connectors::remove_mcp(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            name,
+        )
+    }
+
+    fn set_script_connector_ask(&self, name: &str, ask: &str) -> ConnectorList {
+        connectors::set_script_ask(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            name,
+            ask,
+        )
+    }
+
+    fn remove_script_connector(&self, name: &str) -> ConnectorList {
+        connectors::remove_script(
+            self.pages.path(),
+            self.pages.vault(),
+            self.pages.store(),
+            self.pages.script_connectors(),
+            name,
+        )
     }
 }
 
