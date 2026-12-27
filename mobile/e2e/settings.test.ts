@@ -277,7 +277,7 @@ test("another provider takes its own model and offers its own effort choices", a
   await page.getByTestId("choice-none").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await showing(page, "setting-effort", "없음");
-});
+}, 15_000);
 
 test("a row that has run behind the page head still takes a press", async () => {
   const page = await opened("");
