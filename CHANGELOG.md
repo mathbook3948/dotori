@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.13
+
+- Set reasoning effort for OpenAI and OpenAI-compatible models in PC and phone settings, synced across linked PCs.
+- Toggle "Skip permission prompts" per sub-session runner in PC settings, auto-approve Antigravity calls to dotori's own MCP tools, and clear the working dots on settled sub-session permission cards.
+- Custom script connectors now default to the Automatic approval policy, matching external MCP connectors.
+- Tool approval cards hide internal implementation details while keeping hosts, secrets, read/write access, commands, and diffs clear.
+- On Windows, dotori brings a covered target window forward before clicking or pressing keys.
+- Unanswered cards from an earlier turn no longer hide the thinking indicator when a new turn is running on PC or phone.
+- On the phone, browse and edit vault secrets and linked accounts on dedicated vault screens, and add, edit, or remove connectors on dedicated connector screens.
+- The side panel on PC and phone left-aligns channel rows with one shared right-edge icon axis; the phone panel drops preview rows and truncates long model names on usage rows onto one line.
+- PCs on 0.1.12 stay linked.
+
 ## 0.1.12
 
 - Split conversations into separate channels from the left panel on PC and phone, and ask dotori to hand work or summaries between channels.
