@@ -548,6 +548,36 @@ function AddTopicSheet({
   );
 }
 
+function TopicMark({
+  testID,
+  active,
+  unread,
+  slotted,
+  styles,
+  scheme,
+}: {
+  readonly testID: string;
+  readonly active: boolean;
+  readonly unread: boolean;
+  readonly slotted: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  if (!active && !unread) {
+    return null;
+  }
+  const palette = palettes[scheme];
+  return (
+    <View testID={testID} style={slotted ? styles.topicRowMark : undefined}>
+      {active ? (
+        <Ionicons name="checkmark" size={ICON_SMALL} color={palette.primary} />
+      ) : (
+        <View style={styles.topicRowDot} />
+      )}
+    </View>
+  );
+}
+
 function TopicItem({
   testID,
   removeTestID,
@@ -585,15 +615,14 @@ function TopicItem({
         <Text style={styles.topicRowText} numberOfLines={1}>
           {title}
         </Text>
-        {active ? (
-          <Ionicons
-            name="checkmark"
-            size={ICON_SMALL}
-            color={palette.primary}
-          />
-        ) : showUnread ? (
-          <View style={styles.topicRowDot} />
-        ) : null}
+        <TopicMark
+          testID={`${testID}-mark`}
+          active={active}
+          unread={showUnread}
+          slotted={onRemove === undefined}
+          styles={styles}
+          scheme={scheme}
+        />
       </Pressable>
       {onRemove === undefined ? null : (
         <Pressable
