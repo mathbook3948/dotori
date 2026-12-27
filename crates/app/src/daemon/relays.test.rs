@@ -168,7 +168,7 @@ async fn mcp_conflict_unloads_script_tools_before_relaxing_asking_policy() {
             .iter()
             .any(|spec| spec.name.as_str() == "foo__mutate")
     );
-    assert!(asking.current_asked().needs("foo__mutate", false));
+    assert!(asking.current_asked().judges("foo__mutate", false));
 
     let mut conflict_settings = Settings::default();
     conflict_settings.mcp.push(RelaySettings {
@@ -183,7 +183,7 @@ async fn mcp_conflict_unloads_script_tools_before_relaxing_asking_policy() {
     let asking_check = Arc::clone(&asking);
     reloader
         .apply_mcp(&conflict_settings, || {
-            *seen_clone.lock().unwrap() = asking_check.current_asked().needs("foo__mutate", false);
+            *seen_clone.lock().unwrap() = asking_check.current_asked().judges("foo__mutate", false);
         })
         .await;
 
@@ -199,7 +199,7 @@ async fn mcp_conflict_unloads_script_tools_before_relaxing_asking_policy() {
         "conflicting script connector must be unloaded before apply_mcp returns"
     );
     assert!(
-        !asking.current_asked().needs("foo__mutate", false),
+        !asking.current_asked().judges("foo__mutate", false),
         "after unloading foo script tools, Ask::Never MCP policy applies cleanly"
     );
 }

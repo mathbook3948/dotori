@@ -193,7 +193,7 @@ impl ScriptConnectors {
                     removed: true,
                     state: String::from("{}"),
                     state_ms: 0,
-                    ask: Ask::Changes,
+                    ask: Ask::Auto,
                     ask_ms: 0,
                 },
             };

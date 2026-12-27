@@ -323,7 +323,7 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
         .expect("list")
         .text;
     assert!(
-        listed.contains("mail [script, active, ask: changes]"),
+        listed.contains("mail [script, active, ask: auto]"),
         "{listed}"
     );
     assert!(listed.contains("mail__inbox (read-only)"), "{listed}");

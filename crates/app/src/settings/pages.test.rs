@@ -477,7 +477,7 @@ fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
     else {
         panic!("expected Choice");
     };
-    assert_eq!(chosen, "changes");
+    assert_eq!(chosen, "auto");
     let option_ids: Vec<&str> = options.iter().map(|opt| opt.id.as_str()).collect();
     assert_eq!(option_ids, ["auto", "changes", "every"]);
 
