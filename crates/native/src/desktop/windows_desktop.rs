@@ -113,6 +113,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_VIRTUALDESK;
 use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEINPUT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SendInput;
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
+use windows::Win32::UI::WindowsAndMessaging::BringWindowToTop;
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 use windows::Win32::UI::WindowsAndMessaging::GA_ROOT;
 use windows::Win32::UI::WindowsAndMessaging::GW_OWNER;
@@ -125,6 +126,8 @@ use windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+use windows::Win32::UI::WindowsAndMessaging::HWND_NOTOPMOST;
+use windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST;
 use windows::Win32::UI::WindowsAndMessaging::IsHungAppWindow;
 use windows::Win32::UI::WindowsAndMessaging::IsIconic;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
@@ -134,8 +137,14 @@ use windows::Win32::UI::WindowsAndMessaging::SM_CYVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SM_XVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SM_YVIRTUALSCREEN;
 use windows::Win32::UI::WindowsAndMessaging::SW_RESTORE;
+use windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE;
+use windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE;
+use windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE;
+use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::SetWindowPos;
 use windows::Win32::UI::WindowsAndMessaging::ShowWindow;
 use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
+use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOPMOST;
 use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
 use windows::core::BOOL;
 use windows::core::BSTR;
@@ -162,6 +171,8 @@ const MSAA_PROXY: &str = "MSAA Proxy";
 const ABSOLUTE_SPAN: i64 = 65_535;
 const KEY_LOOKS: usize = 20;
 const KEY_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(25);
+const RAISE_LOOKS: usize = 10;
+const RAISE_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(25);
 const PW_RENDERFULLCONTENT: u32 = 2;
 const TITLE: usize = 512;
 
@@ -651,7 +662,97 @@ pub(super) fn frame(id: &str) -> Result<Frame, Unread> {
 }
 
 pub(super) fn click_on(id: &str, x: i32, y: i32, times: usize) -> Result<(), Unread> {
-    click_at(shown(id)?, POINT { x, y }, times)
+    let window = shown(id)?;
+    let point = POINT { x, y };
+    raise_for_point(window, point);
+    click_at(window, point, times)
+}
+
+fn settles(looks: usize, every: std::time::Duration, done: impl Fn() -> bool) -> bool {
+    for _ in 0..looks {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(every);
+    }
+    done()
+}
+
+fn shows_at(window: HWND, point: POINT) -> bool {
+    // ast-grep-ignore
+    // SAFETY: WindowFromPoint takes a plain POINT, and GetAncestor takes the handle it gave.
+    unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) == window }
+}
+
+fn in_window(window: HWND, point: POINT) -> bool {
+    let mut rect = RECT::default();
+    // ast-grep-ignore
+    // SAFETY: `rect` is a live RECT the call fills.
+    unsafe { GetWindowRect(window, &raw mut rect) }.is_ok()
+        && point.x >= rect.left
+        && point.x < rect.right
+        && point.y >= rect.top
+        && point.y < rect.bottom
+}
+
+fn restore(window: HWND) {
+    // ast-grep-ignore
+    // SAFETY: IsIconic takes a live window handle and only answers.
+    if !unsafe { IsIconic(window) }.as_bool() {
+        return;
+    }
+    // ast-grep-ignore
+    // SAFETY: ShowWindow takes a live window handle and a plain command.
+    let _ = unsafe { ShowWindow(window, SW_RESTORE) };
+    let _ = settles(RAISE_LOOKS, RAISE_LOOK_EVERY, || {
+        // ast-grep-ignore
+        // SAFETY: IsIconic takes a live window handle and only answers.
+        !unsafe { IsIconic(window) }.as_bool()
+    });
+}
+
+fn bring_foreground(window: HWND) -> bool {
+    restore(window);
+    // ast-grep-ignore
+    // SAFETY: SetForegroundWindow and BringWindowToTop take a live window handle and return a status.
+    unsafe {
+        let front = SetForegroundWindow(window).as_bool();
+        let _ = BringWindowToTop(window);
+        front
+    }
+}
+
+fn lift_above(window: HWND) {
+    // ast-grep-ignore
+    // SAFETY: every call takes `window` and plain flags, never resizing, moving or activating it.
+    unsafe {
+        if IsHungAppWindow(window).as_bool() {
+            return;
+        }
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if style & (WS_EX_TOPMOST.0 as isize) != 0 {
+            return;
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        if SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags).is_ok() {
+            let _ = SetWindowPos(window, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        }
+    }
+}
+
+fn raise_for_point(window: HWND, point: POINT) {
+    if shows_at(window, point) || !in_window(window, point) {
+        return;
+    }
+    let asked = bring_foreground(window);
+    if asked && settles(RAISE_LOOKS, RAISE_LOOK_EVERY, || shows_at(window, point)) {
+        return;
+    }
+    if shows_at(window, point) {
+        return;
+    }
+    lift_above(window);
+    let _ = settles(RAISE_LOOKS, RAISE_LOOK_EVERY, || shows_at(window, point));
 }
 
 #[derive(Debug)]
@@ -668,12 +769,12 @@ impl Drop for Com {
 }
 
 fn click_at(root: HWND, point: POINT, times: usize) -> Result<(), Unread> {
+    if !shows_at(root, point) {
+        return Err(Unread::NoAction(String::from(COVERED)));
+    }
     // ast-grep-ignore
-    // SAFETY: every call below takes plain values or a live POINT it fills, and the inputs live through SendInput.
+    // SAFETY: every call below takes plain values, and the inputs live through SendInput.
     unsafe {
-        if GetAncestor(WindowFromPoint(point), GA_ROOT) != root {
-            return Err(Unread::NoAction(String::from(COVERED)));
-        }
         let screen = (
             GetSystemMetrics(SM_XVIRTUALSCREEN),
             GetSystemMetrics(SM_YVIRTUALSCREEN),
@@ -975,10 +1076,15 @@ impl Reader {
             ]
             .contains(&kind)
         });
-        if !self.types_here() && clickable {
-            self.click(element, 1)?;
+        if !self.types_here() {
+            if bring_foreground(self.window) {
+                let _ = settles(RAISE_LOOKS, RAISE_LOOK_EVERY, || self.types_here());
+            }
+            if !self.types_here() && clickable {
+                self.click(element, 1)?;
+            }
         }
-        if !self.settles(|| self.types_here()) {
+        if !settles(KEY_LOOKS, KEY_LOOK_EVERY, || self.types_here()) {
             return Err(Unread::NoAction(String::from(
                 "the keyboard could not be moved to this window, as Windows keeps the window \
                  behind another, so no key was pressed",
@@ -987,7 +1093,9 @@ impl Reader {
         // ast-grep-ignore
         // SAFETY: as above.
         let _ = unsafe { element.SetFocus() };
-        if !self.settles(|| self.types_here() && self.keyed(element)) {
+        if !settles(KEY_LOOKS, KEY_LOOK_EVERY, || {
+            self.types_here() && self.keyed(element)
+        }) {
             return Err(Unread::NoAction(String::from(
                 "the keyboard stayed on another element of the window, so no key was pressed",
             )));
@@ -1013,16 +1121,6 @@ impl Reader {
         }
     }
 
-    fn settles(&self, done: impl Fn() -> bool) -> bool {
-        for _ in 0..KEY_LOOKS {
-            if done() {
-                return true;
-            }
-            std::thread::sleep(KEY_LOOK_EVERY);
-        }
-        done()
-    }
-
     fn keyed(&self, element: &IUIAutomationElement) -> bool {
         // ast-grep-ignore
         // SAFETY: `element` is a live element of this reader, and the focused element is used only here.
@@ -1045,12 +1143,10 @@ impl Reader {
     }
 
     fn shown_at(&self, element: &IUIAutomationElement) -> Result<POINT, Unread> {
+        restore(self.window);
         // ast-grep-ignore
         // SAFETY: `self.window` is the window this reader opened, and every element and walker below is live and used only here.
         unsafe {
-            if IsIconic(self.window).as_bool() {
-                let _ = ShowWindow(self.window, SW_RESTORE);
-            }
             let rect = element.CurrentBoundingRectangle().map_err(acting)?;
             if rect.right <= rect.left || rect.bottom <= rect.top {
                 return Err(Unread::NoAction(String::from(
@@ -1061,7 +1157,8 @@ impl Reader {
                 x: rect.left + (rect.right - rect.left) / 2,
                 y: rect.top + (rect.bottom - rect.top) / 2,
             };
-            if GetAncestor(WindowFromPoint(point), GA_ROOT) != self.window {
+            raise_for_point(self.window, point);
+            if !shows_at(self.window, point) {
                 return Err(Unread::NoAction(String::from(COVERED)));
             }
             let walker = self.automation.RawViewWalker().map_err(failed)?;

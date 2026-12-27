@@ -65,6 +65,7 @@ impl ChatView {
                 .drain(..)
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
+            dotori_native::let_any_process_come_to_front();
             let _ = self.say.send(FromWindow::Say {
                 text,
                 files,

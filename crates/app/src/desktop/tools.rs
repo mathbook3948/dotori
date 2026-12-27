@@ -81,13 +81,14 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                  Windows and macOS, clicks the element's middle with the mouse. double_click \
                  opens what a press only selects, such as a chat, file or row in a list: it uses \
                  the app's own open action where there is one, and otherwise, on Windows and \
-                 macOS, double-clicks the element's middle. A mouse click needs the element to \
-                 show with no other window over it; the click brings the window forward, and the \
-                 pointer stays there. set_text puts `text` in place of what the field holds, in \
-                 any language. press_key moves the keyboard to the element and presses `key` \
-                 once, with no other key held, such as enter in a chat's message field after \
-                 set_text; the key is pressed only once the element's window takes the keyboard, \
-                 and on Windows a text field or row is clicked first to bring its window forward. \
+                 macOS, double-clicks the element's middle. A mouse click brings the window \
+                 forward first, then checks that nothing still covers the spot, and leaves the \
+                 pointer there. set_text puts `text` in place of what the field holds, in any \
+                 language. press_key moves the keyboard to the element and presses `key` once, \
+                 with no other key held, such as enter in a chat's message field after set_text; \
+                 the key is pressed only once the element's window takes the keyboard, and on \
+                 Windows the window is brought forward or a text field or row is clicked to do \
+                 that. \
                  `name` is what the owner's card calls the element. When the reading shows no \
                  element for what you need, as in an app that draws its own controls, take a \
                  picture with screenshot_desktop and give `x` and `y`, a point in that latest \
