@@ -1,4 +1,4 @@
-import { keptTogether } from "./keep";
+import { codeKeptTogether, keptTogether } from "./keep";
 import type { Align, Block, Word } from "../link/link";
 
 export type Piece =
@@ -61,7 +61,7 @@ function piecesOf(words: readonly Word[], id: string, bold = false): Piece[] {
       run.code
         ? {
             id: `${id}.${at}.${n}`,
-            text: `${CODE_PAD}${run.text}${CODE_PAD}`,
+            text: `${CODE_PAD}${codeKeptTogether(run.text)}${CODE_PAD}`,
             kind: "code",
           }
         : {

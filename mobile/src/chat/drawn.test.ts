@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { plainBlocks } from "../link/blocks";
 import { SAMPLE_BLOCKS } from "../link/sample";
 import { CODE_PAD, drawnOf } from "./drawn";
-import { keptTogether } from "./keep";
+import { codeKeptTogether, keptTogether } from "./keep";
 
 test("words are drawn with the spaces between them", () => {
   expect(drawnOf(plainBlocks("a  b"))).toEqual([
@@ -63,7 +63,7 @@ test("code wins over inline styles and keeps a little room inside its fill, and 
   const shopping = drawn[3];
   expect(shopping?.kind === "item" ? shopping.pieces : []).toContainEqual({
     id: "3.1.0",
-    text: `${CODE_PAD}우유${CODE_PAD}`,
+    text: `${CODE_PAD}${codeKeptTogether("우유")}${CODE_PAD}`,
     kind: "code",
   });
   const report = drawn[5];

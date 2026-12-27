@@ -1,5 +1,5 @@
 import type { Locator, Page } from "playwright";
-import { JOINER, keptTogether } from "../src/chat/keep";
+import { BREAK, JOINER, keptTogether } from "../src/chat/keep";
 
 export const FULL_PULL = 100;
 
@@ -23,7 +23,9 @@ async function shown(page: Page, id: string): Promise<Locator[]> {
 }
 
 export async function read(locator: Locator): Promise<string> {
-  return (await locator.innerText()).replaceAll(JOINER, "");
+  return (await locator.innerText())
+    .replaceAll(JOINER, "")
+    .replaceAll(BREAK, "");
 }
 
 export function drawnAs(text: string): string {
