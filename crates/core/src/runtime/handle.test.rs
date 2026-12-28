@@ -468,6 +468,7 @@ fn panicking_sub_session_is_reported_as_failed() {
                 assert!(detail.contains("runner crashed"), "{detail}")
             }
             SubSessionOutcome::Finished(text) => panic!("expected a failure, got {text}"),
+            SubSessionOutcome::Stopped(text) => panic!("expected a failure, got stopped: {text}"),
         }
         agent.shutdown().await;
     });

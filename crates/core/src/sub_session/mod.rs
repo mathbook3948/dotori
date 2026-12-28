@@ -43,11 +43,24 @@ pub const DELEGATE: &str = "delegate";
 /// ones. The main session gets `delegate` only along with it.
 pub const LIST_PROVIDERS: &str = "list_providers";
 
+/// The tool that stops a job still running, offered along with `list_providers`.
+pub const STOP_JOB: &str = "stop_job";
+
 /// The only thing that flows back to the main session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubSessionOutcome {
     Finished(String),
     Failed(String),
+    /// Ended on request before it finished.
+    Stopped(String),
+}
+
+impl SubSessionOutcome {
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Finished(text) | Self::Failed(text) | Self::Stopped(text) => text,
+        }
+    }
 }
 
 /// What a sub-session run returned: its outcome and, when the coding agent kept a session that can
