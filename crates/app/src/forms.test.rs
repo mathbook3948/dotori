@@ -93,7 +93,11 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
     forms.fill((8, typed(&[(form::VALUE, "wrong card")])));
     forms.fill((7, typed(&[(form::VALUE, "tok-123")])));
 
-    let said = running.await.expect("ran").expect("said");
+    let said = running
+        .await
+        .expect("ran")
+        .expect("said")
+        .expect("answered");
     let happened = happened(&said);
     assert!(
         happened.contains("todoist") && happened.contains("api.todoist.com"),
@@ -174,7 +178,11 @@ async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_
         }
     );
     forms.fill((3, typed(&[(form::ID, "you"), (form::PASSWORD, "pw2")])));
-    let said = running.await.expect("ran").expect("said");
+    let said = running
+        .await
+        .expect("ran")
+        .expect("said")
+        .expect("answered");
     assert!(said.contains("vault('www.shop.com')"), "{said}");
     let named: Vec<(String, Option<String>)> = crate::accounts::sites(&vault)
         .expect("sites")
@@ -221,7 +229,8 @@ async fn connector_card(
         panic!("a form card is shown");
     };
     forms.fill((id, typed));
-    (form, running.await.expect("ran"))
+    let said = running.await.expect("ran");
+    (form, said.map(|said| said.expect("answered")))
 }
 
 fn connectors(folder: &std::path::Path) -> Vec<crate::settings::RelaySettings> {
@@ -411,7 +420,7 @@ async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
 }
 
 #[tokio::test]
-async fn a_form_card_that_lapses_with_the_session_keeps_nothing() {
+async fn a_form_card_goes_on_showing_when_the_main_session_ends_here() {
     let folder = folder();
     let (forms, app, _vault) = forms(&folder);
     let mut lines = app.published();
@@ -427,10 +436,10 @@ async fn a_form_card_that_lapses_with_the_session_keeps_nothing() {
     };
     assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
 
-    forms.lapse_waiting();
+    forms.let_go();
 
-    running.await.expect("ran").expect("told");
-    assert_eq!(closed_of(shown(&mut lines).await), (9, Closed::Lapsed));
+    assert_eq!(running.await.expect("ran").expect("let go"), None);
+    assert!(lines.try_recv().is_err());
     assert!(!forms.waits());
     let _ = std::fs::remove_dir_all(&folder);
 }

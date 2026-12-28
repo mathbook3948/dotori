@@ -704,3 +704,70 @@ fn only_the_words_said_ahead_of_a_card_come_back_marked() {
         ]
     );
 }
+
+fn kept(seconds: u64, step: CardStep) -> Record {
+    Record {
+        at: at(seconds),
+        entry: Entry::Card(step),
+        topic: None,
+    }
+}
+
+fn kept_card(seconds: u64, card: u64, call: &str, tool: &str) -> Vec<Record> {
+    let [acted, returned] = called(seconds, call, tool);
+    let asked = AskedCard {
+        card,
+        call: ToolCall {
+            id: ToolCallId::new(call),
+            name: tool.to_owned(),
+            input: format!(r#"{{"to":"{call}"}}"#),
+        },
+        by: String::from("tools"),
+        with: None,
+        to: None,
+        origin: None,
+        pc: None,
+    };
+    vec![acted, kept(seconds, CardStep::Asked(asked)), returned]
+}
+
+#[test]
+fn a_card_the_record_keeps_comes_back_waiting_under_its_id() {
+    let records = kept_card(10, 70, "a", "mail__send");
+
+    assert_eq!(lines(&records), [ask(70, "a", "mail__send", 10)]);
+}
+
+#[test]
+fn a_kept_card_comes_back_decided_as_soon_as_it_was_answered() {
+    let mut records = kept_card(10, 70, "a", "mail__send");
+    let answered = CardStep::Answered {
+        card: 70,
+        ok: true,
+        app_wide: false,
+    };
+    records.push(kept(11, answered));
+
+    let decided = ToWindow::Decided { id: 70, ok: true };
+    assert_eq!(
+        lines(&records),
+        [ask(70, "a", "mail__send", 10), decided.clone()]
+    );
+
+    records.push(decision(12, "decision-70-a", "mail__send", SENT));
+    let shown = lines(&records);
+    assert_eq!(shown.iter().filter(|line| **line == decided).count(), 1);
+    assert!(matches!(shown.last(), Some(ToWindow::Ran { id: 70, .. })));
+}
+
+#[test]
+fn a_kept_card_that_closed_comes_back_lapsed() {
+    let mut records = kept_card(10, 70, "a", "mail__send");
+    let closed = format!("{CLOSED}, and it did not run.");
+    records.push(decision(11, "decision-70-a", "mail__send", &closed));
+
+    assert_eq!(
+        lines(&records),
+        [ask(70, "a", "mail__send", 10), ToWindow::Lapsed { id: 70 }]
+    );
+}

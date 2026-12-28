@@ -1042,7 +1042,7 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("memory-part-recent").waitFor();
 });
 
-test("a part of the memory lists its facts under what they are about, and one erased there leaves it", async () => {
+test("a part of the memory lists its facts under what they are about", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
@@ -1052,6 +1052,12 @@ test("a part of the memory lists its facts under what they are about, and one er
     .getByText("회사")
     .first()
     .waitFor();
+  await page.getByTestId("fact-f3").waitFor();
+});
+
+test("a fact erased from a part of the memory leaves the part", async () => {
+  const page = await opened("light");
+  await page.goto(new URL("/memory-part?id=work", page.url()).href);
   await page.getByTestId("fact-f3").click();
   await page.getByTestId("fact-forget").click();
   await page.getByTestId("fact-forget-yes").click();
