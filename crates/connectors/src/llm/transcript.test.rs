@@ -1437,3 +1437,61 @@ fn a_file_that_could_not_be_fetched_is_named_with_why() {
         "{message}"
     );
 }
+
+#[test]
+fn delegate_returns_its_job_id_and_a_stopped_job_marks_status_stopped() {
+    let spec = SubSessionSpec {
+        id: String::from("job-42"),
+        title: String::from("Audit"),
+        brief: String::from("Check it."),
+        ..SubSessionSpec::default()
+    };
+    let conversation = vec![
+        heard(1, "check it"),
+        acted(1, vec![Action::Delegate(spec.clone())], None),
+        Entry::SubSessionReturned {
+            spec,
+            outcome: SubSessionOutcome::Stopped(String::from("Stopped on request.")),
+            session: None,
+        },
+    ];
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+    let result_text = turns
+        .iter()
+        .find_map(|turn| match turn {
+            Turn::User(parts) => parts.iter().find_map(|part| match part {
+                Part::Result(outcome) => Some(outcome.text.as_str()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("delegate tool result");
+    assert!(
+        result_text.contains("job `job-42`"),
+        "expected job id in {result_text}"
+    );
+    let stopped_note = turns
+        .iter()
+        .find_map(|turn| match turn {
+            Turn::User(parts) => parts.iter().find_map(|part| match part {
+                Part::Note(note) if note.contains("<sub_session") => Some(note.as_str()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("sub_session note");
+    assert!(
+        stopped_note.contains("title=\"Audit\"")
+            && stopped_note.contains("status=\"stopped\"")
+            && !stopped_note.contains("job="),
+        "{stopped_note}"
+    );
+}
