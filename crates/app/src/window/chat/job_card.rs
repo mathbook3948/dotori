@@ -15,6 +15,7 @@ use gpui::Div;
 use gpui::FontWeight;
 use gpui::Rgba;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -26,8 +27,12 @@ use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::RUNNER_ICON;
+use crate::window::icons::STOP_ICON;
+use crate::window::line::line;
 use crate::window::parts::Card;
+use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::card;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
@@ -148,11 +153,8 @@ impl ChatView {
         let stopping = self.jobs_stopping.contains(id);
         let folded = self.jobs_open.find(id, cx);
         let opens = folded.as_ref().is_some_and(|folded| folded.opens());
-        let said = going.said(stopping);
-        let said = match going.took(now_ms()) {
-            Some(took) => format!("{said} ({took})"),
-            None => said,
-        };
+        let took = going.took(now_ms()).map(|took| format!("({took})"));
+        let stop = (going.stoppable() && !stopping).then(|| self.stop_button(theme, id, cx));
         let key = id.to_owned();
         let head = div()
             .id(SharedString::from(format!("job-{id}")))
@@ -186,11 +188,25 @@ impl ChatView {
                     )
                     .child(
                         div()
+                            .flex()
+                            .gap_1()
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .text_color(going.tone(theme))
-                            .child(prose_in(&said, Some(pen))),
+                            .child(div().min_w_0().child(line(going.said(stopping))))
+                            .children(
+                                took.map(|took| div().flex_none().child(SharedString::from(took))),
+                            ),
                     ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .w(px(ICON_BUTTON_SIDE))
+                    .h(px(22.))
+                    .children(stop),
             )
             .child(
                 svg()
@@ -209,39 +225,6 @@ impl ChatView {
                 }
                 cx.notify();
             }));
-        let stop = (going.stoppable() && !stopping).then(|| {
-            let stop_id = id.to_owned();
-            div().pt_3().flex().child(
-                div()
-                    .id(SharedString::from(format!("job-stop-{id}")))
-                    .debug_selector({
-                        let id = id.to_owned();
-                        move || format!("job-stop-{id}")
-                    })
-                    .flex_none()
-                    .px_4()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(theme.bubble)
-                    .text_color(theme.text)
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .hover(|button| button.bg(theme.selection))
-                    .child(words().chat.job_stop)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                        if !matches!(view.link, super::LinkState::Connected) {
-                            return;
-                        }
-                        if view.jobs_stopping.insert(stop_id.clone()) {
-                            let _ = view.say.send(FromWindow::StopJob {
-                                id: stop_id.clone(),
-                            });
-                        }
-                        cx.notify();
-                    })),
-            )
-        });
         let folded = folded.map(|folded| {
             folded.body(
                 div()
@@ -258,8 +241,28 @@ impl ChatView {
             .border_t_1()
             .border_color(theme.rim)
             .child(head)
-            .children(stop)
             .children(folded)
+    }
+
+    fn stop_button(&self, theme: &Theme, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.to_owned();
+        icon_button(
+            format!("job-stop-{id}"),
+            STOP_ICON,
+            words().chat.job_stop,
+            theme,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            if !matches!(view.link, super::LinkState::Connected) {
+                return;
+            }
+            if view.jobs_stopping.insert(id.clone()) {
+                let _ = view.say.send(FromWindow::StopJob { id: id.clone() });
+            }
+            cx.notify();
+        }))
     }
 
     fn job_details(&self, theme: &Theme, going: &Going, brief: &str, pen: &Pen) -> Div {

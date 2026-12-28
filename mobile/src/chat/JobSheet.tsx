@@ -10,6 +10,7 @@ import { words } from "../words";
 import { going, stepsHead, timeline, type Row } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet as Look } from "./look";
+import { JobSaid } from "./JobSaid";
 import { chat } from ".";
 
 export function JobSheet({
@@ -31,8 +32,6 @@ export function JobSheet({
   const id = useId();
   const close = () => chat.closeJob(job.id);
   const state = going(job, now, clock, stopping);
-  const said =
-    state.took === null ? state.said : `${state.said} (${state.took})`;
 
   function stop() {
     tick();
@@ -52,23 +51,31 @@ export function JobSheet({
           </View>
           <View style={styles.jobWords}>
             <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
-            <Text
+            <JobSaid
               testID="job-sheet-said"
-              style={state.ink === "danger" ? styles.jobFailed : styles.jobSaid}
-            >
-              {keptTogether(said)}
-            </Text>
+              said={state.said}
+              took={state.took}
+              failed={state.ink === "danger"}
+              styles={styles}
+            />
           </View>
-          {state.stoppable ? (
-            <Pressable
-              testID="job-sheet-stop"
-              accessibilityRole="button"
-              onPress={stop}
-              style={styles.jobStopButton}
-            >
-              <Text style={styles.jobStopText}>{words.jobStop}</Text>
-            </Pressable>
-          ) : null}
+          <View style={styles.iconButton}>
+            {state.stoppable ? (
+              <Pressable
+                testID="job-sheet-stop"
+                accessibilityRole="button"
+                accessibilityLabel={words.jobStop}
+                onPress={stop}
+                style={styles.iconButton}
+              >
+                <Ionicons
+                  name="stop-circle-outline"
+                  size={ICON}
+                  color={palette.muted}
+                />
+              </Pressable>
+            ) : null}
+          </View>
           <Pressable
             testID="job-close"
             accessibilityRole="button"

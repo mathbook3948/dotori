@@ -9,6 +9,7 @@ import { going } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { moving } from "./motion";
+import { JobSaid } from "./JobSaid";
 import type { Handed } from "./store";
 import { chat } from ".";
 
@@ -32,7 +33,6 @@ export function JobCard({
     clock,
     stoppingJobs.has(card.job.id),
   );
-  const said = now.took === null ? now.said : `${now.said} (${now.took})`;
 
   function open() {
     tick();
@@ -45,7 +45,7 @@ export function JobCard({
   }
 
   return (
-    <Animated.View style={[styles.job, moving.entering]}>
+    <Animated.View testID="job-card" style={[styles.job, moving.entering]}>
       <Pressable
         testID="job"
         accessibilityRole="button"
@@ -61,26 +61,31 @@ export function JobCard({
         </View>
         <View style={styles.jobWords}>
           <Text style={styles.jobTitle}>{keptTogether(card.job.title)}</Text>
-          <Text
+          <JobSaid
             testID="job-said"
-            style={now.ink === "danger" ? styles.jobFailed : styles.jobSaid}
-          >
-            {keptTogether(said)}
-          </Text>
+            said={now.said}
+            took={now.took}
+            failed={now.ink === "danger"}
+            styles={styles}
+          />
         </View>
+        <View style={styles.jobStopRoom} />
         <Ionicons name="chevron-forward" size={ICON} color={palette.muted} />
       </Pressable>
       {now.stoppable ? (
-        <View style={styles.jobActions}>
-          <Pressable
-            testID="job-stop"
-            accessibilityRole="button"
-            onPress={stop}
-            style={styles.jobStopButton}
-          >
-            <Text style={styles.jobStopText}>{words.jobStop}</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          testID="job-stop"
+          accessibilityRole="button"
+          accessibilityLabel={words.jobStop}
+          onPress={stop}
+          style={styles.jobStop}
+        >
+          <Ionicons
+            name="stop-circle-outline"
+            size={ICON}
+            color={palette.muted}
+          />
+        </Pressable>
       ) : null}
     </Animated.View>
   );

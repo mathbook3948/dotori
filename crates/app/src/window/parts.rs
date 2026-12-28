@@ -776,7 +776,7 @@ pub(crate) const SMALL_BUTTON_ICON: f32 = 14.;
 /// A `muted` icon flat on what it sits on that shows `bubble` under the pointer and names what
 /// it does in a tooltip.
 pub(crate) fn icon_button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     icon: &'static str,
     name: &'static str,
     theme: &Theme,
@@ -786,15 +786,16 @@ pub(crate) fn icon_button(
 
 /// An icon button like [`icon_button`] whose icon is drawn in `ink`.
 pub(crate) fn inked_icon_button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     icon: &'static str,
     name: &'static str,
     ink: Rgba,
     theme: &Theme,
 ) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(id)
-        .debug_selector(move || id.to_owned())
+        .id(id.clone())
+        .debug_selector(move || id.to_string())
         .flex()
         .flex_none()
         .items_center()

@@ -31,6 +31,7 @@ impl AssetSource for Assets {
             SharedString::new_static(LOCK_ICON),
             SharedString::new_static(TRASH_ICON),
             SharedString::new_static(UNDO_ICON),
+            SharedString::new_static(STOP_ICON),
             SharedString::new_static(PENCIL_ICON),
             SharedString::new_static(CHECK_ICON),
             SharedString::new_static(CLOCK_ICON),
@@ -90,6 +91,8 @@ pub(crate) const LOCK_ICON: &str = "icons/lock.svg";
 pub(crate) const TRASH_ICON: &str = "icons/trash.svg";
 /// The arrow that takes back what dotori did on its own, such as a merge of two facts.
 pub(crate) const UNDO_ICON: &str = "icons/undo.svg";
+/// The square in a ring that stops a job a sub-session runs.
+pub(crate) const STOP_ICON: &str = "icons/stop.svg";
 /// The pencil over the assistant's picture that offers to change it.
 pub(crate) const PENCIL_ICON: &str = "icons/pencil.svg";
 /// The check by the chosen item of a list.
@@ -256,7 +259,7 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 73] = [
+const ICONS: [(&str, &str); 74] = [
     (
         BUILDING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
@@ -272,6 +275,10 @@ const ICONS: [(&str, &str); 73] = [
     (
         UNDO_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>"#,
+    ),
+    (
+        STOP_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><rect x="9.25" y="9.25" width="5.5" height="5.5" rx="0.5" fill="black" stroke-width="1"/></svg>"#,
     ),
     (
         ARROW_DOWN_ICON,

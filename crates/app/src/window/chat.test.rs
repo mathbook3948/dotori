@@ -5641,7 +5641,17 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 
+    let height = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("job-card-job-1")
+            .expect("the card is drawn")
+            .size
+            .height
+    };
+    let running = height(cx);
     click(cx, "job-stop-job-1");
+    assert_eq!(height(cx), running, "stopping keeps the card's height");
     assert_eq!(
         wired.said.try_recv().ok(),
         Some(FromWindow::StopJob {
@@ -5706,6 +5716,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
             job_card::Going::Ended(_, end) if end.stopped && !end.finished
         ));
     });
+    assert_eq!(height(cx), running, "a stopped job keeps the card's height");
 }
 
 #[gpui::test]
