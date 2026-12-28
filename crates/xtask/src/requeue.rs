@@ -63,7 +63,8 @@ fn moment(value: &Value) -> Result<u64, String> {
     Ok(days * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
-fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool, String> {
+/// Says whether GitHub cancelled the job because no runner took it.
+pub fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool, String> {
     if job["conclusion"] != "cancelled" || job["runner_id"].as_u64().is_some_and(|id| id != 0) {
         return Ok(false);
     }
