@@ -59,3 +59,18 @@ fn italic_and_strikethrough_copy_without_marks_and_keep_particles_joined() {
         Some("퍼블로그: 12/28(월) 16:00 마감이고 포기 없음")
     );
 }
+
+#[test]
+fn one_paragraph_heading_or_item_is_one_line_and_anything_more_is_not() {
+    for one in ["네, 했어요.", "# 제목", "- 우유", "`main`은 그대로예요.\n"] {
+        assert!(is_one_line(one), "{one:?}");
+    }
+    for more in [
+        "첫 줄\n둘째 줄",
+        "- 우유\n- 달걀",
+        "| 구분 | 값 |\n|---|---|\n| 어른 | 1 |",
+        "```\ncargo test\n```",
+    ] {
+        assert!(!is_one_line(more), "{more:?}");
+    }
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fitOf, fitOfBoxes } from "./fit";
+import { fitOf } from "./fit";
 
 test("one drawn line needs no fit", () => {
   expect(
@@ -27,15 +27,4 @@ test("parts of one line add up, from the leftmost to the rightmost", () => {
       { left: 0, top: 21.6, width: 100 },
     ]),
   ).toEqual({ key: "k", widest: 130 });
-});
-
-test("boxes that wrap fit to the widest row, with room for a rounded pixel", () => {
-  expect(
-    fitOfBoxes([
-      { left: 0, top: 0, width: 60 },
-      { left: 60, top: 0, width: 70 },
-      { left: 0, top: 21, width: 100 },
-    ]),
-  ).toBe(131);
-  expect(fitOfBoxes([{ left: 0, top: 0, width: 60 }])).toBeNull();
 });

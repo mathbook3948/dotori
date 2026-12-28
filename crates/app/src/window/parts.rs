@@ -378,14 +378,9 @@ pub(crate) fn lock(theme: &Theme, size: f32) -> Svg {
         .text_color(theme.muted)
 }
 
-/// The share of the conversation's column that dotori's side takes. Its replies are as wide as
-/// what they hold, up to this; its cards and what came of them take all of it, so every card is
-/// as wide as every other and none is wider than a reply can be.
-pub(crate) const SAID: f32 = 0.85;
-
 /// A card on dotori's side of the conversation. It can only be made here, and it places itself:
-/// drawn, it takes [`SAID`] of the column whatever it holds, and its width, least and most
-/// width are set last, so no kind of card can come out at a width of its own.
+/// drawn, it takes the whole column whatever it holds, and its width, least and most width are
+/// set last, so no kind of card can come out at a width of its own.
 pub(crate) struct Card(Div);
 
 /// A card filled with `fill`: a column of parts with the room, corners and shadow every card
@@ -426,11 +421,7 @@ impl IntoElement for Card {
     type Element = Div;
 
     fn into_element(self) -> Div {
-        let said = gpui::relative(SAID);
-        div()
-            .w_full()
-            .flex()
-            .child(self.0.flex_none().w(said).min_w(said).max_w(said))
+        self.0.w_full().min_w_full().max_w_full()
     }
 }
 

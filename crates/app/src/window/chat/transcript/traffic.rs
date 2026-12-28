@@ -37,6 +37,7 @@ use super::super::tool_lines::decided_row;
 use super::Writer;
 use super::channel_name;
 use super::owner_bubble;
+use super::reply_bubble;
 use super::said_at;
 use super::written;
 
@@ -154,11 +155,12 @@ impl ChatView {
                 Edge::End,
                 owner_bubble(theme, text, pen),
             )
+            .max_w(relative(0.8))
+            .into_any_element()
         } else {
-            hug(
+            reply_bubble(
                 ("traffic", n),
                 text,
-                Edge::Start,
                 div()
                     .flex()
                     .flex_col()
@@ -169,21 +171,14 @@ impl ChatView {
                     .card(theme)
                     .child(written(text, Writer::Dotori, theme, pen)),
             )
-        }
-        .max_w(relative(0.8));
+        };
         let body = div()
             .flex()
             .flex_col()
             .gap_1()
             .when(mine, |traffic| traffic.items_end())
             .child(head)
-            .when(said, |traffic| {
-                if mine {
-                    traffic.child(bubble)
-                } else {
-                    traffic.child(div().flex().child(bubble))
-                }
-            });
+            .when(said, |traffic| traffic.child(bubble));
         let hover = Hover {
             copy: Some(text.to_owned()),
             edge: if mine { Edge::End } else { Edge::Start },

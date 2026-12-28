@@ -33,7 +33,7 @@ function Words({
   readonly styles: Sheet;
 }) {
   return (
-    <Snug said={line.text} look="owner" styles={styles} testID="said">
+    <Snug said={line.text} styles={styles} testID="said">
       <Text>{keptTogether(line.text)}</Text>
     </Snug>
   );
