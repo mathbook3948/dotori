@@ -102,11 +102,12 @@ pub(crate) fn begin(store: &PcStore) -> Result<(), String> {
     store.begin_first_run(Step::Welcome.code())
 }
 
-/// Keeps `state` in `store`. Nothing marks an unbegun first run, so it keeps nothing for one.
+/// Keeps `state` in `store`. Nothing marks an unbegun first run, so it keeps nothing for one. A
+/// step never takes the place of a first run that ended, here or by `dotori join`.
 pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     let text = match state {
         FirstRun::Unbegun => return Ok(()),
-        FirstRun::At(step) => step.code(),
+        FirstRun::At(step) => return store.set_first_run_unless(step.code(), [JOINED, DONE]),
         FirstRun::Joined => JOINED,
         FirstRun::Done => DONE,
     };

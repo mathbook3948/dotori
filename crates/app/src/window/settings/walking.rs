@@ -249,8 +249,7 @@ impl SettingsView {
         let next = self.step_after(step, cx);
         let reached = next.map_or(FirstRun::Done, FirstRun::At);
         let store = PcStore::new(&self.home);
-        let recorded = reached == FirstRun::Done || first_run::read(&store) != FirstRun::Done;
-        if recorded && let Err(error) = first_run::write(&store, reached) {
+        if let Err(error) = first_run::write(&store, reached) {
             self.note = Some(Note::Failed(SharedString::from(error)));
             return;
         }

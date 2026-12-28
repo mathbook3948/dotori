@@ -349,6 +349,19 @@ impl PcStore {
         self.keep(FIRST_RUN, code)
     }
 
+    /// Keeps `code` as how far first run is, unless one of `ended` is kept.
+    pub(crate) fn set_first_run_unless(&self, code: &str, ended: [&str; 2]) -> Result<(), String> {
+        self.with(|connection| {
+            connection.execute(
+                "INSERT INTO kept (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value \
+                 WHERE kept.value NOT IN (?3, ?4)",
+                params![FIRST_RUN, code, ended[0], ended[1]],
+            )?;
+            Ok(())
+        })
+    }
+
     /// Keeps `code` as how far first run is, only while nothing is kept of it.
     pub(crate) fn begin_first_run(&self, code: &str) -> Result<(), String> {
         self.with(|connection| {
