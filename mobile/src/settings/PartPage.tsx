@@ -1,11 +1,13 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { tick } from "../feel";
 import type { SettingsPage, SettingsPart, SettingsRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { useListEnd, useHeadRoom } from "../page/end";
-import { pageSheets, type PageSheet } from "../page/look";
+import { CHEVRON, pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
@@ -13,6 +15,7 @@ import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
 import { RowChoice } from "./ChoiceSheet";
+import { fieldOf } from "./field";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -255,6 +258,7 @@ function InputSettingRow({
   part,
   away,
   value,
+  choose,
   scheme,
 }: {
   readonly row: SettingsRow;
@@ -262,8 +266,9 @@ function InputSettingRow({
   readonly away: boolean;
   readonly value: Extract<
     SettingsRow["value"],
-    { readonly kind: "text" | "secret" }
+    { readonly kind: "text" | "secret" | "choice" }
   >;
+  readonly choose: (() => void) | undefined;
   readonly scheme: Scheme;
 }) {
   const styles = pageSheets[scheme];
@@ -277,14 +282,15 @@ function InputSettingRow({
     }
   }
 
+  function opened() {
+    tick();
+    kept();
+    choose?.();
+  }
+
   const secret = value.kind === "secret";
-  const shown = value.kind === "text" ? value.text : "";
-  const blank =
-    value.kind === "text"
-      ? value.blank
-      : value.set
-        ? words.secretKept
-        : words.secretNone;
+  const { shown, blank, longest } = fieldOf(value);
+  const opens = value.kind === "choice" && value.options.length > 0;
 
   return (
     <View style={styles.row}>
@@ -297,7 +303,7 @@ function InputSettingRow({
         onBlur={kept}
         onSubmitEditing={kept}
         editable={!away}
-        maxLength={value.kind === "text" ? value.longest : undefined}
+        maxLength={longest}
         secureTextEntry={secret}
         placeholder={blank}
         placeholderTextColor={palette.muted}
@@ -309,6 +315,22 @@ function InputSettingRow({
         returnKeyType="done"
         style={styles.input}
       />
+      {opens ? (
+        <Pressable
+          testID={`choose-${row.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={row.label}
+          disabled={away}
+          hitSlop={spacing.lg}
+          onPress={opened}
+        >
+          <Ionicons
+            name="chevron-forward"
+            size={CHEVRON}
+            color={palette.muted}
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -328,7 +350,7 @@ export function SettingRow({
 }) {
   const { value } = row;
 
-  if (value.kind === "choice") {
+  if (value.kind === "choice" && value.longest === null) {
     const chosen = value.options.find((option) => option.id === value.chosen);
     return (
       <PreviewRow
@@ -344,13 +366,18 @@ export function SettingRow({
       />
     );
   }
-  if (value.kind === "text" || value.kind === "secret") {
+  if (
+    value.kind === "text" ||
+    value.kind === "secret" ||
+    value.kind === "choice"
+  ) {
     return (
       <InputSettingRow
         row={row}
         part={part}
         away={away}
         value={value}
+        choose={choose}
         scheme={scheme}
       />
     );

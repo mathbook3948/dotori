@@ -44,6 +44,7 @@ core는 대화를 항목 목록으로만 갖고, 공급자마다 형식이 다�
 - Anthropic은 adaptive thinking을 쓰고, 거절된 요청은 서버의 권장 대체 모델로 다시 돌리게 한다.
 - OpenAI는 Responses API를 쓰고, 암호화된 추론을 응답 원문과 함께 기록해 그대로 돌려보낸다.
 - OpenAI 호환 API는 chat completions 형식을 쓴다.
+- OpenAI와 OpenAI 호환 서버의 모델은 서버가 알려 준 목록에서 고르거나 이름을 직접 적고, 서버가 목록을 주지 않아도 적을 수 있다.
 - 서버가 받지 않는 선택 칸은 빼고 다시 보내고, 그 연결에서는 이후로 싣지 않는다.
 - 세 공급자 모두 추론 강도(`effort`) 설정을 받으며, 비워 두면 공급자 기본값을 쓰고 설정했을 때만 대화와 분기 요약 요청에 실어 보낸다(Anthropic은 `output_config.effort`, OpenAI는 `reasoning.effort`, OpenAI 호환은 `reasoning_effort`).
 - 대화가 길면 요청에는 뒷부분만 싣고, 앞부분이 빠졌으니 기억에서 찾으라고 알린다.

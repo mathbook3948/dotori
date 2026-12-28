@@ -4,6 +4,7 @@ use dotori_link::window::SettingsOption;
 use dotori_link::window::SettingsRow;
 use dotori_link::window::SettingsValue;
 
+use crate::settings::choices::Choice;
 use crate::settings::choices::Choices;
 
 /// A row by itself, with nothing under its label.
@@ -52,12 +53,27 @@ pub(super) fn choice(choices: Choices, blank: &str) -> SettingsValue {
             blank.to_owned()
         },
         chosen: choices.chosen,
-        options: choices
-            .all
-            .into_iter()
-            .map(|choice| option(&choice.value, &choice.label))
-            .collect(),
+        options: options(choices.all),
+        longest: None,
     }
+}
+
+/// One of `choices`, or other words of at most `typed_longest` characters that the owner types, with
+/// `blank` in their place while there are none.
+pub(super) fn choice_or_typed(choices: Choices, typed_longest: u32, blank: &str) -> SettingsValue {
+    SettingsValue::Choice {
+        chosen: choices.chosen,
+        options: options(choices.all),
+        blank: blank.to_owned(),
+        longest: Some(typed_longest),
+    }
+}
+
+fn options(choices: Vec<Choice>) -> Vec<SettingsOption> {
+    choices
+        .into_iter()
+        .map(|choice| option(&choice.value, &choice.label))
+        .collect()
 }
 
 pub(super) fn option(id: &str, label: &str) -> SettingsOption {
