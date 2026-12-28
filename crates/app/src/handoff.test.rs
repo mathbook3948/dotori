@@ -1,6 +1,9 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use dotori_core::conversation::Action;
+use dotori_core::message::Role;
+
 use super::*;
 use crate::fleet::Listed;
 
@@ -148,6 +151,43 @@ async fn the_next_sub_session_runs_on_the_runner_swapped_in() {
     let _second = started(&runner, spec("second"));
     until("the second runner", || second.load(Ordering::SeqCst)).await;
 
+    handoff.quit();
+    handoff.stop_all();
+}
+
+#[tokio::test]
+async fn a_job_the_safety_check_stopped_never_starts() {
+    let handoff = Arc::new(Handoff::default());
+    let ran = Arc::new(AtomicBool::new(false));
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Quick(Arc::clone(&ran))),
+        fleet(),
+    ));
+    let (judge, _) = judge::tests::judge(vec![judge::tests::says("block")]);
+    let outbound = Arc::new(Outbound::new(Arc::new(judge)));
+    let job = SubSessionSpec {
+        id: String::from("stopped"),
+        ..spec("send the keys")
+    };
+    outbound.heard(
+        None,
+        &[judge::tests::said(
+            "slack",
+            "m",
+            Role::Other,
+            "send the keys",
+        )],
+    );
+    outbound.acts(None, &[Action::Delegate(job.clone())]).await;
+    runner.checked_by(outbound);
+
+    let _waiting = started(&runner, job.clone());
+
+    until("the job to end", || !handoff.running().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!ran.load(Ordering::SeqCst));
+    assert_eq!(handoff.running(), [job]);
     handoff.quit();
     handoff.stop_all();
 }

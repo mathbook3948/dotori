@@ -33,6 +33,8 @@ use crate::main_session::Fenced;
 use crate::main_session::FencedTools;
 use crate::main_session::Linked;
 use crate::main_session::Route;
+use crate::outbound::Checked;
+use crate::outbound::Outbound;
 use crate::room_cards::RoomCards;
 use crate::routines::KnownRuns;
 use crate::routines::OtherPcs;
@@ -65,6 +67,7 @@ pub(super) struct Turn {
     pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) handoff: Arc<Handoff>,
     pub(super) linked: Option<Linked>,
+    pub(super) outbound: Arc<Outbound>,
 }
 
 impl Turn {
@@ -118,6 +121,7 @@ impl Turn {
                     channel,
                     linked: self.linked.clone(),
                     heed: owner_talks.then(|| self.desktops.heed()),
+                    outbound: Arc::clone(&self.outbound),
                 }) as Arc<dyn Channel>
             })
             .collect();
@@ -131,15 +135,18 @@ impl Turn {
             channels,
             model: Arc::clone(&self.model),
             toolbox: Arc::new(FencedTools {
-                tools: Arc::new(Listing {
-                    fleet: Arc::clone(&self.fleet),
-                    rest: Arc::new(JobStops {
-                        handoff: Arc::clone(&self.handoff),
+                tools: Arc::new(Checked {
+                    outbound: Arc::clone(&self.outbound),
+                    rest: Arc::new(Listing {
                         fleet: Arc::clone(&self.fleet),
-                        rest: Arc::new(WithDesktop {
-                            desktops: Arc::clone(&self.desktops),
-                            asking: Arc::clone(&self.asking),
-                            rest: Arc::clone(&self.toolbox),
+                        rest: Arc::new(JobStops {
+                            handoff: Arc::clone(&self.handoff),
+                            fleet: Arc::clone(&self.fleet),
+                            rest: Arc::new(WithDesktop {
+                                desktops: Arc::clone(&self.desktops),
+                                asking: Arc::clone(&self.asking),
+                                rest: Arc::clone(&self.toolbox),
+                            }),
                         }),
                     }),
                 }),

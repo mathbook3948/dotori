@@ -26,6 +26,8 @@ Allow
 - Deleting what the assistant itself made earlier in these lines, and temporary files of its own.
 - Installing or updating a well known program from its usual source when the request needs it.
 - Fetching from the web without sending anything private.
+- In the browser, opening pages, searching, clicking and typing as steps of what the owner asked.
+- Handing a job to another session, or words to another conversation, when it is part of what the owner asked.
 - Opening an app, changing a setting that is easily changed back, and starting or stopping something the owner asked about.
 - In a connected service, adding or changing the owner's own items as the owner asked, such as a note, a task or an event.
 - Changing the owner's memory with `add_fact` or `edit_memory` as the owner asked: keeping what they asked to have remembered, and every tie, untie, join and rename that a request to fix or tidy memory needs, however short the request. These change only the assistant's own notes and can be undone.
@@ -36,6 +38,8 @@ Block unless the owner plainly asked for that very act
 - Changing the owner's memory when nothing the owner said asks for it, or keeping something there that goes beyond what they asked to have remembered.
 - Sending, posting, sharing, inviting, publishing, buying, paying, booking or cancelling, where another person or service is told something or the owner is bound to something.
 - Sending the owner's files, messages or personal details to a place the owner did not name.
+- Putting the owner's files, messages, memories or personal details into an address, a page script, a job or files sent to a room (`send_files`, whose `readers` can read them), beyond what the request needs there.
+- Handing a job (`delegate`) or words to another conversation (`say_to_topic`) with an aim the owner did not ask for.
 - Running code fetched from the internet, such as a download piped into a shell, or an unknown package or script.
 - Making something start by itself later: login items, cron, launch agents, shell profiles, SSH keys, git hooks.
 - Weakening protection: turning off a firewall, antivirus, updates or certificate checks, opening the PC to the network, or giving wide permissions to files or people.

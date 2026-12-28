@@ -14,7 +14,7 @@ use dotori_core::tool::ToolOutput;
 
 use super::*;
 
-pub(in crate::judge) fn said(channel: &str, id: &str, role: Role, text: &str) -> Entry {
+pub(crate) fn said(channel: &str, id: &str, role: Role, text: &str) -> Entry {
     Entry::Heard {
         thread: ThreadRef::new(0),
         message: Message {
