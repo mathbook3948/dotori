@@ -68,6 +68,12 @@ function sheet(scheme: Scheme) {
   const palette = palettes[scheme];
   const rim =
     scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
+  const unitRow = {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    maxWidth: "100%",
+  } as const;
   const heldRow = { flexDirection: "row", maxWidth: "100%" } as const;
   const bubble = {
     borderRadius: rounded.xl,
@@ -605,10 +611,57 @@ function sheet(scheme: Scheme) {
       paddingTop: spacing.md,
       paddingBottom: spacing.lg,
     },
+    memoryCard: {
+      flexGrow: 0,
+      marginTop: spacing.xl,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.group,
+      backgroundColor: palette.surface,
+      overflow: "hidden",
+    },
+    memoryPart: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      backgroundColor: palette.surface,
+    },
+    memoryPartNamed: { flex: 1, gap: spacing.ring },
+    memoryCount: { color: palette.muted, ...typography.small },
+    memoryGap: { height: spacing.lg },
+    memorySection: {
+      paddingVertical: spacing.sm,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.group,
+      backgroundColor: palette.surface,
+      overflow: "hidden",
+    },
+    memoryHeading: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+    },
+    memoryName: { flexShrink: 1, color: palette.text, ...typography.title },
+    memoryDayName: {
+      flexShrink: 1,
+      color: palette.muted,
+      ...typography.caption,
+      fontWeight: 600,
+    },
+    memoryCaption: {
+      flexShrink: 1,
+      color: palette.muted,
+      ...typography.caption,
+    },
     memoryRow: {
       gap: spacing.ring,
       paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
+      paddingVertical: spacing.sm + spacing.ring,
       backgroundColor: palette.surface,
     },
     memoryText: { color: palette.text, ...typography.body },
@@ -1245,11 +1298,55 @@ function sheet(scheme: Scheme) {
     bold: { fontWeight: 700 },
     italic: { fontStyle: "italic" },
     strike: { textDecorationLine: "line-through" },
+    units: {
+      ...unitRow,
+      flexShrink: 1,
+    },
+    unitsHeading: {
+      ...unitRow,
+      flexShrink: 1,
+      paddingTop: spacing.ring,
+    },
+    unitsCell: { ...unitRow, flexGrow: 1, flexShrink: 1 },
+    unitsCellCenter: {
+      ...unitRow,
+      flexGrow: 1,
+      flexShrink: 1,
+      justifyContent: "center",
+    },
+    unitsCellEnd: {
+      ...unitRow,
+      flexGrow: 1,
+      flexShrink: 1,
+      justifyContent: "flex-end",
+    },
+    unit: { flexDirection: "row", alignItems: "baseline", maxWidth: "100%" },
+    unitLongest: { flexShrink: 1 },
+    unitText: { flexShrink: 0, color: palette.text, ...typography.body },
+    unitTextHeading: {
+      flexShrink: 0,
+      color: palette.text,
+      ...typography.title,
+    },
     inlineCode: {
-      fontFamily: typography.code.fontFamily,
-      fontSize: typography.code.fontSize,
+      flexShrink: 0,
+      marginTop: typography.body.lineHeight - typography.small.lineHeight,
       backgroundColor: palette.bubble,
-      borderRadius: rounded.sm,
+    },
+    inlineCodeOpens: {
+      paddingLeft: spacing.xs,
+      borderTopLeftRadius: rounded.sm,
+      borderBottomLeftRadius: rounded.sm,
+    },
+    inlineCodeCloses: {
+      paddingRight: spacing.xs,
+      borderTopRightRadius: rounded.sm,
+      borderBottomRightRadius: rounded.sm,
+    },
+    inlineCodeText: {
+      color: palette.text,
+      ...typography.code,
+      lineHeight: typography.small.lineHeight,
     },
     codeBlock: {
       marginVertical: spacing.ring,

@@ -438,15 +438,23 @@ impl Book {
         slept
     }
 
+    /// Whether [`Self::lapse`] has a job to let go. A keeper that lapses claims what is free in the
+    /// same step, so a PC alone is never seen without a job it keeps.
+    pub fn overdue(&self, now: Moment) -> bool {
+        self.jobs.values().any(|holding| self.lapses(holding, now))
+    }
+
+    fn lapses(&self, holding: &Holding, now: Moment) -> bool {
+        holding.holder == self.own && now.since(&holding.heard) >= self.pace.ttl
+    }
+
     /// Lets go of every job this PC held but could not renew in time, as after a sleep. Gives
     /// the jobs let go.
     pub fn lapse(&mut self, now: Moment) -> Vec<String> {
         let lapsed: Vec<String> = self
             .jobs
             .iter()
-            .filter(|(_, holding)| {
-                holding.holder == self.own && now.since(&holding.heard) >= self.pace.ttl
-            })
+            .filter(|(_, holding)| self.lapses(holding, now))
             .map(|(job, _)| job.clone())
             .collect();
         for job in &lapsed {
@@ -587,12 +595,10 @@ impl Keeper {
     /// Whether this PC still holds `job`, with its claim confirmed by every linked PC. Ask
     /// before acting for the job toward the outside.
     pub fn holds(&self, job: &str) -> bool {
-        let lapsed = self.book.lock().expect("unpoisoned").lapse(Moment::now());
-        if !lapsed.is_empty() {
-            for job in &lapsed {
-                self.because(job, Why::Slept);
-            }
-            self.after_lapse();
+        let now = Moment::now();
+        let overdue = self.book.lock().expect("unpoisoned").overdue(now);
+        if overdue {
+            self.step_at(now);
         }
         let linked = self.linked();
         self.book
@@ -608,11 +614,6 @@ impl Keeper {
 
     fn linked(&self) -> BTreeSet<String> {
         self.hub.linked().into_iter().map(|(key, _)| key).collect()
-    }
-
-    fn after_lapse(&self) {
-        self.told.lock().expect("unpoisoned").clear();
-        self.step();
     }
 
     /// Takes a message about leases from another PC. Says whether it was one. One that waited

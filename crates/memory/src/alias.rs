@@ -419,17 +419,27 @@ pub(crate) fn card(graph: &Graph, id: &str) -> Result<Option<EntityCard>, String
 }
 
 fn join(tx: &mut WriteTransaction<'_>, keep: &str, other: &str) -> Result<(), String> {
-    let pair = Parameters::from([("keep", keep), ("other", other)]);
     let kinds = tx
         .execute(
             "MATCH (e:Entity) WHERE e.id IN [$keep, $other] RETURN DISTINCT e.kind, count(*)",
-            &pair,
+            &Parameters::from([("keep", keep), ("other", other)]),
         )
         .map_err(fail)?;
     let one_kind = kinds.rows().len() == 1 && graph::int(&kinds.rows()[0][1]) == Some(2);
     if keep == other || !one_kind {
         return Err(format!("entity {keep} cannot take in entity {other}"));
     }
+    take_in(tx, keep, other)
+}
+
+/// Has the entity `keep` take in the entity `other`, whatever their kinds. Both must be there,
+/// and be two.
+pub(crate) fn take_in(
+    tx: &mut WriteTransaction<'_>,
+    keep: &str,
+    other: &str,
+) -> Result<(), String> {
+    let pair = Parameters::from([("keep", keep), ("other", other)]);
     let alias = super::facts::new_id();
     let made = Parameters::from([
         ("keep", Value::from(keep)),

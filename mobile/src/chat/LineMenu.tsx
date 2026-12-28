@@ -70,7 +70,7 @@ export function LineMenu({
             lifted,
           ]}
         >
-          <Said line={line} styles={styles} />
+          <Said line={line} alone styles={styles} />
         </Animated.View>
       </View>
       <Away testID="scrim" label={words.closeMenu} onPress={chat.letGo} />

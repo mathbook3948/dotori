@@ -14,7 +14,8 @@ use super::kept_out;
 use super::now;
 use super::tie;
 
-fn join(tx: &mut WriteTransaction<'_>, keep: &str, other: &str) -> Result<(), String> {
+/// Has the group `keep` take in the group `other`.
+pub(crate) fn join(tx: &mut WriteTransaction<'_>, keep: &str, other: &str) -> Result<(), String> {
     let pair = Parameters::from([("keep", keep), ("other", other)]);
     let found = tx
         .execute(

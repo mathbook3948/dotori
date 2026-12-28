@@ -6,7 +6,6 @@
 use std::rc::Rc;
 
 use dotori_link::window::FromWindow;
-use gpui::App;
 use gpui::Context;
 use gpui::Entity;
 use gpui::FocusHandle;
@@ -29,7 +28,6 @@ use crate::window::icons::TRASH_ICON;
 use crate::window::memory::ForgetFact;
 use crate::window::memory::LeaveGroup;
 use crate::window::memory::MemoryView;
-use crate::window::memory::Shown;
 use crate::window::memory::SplitAlias;
 use crate::window::memory::SplitFact;
 use crate::window::memory::SplitGroupName;
@@ -38,6 +36,7 @@ use crate::window::pages::PANE_EDGE;
 use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
+use crate::window::pages::beside;
 use crate::window::pages::page_head;
 use crate::window::pages::searched;
 use crate::window::pages::tucked;
@@ -150,7 +149,7 @@ impl KeptView {
 
     /// The one thing open on the page: the fact, the marked routine or the skill.
     #[cfg(test)]
-    pub(crate) fn opened(&self, cx: &App) -> Option<String> {
+    pub(crate) fn opened(&self, cx: &gpui::App) -> Option<String> {
         match self.page {
             Kept::Memory => self.memory.as_ref()?.read(cx).opened().map(str::to_owned),
             Kept::Routines => self.routines.as_ref()?.read(cx).sought().map(str::to_owned),
@@ -173,7 +172,8 @@ impl KeptView {
         self.ask = None;
         match page {
             Kept::Memory if self.memory.is_none() => {
-                let memory = cx.new(|cx| MemoryView::new(self.home.clone(), true, cx));
+                let page = ScrollHandle::clone(&self.scroll);
+                let memory = cx.new(|cx| MemoryView::new(&self.home, true, page, cx));
                 cx.observe(&memory, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&memory, |view, _, event: &ForgetFact, cx| {
                     view.ask_erase(event.id.clone(), event.text.clone(), cx);
@@ -387,45 +387,45 @@ impl KeptView {
     }
 
     fn head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let head = self.named_head(theme, cx);
         let search = match self.page {
-            Kept::Memory => self.memory.as_ref().and_then(|memory| {
-                memory.update(cx, |memory, cx| memory.search_box(theme, window, cx))
-            }),
+            Kept::Memory => {
+                let search = self.memory.as_ref().and_then(|memory| {
+                    memory.update(cx, |memory, cx| memory.search_box(theme, window, cx))
+                });
+                let close = self.close(theme, cx);
+                let action = match search {
+                    Some(search) => beside(search, close),
+                    None => close,
+                };
+                return page_head(words().memory.title, None, Some(action)).pb_3();
+            }
             Kept::Skills => self
                 .skills
                 .as_ref()
                 .and_then(|skills| skills.read(cx).search_box(theme, window, cx)),
             Kept::Routines => None,
         };
+        let head = self.named_head(theme, cx);
         match search {
             Some(search) => searched(head, search),
             None => head,
         }
     }
 
-    fn mapped(&self, cx: &App) -> bool {
-        self.page == Kept::Memory
-            && self.memory.as_ref().is_some_and(|memory| {
-                let memory = memory.read(cx);
-                memory.shown_as() == Shown::Map && !memory.remembers_nothing()
-            })
-    }
-
-    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let close = div()
+    fn close(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        div()
             .mr(px(-(ICON_BUTTON_SIDE - ICON_BUTTON_ICON) / 2.))
             .child(
                 icon_button("kept-close", CLOSE_ICON, words().screen.close, theme)
                     .in_tab_order(theme)
                     .on_click(cx.listener(|view, _, _, cx| view.leave_to_chat(cx))),
-            );
+            )
+    }
+
+    fn named_head(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let close = self.close(theme, cx);
         let about = match self.page {
-            Kept::Memory => self
-                .memory
-                .as_ref()
-                .is_some_and(|memory| !memory.read(cx).remembers_nothing())
-                .then(|| about_line(theme, &(words().memory.about)())),
+            Kept::Memory => None,
             Kept::Skills => Some(about_line(theme, &(words().skills.about)())),
             Kept::Routines => {
                 let said = &words().routines;
@@ -445,23 +445,6 @@ impl KeptView {
             Kept::Routines => words().routines.title,
             Kept::Skills => words().skills.title,
         };
-        if self.page == Kept::Memory
-            && let Some(memory) = &self.memory
-            && let Some(switch) = memory.update(cx, |memory, cx| memory.switch(theme, cx))
-        {
-            return page_head(
-                title,
-                about,
-                Some(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(switch)
-                        .child(close),
-                ),
-            );
-        }
         let open = self
             .skills
             .as_ref()
@@ -528,12 +511,16 @@ impl Render for KeptView {
             Kept::Routines => "page-routines",
             Kept::Skills => "page-skills",
         };
+        let nav = self
+            .memory
+            .as_ref()
+            .filter(|_| self.page == Kept::Memory)
+            .and_then(|memory| memory.update(cx, |memory, cx| memory.nav(&theme, cx)));
         let card = div()
             .id("kept-card")
             .debug_selector(|| "kept-card".to_owned())
             .occlude()
             .flex()
-            .flex_col()
             .w_full()
             .max_w(px(CARD_WIDTH))
             .m(px(CARD_MARGIN))
@@ -552,28 +539,25 @@ impl Render for KeptView {
                 MouseButton::Left,
                 cx.listener(|view, _, window, _| window.focus(&view.focus)),
             )
-            .child(self.head(&theme, window, cx))
-            .child(if self.mapped(cx) {
+            .children(nav)
+            .child(
                 div()
-                    .debug_selector(move || page.to_owned())
+                    .flex()
+                    .flex_col()
                     .flex_1()
-                    .min_h_0()
-                    .px(px(PANE_EDGE))
-                    .pt(px(PANE_TOP))
-                    .pb(px(PANE_EDGE))
-                    .children(body)
-                    .into_any_element()
-            } else {
-                scroller("kept", &self.scroll)
-                    .debug_selector(move || page.to_owned())
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(PANE_EDGE))
-                    .pt(px(PANE_TOP))
-                    .pb(px(PANE_EDGE))
-                    .children(body)
-                    .into_any_element()
-            });
+                    .min_w_0()
+                    .child(self.head(&theme, window, cx))
+                    .child(
+                        scroller("kept", &self.scroll)
+                            .debug_selector(move || page.to_owned())
+                            .flex_1()
+                            .min_h_0()
+                            .px(px(PANE_EDGE))
+                            .pt(px(PANE_TOP))
+                            .pb(px(PANE_EDGE))
+                            .children(body),
+                    ),
+            );
         div()
             .keyboard_root()
             .relative()

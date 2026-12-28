@@ -30,7 +30,6 @@ pub(crate) struct Onboarding {
     /// The same for an OpenAI key.
     pub(crate) openai_key_use: fn() -> String,
     pub(crate) make_key: &'static str,
-    pub(crate) server_hint: &'static str,
     pub(crate) compatible: &'static str,
     pub(crate) address_label: &'static str,
     pub(crate) model_label: &'static str,
@@ -136,7 +135,6 @@ pub(crate) const KOREAN: Onboarding = Onboarding {
         )
     },
     make_key: "키 만들기 ↗",
-    server_hint: "Ollama, LM Studio 같은 서버를 연결해 보세요",
     compatible: "OpenAI 호환",
     address_label: "API 주소",
     model_label: "모델",
@@ -250,7 +248,6 @@ pub(crate) const ENGLISH: Onboarding = Onboarding {
     key_use: || String::from("I use Claude models with this key."),
     openai_key_use: || String::from("I use OpenAI models with this key."),
     make_key: "Create a key ↗",
-    server_hint: "Works with Ollama, LM Studio and more.",
     compatible: "OpenAI compatible",
     address_label: "API URL",
     model_label: "Model",

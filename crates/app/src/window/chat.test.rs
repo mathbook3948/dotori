@@ -12,6 +12,7 @@ use dotori_link::quote::SpeakerForm;
 use dotori_link::window::JobEnd;
 use dotori_link::window::Spot;
 use gpui::Modifiers;
+use gpui::MouseButton;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::point;
@@ -4328,6 +4329,41 @@ fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
             "the table takes only sideways turns"
         );
     });
+}
+
+#[gpui::test]
+fn a_table_wider_than_its_reply_moves_with_the_bar_under_it(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let row = |word: &str| format!("|{}끝{word}|", format!("{}|", word.repeat(20)).repeat(12));
+    let table = [row("가"), "|-".repeat(13), row("나"), row("다")].join("\n");
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(reply(&table)).expect("sent");
+    cx.run_until_parked();
+    next_frame(cx);
+    let last_cell = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            let cell = view.selection.bounds_of("끝다").expect("the last cell");
+            (cell, view.scroll.bounds())
+        })
+    };
+    let (cell, chat) = last_cell(cx);
+    assert!(
+        cell.left() > chat.right(),
+        "the last column is out of sight"
+    );
+
+    let bar = cell.bottom() + px(7.);
+    let left = MouseButton::Left;
+    cx.simulate_mouse_down(point(chat.center().x, bar), left, Modifiers::none());
+    cx.simulate_mouse_move(point(chat.right(), bar), left, Modifiers::none());
+    cx.simulate_mouse_up(point(chat.right(), bar), left, Modifiers::none());
+    next_frame(cx);
+
+    let (cell, chat) = last_cell(cx);
+    assert!(
+        cell.right() < chat.right(),
+        "the bar brings the last column in sight: {cell:?}"
+    );
 }
 
 #[gpui::test]

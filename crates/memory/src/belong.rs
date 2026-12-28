@@ -52,7 +52,7 @@ pub enum Thing {
 }
 
 impl Thing {
-    fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         match self {
             Self::Entity { id, .. } | Self::Group { id, .. } => id,
         }
@@ -112,6 +112,10 @@ pub enum NoBelonging {
     Circle(Box<(Thing, Thing)>),
     /// A group is never part of a group.
     GroupInGroup,
+    /// The two are not joined, since one is a group and the other is not.
+    GroupAndThing(Box<(Thing, Thing)>),
+    /// The new name is already this other thing's.
+    Taken(Thing),
     /// A fact is about entities, not about a group.
     FactInGroup,
 }
@@ -216,7 +220,7 @@ pub(crate) fn ties(reads: &mut impl Reads) -> Result<Vec<Tie>, String> {
     Ok(ties)
 }
 
-fn above(ties: &[Tie], id: &str) -> HashSet<String> {
+pub(crate) fn above(ties: &[Tie], id: &str) -> HashSet<String> {
     let mut found: HashSet<String> = HashSet::new();
     let mut next = vec![id.to_owned()];
     while let Some(part) = next.pop() {
@@ -283,14 +287,14 @@ fn alike(called: &str, held: &str) -> bool {
         .any(|word| held.split_whitespace().any(|other| other == word))
 }
 
-fn once(things: impl Iterator<Item = Thing>) -> Vec<Thing> {
+pub(crate) fn once(things: impl Iterator<Item = Thing>) -> Vec<Thing> {
     let mut seen = HashSet::new();
     things
         .filter(|thing| seen.insert(thing.id().to_owned()))
         .collect()
 }
 
-fn named(reads: &mut impl Reads) -> Result<Vec<(Thing, String)>, String> {
+pub(crate) fn named(reads: &mut impl Reads) -> Result<Vec<(Thing, String)>, String> {
     let mut named = Vec::new();
     for query in [
         "MATCH (e:Entity) RETURN e.id, e.kind, e.name, e.name AS called ORDER BY e.id",
@@ -320,7 +324,7 @@ fn named(reads: &mut impl Reads) -> Result<Vec<(Thing, String)>, String> {
     Ok(named)
 }
 
-fn find(named: &[(Thing, String)], called: &Called) -> Result<Thing, NoBelonging> {
+pub(crate) fn find(named: &[(Thing, String)], called: &Called) -> Result<Thing, NoBelonging> {
     let name = called.name.trim();
     let of_kind = |thing: &Thing| {
         called

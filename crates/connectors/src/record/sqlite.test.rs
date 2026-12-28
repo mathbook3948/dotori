@@ -978,6 +978,39 @@ async fn a_heard_message_is_found_by_its_channel_and_id() {
     assert_eq!(store.heard("app", "m3").await.expect("looked"), None);
 }
 
+#[tokio::test]
+async fn a_message_not_kept_yet_is_waited_for_until_it_is_made_here_or_copied_in() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let waiting = |id: &'static str| {
+        let store = store.clone();
+        tokio::spawn(async move { store.once_heard("app", id).await })
+    };
+    let (made, copied) = (waiting("m1"), waiting("m2"));
+    tokio::task::yield_now().await;
+
+    store
+        .append(vec![said_on("app", "m1")])
+        .await
+        .expect("appended");
+    assert_eq!(
+        Some(made.await.expect("joined").expect("kept")),
+        store.heard("app", "m1").await.expect("looked")
+    );
+    assert!(!copied.is_finished(), "another message does not end it");
+
+    let other = SqliteStore::new(scratch(), "pc-2");
+    other
+        .append(vec![said_on("app", "m2")])
+        .await
+        .expect("appended");
+    let copies = other.after("pc-2", "", 10, 1 << 20).await.expect("listed");
+    store.copy_in(copies).await.expect("copied");
+    assert_eq!(
+        Some(copied.await.expect("joined").expect("kept")),
+        store.heard("app", "m2").await.expect("looked")
+    );
+}
+
 #[test]
 fn a_failure_from_before_it_had_a_cause_is_read_as_another_error() {
     let old = r#"{"at_ms":1,"entry":{"kind":"model_failed","detail":"overloaded"}}"#;
@@ -1030,6 +1063,27 @@ async fn the_last_message_heard_in_a_place_is_found() {
         store.last_heard("routine", "저녁").await.expect("looked"),
         None
     );
+}
+
+#[tokio::test]
+async fn a_message_heard_in_a_place_is_known_by_its_id() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let mut run = heard_in("routine", "가격", "first");
+    if let Entry::Heard { message, .. } = &mut run.entry {
+        message.id = ExternalMessageId::new("routine-가격-1");
+    }
+    store.append(vec![run]).await.expect("appended");
+
+    for (place, id, heard) in [
+        ("가격", "routine-가격-1", true),
+        ("가격", "routine-가격-2", false),
+        ("아침", "routine-가격-1", false),
+    ] {
+        assert_eq!(
+            store.was_heard("routine", place, id).await.expect("looked"),
+            heard
+        );
+    }
 }
 
 #[test]

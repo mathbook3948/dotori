@@ -16,6 +16,7 @@ import {
   type VaultList,
   type VaultNote,
 } from "./link";
+import { withoutFact } from "./remembered";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   fakeAddConnector,
@@ -104,6 +105,9 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   sampleBacklog,
+  SAMPLE_CODE_ASK,
+  SAMPLE_CODE_BLOCKS,
+  SAMPLE_CODE_TEXT,
   SAMPLE_WRAP_ASK,
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
@@ -187,7 +191,7 @@ export function fakeLink(
     : SAMPLE_VAULT;
   let connectors: ConnectorList = initialConnectors(pc.bare);
   let memory: MemoryList = pc.bare
-    ? { ...SAMPLE_MEMORY, facts: [] }
+    ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
@@ -580,6 +584,8 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else if (text === SAMPLE_CODE_ASK) {
+          broadcast("assistant", SAMPLE_CODE_TEXT, SAMPLE_CODE_BLOCKS, null);
         } else if (text === SAMPLE_WRAP_ASK) {
           broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {
@@ -778,6 +784,7 @@ export function fakeLink(
         ...memory,
         query: found,
         facts,
+        parts: found === "" ? memory.parts : [],
         empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
       };
       return answer({ kind: "memory", list });
@@ -1003,7 +1010,7 @@ export function fakeLink(
         memory = {
           ...memory,
           facts: [
-            { id, text: taken.text, learned: taken.when },
+            { id, text: taken.text, learned: taken.when, subject: "" },
             ...memory.facts,
           ],
         };
@@ -1011,10 +1018,7 @@ export function fakeLink(
       return true;
     },
     forgetFact(id) {
-      memory = {
-        ...memory,
-        facts: memory.facts.filter((row) => row.id !== id),
-      };
+      memory = withoutFact(memory, id);
       return true;
     },
     toScreen(line) {

@@ -44,8 +44,10 @@ import {
   SentFile,
   Counted,
   FactPage,
+  FactRow,
   Figure,
   MemoryList,
+  MemoryPart,
   type SettingsOption,
   SettingsPage,
   SettingsPart,
@@ -1521,17 +1523,45 @@ function usageOf(said: unknown): UsageReport {
   };
 }
 
+function factRowsOf(said: object): readonly FactRow[] {
+  return listed(said, "facts").flatMap((row) => {
+    const id = wordOrNull(row, "id");
+    return id === null
+      ? []
+      : [
+          {
+            id,
+            text: wordOf(row, "text"),
+            learned: wordOf(row, "learned"),
+            subject: wordOf(row, "subject"),
+          },
+        ];
+  });
+}
+
+function memoryPartOf(part: object): MemoryPart {
+  const count = field(part, "count");
+  return {
+    id: wordOf(part, "id"),
+    name: wordOf(part, "name"),
+    about: wordOf(part, "about"),
+    count: typeof count === "number" ? countOf(count) : null,
+    sections: listed(part, "sections").map((section) => ({
+      id: wordOf(section, "id"),
+      kind: wordOf(section, "kind"),
+      name: wordOf(section, "name"),
+      caption: wordOf(section, "caption"),
+      facts: factRowsOf(section),
+    })),
+  };
+}
+
 function memoryListOf(said: unknown): MemoryList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
     query: wordOf(list, "query"),
-    overview: wordOf(list, "overview"),
-    facts: listed(list, "facts").flatMap((row) => {
-      const id = wordOrNull(row, "id");
-      return id === null
-        ? []
-        : [{ id, text: wordOf(row, "text"), learned: wordOf(row, "learned") }];
-    }),
+    facts: factRowsOf(list),
+    parts: listed(list, "parts").map(memoryPartOf),
     empty: emptyOf(list),
     failed: wordOrNull(list, "failed"),
   };

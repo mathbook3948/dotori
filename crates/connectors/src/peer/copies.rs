@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use dotori_core::BoxFuture;
 use dotori_core::record::Marked;
@@ -16,6 +17,7 @@ use dotori_core::record::RecordStore;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::Notify;
+use tokio::sync::mpsc;
 
 use crate::peer::hub::Heard;
 use crate::peer::hub::Hub;
@@ -46,6 +48,7 @@ pub struct Copies {
     others: Mutex<HashMap<String, Other>>,
     wake: Notify,
     forgot: Notify,
+    arrived: OnceLock<mpsc::UnboundedSender<Record>>,
 }
 
 impl Copies {
@@ -57,6 +60,7 @@ impl Copies {
             others: Mutex::new(HashMap::new()),
             wake: Notify::new(),
             forgot: Notify::new(),
+            arrived: OnceLock::new(),
         });
         tokio::spawn(Arc::clone(&copies).send_all());
         copies
@@ -142,6 +146,10 @@ impl Copies {
                         mark.clone_from(&row.id);
                     }
                 }
+                let arrived: Vec<Record> = match self.arrived.get() {
+                    Some(_) => rows.iter().flatten().filter_map(Copied::record).collect(),
+                    None => Vec::new(),
+                };
                 let stored = match rows {
                     Some(rows) => self.store.copy_in(rows).await.map(|_| ()),
                     None => Err(RecordError {
@@ -160,6 +168,11 @@ impl Copies {
                             raise(&mut other.marks, highest);
                         }
                         self.wake.notify_one();
+                        if let Some(tell) = self.arrived.get() {
+                            for record in arrived {
+                                let _ = tell.send(record);
+                            }
+                        }
                     }
                     Err(error) => {
                         eprintln!(
@@ -184,6 +197,14 @@ impl Copies {
     /// Waits until another PC made this one forget records, so what was made from them can go too.
     pub async fn forgotten_elsewhere(&self) {
         self.forgot.notified().await;
+    }
+
+    /// Every record copied in from another PC from now on, once it is stored here. One may come
+    /// more than once. Only the first caller gets them.
+    pub fn arrivals(&self) -> mpsc::UnboundedReceiver<Record> {
+        let (tell, arrivals) = mpsc::unbounded_channel();
+        let _ = self.arrived.set(tell);
+        arrivals
     }
 
     /// Says that this PC made new records.

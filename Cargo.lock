@@ -5480,9 +5480,9 @@ dependencies = [
 
 [[package]]
 name = "ocrleaf"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "189519b956f9c8ba7b5b7ac3c4a7174dfb41b8acf6642b5b579ad786c87eb5b0"
+checksum = "d7a05f260a30695825fed03cc16bcf9bd067bc73fe7e891375b0185340dd178c"
 
 [[package]]
 name = "once_cell"

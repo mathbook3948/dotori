@@ -1,13 +1,18 @@
 //! The main session's own tools: memory the owner asks for, the owner's instructions, routines,
 //! and linked sites. Only the main session has them, and what changes memory or instructions, or
-//! pauses or removes a routine, runs only right after the owner spoke. A routine set up or
-//! changed always waits for the owner on a card that shows all of it. A card opens at any point
-//! of the owner's turn, since the owner answers it themselves.
+//! pauses or removes a routine, runs at once only in the owner's turn, while nothing from outside
+//! dotori has come back in it. What dotori itself says of its own memory, routines and cards is
+//! not from outside, so one request of the owner's may take many steps. After something from
+//! outside or from another topic, the judge, which sees only the owner's words and the calls, decides whether the owner
+//! asked for a change to memory. A routine set up or changed always waits for the owner on a card
+//! that shows all of it. A card opens at any point of the owner's turn, since the owner answers
+//! it themselves.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -30,6 +35,7 @@ use dotori_memory::Memory;
 use dotori_memory::NewFact;
 use serde_json::Value;
 use serde_json::json;
+use tokio::time;
 
 use crate::accounts::VaultListing;
 use crate::check_tools::CheckToolbox;
@@ -37,10 +43,13 @@ use crate::confirm;
 use crate::confirm::Asking;
 use crate::fact_style;
 use crate::fact_style::owner_unnamed;
+use crate::forget::FORGET;
 use crate::forms;
 use crate::grants;
 use crate::grants::Leave;
 use crate::instructions;
+use crate::judge;
+use crate::judge::Verdict;
 use crate::language;
 use crate::language::Language;
 use crate::room_reading;
@@ -53,9 +62,11 @@ use dotori_mcp::routine::Web;
 
 pub(crate) const ADD_FACT: &str = "add_fact";
 pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
+const WRITTEN_WAIT: Duration = Duration::from_secs(30);
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
-const OWN_TOOLS: [&str; 8] = [
+const OWN_TOOLS: [&str; 9] = [
+    READ_MEMORY,
     EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
@@ -66,6 +77,8 @@ const OWN_TOOLS: [&str; 8] = [
     routines::REMOVE,
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
+const SAYS_ONLY_ITS_OWN: [&str; 1] = [FORGET];
+const JUDGED_AFTER_OUTSIDE: [&str; 2] = [ADD_FACT, EDIT_MEMORY];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
 const OWN_CONNECTOR_TOOLS: [&str; 5] = connector_changes::TOOLS;
 const CHANGES: [&str; 11] = [
@@ -94,13 +107,21 @@ pub(crate) const KIND_MEANING: &str =
 struct Spoke {
     channel: String,
     message: String,
+    said: String,
     at_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Since {
+    OtherTopic,
+    Outside,
+    OnlyOwn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Turn {
     spoke: Spoke,
-    outside: bool,
+    since: Since,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -121,7 +142,7 @@ impl OwnerTurn {
             TopicTurn {
                 owner: Some(Turn {
                     spoke,
-                    outside: false,
+                    since: Since::OnlyOwn,
                 }),
                 topic_hop: 0,
             },
@@ -134,7 +155,7 @@ impl OwnerTurn {
         let mut held = self.held();
         let before = held.remove(&key).and_then(|turn| turn.owner);
         let hop = topic_hop(conversation);
-        let owner = owner_turn(conversation).map(|(message, outside)| {
+        let owner = owner_turn(conversation).map(|(message, since)| {
             let channel = message.address.channel.as_str().to_owned();
             let id = message.id.as_str().to_owned();
             let spoke = match before {
@@ -144,10 +165,11 @@ impl OwnerTurn {
                 _ => Spoke {
                     channel,
                     message: id,
+                    said: message.content.as_str().to_owned(),
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
-            Turn { spoke, outside }
+            Turn { spoke, since }
         });
         if owner.is_some() || hop > 0 {
             held.insert(
@@ -178,27 +200,29 @@ impl OwnerTurn {
             .map_or(0, |turn| turn.topic_hop)
     }
 
-    fn after_outside(&self) -> Option<Spoke> {
-        self.current()
-            .filter(|turn| turn.outside)
-            .map(|turn| turn.spoke)
+    fn said(&self) -> Result<String, String> {
+        self.owners()?;
+        Ok(self
+            .current()
+            .map(|turn| turn.spoke.said)
+            .unwrap_or_default())
     }
 
     fn spoke(&self) -> Result<Spoke, String> {
         self.current()
-            .filter(|turn| !turn.outside)
+            .filter(|turn| turn.since == Since::OnlyOwn)
             .map(|turn| turn.spoke)
             .ok_or_else(|| {
                 String::from(
-                    "only the owner can change memory, instructions and routines, right after \
-                     they ask and before any tool or sub-session result",
+                    "only the owner can change memory, instructions and routines, in their own \
+                     turn and before anything from outside dotori comes back in it",
                 )
             })
     }
 
     pub(crate) fn direct_owner(&self) -> Result<(), String> {
         self.current()
-            .filter(|turn| !turn.outside)
+            .filter(|turn| turn.since == Since::OnlyOwn)
             .map(drop)
             .ok_or_else(|| {
                 String::from(
@@ -209,12 +233,15 @@ impl OwnerTurn {
     }
 
     pub(crate) fn owners(&self) -> Result<(), String> {
-        self.current().map(drop).ok_or_else(|| {
-            String::from(
-                "this card opens only in the owner's turn, not on a routine's run or after \
-                 someone else spoke",
-            )
-        })
+        self.current()
+            .filter(|turn| turn.since != Since::OtherTopic)
+            .map(drop)
+            .ok_or_else(|| {
+                String::from(
+                    "this card opens only in the owner's turn, not on a routine's run or after \
+                     someone else spoke",
+                )
+            })
     }
 }
 
@@ -231,23 +258,69 @@ fn topic_hop(conversation: &[Entry]) -> u8 {
     topics::hop_of(&message.id).unwrap_or(1)
 }
 
-fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
+fn still_at_work(since: &[Entry]) -> bool {
+    since
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Acted { actions, .. } => Some(
+                actions
+                    .iter()
+                    .any(|action| matches!(action, Action::UseTool(_) | Action::Delegate(_))),
+            ),
+            Entry::ModelFailed { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(true)
+}
+
+fn topics_asked(since: &[Entry]) -> usize {
+    since
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Acted { actions, .. } => Some(actions),
+            _ => None,
+        })
+        .flatten()
+        .filter(|action| matches!(action, Action::UseTool(call) if call.name == topics::SAY))
+        .count()
+}
+
+fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
     let last = conversation.iter().rposition(|entry| match entry {
-        Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
+        Entry::Heard { message, .. } => {
+            ![confirm::DECISION, topics::TOPIC].contains(&message.address.channel.as_str())
+        }
         _ => false,
     })?;
     let Entry::Heard { message, .. } = &conversation[last] else {
         return None;
     };
     let channel = message.address.channel.as_str();
-    if message.sender.role != Role::Owner
-        || channel == routines::ROUTINE
-        || channel == topics::TOPIC
-    {
+    if message.sender.role != Role::Owner || channel == routines::ROUTINE {
         return None;
     }
     let since = &conversation[last + 1..];
-    let own: Vec<&str> = since
+    let from_topics: Vec<usize> = since
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            matches!(entry, Entry::Heard { message, .. }
+                if message.address.channel.as_str() == topics::TOPIC)
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let goes_on = from_topics
+        .iter()
+        .zip(1..)
+        .all(|(at, heard)| still_at_work(&since[..*at]) || topics_asked(&since[..*at]) >= heard);
+    if !goes_on {
+        return None;
+    }
+    if !from_topics.is_empty() {
+        return Some((message, Since::OtherTopic));
+    }
+    let own: Vec<&str> = conversation
         .iter()
         .filter_map(|entry| match entry {
             Entry::Acted { actions, .. } => Some(actions),
@@ -257,6 +330,7 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
         .filter_map(|action| match action {
             Action::UseTool(call)
                 if OWN_TOOLS.contains(&call.name.as_str())
+                    || SAYS_ONLY_ITS_OWN.contains(&call.name.as_str())
                     || OWNER_TURN_TOOLS.contains(&call.name.as_str())
                     || OWN_TOPIC_TOOLS.contains(&call.name.as_str())
                     || connector_changes::MUTATING.contains(&call.name.as_str()) =>
@@ -266,12 +340,21 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, bool)> {
             _ => None,
         })
         .collect();
-    let outside = !since.iter().all(|entry| match entry {
+    let only_own = since.iter().all(|entry| match entry {
         Entry::ToolReturned { call, .. } => own.contains(&call.as_str()),
-        Entry::SubSessionReturned { .. } | Entry::Heard { .. } => false,
+        Entry::Heard { message, .. } => matches!(
+            confirm::told_about(&message.id),
+            Some((_, Some(call))) if own.contains(&call.as_str())
+        ),
+        Entry::SubSessionReturned { .. } => false,
         _ => true,
     });
-    Some((message, outside))
+    let since = if only_own {
+        Since::OnlyOwn
+    } else {
+        Since::Outside
+    };
+    Some((message, since))
 }
 
 fn ms(at: SystemTime) -> i64 {
@@ -307,29 +390,101 @@ pub(crate) struct MainTools {
 }
 
 impl MainTools {
-    fn asks_after_outside(&self, call: &ToolCall) -> Option<(Arc<Asking>, Spoke)> {
-        if !ALLOWED_ON_A_CARD.contains(&call.name.as_str()) {
+    fn after_outside(&self, call: &ToolCall) -> Option<(Arc<Asking>, Spoke)> {
+        let name = call.name.as_str();
+        let turn = self.turn.current()?;
+        let goes_on = match turn.since {
+            Since::OnlyOwn => false,
+            Since::Outside => {
+                ALLOWED_ON_A_CARD.contains(&name) || JUDGED_AFTER_OUTSIDE.contains(&name)
+            }
+            Since::OtherTopic => JUDGED_AFTER_OUTSIDE.contains(&name),
+        };
+        if !goes_on {
             return None;
         }
-        let asking = Arc::clone(&self.leave.as_ref()?.asking);
-        Some((asking, self.turn.after_outside()?))
+        Some((Arc::clone(&self.leave.as_ref()?.asking), turn.spoke))
+    }
+
+    async fn run_after_outside(
+        &self,
+        call: ToolCall,
+        asking: Arc<Asking>,
+        spoke: Spoke,
+    ) -> Result<ToolOutput, ToolError> {
+        let name = call.name.as_str();
+        let allowed = Self {
+            turn: Arc::new(OwnerTurn::allowed(current_topic(), spoke)),
+            ..self.clone()
+        };
+        if JUDGED_AFTER_OUTSIDE.contains(&name) {
+            let described = self
+                .specs()
+                .into_iter()
+                .find(|spec| spec.name.as_str() == name)
+                .map(|spec| spec.description);
+            match asking.judged(&call, described.as_deref()).await {
+                Verdict::Runs => return allowed.run(call).await,
+                Verdict::Stopped(why) => return Err(judge::told(&why)),
+                Verdict::Asks => {}
+            }
+        }
+        if ALLOWED_ON_A_CARD.contains(&name) {
+            return asking.ask(call, Arc::new(allowed)).await;
+        }
+        Err(ToolError {
+            detail: String::from(
+                "whether the owner asked for this could not be checked just now, so nothing \
+                 changed",
+            ),
+        })
+    }
+
+    async fn read_memory(&self, input: &Value) -> Result<String, String> {
+        let known = self.memory.known(belonging::called(input)?).await?;
+        known
+            .map(|known| belonging::told_known(&known))
+            .map_err(belonging::refused)
+    }
+
+    async fn memory_written_here(&self) -> Result<(), String> {
+        time::timeout(WRITTEN_WAIT, self.memory.led())
+            .await
+            .map_err(|_| String::from("memory cannot be written on this PC yet; nothing changed"))
     }
 
     async fn edit_memory(&self, input: &Value) -> Result<String, String> {
         self.turn.spoke()?;
-        let (member, of, belongs) = belonging::asked(input)?;
-        belonging::told(self.memory.belong(member, of, belongs).await?, belongs)
+        let change = belonging::asked(input)?;
+        self.memory_written_here().await?;
+        let named = match change {
+            Change::Belongs {
+                member,
+                of,
+                belongs,
+            } => {
+                let tie = self.memory.belong(member, of, belongs).await?;
+                return tie
+                    .map(|tie| belonging::told(&tie, belongs))
+                    .map_err(belonging::refused);
+            }
+            Change::Join { thing, of } => self.memory.join(thing, of).await?,
+            Change::Rename { thing, name } => self.memory.rename(thing, name).await?,
+        };
+        named.map(belonging::told_name).map_err(belonging::refused)
     }
 
     async fn add_fact(&self, input: &Value) -> Result<String, String> {
         let spoke = self.turn.spoke()?;
         let (text, about) = told(input)?;
-        let record = self
-            .store
-            .heard(&spoke.channel, &spoke.message)
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or("the owner's message is not in the record yet; try again in a moment")?;
+        let record = time::timeout(
+            WRITTEN_WAIT,
+            self.store.once_heard(&spoke.channel, &spoke.message),
+        )
+        .await
+        .map_err(|_| "the owner's message could not be written to the record; nothing was kept")?
+        .map_err(|error| error.to_string())?;
+        self.memory_written_here().await?;
         let id = self
             .memory
             .add_fact(NewFact {
@@ -460,7 +615,6 @@ impl Toolbox for MainTools {
                 })
                 .to_string(),
             },
-            belonging::spec(),
             ToolSpec {
                 name: ToolName::own(EDIT_INSTRUCTIONS),
                 description: edit_instructions_description(language),
@@ -493,6 +647,7 @@ impl Toolbox for MainTools {
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),
             },
         ];
+        specs.extend(belonging::specs());
         specs.extend(routine_specs());
         if self.rooms.is_some() {
             specs.extend(RoomReading::specs());
@@ -514,7 +669,8 @@ impl Toolbox for MainTools {
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
         if OWN_TOOLS.contains(&call.name.as_str()) {
-            return self.asks_after_outside(call).is_some();
+            return !JUDGED_AFTER_OUTSIDE.contains(&call.name.as_str())
+                && self.after_outside(call).is_some();
         }
         if OWN_CONNECTOR_TOOLS.contains(&call.name.as_str()) {
             return self.connectors.is_some()
@@ -535,12 +691,8 @@ impl Toolbox for MainTools {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if let Some((asking, spoke)) = self.asks_after_outside(&call) {
-            let allowed = Self {
-                turn: Arc::new(OwnerTurn::allowed(current_topic(), spoke)),
-                ..self.clone()
-            };
-            return Box::pin(async move { asking.ask(call, Arc::new(allowed)).await });
+        if let Some((asking, spoke)) = self.after_outside(&call) {
+            return Box::pin(self.run_after_outside(call, asking, spoke));
         }
         if [routines::ADD, routines::EDIT].contains(&call.name.as_str()) {
             return Box::pin(self.routine(call));
@@ -597,6 +749,7 @@ impl Toolbox for MainTools {
             let done = match call.name.as_str() {
                 ADD_FACT => self.add_fact(&input).await,
                 EDIT_MEMORY => self.edit_memory(&input).await,
+                READ_MEMORY => self.read_memory(&input).await,
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
@@ -640,7 +793,9 @@ pub(crate) mod connector_changes;
 mod model;
 mod routine_changes;
 
+use belonging::Change;
 use belonging::EDIT_MEMORY;
+use belonging::READ_MEMORY;
 pub(crate) use connector_changes::ConnectorTools;
 pub(crate) use connector_changes::shown as connector_shown;
 pub(crate) use model::MainModel;

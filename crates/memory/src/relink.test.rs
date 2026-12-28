@@ -71,7 +71,7 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
     let mut about = linked[0].about.clone();
     about.sort();
     assert_eq!(about, ["누리상사", "회사 프린터"]);
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     assert_eq!(
         map.entities
             .iter()
@@ -112,5 +112,5 @@ async fn a_fact_erased_while_the_model_thinks_names_nothing_new() {
         .await
         .expect("linked");
 
-    assert!(memory.latest_map(10).expect("mapped").entities.is_empty());
+    assert!(memory.whole_map().expect("mapped").entities.is_empty());
 }

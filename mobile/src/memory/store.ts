@@ -1,4 +1,5 @@
-import type { FactPage, Link, MemoryList } from "../link/link";
+import { withoutFact } from "../link/remembered";
+import type { FactPage, Link, MemoryList, MemoryPart } from "../link/link";
 
 export type Shown = {
   readonly page: FactPage | null;
@@ -22,6 +23,10 @@ export type MemoryStore = {
 
 export function nothingKept(list: MemoryList): boolean {
   return list.facts.length === 0 && list.query === "";
+}
+
+export function partOf(list: MemoryList, id: string): MemoryPart | null {
+  return list.parts.find((part) => part.id === id) ?? null;
 }
 
 const NOTHING: Kept = { query: "", list: null, facts: {} };
@@ -125,10 +130,7 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
       const list = kept.list;
       change({
         ...kept,
-        list:
-          list === null
-            ? null
-            : { ...list, facts: list.facts.filter((row) => row.id !== id) },
+        list: list === null ? null : withoutFact(list, id),
         facts: { ...kept.facts, [id]: { page: null, gone: true } },
       });
     },

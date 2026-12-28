@@ -1447,7 +1447,27 @@ test("the memory page and an opened fact read as the PC words them", () => {
     list: {
       query: "tea",
       overview: "o",
-      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }, {}],
+      facts: [
+        { id: "f1", text: "likes tea", learned: "Today", subject: "Mina" },
+        {},
+      ],
+      parts: [
+        {
+          id: "people",
+          name: "People",
+          about: "Mina",
+          count: 1,
+          sections: [
+            {
+              id: "e1",
+              kind: "person",
+              name: "Mina",
+              facts: [{ id: "f1", text: "likes tea", learned: "Today" }],
+            },
+          ],
+        },
+        { id: "recent", name: "Recent", sections: [] },
+      ],
       empty: { title: "t", hint: "" },
     },
   };
@@ -1455,8 +1475,29 @@ test("the memory page and an opened fact read as the PC words them", () => {
     kind: "memory",
     list: {
       query: "tea",
-      overview: "o",
-      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }],
+      facts: [
+        { id: "f1", text: "likes tea", learned: "Today", subject: "Mina" },
+      ],
+      parts: [
+        {
+          id: "people",
+          name: "People",
+          about: "Mina",
+          count: 1,
+          sections: [
+            {
+              id: "e1",
+              kind: "person",
+              name: "Mina",
+              caption: "",
+              facts: [
+                { id: "f1", text: "likes tea", learned: "Today", subject: "" },
+              ],
+            },
+          ],
+        },
+        { id: "recent", name: "Recent", about: "", count: null, sections: [] },
+      ],
       empty: { id: "empty", title: "t", hint: "" },
       failed: null,
     },

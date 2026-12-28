@@ -636,25 +636,57 @@ pub struct SkillFile {
 }
 
 /// The memory page worded by this PC: what it holds, the newest facts or those `query` finds,
-/// what the page says when none are listed, and why it could not be read.
+/// what the page says when none are listed, and why it could not be read. Without a `query`,
+/// `parts` holds every fact arranged to be read, and is empty from a PC that does not arrange them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryList {
     #[serde(default)]
     pub query: String,
     pub overview: String,
     pub facts: Vec<FactRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<MemoryPart>,
     pub empty: Hinted,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
 }
 
-/// One fact on the memory page: the id that names it back, its words, and the day it was
-/// learned.
+/// A part of the memory page that opens on its own: the newest facts by day, with the id
+/// `recent`, or one part of the owner's life, with the id the part has in memory. `about` says
+/// in a few words what is in it, and `count` how many facts, unless it is the newest ones.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryPart {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    pub sections: Vec<MemorySection>,
+}
+
+/// Facts under one heading, or under none when `name` is empty. `kind` says what the heading
+/// names: `person`, `organization`, `place`, `thing`, `pc`, `group`, `day`, or `rest` for the
+/// facts that share no heading. `caption` is what it is a part of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySection {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    pub facts: Vec<FactRow>,
+}
+
+/// One fact on the memory page: the id that names it back, its words, the day it was learned,
+/// and the name of what it is about where no heading says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FactRow {
     pub id: String,
     pub text: String,
     pub learned: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
 }
 
 /// One fact opened: its words, the day it was learned, the words it rests on, and the facts

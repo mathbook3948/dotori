@@ -23,6 +23,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_memory::Area;
 use dotori_memory::MemoryConfig;
 
 use super::*;
@@ -75,6 +76,17 @@ impl Model for Scripted {
             answer
         })
     }
+}
+
+fn nothing(request: &TaskRequest) -> Value {
+    let facts: Vec<Value> = if request.tool.name.as_str() == sorting::TOOL {
+        (1..=request.input.matches("<fact ").count())
+            .map(|n| json!({ "fact": format!("f{n}"), "area": "life" }))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    json!({ "facts": facts, "merges": [] })
 }
 
 struct Setup {
@@ -954,8 +966,8 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
         .await
         .expect("added");
     let model = Scripted::new(|request| {
-        Ok(if request.tool.name == TOOL {
-            json!({ "facts": [] })
+        Ok(if [TOOL, sorting::TOOL].contains(&request.tool.name.as_str()) {
+            nothing(request)
         } else {
             json!({ "facts": [{ "id": "f1", "text": "강아지는 보리다", "unlinked": ["주인"] }] })
         }
@@ -972,12 +984,13 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
     let asked = model.asked();
     assert_eq!(
         asked.len(),
-        5,
-        "rewording, the records, linking the fact, tidying it, then its one entity alone"
+        6,
+        "rewording, the records, sorting the fact, linking it, tidying it, then its one entity alone"
     );
-    assert_eq!(asked[2].tool.name.as_str(), relinking::TOOL);
-    assert_eq!(asked[3].tool.name.as_str(), tidy::TOOL);
-    assert_eq!(asked[4].tool.name.as_str(), tidy::ENTITY_TOOL);
+    assert_eq!(asked[2].tool.name.as_str(), sorting::TOOL);
+    assert_eq!(asked[3].tool.name.as_str(), relinking::TOOL);
+    assert_eq!(asked[4].tool.name.as_str(), tidy::TOOL);
+    assert_eq!(asked[5].tool.name.as_str(), tidy::ENTITY_TOOL);
     assert_ne!(asked[0].tool.name, TOOL);
     assert!(
         asked[0]
@@ -1144,7 +1157,7 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
             };
             json!({ "merges": [{ "keep": keep.0, "same": [keep.1] }] }).to_string()
         } else {
-            json!({ "facts": [] }).to_string()
+            nothing(request).to_string()
         })
     });
     let extraction = setup.extraction(&model);
@@ -1166,7 +1179,11 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
                 .position(|request| request.tool.name.as_str() == TOOL),
         "records are read before facts are tidied"
     );
-    assert!(tidied[0].input.contains("<owner>아아 좋아해</owner>"));
+    assert!(
+        tidied[0]
+            .input
+            .contains("<owner time=\"2026-01-01 00:01\">아아 좋아해</owner>")
+    );
     let detail = setup
         .memory
         .fact_detail(&kept)
@@ -1213,7 +1230,7 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
             };
             json!({ "merges": [], "changes": [{ "older": older, "newer": newer }] }).to_string()
         } else {
-            json!({ "facts": [] }).to_string()
+            nothing(request).to_string()
         })
     });
     let extraction = setup.extraction(&model);
@@ -1229,6 +1246,200 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
     let next = ended.next.expect("replaced");
     assert_eq!(next.fact.id, new);
     assert!(next.by_tidying);
+}
+
+fn named(kind: &str, name: &str) -> dotori_memory::EntityName {
+    dotori_memory::EntityName {
+        kind: kind.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn told(text: &str, said: &str, from: i64, about: &str) -> NewFact {
+    NewFact {
+        text: text.to_owned(),
+        valid_from_ms: from,
+        source: FactSource::Extracted,
+        about: vec![named("thing", about)],
+        mentions: Vec::new(),
+        evidence: vec![said.to_owned()],
+        style: fact_style::STYLE,
+    }
+}
+
+fn changes_by_time(request: &TaskRequest) -> String {
+    let facts: Vec<(&str, &str)> = request
+        .input
+        .split("<fact id=\"")
+        .skip(1)
+        .filter_map(|fact| {
+            let (id, rest) = fact.split_once('"')?;
+            let (from, _) = rest.strip_prefix(" from=\"")?.split_once('"')?;
+            Some((id, from))
+        })
+        .collect();
+    let changes = match facts.as_slice() {
+        [(a, first), (b, second)] if first < second => json!([{ "older": a, "newer": b }]),
+        [(a, first), (b, second)] if first > second => json!([{ "older": b, "newer": a }]),
+        _ => json!([]),
+    };
+    json!({ "merges": [], "changes": changes, "passes": [] }).to_string()
+}
+
+#[tokio::test]
+async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier_round() {
+    let mut setup = Setup::new();
+    let first = setup.owner("독서 모임 회원 명단에 7명 있어").await;
+    let second = setup.owner("한 명 늘어서 이제 8명이야").await;
+    let at = i64::try_from(AT_MS).expect("small");
+    let mut ids = Vec::new();
+    for (mentioned, fact) in ["회원 명단", "독서 모임"].into_iter().zip([
+        told(
+            "독서 모임 회원 명단에 7명이 있다",
+            &first,
+            at + 60_000,
+            "독서 모임",
+        ),
+        told(
+            "독서 모임 회원 명단에 8명이 있다",
+            &second,
+            at + 120_000,
+            "회원 명단",
+        ),
+    ]) {
+        let fact = NewFact {
+            mentions: vec![named("thing", mentioned)],
+            ..fact
+        };
+        ids.push(setup.memory.add_fact(fact).await.expect("added"));
+    }
+    setup
+        .memory
+        .tidy_facts(3, ids.clone(), dotori_memory::Tidying::default())
+        .await
+        .expect("compared in the round before");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            changes_by_time(request)
+        } else {
+            nothing(request).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let ended = setup
+        .memory
+        .fact_detail(&ids[0])
+        .expect("read")
+        .expect("there");
+    assert_eq!(ended.fact.valid_to_ms, Some(at + 120_000));
+    let next = ended.next.expect("replaced");
+    assert_eq!(next.fact.id, ids[1]);
+    assert!(next.by_tidying);
+    assert_eq!(next.fact.valid_to_ms, None);
+}
+
+#[tokio::test]
+async fn facts_about_two_people_who_name_each_other_are_never_merged_or_ended() {
+    let mut setup = Setup::new();
+    let said = setup
+        .owner("민수는 지수 형이고 지수는 민수랑 같은 학교야")
+        .await;
+    let mut ids = Vec::new();
+    for (from, text, about, mentioned) in [
+        (1_000, "민수는 지수의 형이다", "민수", "지수"),
+        (2_000, "지수는 민수와 같은 학교에 다닌다", "지수", "민수"),
+    ] {
+        let fact = NewFact {
+            about: vec![named("person", about)],
+            mentions: vec![named("person", mentioned)],
+            ..told(text, &said, from, about)
+        };
+        ids.push(setup.memory.add_fact(fact).await.expect("added"));
+    }
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() != tidy::TOOL {
+            nothing(request).to_string()
+        } else if request
+            .input
+            .starts_with("<facts>\n<fact id=\"f1\" from=\"1970-01-01 00:00\" about=\"민수\"")
+        {
+            json!({ "merges": [{ "keep": "f1", "same": ["f2"] }] }).to_string()
+        } else {
+            json!({ "changes": [{ "older": "f2", "newer": "f1" }] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let compared = model
+        .asked()
+        .iter()
+        .filter(|request| request.tool.name.as_str() == tidy::TOOL)
+        .filter(|request| request.input.contains("id=\"f2\""))
+        .count();
+    assert_eq!(compared, 2, "each is compared with the other");
+    for fact in setup.memory.facts(&ids).expect("read") {
+        assert_eq!(fact.valid_to_ms, None, "{}", fact.text);
+    }
+}
+
+#[tokio::test]
+async fn facts_that_ended_never_crowd_out_the_one_still_holding() {
+    let mut setup = Setup::new();
+    let said = setup.owner("독서 모임 회원 수를 새로 셌어").await;
+    let mut last = setup
+        .memory
+        .add_fact(told("독서 모임 회원은 10명이다", &said, 0, "독서 모임"))
+        .await
+        .expect("added");
+    for count in 11..=20 {
+        last = setup
+            .memory
+            .supersede_fact(
+                last,
+                told(
+                    &format!("독서 모임 회원은 {count}명이다"),
+                    &said,
+                    count,
+                    "독서 모임",
+                ),
+            )
+            .await
+            .expect("added");
+    }
+    setup
+        .memory
+        .tidy_facts(tidy::ROUND, vec![last], dotori_memory::Tidying::default())
+        .await
+        .expect("compared");
+    setup
+        .memory
+        .add_fact(told("독서 모임 회원은 21명이다", &said, 21, "독서 모임"))
+        .await
+        .expect("added");
+    setup.owner("독서 모임 회원은 몇 명이지").await;
+    let model = Scripted::new(|request| Ok(nothing(request).to_string()));
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let asked = model.asked();
+    for tool in [TOOL, tidy::TOOL] {
+        let request = asked
+            .iter()
+            .find(|request| request.tool.name.as_str() == tool)
+            .expect("asked");
+        assert!(
+            request.input.contains("회원은 20명이다"),
+            "{tool} sees the fact still holding: {}",
+            request.input
+        );
+        assert!(!request.input.contains("회원은 19명이다"));
+    }
 }
 
 #[tokio::test]
@@ -1252,7 +1463,7 @@ async fn a_plan_tidying_dated_ends_once_its_day_passed() {
         Ok(if request.tool.name.as_str() == tidy::TOOL {
             json!({ "passes": [{ "fact": "f1", "last_day": "2000-01-01" }] }).to_string()
         } else {
-            json!({ "facts": [] }).to_string()
+            nothing(request).to_string()
         })
     });
     let extraction = setup.extraction(&model);
@@ -1302,14 +1513,14 @@ async fn tidying_joins_one_person_known_under_two_names_and_puts_it_in_a_group()
             })
             .to_string()
         } else {
-            json!({ "facts": [], "merges": [] }).to_string()
+            nothing(request).to_string()
         })
     });
     let extraction = setup.extraction(&model);
 
     while extraction.step().await.expect("stepped") {}
 
-    let map = setup.memory.latest_map(10).expect("mapped");
+    let map = setup.memory.whole_map().expect("mapped");
     let names: Vec<&str> = map
         .entities
         .iter()
@@ -1369,7 +1580,7 @@ async fn tidying_joins_a_group_known_under_two_names() {
                 };
                 json!({ "same": [{ "keep": keep, "same": [same] }] })
             }
-            _ => json!({ "facts": [], "merges": [] }),
+            _ => nothing(request),
         }
         .to_string())
     });
@@ -1377,7 +1588,7 @@ async fn tidying_joins_a_group_known_under_two_names() {
 
     while extraction.step().await.expect("stepped") {}
 
-    let map = setup.memory.latest_map(10).expect("mapped");
+    let map = setup.memory.whole_map().expect("mapped");
     for entity in &map.entities {
         assert_eq!(entity.groups, ["가족"], "{}", entity.name);
     }
@@ -1519,7 +1730,7 @@ async fn a_fact_names_an_entity_memory_knows_by_its_id_even_under_another_name()
     );
     let facts = setup.facts("3층").await;
     assert_eq!(facts[0].about, ["누리상사"]);
-    let map = setup.memory.latest_map(10).expect("mapped");
+    let map = setup.memory.whole_map().expect("mapped");
     assert_eq!(
         map.entities
             .iter()
@@ -1655,4 +1866,63 @@ async fn facts_kept_before_are_linked_once_to_what_they_lack() {
     assert_eq!(linking.asked()[0].tool.name, relinking::TOOL);
     let mail = setup.facts("3층").await;
     assert_eq!(mail[0].about, ["누리상사"]);
+}
+
+#[tokio::test]
+async fn a_fact_left_out_of_the_answer_is_sorted_with_the_next_ones() {
+    let mut setup = Setup::new();
+    setup.owner("누리상사 다니고 등산 좋아해").await;
+    let extracted = Scripted::answering(json!([
+        { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"] },
+        { "text": "등산을 좋아한다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&extracted).batch().await.expect("read");
+    let sorting = Scripted::new(|request| {
+        let work = request
+            .input
+            .lines()
+            .position(|line| line.contains("누리상사"));
+        let (fact, area) = work.map_or((1, "life"), |work| (work, "work"));
+        Ok(json!({ "facts": [{ "fact": format!("f{fact}"), "area": area }] }).to_string())
+    });
+    let extraction = setup.extraction(&sorting);
+
+    assert!(extraction.sort().await.expect("sorted the job"));
+    assert!(extraction.sort().await.expect("sorted the hobby"));
+    assert!(!extraction.sort().await.expect("none left"));
+
+    assert_eq!(sorting.asked().len(), 2);
+    let map = setup.memory.whole_map().expect("mapped");
+    for fact in map.facts {
+        let work = fact.text.contains("누리상사");
+        assert_eq!(fact.area, Some(if work { Area::Work } else { Area::Life }));
+    }
+}
+
+#[tokio::test]
+async fn sorting_that_keeps_failing_narrows_until_its_first_fact_goes_under_the_others() {
+    let mut setup = Setup::new();
+    setup.owner("누리상사 다니고 등산 좋아해").await;
+    let extracted = Scripted::answering(json!([
+        { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"] },
+        { "text": "등산을 좋아한다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&extracted).batch().await.expect("read");
+    let broken = Scripted::new(|_| Ok(String::from("no answer")));
+    let extraction = setup.extraction(&broken);
+
+    for _ in 0..TRIES_ALONE {
+        assert!(extraction.sort().await.is_err());
+    }
+    assert!(extraction.sort().await.expect("gave up on the first"));
+
+    let sorted: Vec<Area> = setup
+        .memory
+        .whole_map()
+        .expect("mapped")
+        .facts
+        .into_iter()
+        .filter_map(|fact| fact.area)
+        .collect();
+    assert_eq!(sorted, [Area::Other]);
 }

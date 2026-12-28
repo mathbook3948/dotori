@@ -12,6 +12,7 @@ import {
   SAMPLE_PAGE_ASK,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_CARD_ASK,
+  SAMPLE_CODE_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
@@ -29,7 +30,6 @@ import {
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
   SAMPLE_FACTS,
-  SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
   SAMPLE_USAGE,
@@ -470,6 +470,40 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
     return box === null ? 0 : box.x + box.width;
   };
   expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
+});
+
+test("code in a reply stands on even rows, apart from the row above, with what follows it held close", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  await reply.getByText("e5520b9").waitFor();
+  const boxOf = async (text: string) => {
+    const box = await reply
+      .getByTestId("inline-code")
+      .filter({ hasText: text })
+      .first()
+      .boundingBox();
+    if (box === null) {
+      throw new Error(`${text} is not drawn`);
+    }
+    return box;
+  };
+  const above = await boxOf("c03da58");
+  const below = await boxOf("e5520b9");
+  expect(below.x).toBe(above.x);
+  expect(below.height).toBe(above.height);
+  expect(below.y - (above.y + above.height)).toBeGreaterThan(1);
+  const code = await boxOf("1d94c7e");
+  const joined = await reply
+    .getByText("로", { exact: true })
+    .first()
+    .boundingBox();
+  expect(Math.abs((joined?.x ?? 0) - (code.x + code.width))).toBeLessThan(1);
+  const bubble = await reply.boundingBox();
+  const file = await boxOf("spring-menu-final.png");
+  expect(file.x + file.width).toBeLessThanOrEqual(
+    (bubble?.x ?? 0) + (bubble?.width ?? 0),
+  );
 });
 
 test("dotori at work shows a thinking bubble until the answer comes", async () => {
@@ -1017,13 +1051,31 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
-    SAMPLE_MEMORY.overview,
-  );
+  await page.getByTestId("memory-part-recent").waitFor();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor();
+  expect(await page.getByTestId("memory-part-recent").count()).toBe(0);
+  expect(await page.getByTestId("fact-f5").count()).toBe(0);
   await page.getByTestId("memory-search-clear").click();
-  await page.getByTestId("fact-f5").waitFor();
+  await page.getByTestId("memory-part-recent").waitFor();
+});
+
+test("a part of the memory lists its facts under what they are about, and one erased there leaves it", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-memory").click();
+  await page.getByTestId("memory-part-work").click();
+  await page
+    .getByTestId("memory-section-e1")
+    .getByText("회사")
+    .first()
+    .waitFor();
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-forget").click();
+  await page.getByTestId("fact-forget-yes").click();
+  await page.getByTestId("fact-page").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f0").waitFor();
 });
 
 test("a fact shows the words it rests on and leads to the one it replaced", async () => {
@@ -1031,7 +1083,6 @@ test("a fact shows the words it rests on and leads to the one it replaced", asyn
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").click();
   const moved = SAMPLE_FACTS.get("f3");
   await page.getByTestId("fact-heard").first().waitFor();
@@ -1056,7 +1107,7 @@ test("a fact is erased once asked", async () => {
   await page.getByTestId("fact-forget-yes").click();
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
+  expect(await read(page.getByTestId("memory-missed"))).toBe(
     SAMPLE_NO_MATCH.title,
   );
 });
