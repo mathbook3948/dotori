@@ -123,6 +123,7 @@ enum Since {
 struct Turn {
     spoke: Spoke,
     since: Since,
+    beyond_cards: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,6 +145,7 @@ impl OwnerTurn {
                 owner: Some(Turn {
                     spoke,
                     since: Since::OnlyOwn,
+                    beyond_cards: false,
                 }),
                 topic_hop: 0,
             },
@@ -156,7 +158,7 @@ impl OwnerTurn {
         let mut held = self.held();
         let before = held.remove(&key).and_then(|turn| turn.owner);
         let hop = topic_hop(conversation);
-        let owner = owner_turn(conversation).map(|(message, since)| {
+        let owner = owner_turn(conversation).map(|(message, came)| {
             let channel = message.address.channel.as_str().to_owned();
             let id = message.id.as_str().to_owned();
             let spoke = match before {
@@ -170,7 +172,11 @@ impl OwnerTurn {
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
-            Turn { spoke, since }
+            Turn {
+                spoke,
+                since: came.since,
+                beyond_cards: came.beyond_cards,
+            }
         });
         if owner.is_some() || hop > 0 {
             held.insert(
@@ -233,6 +239,20 @@ impl OwnerTurn {
             })
     }
 
+    /// When the owner said the message being answered, with nothing come back since but the
+    /// list of cards.
+    pub(crate) fn answers_cards(&self) -> Result<i64, String> {
+        self.current()
+            .filter(|turn| !turn.beyond_cards)
+            .map(|turn| turn.spoke.at_ms)
+            .ok_or_else(|| {
+                String::from(
+                    "a card is answered only right after the owner says so, before any other tool \
+                     or sub-session result",
+                )
+            })
+    }
+
     pub(crate) fn owners(&self) -> Result<(), String> {
         self.current()
             .filter(|turn| turn.since != Since::OtherTopic)
@@ -287,7 +307,12 @@ fn topics_asked(since: &[Entry]) -> usize {
         .count()
 }
 
-fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
+struct CameBack {
+    since: Since,
+    beyond_cards: bool,
+}
+
+fn owner_turn(conversation: &[Entry]) -> Option<(&Message, CameBack)> {
     let last = conversation.iter().rposition(|entry| match entry {
         Entry::Heard { message, .. } => {
             ![confirm::DECISION, topics::TOPIC].contains(&message.address.channel.as_str())
@@ -319,43 +344,65 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
         return None;
     }
     if !from_topics.is_empty() {
-        return Some((message, Since::OtherTopic));
+        return Some((
+            message,
+            CameBack {
+                since: Since::OtherTopic,
+                beyond_cards: true,
+            },
+        ));
     }
-    let own: Vec<&str> = conversation
+    let (mut own, mut listed) = (Vec::new(), Vec::new());
+    let calls = conversation
         .iter()
         .filter_map(|entry| match entry {
             Entry::Acted { actions, .. } => Some(actions),
             _ => None,
         })
-        .flatten()
-        .filter_map(|action| match action {
+        .flatten();
+    for action in calls {
+        match action {
+            Action::UseTool(call) if call.name.as_str() == card_answers::LIST => {
+                listed.push(call.id.as_str());
+            }
             Action::UseTool(call)
-                if OWN_TOOLS.contains(&call.name.as_str())
+                if call.name.as_str() == card_answers::ANSWER
+                    || OWN_TOOLS.contains(&call.name.as_str())
                     || SAYS_ONLY_ITS_OWN.contains(&call.name.as_str())
                     || OWNER_TURN_TOOLS.contains(&call.name.as_str())
                     || OWN_TOPIC_TOOLS.contains(&call.name.as_str())
                     || connector_changes::MUTATING.contains(&call.name.as_str()) =>
             {
-                Some(call.id.as_str())
+                own.push(call.id.as_str());
             }
-            _ => None,
+            _ => {}
+        }
+    }
+    let only = |calls: &[&str]| {
+        since.iter().all(|entry| match entry {
+            Entry::ToolReturned { call, .. } => calls.contains(&call.as_str()),
+            Entry::Heard { message, .. } => matches!(
+                confirm::told_about(&message.id),
+                Some((_, Some(call))) if calls.contains(&call.as_str())
+            ),
+            Entry::SubSessionReturned { .. } => false,
+            _ => true,
         })
-        .collect();
-    let only_own = since.iter().all(|entry| match entry {
-        Entry::ToolReturned { call, .. } => own.contains(&call.as_str()),
-        Entry::Heard { message, .. } => matches!(
-            confirm::told_about(&message.id),
-            Some((_, Some(call))) if own.contains(&call.as_str())
-        ),
-        Entry::SubSessionReturned { .. } => false,
-        _ => true,
-    });
-    let since = if only_own {
+    };
+    let since = if only(&own) {
         Since::OnlyOwn
     } else {
         Since::Outside
     };
-    Some((message, since))
+    own.append(&mut listed);
+    let beyond_cards = !only(&own);
+    Some((
+        message,
+        CameBack {
+            since,
+            beyond_cards,
+        },
+    ))
 }
 
 fn ms(at: SystemTime) -> i64 {
@@ -384,6 +431,8 @@ pub(crate) struct MainTools {
     /// The conversation topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`,
     /// `remove_topic`).
     pub(crate) topics: Option<Arc<TopicTools>>,
+    /// The tools for a card the owner answers in words (`list_cards`, `answer_card`).
+    pub(crate) cards: Option<Arc<CardAnswers>>,
     /// The connector management tools (`list_connectors`, `read_connector`, `add_connector`,
     /// `edit_connector`, `remove_connector`).
     pub(crate) connectors: Option<Arc<ConnectorTools>>,
@@ -653,6 +702,9 @@ impl Toolbox for MainTools {
         if self.topics.is_some() {
             specs.extend(TopicTools::specs());
         }
+        if self.cards.is_some() {
+            specs.extend(CardAnswers::specs());
+        }
         if self.connectors.is_some() {
             specs.extend(ConnectorTools::specs());
         }
@@ -660,6 +712,7 @@ impl Toolbox for MainTools {
             !OWN_TOOLS.contains(&spec.name.as_str())
                 && !room_reading::TOOLS.contains(&spec.name.as_str())
                 && !topics::TOOLS.contains(&spec.name.as_str())
+                && !card_answers::TOOLS.contains(&spec.name.as_str())
                 && !OWN_CONNECTOR_TOOLS.contains(&spec.name.as_str())
         }));
         specs
@@ -676,6 +729,7 @@ impl Toolbox for MainTools {
         }
         !room_reading::TOOLS.contains(&call.name.as_str())
             && !topics::TOOLS.contains(&call.name.as_str())
+            && !card_answers::TOOLS.contains(&call.name.as_str())
             && self.shared.waits_for_owner(call)
     }
 
@@ -684,6 +738,7 @@ impl Toolbox for MainTools {
             || (!OWN_TOOLS.contains(&call.name.as_str())
                 && !room_reading::TOOLS.contains(&call.name.as_str())
                 && !topics::TOOLS.contains(&call.name.as_str())
+                && !card_answers::TOOLS.contains(&call.name.as_str())
                 && !OWN_CONNECTOR_TOOLS.contains(&call.name.as_str())
                 && self.shared.holds_words(call))
     }
@@ -727,6 +782,19 @@ impl Toolbox for MainTools {
                 let input: Value = serde_json::from_str(&call.input)
                     .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
                 topic_tools
+                    .run(&call.name, &input)
+                    .await
+                    .map(ToolOutput::from)
+                    .map_err(ToolError::new)
+            });
+        }
+        if card_answers::TOOLS.contains(&call.name.as_str())
+            && let Some(cards) = self.cards.clone()
+        {
+            return Box::pin(async move {
+                let input: Value = serde_json::from_str(&call.input)
+                    .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
+                cards
                     .run(&call.name, &input)
                     .await
                     .map(ToolOutput::from)
@@ -782,6 +850,7 @@ impl Toolbox for MainTools {
 }
 
 mod belonging;
+pub(crate) mod card_answers;
 pub(crate) mod connector_changes;
 mod model;
 mod routine_changes;
@@ -789,6 +858,7 @@ mod routine_changes;
 use belonging::Change;
 use belonging::EDIT_MEMORY;
 use belonging::READ_MEMORY;
+pub(crate) use card_answers::CardAnswers;
 pub(crate) use connector_changes::ConnectorTools;
 pub(crate) use connector_changes::shown as connector_shown;
 pub(crate) use model::MainModel;

@@ -379,6 +379,12 @@ const BEFORE_CARDS: &str = "\n\
      these words and the card, in the default conversation. Do not say that what the call does is \
      done.";
 
+const PASSED_BACK: &str = "\n\
+     - When a channel's answer to a job you passed on arrives, tell the owner in one or two short \
+     sentences what came of it. The whole answer stays in that channel, so do not repeat it.\n\
+     - The cards of every channel show here too. When the owner answers one in words, use \
+     list_cards and answer_card. If you cannot tell which card they mean, ask.";
+
 fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
     if topics.is_empty() {
         return None;
@@ -387,10 +393,10 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
         .iter()
         .map(|topic| json!(topic.name).to_string())
         .collect();
-    let (current, before_cards) = match here {
+    let (current, for_here) = match here {
         None => (
             String::from(" You are answering in the default conversation."),
-            "",
+            PASSED_BACK,
         ),
         Some(id) => (
             topics
@@ -414,7 +420,7 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
          not name the owner's channels.\n\
          - When the owner says which channel a kind of work goes to, keep that with \
-         edit_instructions, so it holds in every channel.{before_cards}",
+         edit_instructions, so it holds in every channel.{for_here}",
         names.join(", ")
     ))
 }

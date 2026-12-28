@@ -95,6 +95,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::CardAnswers;
 use crate::main_tools::ConnectorTools;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
@@ -599,8 +600,14 @@ pub(crate) async fn serve(
             app: Arc::clone(&app),
             record_folder: home.record(),
             routines: Arc::clone(&routines),
-            turn,
+            turn: Arc::clone(&turn),
             deliver: topic_deliver,
+        })),
+        cards: Some(Arc::new(CardAnswers {
+            asking: Arc::clone(&asking),
+            topics: Arc::clone(&topics),
+            turn,
+            app: Arc::clone(&app),
         })),
         connectors: Some(Arc::new(ConnectorTools {
             connectors: Arc::clone(&script_connectors),
