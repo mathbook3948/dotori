@@ -219,7 +219,7 @@ fn a_refused_start_is_tried_again_but_not_forever() {
     always.refused = usize::MAX;
 
     assert_eq!(ran(&mut briefly), finished("one", 1, true));
-    assert_eq!(ran(&mut always), Err("not now".into()));
+    assert!(ran(&mut always).is_err_and(|error| error.contains("needs main merged into it")));
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn a_race_no_runner_joins_ends() {
 
     assert_eq!(
         ran(&mut github),
-        Err("no runner came in 5 hours".to_owned())
+        Err("no runner came in 4 hours".to_owned())
     );
 }
 

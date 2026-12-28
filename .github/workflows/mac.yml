@@ -34,6 +34,7 @@ env:
 
 jobs:
   check:
+    name: ${{ inputs.work }} raced on ${{ inputs.label }}
     if: inputs.work == 'check'
     runs-on: ${{ inputs.label }}
     timeout-minutes: 90
