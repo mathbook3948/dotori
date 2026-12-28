@@ -501,7 +501,7 @@ fn run(app: &Arc<AppChannel>, jobs: &mpsc::Receiver<Job>, logged: &AtomicBool) {
     while let Ok(job) = jobs.recv() {
         if notifier.is_none() && matches!(job, Job::Show { .. }) {
             let clicking = Arc::clone(app);
-            notifier = Notifier::new(APP_ID, "dotori", move |tag| {
+            notifier = Notifier::new(APP_ID, move |tag| {
                 click(&clicking, &tag);
             })
             .inspect_err(|error| failed(logged, error))
@@ -511,7 +511,9 @@ fn run(app: &Arc<AppChannel>, jobs: &mpsc::Receiver<Job>, logged: &AtomicBool) {
             continue;
         };
         let done = match job {
-            Job::Show { tag, title, body } => connected.show(&tag, &title, &body),
+            Job::Show { tag, title, body } => {
+                connected.show(&identity::name(), &tag, &title, &body)
+            }
             Job::Withdraw(tag) => connected.withdraw(&tag),
             Job::WithdrawAll => connected.withdraw_all(),
         };

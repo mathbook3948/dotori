@@ -438,7 +438,7 @@ fn message(turn: Turn) -> Value {
                     Part::Result(outcome) => json!({
                         "type": "tool_result",
                         "tool_use_id": id_claude_accepts(&outcome.id),
-                        "content": outcome.text,
+                        "content": outcome.shown(),
                         "is_error": outcome.failed,
                     }),
                     Part::Note(text) => json!({ "type": "text", "text": text }),

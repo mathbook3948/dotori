@@ -68,9 +68,23 @@ impl Memory {
         *self.leading.borrow()
     }
 
-    /// Waits until this PC plays the writer of the graph.
+    /// Waits until this PC plays the writer of the graph and holds the right to write it.
     pub async fn led(&self) {
-        let _ = self.leading.subscribe().wait_for(|leads| *leads).await;
+        let mut leading = self.leading.subscribe();
+        loop {
+            let leads = *leading.borrow_and_update();
+            if (leads && self.has_the_right()) || leading.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Tells memory that this PC holds the right to write again, after it was without it for so
+    /// short a time that it never stopped playing the writer. What was passed over meanwhile
+    /// goes on at once.
+    pub fn right_is_back(&self) {
+        self.leading.send_if_modified(|leads| *leads);
+        self.wake_fill.notify_one();
     }
 
     /// Lets this PC write the graph only while `holds_the_right` says it may, asked at every

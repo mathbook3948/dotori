@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
-import type { FactPage, Link, LinkEvent, MemoryList } from "../link/link";
-import { memoryStore, nothingKept } from "./store";
+import type {
+  FactPage,
+  FactRow,
+  Link,
+  LinkEvent,
+  MemoryList,
+  MemorySection,
+} from "../link/link";
+import { memoryStore, nothingKept, partOf } from "./store";
 
 function remembering() {
   const said: string[] = [];
@@ -74,11 +81,37 @@ function remembering() {
   return { link, said, send: (event: LinkEvent) => receive?.(event) };
 }
 
+function rowOf(id: string): FactRow {
+  return { id, text: `fact ${id}`, learned: "Today", subject: "" };
+}
+
+function sectionOf(id: string, facts: readonly string[]): MemorySection {
+  return { id, kind: "rest", name: "", caption: "", facts: facts.map(rowOf) };
+}
+
 function listOf(query: string, ids: readonly string[]): MemoryList {
   return {
     query,
-    overview: "kept",
-    facts: ids.map((id) => ({ id, text: `fact ${id}`, learned: "2026-12-19" })),
+    facts: ids.map(rowOf),
+    parts:
+      query === "" && ids.length > 0
+        ? [
+            {
+              id: "recent",
+              name: "Recent",
+              about: "",
+              count: null,
+              sections: [sectionOf("day-0", ids)],
+            },
+            ...ids.map((id) => ({
+              id: `part-${id}`,
+              name: id,
+              about: "",
+              count: 1,
+              sections: [sectionOf("rest", [id])],
+            })),
+          ]
+        : [],
     empty: { id: "empty", title: "none", hint: "" },
     failed: null,
   };
@@ -240,5 +273,22 @@ test("a fact the store starts with is asked for with the first list", () => {
   expect(said).toEqual(["memory:", "fact:a"]);
   send({ kind: "fact", id: "a", fact: { ...PAGE, id: "a" } });
   expect(store.snapshot().facts["a"]?.page?.id).toBe("a");
+  unsubscribe();
+});
+
+test("an erased fact leaves its part, and a part it leaves empty goes too", () => {
+  const { link, send } = remembering();
+  const store = memoryStore(link, null);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "memory", list: listOf("", ["a", "b"]) });
+  store.forget("a");
+  const list = store.snapshot().list;
+  expect(list?.parts.map((part) => part.id)).toEqual(["recent", "part-b"]);
+  expect(
+    list === null
+      ? []
+      : partOf(list, "recent")?.sections[0]?.facts.map((row) => row.id),
+  ).toEqual(["b"]);
+  expect(list === null ? null : partOf(list, "part-a")).toBe(null);
   unsubscribe();
 });

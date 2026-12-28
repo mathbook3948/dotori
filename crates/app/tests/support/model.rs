@@ -257,7 +257,14 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         .filter(|said| said.channel == "app")
         .map(|said| said.thread)
         .next_back();
-    let Some(last) = messages.last() else {
+    let guides = |message: &&Value| {
+        let text = text_of(message);
+        text.starts_with("<next ")
+            && !["<message ", "<decided_call "]
+                .iter()
+                .any(|tag| text.contains(tag))
+    };
+    let Some(last) = messages.iter().rev().find(|message| !guides(message)) else {
         return done();
     };
     if asks_for_facts(asked) {

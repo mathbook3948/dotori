@@ -2,6 +2,7 @@
 //! and taking in copies from the others.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
@@ -127,6 +128,7 @@ impl SqliteStore {
     /// Stores records another PC made, keeping their numbers. Records already here are passed
     /// over. Says how many were new.
     pub async fn copy_in(&self, copies: Vec<Copied>) -> Result<usize, RecordError> {
+        let grown = Arc::clone(&self.grown);
         self.with(move |book, folder, _| {
             let mut parsed = Vec::with_capacity(copies.len());
             for copied in &copies {
@@ -194,6 +196,7 @@ impl SqliteStore {
                     }
                 }
                 batch.commit().map_err(fail)?;
+                grown.send_replace(());
             }
             for (year, id) in refused {
                 book.year(folder, year)?

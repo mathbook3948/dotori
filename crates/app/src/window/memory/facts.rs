@@ -1,5 +1,6 @@
-//! The fact list and the fact opened beside the graph: the rows, the evidence behind a fact,
-//! and the facts tied to it.
+//! The row of a fact and what it opens: the evidence behind the fact, and the facts tied to it.
+
+use std::rc::Rc;
 
 use dotori_memory::Evidence;
 use dotori_memory::FoundFact;
@@ -7,54 +8,42 @@ use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
 use gpui::FontWeight;
+use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
+use gpui::relative;
 
-use crate::window::cut::cut;
+use crate::memory_book::Noted;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
-use crate::window::fold::measured;
-use crate::window::icons::CLOSE_ICON;
-use crate::window::icons::TRASH_ICON;
 use crate::window::icons::UNDO_ICON;
+use crate::window::line::line;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::table;
-use crate::window::table::Row;
 use crate::window::theme::Theme;
+use crate::window::wheel::brought_into_view;
 use crate::worded::memory::date;
 use crate::worded::memory::stamp;
-use crate::worded::memory::stamp_with;
 use crate::words::words;
 
 use super::ForgetFact;
 use super::LINE;
 use super::MemoryView;
 use super::Open;
-use super::PANEL;
+use super::ROW_ROOM;
 use super::SplitFact;
 
-fn fact_text(open: Option<&Folded<'_, Open>>, text: &str) -> AnyElement {
-    let shown = open.map_or(0., Folded::shown);
-    let cut = cut(text, 1. - shown);
-    let Some(open) = open else {
-        return div()
-            .h(px(LINE))
-            .overflow_hidden()
-            .child(cut)
-            .into_any_element();
-    };
-    let head = &open.item.head;
-    let line = px(LINE);
-    let tall = px(head.get()).max(line);
-    div()
-        .h(line + (tall - line) * shown)
-        .overflow_hidden()
-        .child(measured(head, div().child(cut)))
-        .into_any_element()
+const QUOTE: f32 = 12.;
+
+fn faded(color: Rgba, shown: f32) -> Rgba {
+    Rgba {
+        a: color.a * shown,
+        ..color
+    }
 }
 
 fn expanded(
@@ -67,7 +56,7 @@ fn expanded(
     let said = &words().memory;
     match &open.detail {
         Some(detail) => {
-            let mut content = div().flex().flex_col().gap_4();
+            let mut content = div().flex().flex_col().gap_2();
             for record in &detail.records {
                 content = content.child(evidence_block(theme, record));
             }
@@ -119,6 +108,8 @@ fn evidence_block(theme: &Theme, record: &Evidence) -> impl IntoElement {
         .py_1()
         .child(
             div()
+                .flex_none()
+                .w(px(QUOTE))
                 .text_size(px(20.))
                 .line_height(px(20.))
                 .text_color(theme.muted)
@@ -211,10 +202,10 @@ fn taken_row(
         .flex()
         .items_start()
         .gap_2()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .bg(theme.canvas)
+        .ml(px(QUOTE))
+        .px_2()
+        .py_1()
+        .rounded_md()
         .child(
             div()
                 .flex_1()
@@ -269,10 +260,10 @@ fn related_row(
         .flex()
         .items_start()
         .gap_2()
-        .px_3()
-        .py_2()
-        .rounded_lg()
-        .bg(theme.canvas)
+        .ml(px(QUOTE))
+        .px_2()
+        .py_1()
+        .rounded_md()
         .cursor_pointer()
         .hover(|row| row.bg(theme.bubble))
         .child(
@@ -320,129 +311,74 @@ fn related_row(
             }))
         }))
         .in_tab_order(theme)
-        .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)))
+        .on_click(cx.listener(move |view, _, _, cx| view.follow(id.clone(), cx)))
 }
 
 impl MemoryView {
-    pub(super) fn panel(&self, theme: &Theme, picked: &Open, cx: &mut Context<Self>) -> Div {
-        let said = &words().memory;
-        let close = icon_button("memory-map-close-fact", CLOSE_ICON, said.close_fact, theme)
-            .in_tab_order(theme)
-            .on_click(cx.listener(|view, _, _, cx| {
-                if let Some(map) = &view.map {
-                    map.update(cx, |map, cx| map.choose_fact(None, cx));
-                }
-                view.pick(None, cx);
-            }));
-        let text = picked
-            .detail
-            .as_ref()
-            .map(|detail| detail.fact.text.clone())
-            .unwrap_or_default();
-        let mut tools = div().flex().items_center().gap_1();
-        if self.can_forget {
-            let id = picked.id.clone();
-            let erased = text.clone();
-            tools = tools.child(
-                icon_button("memory-map-forget", TRASH_ICON, said.erase, theme)
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(ForgetFact {
-                            id: id.clone(),
-                            text: erased.clone(),
-                        });
-                    })),
-            );
-        }
-        tools = tools.child(close);
-        div()
-            .debug_selector(|| "memory-map-panel".to_owned())
-            .flex_none()
-            .w(px(PANEL))
-            .h_full()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(
-                        div().flex().flex_col().flex_1().min_w_0().pt_1().child(
-                            div()
-                                .text_size(px(15.))
-                                .line_height(px(LINE))
-                                .child(prose(&text)),
-                        ),
-                    )
-                    .child(tools),
-            )
-            .child(div().w_full().flex().flex_col().child(
-                expanded(theme, picked, self.failed.is_some(), self.can_forget, cx).w_full(),
-            ))
-    }
-
     fn split(&mut self, id: &str, cx: &mut Context<Self>) {
-        for open in [self.open.get_mut(), self.picked.as_mut()]
-            .into_iter()
-            .flatten()
-        {
-            if let Some(detail) = &mut open.detail {
-                detail.absorbed.retain(|fact| fact.id != id);
-                detail
-                    .previous
-                    .retain(|previous| !(previous.by_tidying && previous.fact.id == id));
-                if detail.fact.id == id && detail.next.as_ref().is_some_and(|next| next.by_tidying)
-                {
-                    detail.next = None;
-                    detail.fact.valid_to_ms = None;
-                }
-                if detail.fact.id == id && detail.passed {
-                    detail.passed = false;
-                    detail.fact.valid_to_ms = None;
-                }
+        if let Some(detail) = self.open.get_mut().and_then(|open| open.detail.as_mut()) {
+            detail.absorbed.retain(|fact| fact.id != id);
+            detail
+                .previous
+                .retain(|previous| !(previous.by_tidying && previous.fact.id == id));
+            if detail.fact.id == id && detail.next.as_ref().is_some_and(|next| next.by_tidying) {
+                detail.next = None;
+                detail.fact.valid_to_ms = None;
+            }
+            if detail.fact.id == id && detail.passed {
+                detail.passed = false;
+                detail.fact.valid_to_ms = None;
             }
         }
         cx.emit(SplitFact { id: id.to_owned() });
         cx.notify();
     }
 
-    pub(super) fn fact_row(&self, theme: &Theme, fact: &FoundFact, cx: &mut Context<Self>) -> Row {
-        let said = &words().memory;
+    /// The row of `fact`: its words, what it is about when `names_subject` says so, and under
+    /// them, while it is open, what it rests on.
+    pub(super) fn fact_row(
+        &self,
+        theme: &Theme,
+        fact: &Noted,
+        names_subject: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = fact.id.clone();
-        let open = self.open.find(&fact.id, cx);
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .text_size(px(15.))
-            .line_height(px(LINE))
-            .child(fact_text(open.as_ref(), &fact.text))
-            .into_any_element();
-        let row = Row::new(
-            format!("memory-fact-{}", fact.id),
-            vec![
-                text,
-                table::said(stamp_with(fact.created_ms, "%Y-%m-%d"), theme.muted),
-            ],
-        )
-        .opens(cx.listener({
-            let id = id.clone();
-            move |view, _, _, cx| view.choose(id.clone(), cx)
-        }))
-        .folds(open, |open| {
-            expanded(theme, open, self.failed.is_some(), self.can_forget, cx)
-        });
-        if !self.can_forget {
-            return row;
-        }
-        let text = fact.text.clone();
-        row.removed_by(
+        let key = format!("memory-fact-{id}");
+        let open = self.open.find(&id, cx);
+        let shown = open.as_ref().map_or(0., Folded::shown);
+        let opens = open.as_ref().is_some_and(Folded::opens);
+        let brought = self
+            .open
+            .get()
+            .filter(|open| open.id == id && self.bring.get())
+            .map(|_| brought_into_view(&self.page, Rc::clone(&self.bring)));
+        let subject = fact
+            .subject
+            .as_ref()
+            .filter(|_| names_subject)
+            .map(|subject| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .max_w(relative(0.3))
+                    .text_xs()
+                    .line_height(px(LINE))
+                    .text_color(theme.muted)
+                    .child(line(subject.clone()))
+            });
+        let group = SharedString::from(key.clone());
+        let remove = self.can_forget.then(|| {
+            let (id, text) = (id.clone(), fact.text.clone());
             table::remove(
                 theme,
-                SharedString::from(format!("memory-forget-{}", fact.id)),
-                said.erase,
+                SharedString::from(format!("memory-forget-{id}")),
+                words().memory.erase,
             )
+            .my(px((LINE - table::BUTTON) / 2.))
+            .flex_none()
+            .opacity(if opens { 1. } else { 0. })
+            .group_hover(group.clone(), |button| button.opacity(1.))
             .in_tab_order(theme)
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.stop_propagation();
@@ -450,7 +386,52 @@ impl MemoryView {
                     id: id.clone(),
                     text: text.clone(),
                 });
-            })),
-        )
+            }))
+        });
+        let words = div()
+            .id(SharedString::from(key.clone()))
+            .debug_selector({
+                let key = key.clone();
+                move || key.clone()
+            })
+            .flex()
+            .items_start()
+            .gap_3()
+            .pl(px(ROW_ROOM))
+            .pr_1()
+            .py(px(6.))
+            .rounded_lg()
+            .cursor_pointer()
+            .when(!opens, |row| row.hover(|row| row.bg(theme.bubble)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .line_height(px(LINE))
+                    .child(prose(&fact.text)),
+            )
+            .children(subject)
+            .children(remove)
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _, _, cx| view.choose(id.clone(), cx)));
+        div()
+            .group(group)
+            .relative()
+            .mx(px(-ROW_ROOM))
+            .flex()
+            .flex_col()
+            .rounded_lg()
+            .bg(faded(theme.canvas, shown))
+            .children(brought)
+            .child(words)
+            .children(open.map(|open| {
+                open.body(
+                    expanded(theme, open.item, self.failed.is_some(), self.can_forget, cx)
+                        .px(px(ROW_ROOM))
+                        .pt_1()
+                        .pb_3(),
+                )
+            }))
+            .into_any_element()
     }
 }

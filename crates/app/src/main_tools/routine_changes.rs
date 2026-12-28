@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -245,17 +246,14 @@ impl Toolbox for Allowed {
                     serde_json::from_str(&asked).map_err(|error| error.to_string())?;
                 let (draft, lent) = self.tools.drafted(&call.name, input).await?;
                 if card(&draft, &lent) != shown {
-                    return Err(String::from(
+                    return Err(Told::happened(
                         "the routine is not what the owner saw on the card any more, so nothing \
                          was saved; ask again",
                     ));
                 }
-                self.tools.save_routine(&call.name, draft).await
+                Ok::<_, Told>(self.tools.save_routine(&call.name, draft).await?)
             };
-            saved
-                .await
-                .map(ToolOutput::from)
-                .map_err(|detail| ToolError { detail })
+            saved.await.map(ToolOutput::from).map_err(ToolError::from)
         })
     }
 }
@@ -266,7 +264,7 @@ impl MainTools {
     /// they allow it there. Any other is saved right after the owner spoke. Both come from the
     /// one draft made here.
     pub(super) async fn routine(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
-        let failed = |detail| ToolError { detail };
+        let failed = ToolError::new;
         self.turn.owners().map_err(failed)?;
         let input: Value = match serde_json::from_str(&call.input) {
             Ok(Value::Object(mut fields)) => {
@@ -284,7 +282,7 @@ impl MainTools {
         };
         let pauses = call.name == routines::EDIT && pauses(&input);
         let asked = input.to_string();
-        let (draft, lent) = self.drafted(&call.name, input).await.map_err(failed)?;
+        let (draft, lent) = self.drafted(&call.name, input).await?;
         if pauses {
             self.turn.spoke().map_err(failed)?;
             let routines = Arc::clone(&self.routines);
@@ -335,7 +333,7 @@ impl MainTools {
             .map_err(|error| error.to_string())?
     }
 
-    async fn drafted(&self, name: &str, input: Value) -> Result<(Draft, Vec<Lent>), String> {
+    async fn drafted(&self, name: &str, input: Value) -> Result<(Draft, Vec<Lent>), Told> {
         let routines = Arc::clone(&self.routines);
         let adding = name == routines::ADD;
         let lists_tools = adding || input.get("tools").is_some();
@@ -351,20 +349,18 @@ impl MainTools {
             if let (Some(topics), Some(topic_id)) = (&topics, draft.meta.topic.as_deref())
                 && !topics.has_active(topic_id)?
             {
-                return Err(format!(
+                return Err(Told::from(format!(
                     "no active topic with id `{topic_id}`; call `list_topics` to get a valid topic id"
-                ));
+                )));
             }
             let lent = match (&vault, draft.meta.vault_names.is_empty()) {
                 (_, true) => Vec::new(),
                 (Some(vault), false) => grants::lent(vault, &draft.meta.vault_names)?,
                 (None, false) => {
-                    return Err(String::from(
-                        "a routine here cannot open the vault; leave out `secrets`",
-                    ));
+                    return Err(Told::happened("a routine here cannot open the vault").next("Leave out `secrets`."));
                 }
             };
-            Ok::<_, String>((draft, lent))
+            Ok::<_, Told>((draft, lent))
         })
         .await
         .map_err(|error| error.to_string())??;

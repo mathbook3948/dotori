@@ -39,6 +39,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use dotori_core::tool::ToolName;
+use dotori_core::tool::quoted;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -64,11 +65,29 @@ pub trait Tool: Send + Sync + 'static {
         false
     }
 
+    /// Whether every `<next>` tag in what a call gives is dotori's own, because the tool quotes
+    /// what it brings from outside. In what any other tool gives, each one is written as text.
+    fn marks_next(&self) -> bool {
+        false
+    }
+
     /// The call made from `tab`'s run. Only the browser tools tell runs apart: each run drives a
     /// tab of its own, so runs browse at once without moving each other's pages.
     fn call_in(&self, _tab: Tab, arguments: Value) -> ToolFuture<'_> {
         self.call(arguments)
     }
+}
+
+/// Calls `tool` from `tab`'s run, with every `<next>` tag that is not dotori's own written as text,
+/// so what the call gives reads with [`dotori_core::tool::Told::read`].
+pub async fn call_marked(tool: &dyn Tool, tab: Tab, arguments: Value) -> Result<String, String> {
+    let given = tool.call_in(tab, arguments).await;
+    if tool.marks_next() {
+        return given;
+    }
+    given
+        .map(|text| quoted(&text))
+        .map_err(|text| quoted(&text))
 }
 
 /// Whose browser tab a call drives: the main session's, or that of one other run, such as a

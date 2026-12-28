@@ -337,7 +337,7 @@ async fn extraction_sees_the_entities_the_owner_names_then_those_of_known_facts_
         .facts[0]
         .id
         .clone();
-    let map = memory.latest_map(20).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let id = |name: &str| {
         map.entities
             .iter()

@@ -311,7 +311,7 @@ pub(crate) fn forget(vault: &Vault, name: &str) -> Result<(), String> {
 /// until the vault changes.
 pub(crate) struct VaultListing {
     vault: Arc<Vault>,
-    shown: Mutex<Option<(i64, Option<String>)>>,
+    shown: Mutex<Option<(i64, Option<Told>)>>,
 }
 
 impl VaultListing {
@@ -324,17 +324,16 @@ impl VaultListing {
 
     /// The sites the owner linked, by name and origin, with the id of each account, and the
     /// named secrets with their hosts.
-    pub(crate) fn listed(&self) -> String {
+    pub(crate) fn listed(&self) -> Told {
         match self.told() {
-            Ok(Some(text)) => text,
+            Ok(Some(told)) => told,
             Ok(None) => Told::happened("The vault keeps no linked site and no named secret.")
-                .next("The owner gives a secret on a card from ask_owner_to_add.")
-                .text(),
-            Err(error) => format!("The vault cannot be read: {error}"),
+                .next("The owner gives a secret on a card from ask_owner_to_add."),
+            Err(error) => Told::happened(format!("The vault cannot be read: {error}")),
         }
     }
 
-    fn told(&self) -> Result<Option<String>, String> {
+    fn told(&self) -> Result<Option<Told>, String> {
         let changes = self.vault.changes()?;
         let mut shown = self
             .shown
@@ -351,7 +350,7 @@ impl VaultListing {
     }
 }
 
-fn told(sites: &[Site], named: &[Named]) -> Option<String> {
+fn told(sites: &[Site], named: &[Named]) -> Option<Told> {
     let mut listed = Vec::new();
     let mut next = Vec::new();
     if let Some(sites) = told_sites(sites) {
@@ -373,11 +372,7 @@ fn told(sites: &[Site], named: &[Named]) -> Option<String> {
         ));
         next.push("A routine's check or a script connector opens a secret with `vault(name)`.");
     }
-    (!listed.is_empty()).then(|| {
-        Told::happened(listed.join("\n\n"))
-            .next(next.join(" "))
-            .text()
-    })
+    (!listed.is_empty()).then(|| Told::happened(listed.join("\n\n")).next(next.join(" ")))
 }
 
 fn told_sites(sites: &[Site]) -> Option<String> {

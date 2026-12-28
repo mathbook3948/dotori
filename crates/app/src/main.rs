@@ -65,6 +65,7 @@ mod lock;
 mod logins;
 mod main_session;
 mod main_tools;
+mod memory_book;
 mod memory_cli;
 mod memory_search;
 mod notices;

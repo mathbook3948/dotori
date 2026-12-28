@@ -619,7 +619,7 @@ fn a_call_the_record_kept_before_outputs_were_marked_still_waited() {
          not call it again.",
     );
 
-    assert!(waited(&ToolOutput::from(unmarked)));
+    assert!(waited(&ToolOutput::from(unmarked.text())));
     assert!(waited(&waiting()));
     assert!(
         !waited(&ToolOutput::from(waiting().text)),
