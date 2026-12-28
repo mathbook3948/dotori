@@ -6,6 +6,7 @@ use crate::message::Content;
 use crate::message::Message;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Origin;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
@@ -96,6 +97,62 @@ pub enum Entry {
         kept: MessageRef,
         text: String,
     },
+    /// A step of a card that asks the owner to allow a call. It is only in the record, so that a
+    /// card outlives the dotori that showed it, and never in a conversation the model reads.
+    Card(CardStep),
+}
+
+/// What happened to the card `card`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardStep {
+    /// Stored before the owner sees the card.
+    Asked(AskedCard),
+    /// A chat room shows the card, or only points to it when `answers` is false.
+    Posted {
+        card: u64,
+        channel: ChannelId,
+        room: String,
+        message: String,
+        tag: String,
+        answers: bool,
+    },
+    /// Stored before the call runs, so a card never lets its call run twice.
+    Answered { card: u64, ok: bool, app_wide: bool },
+    /// What came of the call, when no main session here could hear it.
+    Done { card: u64, text: String },
+    /// The PC that wrote this no longer runs the call, and the PC with the key `to` may. Only one
+    /// PC may at a time, first the one that asked, so two PCs that cannot reach each other never
+    /// both run it.
+    Passed { card: u64, to: String },
+}
+
+impl CardStep {
+    pub fn card(&self) -> u64 {
+        match self {
+            CardStep::Asked(asked) => asked.card,
+            CardStep::Posted { card, .. }
+            | CardStep::Answered { card, .. }
+            | CardStep::Done { card, .. }
+            | CardStep::Passed { card, .. } => *card,
+        }
+    }
+}
+
+/// A card as it was first shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskedCard {
+    pub card: u64,
+    /// The call the owner is asked to allow, which runs with this same input.
+    pub call: ToolCall,
+    /// Which of the app's ways to run an allowed call this one takes, and what that way needs to
+    /// know. The app gives both and reads them back.
+    pub by: String,
+    pub with: Option<String>,
+    /// A fingerprint of what the call goes to, to tell whether it is still the same.
+    pub to: Option<String>,
+    pub origin: Option<Origin>,
+    /// The key of the PC that asked.
+    pub pc: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

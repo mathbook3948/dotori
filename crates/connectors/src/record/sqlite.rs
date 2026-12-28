@@ -33,6 +33,7 @@ pub use past::Numbered;
 pub use past::Past;
 pub use past::Stretch;
 
+mod cards;
 mod copies;
 mod forgetting;
 mod past;
@@ -622,6 +623,10 @@ impl Columns {
             },
             Entry::Summarized { .. } => Self {
                 kind: Cow::Borrowed("summarized"),
+                ..Self::default()
+            },
+            Entry::Card(_) => Self {
+                kind: Cow::Borrowed("card"),
                 ..Self::default()
             },
         }

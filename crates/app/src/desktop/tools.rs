@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::confirm::APP_WIDE;
 use crate::confirm::Asking;
+use crate::confirm::By;
 
 use super::ACT_ON_DESKTOP;
 use super::BOUND;
@@ -217,7 +218,7 @@ impl Toolbox for WithDesktop {
                 let allowed = Arc::new(Allowed {
                     desktops: Arc::clone(&self.desktops),
                 });
-                return self.asking.ask(card, allowed);
+                return self.asking.ask(card, allowed, By::Screen);
             }
             let by_window = self.desktops.window_allowed(&bound);
             return Box::pin(async move {

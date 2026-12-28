@@ -52,6 +52,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time;
 
+use crate::confirm::Asking;
 use crate::delegated::Delegated;
 use crate::fleet::Fleet;
 use crate::fleet::Place;
@@ -409,12 +410,20 @@ impl Handoff {
     }
 
     /// Shows the agent here what other PCs recorded without telling it: a call the PC that ran the
-    /// main session before finished only after the main session moved here, and a job that ended
-    /// with the dotori it ran in.
-    pub(crate) async fn show_late(&self, mut arrivals: mpsc::UnboundedReceiver<Record>) {
+    /// main session before finished only after the main session moved here, a job that ended with the dotori it ran in,
+    /// and what came of a card.
+    pub(crate) async fn show_late(
+        &self,
+        mut arrivals: mpsc::UnboundedReceiver<Record>,
+        asking: &Arc<Asking>,
+    ) {
         while let Some(record) = arrivals.recv().await {
             let (call, result) = match record.entry {
                 Entry::ToolReturned { call, result } => (call, result),
+                Entry::Card(step) => {
+                    asking.arrived(step);
+                    continue;
+                }
                 Entry::SubSessionReturned {
                     spec,
                     outcome: SubSessionOutcome::Failed(why),

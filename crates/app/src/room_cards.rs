@@ -19,6 +19,7 @@ use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Cards;
 use dotori_connectors::channel::card::Posted;
 use dotori_connectors::channel::card::Press;
+use dotori_core::conversation::CardStep;
 use dotori_core::llm::Failure;
 use dotori_core::message::Audience;
 use dotori_core::message::Place;
@@ -41,6 +42,7 @@ pub(crate) struct RoomCards {
     rooms: Mutex<HashMap<String, Arc<dyn Cards>>>,
     desk: Mutex<Desk>,
     next: AtomicU64,
+    posted: Mutex<Option<mpsc::UnboundedSender<CardStep>>>,
     screen: mpsc::UnboundedSender<Value>,
 }
 
@@ -93,6 +95,33 @@ enum Answer {
 
 type Face = (String, Vec<(String, String)>, Vec<String>);
 
+fn call_face(id: u64, tool: &str, input: &str) -> (Face, Vec<(Button, Answer)>) {
+    let face = asked::face(tool, input);
+    let (notes, choices) = if face.answerable {
+        (
+            Vec::new(),
+            [(words().chat.decline, false), (words().chat.allow, true)]
+                .into_iter()
+                .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
+                .collect(),
+        )
+    } else {
+        (vec![String::from(words().chat.spot_in_window)], Vec::new())
+    };
+    let notes = face
+        .cut
+        .then(|| String::from(words().chat.whole_on_pc))
+        .into_iter()
+        .chain(notes)
+        .collect();
+    let rows = face
+        .rows
+        .into_iter()
+        .map(|row| (row.label, row.value))
+        .collect();
+    ((face.title, rows, notes), choices)
+}
+
 impl RoomCards {
     /// The cards, which name the assistant as the settings call it now, and where the lines for
     /// the browser's screen come out.
@@ -103,6 +132,7 @@ impl RoomCards {
             rooms: Mutex::new(HashMap::new()),
             desk: Mutex::new(Desk::default()),
             next: AtomicU64::new(1),
+            posted: Mutex::new(None),
             screen,
         });
         (cards, lines)
@@ -133,69 +163,135 @@ impl RoomCards {
             .cloned()
     }
 
+    /// Every post of a call's card from now on, as the step the record keeps.
+    pub(crate) fn posted(&self) -> mpsc::UnboundedReceiver<CardStep> {
+        let (tell, posted) = mpsc::unbounded_channel();
+        *self.posted.lock().expect("unpoisoned") = Some(tell);
+        posted
+    }
+
     /// Posts the call `id` that waits for the owner where `origin` says they asked, if it was a
     /// chat. A room only the owner reads gets the card. Any other room gets only a pointer, and
     /// the card goes to the place in that chat only the owner reads, or nowhere if it has none.
     pub(crate) fn ask(self: &Arc<Self>, origin: Option<Origin>, id: u64, tool: &str, input: &str) {
+        self.ask_again(origin, id, tool, input, &[]);
+    }
+
+    /// Like [`RoomCards::ask`], but a card that is in the chat already, as `posted` says, waits
+    /// there again instead of going out once more.
+    pub(crate) fn ask_again(
+        self: &Arc<Self>,
+        origin: Option<Origin>,
+        id: u64,
+        tool: &str,
+        input: &str,
+        posted: &[CardStep],
+    ) {
         let Some(origin) = origin else {
             return;
         };
-        let Some(room) = self.room(&origin) else {
-            return;
+        let in_chat = |with_answers: bool| {
+            posted.iter().find_map(|step| match step {
+                CardStep::Posted {
+                    channel,
+                    room,
+                    message,
+                    tag,
+                    answers,
+                    ..
+                } if *channel == origin.address.channel && *answers == with_answers => Some((
+                    tag.clone(),
+                    Posted {
+                        room: room.clone(),
+                        message: message.clone(),
+                    },
+                )),
+                _ => None,
+            })
         };
-        let face = asked::face(tool, input);
-        let (notes, choices) = if face.answerable {
-            (
-                Vec::new(),
-                [(words().chat.decline, false), (words().chat.allow, true)]
-                    .into_iter()
-                    .map(|(label, ok)| (button(label, ok), Answer::Call { id, ok }))
-                    .collect(),
-            )
-        } else {
-            (vec![String::from(words().chat.spot_in_window)], Vec::new())
-        };
-        let face = (
-            face.title,
-            face.rows
-                .into_iter()
-                .map(|row| (row.label, row.value))
-                .collect(),
-            face.cut
-                .then(|| String::from(words().chat.whole_on_pc))
-                .into_iter()
-                .chain(notes)
-                .collect(),
-        );
+        let (face, choices) = call_face(id, tool, input);
         let key = Key::Call(id);
-        if origin.audience == Some(Audience::Owner) {
-            self.open(key, room, origin.address.place, origin.owner, face, choices);
+        let room = self.room(&origin);
+        let owner_only = origin.audience == Some(Audience::Owner);
+        let direct = if owner_only {
+            Some(origin.address.place.clone())
+        } else {
+            room.as_ref().and_then(|room| room.direct_place())
+        };
+        let channel = origin.address.channel.as_str();
+        match (in_chat(true), &room, direct) {
+            (Some(at), ..) => self.wait_at(key, channel, at, &origin.owner, face, choices),
+            (None, Some(room), Some(direct)) => self.post(
+                key,
+                Arc::clone(room),
+                (direct, origin.owner.clone()),
+                face,
+                choices,
+                Some(true),
+            ),
+            _ => return,
+        }
+        if owner_only {
             return;
         }
-        let Some(direct) = room.direct_place() else {
-            return;
-        };
-        self.open(
-            key,
-            Arc::clone(&room),
-            direct,
-            origin.owner.clone(),
-            face,
-            choices,
-        );
         let pointer = (
             String::from(words().chat.sent_by_dm),
             Vec::new(),
             Vec::new(),
         );
-        self.open(
-            key,
-            room,
-            origin.address.place,
-            origin.owner,
-            pointer,
-            Vec::new(),
+        match (in_chat(false), room) {
+            (Some(at), _) => self.wait_at(key, channel, at, &origin.owner, pointer, Vec::new()),
+            (None, Some(room)) => self.post(
+                key,
+                room,
+                (origin.address.place, origin.owner),
+                pointer,
+                Vec::new(),
+                Some(false),
+            ),
+            (None, None) => {}
+        }
+    }
+
+    fn wait_at(
+        &self,
+        key: Key,
+        channel: &str,
+        (tag, posted): (String, Posted),
+        owner: &str,
+        (title, rows, notes): Face,
+        choices: Vec<(Button, Answer)>,
+    ) {
+        let (buttons, answers) = choices.into_iter().unzip();
+        let card = Card {
+            tag: tag.clone(),
+            title,
+            rows,
+            notes,
+            buttons,
+        };
+        self.desk.lock().expect("unpoisoned").cards.insert(
+            tag,
+            Open {
+                key,
+                channel: channel.to_owned(),
+                card,
+                owner: owner.to_owned(),
+                answers,
+                posted: Some(posted),
+                settled: None,
+                answered: false,
+            },
         );
+    }
+
+    /// Leaves the cards of the calls `ids` in the chats as they are, for the next main session.
+    pub(crate) fn let_go(&self, ids: &[u64]) {
+        self.desk
+            .lock()
+            .expect("unpoisoned")
+            .cards
+            .retain(|_, open| !matches!(open.key, Key::Call(id) if ids.contains(&id)));
     }
 
     /// Posts where `origin` says the owner last spoke, if it was a chat room, that the model could
@@ -279,8 +375,20 @@ impl RoomCards {
         room: Arc<dyn Cards>,
         place: Place,
         owner: String,
+        face: Face,
+        choices: Vec<(Button, Answer)>,
+    ) {
+        self.post(key, room, (place, owner), face, choices, None);
+    }
+
+    fn post(
+        self: &Arc<Self>,
+        key: Key,
+        room: Arc<dyn Cards>,
+        (place, owner): (Place, String),
         (title, rows, notes): Face,
         choices: Vec<(Button, Answer)>,
+        answers_here: Option<bool>,
     ) {
         let Ok(tag) = card::tag() else {
             eprintln!("dotori: no card goes to the chat, as no tag could be made");
@@ -337,6 +445,20 @@ impl RoomCards {
                     }
                 }
             };
+            if let (Ok(posted), Key::Call(id)) = (&posted, key)
+                && settled.is_none()
+                && let Some(answers) = answers_here
+                && let Some(tell) = &*cards.posted.lock().expect("unpoisoned")
+            {
+                let _ = tell.send(CardStep::Posted {
+                    card: id,
+                    channel: room.id().clone(),
+                    room: posted.room.clone(),
+                    message: posted.message.clone(),
+                    tag: tag.clone(),
+                    answers,
+                });
+            }
             if let Err(error) = &posted {
                 eprintln!(
                     "dotori: a card did not go to {}: {}",
