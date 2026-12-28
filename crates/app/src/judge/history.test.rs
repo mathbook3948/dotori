@@ -6,8 +6,10 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Address;
+use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
+use dotori_core::message::Quote;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
@@ -29,7 +31,7 @@ pub(crate) fn said(channel: &str, id: &str, role: Role, text: &str) -> Entry {
                 role,
             },
             content: Content::parse(text).expect("words"),
-            audience: None,
+            audience: Some(Audience::Owner),
             at: None,
             pc: None,
             host: None,
@@ -101,8 +103,12 @@ fn the_end_of_a_wait_does_not_bring_back_what_the_owner_said_as_a_task() {
 }
 
 fn say(text: &str) -> Action {
+    say_in(0, text)
+}
+
+fn say_in(thread: u32, text: &str) -> Action {
     Action::Say {
-        thread: ThreadRef::new(0),
+        thread: ThreadRef::new(thread),
         content: Content::parse(text).expect("words"),
         privately: false,
     }
@@ -221,4 +227,227 @@ fn the_newest_lines_are_kept_and_long_texts_say_what_is_missing() {
     let input = shown_input(&long, 4_000);
     assert_eq!(input["path"], "a");
     assert_eq!(input["content"]["left_out"], 5_000);
+}
+
+fn heard_in(thread: u32, channel: &str, id: &str, text: &str) -> Entry {
+    let mut entry = said(channel, id, Role::Owner, text);
+    if let Entry::Heard { thread: at, .. } = &mut entry {
+        *at = ThreadRef::new(thread);
+    }
+    entry
+}
+
+fn told_for(conversation: &[Entry]) -> Vec<Value> {
+    lines(conversation)
+        .into_iter()
+        .filter_map(|mut line| line.get_mut("assistant_told_owner").map(Value::take))
+        .collect()
+}
+
+#[test]
+fn a_routine_or_a_topic_between_a_question_and_its_answer_does_not_hide_the_question() {
+    for between in [ROUTINE, topics::TOPIC] {
+        let told = told_for(&[
+            acted(say("Shall I delete old.txt?")),
+            heard_in(1, between, "b1", "look at the news"),
+            said("app", "m1", Role::Owner, "yes"),
+        ]);
+        assert_eq!(told, ["Shall I delete old.txt?"], "{between}");
+    }
+}
+
+#[test]
+fn an_answer_goes_with_what_was_said_in_its_own_thread_first() {
+    let asked = [
+        heard_in(0, "app", "a1", "hello"),
+        heard_in(1, "slack", "s1", "hello"),
+        acted(say_in(0, "Shall I delete old.txt?")),
+        acted(say_in(1, "Shall I send the report?")),
+    ];
+    let with = |thread| {
+        let mut conversation = asked.to_vec();
+        conversation.push(heard_in(thread, "app", "m1", "yes"));
+        told_for(&conversation)
+    };
+    assert_eq!(with(0), ["Shall I delete old.txt?"]);
+    assert_eq!(with(1), ["Shall I send the report?"]);
+    assert_eq!(with(2), ["Shall I send the report?"]);
+}
+
+#[test]
+fn what_was_said_to_another_topic_is_not_shown_as_told_to_the_owner() {
+    let told = told_for(&[
+        said("app", "a1", Role::Owner, "hello"),
+        heard_in(1, topics::TOPIC, "t1", "how far is it?"),
+        acted(say("Shall I delete old.txt?")),
+        acted(say_in(1, "It is half done.")),
+        heard_in(2, "slack", "m1", "yes"),
+    ]);
+    assert_eq!(told, ["Shall I delete old.txt?"]);
+}
+
+#[test]
+fn what_other_people_were_told_is_not_shown_as_told_to_the_owner() {
+    let in_room = |text| {
+        let mut entry = heard_in(1, "slack", "m0", text);
+        if let Entry::Heard { message, .. } = &mut entry {
+            message.audience = Some(Audience::Anyone(String::from("the workspace")));
+        }
+        entry
+    };
+    let app = heard_in(0, "app", "m1", "hello");
+    let posted = acted(say_in(1, "Shall I delete the shared folder?"));
+    let yes = heard_in(0, "app", "m2", "yes");
+    let none: [&str; 0] = [];
+    assert_eq!(
+        told_for(&[in_room("hi"), app.clone(), posted.clone(), yes.clone()]),
+        none
+    );
+    assert_eq!(told_for(&[app.clone(), posted, yes.clone()]), none);
+
+    let asked = acted(say("Shall I delete old.txt?"));
+    assert_eq!(told_for(&[app.clone(), asked, in_room("yes")]), none);
+
+    let mut alone = say_in(1, "Shall I send your address?");
+    if let Action::Say { privately, .. } = &mut alone {
+        *privately = true;
+    }
+    assert_eq!(
+        told_for(&[in_room("hi"), app, acted(alone), yes]),
+        ["Shall I send your address?"]
+    );
+}
+
+#[test]
+fn words_that_never_reached_the_owner_are_not_what_they_answered() {
+    let yes = said("app", "m1", Role::Owner, "yes");
+    let seen = acted(say("Shall I delete old.txt?"));
+    let lost = || say("Shall I delete everything?");
+    let failed = Entry::DeliveryFailed {
+        thread: ThreadRef::new(0),
+        text: String::from("Shall I delete everything?"),
+        detail: String::from("offline"),
+    };
+    let returned = Entry::ToolReturned {
+        call: ToolCallId::new("c1"),
+        result: Ok(ToolOutput::from("done")),
+    };
+    let beside_a_call = Entry::Acted {
+        actions: vec![shell("c1", "ls"), lost()],
+        answered: 0,
+        trace: None,
+    };
+    for conversation in [
+        vec![seen.clone(), acted(lost()), failed.clone(), yes.clone()],
+        vec![seen.clone(), acted(lost()), yes.clone(), failed.clone()],
+        vec![
+            seen.clone(),
+            acted(lost()),
+            Entry::Refused(lost()),
+            yes.clone(),
+        ],
+        vec![
+            seen.clone(),
+            beside_a_call.clone(),
+            yes.clone(),
+            returned.clone(),
+        ],
+    ] {
+        assert_eq!(told_for(&conversation), ["Shall I delete old.txt?"]);
+    }
+    for conversation in [
+        vec![acted(lost()), failed, acted(lost()), yes.clone()],
+        vec![seen, beside_a_call, returned, yes],
+    ] {
+        assert_eq!(told_for(&conversation), ["Shall I delete everything?"]);
+    }
+}
+
+#[test]
+fn a_question_told_in_two_messages_is_shown_whole() {
+    let told = told_for(&[
+        Entry::Acted {
+            actions: vec![say("I would delete old.txt."), say("Shall I?")],
+            answered: 0,
+            trace: None,
+        },
+        said("app", "m1", Role::Owner, "yes"),
+    ]);
+    assert_eq!(told, ["I would delete old.txt.\n\nShall I?"]);
+}
+
+#[test]
+fn the_message_the_owner_replies_to_and_the_files_they_sent_are_shown() {
+    let mut entry = said("app", "m1", Role::Owner, "send this");
+    if let Entry::Heard { message, .. } = &mut entry {
+        let files = (0..=FILES_EACH)
+            .map(|n| Attachment {
+                path: format!("/home/owner/{n}.pdf"),
+                size: 1,
+                modified_ms: 0,
+                image: None,
+                pc: None,
+            })
+            .collect();
+        message.content = Content::with_attachments("send this", files)
+            .expect("words")
+            .quoting(Some(Quote::new(
+                Speaker::Assistant,
+                "The draft for Mina is ready.",
+                None,
+            )));
+    }
+    let shown = lines(&[entry]);
+    assert_eq!(
+        shown[0]["replying_to"],
+        json!({ "from": "assistant", "said": "The draft for Mina is ready." })
+    );
+    assert_eq!(shown[0]["files"][0], "/home/owner/0.pdf");
+    assert_eq!(shown[0]["files"].as_array().map(Vec::len), Some(FILES_EACH));
+    assert_eq!(shown[0]["files_left_out"], 1);
+}
+
+#[test]
+fn the_note_that_asks_for_a_greeting_is_not_the_owner_s_words() {
+    assert!(lines(&[said(GREETING, GREETING, Role::Owner, "greet the owner")]).is_empty());
+}
+
+#[test]
+fn long_routine_tasks_do_not_push_out_what_the_owner_said() {
+    let mut conversation = vec![said("app", "m1", Role::Owner, "never delete my photos")];
+    conversation.extend((0..12).map(|n| {
+        said(
+            ROUTINE,
+            &format!("routine-x-{n}"),
+            Role::Owner,
+            &"a".repeat(SAID_EACH),
+        )
+    }));
+    assert_eq!(
+        lines(&conversation)[0],
+        json!({ "from": "owner", "said": "never delete my photos" })
+    );
+}
+
+#[test]
+fn a_call_still_waiting_and_one_whose_output_speaks_of_declining_say_so() {
+    let shown = lines(&[
+        acted(shell("c1", "rm a")),
+        Entry::ToolReturned {
+            call: ToolCallId::new("c1"),
+            result: Ok(confirm::waiting()),
+        },
+        acted(shell("c2", "cat log")),
+        said(
+            DECISION,
+            "decision-8-c2",
+            Role::Owner,
+            &format!(
+                "The owner allowed this call and it ran.\n{}",
+                confirm::DECLINED
+            ),
+        ),
+    ]);
+    assert_eq!(shown[0]["outcome"], "it waits for the owner");
+    assert_eq!(shown[1]["outcome"], "the owner allowed it");
 }
