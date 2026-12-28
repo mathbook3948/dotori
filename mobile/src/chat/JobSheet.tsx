@@ -59,23 +59,23 @@ export function JobSheet({
               styles={styles}
             />
           </View>
-          <View style={styles.iconButton}>
-            {state.stoppable ? (
-              <Pressable
-                testID="job-sheet-stop"
-                accessibilityRole="button"
-                accessibilityLabel={words.jobStop}
-                onPress={stop}
-                style={styles.iconButton}
-              >
-                <Ionicons
-                  name="stop-circle-outline"
-                  size={ICON}
-                  color={palette.muted}
-                />
-              </Pressable>
-            ) : null}
-          </View>
+          {state.stoppable ? (
+            <Pressable
+              testID="job-sheet-stop"
+              accessibilityRole="button"
+              accessibilityLabel={words.jobStop}
+              onPress={stop}
+              style={styles.iconButton}
+            >
+              <Ionicons
+                name="stop-circle-outline"
+                size={ICON}
+                color={palette.muted}
+              />
+            </Pressable>
+          ) : (
+            <View style={styles.iconButton} />
+          )}
           <Pressable
             testID="job-close"
             accessibilityRole="button"
