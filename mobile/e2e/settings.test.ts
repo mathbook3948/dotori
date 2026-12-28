@@ -228,7 +228,7 @@ test("a language the PC changes to while the settings are open redraws them in p
   await page.getByText("이름", { exact: true }).first().waitFor({
     state: "detached",
   });
-  expect(await page.getByText("Name", { exact: true }).count()).toBe(1);
+  await page.getByText("Name", { exact: true }).waitFor();
   expect(await page.getByTestId("settings").count()).toBe(1);
 });
 

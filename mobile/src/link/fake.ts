@@ -124,7 +124,7 @@ import {
   type KeptSettings,
 } from "./samplesettings";
 
-export const REPLY_DELAY_MS = 300;
+export const REPLY_DELAY_MS = 150;
 
 const LANGUAGE_ROW = "language";
 
