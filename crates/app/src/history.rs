@@ -26,6 +26,7 @@ use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
 use crate::delegated;
+use crate::silent_ends;
 use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
@@ -56,7 +57,9 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
     let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
     let mut cards: HashMap<&str, usize> = HashMap::new();
-    for record in records {
+    let entries: Vec<&Entry> = records.iter().map(|record| &record.entry).collect();
+    let silent = silent_ends::ends(&entries);
+    for (n, record) in records.iter().enumerate() {
         let at = millis(record);
         match &record.entry {
             Entry::Heard { thread, message } if message.address.channel.as_str() == DECISION => {
@@ -219,6 +222,17 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 }
             }
             _ => {}
+        }
+        for (_, address) in silent.iter().filter(|(end, _)| *end == n) {
+            let words = silent_ends::line(None, address);
+            lines.push(Some(ToWindow::Traffic {
+                channel: address.channel.as_str().to_owned(),
+                place: address.place.as_str().to_owned(),
+                who: words.who,
+                text: words.text,
+                at,
+                before_card: words.before_card,
+            }));
         }
     }
     for (_, line) in asked {

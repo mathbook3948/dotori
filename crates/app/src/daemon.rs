@@ -122,6 +122,7 @@ use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
 use crate::settings_copies::SettingsCopies;
+use crate::silent_ends::SilentEnds;
 use crate::site_skills;
 use crate::site_skills::SiteSkills;
 use crate::skill_tools;
@@ -311,6 +312,7 @@ pub(crate) async fn serve(
         home.work(),
     ));
     let topics = Topics::of(&home);
+    let silent_ends = Arc::new(SilentEnds::default());
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
@@ -326,6 +328,7 @@ pub(crate) async fn serve(
         fleet: Arc::clone(&fleet),
         heed: desktops.heed(),
         judge: Arc::clone(&judge),
+        silent_ends: Arc::clone(&silent_ends),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -366,6 +369,7 @@ pub(crate) async fn serve(
     }
     app.on_pc(here.clone());
     let app = Arc::new(app);
+    tokio::spawn(silent_ends.show(app.working_changes(), Arc::clone(&app)));
     delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());
     let telling = Arc::clone(&app);

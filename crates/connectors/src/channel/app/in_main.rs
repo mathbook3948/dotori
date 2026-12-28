@@ -41,6 +41,16 @@ pub(super) fn answers(event: &ToWindow) -> bool {
     )
 }
 
+/// Whether `event`, a line of the default conversation, is what dotori said about an answer it
+/// shows there already.
+pub(super) fn retells(event: &ToWindow) -> bool {
+    matches!(
+        event,
+        ToWindow::Traffic { channel, place, who, .. }
+            if channel == TOPIC && place.starts_with("reply:") && who == "dotori"
+    )
+}
+
 fn shown(lines: &VecDeque<String>) -> impl Iterator<Item = ToWindow> + '_ {
     lines
         .iter()

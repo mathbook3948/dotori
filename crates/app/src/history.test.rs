@@ -704,3 +704,25 @@ fn only_the_words_said_ahead_of_a_card_come_back_marked() {
         ]
     );
 }
+
+#[test]
+fn a_request_a_channel_ended_without_a_word_reads_back_as_ended() {
+    let records = [
+        heard(
+            10,
+            0,
+            "topic",
+            "req:default:t1:1",
+            "topic:유노",
+            "배포해 줘",
+        ),
+        said(11, &[]),
+    ];
+    let shown = lines(&records);
+    assert_eq!(shown.len(), 2);
+    assert!(matches!(
+        &shown[1],
+        ToWindow::Traffic { place, who, at: 11_000, .. }
+            if place == "req:default:t1:1" && who == "dotori"
+    ));
+}

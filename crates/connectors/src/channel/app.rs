@@ -1016,7 +1016,8 @@ impl Hub {
 
     fn note_event(&self, topic: &Option<String>, event: &ToWindow, may_unread: bool) {
         let preview = preview_of(event);
-        let wants_unread = may_unread && marks_unread(event);
+        let wants_unread =
+            may_unread && marks_unread(event) && !(topic.is_none() && in_main::retells(event));
         if preview.is_none() && !wants_unread {
             return;
         }

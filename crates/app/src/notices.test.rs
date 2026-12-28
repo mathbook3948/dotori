@@ -429,18 +429,34 @@ fn a_channels_card_seen_in_the_default_conversation_is_withdrawn_and_its_reply_s
     assert_eq!(platform.take(), [Event::Withdraw(String::from("ask:9"))]);
 }
 
-#[test]
-fn a_channels_answer_to_the_default_conversation_notifies() {
-    let line = ToWindow::Traffic {
+fn passed(place: &str, text: &str) -> ToWindow {
+    ToWindow::Traffic {
         channel: String::from("topic"),
-        place: String::from("req:default:work:1"),
+        place: String::from(place),
         who: String::from("dotori"),
-        text: String::from("배포를 마쳤어요"),
+        text: String::from(text),
         at: 1,
         before_card: false,
-    };
-    assert!(matches!(
-        read(&line),
-        Some(Change::Show(Notice { topic: Topic::Reply, body, .. })) if body == "배포를 마쳤어요"
-    ));
+    }
+}
+
+#[test]
+fn a_channels_answer_notifies_once_though_dotori_tells_it_again() {
+    let (mut notices, platform) = watching(false);
+    notices.line_in(
+        Some("work"),
+        &passed("req:default:work:1", "배포를 마쳤어요"),
+    );
+    notices.line_in(None, &passed("reply:work", "개발에서 배포를 마쳤대요"));
+    let name = identity::name();
+    assert_eq!(
+        platform.take(),
+        [shown("topic:work:reply", &name, "배포를 마쳤어요")]
+    );
+
+    notices.line_in(Some("home"), &passed("reply:work", "배포를 마쳤대요"));
+    assert_eq!(
+        platform.take(),
+        [shown("topic:home:reply", &name, "배포를 마쳤대요")]
+    );
 }

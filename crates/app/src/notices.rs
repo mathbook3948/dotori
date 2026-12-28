@@ -175,6 +175,14 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
     }
 }
 
+fn retells(line: &ToWindow) -> bool {
+    matches!(
+        line,
+        ToWindow::Traffic { channel, place, .. }
+            if channel == crate::topics::TOPIC && crate::topics::is_reply_place(place)
+    )
+}
+
 /// `markdown` as plain words on one line, cut to a length a notification holds.
 pub(crate) fn plain(markdown: &str) -> String {
     let joined = flat(markdown);
@@ -331,6 +339,9 @@ impl Notices {
         topic_watched: bool,
     ) {
         let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
+        if key_topic.is_none() && retells(line) {
+            return;
+        }
         match read(line) {
             Some(Change::Show(notice)) if !topic_watched => {
                 self.platform.show(
