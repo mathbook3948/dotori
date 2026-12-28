@@ -1246,7 +1246,7 @@ fn the_key_step_takes_an_openai_key_and_a_model_it_lists(cx: &mut TestAppContext
     walk_to(&view, cx, Step::Key);
     click(cx, "openai");
     type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
-    click(cx, "model-picker");
+    click(cx, "model-picker-toggle");
     click(cx, "model-picker-gpt-a");
     checked_as(&view, cx, |_, settings, typed| {
         assert!(matches!(settings, ModelSettings::Openai { .. }));
@@ -2709,7 +2709,7 @@ fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut 
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-toggle");
     click(cx, "summary-model-picker-qwen3");
     let ModelSettings::OpenaiCompatible {
         model,
@@ -2722,7 +2722,7 @@ fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut 
     assert_eq!(model, "gemma4");
     assert_eq!(summary_model.as_deref(), Some("qwen3"));
 
-    click(cx, "summary-model-picker");
+    click(cx, "summary-model-picker-toggle");
     click(cx, "summary-model-picker-default");
     let ModelSettings::OpenaiCompatible { summary_model, .. } = saved_model(&home) else {
         panic!("an OpenAI compatible model");
@@ -2772,7 +2772,7 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
     cx.run_until_parked();
     click(cx, "section-model");
 
-    click(cx, "model-picker");
+    click(cx, "model-picker-toggle");
     click(cx, "model-picker-qwen3");
 
     let ModelSettings::OpenaiCompatible { model, .. } = saved_model(&home) else {
@@ -2782,18 +2782,98 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn compatible_model(home: &Home) -> (String, Option<String>) {
+    let ModelSettings::OpenaiCompatible {
+        model,
+        summary_model,
+        ..
+    } = saved_model(home)
+    else {
+        panic!("an OpenAI compatible model");
+    };
+    (model, summary_model)
+}
+
 #[gpui::test]
-fn a_model_waits_for_its_name_while_the_server_is_asked(cx: &mut TestAppContext) {
+fn a_model_the_server_does_not_list_is_typed_beside_the_ones_it_does(cx: &mut TestAppContext) {
+    for (name, list) in [
+        ("typed-listed", listed as picker::List),
+        ("typed-unlisted", unlisted),
+        ("typed-asking", unanswered),
+    ] {
+        let (home, root) = onboarding_home(
+            name,
+            json!({
+                "model": {
+                    "provider": "openai-compatible",
+                    "base_url": "http://127.0.0.1:1/v1",
+                    "model": "gemma4"
+                }
+            }),
+        );
+        let settings = Settings::load(&home.settings()).expect("loaded");
+        let (view, cx) =
+            cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+        view.update(cx, |view, _| view.list = list);
+        cx.run_until_parked();
+        click(cx, "section-model");
+
+        cx.update(|window, _| window.activate_window());
+        click(cx, "model-picker-text");
+        cx.simulate_input("-tuned");
+        click(cx, "summary-model-picker-text");
+        cx.simulate_input("tiny");
+        cx.update(|window, _| {
+            window.blur();
+            window.refresh();
+        });
+        cx.run_until_parked();
+
+        assert_eq!(
+            compatible_model(&home),
+            (String::from("gemma4-tuned"), Some(String::from("tiny"))),
+            "{name}"
+        );
+        assert!(
+            cx.debug_bounds("model-picker-skeleton").is_none(),
+            "a typed name stands as it is while the server is asked"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[gpui::test]
+fn a_first_model_is_typed_on_a_server_that_lists_none(cx: &mut TestAppContext) {
+    let (home, root) = onboarding_home("typed-first", json!({}));
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    let (view, cx) =
+        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    view.update(cx, |view, _| view.list = unlisted);
+    cx.run_until_parked();
+    click(cx, "section-model");
+    click(cx, "openai-compatible");
+    type_and_leave(
+        &view,
+        cx,
+        |view, _| view.base_url.clone(),
+        "http://127.0.0.1:1/v1",
+    );
+
+    type_and_leave(&view, cx, |view, _| view.model.clone(), "my-model");
+
+    assert_eq!(compatible_model(&home), (String::from("my-model"), None));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_model_waits_for_its_name_while_the_provider_is_asked(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home(
         "served-waits",
-        json!({
-            "model": {
-                "provider": "openai-compatible",
-                "base_url": "http://127.0.0.1:1/v1",
-                "model": "gemma4"
-            }
-        }),
+        json!({ "model": { "provider": "anthropic", "model": "claude-later" } }),
     );
+    Vault::without_keychain(&root)
+        .set(ANTHROPIC_KEY, "sk-ant-listed", 1)
+        .expect("a key");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
     view.update(cx, |view, _| view.list = unanswered);
@@ -2806,7 +2886,7 @@ fn a_model_waits_for_its_name_while_the_server_is_asked(cx: &mut TestAppContext)
     );
     assert!(
         cx.debug_bounds("model-picker-skeleton").is_some(),
-        "the model waits for the server's name for it"
+        "the model waits for the provider's name for it"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -4701,7 +4781,7 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
         |view, _| view.base_url.clone(),
         "http://127.0.0.1:1/v1",
     );
-    click(cx, "model-picker");
+    click(cx, "model-picker-toggle");
     click(cx, "model-picker-qwen3");
     view.update(cx, |view, cx| view.save_all(cx));
 
@@ -4755,7 +4835,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
         |view, _| view.base_url.clone(),
         "http://127.0.0.1:1/v1",
     );
-    click(cx, "model-picker");
+    click(cx, "model-picker-toggle");
     click(cx, "model-picker-qwen3");
     type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-server");
     view.update(cx, |view, cx| view.save_all(cx));
@@ -4787,7 +4867,7 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
     click(cx, "openai");
     assert!(view.read_with(cx, |view, cx| view.served_line(cx).is_some()));
     type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-openai");
-    click(cx, "model-picker");
+    click(cx, "model-picker-toggle");
     click(cx, "model-picker-gpt-b");
     view.update(cx, |view, cx| view.save_all(cx));
 

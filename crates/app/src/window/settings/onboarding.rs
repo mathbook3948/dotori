@@ -273,6 +273,14 @@ impl SettingsView {
             });
         }
         let said = &crate::words::words().settings;
+        for (input, blank) in [
+            (&self.model, said.choose_model),
+            (&self.summary_model, said.same_as_chat),
+        ] {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(SharedString::new_static(blank), cx)
+            });
+        }
         let reply = if self.provider == Provider::Anthropic {
             SharedString::from(DEFAULT_MAX_TOKENS.to_string())
         } else {

@@ -202,6 +202,7 @@ fn a_settings_row_from_before_groups_and_blank_choices_still_reads() {
             chosen: String::from("ko"),
             options: Vec::new(),
             blank: String::new(),
+            longest: None,
         }
     );
 }

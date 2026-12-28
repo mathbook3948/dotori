@@ -207,8 +207,8 @@ impl SettingsView {
     }
 
     fn model_picks(&self, id: &'static str, cx: &App) -> Picker {
-        let typed = self
-            .model_part_input(id)
+        let input = self.model_part_input(id);
+        let typed = input
             .map(|input| input.read(cx).text().to_owned())
             .unwrap_or_default();
         let choices = if id == SUMMARY_PICKER {
@@ -216,11 +216,13 @@ impl SettingsView {
         } else {
             choices::chat_models(self.provider, &typed, &self.served)
         };
-        let naming = match self.served {
-            Served::Asking => true,
-            Served::Unasked => self.can_ask_served(cx),
-            Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
-        };
+        let names_known = self.provider.knows_models();
+        let naming = names_known
+            && match self.served {
+                Served::Asking => true,
+                Served::Unasked => self.can_ask_served(cx),
+                Served::NoKey | Served::Found(_) | Served::Failed(_) => false,
+            };
         let shown = if choices.unnamed && naming {
             Awaited::Reading
         } else {
@@ -229,6 +231,7 @@ impl SettingsView {
         };
         Picker {
             shown,
+            input: input.filter(|_| !names_known).cloned(),
             ..Picker::of(id, choices)
         }
     }
@@ -303,7 +306,7 @@ impl SettingsView {
         let mut picks: Vec<Pick> = vec![Pick {
             value: String::new(),
             label: SharedString::new_static(words().settings.provider_default_model),
-            default: true,
+            default: false,
         }];
         if !typed.is_empty() && !models.iter().any(|model| model.value == typed) {
             picks.push(Pick {
