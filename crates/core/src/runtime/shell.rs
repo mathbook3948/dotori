@@ -45,6 +45,7 @@ use crate::tool::in_topic;
 
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+const NOT_STORED: &str = "it did not run, because dotori could not write to its record first";
 const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 
 /// The only impure part of the agent. Receives events, runs `step`, and executes the effects.
@@ -55,7 +56,7 @@ pub(crate) struct Shell {
     shows: mpsc::UnboundedSender<Traffic>,
     app: Arc<dyn AppWindow>,
     working: HashMap<Option<String>, bool>,
-    records: mpsc::UnboundedSender<Record>,
+    records: mpsc::UnboundedSender<ToKeep>,
     outboxes: HashMap<ChannelId, mpsc::UnboundedSender<Delivery>>,
     model: Arc<dyn Model>,
     toolbox: Arc<dyn Toolbox>,
@@ -70,6 +71,12 @@ pub(crate) struct Shell {
     summaries: HashMap<SummaryId, AbortHandle>,
     sent: HashMap<Option<String>, Instant>,
     quiet: HashMap<Option<String>, AbortHandle>,
+}
+
+enum ToKeep {
+    Record(Box<Record>),
+    /// Says that every record sent before is stored.
+    Stored(oneshot::Sender<()>),
 }
 
 /// Who waits to hear whether a result handed in from outside was taken, by the number its event
@@ -236,11 +243,23 @@ impl Shell {
     pub(crate) fn record(&self, topic: &Option<String>, entries: &[Entry]) {
         let at = SystemTime::now();
         for entry in entries {
-            let _ = self.records.send(Record {
+            let _ = self.records.send(ToKeep::Record(Box::new(Record {
                 at,
                 topic: topic.clone(),
                 entry: entry.clone(),
-            });
+            })));
+        }
+    }
+
+    fn stored(&self) -> impl Future<Output = Result<(), &'static str>> + use<> {
+        let (tell, told) = oneshot::channel();
+        let _ = self.records.send(ToKeep::Stored(tell));
+        let timeout = self.tool_timeout;
+        async move {
+            match time::timeout(timeout, told).await {
+                Ok(Ok(())) => Ok(()),
+                _ => Err(NOT_STORED),
+            }
         }
     }
 
@@ -352,17 +371,24 @@ impl Shell {
                 let tx = self.tx.clone();
                 let timeout = self.tool_timeout;
                 let waits = self.toolbox.waits_for_owner(&call);
+                let stored = self.stored();
                 self.tasks.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
-                        let result =
-                            match time::timeout(timeout, caught(|| toolbox.run(call))).await {
-                                Ok(Ok(result)) => result,
-                                Ok(Err(detail)) => Err(ToolError { detail }),
-                                Err(_) => Err(ToolError {
-                                    detail: format!("timed out after {timeout:?}"),
-                                }),
-                            };
+                        let result = match stored.await {
+                            Err(why) => Err(ToolError {
+                                detail: String::from(why),
+                            }),
+                            Ok(()) => {
+                                match time::timeout(timeout, caught(|| toolbox.run(call))).await {
+                                    Ok(Ok(result)) => result,
+                                    Ok(Err(detail)) => Err(ToolError { detail }),
+                                    Err(_) => Err(ToolError {
+                                        detail: format!("timed out after {timeout:?}"),
+                                    }),
+                                }
+                            }
+                        };
                         let asked_owner = result
                             .as_ref()
                             .is_ok_and(|output| waits || output.waits_for_owner);
@@ -384,12 +410,16 @@ impl Shell {
             } => {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
+                let stored = self.stored();
                 self.tasks.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
-                        let reply = caught(|| runner.run(spec))
-                            .await
-                            .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into());
+                        let reply = match stored.await {
+                            Err(why) => SubSessionOutcome::Failed(String::from(why)).into(),
+                            Ok(()) => caught(|| runner.run(spec))
+                                .await
+                                .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into()),
+                        };
                         let _ = tx
                             .send(Event::SubSessionDone {
                                 sub_session,
@@ -496,24 +526,32 @@ fn spawn_show_worker(
 fn spawn_record_writer(
     senders: &mut JoinSet<()>,
     store: Arc<dyn RecordStore>,
-) -> mpsc::UnboundedSender<Record> {
-    let (records, mut incoming) = mpsc::unbounded_channel::<Record>();
+) -> mpsc::UnboundedSender<ToKeep> {
+    let (records, mut incoming) = mpsc::unbounded_channel::<ToKeep>();
     senders.spawn(async move {
         let mut pending = Vec::new();
+        let mut waiting = Vec::new();
         let mut backoff = RETRY_FIRST;
+        let mut next = None;
         loop {
-            if pending.is_empty() {
-                match incoming.recv().await {
-                    Some(record) => pending.push(record),
-                    None => return,
+            if pending.is_empty() && next.is_none() {
+                next = incoming.recv().await;
+                if next.is_none() {
+                    return;
                 }
             }
-            while let Ok(record) = incoming.try_recv() {
-                pending.push(record);
+            while let Some(item) = next.take().or_else(|| incoming.try_recv().ok()) {
+                match item {
+                    ToKeep::Record(record) => pending.push(*record),
+                    ToKeep::Stored(tell) => waiting.push(tell),
+                }
             }
             let batch = pending.clone();
-            if let Ok(Ok(())) = caught(|| store.append(batch)).await {
+            if batch.is_empty() || matches!(caught(|| store.append(batch)).await, Ok(Ok(()))) {
                 pending.clear();
+                for tell in waiting.drain(..) {
+                    let _ = tell.send(());
+                }
                 backoff = RETRY_FIRST;
             } else {
                 time::sleep(backoff).await;

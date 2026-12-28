@@ -15,6 +15,7 @@ use crate::message::Incoming;
 use crate::message::Place;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
 
@@ -67,6 +68,14 @@ pub(crate) enum Event {
         record: bool,
         ack: u64,
     },
+    /// What came of a call that was cut off here while the PC that ran it still did. That PC
+    /// recorded it already.
+    ReturnedLate {
+        topic: Option<String>,
+        call: ToolCallId,
+        result: Result<ToolOutput, ToolError>,
+        ack: u64,
+    },
     /// Records the owner erased, which must leave the conversation too.
     Forgotten {
         entries: Vec<Entry>,
@@ -75,9 +84,11 @@ pub(crate) enum Event {
     Retry {
         topic: Option<String>,
     },
-    /// The conversation was loaded from the record. What was heard last and never answered,
-    /// because the agent stopped first, is answered now.
-    Resumed,
+    /// The conversation was loaded from the record. The turns in the topics `owed`, which the
+    /// agent stopped in the middle of, go on now.
+    Resumed {
+        owed: Vec<Option<String>>,
+    },
     /// The conversation in `topic` has been quiet since the last request for a reply, and the
     /// provider's cache of that request is about to run out.
     Quiet {
