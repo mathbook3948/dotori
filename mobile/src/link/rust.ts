@@ -1874,8 +1874,16 @@ export type RustCalls = {
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
   readonly newSeal: () => string;
-  readonly sealWords: (seal: string, words: string) => string | undefined;
-  readonly openWords: (seal: string, sealed: string) => string | undefined;
+  readonly sealWords: (
+    seal: string,
+    place: string,
+    words: string,
+  ) => string | undefined;
+  readonly openWords: (
+    seal: string,
+    place: string,
+    sealed: string,
+  ) => string | undefined;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -1884,10 +1892,18 @@ const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
   ["Refused", "refused"],
 ]);
 
+function tagOf(thrown: unknown): unknown {
+  return typeof thrown === "object" && thrown !== null
+    ? field(thrown, "tag")
+    : null;
+}
+
 export function failureOf(thrown: unknown): JoinFailure {
-  const tag =
-    typeof thrown === "object" && thrown !== null ? field(thrown, "tag") : null;
-  return FAILURES.get(tag) ?? "failed";
+  return FAILURES.get(tagOf(thrown)) ?? "failed";
+}
+
+function wasRemoved(thrown: unknown): boolean {
+  return tagOf(thrown) === "Removed";
 }
 
 export function rustPairing(
@@ -1918,8 +1934,8 @@ export function rustPairing(
       const seal = await sealFor(SHELF);
       shelf = shelfOver(
         sealedDrawer(files, {
-          seal: (words) => calls.sealWords(seal, words),
-          open: (sealed) => calls.openWords(seal, sealed),
+          seal: (place, words) => calls.sealWords(seal, place, words),
+          open: (place, sealed) => calls.openWords(seal, place, sealed),
         }),
       );
     } catch {
@@ -1928,12 +1944,17 @@ export function rustPairing(
   }
 
   async function forgetShelf() {
-    shelf.clear();
+    shelf.close();
     for (const name of files.names()) {
       files.forget(name);
     }
     shelf = NO_SHELF;
     await vault.forget(SHELF);
+  }
+
+  async function startShelfOver() {
+    await forgetShelf();
+    await openShelf();
   }
 
   async function startOver() {
@@ -1987,8 +2008,7 @@ export function rustPairing(
         const joined = await calls.join(fresh, code);
         await vault.write(DEVICE, JSON.stringify(fresh));
         made = Promise.resolve(fresh);
-        await forgetShelf();
-        await openShelf();
+        await startShelfOver();
         return {
           kind: "joined",
           pc: {
@@ -2002,6 +2022,7 @@ export function rustPairing(
       }
     },
     seal: () => sealFor(SEAL),
+    forget: startShelfOver,
     recall(topic) {
       const lines = shelf.recall(topic);
       return lines === null ? null : recalledFrom(lines, read);
@@ -2015,6 +2036,9 @@ export function rustPairing(
           address: line.address(),
         };
       } catch (thrown) {
+        if (wasRemoved(thrown)) {
+          return { kind: "removed" };
+        }
         return { kind: "failed", why: failureOf(thrown) };
       }
     },

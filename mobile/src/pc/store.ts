@@ -34,7 +34,9 @@ const HEAD_START_MS = 800;
 
 type Dialed =
   | (Extract<Opened, { readonly kind: "opened" }> & { readonly key: string })
-  | Extract<Opened, { readonly kind: "failed" }>;
+  | (Extract<Opened, { readonly kind: "failed" }> & {
+      readonly removed: boolean;
+    });
 
 const STARTING: Connection = {
   phase: "starting",
@@ -60,6 +62,7 @@ export function connectionStore(
   let attempt = 0;
   let running = false;
   let round = 0;
+  let forgotten = false;
   let stopping: ReturnType<typeof setTimeout> | null = null;
 
   function change(next: Connection) {
@@ -85,8 +88,15 @@ export function connectionStore(
     }
   }
 
+  function tellNothingSaid() {
+    tell({ kind: "recalling" });
+    tell({ kind: "topics", list: [], defaultUnread: false });
+    tell({ kind: "recalled" });
+  }
+
   function attach(opened: Link) {
     wait();
+    forgotten = false;
     letGo();
     current = opened;
     attempt = 0;
@@ -153,6 +163,7 @@ export function connectionStore(
       let left = known.length;
       let why: JoinFailure | null = null;
       let done = false;
+      let removed = false;
       let waiting: ReturnType<typeof setTimeout> | null = null;
 
       function finish(dialed: Dialed) {
@@ -174,12 +185,15 @@ export function connectionStore(
           }
           return;
         }
-        if (why !== WAITS_IT_OUT) {
+        if (opened.kind === "removed") {
+          removed = true;
+          why = WAITS_IT_OUT;
+        } else if (why !== WAITS_IT_OUT) {
           why = opened.why;
         }
         callOthers();
         if (left === 0 && !done) {
-          finish({ kind: "failed", why: why ?? WAITS_IT_OUT });
+          finish({ kind: "failed", why: why ?? WAITS_IT_OUT, removed });
         }
       }
 
@@ -195,7 +209,7 @@ export function connectionStore(
       }
 
       if (first === undefined) {
-        finish({ kind: "failed", why: WAITS_IT_OUT });
+        finish({ kind: "failed", why: WAITS_IT_OUT, removed });
         return;
       }
       waiting = setTimeout(callOthers, headStart);
@@ -225,6 +239,14 @@ export function connectionStore(
       change({ ...state, pc: known[0] ?? state.pc });
       attach(opened.link);
       return;
+    }
+    if (opened.removed && !forgotten) {
+      forgotten = true;
+      tellNothingSaid();
+      await pairing.forget().catch(() => {});
+      if (mine !== round || !running) {
+        return;
+      }
     }
     if (opened.why === WAITS_IT_OUT) {
       lost();
@@ -259,8 +281,7 @@ export function connectionStore(
     }
     known = kept;
     if (!recall()) {
-      tell({ kind: "recalling" });
-      tell({ kind: "recalled" });
+      tellNothingSaid();
     }
     change({ ...state, phase: "connecting", pc });
     await connect();

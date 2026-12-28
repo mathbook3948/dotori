@@ -241,10 +241,11 @@ function stubCalls(fail: unknown = null) {
       sealed += 1;
       return `${String(sealed).repeat(43)}=`;
     },
-    sealWords: (seal, words) => `${seal}${btoa(encodeURIComponent(words))}`,
-    openWords: (seal, sealed) =>
-      sealed.startsWith(seal)
-        ? decodeURIComponent(atob(sealed.slice(seal.length)))
+    sealWords: (seal, place, words) =>
+      `${seal}${place}${btoa(encodeURIComponent(words))}`,
+    openWords: (seal, place, sealed) =>
+      sealed.startsWith(`${seal}${place}`)
+        ? decodeURIComponent(atob(sealed.slice(seal.length + place.length)))
         : undefined,
   };
   return { calls, made: () => made, sealed: () => sealed };
@@ -2102,6 +2103,31 @@ test("what the phone keeps is sealed, and joining a PC anew leaves none of it", 
   expect(files.names()).toEqual([]);
   expect(await vault.read(SHELF)).not.toBe(seal);
   expect(pairing.recall()).toBeNull();
+});
+
+test("a PC that says the owner took the phone away is told apart from one that is not reached", async () => {
+  const { vault, files } = await talked(SAID_ONCE);
+  async function opened(tag: string) {
+    const { calls } = stubCalls();
+    const pairing = rustPairing(
+      { ...calls, open: () => Promise.reject({ tag }) },
+      vault,
+      files,
+      "Phone",
+    );
+    await pairing.kept();
+    return { pairing, opened: await pairing.open(HER_PC) };
+  }
+  expect((await opened("Refused")).opened).toEqual({
+    kind: "failed",
+    why: "refused",
+  });
+  const removed = await opened("Removed");
+  expect(removed.opened).toEqual({ kind: "removed" });
+  expect(removed.pairing.recall()).not.toBeNull();
+  await removed.pairing.forget();
+  expect(removed.pairing.recall()).toBeNull();
+  expect(files.names()).toEqual([]);
 });
 
 test("a kept conversation that cannot be read leaves the phone to start without one", async () => {

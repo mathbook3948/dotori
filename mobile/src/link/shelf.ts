@@ -11,7 +11,7 @@ export type Shelf = {
   readonly begin: () => void;
   readonly hear: (line: string, event: LinkEvent) => void;
   readonly recall: (topic?: string | null) => readonly string[] | null;
-  readonly clear: () => void;
+  readonly close: () => void;
 };
 
 export const KEPT_SAID = 120;
@@ -86,7 +86,7 @@ export const NO_SHELF: Shelf = {
   begin() {},
   hear() {},
   recall: () => null,
-  clear() {},
+  close() {},
 };
 
 export function shelfOver(
@@ -101,6 +101,7 @@ export function shelfOver(
   );
   let now = NOTHING_SAID;
   let whole = false;
+  let closed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   function wait() {
@@ -112,7 +113,7 @@ export function shelfOver(
 
   function write() {
     wait();
-    if (whole) {
+    if (whole && !closed) {
       drawer.write(KNOWN, JSON.stringify([...known]));
       drawer.write(
         drawerOf(now.topic),
@@ -126,7 +127,9 @@ export function shelfOver(
   }
 
   function writeLast(topic: string | null) {
-    drawer.write(LAST, JSON.stringify([topic]));
+    if (!closed) {
+      drawer.write(LAST, JSON.stringify([topic]));
+    }
   }
 
   function lastTopic(): string | null {
@@ -194,11 +197,9 @@ export function shelfOver(
       }
       return said;
     },
-    clear() {
+    close() {
       wait();
-      known = new Map();
-      now = NOTHING_SAID;
-      whole = false;
+      closed = true;
       for (const name of drawer.names()) {
         drawer.forget(name);
       }
@@ -207,8 +208,8 @@ export function shelfOver(
 }
 
 export type Sealing = {
-  readonly seal: (words: string) => string | undefined;
-  readonly open: (sealed: string) => string | undefined;
+  readonly seal: (place: string, words: string) => string | undefined;
+  readonly open: (place: string, sealed: string) => string | undefined;
 };
 
 export function sealedDrawer(files: Drawer, sealing: Sealing): Drawer {
@@ -216,10 +217,10 @@ export function sealedDrawer(files: Drawer, sealing: Sealing): Drawer {
     names: files.names,
     read(name) {
       const sealed = files.read(name);
-      return sealed === null ? null : (sealing.open(sealed) ?? null);
+      return sealed === null ? null : (sealing.open(name, sealed) ?? null);
     },
     write(name, words) {
-      const sealed = sealing.seal(words);
+      const sealed = sealing.seal(name, words);
       if (sealed !== undefined) {
         files.write(name, sealed);
       }

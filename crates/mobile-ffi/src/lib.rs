@@ -34,6 +34,8 @@ pub enum LinkError {
     Unreadable { what: String },
     /// The PC runs another version of dotori.
     OtherVersion,
+    /// The owner took this phone away on a PC.
+    Removed,
     /// The PC was not reached, or it refused.
     Refused { reason: String },
     /// This phone could not do its part, such as making a key.
@@ -44,6 +46,7 @@ impl std::fmt::Display for LinkError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unreadable { what } => write!(formatter, "not a {what}"),
+            Self::Removed => formatter.write_str("the owner took this phone away"),
             Self::OtherVersion => formatter.write_str("the PC runs another version of dotori"),
             Self::Refused { reason } | Self::Failed { reason } => formatter.write_str(reason),
         }
@@ -56,6 +59,7 @@ impl From<Refused> for LinkError {
     fn from(refused: Refused) -> Self {
         match refused {
             Refused::OtherVersion { .. } => Self::OtherVersion,
+            Refused::Removed => Self::Removed,
             Refused::Failed(reason) => Self::Refused { reason },
         }
     }
@@ -198,17 +202,18 @@ pub fn open_notice(seal: String, sealed: String) -> Option<String> {
     serde_json::to_string(&preview).ok()
 }
 
-/// `words` sealed with a key [`new_seal`] made, for this phone to keep in a file. `None` when
+/// `words` sealed with a key [`new_seal`] made, for this phone to keep in the file
+/// named `place`. `None` when
 /// `seal` is not such a key.
 #[uniffi::export]
-pub fn seal_words(seal: String, words: String) -> Option<String> {
-    seal::seal(&Secret::new(seal), words.as_bytes())
+pub fn seal_words(seal: String, place: String, words: String) -> Option<String> {
+    seal::seal(&Secret::new(seal), place.as_bytes(), words.as_bytes())
 }
 
-/// The words [`seal_words`] sealed. `None` when `sealed` was not sealed with `seal`.
+/// The words [`seal_words`] sealed. `None` when `sealed` was not sealed with `seal` for `place`.
 #[uniffi::export]
-pub fn open_words(seal: String, sealed: String) -> Option<String> {
-    String::from_utf8(seal::open(&Secret::new(seal), &sealed)?).ok()
+pub fn open_words(seal: String, place: String, sealed: String) -> Option<String> {
+    String::from_utf8(seal::open(&Secret::new(seal), place.as_bytes(), &sealed)?).ok()
 }
 
 /// The blocks of a reply as JSON, read by the same rules a chat window on a PC draws it by.

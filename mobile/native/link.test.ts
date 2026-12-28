@@ -107,7 +107,7 @@ test(
     await pairing.keep([joined.pc]);
     const opened = await pairing.open(joined.pc);
     if (opened.kind !== "opened") {
-      throw new Error(`the line did not open: ${opened.why}`);
+      throw new Error(`the line did not open: ${opened.kind}`);
     }
     const link = opened.link;
     const { heard, said } = listened(link);
@@ -158,7 +158,7 @@ test(
       addresses: ["127.0.0.1:9", ...kept.addresses],
     });
     if (opened.kind !== "opened") {
-      throw new Error(`the kept PC did not open: ${opened.why}`);
+      throw new Error(`the kept PC did not open: ${opened.kind}`);
     }
     expect([opened.address]).toEqual([...kept.addresses]);
     const link = opened.link;

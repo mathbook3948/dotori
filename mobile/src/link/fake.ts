@@ -150,6 +150,7 @@ export type FakePc = {
   readonly quiet: boolean;
   readonly bare: boolean;
   readonly away: boolean;
+  readonly removed: boolean;
   readonly later: string | null;
   readonly backlog: number;
   readonly more: number;
@@ -167,6 +168,7 @@ export const PLAIN_PC: FakePc = {
   quiet: false,
   bare: false,
   away: false,
+  removed: false,
   later: null,
   backlog: 0,
   more: 0,
@@ -1182,12 +1184,14 @@ export function fakePairing(
   let dropped = false;
   const told: Told = new Map();
 
+  let forgot = false;
+
   function recall(topic?: string | null): readonly LinkEvent[] | null {
     if (topic !== undefined) {
       const said = told.get(topic);
       return said === undefined ? null : recalledFor(topic, said);
     }
-    return pc.keeps === 0
+    return pc.keeps === 0 || forgot
       ? null
       : recalledFor(
           null,
@@ -1205,6 +1209,11 @@ export function fakePairing(
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve(FAKE_SEAL),
     recall,
+    forget() {
+      forgot = true;
+      told.clear();
+      return Promise.resolve();
+    },
     keep(pcs) {
       kept = pcs;
       return Promise.resolve();
@@ -1217,6 +1226,9 @@ export function fakePairing(
       );
     },
     open() {
+      if (pc.removed) {
+        return soon({ kind: "removed" });
+      }
       if (pc.away) {
         return soon({ kind: "failed", why: WAITS_IT_OUT });
       }

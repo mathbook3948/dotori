@@ -160,6 +160,7 @@ function testPairing(
     kept: () => Promise.resolve(keep),
     seal: () => Promise.resolve("seal"),
     recall: () => null,
+    forget: () => Promise.resolve(),
     keep(pcs) {
       keep = pcs;
       return Promise.resolve();
@@ -204,6 +205,7 @@ async function until(check: () => boolean) {
 
 const UNKEPT: readonly LinkEvent[] = [
   { kind: "recalling" },
+  { kind: "topics", list: [], defaultUnread: false },
   { kind: "recalled" },
 ];
 
@@ -522,6 +524,47 @@ test("what the phone kept is told before any PC answers", async () => {
   expect(heard).toEqual([...kept, { kind: "again" }, ...kept]);
 });
 
+test("a phone the owner took away forgets what it kept, once, and one PC that lets it in saves it", async () => {
+  const kept: readonly LinkEvent[] = [
+    { kind: "recalling" },
+    { kind: "recalled" },
+  ];
+  async function told(letIn: boolean) {
+    const { pairing } = testPairing(PC);
+    let forgot = 0;
+    let asked = 0;
+    const store = connectionStore(
+      {
+        ...pairing,
+        kept: () => Promise.resolve([PC, LAPTOP]),
+        recall: () => kept,
+        forget() {
+          forgot += 1;
+          return Promise.resolve();
+        },
+        open(pc) {
+          asked += 1;
+          return letIn && pc.key === LAPTOP.key
+            ? pairing.open(pc)
+            : Promise.resolve({ kind: "removed" });
+        },
+      },
+      SHORT,
+    );
+    const heard: LinkEvent[] = [];
+    store.link.open((event) => heard.push(event));
+    const leave = store.subscribe(() => {});
+    await until(() => store.snapshot().phase === "open" || asked > 5);
+    leave();
+    return { forgot, heard };
+  }
+  expect(await told(false)).toEqual({ forgot: 1, heard: [...kept, ...UNKEPT] });
+  expect(await told(true)).toEqual({
+    forgot: 0,
+    heard: [...kept, { kind: "again" }],
+  });
+});
+
 const LAPTOP: Pc = { key: "l", name: "Laptop", addresses: ["l:1"] };
 const TOWER: Pc = { key: "t", name: "Tower", addresses: ["t:1", "t:2"] };
 
@@ -534,6 +577,7 @@ function manyPcs(pcs: readonly Pc[]) {
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve("seal"),
     recall: () => null,
+    forget: () => Promise.resolve(),
     keep(next) {
       kept = next;
       return Promise.resolve();

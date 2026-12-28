@@ -41,12 +41,12 @@ pub struct Seat {
 
 /// `preview` sealed with `key`, in base64. `None` when `key` is not a key [`seal::new_seal`] made.
 pub fn seal(key: &Secret<String>, preview: &Preview) -> Option<String> {
-    seal::seal(key, &serde_json::to_vec(preview).ok()?)
+    seal::seal(key, b"", &serde_json::to_vec(preview).ok()?)
 }
 
 /// The preview `sealed` holds, when `key` is the key it was sealed with.
 pub fn open(key: &Secret<String>, sealed: &str) -> Option<Preview> {
-    serde_json::from_slice(&seal::open(key, sealed)?).ok()
+    serde_json::from_slice(&seal::open(key, b"", sealed)?).ok()
 }
 
 #[cfg(test)]

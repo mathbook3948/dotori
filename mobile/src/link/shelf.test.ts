@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { LinkEvent } from "./link";
-import { KEPT_SAID, memoryDrawer, shelfOver, type Shelf } from "./shelf";
+import {
+  KEPT_SAID,
+  memoryDrawer,
+  sealedDrawer,
+  shelfOver,
+  type Shelf,
+} from "./shelf";
 
 function told(shelf: Shelf, topic: string | null, said: readonly string[]) {
   shelf.begin();
@@ -90,4 +96,30 @@ test("files another version wrote are passed over", () => {
     drawer.write(name, "[[1,2],null,");
   }
   expect(shelfOver(drawer).recall()).toBeNull();
+});
+
+test("a closed shelf leaves nothing, and a line still open on it writes nothing more", () => {
+  const drawer = memoryDrawer();
+  const shelf = shelfOver(drawer);
+  told(shelf, null, ["a"]);
+  shelf.close();
+  expect(drawer.names()).toEqual([]);
+  told(shelf, "work", ["w"]);
+  shelf.recall("work");
+  expect(drawer.names()).toEqual([]);
+});
+
+test("a conversation put in the place of another does not open", () => {
+  const files = memoryDrawer();
+  const drawer = sealedDrawer(files, {
+    seal: (place, words) => `${place}|${words}`,
+    open: (place, sealed) =>
+      sealed.startsWith(`${place}|`)
+        ? sealed.slice(place.length + 1)
+        : undefined,
+  });
+  drawer.write("one", "words");
+  expect(drawer.read("one")).toBe("words");
+  files.write("two", files.read("one") ?? "");
+  expect(drawer.read("two")).toBeNull();
 });

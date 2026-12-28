@@ -21,6 +21,7 @@ const TALK = "say";
 const QUIET = "quiet";
 const BARE = "bare";
 const AWAY = "away";
+const REMOVED = "removed";
 const LATER = "later";
 const BACKLOG = "backlog";
 const MORE = "more";
@@ -85,6 +86,7 @@ function sampled(): Sampled | null {
       quiet: has(QUIET),
       bare: has(BARE),
       away: has(AWAY),
+      removed: has(REMOVED),
       later: first(LATER),
       backlog: Number(first(BACKLOG) ?? 0),
       more: Number(first(MORE) ?? 0),

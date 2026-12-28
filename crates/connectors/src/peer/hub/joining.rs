@@ -64,6 +64,7 @@ pub async fn join(
         Refused::Failed(error) if error.contains("broke") => JoinError::There(String::from(
             "the other PC refused the code; make a new one there",
         )),
+        Refused::Removed => JoinError::There(refused.to_string()),
         Refused::Failed(error) => JoinError::There(error),
     })?;
     let peer = Peer {

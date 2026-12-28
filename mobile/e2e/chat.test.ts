@@ -1768,6 +1768,23 @@ test("what the phone kept shows at its latest line with no PC in reach", async (
   expect(await page.getByTestId("send").isDisabled()).toBe(true);
 }, 20_000);
 
+test("a phone the owner took away on a PC clears the conversation it kept", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?keeps=60&removed=1",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const lines = page.getByTestId("line");
+  expect(await soon(async () => (await lines.count()) === 0)).toBe(true);
+  await Bun.sleep(1500);
+  expect(await lines.count()).toBe(0);
+  expect(await page.getByTestId("talk-arriving").count()).toBe(0);
+  expect((await framesOf(page)).some((frame) => frame.lines > 0)).toBe(true);
+}, 20_000);
+
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
   if (web === null) {
     throw new Error("the web build did not start");
