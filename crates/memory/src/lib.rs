@@ -330,6 +330,26 @@ impl Memory {
         Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
     }
 
+    fn worded_for_facts<'a>(
+        &self,
+        state: &'a mut State,
+    ) -> Result<Option<(&'a Graph, &'a Analyzer)>, String> {
+        self.load_words(state);
+        self.open(state)?;
+        let erased = match (&state.graph, &state.part) {
+            (Some(graph), Part::Writes(writer)) if self.writes(&state.part) => {
+                let erased = drop_forgotten(graph, &self.config.record, writer)?;
+                graph.use_analyzer(&state.analyzer)?;
+                erased
+            }
+            _ => false,
+        };
+        if erased {
+            self.compacted(state)?;
+        }
+        Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
+    }
+
     fn load_words(&self, state: &mut State) {
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed

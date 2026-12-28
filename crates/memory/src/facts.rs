@@ -372,7 +372,7 @@ impl Memory {
         near: Option<Near>,
     ) -> Result<Vec<FoundFact>, String> {
         let Some(near) = near else {
-            let Some(graph) = self.caught_up(state)? else {
+            let Some((graph, _)) = self.worded_for_facts(state)? else {
                 return Ok(Vec::new());
             };
             let found = graph.live_facts_by_meaning(model, wanted)?;
@@ -380,7 +380,7 @@ impl Memory {
             ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             return graph.found_facts(&ids);
         };
-        let Some((graph, analyzer)) = self.worded(state)? else {
+        let Some((graph, analyzer)) = self.worded_for_facts(state)? else {
             return Ok(Vec::new());
         };
         let terms = analyzer.terms(said);

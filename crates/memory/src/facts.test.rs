@@ -441,6 +441,38 @@ async fn a_fact_kept_before_the_background_job_first_runs_is_near_at_once() {
 }
 
 #[tokio::test]
+async fn the_nearest_facts_are_found_without_waiting_for_new_records_to_be_written() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let memory = embedded(config.clone(), embedding_api(false).await);
+    let kept = memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+    record(&config, &[("heard", Some("유노"), Some("미팅 언제였지"))]);
+
+    let near = memory
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 5)
+        .await
+        .expect("looked");
+
+    assert_eq!(near[0].id, kept);
+    let mut state = memory.lock();
+    memory.open(&mut state).expect("open");
+    let copied = state
+        .graph
+        .as_ref()
+        .expect("a graph")
+        .meta()
+        .expect("meta")
+        .seq;
+    assert_eq!(copied, 1, "the new record waits for the background job");
+}
+
+#[tokio::test]
 async fn a_fact_kept_after_the_embedding_changes_leaves_the_old_vectors_to_the_background_job() {
     let config = config();
     record(
