@@ -49,3 +49,21 @@ fn only_a_first_run_under_way_is_walking() {
     assert!(!walking(&store));
     let _ = std::fs::remove_dir_all(&home.root);
 }
+
+#[test]
+fn beginning_keeps_what_another_program_kept_meanwhile() {
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-begun-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
+
+    begin(&store).expect("begun");
+    assert_eq!(read(&store), FirstRun::At(Step::Welcome));
+    for state in [FirstRun::At(Step::Look), FirstRun::Joined, FirstRun::Done] {
+        write(&store, state).expect("written");
+        begin(&store).expect("begun");
+        assert_eq!(read(&store), state);
+    }
+    let _ = std::fs::remove_dir_all(&home.root);
+}

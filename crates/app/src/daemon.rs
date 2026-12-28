@@ -68,7 +68,6 @@ use crate::extraction::Timing;
 use crate::extraction::Watched;
 use crate::first_run;
 use crate::first_run::FirstRun;
-use crate::first_run::Step;
 use crate::fleet::Fleet;
 use crate::fleet::Listed;
 use crate::forget;
@@ -1081,7 +1080,10 @@ async fn model_when_set_up(
                 return Ok(Keyed::Ready(Box::new(settings), live::unbuilt(&missing)));
             }
             (Err(_), FirstRun::Unbegun) => {
-                first_run::write(&store, FirstRun::At(Step::Welcome))?;
+                first_run::begin(&store)?;
+                if !first_run::walking(&store) {
+                    continue;
+                }
             }
             _ => {}
         }

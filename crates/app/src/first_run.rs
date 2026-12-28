@@ -96,6 +96,12 @@ pub(crate) fn walking(store: &PcStore) -> bool {
     matches!(read(store), FirstRun::At(_))
 }
 
+/// Begins first run at the greeting, unless something else, such as `dotori join`, kept how far it
+/// is since it was read.
+pub(crate) fn begin(store: &PcStore) -> Result<(), String> {
+    store.begin_first_run(Step::Welcome.code())
+}
+
 /// Keeps `state` in `store`. Nothing marks an unbegun first run, so it keeps nothing for one.
 pub(crate) fn write(store: &PcStore, state: FirstRun) -> Result<(), String> {
     let text = match state {

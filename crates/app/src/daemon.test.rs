@@ -9,6 +9,7 @@ use serde_json::json;
 use tokio::sync::oneshot;
 
 use super::*;
+use crate::first_run::Step;
 use crate::settings::kept_at;
 use crate::vault::Shown;
 
