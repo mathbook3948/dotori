@@ -27,11 +27,19 @@ use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Returns;
+use dotori_core::sub_session::STOP_JOB;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::sub_session::open_here;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
+use dotori_core::tool::ToolOutput;
+use dotori_core::tool::ToolSpec;
+use dotori_core::tool::Toolbox;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::AbortHandle;
@@ -48,18 +56,44 @@ const OFFER: &str = "delegate_offer";
 const READY: &str = "delegate_ready";
 const REFUSED: &str = "delegate_refused";
 const GO: &str = "delegate_go";
+const WITHDRAWN: &str = "delegate_withdrawn";
+const STOP: &str = "delegate_stop";
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
 const STOPPED: &str = "stopped by a restart";
+const STOPPED_ON_REQUEST: &str = "stopped on request before it finished";
+
+/// How a request to stop a job went.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Stopping {
+    /// It ran on this PC and ends now.
+    Here,
+    /// It runs on another PC, which was asked to end it.
+    There,
+}
+
+/// Why a job was not stopped.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotStopped {
+    Ended,
+    Unknown,
+}
+
+struct Run {
+    id: u64,
+    spec: SubSessionSpec,
+    settling: AbortHandle,
+    work: Option<AbortHandle>,
+}
 
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
 /// main session: the one here, or, once this PC no longer runs it, the one on the PC that does,
 /// after recording the result here as the PC that started it.
 #[derive(Default)]
 pub(crate) struct Handoff {
-    running: Mutex<Vec<(u64, SubSessionSpec, [AbortHandle; 2])>>,
+    running: Mutex<Vec<Run>>,
     next: AtomicU64,
     current: Mutex<Option<Returns>>,
     peers: OnceLock<(Linked, Arc<dyn RecordStore>)>,
@@ -95,7 +129,7 @@ impl Handoff {
             .lock()
             .expect("unpoisoned")
             .iter()
-            .map(|(_, spec, _)| spec.clone())
+            .map(|run| run.spec.clone())
             .collect()
     }
 
@@ -107,20 +141,72 @@ impl Handoff {
 
     /// Ends every sub-session still running. Call after the agent shut down.
     pub(crate) fn stop_all(&self) {
-        for (_, spec, tasks) in self.running.lock().expect("unpoisoned").drain(..) {
-            for task in tasks {
-                task.abort();
+        for run in self.running.lock().expect("unpoisoned").drain(..) {
+            run.settling.abort();
+            if let Some(work) = run.work {
+                work.abort();
             }
             let stopped = SubSessionOutcome::Failed(String::from(STOPPED));
-            self.delegated.ended(&spec, &stopped);
+            self.delegated.ended(&run.spec, &stopped);
         }
+    }
+
+    /// Ends the job whose card id is `job`, wherever it runs. Its result reaches the main session
+    /// marked stopped, as any result does. A job that already ended or never was says so.
+    pub(crate) fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NotStopped> {
+        if self.stop_here(job) {
+            return Ok(Stopping::Here);
+        }
+        match self.delegated.now(job) {
+            Some(now) if now.ended.is_none() => {
+                if let Some((linked, _)) = self.peers.get() {
+                    linked.hub.broadcast(&json!({ "kind": STOP, "job": job }));
+                }
+                Ok(Stopping::There)
+            }
+            Some(_) => Err(NotStopped::Ended),
+            None => Err(NotStopped::Unknown),
+        }
+    }
+
+    fn stop_here(self: &Arc<Self>, job: &str) -> bool {
+        let running = self.running.lock().expect("unpoisoned");
+        let working = running
+            .iter()
+            .filter(|run| run.spec.card_id() == job)
+            .filter_map(|run| run.work.as_ref())
+            .find(|work| !work.is_finished());
+        if let Some(work) = working {
+            work.abort();
+            return true;
+        }
+        drop(running);
+        let withdrawn = {
+            let mut asked = self.asked.lock().expect("unpoisoned");
+            let ask = asked
+                .iter()
+                .find(|(_, (_, spec))| spec.card_id() == job)
+                .map(|(ask, _)| *ask);
+            ask.and_then(|ask| asked.remove(&ask).map(|asked| (ask, asked)))
+        };
+        let Some((ask, (key, spec))) = withdrawn else {
+            return false;
+        };
+        if let Some((linked, _)) = self.peers.get() {
+            linked
+                .hub
+                .send(&key, json!({ "kind": WITHDRAWN, "ask": ask }));
+        }
+        let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
+        self.start(spec, Arc::new(Ended(stopped)));
+        true
     }
 
     fn done(&self, id: u64) {
         self.running
             .lock()
             .expect("unpoisoned")
-            .retain(|(known, _, _)| *known != id);
+            .retain(|run| run.id != id);
     }
 
     fn current(&self) -> Option<Returns> {
@@ -254,7 +340,7 @@ impl Handoff {
     }
 
     fn fail(self: &Arc<Self>, spec: SubSessionSpec, why: String) {
-        self.start(spec, Arc::new(Failing(why)));
+        self.start(spec, Arc::new(Ended(SubSessionOutcome::Failed(why))));
     }
 
     fn fail_quietly(self: &Arc<Self>, spec: SubSessionSpec, why: String) {
@@ -266,8 +352,12 @@ impl Handoff {
         let task = tokio::spawn(async move {
             handoff.settle(id, spec, outcome, None, false).await;
         });
-        let handle = task.abort_handle();
-        held.push((id, running, [handle.clone(), handle]));
+        held.push(Run {
+            id,
+            spec: running,
+            settling: task.abort_handle(),
+            work: None,
+        });
     }
 
     fn offer(self: &Arc<Self>, key: String, spec: SubSessionSpec) {
@@ -328,14 +418,23 @@ impl Handoff {
         let stops = work.abort_handle();
         let task = tokio::spawn(async move {
             let reply = work.await.unwrap_or_else(|error| {
-                SubSessionOutcome::Failed(format!("the sub-session broke down: {error}")).into()
+                if error.is_cancelled() {
+                    SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST)).into()
+                } else {
+                    SubSessionOutcome::Failed(format!("the sub-session broke down: {error}")).into()
+                }
             });
             handoff.delegated.ended(&spec, &reply.outcome);
             handoff
                 .settle(id, spec, reply.outcome, reply.session, true)
                 .await;
         });
-        held.push((id, running, [task.abort_handle(), stops]));
+        held.push(Run {
+            id,
+            spec: running,
+            settling: task.abort_handle(),
+            work: Some(stops),
+        });
     }
 }
 
@@ -364,11 +463,17 @@ impl HandedOff {
         Arc::clone(&self.inner.read().expect("unpoisoned"))
     }
 
-    /// Answers another PC's offer of a job and its go, and takes the answers to this PC's
-    /// offers. Says whether `heard` was one of them.
+    /// Answers another PC's offer of a job, its go, its withdrawal and a stop, and takes the
+    /// answers to this PC's offers. Says whether `heard` was one of them.
     pub(crate) fn hear(&self, heard: &Heard) -> bool {
         let kind = heard.message.get("kind").and_then(Value::as_str);
-        if ![OFFER, READY, REFUSED, GO].contains(&kind.unwrap_or_default()) {
+        if kind == Some(STOP) {
+            if let Some(job) = heard.message.get("job").and_then(Value::as_str) {
+                self.handoff.stop_here(job);
+            }
+            return true;
+        }
+        if ![OFFER, READY, REFUSED, GO, WITHDRAWN].contains(&kind.unwrap_or_default()) {
             return false;
         }
         let Some(ask) = heard.message.get("ask").and_then(Value::as_u64) else {
@@ -438,6 +543,9 @@ impl HandedOff {
                     handoff.fail(spec, format!("{} refused: {why}", heard.device));
                 }
             }
+            Some(WITHDRAWN) => {
+                handoff.take_offered(&heard.public_key, ask);
+            }
             _ => {
                 if let Some(spec) = handoff.take_offered(&heard.public_key, ask) {
                     handoff.start(spec, self.inner());
@@ -488,12 +596,80 @@ impl SubSessionRunner for HandedOff {
     }
 }
 
-struct Failing(String);
+struct Ended(SubSessionOutcome);
 
-impl SubSessionRunner for Failing {
+impl SubSessionRunner for Ended {
     fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
-        let why = self.0.clone();
-        Box::pin(async move { SubSessionOutcome::Failed(why).into() })
+        let outcome = self.0.clone();
+        Box::pin(async move { outcome.into() })
+    }
+}
+
+/// The main session's toolbox with `stop_job` added while any provider is there to name.
+pub(crate) struct JobStops {
+    pub(crate) handoff: Arc<Handoff>,
+    pub(crate) fleet: Arc<Fleet>,
+    pub(crate) rest: Arc<dyn Toolbox>,
+}
+
+#[derive(Deserialize)]
+struct StopInput {
+    job: String,
+}
+
+impl Toolbox for JobStops {
+    fn specs(&self) -> Vec<ToolSpec> {
+        let mut specs = self.rest.specs();
+        if self.fleet.any() {
+            specs.push(ToolSpec {
+                name: ToolName::own(STOP_JOB),
+                description: String::from(
+                    "Stops a sub-session job that is still running, on whichever PC runs it, \
+                     and ends its coding agent. Use it when the owner asks to stop a job or the \
+                     job is no longer needed. Its result still arrives as a message of its own, \
+                     marked stopped. What it already changed stays.",
+                ),
+                input_schema: String::from(
+                    r#"{"type":"object","properties":{"job":{"type":"string","description":"The job id the `delegate` call returned, or the `job` of a `<sub_session>`."}},"required":["job"],"additionalProperties":false}"#,
+                ),
+            });
+        }
+        specs
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if call.name != STOP_JOB {
+            return self.rest.run(call);
+        }
+        let stopped = serde_json::from_str::<StopInput>(&call.input)
+            .map_err(|error| format!("invalid input: {error}"))
+            .and_then(|input| {
+                let job = input.job.trim();
+                match self.handoff.stop(job) {
+                    Ok(Stopping::Here) => Ok(format!(
+                        "Job `{job}` is stopping. Its result arrives as a message of its own."
+                    )),
+                    Ok(Stopping::There) => Ok(format!(
+                        "The PC that runs job `{job}` was asked to stop it. Its result arrives \
+                         as a message of its own."
+                    )),
+                    Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
+                    Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
+                }
+            });
+        Box::pin(async move {
+            stopped
+                .map(ToolOutput::from)
+                .map_err(|detail| ToolError { detail })
+        })
+    }
+
+    fn waits_for_owner(&self, call: &ToolCall) -> bool {
+        self.rest.waits_for_owner(call)
+    }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        self.rest.holds_words(call)
     }
 }
 
@@ -532,14 +708,13 @@ pub(crate) fn message(
     outcome: &SubSessionOutcome,
     session: Option<&str>,
 ) -> Value {
-    let (finished, text) = match outcome {
-        SubSessionOutcome::Finished(text) => (true, text),
-        SubSessionOutcome::Failed(text) => (false, text),
-    };
     let mut message = spec_json(spec);
     message["kind"] = json!(RETURNED);
-    message["finished"] = json!(finished);
-    message["text"] = json!(text);
+    message["finished"] = json!(matches!(outcome, SubSessionOutcome::Finished(_)));
+    if matches!(outcome, SubSessionOutcome::Stopped(_)) {
+        message["stopped"] = json!(true);
+    }
+    message["text"] = json!(outcome.text());
     if let Some(session) = session {
         message["returned_session"] = json!(session);
     }
@@ -557,6 +732,8 @@ pub(crate) fn heard(
     let said = message.get("text").and_then(Value::as_str)?.to_owned();
     let outcome = if message.get("finished").and_then(Value::as_bool)? {
         SubSessionOutcome::Finished(said)
+    } else if message.get("stopped").and_then(Value::as_bool) == Some(true) {
+        SubSessionOutcome::Stopped(said)
     } else {
         SubSessionOutcome::Failed(said)
     };

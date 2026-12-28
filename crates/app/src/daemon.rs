@@ -862,6 +862,7 @@ pub(crate) async fn serve(
         toolbox: Arc::clone(&toolbox),
         topics: Arc::clone(&topics),
         sub_sessions: Arc::clone(&sub_sessions),
+        handoff: Arc::clone(&handoff),
         linked: linked.clone(),
     };
     let config = AgentConfig {

@@ -247,6 +247,181 @@ async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+struct Forever(Arc<AtomicBool>);
+
+struct SetOnDrop(Arc<AtomicBool>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl SubSessionRunner for Forever {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
+        let held = SetOnDrop(Arc::clone(&self.0));
+        Box::pin(async move {
+            let _held = held;
+            std::future::pending().await
+        })
+    }
+}
+
+struct Nothing;
+
+impl Toolbox for Nothing {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(async move { Err(ToolError { detail: call.name }) })
+    }
+}
+
+fn stop_call(job: &str) -> ToolCall {
+    ToolCall {
+        id: dotori_core::tool::ToolCallId::new("1"),
+        name: String::from(STOP_JOB),
+        input: json!({ "job": job }).to_string(),
+    }
+}
+
+fn served() -> (
+    Arc<Delegated>,
+    Arc<dotori_connectors::channel::app::AppChannel>,
+) {
+    let (app, _door) = dotori_connectors::channel::app::AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let delegated = Arc::new(Delegated::default());
+    delegated.serve(Arc::clone(&app));
+    (delegated, app)
+}
+
+#[tokio::test]
+async fn stop_job_is_offered_only_while_there_is_a_provider() {
+    let fleet = Arc::new(Fleet::default());
+    let tools = JobStops {
+        handoff: Arc::new(Handoff::default()),
+        fleet: Arc::clone(&fleet),
+        rest: Arc::new(Nothing),
+    };
+
+    assert!(tools.specs().is_empty());
+    fleet.set_own(vec![Listed {
+        id: String::from("work-id"),
+        label: String::from("Work"),
+        kind: crate::settings::RunnerKind::ClaudeCode,
+    }]);
+    let names: Vec<String> = tools
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
+
+    assert_eq!(names, [STOP_JOB]);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() {
+    struct Allow;
+    impl dotori_connectors::sub_session::Approver for Allow {
+        fn approve(
+            &self,
+            _spec: &SubSessionSpec,
+            _ask: dotori_connectors::agent::PermissionAsk,
+        ) -> BoxFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+    }
+    let folder = std::env::temp_dir().join(format!("dotori-stop-job-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("made");
+    let script = folder.join("slow");
+    let child = folder.join("child.pid");
+    let workplace = folder.join("workplace");
+    dotori_testing::program(
+        &script,
+        &format!(
+            "#!/bin/sh\npwd > {}\nsleep 30 &\necho $! > {}\nwait\n",
+            workplace.display(),
+            child.display()
+        ),
+    );
+    let cli = dotori_connectors::sub_session::cli::CliRunner {
+        agent: dotori_connectors::agent::CodingAgent::Pi,
+        program: script,
+        model: None,
+        account: None,
+        private: dotori_reach::Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
+        mcp: None,
+        limit: Duration::from_secs(60),
+        hidden_env: Vec::new(),
+        approver: Arc::new(Allow),
+        steps: Arc::new(()),
+        skip_permissions: false,
+    };
+    let (delegated, app) = served();
+    let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
+    let runner = Arc::new(HandedOff::new(Arc::clone(&handoff), Arc::new(cli), fleet()));
+    let tools = JobStops {
+        handoff: Arc::clone(&handoff),
+        fleet: fleet(),
+        rest: Arc::new(Nothing),
+    };
+    let job = SubSessionSpec {
+        id: String::from("job-1"),
+        folder: None,
+        ..spec("slow")
+    };
+
+    let _waiting = started(&runner, job);
+    until("the agent starts its child", || {
+        std::fs::read_to_string(&child)
+            .ok()
+            .is_some_and(|pid| !pid.trim().is_empty())
+    })
+    .await;
+    let child = std::fs::read_to_string(&child).expect("the child started");
+    let stopped = tools.run(stop_call("job-1")).await.expect("stopped");
+
+    assert!(stopped.text.contains("job-1"), "{}", stopped.text);
+    until("the job shows stopped", || {
+        app.jobs_now()
+            .iter()
+            .any(|now| now.id == "job-1" && now.ended.is_some_and(|end| end.stopped))
+    })
+    .await;
+    assert_eq!(
+        dotori_testing::left_running(child.trim()),
+        None,
+        "the child of the agent was left running"
+    );
+    let workplace = std::fs::read_to_string(&workplace).expect("the agent said where it ran");
+    until("the folder made for the job goes", || {
+        !std::path::Path::new(workplace.trim()).exists()
+    })
+    .await;
+    let again = tools.run(stop_call("job-1")).await;
+    assert!(
+        matches!(&again, Err(error) if error.detail.contains("already ended")),
+        "{again:?}"
+    );
+    let unknown = tools.run(stop_call("no-such-job")).await;
+    assert!(
+        matches!(&unknown, Err(error) if error.detail.contains("no job")),
+        "{unknown:?}"
+    );
+    handoff.quit();
+    handoff.stop_all();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 mod linked {
     use std::path::PathBuf;
 
@@ -317,7 +492,9 @@ mod linked {
             keeper,
             own: key,
         };
-        let handoff = Arc::new(Handoff::default());
+        let (delegated, _app) = served();
+        delegated.link(linked.clone());
+        let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
         let fleet = Arc::new(Fleet::default());
         fleet.set_own(own);
         let runner = Arc::new(HandedOff::new(
@@ -338,7 +515,7 @@ mod linked {
             tokio::spawn(async move {
                 while let Some(heard) = heard.recv().await {
                     linked.keeper.hear(&heard);
-                    if fleet.hear(&heard) || runner.hear(&heard) {
+                    if delegated.hear(&heard) || fleet.hear(&heard) || runner.hear(&heard) {
                         continue;
                     }
                     if let Some(result) = super::heard(&heard.message) {
@@ -435,6 +612,44 @@ mod linked {
             )),
             "the PC that ran it recorded the result"
         );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_stopped_on_another_pc_ends_there_and_comes_back_stopped() {
+        let (mut a, b) = pair("stop-a", "stop-b").await;
+        let dropped = Arc::new(AtomicBool::new(false));
+        b.runner.swap(Arc::new(Forever(Arc::clone(&dropped))));
+        let job = SubSessionSpec {
+            id: String::from("job-far"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("far")
+        };
+
+        drop(started(&a.runner, job.clone()));
+        until("a sees the job run on b", || {
+            a.runner
+                .handoff
+                .delegated
+                .now("job-far")
+                .is_some_and(|now| now.ended.is_none())
+        })
+        .await;
+        let stopping = a.runner.handoff.stop("job-far");
+        let (spec, outcome, _) = time::timeout(Duration::from_secs(30), a.returned.recv())
+            .await
+            .expect("the result comes back in time")
+            .expect("a result");
+
+        assert_eq!(stopping, Ok(Stopping::There));
+        assert_eq!(spec, job);
+        assert!(
+            matches!(outcome, SubSessionOutcome::Stopped(_)),
+            "{outcome:?}"
+        );
+        assert!(dropped.load(Ordering::SeqCst), "the work on b ended");
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }
