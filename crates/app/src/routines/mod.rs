@@ -51,6 +51,7 @@ pub(crate) use channel::RunRecord;
 pub(crate) use channel::delivered_to;
 pub(crate) use channel::delivery;
 pub(crate) use channel::reaches;
+pub(crate) use channel::task_of;
 pub(crate) use channel::try_check;
 pub(crate) use elsewhere::Elsewhere;
 pub(crate) use elsewhere::OtherPcs;
@@ -74,6 +75,7 @@ const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const LAST_CALL_MS: i64 = 60 * 1000;
+const TOLD_LATE_MS: i64 = 5 * 60 * 1000;
 const EXTENSION: &str = "js";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
     key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, since_ms INTEGER NOT NULL, \
@@ -113,7 +115,8 @@ pub(crate) struct Routine {
 }
 
 impl Routine {
-    /// The time to run now, if one came in the last half hour and has not run yet.
+    /// The time to run now, if one came in the last half hour and has not run yet. The time of a
+    /// routine that happens only once never goes by, since no later one makes up for it.
     pub(crate) fn due(&self, zone: &TimeZone, now: Timestamp) -> Option<i64> {
         if !self.meta.enabled {
             return None;
@@ -121,18 +124,18 @@ impl Routine {
         self.meta.schedule.last(zone, now).filter(|slot| {
             *slot > self.run.fired_ms
                 && *slot >= self.run.since_ms
-                && now.as_millisecond() - *slot <= LATE_MS
+                && (self.meta.schedule.once() || now.as_millisecond() - *slot <= LATE_MS)
         })
     }
 
-    /// Whether it happens only once and its time went by too long ago to run.
+    /// Whether it happens only once and its time went by while it was paused or before its file
+    /// was as it is now, so it never runs.
     pub(crate) fn over(&self, zone: &TimeZone, now: Timestamp) -> bool {
         self.meta.schedule.once()
-            && self
-                .meta
-                .schedule
-                .last(zone, now)
-                .is_some_and(|slot| now.as_millisecond() - slot > LATE_MS)
+            && self.meta.schedule.last(zone, now).is_some_and(|slot| {
+                (!self.meta.enabled || slot < self.run.since_ms)
+                    && now.as_millisecond() - slot > LATE_MS
+            })
     }
 
     /// When it runs next, if it is on and runs again.
