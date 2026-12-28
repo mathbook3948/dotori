@@ -101,6 +101,7 @@ use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
 use crate::notices;
+use crate::outbound::Outbound;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
@@ -311,6 +312,7 @@ pub(crate) async fn serve(
         Reach::here(Some(home.private())),
         home.work(),
     ));
+    let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let topics = Topics::of(&home);
     let silent_ends = Arc::new(SilentEnds::default());
     let model: Arc<dyn Model> = Arc::new(MainModel {
@@ -329,6 +331,7 @@ pub(crate) async fn serve(
         heed: desktops.heed(),
         judge: Arc::clone(&judge),
         silent_ends: Arc::clone(&silent_ends),
+        outbound: Arc::clone(&outbound),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -468,6 +471,7 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
         Arc::clone(&fleet),
     ));
+    sub_sessions.checked_by(Arc::clone(&outbound));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),
         desktops: Arc::clone(&desktops),
@@ -858,6 +862,7 @@ pub(crate) async fn serve(
         tokio::spawn(jobs::show_browser_holder(linked, holder, app));
     }
     let turn = Turn {
+        outbound,
         app: Arc::clone(&app),
         route: Arc::clone(&route),
         rooms: Arc::clone(&rooms),
