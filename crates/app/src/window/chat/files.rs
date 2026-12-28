@@ -104,7 +104,9 @@ impl ChatView {
         lines
             .iter()
             .filter_map(|line| match line.itself() {
-                ToWindow::Owner { files, .. } | ToWindow::Reply { files, .. } => Some(files),
+                ToWindow::Owner { files, .. }
+                | ToWindow::Reply { files, .. }
+                | ToWindow::Traffic { files, .. } => Some(files),
                 _ => None,
             })
             .flatten()

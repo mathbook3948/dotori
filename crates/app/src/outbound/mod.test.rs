@@ -114,6 +114,27 @@ async fn after_a_page_was_read_what_could_carry_something_out_is_judged() {
 }
 
 #[tokio::test]
+async fn what_waiting_cards_hold_counts_as_outside_text_and_answering_one_does_not() {
+    let owner = heard("app", Role::Owner, "go ahead with that");
+    let mut answered = vec![owner];
+    answered.extend(returned(
+        "answer_card",
+        json!({ "card": "1", "allow": true }),
+        "{}",
+    ));
+    let (own, model) = outbound(&[]);
+    own.heard(None, &answered);
+    assert_eq!(own.stops(&to_topic(), None).await, None);
+    assert!(model.reviewed().is_empty());
+
+    answered.extend(returned("list_cards", json!({}), PAGE));
+    let (outside, model) = outbound(&["block"]);
+    outside.heard(None, &answered);
+    assert!(outside.stops(&to_topic(), None).await.is_some());
+    assert_eq!(model.reviewed().len(), 1);
+}
+
+#[tokio::test]
 async fn plain_reading_goes_on_without_the_judge_after_a_page_was_read() {
     let (outbound, model) = outbound(&[]);
     outbound.heard(None, &after_a_page());

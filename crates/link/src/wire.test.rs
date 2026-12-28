@@ -30,7 +30,7 @@ async fn approved_pcs_link_and_carry_messages_longer_than_a_frame() {
 
     let (dial, answer) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Link, &ha),
-        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+        answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
     );
     let dial = dial.expect("dialed");
     let (answer, start) = answer.expect("answered");
@@ -62,7 +62,7 @@ async fn two_pcs_that_send_each_other_long_messages_at_once_both_hear_them() {
     let (ha, hb) = (hello("a"), hello("b"));
     let (dial, answer) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Link, &ha),
-        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+        answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
     );
     let (a_send, a_sent) = outbox();
     let (a_heard, mut a_hearing) = mpsc::unbounded_channel();
@@ -96,13 +96,33 @@ async fn neither_pc_holds_a_short_message_back_to_send_it_with_the_next() {
 
     let (dial, answer) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Link, &ha),
-        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+        answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
     );
     let dial = dial.expect("dialed");
     let (answer, _) = answer.expect("answered");
 
     assert!(dial.write.as_ref().nodelay().expect("read"));
     assert!(answer.write.as_ref().nodelay().expect("read"));
+}
+
+fn only(admitted: bool) -> Admit {
+    if admitted { Admit::Yes } else { Admit::No }
+}
+
+#[tokio::test]
+async fn a_device_the_owner_took_away_is_told_so_and_another_is_told_nothing() {
+    let a = Identity::generate().expect("a");
+    let b = Identity::generate().expect("b");
+    let (ha, hb) = (hello("a"), hello("b"));
+    for (admit, removed) in [(Admit::Removed, true), (Admit::No, false)] {
+        let (dialed, answered) = pair().await;
+        let (dial, answer) = tokio::join!(
+            dial(dialed, &a, &b.public, Start::Link, &ha),
+            answer(answered, &b, |_, _| admit, || None, &hb),
+        );
+        assert_eq!(dial.expect_err("refused") == Refused::Removed, removed);
+        assert!(answer.is_err());
+    }
 }
 
 #[tokio::test]
@@ -116,7 +136,7 @@ async fn a_pc_the_owner_has_not_approved_is_refused() {
 
     let (_, answer) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Link, &ha),
-        answer(answered, &b, |_, _| false, || None, &hb),
+        answer(answered, &b, |_, _| Admit::No, || None, &hb),
     );
 
     assert!(
@@ -138,15 +158,15 @@ async fn a_dialer_that_has_the_wrong_key_for_the_other_pc_fails() {
 
     let (dial, answer) = tokio::join!(
         dial(dialed, &a, &wrong, Start::Link, &ha),
-        answer(answered, &b, |_, _| true, || None, &hb),
+        answer(answered, &b, |_, _| Admit::Yes, || None, &hb),
     );
 
     assert!(dial.is_err());
     assert!(answer.is_err());
 }
 
-fn joining(_: &[u8; KEY], start: &Start) -> bool {
-    matches!(start, Start::Join(_))
+fn joining(_: &[u8; KEY], start: &Start) -> Admit {
+    only(matches!(start, Start::Join(_)))
 }
 
 #[tokio::test]
@@ -189,7 +209,7 @@ async fn joining_needs_the_invites_secret() {
     let (dialed, answered) = pair().await;
     let (_, answer_none) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Join(secret), &ha),
-        answer(answered, &b, |_, _| false, || None, &hb),
+        answer(answered, &b, |_, _| Admit::No, || None, &hb),
     );
     assert!(
         answer_none
@@ -315,7 +335,7 @@ async fn a_pc_that_names_no_protocol_is_refused_but_still_hears_this_pcs_hello()
 
     let (heard, answer) = tokio::join!(
         dial_as_another_version(dialed, &a, &b.public),
-        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+        answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
     );
 
     assert_eq!(
@@ -367,7 +387,7 @@ async fn an_opening_recorded_and_played_again_opens_no_line() {
     replayed.write_all(&opening).await.expect("played");
     let hb = hello("b");
     let (answer, ()) = tokio::join!(
-        answer(answered, &b, |key, _| *key == a_key, || None, &hb),
+        answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
         async {
             let mut reply = vec![0u8; 512];
             let _ = time::timeout(Duration::from_secs(1), replayed.read(&mut reply)).await;
@@ -384,7 +404,7 @@ async fn a_pc_that_says_nothing_is_dropped_before_the_handshake_wait() {
     let (_silent, answered) = pair().await;
     let began = time::Instant::now();
 
-    let answer = answer(answered, &b, |_, _| true, || None, &hello("b")).await;
+    let answer = answer(answered, &b, |_, _| Admit::Yes, || None, &hello("b")).await;
 
     assert!(answer.is_err());
     assert!(began.elapsed() < HANDSHAKE_WAIT);

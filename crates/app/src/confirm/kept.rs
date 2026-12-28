@@ -33,10 +33,12 @@ use super::DECLINED;
 use super::Held;
 use super::Outcome;
 use super::RUN_FOR;
+use super::Seen;
 use crate::forget;
 use crate::forms;
 use crate::forms::Forms;
 use crate::main_session::Linked;
+use crate::main_tools::ms;
 use crate::script_connectors::file::fingerprint;
 use crate::worded::outcome::ran_face;
 
@@ -156,6 +158,7 @@ impl Book {
 #[derive(Default)]
 struct Known {
     asked: Option<(AskedCard, Option<String>, bool)>,
+    asked_ms: i64,
     posted: Vec<CardStep>,
     answered: Option<(bool, bool)>,
     done: Option<String>,
@@ -185,12 +188,14 @@ pub(super) enum Turn {
 fn known(steps: Vec<Marked>, own: Option<&str>) -> BTreeMap<u64, Known> {
     let mut cards = BTreeMap::<u64, Known>::new();
     for Marked { record, here } in steps {
+        let at_ms = ms(record.at);
         match record.entry {
             Entry::Card(step) => {
                 let card = cards.entry(step.card()).or_default();
                 match step {
                     CardStep::Asked(asked) => {
                         card.turns += i32::from(here);
+                        card.asked_ms = at_ms;
                         card.asked = Some((asked, record.topic, here));
                     }
                     CardStep::Posted { .. } => card.posted.push(step),
@@ -424,7 +429,7 @@ impl Asking {
                         self.close(book, end(went_away()));
                         continue;
                     };
-                    self.wait_again(book, topic, asked, runs, &card.posted)
+                    self.wait_again(book, topic, asked, card.asked_ms, runs, &card.posted)
                         .await;
                 }
             }
@@ -486,6 +491,7 @@ impl Asking {
         book: &Book,
         topic: Option<String>,
         asked: AskedCard,
+        asked_ms: i64,
         runs: Arc<dyn Toolbox>,
         posted: &[CardStep],
     ) {
@@ -500,6 +506,10 @@ impl Asking {
                     held: Held::Call(asked.call.clone(), runs),
                     topic: topic.clone(),
                     shown: true,
+                    seen: Some(Seen {
+                        at_ms: asked_ms,
+                        input: shown.input.clone(),
+                    }),
                     kept: true,
                     asked: Some(asked.clone()),
                 },

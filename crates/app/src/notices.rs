@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 
+use dotori_connectors::channel::PASSED_FROM_DEFAULT;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -125,7 +126,9 @@ pub(crate) enum Change {
 pub(crate) fn read(line: &ToWindow) -> Option<Change> {
     let notice = |topic, title, body| Some(Change::Show(Notice { topic, title, body }));
     match line {
-        ToWindow::Reply { text, .. } => notice(Topic::Reply, identity::name(), plain(text)),
+        ToWindow::Reply { text, files, .. } => {
+            notice(Topic::Reply, identity::name(), said(text, files))
+        }
         ToWindow::ModelFailed { failure, .. } => notice(
             Topic::Reply,
             identity::name(),
@@ -159,12 +162,13 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
             place,
             who,
             text,
+            files,
             ..
         } if channel == crate::topics::TOPIC
-            && crate::topics::is_reply_place(place)
+            && (crate::topics::is_reply_place(place) || place.starts_with(PASSED_FROM_DEFAULT))
             && who == "dotori" =>
         {
-            notice(Topic::Reply, identity::name(), plain(text))
+            notice(Topic::Reply, identity::name(), said(text, files))
         }
         ToWindow::Decided { id, .. } | ToWindow::Lapsed { id } => {
             Some(Change::Withdraw(Topic::Ask(*id)))
@@ -172,6 +176,35 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
         ToWindow::FormClosed { id, .. } => Some(Change::Withdraw(Topic::Form(*id))),
         _ => None,
     }
+}
+
+fn said(text: &str, files: &[String]) -> String {
+    if !text.trim().is_empty() {
+        return plain(text);
+    }
+    let names: Vec<&str> = files
+        .iter()
+        .filter_map(|file| file.rsplit(['/', '\\']).next())
+        .collect();
+    names.join(", ")
+}
+
+fn answers(line: &ToWindow) -> bool {
+    matches!(
+        line,
+        ToWindow::Traffic { channel, place, who, .. }
+            if channel == crate::topics::TOPIC
+                && place.starts_with(PASSED_FROM_DEFAULT)
+                && who == "dotori"
+    )
+}
+
+fn retells(line: &ToWindow) -> bool {
+    matches!(
+        line,
+        ToWindow::Traffic { channel, place, .. }
+            if channel == crate::topics::TOPIC && crate::topics::is_reply_place(place)
+    )
 }
 
 /// `markdown` as plain words on one line, cut to a length a notification holds.
@@ -329,7 +362,12 @@ impl Notices {
         line: &ToWindow,
         topic_watched: bool,
     ) {
-        let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
+        let key_topic = chat_topic
+            .filter(|topic| !topic.is_empty() && !answers(line))
+            .map(str::to_owned);
+        if key_topic.is_none() && retells(line) {
+            return;
+        }
         match read(line) {
             Some(Change::Show(notice)) if !topic_watched => {
                 self.platform.show(

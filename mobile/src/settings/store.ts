@@ -77,9 +77,18 @@ export function settingsStore(link: Link): SettingsStore {
         if (event.kind === "settings") {
           heard(event.page);
         } else if (event.kind === "again") {
-          unsent = unsent.filter((change) => !sent(change));
+          const answering = new Set<SettingsPart>();
+          unsent = unsent.filter((change) => {
+            if (!sent(change)) {
+              return true;
+            }
+            answering.add(change.part);
+            return false;
+          });
           for (const part of asked) {
-            link.settings(part);
+            if (!answering.has(part)) {
+              link.settings(part);
+            }
           }
         }
       });

@@ -25,6 +25,7 @@ use crate::skills::Skills;
 use crate::topics::Topics;
 
 use super::OwnerTurn;
+use crate::silent_ends::SilentEnds;
 
 fn joined(parts: [Option<String>; 3]) -> Option<String> {
     let parts: Vec<String> = parts.into_iter().flatten().collect();
@@ -46,6 +47,7 @@ pub(crate) struct MainModel {
     pub(crate) fleet: Arc<Fleet>,
     pub(crate) heed: Arc<Heed>,
     pub(crate) judge: Arc<Judge>,
+    pub(crate) silent_ends: Arc<SilentEnds>,
     pub(crate) outbound: Arc<Outbound>,
 }
 
@@ -73,14 +75,21 @@ impl Model for MainModel {
         self.turn.heard(topic.as_deref(), &request.conversation);
         self.heed.asked(topic.as_deref(), &request.conversation);
         self.judge.heard(topic.as_deref(), &request.conversation);
+        self.silent_ends
+            .called(topic.as_deref(), &request.conversation);
         self.outbound.heard(topic.as_deref(), &request.conversation);
         let mut jobs = ResumableJobs::from_conversation(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
+            let conversation = topic.is_some().then(|| request.conversation.clone());
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
                 self.judge.acts(topic.as_deref(), &reply.actions);
+                if let Some(conversation) = &conversation {
+                    self.silent_ends
+                        .acted(topic.as_deref(), conversation, &reply.actions);
+                }
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
                         spec.id = uuid::Uuid::now_v7().to_string();

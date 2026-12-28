@@ -102,6 +102,7 @@ fn routine(place: &str, who: &str, text: &str) -> ToWindow {
         who: who.into(),
         text: text.into(),
         at: 0,
+        files: Vec::new(),
         before_card: false,
     }
 }
@@ -254,6 +255,7 @@ fn a_routine_result_is_shown_under_the_routine_s_name_without_its_delivery_tag()
         who: String::from("dotori"),
         text: String::from("슬랙 답"),
         at: 0,
+        files: Vec::new(),
         before_card: false,
     });
 
@@ -427,4 +429,47 @@ fn a_channels_card_seen_in_the_default_conversation_is_withdrawn_and_its_reply_s
     notices.withdraw_watched(|_, topic| topic.in_main());
 
     assert_eq!(platform.take(), [Event::Withdraw(String::from("ask:9"))]);
+}
+
+fn passed(place: &str, text: &str) -> ToWindow {
+    ToWindow::Traffic {
+        channel: String::from("topic"),
+        place: String::from(place),
+        who: String::from("dotori"),
+        text: String::from(text),
+        at: 1,
+        files: Vec::new(),
+        before_card: false,
+    }
+}
+
+#[test]
+fn a_channels_answer_notifies_once_though_dotori_tells_it_again() {
+    let (mut notices, platform) = watching(false);
+    notices.line_in(
+        Some("work"),
+        &passed("req:default:work:1", "배포를 마쳤어요"),
+    );
+    notices.line_in(None, &passed("reply:work", "개발에서 배포를 마쳤대요"));
+    let name = identity::name();
+    assert_eq!(
+        platform.take(),
+        [shown("reply", &name, "배포를 마쳤어요")],
+        "pressing it opens the default conversation"
+    );
+    notices.withdraw_watched(|chat_topic, _| chat_topic.is_none());
+    assert_eq!(platform.take(), [Event::WithdrawAll]);
+
+    let mut file = passed("req:default:work:1", "");
+    if let ToWindow::Traffic { files, .. } = &mut file {
+        files.push(String::from("/home/me/report.pdf"));
+    }
+    notices.line_in(Some("work"), &file);
+    assert_eq!(platform.take(), [shown("reply", &name, "report.pdf")]);
+
+    notices.line_in(Some("home"), &passed("reply:work", "배포를 마쳤대요"));
+    assert_eq!(
+        platform.take(),
+        [shown("topic:home:reply", &name, "배포를 마쳤대요")]
+    );
 }

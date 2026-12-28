@@ -41,6 +41,7 @@ use crate::message::Incoming;
 use crate::message::Message;
 use crate::message::Role;
 use crate::message::Sender;
+use crate::message::TOPIC;
 use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
@@ -89,9 +90,21 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             thread,
             place,
             text,
+            files,
             before_card,
             result,
-        } => on_delivery_done(state, topic, thread, place, text, before_card, result),
+        } => on_delivery_done(
+            state,
+            topic,
+            Delivered {
+                thread,
+                place,
+                text,
+                files,
+                before_card,
+            },
+            result,
+        ),
         Event::ChannelEnded { channel, result } => on_channel_ended(state, channel, result),
         Event::SubSessionReturned {
             spec,
@@ -144,6 +157,7 @@ fn on_received(
             address: address.clone(),
             who: incoming.sender_name.clone(),
             text: incoming.content.as_str().to_owned(),
+            files: incoming.content.traffic_files(&address.channel),
             before_card: false,
         }));
     }
@@ -819,13 +833,15 @@ fn say(state: &mut AgentState, topic: &Option<String>, words: Words, effects: &m
         before_card,
     } = words;
     match destination(state, topic, thread, privately) {
-        Some(to) if to.channel == state.wiring.app => effects.push(Effect::Deliver {
-            topic: topic.clone(),
-            thread,
-            to,
-            content,
-            before_card,
-        }),
+        Some(to) if to.channel == state.wiring.app || to.channel.as_str() == TOPIC => {
+            effects.push(Effect::Deliver {
+                topic: topic.clone(),
+                thread,
+                to,
+                content,
+                before_card,
+            })
+        }
         Some(to) => {
             let (text, files) = content.split();
             effects.extend(
@@ -935,6 +951,7 @@ mod deliveries;
 mod left;
 mod sub_sessions;
 
+use deliveries::Delivered;
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;
 use left::on_taken_over;

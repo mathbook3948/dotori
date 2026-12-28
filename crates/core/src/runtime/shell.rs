@@ -624,6 +624,7 @@ fn spawn_outbox(
                 thread: delivery.thread,
                 place: delivery.place,
                 text: delivery.content.as_str().to_owned(),
+                files: delivery.content.traffic_files(channel.id()),
                 before_card: delivery.before_card,
                 result,
             };

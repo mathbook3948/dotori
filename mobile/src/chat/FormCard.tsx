@@ -53,7 +53,10 @@ export function FormCard({
   }
 
   return (
-    <Animated.View testID="form" style={[styles.ask, moving.entering]}>
+    <Animated.View
+      testID="form"
+      style={[styles.ask, card.fresh ? moving.entering : null]}
+    >
       <View style={styles.failedHead}>
         <Ionicons
           name="lock-closed-outline"

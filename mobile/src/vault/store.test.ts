@@ -66,6 +66,7 @@ function harness() {
     removeScriptConnector: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
@@ -174,6 +175,77 @@ test("vault store requests list on subscribe, merges icons, and runs onSaved onl
   const countAfterStop = sent.length;
   store.refresh();
   expect(sent.length).toBe(countAfterStop);
+});
+
+const SITE = "site:https://github.com#1";
+const REFUSED: VaultList = {
+  ...SAMPLE,
+  note: { item: SITE, field: "label", text: "Enter a name." },
+};
+
+test("the answer to a refresh asked before a save neither saves it nor hides why it was refused", () => {
+  const { link, emit } = harness();
+  const store = vaultStore(link);
+  store.subscribe(() => {});
+  store.refresh();
+  let saved = 0;
+  store.changeSite(SITE, "", "alice", "", true, () => {
+    saved += 1;
+  });
+
+  emit({ kind: "vault", list: SAMPLE });
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toBe(0);
+  expect(store.snapshot().saving).toBe(SITE);
+
+  store.refresh();
+  emit({ kind: "vault", list: REFUSED });
+  expect(saved).toBe(0);
+  expect(store.snapshot().saving).toBeNull();
+  emit({ kind: "vault", list: SAMPLE });
+  expect(store.snapshot().list?.note?.field).toBe("label");
+});
+
+test("the answer to a save left behind does not stand for the one after it", () => {
+  const { link, emit } = harness();
+  const store = vaultStore(link);
+  store.subscribe(() => {});
+  emit({ kind: "vault", list: SAMPLE });
+  const saved: string[] = [];
+  store.changeSite(SITE, "Left", "alice", "", true, () => {
+    saved.push("left");
+  });
+  store.cancelPending();
+  store.changeSite(SITE, "", "alice", "", true, () => {
+    saved.push("next");
+  });
+
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toEqual([]);
+  expect(store.snapshot().saving).toBe(SITE);
+  emit({ kind: "vault", list: REFUSED });
+  expect(saved).toEqual([]);
+  expect(store.snapshot().list?.note?.field).toBe("label");
+});
+
+test("a save the line dropped is no longer waited for once the line is back", () => {
+  const { link, emit } = harness();
+  const store = vaultStore(link);
+  store.subscribe(() => {});
+  emit({ kind: "vault", list: SAMPLE });
+  let saved = 0;
+  store.changeSite(SITE, "Work", "alice", "", true, () => {
+    saved += 1;
+  });
+  emit({ kind: "again" });
+  expect(store.snapshot().saving).toBeNull();
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toBe(0);
+  store.changeSite(SITE, "Work", "alice", "", true, () => {
+    saved += 1;
+  });
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toBe(1);
 });
 
 test("shownVault matches multi-word queries across names, hosts, and usernames", () => {

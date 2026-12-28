@@ -4,6 +4,7 @@ import {
   ROUTINE,
   type Block,
   type ConnectorList,
+  type From,
   type Line,
   type Link,
   type LinkEvent,
@@ -53,12 +54,14 @@ import {
   sampleHeldPage,
   sampleSpot,
   type SamplePage,
+  type SampleSaid,
   SAMPLE_SITE_LOGIN,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_BLOCKS,
   SAMPLE_CARD,
   SAMPLE_CARD_ASK,
   SAMPLE_CHANNEL,
+  SAMPLE_CHANNELS,
   SAMPLE_CHANNEL_ASK,
   SAMPLE_CHANNEL_CARD,
   SAMPLE_CHANNEL_TOLD,
@@ -124,7 +127,7 @@ import {
   type KeptSettings,
 } from "./samplesettings";
 
-export const REPLY_DELAY_MS = 300;
+export const REPLY_DELAY_MS = 150;
 
 const LANGUAGE_ROW = "language";
 
@@ -151,12 +154,16 @@ export type FakePc = {
   readonly quiet: boolean;
   readonly bare: boolean;
   readonly away: boolean;
+  readonly removed: boolean;
   readonly later: string | null;
   readonly backlog: number;
   readonly more: number;
   readonly silent: boolean;
   readonly drops: number | null;
   readonly grows: number;
+  readonly channels: number;
+  readonly keeps: number;
+  readonly hops: number | null;
 };
 
 type Drop = { readonly after: number; readonly done: () => void };
@@ -165,18 +172,84 @@ export const PLAIN_PC: FakePc = {
   quiet: false,
   bare: false,
   away: false,
+  removed: false,
   later: null,
   backlog: 0,
   more: 0,
   silent: false,
   drops: null,
   grows: 0,
+  channels: 0,
+  keeps: 0,
+  hops: null,
 };
+
+const HOPS: readonly (string | null)[] = [SAMPLE_CHANNEL.topic, null];
+
+type Told = Map<string | null, readonly LinkEvent[]>;
+
+const REMEMBERED: ReadonlySet<LinkEvent["kind"]> = new Set<LinkEvent["kind"]>([
+  "line",
+  "from",
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+  "failed",
+  "retried",
+  "form",
+  "formClosed",
+  "job",
+  "jobNow",
+]);
+
+function backlogLine(
+  { speaker, text }: SampleSaid,
+  id: string,
+  at: number,
+): LinkEvent {
+  return {
+    kind: "line",
+    line: {
+      id,
+      speaker,
+      origin: null,
+      text,
+      files: [],
+      blocks: plainBlocks(text),
+      at,
+      quote: null,
+    },
+  };
+}
+
+function recalledFor(
+  topic: string | null,
+  said: readonly LinkEvent[],
+): readonly LinkEvent[] {
+  return [
+    { kind: "recalling" },
+    { kind: "topic", topic },
+    ...said,
+    { kind: "recalled" },
+  ];
+}
+
+function channelInfo(channel: From): TopicInfo {
+  return {
+    id: channel.topic,
+    name: channel.name,
+    preview: null,
+    lastAt: null,
+    unread: false,
+  };
+}
 
 export function fakeLink(
   talk: readonly string[] = [],
   pc: FakePc = PLAIN_PC,
   drop: Drop | null = null,
+  told: Told = new Map(),
 ): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
@@ -317,13 +390,46 @@ export function fakeLink(
   }
 
   let lastAsked = "";
-  let topics: readonly TopicInfo[] = [];
+  let topics: readonly TopicInfo[] =
+    pc.channels === 0 ? [] : SAMPLE_CHANNELS.map(channelInfo);
+  let topic: string | null = null;
   let nextTopic = 0;
 
   function tell(event: LinkEvent) {
+    if (REMEMBERED.has(event.kind)) {
+      told.set(topic, [...(told.get(topic) ?? []), event]);
+    }
     for (const receive of receivers) {
       receive(event);
     }
+  }
+
+  function showTopic(next: string | null) {
+    topic = next;
+    const said =
+      told.get(next) ??
+      sampleBacklog(next === null ? 0 : pc.channels).map((line, index) =>
+        backlogLine(
+          { ...line, text: `${nameOf(next)} ${line.text}` },
+          `${String(next)}-${String(index)}`,
+          Date.now(),
+        ),
+      );
+    told.set(next, said);
+    for (const receive of receivers) {
+      for (const event of [
+        { kind: "again" },
+        { kind: "topic", topic: next },
+        ...said,
+        { kind: "live", at: Date.now() },
+      ] satisfies readonly LinkEvent[]) {
+        receive(event);
+      }
+    }
+  }
+
+  function nameOf(id: string | null): string {
+    return topics.find((one) => one.id === id)?.name ?? "";
   }
 
   function broadcast(
@@ -457,6 +563,10 @@ export function fakeLink(
           : SAMPLE_PC_PERSONA,
       });
       setTimeout(() => {
+        told.delete(null);
+        if (topics.length > 0) {
+          tell({ kind: "topics", list: topics, defaultUnread: false });
+        }
         for (const said of sampleBacklog(pc.backlog)) {
           broadcast(said.speaker, said.text, plainBlocks(said.text), null);
         }
@@ -470,7 +580,19 @@ export function fakeLink(
           }
         }, drop.after);
       }
-      const later = pc.later;
+      const { hops, later } = pc;
+      if (hops !== null) {
+        for (const [nth, next] of HOPS.entries()) {
+          setTimeout(
+            () => {
+              if (receivers.has(receive)) {
+                showTopic(next);
+              }
+            },
+            hops * (nth + 1),
+          );
+        }
+      }
       if (later !== null) {
         setTimeout(() => {
           kept = { ...kept, [LANGUAGE_ROW]: later };
@@ -947,14 +1069,11 @@ export function fakeLink(
     },
     watched: () => true,
     notices: () => true,
-    openTopic(topic) {
-      setTimeout(() => {
-        tell({ kind: "again" });
-        tell({ kind: "topic", topic });
-        tell({ kind: "live", at: Date.now() });
-      }, REPLY_DELAY_MS);
+    openTopic(next) {
+      setTimeout(() => showTopic(next), REPLY_DELAY_MS);
       return true;
     },
+    recall: () => false,
     addTopic(name) {
       const trimmed = name.trim();
       if (trimmed === "") {
@@ -968,9 +1087,7 @@ export function fakeLink(
       ];
       setTimeout(() => {
         tell({ kind: "topics", list: topics, defaultUnread: false });
-        tell({ kind: "again" });
-        tell({ kind: "topic", topic: id });
-        tell({ kind: "live", at: Date.now() });
+        showTopic(id);
       }, REPLY_DELAY_MS);
       return true;
     },
@@ -978,6 +1095,9 @@ export function fakeLink(
       topics = topics.filter((item) => item.id !== id);
       setTimeout(() => {
         tell({ kind: "topics", list: topics, defaultUnread: false });
+        if (topic === id) {
+          showTopic(null);
+        }
       }, REPLY_DELAY_MS);
       return true;
     },
@@ -1066,6 +1186,24 @@ export function fakePairing(
 ): Pairing {
   let kept: readonly Pc[] = first === null ? [] : [first];
   let dropped = false;
+  const told: Told = new Map();
+
+  let forgot = false;
+
+  function recall(topic?: string | null): readonly LinkEvent[] | null {
+    if (topic !== undefined) {
+      const said = told.get(topic);
+      return said === undefined ? null : recalledFor(topic, said);
+    }
+    return pc.keeps === 0 || forgot
+      ? null
+      : recalledFor(
+          null,
+          sampleBacklog(pc.keeps).map((line, index) =>
+            backlogLine(line, String(index + 1), Date.now()),
+          ),
+        );
+  }
 
   function soon<T>(value: T): Promise<T> {
     return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
@@ -1074,6 +1212,12 @@ export function fakePairing(
   return {
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve(FAKE_SEAL),
+    recall,
+    forget() {
+      forgot = true;
+      told.clear();
+      return Promise.resolve();
+    },
     keep(pcs) {
       kept = pcs;
       return Promise.resolve();
@@ -1086,6 +1230,9 @@ export function fakePairing(
       );
     },
     open() {
+      if (pc.removed) {
+        return soon({ kind: "removed" });
+      }
       if (pc.away) {
         return soon({ kind: "failed", why: WAITS_IT_OUT });
       }
@@ -1099,6 +1246,7 @@ export function fakePairing(
           talk,
           dropped ? { ...pc, backlog: pc.backlog + pc.grows } : pc,
           after === null ? null : { after, done },
+          told,
         ),
         address: FAKE_ADDRESS,
       });

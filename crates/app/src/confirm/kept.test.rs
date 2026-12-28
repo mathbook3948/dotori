@@ -266,6 +266,23 @@ async fn a_card_waits_again_after_a_restart_and_its_call_runs_once_as_it_was_ask
 }
 
 #[tokio::test]
+async fn a_card_that_waits_again_can_be_answered_by_what_the_owner_said_since_it_was_first_shown() {
+    let store = store(HERE);
+    let id = pc(&store, HERE).asks(SEND).await;
+    let shown_by = dotori_core::clock::now_ms();
+    time::sleep(Duration::from_millis(20)).await;
+
+    let again = pc(&store, HERE);
+    again.asking.restore().await;
+
+    let waiting = again.asking.waiting_cards();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].id, id);
+    assert_eq!(waiting[0].input, call(SEND).input);
+    assert!(waiting[0].shown_ms <= shown_by, "{waiting:?} {shown_by}");
+}
+
+#[tokio::test]
 async fn a_card_the_window_still_shows_is_not_shown_twice() {
     let store = store(HERE);
     let mut pc = pc(&store, HERE);
