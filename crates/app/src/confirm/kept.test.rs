@@ -136,7 +136,7 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
-        runs: Box::new(|_, _| None),
+        runs: Box::new(|_, _| Box::pin(async { None })),
         connector: Arc::new(move |tool| {
             tool.contains("__")
                 .then(|| now.lock().expect("unpoisoned").clone())

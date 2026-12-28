@@ -191,6 +191,7 @@ impl Window {
         .await
     }
 
+    #[cfg(unix)]
     pub async fn asked_to_type(&mut self) -> u64 {
         self.until("a card that asks for a value", |event| match event {
             ToWindow::Form { id, .. } => Some(*id),

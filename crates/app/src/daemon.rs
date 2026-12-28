@@ -692,7 +692,10 @@ pub(crate) async fn serve(
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
-        runs: Box::new(move |by, topic| main_tools.allowed(by, topic)),
+        runs: Box::new(move |by, topic| {
+            let main_tools = Arc::clone(&main_tools);
+            Box::pin(async move { main_tools.allowed(&by, topic.as_deref()).await })
+        }),
         connector: {
             let (settings, scripts) = (home.settings(), Arc::clone(&script_connectors));
             Arc::new(move |tool| live::connector_of(&settings, &scripts, tool))

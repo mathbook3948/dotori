@@ -64,8 +64,8 @@ pub(super) const CHANGED: &str = "The owner allowed this call, but it failed: th
 
 fn went_away() -> String {
     format!(
-        "{CLOSED}, because the page or the window it was about went away when dotori stopped or \
-         moved to another PC. As far as this PC knows, dotori did nothing for it. Look at what is there now, and make the \
+        "{CLOSED}, because what it was about, a page, a window or the message that asked for it, \
+         went away when dotori stopped or moved to another PC, or since. As far as this PC knows, dotori did nothing for it. Look at what is there now, and make the \
          call again if it is still needed."
     )
 }
@@ -118,7 +118,8 @@ impl By {
     }
 }
 
-type Runs = Box<dyn Fn(&By, Option<&str>) -> Option<Arc<dyn Toolbox>> + Send + Sync>;
+type Runs =
+    Box<dyn Fn(By, Option<String>) -> BoxFuture<'static, Option<Arc<dyn Toolbox>>> + Send + Sync>;
 type Connector = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 type Words = Box<dyn Fn(ToolCall) -> BoxFuture<'static, ToolCall> + Send + Sync>;
 
@@ -417,7 +418,7 @@ impl Asking {
                         }
                         Some(By::Tools) => Some(Arc::clone(&self.inner)),
                         Some(By::Screen) | None => None,
-                        Some(by) => (book.runs)(&by, topic.as_deref()),
+                        Some(by) => (book.runs)(by, topic.clone()).await,
                     };
                     let Some(runs) = runs else {
                         self.close(book, end(went_away()));

@@ -115,8 +115,15 @@ pub(crate) const KIND_MEANING: &str =
 struct Spoke {
     channel: String,
     message: String,
+    #[serde(skip)]
     said: String,
     at_ms: i64,
+}
+
+impl Spoke {
+    fn by(&self) -> By {
+        By::Spoken(serde_json::to_string(self).unwrap_or_default())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -481,7 +488,7 @@ impl MainTools {
         spoke: Spoke,
     ) -> Result<ToolOutput, ToolError> {
         let name = call.name.as_str();
-        let by = By::Spoken(serde_json::to_string(&spoke).unwrap_or_default());
+        let by = spoke.by();
         let allowed = self.as_spoken(current_topic(), spoke);
         if JUDGED_AFTER_OUTSIDE.contains(&name) {
             let described = self
@@ -524,11 +531,15 @@ impl MainTools {
     }
 
     /// The tools that run a call the owner allowed in the conversation `topic`, for a card an
-    /// earlier main session showed.
-    pub(crate) fn allowed(&self, by: &By, topic: Option<&str>) -> Option<Arc<dyn Toolbox>> {
+    /// earlier main session showed. A message that is no longer in the record allows nothing.
+    pub(crate) async fn allowed(&self, by: &By, topic: Option<&str>) -> Option<Arc<dyn Toolbox>> {
         match by {
             By::Spoken(message) => {
-                let spoke = serde_json::from_str(message).ok()?;
+                let spoke: Spoke = serde_json::from_str(message).ok()?;
+                self.store
+                    .heard(&spoke.channel, &spoke.message)
+                    .await
+                    .ok()??;
                 Some(Arc::new(self.as_spoken(topic.map(str::to_owned), spoke)))
             }
             By::Connectors => self.connectors.as_ref().map(|tools| tools.allowed()),
