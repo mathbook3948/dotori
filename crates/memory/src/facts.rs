@@ -256,7 +256,7 @@ impl Memory {
             let vector = vector.filter(|(model, vector)| {
                 current.as_ref() == Some(model)
                     && graph
-                        .use_model(model)
+                        .name_first_model(model)
                         .and_then(|()| graph.ready_for_vectors(model, vector.len()))
                         .inspect_err(|error| {
                             eprintln!("dotori: a fact waits for its vector: {error}")

@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -117,9 +118,9 @@ impl Recall {
         }
     }
 
-    /// What to attach to the messages of `conversation`, the one of `topic`. The model is loaded first under its own
-    /// wait, then the lookups run together under one wait, and a lookup that fails or does not
-    /// end in time attaches nothing to its message.
+    /// What to attach to the messages of `conversation`, the one of `topic`. The model is loaded
+    /// first under its own wait, then the lookups run together under one wait, and a lookup that
+    /// fails or does not end in time attaches nothing to its message.
     pub(crate) async fn attach(
         &self,
         topic: Option<&str>,
@@ -147,10 +148,13 @@ impl Recall {
             .map(MessageRef::of)
             .collect();
         let present: HashSet<&MessageRef> = heard.iter().collect();
-        self.kept()
-            .entry(topic.clone())
-            .or_default()
-            .retain(|message, _| present.contains(message));
+        if let hash_map::Entry::Occupied(mut kept) = self.kept().entry(topic.clone()) {
+            kept.get_mut()
+                .retain(|message, _| present.contains(message));
+            if kept.get().is_empty() {
+                kept.remove();
+            }
+        }
         for (message, lookup) in lookups {
             let facts = match lookup.await {
                 Ok(Ok(Ok(facts))) => facts,

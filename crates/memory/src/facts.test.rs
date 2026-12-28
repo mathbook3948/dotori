@@ -1,5 +1,7 @@
 use std::sync::atomic::Ordering;
 
+use dotori_secret::Secret;
+
 use super::super::tests::config;
 use super::super::tests::embedded;
 use super::super::tests::embedding_api;
@@ -8,6 +10,8 @@ use super::super::tests::memory;
 use super::super::tests::record;
 use super::super::tests::rows;
 use super::*;
+use crate::Embedding;
+use crate::EmbeddingConfig;
 
 fn entity(kind: &str, name: &str) -> EntityName {
     EntityName {
@@ -433,6 +437,49 @@ async fn a_fact_kept_before_the_background_job_first_runs_is_near_at_once() {
         .expect("looked");
 
     assert_eq!(near.len(), 1);
+    assert_eq!(near[0].id, kept);
+}
+
+#[tokio::test]
+async fn a_fact_kept_after_the_embedding_changes_leaves_the_old_vectors_to_the_background_job() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let url = embedding_api(false).await;
+    let memory = embedded(config, url.clone());
+    while memory.fill_once().await.expect("filled") {}
+    let before = memory.embedder().expect("an embedder").name();
+    memory.use_embedding(Some(Embedding::Api(EmbeddingConfig {
+        base_url: url,
+        model: String::from("another"),
+        api_key: Some(Secret::new(String::from("key"))),
+        dimensions: None,
+    })));
+    let now = memory.embedder().expect("an embedder").name();
+    assert_ne!(before, now);
+
+    let kept = memory
+        .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
+        .await
+        .expect("added");
+    {
+        let mut state = memory.lock();
+        let graph = memory
+            .caught_up(&mut state)
+            .expect("open")
+            .expect("a graph");
+        assert_eq!(graph.meta().expect("meta").model, Some(before.clone()));
+        assert!(graph.any_vector(&before).expect("checked"));
+        assert!(!graph.any_vector(&now).expect("checked"));
+    }
+
+    while memory.fill_once().await.expect("filled") {}
+    let near = memory
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 5)
+        .await
+        .expect("looked");
     assert_eq!(near[0].id, kept);
 }
 
