@@ -400,6 +400,7 @@ impl Memory {
         let (records, facts, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
             let follows = !memory.writes(&state.part);
+            eprintln!("ZZ fill follows={follows} part={:?} at {}", state.part, facts::now_ms());
             if let Err(error) = memory.redo(&mut state) {
                 eprintln!("dotori: memory waits to write what another graph lost: {error}");
             }
@@ -417,6 +418,7 @@ impl Memory {
             }
             graph.use_model(&model)?;
             graph.use_chunking()?;
+            eprintln!("ZZ fill named the model at {}", facts::now_ms());
             if graph.any_vector(&model)? {
                 memory.ready_for(&model);
             }

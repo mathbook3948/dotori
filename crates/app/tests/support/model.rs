@@ -421,6 +421,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 if text.contains("<attached>") && text.contains(FACT) {
                     return to_owner(RECALLED);
                 }
+                eprintln!("ZZ no attached: {}", serde_json::to_string(&messages[messages.len().saturating_sub(6)..]).unwrap_or_default());
                 return call("search_memory", json!({ "query": "커피 아이스" }));
             }
             if said.text.contains("일정") {

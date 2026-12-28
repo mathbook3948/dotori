@@ -119,6 +119,7 @@ impl Recall {
     /// end in time attaches nothing to its message.
     pub(crate) async fn attach(&self, conversation: &[Entry], zone: &TimeZone) -> Vec<Attached> {
         let unseen = self.unseen(conversation);
+        eprintln!("ZZ attach {} entries, unseen {unseen:?}, kept {:?} at {}", conversation.len(), self.kept().iter().map(|(m, g)| (m.id.clone(), g.facts.len())).collect::<Vec<_>>(), dotori_core::clock::now_ms());
         let ready = if unseen.is_empty() {
             None
         } else {

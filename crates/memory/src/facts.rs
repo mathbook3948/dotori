@@ -253,7 +253,7 @@ impl Memory {
             let words = analyzer.terms(&fact.text).join(" ");
             let created_ms = now_ms();
             let vector = vector
-                .filter(|(model, vector)| graph.ready_for_vectors(model, vector.len()).is_ok());
+                .filter(|(model, vector)| { let r = graph.ready_for_vectors(model, vector.len()); eprintln!("ZZ put_fact ready_for_vectors {r:?} at {}", now_ms()); r.is_ok() });
             let id = graph.insert_fact(old.as_deref(), &fact, &words, vector, created_ms)?;
             if let Some(model) = memory.embedder().map(|embedder| embedder.name())
                 && graph.any_vector(&model)?
@@ -309,9 +309,11 @@ impl Memory {
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
         let Some(meaning) = self.meaning_of(&query).await else {
+            eprintln!("ZZ nearest: meaning not ready {said:?} at {}", now_ms());
             return Ok(Vec::new());
         };
         let wanted = meaning.wanted?;
+        eprintln!("ZZ nearest: {said:?} {wanted:?} at {}", now_ms());
         let near = self.embedder().and_then(|embedder| embedder.near());
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
@@ -336,6 +338,7 @@ impl Memory {
                 return Ok(Vec::new());
             };
             let found = graph.live_facts_by_meaning(model, wanted)?;
+            eprintln!("ZZ found {found:?}");
             let mut ids = graph.holding(found.into_iter().map(|(id, _)| id).collect())?;
             ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             return graph.found_facts(&ids);
