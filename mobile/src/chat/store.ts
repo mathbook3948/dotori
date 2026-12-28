@@ -279,6 +279,7 @@ const EMPTY: Chat = {
   defaultUnread: false,
 };
 
+export const STOP_WAIT_MS = 15_000;
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
 export const GLOW_MS =
   GLOW_WAIT_MS + Number.parseInt(tokens.motion.settle.duration, 10);
@@ -308,9 +309,11 @@ export function chatStore(
   glowFor = GLOW_MS,
   back: Back | null = null,
   dismiss: () => void = () => {},
+  stopFor = STOP_WAIT_MS,
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
+  const stops = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let heard: { readonly remove: () => void } | null = null;
@@ -456,6 +459,13 @@ export function chatStore(
     });
   }
 
+  function notStopping(id: string) {
+    const stoppingJobs = withoutStopping(chat.stoppingJobs, id);
+    if (stoppingJobs !== chat.stoppingJobs) {
+      change({ ...chat, stoppingJobs });
+    }
+  }
+
   function heardJob(news: JobNow) {
     const prior = chat.jobs.get(news.id);
     const restarted = prior !== undefined && news.started > prior.started;
@@ -553,10 +563,7 @@ export function chatStore(
     } else if (event.kind === "jobNow") {
       heardJob(event.now);
     } else if (event.kind === "jobStopFailed") {
-      const stoppingJobs = withoutStopping(chat.stoppingJobs, event.id);
-      if (stoppingJobs !== chat.stoppingJobs) {
-        change({ ...chat, stoppingJobs });
-      }
+      notStopping(event.id);
     } else if (event.kind === "named") {
       change({
         ...chat,
@@ -786,6 +793,14 @@ export function chatStore(
       if (chat.stoppingJobs.has(id) || !link.stopJob(id)) {
         return;
       }
+      clearTimeout(stops.get(id));
+      stops.set(
+        id,
+        setTimeout(() => {
+          stops.delete(id);
+          notStopping(id);
+        }, stopFor),
+      );
       change({
         ...chat,
         stoppingJobs: new Set([...chat.stoppingJobs, id]),

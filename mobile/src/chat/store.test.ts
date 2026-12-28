@@ -972,6 +972,29 @@ test("a job opens in its sheet and closes", () => {
   expect(store.snapshot().opened).toBeNull();
 });
 
+test("a stop that a PC never answers brings the stop button back", async () => {
+  const fake = recordingLink();
+  const store = chatStore(
+    fake.link,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    20,
+  );
+  const leave = store.subscribe(() => {});
+  fake.send({
+    kind: "job",
+    job: { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null },
+  });
+
+  store.stopJob("j1");
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+  await Bun.sleep(60);
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(false);
+  leave();
+});
+
 test("stopping a job sends once, marks stopping, and clears once stopped", () => {
   const fake = recordingLink();
   const store = chatStore(fake.link);
