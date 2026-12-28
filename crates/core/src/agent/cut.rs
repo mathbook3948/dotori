@@ -24,6 +24,10 @@ pub(crate) const HELD_AT_STOP: &str = "held back until the calls beside it were 
 pub(crate) const STOPS_DOTORI: &str = "dotori stopped again and again while the calls of this \
     turn ran";
 
+/// Why words were not sent when the main session moved to another PC before they went out. The
+/// model hears of them there and says them again.
+pub const MOVED: &str = "the assistant moved to another PC before these words went out";
+
 fn last_reply(conversation: &[Entry]) -> Option<(usize, &[Action], usize)> {
     conversation
         .iter()
@@ -92,6 +96,7 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
         let owed = match entry {
             Entry::Heard { .. } | Entry::Unsent { .. } => true,
             Entry::ModelFailed { .. } => return false,
+            Entry::DeliveryFailed { detail, .. } => detail == MOVED,
             Entry::SubSessionReturned { outcome, .. } => !closed_before(outcome),
             Entry::ToolReturned { call, result } => reply
                 .and_then(|(_, actions, _)| {
@@ -117,7 +122,7 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
     })
 }
 
-fn called(action: &Action) -> Option<&ToolCall> {
+pub(super) fn called(action: &Action) -> Option<&ToolCall> {
     match action {
         Action::UseTool(call) => Some(call),
         _ => None,

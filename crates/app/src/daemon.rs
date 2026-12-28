@@ -988,6 +988,7 @@ pub(crate) async fn serve(
             .map_err(|error| error.to_string())?;
         handoff.serve(Some(agent.returns()));
         route.retries_to(agent.retries());
+        route.takeovers_to(agent.takeovers()).await;
         *forget_agent.lock().expect("unpoisoned") = Some(agent.forgets());
         if linked.is_some() {
             eprintln!("dotori: this PC runs the assistant now");
@@ -1007,7 +1008,7 @@ pub(crate) async fn serve(
                 agent.shutdown().await;
                 handoff.stop_all();
             }
-            Ended::Lost => agent.hand_off().await,
+            Ended::Lost => route.leave(agent.hand_off().await).await,
         }
         asking.let_go();
         for outcome in decision.unheard().await {

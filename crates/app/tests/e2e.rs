@@ -1483,3 +1483,51 @@ async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
     there.decide(card, true).await;
     there.reply(model::ROUTINE_ALLOWED).await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let first = home("words-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let first_running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    Window::open(&first).await.greeted().await;
+    let later = home("words-later");
+    let later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on one assistant", || {
+        settled(&first, &later)
+    })
+    .await;
+    let (main, home, other) = if holds_main(&first) {
+        (&first_running, &first, &later)
+    } else {
+        (&later_running, &later, &first)
+    };
+    let mut window = Window::open(home).await;
+    ready(&mut window).await;
+
+    signal(main, "-STOP");
+    until("the other PC takes the assistant over", || {
+        holds_main(other)
+    })
+    .await;
+    window.say("안녕").await;
+    signal(main, "-CONT");
+
+    window.reply(model::OTHER).await;
+}

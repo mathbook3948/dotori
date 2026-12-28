@@ -13,6 +13,7 @@ use crate::agent::ids::Ids;
 use crate::agent::ids::SubSessionId;
 use crate::agent::ids::SummaryId;
 use crate::agent::ids::ToolRunId;
+use crate::agent::left::Left;
 use crate::agent::threads::Threads;
 use crate::carried::Reason;
 use crate::carried::Room;
@@ -161,6 +162,14 @@ impl AgentState {
             .iter()
             .filter(|(_, ts)| owed(&ts.conversation, toolbox))
             .map(|(topic, _)| topic.clone())
+            .collect()
+    }
+
+    /// The turns the model did not have its say in, for another agent to go on with.
+    pub(crate) fn left(&self, toolbox: &dyn Toolbox) -> Vec<Left> {
+        self.owed(toolbox)
+            .into_iter()
+            .filter_map(|topic| Some(Left::of(&topic, self.topic(&topic)?)))
             .collect()
     }
 

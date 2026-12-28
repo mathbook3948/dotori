@@ -7,6 +7,8 @@ mod inbox;
 mod ports;
 mod shell;
 
+pub use crate::agent::Left;
+pub use crate::agent::MOVED;
 pub use config::AgentConfig;
 pub use config::ConfigError;
 pub(crate) use config::Wiring;
@@ -16,4 +18,5 @@ pub use handle::Forgets;
 pub use handle::Retries;
 pub use handle::Returns;
 pub use handle::SpawnError;
+pub use handle::Takeovers;
 pub use ports::Ports;

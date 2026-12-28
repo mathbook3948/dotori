@@ -16,6 +16,7 @@ use crate::agent::CallId;
 use crate::agent::Effect;
 use crate::agent::Event;
 use crate::agent::GatherId;
+use crate::agent::Left;
 use crate::agent::SummaryId;
 use crate::agent::step;
 use crate::channel::AppWindow;
@@ -67,6 +68,7 @@ pub(crate) struct Shell {
     gathering: HashMap<Option<String>, (GatherId, Instant)>,
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
+    keepers: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
     summaries: HashMap<SummaryId, AbortHandle>,
     sent: HashMap<Option<String>, Instant>,
@@ -117,9 +119,10 @@ impl Shell {
     ) -> Self {
         let mut tasks = JoinSet::new();
         let mut senders = JoinSet::new();
-        let shows = spawn_show_worker(&mut senders, Arc::clone(&ports.app));
+        let mut keepers = JoinSet::new();
+        let shows = spawn_show_worker(&mut keepers, Arc::clone(&ports.app));
         let window = Arc::clone(&ports.app);
-        let records = spawn_record_writer(&mut senders, ports.records);
+        let records = spawn_record_writer(&mut keepers, ports.records);
         let app: Arc<dyn Channel> = ports.app;
         let mut outboxes = HashMap::new();
         for channel in std::iter::once(app).chain(ports.channels) {
@@ -149,6 +152,7 @@ impl Shell {
             gathering: HashMap::new(),
             tasks,
             senders,
+            keepers,
             model_calls: HashMap::new(),
             summaries: HashMap::new(),
             sent: HashMap::new(),
@@ -157,7 +161,8 @@ impl Shell {
         }
     }
 
-    pub(crate) async fn run(mut self, mut state: AgentState) {
+    /// Runs until told to stop, and gives the turns that stopped before the model had its say.
+    pub(crate) async fn run(mut self, mut state: AgentState) -> Vec<Left> {
         'events: while let Some(event) = self.rx.recv().await {
             let before_card = match &event {
                 Event::DeliveryDone {
@@ -182,11 +187,8 @@ impl Shell {
             }
             state.room = self.model.room();
             let effects = step(&mut state, event);
-            for (topic, ts) in &mut state.topics {
-                if ts.flushed < ts.conversation.len() {
-                    self.record(topic, &ts.conversation[ts.flushed..]);
-                    ts.flushed = ts.conversation.len();
-                }
+            self.record_new(&mut state);
+            for (topic, ts) in &state.topics {
                 let busy = ts.working();
                 self.tell_working(topic, busy);
                 self.wait_for_quiet(topic, busy);
@@ -202,7 +204,7 @@ impl Shell {
             }
             while self.tasks.try_join_next().is_some() {}
         }
-        self.stop().await;
+        self.stop(state).await
     }
 
     fn tell_working(&mut self, topic: &Option<String>, busy: bool) {
@@ -240,7 +242,7 @@ impl Shell {
         self.quiet.insert(topic.clone(), handle);
     }
 
-    async fn stop(mut self) {
+    async fn stop(mut self, mut state: AgentState) -> Vec<Left> {
         let busy_topics: Vec<Option<String>> = self
             .working
             .iter()
@@ -250,20 +252,55 @@ impl Shell {
         for topic in busy_topics {
             self.tell_working(&topic, false);
         }
-        self.rx.close();
-        self.acks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
-        drop(self.outboxes);
-        drop(self.shows);
-        drop(self.records);
+        self.outboxes.clear();
         let _ = time::timeout(self.tool_timeout, async {
-            while self.senders.join_next().await.is_some() {}
+            loop {
+                tokio::select! {
+                    sent = self.senders.join_next() => if sent.is_none() { break },
+                    Some(event) = self.rx.recv() => self.take_last(&mut state, event),
+                }
+            }
         })
         .await;
         self.senders.shutdown().await;
         self.tasks.shutdown().await;
+        self.rx.close();
+        while let Some(event) = self.rx.recv().await {
+            self.take_last(&mut state, event);
+        }
+        self.acks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+        self.record_new(&mut state);
+        drop(self.shows);
+        drop(self.records);
+        let _ = time::timeout(self.tool_timeout, async {
+            while self.keepers.join_next().await.is_some() {}
+        })
+        .await;
+        self.keepers.shutdown().await;
+        state.left(self.toolbox.as_ref())
+    }
+
+    fn take_last(&self, state: &mut AgentState, event: Event) {
+        if !matches!(event, Event::Received { .. } | Event::DeliveryDone { .. }) {
+            return;
+        }
+        for effect in step(state, event) {
+            if let Effect::Show(traffic) = effect {
+                let _ = self.shows.send(ToShow::Traffic(traffic));
+            }
+        }
+    }
+
+    fn record_new(&self, state: &mut AgentState) {
+        for (topic, ts) in &mut state.topics {
+            if ts.flushed < ts.conversation.len() {
+                self.record(topic, &ts.conversation[ts.flushed..]);
+                ts.flushed = ts.conversation.len();
+            }
+        }
     }
 
     pub(crate) fn record(&self, topic: &Option<String>, entries: &[Entry]) {

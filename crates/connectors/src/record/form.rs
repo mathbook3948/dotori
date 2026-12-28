@@ -289,6 +289,15 @@ impl Line {
         }
     }
 
+    /// Names `pc` as where the files of a message are that names none, for another PC to read.
+    pub(crate) fn files_on(&mut self, pc: &str) {
+        if let EntryForm::Heard { message, .. } = &mut self.entry {
+            for file in &mut message.attachments {
+                file.on(pc);
+            }
+        }
+    }
+
     pub(crate) fn at_ms(&self) -> u64 {
         self.at_ms
     }
