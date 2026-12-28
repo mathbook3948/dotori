@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::Context;
+use gpui::Div;
 use gpui::Modifiers;
 use gpui::Render;
 use gpui::TestAppContext;
@@ -195,6 +196,48 @@ fn a_line_whose_width_falls_between_display_pixels_stays_one_line(cx: &mut TestA
         end.origin.y, first.origin.y,
         "the last piece stays on the line"
     );
+}
+
+struct Replies;
+
+impl Render for Replies {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let piece = |width: f32, height: f32| div().flex_none().w(px(width)).h(px(height));
+        let bubble = |name: &'static str, pieces: [Div; 2]| {
+            hug(
+                name,
+                name,
+                Edge::Start,
+                div()
+                    .debug_selector(move || String::from(name))
+                    .px(px(10.))
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .gap_x(px(SPACE))
+                    .children(pieces.map(placed)),
+            )
+            .filling_once_wrapped()
+        };
+        div()
+            .w(px(400.))
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(bubble("line", [piece(100., 20.), piece(90., 14.)]))
+            .child(bubble("wrapped", [piece(200., 20.), piece(190., 14.)]))
+    }
+}
+
+#[gpui::test]
+fn a_filling_bubble_takes_its_room_once_it_wraps_and_hugs_one_line(cx: &mut TestAppContext) {
+    let (_view, cx) = cx.add_window_view(|_, _| Replies);
+    cx.run_until_parked();
+    let line = cx.debug_bounds("line").expect("the line is drawn");
+    assert_eq!(line.size.width, px(10. + 194. + 10.));
+    let wrapped = cx.debug_bounds("wrapped").expect("the bubble is drawn");
+    assert_eq!(wrapped.size.width, px(400.));
+    assert_eq!(wrapped.size.height, px(34.));
 }
 
 struct Rounded;

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Run, Word } from "../link/link";
 import { plainBlocks } from "../link/blocks";
 import { SAMPLE_BLOCKS } from "../link/sample";
-import { drawnOf, type Written } from "./drawn";
+import { drawnOf, isOneLine, type Written } from "./drawn";
 import { keptTogether } from "./keep";
 
 test("words are drawn with the spaces between them", () => {
@@ -186,4 +186,64 @@ test("a row with fewer cells than the head is filled with empty ones", () => {
 test("lists deeper than two stay at the second indent", () => {
   const drawn = drawnOf([{ kind: "item", depth: 4, mark: "•", words: [] }]);
   expect(drawn[0]?.kind === "item" ? drawn[0].indent : null).toBe(2);
+});
+
+function sharesIn(...rows: readonly string[][]): readonly number[] {
+  const cells = rows.map((row) =>
+    row.map((text): Word[] =>
+      text.split(" ").map((word) => [
+        {
+          text: word,
+          bold: false,
+          italic: false,
+          strike: false,
+          code: false,
+        },
+      ]),
+    ),
+  );
+  const [head = [], ...under] = cells;
+  const [table] = drawnOf([
+    { kind: "table", columns: head.map(() => "start"), head, rows: under },
+  ]);
+  const shares =
+    table?.kind === "table"
+      ? table.rows.map((row) => row.cells.map((cell) => cell.share))
+      : [];
+  for (const row of shares) {
+    expect(row).toEqual(shares[0] ?? []);
+  }
+  return shares[0] ?? [];
+}
+
+test("a table's columns share its width by their longest cells", () => {
+  const [name = 0, price = 0] = sharesIn(
+    ["이름", "값"],
+    ["수목원온실", "무료"],
+  );
+  expect(name).toBe(5);
+  expect(price).toBe(2);
+});
+
+test("emoji and rare Hanzi count as wide as Hangul", () => {
+  const [emoji = 0, hanzi = 0, hangul = 0] = sharesIn(
+    ["표", "표", "표"],
+    ["🌿🌿🌿", "𠀀𠀀𠀀", "수목원"],
+  );
+  expect(emoji).toBe(hangul);
+  expect(hanzi).toBe(hangul);
+});
+
+test("a long column leaves the short ones what they need", () => {
+  const long = "가".repeat(60);
+  const [short = 0, first = 0, second = 0] = sharesIn(["구분", long, long]);
+  expect(short).toBe(2);
+  expect(first).toBe(second);
+  expect(first).toBeLessThan(10);
+});
+
+test("one paragraph is one line, and a list, a table or code is not", () => {
+  expect(isOneLine(plainBlocks("네, 했어요."))).toBe(true);
+  expect(isOneLine(SAMPLE_BLOCKS)).toBe(false);
+  expect(isOneLine([{ kind: "code", lines: ["a"] }])).toBe(false);
 });

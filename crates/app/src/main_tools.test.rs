@@ -728,13 +728,15 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let seen = Arc::new(Seen(Mutex::new(None)));
     let turn = Arc::new(OwnerTurn::default());
     let instructions = Arc::new(Attach::new(settings.clone()));
+    let judge = Arc::new(crate::judge::Judge::new(
+        Arc::clone(&seen) as Arc<dyn Model>,
+        Arc::clone(&instructions),
+        dotori_reach::Reach::here(None),
+        folder.clone(),
+    ));
     let model = MainModel {
-        judge: Arc::new(crate::judge::Judge::new(
-            Arc::clone(&seen) as Arc<dyn Model>,
-            Arc::clone(&instructions),
-            dotori_reach::Reach::here(None),
-            folder.clone(),
-        )),
+        outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
+        judge,
         model: Arc::clone(&seen) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions: Arc::clone(&instructions),
@@ -1976,13 +1978,15 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
     let settings = folder.join("settings.sqlite3");
     let reply = Arc::new(Reply(Mutex::new(Vec::new())));
     let instructions = Arc::new(Attach::new(settings));
+    let judge = Arc::new(crate::judge::Judge::new(
+        Arc::clone(&reply) as Arc<dyn Model>,
+        Arc::clone(&instructions),
+        dotori_reach::Reach::here(None),
+        folder.clone(),
+    ));
     let model = MainModel {
-        judge: Arc::new(crate::judge::Judge::new(
-            Arc::clone(&reply) as Arc<dyn Model>,
-            Arc::clone(&instructions),
-            dotori_reach::Reach::here(None),
-            folder.clone(),
-        )),
+        outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
+        judge,
         model: Arc::clone(&reply) as Arc<dyn Model>,
         turn: Arc::new(OwnerTurn::default()),
         instructions,
@@ -2340,4 +2344,27 @@ fn the_owners_own_words_go_along_with_what_is_passed_on() {
         said_on(routines::ROUTINE, "r", Role::Routine),
     ];
     assert!(ids(&routine).is_empty());
+}
+
+#[tokio::test]
+async fn a_kept_card_holds_none_of_the_owners_words_and_a_forgotten_message_allows_nothing() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    let message = heard(Role::Owner);
+    kept(&tools, message.clone()).await;
+    tools.turn.heard(None, &[message]);
+
+    let by = tools.turn.spoke().expect("the owner spoke").by();
+    assert!(!format!("{by:?}").contains("생일"));
+    assert!(tools.allowed(&by, None).await.is_some());
+
+    let id = tools.store.heard("app", "m").await.expect("read");
+    let forgotten = vec![id.expect("kept")];
+    tools
+        .store
+        .forget(forgotten, Vec::new())
+        .await
+        .expect("forgot");
+    assert!(tools.allowed(&by, None).await.is_none());
+    let _ = std::fs::remove_dir_all(folder);
 }

@@ -5,7 +5,7 @@
     "scheme": "dotori",
     "userInterfaceStyle": "automatic",
     "plugins": [
-      "expo-router",
+      ["expo-router", { "asyncRoutes": false }],
       [
         "expo-font",
         {

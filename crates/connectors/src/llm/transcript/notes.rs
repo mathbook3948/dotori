@@ -108,9 +108,10 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             detail.as_deref().unwrap_or("It stopped without an error."),
         ),
         Entry::Unsent { text } => format!("{UNSENT}\n{}", tagged("unsent", &[], &clip(text))),
-        Entry::Acted { .. } | Entry::ToolReturned { .. } | Entry::Summarized { .. } => {
-            String::new()
-        }
+        Entry::Acted { .. }
+        | Entry::ToolReturned { .. }
+        | Entry::Summarized { .. }
+        | Entry::Card(_) => String::new(),
     }
 }
 

@@ -25,3 +25,8 @@
 {"at_ms":1700000000123,"entry":{"kind":"tool_returned","call":"toolu_4","result":{"ok":"a card asks the owner"},"waits_for_owner":true,"next":"Do not mention the card."}}
 {"at_ms":1700000000123,"entry":{"kind":"sub_task_returned","spec":{"id":"0192f0c8-0000-7000-8000-0000000000aa","title":"Build","brief":"Build \"it\"\nnow.","folder":"/home/me/project","provider":"0192f0c8-0000-7000-8000-000000000001","pc":"work-pc-key","job":"0192f0c8-0000-7000-8000-000000000099","session":"sess-prev"},"result":{"failed":"stopped"},"stopped":true}}
 {"at_ms":1700000000123,"entry":{"kind":"heard","thread":5,"message":{"id":"topic-1-h1","channel":"topic","place":"req:default:dev:1","sender_id":"topic","sender_name":"topic:dotori","owner":true,"content":"로그인 버그 고치기","audience":{"kind":"owner"},"owner_said":[{"channel":"app","message":"m0","text":"개발에 넘겨 줘","at":1699999999000}]}}}
+{"at_ms":1700000000123,"entry":{"kind":"card","step":"asked","card":71,"call":"toolu_4","tool":"mail__send","input":"{\"to\":\"a@example.com\"}","by":"tools","with":"m1","to":"0f","origin":{"channel":"slack","place":"C1","owner":"Kim","audience":{"kind":"owner"}},"pc":"work-pc-key"}}
+{"at_ms":1700000000123,"entry":{"kind":"card","step":"posted","card":71,"channel":"slack","room":"D1","message":"1700.1","tag":"00ff","answers":true}}
+{"at_ms":1700000000123,"entry":{"kind":"card","step":"answered","card":71,"ok":true,"app_wide":true}}
+{"at_ms":1700000000123,"entry":{"kind":"card","step":"done","card":71,"text":"sent"}}
+{"at_ms":1700000000123,"entry":{"kind":"card","step":"passed","card":71,"to":"home-pc-key"}}

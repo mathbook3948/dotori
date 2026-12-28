@@ -269,6 +269,47 @@ test("connectors store subscribes, merges icons, tracks pending saves, and handl
   expect(sent.length).toBe(countBeforeStop);
 });
 
+test("the answer to a refresh asked before a save neither saves it nor hides why it was refused", () => {
+  const { link, emit } = harness();
+  const store = connectorsStore(link);
+  store.subscribe(() => {});
+  store.refresh();
+  let saved = 0;
+  store.addMcp(
+    {
+      preset: "zapier",
+      name: "zapier",
+      byProgram: false,
+      address: "https://mcp.zapier.com/api/mcp/mcp",
+      program: "",
+      args: "",
+      token: "",
+      ask: "auto",
+    },
+    () => {
+      saved += 1;
+    },
+  );
+
+  emit({ kind: "connectors", list: SAMPLE });
+  emit({ kind: "connectors", list: SAMPLE });
+  expect(saved).toBe(0);
+  expect(store.snapshot().saving).toBe(ADD_ITEM);
+
+  store.refresh();
+  emit({
+    kind: "connectors",
+    list: {
+      ...SAMPLE,
+      note: { item: ADD_ITEM, field: "token", text: "Needs token" },
+    },
+  });
+  expect(saved).toBe(0);
+  expect(store.snapshot().saving).toBeNull();
+  emit({ kind: "connectors", list: SAMPLE });
+  expect(store.snapshot().list?.note?.field).toBe("token");
+});
+
 test("shownConnectors and shownPresets filter multi-word queries and shortUrl formats https URLs", () => {
   expect(shownConnectors(SAMPLE.items, "git data").map((i) => i.id)).toEqual([
     "mcp:github",
