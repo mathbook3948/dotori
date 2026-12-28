@@ -23,6 +23,9 @@ use crate::runtime::shell::Acks;
 use crate::runtime::shell::Shell;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::ToolCallId;
+use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 
@@ -63,8 +66,15 @@ impl Agent {
                 .collect(),
             config.seen_capacity,
         );
-        let mut state =
-            AgentState::resume(wiring, config.seen_capacity, marked, running, pc.as_deref());
+        let mut state = AgentState::resume(
+            wiring,
+            config.seen_capacity,
+            marked,
+            running,
+            pc.as_deref(),
+            ports.toolbox.as_ref(),
+        );
+        let owed = state.owed(ports.toolbox.as_ref());
         let (tx, rx) = mpsc::channel(config.queue_capacity.get());
         let acks = Acks::default();
         let shell = Shell::start(
@@ -81,7 +91,7 @@ impl Agent {
                 ts.flushed = ts.conversation.len();
             }
         }
-        let _ = tx.send(Event::Resumed).await;
+        let _ = tx.send(Event::Resumed { owed }).await;
         let done = tokio::spawn(shell.run(state));
         Ok(Self { tx, done, acks })
     }
@@ -132,7 +142,7 @@ impl Agent {
     }
 }
 
-/// Takes results of sub-sessions into a running agent, which records them and goes on.
+/// Takes results of work that runs outside the agent into a running agent, which records them and goes on.
 #[derive(Clone, Debug)]
 pub struct Returns {
     tx: mpsc::Sender<Event>,
@@ -149,24 +159,41 @@ impl Returns {
         session: Option<String>,
         record: bool,
     ) -> Delivered {
+        self.hand_in(|ack| Event::SubSessionReturned {
+            spec,
+            outcome,
+            session,
+            record,
+            ack,
+        })
+        .await
+    }
+
+    /// Gives the agent what came of a tool call that the PC which ran the main session before
+    /// finished and recorded only after the main session moved here.
+    pub async fn deliver_late(
+        &self,
+        topic: Option<String>,
+        call: ToolCallId,
+        result: Result<ToolOutput, ToolError>,
+    ) -> Delivered {
+        self.hand_in(|ack| Event::ReturnedLate {
+            topic,
+            call,
+            result,
+            ack,
+        })
+        .await
+    }
+
+    async fn hand_in(&self, event: impl FnOnce(u64) -> Event) -> Delivered {
         let (waiting, taken) = oneshot::channel();
         let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
         self.acks
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(ack, waiting);
-        if self
-            .tx
-            .send(Event::SubSessionReturned {
-                spec,
-                outcome,
-                session,
-                record,
-                ack,
-            })
-            .await
-            .is_err()
-        {
+        if self.tx.send(event(ack)).await.is_err() {
             self.acks
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -211,7 +238,7 @@ impl Retries {
 pub enum Delivered {
     /// The agent recorded it, or showed it when it was recorded already, and goes on.
     Taken,
-    /// No delegation of that sub-session is open, so it was not taken.
+    /// Nothing waits for that result, so it was not taken.
     NotOpen,
     /// The agent is gone or stopping, so another may take it later.
     Gone,

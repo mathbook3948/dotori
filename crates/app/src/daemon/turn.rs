@@ -93,7 +93,8 @@ impl Turn {
                         }),
                     },
                 )
-                .with_topics(Arc::clone(&self.topics)),
+                .with_topics(Arc::clone(&self.topics))
+                .with_model(Arc::clone(&self.model)),
             ) as Arc<dyn Channel>,
             false,
         ));

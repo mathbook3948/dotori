@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
@@ -27,6 +28,16 @@ pub struct Copied {
     pub id: String,
     pub device: String,
     pub line: String,
+}
+
+impl Copied {
+    /// The record this holds, or none when this dotori cannot read it.
+    pub fn record(&self) -> Option<Record> {
+        serde_json::from_str::<Line>(&self.line)
+            .ok()?
+            .into_record()
+            .ok()
+    }
 }
 
 impl SqliteStore {

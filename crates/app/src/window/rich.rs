@@ -47,6 +47,9 @@ use crate::window::select::Joint;
 use crate::window::select::Pen;
 use crate::window::spaced;
 use crate::window::theme::Theme;
+use crate::window::wheel::Sideways;
+use crate::window::wheel::Wheel;
+use crate::window::wheel::sideways;
 
 /// A reply drawn block by block, its words drawn by `pen` so the owner can select them.
 ///
@@ -55,8 +58,8 @@ use crate::window::theme::Theme;
 /// and no less than its longest word, so short columns stay on one line and what they leave goes
 /// to the columns of longer text. Widths are measured when the table is laid out, in the text
 /// style around it. A table wider than the reply scrolls sideways out to the bubble's edges, so
-/// the columns it hides are cut off at an edge and show that they go on. Copied, its cells are
-/// parted by tabs and its rows by lines.
+/// the columns it hides are cut off at an edge, and a bar under its last row shows how much of
+/// it is in sight and moves it. Copied, its cells are parted by tabs and its rows by lines.
 ///
 /// A fenced code block keeps a strip along its right for its copy button, so the code never
 /// runs under it. The button shows while the pointer is on the block or the keys reached it,
@@ -272,13 +275,19 @@ impl Element for Table {
         (&self.words, style.font(), size.to_bits(), scale.to_bits()).hash(&mut hasher);
         let content = hasher.finish();
         let id = id.expect("a table has an id");
-        let measured = window.with_element_state(id, |kept: Option<Columns>, window| {
-            let columns = kept
-                .filter(|kept| kept.content == content)
+        let kept = window.with_element_state(id, |kept: Option<Kept>, window| {
+            let (columns, wheel) = match kept {
+                Some(Kept { columns, wheel }) => (Some(columns), wheel),
+                None => (None, Wheel::sideways()),
+            };
+            let columns = columns
+                .filter(|columns| columns.content == content)
                 .unwrap_or_else(|| Columns::measure(content, &self.words, count, window));
-            (columns.clone(), columns)
+            let kept = Kept { columns, wheel };
+            (kept.clone(), kept)
         });
-        let Columns { wide, least, .. } = measured;
+        let Kept { columns, wheel } = kept;
+        let Columns { wide, least, .. } = columns;
         let pad = |column: usize| {
             let gap = f32::from(px(CELL_GAP / 2.));
             let before = if column == 0 { 0. } else { gap };
@@ -327,21 +336,19 @@ impl Element for Table {
                     shell.child(rest)
                 })
             });
-        let mut scroller = div()
-            .id(("table", self.id))
-            .mx(px(-REPLY_PAD))
-            .overflow_x_scroll();
-        scroller.style().restrict_scroll_to_axis = Some(true);
-        let rows = div()
-            .px(px(REPLY_PAD))
-            .min_w(px(least_after[0]) + px(2. * REPLY_PAD))
-            .children(rows);
+        let needs = px(least_after[0]) + px(2. * REPLY_PAD);
+        let rows = div().px(px(REPLY_PAD)).min_w(needs).children(rows);
         let mut shown = placed(
             div()
                 .my(px(4.))
                 .w(px(wide_after[0]))
                 .max_w(relative(1.))
-                .child(scroller.child(rows)),
+                .child(
+                    div()
+                        .mx(px(-REPLY_PAD))
+                        .child(sideways(("table", self.id), &wheel).child(rows))
+                        .child(wheel.bar_below(needs)),
+                ),
         )
         .into_any_element();
         let layout = shown.request_layout(window, cx);
@@ -377,6 +384,12 @@ impl Element for Table {
             shown.paint(window, cx);
         }
     }
+}
+
+#[derive(Clone)]
+struct Kept {
+    columns: Columns,
+    wheel: Wheel<Sideways>,
 }
 
 #[derive(Clone)]

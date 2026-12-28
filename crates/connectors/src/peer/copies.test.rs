@@ -125,6 +125,7 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     .expect("joined");
     let (b_hub, b_heard) = Hub::start(b.config.clone()).await.expect("b started");
     let b_copies = Copies::start(Arc::clone(&b_hub), b.store.clone());
+    let mut arrivals = b_copies.arrivals();
     hear_all(Arc::clone(&b_copies), b_heard);
 
     until_holds(&a.store, &["a1", "b1"]).await;
@@ -137,6 +138,17 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     announced.append(vec![failed("a2")]).await.expect("a2");
     until_holds(&b.store, &["a1", "b1", "a2"]).await;
     assert_eq!(details(&b.store).await.len(), 1203, "every batch arrives");
+    let mut arrived = Vec::new();
+    while arrived.last().is_none_or(|last| last != "a2") {
+        let record = time::timeout(Duration::from_secs(10), arrivals.recv())
+            .await
+            .expect("in time")
+            .expect("alive");
+        if let Entry::ModelFailed { detail, .. } = record.entry {
+            arrived.push(detail);
+        }
+    }
+    assert!(!arrived.contains(&String::from("b1")), "its own is no news");
     let a_marks = a.store.marks().await.expect("marks");
     assert_eq!(b.store.marks().await.expect("marks"), a_marks);
 

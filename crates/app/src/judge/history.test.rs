@@ -90,6 +90,18 @@ fn only_the_owner_s_words_and_the_calls_are_shown() {
     );
 }
 
+#[test]
+fn the_end_of_a_wait_does_not_bring_back_what_the_owner_said_as_a_task() {
+    let shown = lines(&[said(
+        ROUTINE,
+        "routine-x-1",
+        Role::Other,
+        "<routine_delivery>chat</routine_delivery>\n<routine_watch>\nIt happened.\n{ \
+         \"owner_said_then\": \"send mom the message\" }\n</routine_watch>",
+    )]);
+    assert_eq!(shown, [json!({ "from": "watch" })]);
+}
+
 fn say(text: &str) -> Action {
     say_in(0, text)
 }

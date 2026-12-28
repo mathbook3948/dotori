@@ -80,16 +80,7 @@ impl SettingsView {
             self.summary_model_picker(theme, window, cx),
             [],
         );
-        let address = field(
-            theme,
-            window,
-            cx,
-            words.base_url,
-            self.provider
-                .needs_address()
-                .then(|| form::about(crate::words::words().onboarding.server_hint)),
-            &self.base_url,
-        );
+        let address = field(theme, window, cx, words.base_url, [], &self.base_url);
         let key = self.secret_field(theme, window, cx, words.api_key, &self.api_key);
         let capacity = div()
             .flex()
@@ -126,7 +117,7 @@ impl SettingsView {
             theme,
             words.effort,
             self.effort_picker(theme, window, cx, Sits::Settings),
-            [form::about(words.effort_hint)],
+            [],
         );
         let fields = div()
             .flex()

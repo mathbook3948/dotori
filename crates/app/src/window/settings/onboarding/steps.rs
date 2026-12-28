@@ -115,14 +115,9 @@ impl SettingsView {
             )
         };
         let intro = match chosen {
-            Provider::Anthropic => key_intro((words.key_use)(), KEYS_PAGE),
-            Provider::Openai => key_intro((words.openai_key_use)(), OPENAI_KEYS_PAGE),
-            Provider::OpenaiCompatible => div()
-                .mb_4()
-                .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(theme.muted)
-                .child(prose(words.server_hint)),
+            Provider::Anthropic => Some(key_intro((words.key_use)(), KEYS_PAGE)),
+            Provider::Openai => Some(key_intro((words.openai_key_use)(), OPENAI_KEYS_PAGE)),
+            Provider::OpenaiCompatible => None,
         };
         let key = |body: Div, cx: &mut gpui::Context<Self>| {
             body.child(label(theme, words.key_label))
@@ -163,7 +158,7 @@ impl SettingsView {
                         .child(prose(line))
                 }))
         };
-        let body = div().flex().flex_col().child(intro);
+        let body = div().flex().flex_col().children(intro);
         let body = match chosen {
             Provider::Anthropic => key(body, cx),
             Provider::Openai => model(key(body, cx).child(div().h_3p5()), cx),

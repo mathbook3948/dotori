@@ -72,6 +72,16 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
         "maxLength": 200,
         "description": routines::ABOUT_DESCRIPTION
     });
+    let watch = json!({
+        "type": "object",
+        "description": "For something the owner waits for once, such as \"답장 오면 알려 줘\" or a parcel's arrival: one read dotori repeats without you until it happens. dotori then sends you what happened, with the owner's words, and the routine ends by itself. Read the place first, so you know the call shows what matters, and give that same call here. It goes with no `check` and no `task`.",
+        "properties": {
+            "tool": { "type": "string", "description": "A tool that only reads and needs nobody's OK: fetch_url or read_page with a `url`, or a connector's read tool." },
+            "input": { "type": "object", "description": "The input of that tool, as you gave it, such as the address of the mail thread." },
+            "waits_for": { "type": "string", "maxLength": 300, "description": "What has to show there for the wait to be over, plain enough for someone who sees only that place, such as \"a new mail from Kim Jiwon in this thread\"." }
+        },
+        "required": ["tool", "input", "waits_for"]
+    });
     let topic = json!({
         "type": "string",
         "maxLength": 40,
@@ -90,7 +100,11 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                  that watches for a change has a `check`, which runs every few minutes without \
                  you. A routine without a check runs at most every 30 minutes. A routine \
                  whose check opens the vault or calls tools is shown to the owner on a card \
-                 first and saved only when they allow it; any other is saved at once.",
+                 first and saved only when they allow it; any other is saved at once. To \
+                 wait for one thing and tell the owner once, give `watch` instead of \
+                 `check` and `task`: it needs no card, and you may add it after you read \
+                 the place. Its `schedule` may be left out: every 30 minutes in the day, \
+                 for 14 days. Include the night only when the owner wants it.",
             ),
             input_schema: json!({
                 "type": "object",
@@ -104,9 +118,10 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
                     "check": check,
                     "secrets": secrets,
                     "tools": tools,
-                    "hosts": hosts
+                    "hosts": hosts,
+                    "watch": watch
                 },
-                "required": ["name", "schedule", "task", "description"]
+                "required": ["name", "description"]
             })
             .to_string(),
         },
@@ -254,7 +269,14 @@ impl MainTools {
         let failed = |detail| ToolError { detail };
         self.turn.owners().map_err(failed)?;
         let input: Value = match serde_json::from_str(&call.input) {
-            Ok(Value::Object(fields)) => {
+            Ok(Value::Object(mut fields)) => {
+                if call.name == routines::ADD && fields.contains_key("watch") {
+                    let said = self.turn.said().map_err(failed)?;
+                    fields.insert(
+                        String::from("task"),
+                        Value::from(routines::task_from(&said)),
+                    );
+                }
                 Value::Object(self.routines.dated(fields, ms(SystemTime::now())))
             }
             Ok(other) => other,
@@ -274,7 +296,9 @@ impl MainTools {
             return Ok(ToolOutput::from(format!("Paused the routine \"{name}\".")));
         }
         if self.granted(&draft).await.map_err(failed)? {
-            self.turn.spoke().map_err(failed)?;
+            if call.name != routines::ADD || draft.meta.watch.is_none() {
+                self.turn.spoke().map_err(failed)?;
+            }
             return self
                 .save_routine(&call.name, draft)
                 .await
@@ -400,6 +424,14 @@ impl MainTools {
                 .await
                 .map_err(|error| error.to_string())??;
         }
+        let watched = match &draft.meta.watch {
+            Some(watch) if tool == routines::ADD => Some(
+                routines::try_watch(watch, self.checks.as_ref())
+                    .await
+                    .map_err(|error| format!("{error}; nothing was saved"))?,
+            ),
+            _ => None,
+        };
         let tried = match draft.check() {
             Some(source) => {
                 let secrets = match &vault {
@@ -428,6 +460,9 @@ impl MainTools {
         tokio::task::spawn_blocking(move || {
             if save {
                 routines.save(&saved, ms(SystemTime::now()))?;
+            }
+            if let Some(state) = watched {
+                routines.checked(&saved.stem, &Ok(state), ms(SystemTime::now()))?;
             }
             if let Some(vault) = vault {
                 grants::keep_only(&vault, &grants::in_use(&routines)?)?;
