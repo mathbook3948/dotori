@@ -49,3 +49,37 @@ fn only_a_first_run_under_way_is_walking() {
     assert!(!walking(&store));
     let _ = std::fs::remove_dir_all(&home.root);
 }
+
+#[test]
+fn beginning_keeps_what_another_program_kept_meanwhile() {
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-begun-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
+
+    begin(&store).expect("begun");
+    assert_eq!(read(&store), FirstRun::At(Step::Welcome));
+    for state in [FirstRun::At(Step::Look), FirstRun::Joined, FirstRun::Done] {
+        write(&store, state).expect("written");
+        begin(&store).expect("begun");
+        assert_eq!(read(&store), state);
+    }
+    let _ = std::fs::remove_dir_all(&home.root);
+}
+
+#[test]
+fn a_step_never_takes_the_place_of_a_first_run_that_ended() {
+    let home = crate::home::Home {
+        root: std::env::temp_dir().join(format!("dotori-ended-{}", std::process::id())),
+    };
+    let _ = std::fs::remove_dir_all(&home.root);
+    let store = PcStore::new(&home);
+
+    for ended in [FirstRun::Joined, FirstRun::Done] {
+        write(&store, ended).expect("written");
+        write(&store, FirstRun::At(Step::Look)).expect("written");
+        assert_eq!(read(&store), ended);
+    }
+    let _ = std::fs::remove_dir_all(&home.root);
+}
