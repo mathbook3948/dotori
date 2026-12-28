@@ -25,6 +25,7 @@ import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
 import { seenAmong } from "./pictures";
+import { isOneLine } from "./drawn";
 import { quotable } from "./quote";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
@@ -84,10 +85,14 @@ function LineContent({
   readonly onQuote: (quote: Quote) => void;
 }) {
   const blank = line.text.trim() === "";
+  const whole = !blank && line.speaker !== "owner" && !isOneLine(line.blocks);
 
   return (
     <View
-      style={line.speaker === "owner" ? styles.ownerSide : styles.assistantSide}
+      style={[
+        line.speaker === "owner" ? styles.ownerSide : styles.assistantSide,
+        whole ? styles.assistantWhole : null,
+      ]}
     >
       {line.origin === null || head === null ? null : (
         <OriginHead
@@ -121,13 +126,14 @@ function LineContent({
       )}
       <View
         ref={ref}
-        style={
+        style={[
           blank
             ? styles.noBubble
             : line.speaker === "owner"
               ? styles.ownerBubble
-              : styles.assistantBubble
-        }
+              : styles.assistantBubble,
+          whole ? styles.assistantWhole : null,
+        ]}
       >
         {blank ? null : <Said line={line} alone={false} styles={styles} />}
       </View>

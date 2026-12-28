@@ -1,3 +1,4 @@
+import { SPACE_EM } from "../font";
 import { keptTogether } from "./keep";
 import type { Align, Block, Run, Word } from "../link/link";
 
@@ -43,6 +44,7 @@ export type Indent = 0 | 1 | 2;
 export type DrawnCell = {
   readonly id: string;
   readonly align: Align;
+  readonly share: number;
   readonly written: Written;
 };
 
@@ -187,6 +189,7 @@ function indentOf(depth: number): Indent {
 function rowOf(
   cells: readonly (readonly Word[])[],
   columns: readonly Align[],
+  shares: readonly number[],
   id: string,
   head: boolean,
 ): DrawnRow {
@@ -196,9 +199,52 @@ function rowOf(
     cells: columns.map((align, n) => ({
       id: `${id}.${n}`,
       align,
+      share: shares[n] ?? 0,
       written: writtenOf(cells[n] ?? [], `${id}.${n}`, head),
     })),
   };
+}
+
+const WIDE_LETTER = /[\u1100-\u11FF\u2E80-\uD7FF\uF900-\uFAFF\uFF00-\uFF60]/u;
+const NARROW_EM = 0.65;
+const TABLE_EMS = 21;
+const COLUMN_GAP_EMS = 1.5;
+
+function emsOf(words: readonly Word[]): number {
+  const spaces = Math.max(0, words.length - 1) * SPACE_EM;
+  return words
+    .flatMap((word) => word.flatMap((run) => Array.from(run.text)))
+    .reduce(
+      (sum, letter) => sum + (WIDE_LETTER.test(letter) ? 1 : NARROW_EM),
+      spaces,
+    );
+}
+
+function fairShare(wants: readonly number[], room: number): number {
+  const fair = room / wants.length;
+  const more = wants.filter((want) => want > fair);
+  if (more.length === 0 || more.length === wants.length) {
+    return fair;
+  }
+  const met = wants.filter((want) => want <= fair);
+  return fairShare(more, room - met.reduce((sum, want) => sum + want, 0));
+}
+
+function sharesOf(
+  rows: readonly (readonly (readonly Word[])[])[],
+  count: number,
+): number[] {
+  const wants = Array.from({ length: count }, (_, column) =>
+    Math.max(1, ...rows.map((row) => emsOf(row[column] ?? []))),
+  );
+  const room = Math.max(count, TABLE_EMS - (count - 1) * COLUMN_GAP_EMS);
+  const fair = fairShare(wants, room);
+  return wants.map((want) => Math.min(want, fair));
+}
+
+export function isOneLine(blocks: readonly Block[]): boolean {
+  const [first, ...more] = blocks;
+  return more.length === 0 && first?.kind !== "table" && first?.kind !== "code";
 }
 
 export function drawnOf(blocks: readonly Block[]): Drawn[] {
@@ -220,17 +266,22 @@ export function drawnOf(blocks: readonly Block[]): Drawn[] {
         };
       case "code":
         return { id, kind: "code", text: block.lines.join("\n") };
-      case "table":
+      case "table": {
+        const shares = sharesOf(
+          [block.head, ...block.rows],
+          block.columns.length,
+        );
         return {
           id,
           kind: "table",
           rows: [
-            rowOf(block.head, block.columns, `${id}.h`, true),
+            rowOf(block.head, block.columns, shares, `${id}.h`, true),
             ...block.rows.map((row, n) =>
-              rowOf(row, block.columns, `${id}.${n}`, false),
+              rowOf(row, block.columns, shares, `${id}.${n}`, false),
             ),
           ],
         };
+      }
     }
   });
 }
