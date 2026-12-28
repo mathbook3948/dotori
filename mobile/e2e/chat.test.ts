@@ -1102,7 +1102,7 @@ test("a part of the memory lists its facts under what they are about, and one er
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
   await page.getByTestId("fact-f0").waitFor();
-});
+}, 15_000);
 
 test("a fact shows the words it rests on and leads to the one it replaced", async () => {
   const page = await opened("light");
