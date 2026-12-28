@@ -263,6 +263,18 @@ impl Topics {
         Ok(first)
     }
 
+    /// What the model answering in `here` is told of the owner's topics after its system prompt,
+    /// or `None` while the owner has none or they cannot be read.
+    pub(crate) fn context(&self, here: Option<&str>) -> Option<String> {
+        match self.list() {
+            Ok(list) => told(&list, here),
+            Err(error) => {
+                eprintln!("dotori: topics could not be read: {error}");
+                None
+            }
+        }
+    }
+
     /// Whether `id` names an active (non-removed) topic.
     pub(crate) fn has_active(&self, id: &str) -> Result<bool, String> {
         self.held(|connection| {
@@ -359,6 +371,37 @@ impl Topics {
             Err(error) => eprintln!("dotori: topics could not be read: {error}"),
         }
     }
+}
+
+fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
+    if topics.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = topics
+        .iter()
+        .map(|topic| json!(topic.name).to_string())
+        .collect();
+    let current = match here {
+        None => String::from(" You are answering in the default conversation."),
+        Some(id) => topics
+            .iter()
+            .find(|topic| topic.id == id)
+            .map(|topic| format!(" You are answering in the channel {}.", json!(topic.name)))
+            .unwrap_or_default(),
+    };
+    Some(format!(
+        "The owner's channels in dotori, each a conversation of its own: {}.{current}\n\
+         - When the owner asks here for a job that belongs to another of these channels, pass it \
+         there with say_to_topic before you do any of it. Do not do it or delegate it here, even \
+         when it follows on from work done here.\n\
+         - A job belongs to a channel when the owner said, now or earlier, that such work goes \
+         there, or when it is plainly the work the channel is named after.\n\
+         - What you can answer right away without doing any work, answer here.\n\
+         - A request that another channel passed here is yours to do. Do not pass it on.\n\
+         - When the owner says which channel a kind of work goes to, keep that with \
+         edit_instructions, so it holds in every channel.",
+        names.join(", ")
+    ))
 }
 
 fn clean_name(raw: &str) -> Result<String, String> {
@@ -743,7 +786,7 @@ impl TopicTools {
                         "message": {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
-                            "description": "The request, question or information to send to that channel."
+                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs."
                         }
                     },
                     "required": ["topic", "message"],
