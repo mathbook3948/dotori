@@ -41,7 +41,7 @@ export const pairing = fakePairing(
     quiet: params.has(QUIET),
     bare: params.has(BARE),
     away: params.has(AWAY),
-    removed: params.has(REMOVED),
+    removed: params.has(REMOVED) ? Number(params.get(REMOVED)) : null,
     later: params.get(LATER),
     backlog: Number(params.get(BACKLOG) ?? 0),
     more: Number(params.get(MORE) ?? 0),
