@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -30,6 +31,7 @@ use dotori_memory::Memory;
 use dotori_memory::NewFact;
 use serde_json::Value;
 use serde_json::json;
+use tokio::time;
 
 use crate::accounts::VaultListing;
 use crate::check_tools::CheckToolbox;
@@ -53,6 +55,7 @@ use dotori_mcp::routine::Web;
 
 pub(crate) const ADD_FACT: &str = "add_fact";
 pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
+const RECORD_WAIT: Duration = Duration::from_secs(30);
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
 const OWN_TOOLS: [&str; 8] = [
@@ -324,12 +327,13 @@ impl MainTools {
     async fn add_fact(&self, input: &Value) -> Result<String, String> {
         let spoke = self.turn.spoke()?;
         let (text, about) = told(input)?;
-        let record = self
-            .store
-            .heard(&spoke.channel, &spoke.message)
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or("the owner's message is not in the record yet; try again in a moment")?;
+        let record = time::timeout(
+            RECORD_WAIT,
+            self.store.once_heard(&spoke.channel, &spoke.message),
+        )
+        .await
+        .map_err(|_| "the owner's message could not be written to the record; nothing was kept")?
+        .map_err(|error| error.to_string())?;
         let id = self
             .memory
             .add_fact(NewFact {
