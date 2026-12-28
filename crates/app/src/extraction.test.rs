@@ -1322,7 +1322,7 @@ async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier
         Ok(if request.tool.name.as_str() == tidy::TOOL {
             changes_by_time(request)
         } else {
-            json!({ "facts": [] }).to_string()
+            nothing(request).to_string()
         })
     });
     let extraction = setup.extraction(&model);
@@ -1361,7 +1361,7 @@ async fn facts_about_two_people_who_name_each_other_are_never_merged_or_ended() 
     }
     let model = Scripted::new(|request| {
         Ok(if request.tool.name.as_str() != tidy::TOOL {
-            json!({ "facts": [] }).to_string()
+            nothing(request).to_string()
         } else if request
             .input
             .starts_with("<facts>\n<fact id=\"f1\" from=\"1970-01-01 00:00\" about=\"민수\"")
@@ -1422,7 +1422,7 @@ async fn facts_that_ended_never_crowd_out_the_one_still_holding() {
         .await
         .expect("added");
     setup.owner("독서 모임 회원은 몇 명이지").await;
-    let model = Scripted::new(|_| Ok(json!({ "facts": [] }).to_string()));
+    let model = Scripted::new(|request| Ok(nothing(request).to_string()));
     let extraction = setup.extraction(&model);
 
     while extraction.step().await.expect("stepped") {}
