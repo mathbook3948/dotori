@@ -895,6 +895,7 @@ pub(crate) async fn serve(
         }
         let ports = turn.ports().await;
         asking.lapse_waiting();
+        forms.lapse_waiting();
         desktops.forget_allowed();
         let own = linked.as_ref().map(|linked| linked.own.clone());
         let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running(), own)
@@ -924,6 +925,7 @@ pub(crate) async fn serve(
             Ended::Lost => agent.hand_off().await,
         }
         asking.lapse_waiting();
+        forms.lapse_waiting();
         desktops.forget_allowed();
         match ended {
             Ended::Stopped(stopped) => break stopped,

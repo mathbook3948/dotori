@@ -18,6 +18,16 @@ use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
 
+/// How the words of a reply stand to the calls beside them, by place among its actions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Beside {
+    /// Words from here on are held back until every call of the reply is done.
+    pub(crate) holds_from: Option<usize>,
+    /// The last call that waits for the owner. Words before it say why the owner is asked, so
+    /// they go out before its card shows.
+    pub(crate) card_at: Option<usize>,
+}
+
 /// The single inbound queue item. Crate-private, so outside code reaches the queue only
 /// through an `Inbox` and cannot forge a model reply or a sub-session outcome.
 /// The runtime turns a panic in any spawned task into an `Err`, so every effect gets exactly one result.
@@ -28,11 +38,10 @@ pub(crate) enum Event {
         at: SystemTime,
         host: Option<String>,
     },
-    /// `holds_words` says whether a call of the reply holds back the words beside it.
     ModelDone {
         call: CallId,
         result: Result<ModelReply, ModelError>,
-        holds_words: bool,
+        beside: Beside,
     },
     Gathered(GatherId),
     SummaryDone {
@@ -49,11 +58,13 @@ pub(crate) enum Event {
         outcome: SubSessionOutcome,
         session: Option<String>,
     },
+    /// `before_card` says that the words went ahead of a card for the owner.
     DeliveryDone {
         topic: Option<String>,
         thread: ThreadRef,
         place: Place,
         text: String,
+        before_card: bool,
         result: Result<(), ChannelError>,
     },
     ChannelEnded {

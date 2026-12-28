@@ -1,6 +1,8 @@
 //! The conversation itself: each row, its time and channel, the line of a message, and the
 //! traffic heard on other channels.
 
+use std::borrow::Cow;
+
 use dotori_connectors::channel::DECISION;
 use dotori_link::form;
 use dotori_link::room::RoomName;
@@ -22,6 +24,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
 
+use crate::routines;
 use crate::routines::ROUTINE;
 use crate::when::Mark;
 use crate::window::feed::Item;
@@ -150,7 +153,33 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     }
 }
 
+/// What another topic's line reads as in the default conversation: words that went ahead of a
+/// card read as dotori's own, wherever in the topic they were said to.
+fn before_card(line: &ToWindow) -> Cow<'_, ToWindow> {
+    let ToWindow::Traffic { text, at, .. } = line else {
+        return Cow::Borrowed(line);
+    };
+    let said = routines::delivery(text).map_or(text.as_str(), |(_, said)| said);
+    Cow::Owned(ToWindow::Reply {
+        text: said.to_owned(),
+        files: Vec::new(),
+        at: *at,
+        before_card: true,
+    })
+}
+
+fn under(head: Option<Div>, body: impl IntoElement) -> Div {
+    div().flex().flex_col().gap_1().children(head).child(body)
+}
+
 impl ChatView {
+    fn failure_stands(&self, n: usize, topic: Option<&String>) -> bool {
+        match topic {
+            Some(topic) => self.failed_elsewhere.get(topic) == Some(&n),
+            None => self.failure_card() == Some(n),
+        }
+    }
+
     pub(super) fn item(
         &mut self,
         n: usize,
@@ -294,13 +323,26 @@ impl ChatView {
         &self,
         theme: &Theme,
         n: usize,
-        event: &ToWindow,
+        shown: &ToWindow,
         mark: &Mark,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pen = self.selection.pen(n);
-        let (body, hover) = match event {
+        let (from, event) = match shown {
+            ToWindow::From { topic, name, line } => (Some((topic, name)), before_card(line)),
+            line => (None, Cow::Borrowed(line)),
+        };
+        let head = from
+            .filter(|(topic, _)| {
+                !matches!(
+                    self.lines_over(n).last(),
+                    Some(ToWindow::From { topic: over, .. }) if over == *topic
+                )
+            })
+            .map(|(_, name)| traffic::topic_head(theme, name));
+        let (body, hover) = match event.as_ref() {
+            ToWindow::From { .. } => return None,
             ToWindow::BrowserAt { .. }
             | ToWindow::Named { .. }
             | ToWindow::Live { .. }
@@ -354,14 +396,22 @@ impl ChatView {
             ToWindow::Form { id, .. } => {
                 return self
                     .form_card(theme, *id, window, cx)
-                    .map(|card| turn(card, None, Edge::Start).into_any_element());
+                    .map(|card| turn(under(head, card), None, Edge::Start).into_any_element());
             }
             ToWindow::ModelFailed {
                 failure, detail, ..
             } => (
-                if self.failure_card() == Some(n) {
-                    self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
-                        .into_element()
+                if self.failure_stands(n, from.map(|(topic, _)| topic)) {
+                    let topic = from.map(|(topic, _)| topic).or(self.topic.as_ref());
+                    self.failure_card_view(
+                        theme,
+                        n,
+                        (*failure, detail),
+                        topic.map(String::as_str),
+                        &pen,
+                        cx,
+                    )
+                    .into_element()
                 } else {
                     failure_line(theme, mark)
                 },
@@ -507,13 +557,13 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         .debug_selector(move || format!("body-{n}"))
-                        .child(body),
+                        .child(under(head, body)),
                     meta,
                     edge,
                 )
                 .id(("line", n))
                 .debug_selector(move || format!("line-{n}"))
-                .when(reply::quote_of(event).is_some(), |line| {
+                .when(reply::quote_of(shown).is_some(), |line| {
                     line.on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |view, event: &MouseDownEvent, window, cx| {

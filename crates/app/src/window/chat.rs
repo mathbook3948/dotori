@@ -190,6 +190,7 @@ pub(crate) struct ChatView {
     jobs: HashMap<String, JobNow>,
     jobs_open: Folding<()>,
     ticking: Option<Task<()>>,
+    failed_elsewhere: HashMap<String, usize>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
     entered: HashMap<usize, Instant>,
@@ -421,20 +422,36 @@ impl ChatView {
     }
 
     fn failure_card(&self) -> Option<usize> {
-        let last = self.lines.len().checked_sub(1)?;
+        let last = self
+            .lines
+            .iter()
+            .rposition(|line| !matches!(line, ToWindow::From { .. }))?;
         matches!(self.lines[last], ToWindow::ModelFailed { .. }).then_some(last)
+    }
+
+    /// The lines whose cards still wait for the owner, oldest first.
+    fn waiting_cards(&self) -> impl Iterator<Item = usize> + '_ {
+        self.lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| self.card_waits(line.itself()))
+            .map(|(n, _)| n)
+    }
+
+    fn card_waits(&self, line: &ToWindow) -> bool {
+        match line {
+            ToWindow::Ask { id, .. } => {
+                !self.decided.contains_key(id) && !self.clicked.contains(id)
+            }
+            ToWindow::Form { id, .. } => self.forms.get(id).is_some_and(FormCard::waits),
+            _ => false,
+        }
     }
 
     fn waits_on_the_owner(&self) -> bool {
         self.lines[self.waited_from.min(self.lines.len())..]
             .iter()
-            .any(|line| match line {
-                ToWindow::Ask { id, .. } => {
-                    !self.decided.contains_key(id) && !self.clicked.contains(id)
-                }
-                ToWindow::Form { id, .. } => self.forms.get(id).is_some_and(FormCard::waits),
-                _ => false,
-            })
+            .any(|line| self.card_waits(line))
     }
 
     fn copy_selection(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
@@ -444,7 +461,7 @@ impl ChatView {
         {
             return;
         }
-        if let Some(text) = self.selection.copied(|n| match self.line_at(n)? {
+        if let Some(text) = self.selection.copied(|n| match self.line_at(n)?.itself() {
             ToWindow::Owner { text, .. }
             | ToWindow::Reply { text, .. }
             | ToWindow::Traffic { text, .. } => Some(text.clone()),
@@ -500,6 +517,12 @@ impl ChatView {
         }
         self.read_on(cx);
         let chat = cx.entity().downgrade();
+        let to_latest = self
+            .fade_to_latest(window, now(cx))
+            .map(|shown| self.to_latest(theme, shown, cx).into_any_element());
+        let waiting = self
+            .to_waiting(theme, cx)
+            .map(IntoElement::into_any_element);
         pane.child(self.turning().watch())
             .child(
                 list(self.feed().list(), move |n, window, cx| {
@@ -508,10 +531,19 @@ impl ChatView {
                 })
                 .size_full(),
             )
-            .children(
-                self.fade_to_latest(window, now(cx))
-                    .map(|shown| self.to_latest(theme, shown, cx)),
-            )
+            .children((waiting.is_some() || to_latest.is_some()).then(|| {
+                div()
+                    .absolute()
+                    .bottom_3()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap_2()
+                    .children(waiting)
+                    .children(to_latest)
+            }))
             .into_any_element()
     }
 

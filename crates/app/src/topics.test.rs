@@ -73,6 +73,48 @@ fn the_model_is_told_the_topics_and_which_one_it_answers_in() {
 }
 
 #[test]
+fn only_a_channel_is_told_to_speak_before_a_card() {
+    let topics = Topics::new(scratch());
+    let dev = topics.add("개발", 100).expect("added");
+
+    assert!(
+        topics
+            .context(Some(&dev.id))
+            .expect("told")
+            .ends_with(BEFORE_CARDS)
+    );
+    assert!(!topics.context(None).expect("told").contains(BEFORE_CARDS));
+}
+
+#[tokio::test]
+async fn words_before_a_card_are_not_handed_to_the_default_conversation_as_an_answer() {
+    let topics = Arc::new(Topics::new(scratch()));
+    let dev = topics.add("개발", 100).expect("added");
+    let (channel, _deliver) = TopicChannel::new(Arc::clone(&topics));
+    let place = |from: Option<String>| {
+        Place::new(
+            TopicPlace::Request {
+                from,
+                to: Some(dev.id.clone()),
+                hop: 1,
+            }
+            .encode(),
+        )
+    };
+    let words = || Content::parse("시험 서버에 올릴게요").expect("words");
+
+    let shown_in_main = channel.deliver_before_card(place(None), words());
+    assert!(shown_in_main.await.is_ok());
+    let handed_back = channel.deliver_before_card(place(Some(dev.id.clone())), words());
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), handed_back)
+            .await
+            .map_or(true, |handed| handed.is_err()),
+        "words to another channel are handed over, which nothing takes here"
+    );
+}
+
+#[test]
 fn rejects_empty_multiline_or_overlong_names() {
     let topics = Topics::new(scratch());
     assert!(topics.add("   ", 100).is_err());

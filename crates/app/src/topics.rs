@@ -373,6 +373,12 @@ impl Topics {
     }
 }
 
+const BEFORE_CARDS: &str = "\n\
+     - Before a call that asks the owner for something on a card, say in the same reply, in one or \
+     two short sentences, what you did so far and why you need them now. The owner may read only \
+     these words and the card, in the default conversation. Do not say that what the call does is \
+     done.";
+
 fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
     if topics.is_empty() {
         return None;
@@ -381,13 +387,19 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
         .iter()
         .map(|topic| json!(topic.name).to_string())
         .collect();
-    let current = match here {
-        None => String::from(" You are answering in the default conversation."),
-        Some(id) => topics
-            .iter()
-            .find(|topic| topic.id == id)
-            .map(|topic| format!(" You are answering in the channel {}.", json!(topic.name)))
-            .unwrap_or_default(),
+    let (current, before_cards) = match here {
+        None => (
+            String::from(" You are answering in the default conversation."),
+            "",
+        ),
+        Some(id) => (
+            topics
+                .iter()
+                .find(|topic| topic.id == id)
+                .map(|topic| format!(" You are answering in the channel {}.", json!(topic.name)))
+                .unwrap_or_default(),
+            BEFORE_CARDS,
+        ),
     };
     Some(format!(
         "The owner's channels in dotori, each a conversation of its own: {}.{current}\n\
@@ -402,7 +414,7 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
          not name the owner's channels.\n\
          - When the owner says which channel a kind of work goes to, keep that with \
-         edit_instructions, so it holds in every channel.",
+         edit_instructions, so it holds in every channel.{before_cards}",
         names.join(", ")
     ))
 }
@@ -701,6 +713,19 @@ impl Channel for TopicChannel {
                 detail: String::from("topic delivery is not running"),
             })
         })
+    }
+
+    /// The default conversation shows these words itself with the card they go ahead of, so
+    /// they are not handed to the assistant there to be said once more.
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        match TopicPlace::parse(place.as_str()) {
+            Some(TopicPlace::Request { from: None, .. }) => Box::pin(async { Ok(()) }),
+            _ => self.deliver(place, content),
+        }
     }
 
     fn private_place(&self) -> Place {

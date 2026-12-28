@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use gpui::ClickEvent;
 use gpui::Context;
+use gpui::FontWeight;
 use gpui::ListState;
 use gpui::MouseButton;
 use gpui::Pixels;
@@ -18,6 +19,7 @@ use gpui::svg;
 use super::BOTTOM_SLACK;
 use super::ChatView;
 use super::Follow;
+use super::HEAD;
 use super::Jump;
 use super::LinkState;
 use super::SEND_SIDE;
@@ -90,7 +92,7 @@ impl ChatView {
                     .size(px(ICON_BUTTON_ICON))
                     .text_color(theme.text),
             );
-        let button = if opens {
+        if opens {
             button
                 .cursor_pointer()
                 .hover(|button| button.bg(theme.bubble))
@@ -102,15 +104,48 @@ impl ChatView {
                 }))
         } else {
             button
-        };
-        div()
-            .absolute()
-            .bottom_3()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(button)
+        }
+    }
+
+    /// The button to the first card that waits for the owner out of sight, with how many there
+    /// are, or nothing when every waiting card is in sight.
+    pub(super) fn to_waiting(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        if self.earlier.is_some() || !self.scroll.laid_out() {
+            return None;
+        }
+        let hidden: Vec<usize> = self
+            .waiting_cards()
+            .filter(|n| {
+                self.scroll
+                    .out_of_sight(*n, px(HEAD), self.follow == Follow::Off)
+            })
+            .collect();
+        let first = *hidden.first()?;
+        Some(
+            div()
+                .id("to-waiting")
+                .debug_selector(|| String::from("to-waiting"))
+                .flex()
+                .items_center()
+                .h(px(SEND_SIDE))
+                .px_4()
+                .rounded_full()
+                .card(theme)
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|button| button.bg(theme.bubble))
+                .child((words().chat.waiting_cards)(hidden.len()))
+                .in_tab_order(theme)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.go_to_line(first, cx);
+                    cx.notify();
+                })),
+        )
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {

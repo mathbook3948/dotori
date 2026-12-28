@@ -71,6 +71,11 @@ impl Topic {
         }
     }
 
+    /// Whether the default conversation shows it whichever topic it is of.
+    fn in_main(&self) -> bool {
+        matches!(self, Self::Ask(_) | Self::Form(_))
+    }
+
     fn spot(&self) -> Spot {
         match self {
             Self::Ask(id) => Spot::Ask { id: *id },
@@ -353,14 +358,17 @@ impl Notices {
         }
     }
 
-    pub(crate) fn withdraw_watched(&mut self, mut is_watched: impl FnMut(Option<&str>) -> bool) {
+    pub(crate) fn withdraw_watched(
+        &mut self,
+        mut is_watched: impl FnMut(Option<&str>, &Topic) -> bool,
+    ) {
         if self.shown.is_empty() {
             return;
         }
         let drop: Vec<(Option<String>, Topic)> = self
             .shown
             .iter()
-            .filter(|(chat_topic, _)| is_watched(chat_topic.as_deref()))
+            .filter(|(chat_topic, topic)| is_watched(chat_topic.as_deref(), topic))
             .cloned()
             .collect();
         if drop.is_empty() {
@@ -386,6 +394,7 @@ pub(crate) fn click(app: &AppChannel, tag: &str) {
     let Some((chat_topic, topic)) = parse_tag(tag) else {
         return;
     };
+    let chat_topic = chat_topic.filter(|_| !topic.in_main());
     launch::open("window");
     app.reveal(topic.spot(), chat_topic);
 }
@@ -403,7 +412,7 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                 Ok(published) => {
                     if let Ok(line) = serde_json::from_str::<ToWindow>(&published.line) {
                         let topic = published.topic.as_deref();
-                        notices.line_if_unwatched(topic, &line, app.watched_topic(topic));
+                        notices.line_if_unwatched(topic, &line, app.sees(topic, &line));
                     }
                 }
                 Err(RecvError::Lagged(_)) => {}
@@ -414,7 +423,9 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                     return;
                 }
                 let _ = *watched.borrow_and_update();
-                notices.withdraw_watched(|topic| app.watched_topic(topic));
+                notices.withdraw_watched(|chat_topic, topic| {
+                    app.watched_topic(chat_topic) || (topic.in_main() && app.watched_topic(None))
+                });
             }
         }
     }

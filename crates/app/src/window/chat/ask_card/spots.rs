@@ -30,7 +30,7 @@ impl ChatView {
         self.spots_looked = self.lines.len();
         let wanted: Vec<(u64, String)> = self.lines[from..]
             .iter()
-            .filter_map(|line| match line {
+            .filter_map(|line| match line.itself() {
                 ToWindow::Ask {
                     id, tool, input, ..
                 } if tool == crate::desktop::ACT_ON_DESKTOP && !self.spots.contains_key(id) => {

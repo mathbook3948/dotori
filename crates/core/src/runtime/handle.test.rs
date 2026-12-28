@@ -54,6 +54,8 @@ use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
+use crate::tool::ToolSpec;
+use crate::tool::Toolbox;
 
 type ModelFn =
     Box<dyn Fn(ModelRequest) -> BoxFuture<'static, Result<ModelReply, ModelError>> + Send + Sync>;
@@ -704,6 +706,55 @@ fn shutdown_waits_for_a_running_tool() {
             .await
             .expect("shutdown finished")
             .expect("shutdown did not panic");
+    });
+}
+
+struct AsksFirst(mpsc::UnboundedSender<()>);
+
+impl Toolbox for AsksFirst {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn waits_for_owner(&self, _: &ToolCall) -> bool {
+        true
+    }
+
+    fn run(&self, _: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        let _ = self.0.send(());
+        Box::pin(async { Ok(ToolOutput::from("asked")) })
+    }
+}
+
+#[test]
+fn a_card_shows_only_once_the_words_before_it_are_delivered() {
+    block_on(async {
+        let (app, mut probe) = FakeChannel::slow("app", Duration::from_millis(100));
+        let (carded, mut card) = mpsc::unbounded_channel();
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(model(|request| ModelReply {
+            actions: vec![
+                Action::Say {
+                    thread: last_heard(&request),
+                    content: Content::parse("I need this to go on").expect("words"),
+                    privately: false,
+                },
+                tool_call(),
+            ],
+            trace: None,
+            unsent: None,
+        }));
+        ports.toolbox = Arc::new(AsksFirst(carded));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("valid");
+
+        owner_says(&probe, "m1", "go on");
+        next(&mut card).await;
+
+        let (_, words) = probe.delivered.try_recv().expect("the words went first");
+        assert_eq!(words, "I need this to go on");
+        agent.shutdown().await;
     });
 }
 

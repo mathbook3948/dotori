@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use dotori_link::window::ToWindow;
+use tokio::time;
 
 use super::*;
 
@@ -405,5 +407,50 @@ async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
     forms.fill((id, None));
     running.await.expect("ran").expect("answered");
     assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn a_form_card_that_lapses_with_the_session_keeps_nothing() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    let running = {
+        let forms = Arc::clone(&forms);
+        tokio::spawn(async move {
+            let asked = Asked::parse(
+                r#"{"what":"connector","name":"notes","address":"https://notes.example/mcp"}"#,
+            )
+            .expect("asked");
+            forms.run(9, asked).await
+        })
+    };
+    assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
+
+    forms.lapse_waiting();
+
+    running.await.expect("ran").expect("told");
+    assert_eq!(closed_of(shown(&mut lines).await), (9, Closed::Lapsed));
+    assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn an_answer_to_a_card_from_before_dotori_started_again_closes_it() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    let form = Form::Secret {
+        name: String::from("github"),
+        hosts: vec![String::from("api.github.com")],
+        login: false,
+        replaces: None,
+    };
+    app.form(Some("dev"), 4, form.clone(), crate::asked::form_face(&form));
+    assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
+
+    forms.fill((4, None));
+
+    assert_eq!(closed_of(shown(&mut lines).await), (4, Closed::Lapsed));
     let _ = std::fs::remove_dir_all(&folder);
 }

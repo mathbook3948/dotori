@@ -24,6 +24,16 @@ pub trait Channel: Send + Sync + 'static {
     /// files go after the text. When some are not sent, the error names them and says why.
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>>;
 
+    /// Delivers words the assistant says ahead of a card that asks the owner for something, as
+    /// [`Channel::deliver`] does. The card shows only once this is done.
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        self.deliver(place, content)
+    }
+
     /// Where a delivery goes so that only the owner reads it, such as a direct message.
     fn private_place(&self) -> Place;
 }
@@ -62,6 +72,8 @@ pub struct Traffic {
     pub address: Address,
     pub who: String,
     pub text: String,
+    /// Whether the assistant said this ahead of a card that asks the owner for something.
+    pub before_card: bool,
 }
 
 /// Where a channel pushes its messages. Core binds each inbox to one channel,

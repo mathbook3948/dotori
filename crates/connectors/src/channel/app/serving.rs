@@ -361,6 +361,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     Ok(published) => {
                         if published.topic == active_topic {
                             write.send(&published.line).await?;
+                        } else if active_topic.is_none() {
+                            for line in &published.in_main {
+                                write.send(line).await?;
+                            }
                         }
                     }
                     Err(RecvError::Lagged(_) | RecvError::Closed) => {

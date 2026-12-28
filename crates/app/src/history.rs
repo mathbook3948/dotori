@@ -53,6 +53,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut lines: Vec<Option<ToWindow>> = Vec::new();
     let mut said: Vec<(ThreadRef, &str, usize)> = Vec::new();
     let mut called: HashMap<&ToolCallId, &ToolCall> = HashMap::new();
+    let mut ahead: HashMap<&ToolCallId, Vec<usize>> = HashMap::new();
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
     let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
     let mut cards: HashMap<&str, usize> = HashMap::new();
@@ -81,6 +82,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                         who: message.sender.name.clone(),
                         text: text.to_owned(),
                         at,
+                        before_card: false,
                     }));
                     continue;
                 };
@@ -104,6 +106,14 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 let Some(asking) = called.get(call) else {
                     continue;
                 };
+                for line in ahead.remove(call).unwrap_or_default() {
+                    if let Some(
+                        ToWindow::Reply { before_card, .. } | ToWindow::Traffic { before_card, .. },
+                    ) = &mut lines[line]
+                    {
+                        *before_card = true;
+                    }
+                }
                 asked.push((call, lines.len()));
                 lines.push(Some(ToWindow::Ask {
                     id: 0,
@@ -131,6 +141,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 }
             }
             Entry::Acted { actions, .. } => {
+                let mut words = Vec::new();
                 for action in actions {
                     if let Action::Delegate(spec) = action {
                         if spec.job.is_some() && spec.session.is_none() {
@@ -183,6 +194,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     else {
                         if let Action::UseTool(call) = action {
                             called.insert(&call.id, call);
+                            ahead.insert(&call.id, words.clone());
                         }
                         continue;
                     };
@@ -191,6 +203,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     };
                     if let Some(line) = told(address, content, *privately, at) {
                         said.push((*thread, content.as_str(), lines.len()));
+                        words.push(lines.len());
                         lines.push(Some(line));
                     }
                 }
@@ -241,6 +254,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
             who: message.sender.name.clone(),
             text,
             at,
+            before_card: false,
         }
     }
 }
@@ -260,6 +274,7 @@ pub(crate) fn told(
             text,
             files: paths(content),
             at,
+            before_card: false,
         })
     } else {
         (!blank).then(|| ToWindow::Traffic {
@@ -272,6 +287,7 @@ pub(crate) fn told(
             who: String::from("dotori"),
             text,
             at,
+            before_card: false,
         })
     }
 }

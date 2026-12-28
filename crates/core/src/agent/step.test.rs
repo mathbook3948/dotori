@@ -206,6 +206,16 @@ impl Harness {
     }
 
     fn model_answers_holding_words(&mut self, actions: Vec<Action>) {
+        self.model_answers_beside(
+            actions,
+            Beside {
+                holds_from: Some(0),
+                card_at: None,
+            },
+        );
+    }
+
+    fn model_answers_beside(&mut self, actions: Vec<Action>, beside: Beside) {
         let call = self.call_in_flight();
         self.feed(Event::ModelDone {
             call,
@@ -214,7 +224,7 @@ impl Harness {
                 trace: None,
                 unsent: None,
             }),
-            holds_words: true,
+            beside,
         });
     }
 
@@ -222,7 +232,7 @@ impl Harness {
         self.feed(Event::ModelDone {
             call,
             result,
-            holds_words: false,
+            beside: Beside::default(),
         });
     }
 
@@ -1150,6 +1160,7 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
         thread,
         place: Place::new("main"),
         text: String::from("hi"),
+        before_card: false,
         result: Err(ChannelError {
             detail: String::from("window closed"),
         }),
@@ -1281,6 +1292,52 @@ fn held_words_beside_a_call_that_only_asked_the_owner_are_not_sent() {
     assert_eq!(
         why_not_delivered(&h.state.topic(&None).expect("default").conversation),
         vec![ASKED]
+    );
+}
+
+#[test]
+fn words_before_a_card_go_out_ahead_of_it_and_those_after_it_are_held() {
+    let mut h = Harness::new();
+    h.owner_says("tidy the old notes");
+    let thread = h.thread_of("tidy the old notes");
+    h.model_answers_beside(
+        vec![
+            say(
+                thread,
+                "Three notes are out of date, so I ask before erasing them",
+            ),
+            use_tool("t1"),
+            say(thread, "Erased them"),
+        ],
+        Beside {
+            holds_from: Some(1),
+            card_at: Some(1),
+        },
+    );
+
+    let order: Vec<&str> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver {
+                before_card: true, ..
+            } => Some("words"),
+            Effect::RunTool { .. } => Some("call"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, vec!["words", "call"]);
+    assert_eq!(h.deliveries().len(), 1);
+    h.tool_asks_the_owner();
+
+    assert!(h.deliveries().is_empty());
+    assert!(
+        h.model_calls().is_empty(),
+        "the owner answers the card first"
+    );
+    assert_eq!(
+        not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec!["Erased them"]
     );
 }
 
@@ -1481,6 +1538,7 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: general,
         place: Place::new("general"),
         text: String::from("sure"),
+        before_card: false,
         result: Ok(()),
     });
 
@@ -1495,6 +1553,7 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: owner,
         place: Place::new("main"),
         text: String::from("hi"),
+        before_card: false,
         result: Ok(()),
     });
     assert!(h.shown().is_empty());
@@ -1641,6 +1700,7 @@ fn a_private_reply_shows_on_the_app_where_it_went() {
         thread: general,
         place: Place::new("D-owner"),
         text: String::from("dentist at 3"),
+        before_card: false,
         result: Ok(()),
     });
 
@@ -2438,6 +2498,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        before_card: false,
         result: Ok(()),
     });
     assert!(h.shown().is_empty(), "files alone show no line of text");
@@ -2447,6 +2508,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        before_card: false,
         result: Err(ChannelError {
             detail: String::from("not sent: report.pdf (too large); any other file was sent"),
         }),

@@ -6,6 +6,7 @@ mod step;
 mod threads;
 
 pub(crate) use effect::Effect;
+pub(crate) use event::Beside;
 pub(crate) use event::Event;
 pub(crate) use ids::CallId;
 pub(crate) use ids::GatherId;

@@ -849,6 +849,7 @@ async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
     for _ in 0..3 {
         let _ = published.send(Published {
             topic: None,
+            in_main: Vec::new(),
             line: String::from("{}"),
             origin: None,
             seq: 0,
@@ -982,6 +983,7 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
             files: Vec::new(),
             text: String::from("hi"),
             at: 1,
+            before_card: false,
         },
         ToWindow::Owner {
             quote: None,
@@ -995,6 +997,7 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
             who: String::from("김민지"),
             text: String::from("hi"),
             at: 1,
+            before_card: false,
         },
     ];
     for line in lines {

@@ -14,6 +14,7 @@ fn reply(text: &str, at: i64) -> ToWindow {
         text: String::from(text),
         files: Vec::new(),
         at,
+        before_card: false,
     }
 }
 
@@ -24,6 +25,7 @@ fn traffic(channel: &str, who: &str, text: &str) -> ToWindow {
         who: String::from(who),
         text: String::from(text),
         at: 7,
+        before_card: false,
     }
 }
 
