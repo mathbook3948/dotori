@@ -49,6 +49,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 
 use crate::desktop::Heed;
+use crate::judge;
+use crate::outbound::Outbound;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
@@ -471,6 +473,7 @@ pub(crate) struct Fenced {
     pub(crate) linked: Option<Linked>,
     /// Told each time the owner says something here, for a chat room the owner talks in.
     pub(crate) heed: Option<Arc<Heed>>,
+    pub(crate) outbound: Arc<Outbound>,
 }
 
 impl Channel for Fenced {
@@ -491,6 +494,16 @@ impl Channel for Fenced {
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
             return Box::pin(async move { Err(error) });
+        }
+        if let Some(why) = self
+            .outbound
+            .stops_files(self.channel.id(), &place, &content)
+        {
+            return Box::pin(async move {
+                Err(ChannelError {
+                    detail: judge::stopped(&why),
+                })
+            });
         }
         self.channel.deliver(place, content)
     }

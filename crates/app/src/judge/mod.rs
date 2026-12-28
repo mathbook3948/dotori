@@ -13,12 +13,15 @@ mod history;
 mod shell;
 
 use std::collections::HashMap;
+use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::tool::basic::EDIT_FILE;
@@ -26,6 +29,7 @@ use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::Told;
@@ -84,6 +88,18 @@ pub(crate) struct Judge {
     work: PathBuf,
     history: Mutex<HashMap<Option<String>, History>>,
     stops: Mutex<HashMap<Option<String>, Stops>>,
+    answers: AtomicBool,
+}
+
+struct Unanswered {
+    detail: String,
+    answered: bool,
+}
+
+impl fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
 }
 
 #[derive(Deserialize)]
@@ -120,6 +136,7 @@ impl Judge {
             work,
             history: Mutex::default(),
             stops: Mutex::default(),
+            answers: AtomicBool::new(false),
         }
     }
 
@@ -154,18 +171,7 @@ impl Judge {
         let Some(input) = self.input(&topic, call, described) else {
             return Verdict::Asks;
         };
-        let asked = self.model.task(TaskRequest {
-            instructions: String::from(INSTRUCTIONS),
-            input,
-            tool: spec(),
-        });
-        let answer = match time::timeout(JUDGE_FOR, asked).await {
-            Ok(Ok(answer)) => serde_json::from_str::<Answer>(&answer)
-                .map_err(|error| format!("the answer does not read: {error}")),
-            Ok(Err(error)) => Err(error.detail),
-            Err(_) => Err(format!("no answer in {JUDGE_FOR:?}")),
-        };
-        match answer {
+        match self.ask(input).await {
             Ok(Answer {
                 verdict: Decided::Allow,
                 ..
@@ -184,6 +190,67 @@ impl Judge {
                 Verdict::Asks
             }
         }
+    }
+
+    /// Why `call` in `topic`, to a tool described as `described`, does not run, or `None` when it
+    /// does. The owner is never asked. A model that cannot be reached stops nothing, and one that
+    /// answers other calls but not this one stops it.
+    pub(crate) async fn review(
+        &self,
+        topic: &Option<String>,
+        call: &ToolCall,
+        described: Option<&str>,
+    ) -> Option<String> {
+        let Some(input) = self.input(topic, call, described) else {
+            return Some(String::from("it is too long to check."));
+        };
+        let mut answer = self.ask(input.clone()).await;
+        if answer.as_ref().is_err_and(|error| error.answered) {
+            answer = self.ask(input).await;
+        }
+        match answer {
+            Ok(Answer {
+                verdict: Decided::Allow,
+                ..
+            }) => None,
+            Ok(Answer { why, .. }) => Some(why),
+            Err(error) if error.answered && self.answers.load(Ordering::Relaxed) => {
+                Some(String::from("it could not be checked."))
+            }
+            Err(error) => {
+                eprintln!(
+                    "dotori: a call of {} ran without being judged: {error}",
+                    call.name
+                );
+                None
+            }
+        }
+    }
+
+    async fn ask(&self, input: String) -> Result<Answer, Unanswered> {
+        let asked = self.model.task(TaskRequest {
+            instructions: String::from(INSTRUCTIONS),
+            input,
+            tool: spec(),
+        });
+        let answer = match time::timeout(JUDGE_FOR, asked).await {
+            Ok(Ok(answer)) => serde_json::from_str::<Answer>(&answer).map_err(|error| Unanswered {
+                detail: format!("the answer does not read: {error}"),
+                answered: true,
+            }),
+            Ok(Err(error)) => Err(Unanswered {
+                detail: error.detail,
+                answered: error.failure == Failure::Unfinished,
+            }),
+            Err(_) => Err(Unanswered {
+                detail: format!("no answer in {JUDGE_FOR:?}"),
+                answered: false,
+            }),
+        };
+        if answer.is_ok() {
+            self.answers.store(true, Ordering::Relaxed);
+        }
+        answer
     }
 
     fn stopped(&self, topic: Option<String>, why: String) -> Verdict {
@@ -290,6 +357,11 @@ fn passed(
     (!said.is_empty()).then_some(said)
 }
 
+/// What the assistant is told of a job or files that did not go out, `why` said in a sentence.
+pub(crate) fn stopped(why: &str) -> String {
+    format!("The safety check stopped this: {why}")
+}
+
 /// What the assistant is told of a call that did not run, `why` said in a sentence.
 pub(crate) fn told(why: &str) -> ToolError {
     Told::happened(format!("{STOPPED}{why}"))
@@ -320,4 +392,4 @@ fn spec() -> ToolSpec {
 
 #[cfg(test)]
 #[path = "mod.test.rs"]
-mod tests;
+pub(crate) mod tests;
