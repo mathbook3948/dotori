@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
 <title>dotori logo</title>
 <rect width="256" height="256" rx="56" fill="#1b1714"/>
-<g transform="translate(128 128) scale(0.4925) translate(-275 -265)">
+<g transform="translate(128 128) scale(0.4925) translate(-256 -265)">
 <g transform="rotate(12 256 266)">
 <g fill="#8b5a2b">
 <path d="M244 128 C244 102 254 84 270 76 C279 72 288 80 283 89 C274 100 270 112 270 128 Z"/>
