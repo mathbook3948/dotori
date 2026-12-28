@@ -298,6 +298,8 @@ fn native_bridge_modules_and_config_files_trigger_full_mobile_suite() {
         "mobile/src/link/index.native.ts",
         "Cargo.toml",
         "mise.toml",
+        ".github/actions/ios/action.yml",
+        ".github/workflows/mac.yml",
         ".github/workflows/mobile.yml",
     ] {
         let got = decide(&[path], &linked(), &no_reanimated(), false, false);

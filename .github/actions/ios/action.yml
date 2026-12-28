@@ -1,0 +1,89 @@
+name: ios
+description: Everything the mobile workflow runs to build the app for the iOS simulator
+
+inputs:
+  label:
+    description: The kind of runner this runs on, whose compiler decides which ccache entry fits
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      with:
+        cache: false
+        version: 2026.12.10
+        install_args: rust bun
+    - shell: bash
+      run: rustup target add aarch64-apple-ios-sim
+    - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+      shell: bash
+      run: |
+        mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+        printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        key: ios-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+        cache-on-failure: true
+    - name: Restore the binding generator's built program, so only a new version of it is compiled
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: generator
+      with:
+        path: target/ubrn-cli/kept
+        key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: pods
+      with:
+        path: ~/Library/Caches/CocoaPods
+        key: cocoapods-${{ hashFiles('mobile/bun.lock') }}
+        restore-keys: cocoapods-
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: bun
+      with:
+        path: ~/.bun/install/cache
+        key: bun-${{ runner.os }}-${{ hashFiles('mobile/bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+    - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af
+      with:
+        key: ios-${{ runner.os }}-${{ inputs.label }}-${{ github.run_id }}
+        restore-keys: |
+          ios-${{ runner.os }}-${{ inputs.label }}-
+          ios-${{ runner.os }}-
+        append-timestamp: false
+        max-size: 2G
+        evict-old-files: job
+        save: ${{ github.ref == 'refs/heads/main' }}
+    - name: Point ccache's default folder at the one the cache step saves, since React Native's compiler wrapper reads its own config
+      shell: bash
+      run: |
+        folder="${XDG_CACHE_HOME:-$HOME/Library/Caches}/ccache"
+        mkdir -p "$(dirname "$folder")" "$GITHUB_WORKSPACE/.ccache"
+        rm -rf "$folder"
+        ln -s "$GITHUB_WORKSPACE/.ccache" "$folder"
+    - shell: bash
+      run: mise run mobile-ios
+      env:
+        USE_CCACHE: "1"
+        CCACHE_BINARY: /opt/homebrew/bin/ccache
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
+      with:
+        path: target/ubrn-cli/kept
+        key: ${{ steps.generator.outputs.cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pods.outputs.cache-hit != 'true' }}
+      with:
+        path: ~/Library/Caches/CocoaPods
+        key: ${{ steps.pods.outputs.cache-primary-key }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.bun.outputs.cache-hit != 'true' }}
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ steps.bun.outputs.cache-primary-key }}
+    - name: Show what the build's ccache stored and keep it within the cache step's size
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        CCACHE_CONFIGPATH=mobile/node_modules/react-native/scripts/xcode/ccache.conf ccache --show-stats --verbose
+        ccache --cleanup

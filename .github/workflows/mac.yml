@@ -7,7 +7,7 @@ on:
       work:
         description: What to do on the runner
         type: choice
-        options: [check]
+        options: [check, ios]
         required: true
       label:
         description: The runner to ask for
@@ -18,9 +18,9 @@ on:
         type: string
         required: true
       scope:
-        description: What the scope job of the asking run found, as JSON
+        description: What the scope job of the asking run found, as JSON, which the check reads
         type: string
-        required: true
+        default: "{}"
       asked_by:
         description: The run and attempt that asks
         type: string
@@ -59,3 +59,19 @@ jobs:
           server: ${{ fromJSON(inputs.scope).server }}
           mac_bundle: ${{ fromJSON(inputs.scope).mac_bundle }}
           windows_chrome: ${{ fromJSON(inputs.scope).windows_chrome }}
+
+  ios:
+    name: ${{ inputs.work }} raced on ${{ inputs.label }}
+    if: inputs.work == 'ios'
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+      - uses: ./.github/actions/ios
+        with:
+          label: ${{ inputs.label }}
