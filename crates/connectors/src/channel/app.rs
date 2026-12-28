@@ -828,6 +828,11 @@ impl AppChannel {
         );
     }
 
+    /// Whether a card for the call `id` shows here and still waits.
+    pub fn shows_card(&self, id: u64) -> bool {
+        matches!(self.hub.card(id), Some((_, ToWindow::Ask { .. })))
+    }
+
     /// The topic that shows the form card `id` while it waits for the owner, and what it asks.
     pub fn waiting_form(&self, id: u64) -> Option<(Option<String>, Form)> {
         match self.hub.card(id)? {

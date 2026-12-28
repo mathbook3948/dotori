@@ -1111,3 +1111,61 @@ async fn a_card_or_an_ask_the_browser_shows_anywhere_waits_for_the_owner_until_i
     }));
     assert!(!desk.cards.browser_waits());
 }
+
+fn asks(audience: Option<Origin>) -> (Option<Origin>, u64, &'static str, String) {
+    let input = json!({ "command": "ls", "purpose": "파일을 보여 줘요" }).to_string();
+    (audience, 7, "run_shell", input)
+}
+
+#[tokio::test]
+async fn a_card_in_a_chat_waits_there_again_after_a_restart_without_a_second_post() {
+    let mut before = Desk::new();
+    let mut kept = before.cards.posted();
+    let (origin, id, tool, input) = asks(shared("slack"));
+    before.cards.ask(origin, id, tool, &input);
+    let mut posts = [before.posted().await, before.posted().await];
+    let steps = [
+        kept.recv().await.expect("kept"),
+        kept.recv().await.expect("kept"),
+    ];
+    posts.sort_by_key(|(_, card)| card.buttons.is_empty());
+    let (_, card) = &posts[0];
+
+    let mut desk = Desk::new();
+    let mut decisions = desk.app.decisions();
+    let (origin, id, tool, input) = asks(shared("slack"));
+    desk.cards.ask_again(origin, id, tool, &input, &steps);
+    desk.press(card, 1, "1");
+
+    let decision = time::timeout(WAIT, decisions.recv())
+        .await
+        .expect("in time")
+        .expect("decided");
+    assert_eq!((decision.id, decision.ok), (7, true));
+    desk.cards.decided(7, Some(true));
+    let settled = [desk.settled().await, desk.settled().await];
+    assert!(
+        settled
+            .iter()
+            .any(|(_, shown, _)| shown.as_ref() == Some(card))
+    );
+    assert!(
+        desk.seen.posts.try_recv().is_err(),
+        "nothing goes out twice"
+    );
+}
+
+#[tokio::test]
+async fn a_card_the_next_main_session_takes_up_is_left_as_it_is_in_the_chat() {
+    let mut desk = Desk::new();
+    let (origin, id, tool, input) = asks(from("slack"));
+    desk.cards.ask(origin, id, tool, &input);
+    desk.posted().await;
+
+    desk.cards.let_go(&[7]);
+    desk.cards.lapse_calls();
+    desk.cards.decided(7, None);
+
+    time::sleep(Duration::from_millis(50)).await;
+    assert!(desk.seen.settles.try_recv().is_err());
+}

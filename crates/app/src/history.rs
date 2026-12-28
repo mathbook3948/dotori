@@ -1,15 +1,21 @@
 //! The conversation windows show when dotori starts again, read back from the raw record: what
 //! the owner said, what dotori answered, the traffic of the other channels, and the cards of the
-//! calls that waited for the owner with what came of them, each at the time it was recorded.
+//! calls that waited for the owner with what came of them, each at the time it was recorded. A card
+//! the record keeps still waits; one from a dotori that kept none lapsed.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::APP;
 use dotori_connectors::channel::slack::OWNER_DIRECT;
+use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::conversation::Action;
+use dotori_core::conversation::AskedCard;
+use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
@@ -21,11 +27,15 @@ use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_link::quote::QuoteForm;
 use dotori_link::window::ToWindow;
+use dotori_memory::Memory;
 
+use crate::confirm::CLOSED;
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
 use crate::delegated;
+use crate::forget;
+use crate::forget::FORGET;
 use crate::silent_ends;
 use crate::worded::outcome::ran_face;
 
@@ -59,6 +69,8 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut cards: HashMap<&str, usize> = HashMap::new();
     let entries: Vec<&Entry> = records.iter().map(|record| &record.entry).collect();
     let silent = silent_ends::ends(&entries);
+    let mut kept: HashMap<&ToolCallId, &AskedCard> = HashMap::new();
+    let mut answered: HashSet<u64> = HashSet::new();
     for (n, record) in records.iter().enumerate() {
         let at = millis(record);
         match &record.entry {
@@ -92,10 +104,16 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 if let Some(ToWindow::Ask { id, .. }) = &mut lines[line] {
                     *id = card;
                 }
-                lines.push(Some(ToWindow::Decided {
-                    id: card,
-                    ok: text != DECLINED,
-                }));
+                if text.starts_with(CLOSED) {
+                    lines.push(Some(ToWindow::Lapsed { id: card }));
+                    continue;
+                }
+                if !answered.contains(&card) {
+                    lines.push(Some(ToWindow::Decided {
+                        id: card,
+                        ok: text != DECLINED,
+                    }));
+                }
                 lines.push(Some(ToWindow::Ran {
                     id: card,
                     text: text.to_owned(),
@@ -118,13 +136,26 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     }
                 }
                 asked.push((call, lines.len()));
+                let card = kept.get(call);
+                let asking = card.map_or(*asking, |card| &card.call);
                 lines.push(Some(ToWindow::Ask {
-                    id: 0,
+                    id: card.map_or(0, |card| card.card),
                     tool: asking.name.clone(),
                     input: asking.input.clone(),
                     at,
                     face: Some(crate::asked::face(&asking.name, &asking.input)),
                 }));
+            }
+            Entry::Card(CardStep::Asked(card)) => {
+                kept.insert(&card.call.id, card);
+            }
+            Entry::Card(CardStep::Answered { card, ok, .. }) => {
+                let shown = lines
+                    .iter()
+                    .any(|line| matches!(line, Some(ToWindow::Ask { id, .. }) if id == card));
+                if shown && answered.insert(*card) {
+                    lines.push(Some(ToWindow::Decided { id: *card, ok: *ok }));
+                }
             }
             Entry::Heard { thread, message } => {
                 threads
@@ -239,14 +270,35 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     }
     for (_, line) in asked {
         let card = u64::try_from(line).unwrap_or(u64::MAX);
-        if let Some(ToWindow::Ask { id, .. }) = &mut lines[line] {
-            *id = card;
+        match &mut lines[line] {
+            Some(ToWindow::Ask { id, .. }) if *id == 0 => *id = card,
+            _ => continue,
         }
         lines.push(Some(ToWindow::Lapsed { id: card }));
     }
     let mut lines: Vec<ToWindow> = lines.into_iter().flatten().collect();
     let skip = lines.len().saturating_sub(SHOWN);
     lines.split_off(skip)
+}
+
+/// Puts back what the card of a call that erases memory shows of it, while the card waits.
+pub(crate) async fn with_words(line: &mut ToWindow, store: &SqliteStore, memory: &Arc<Memory>) {
+    let ToWindow::Ask {
+        tool, input, face, ..
+    } = line
+    else {
+        return;
+    };
+    if tool != FORGET {
+        return;
+    }
+    let call = ToolCall {
+        id: ToolCallId::new(""),
+        name: tool.clone(),
+        input: input.clone(),
+    };
+    *input = forget::with_words(store, memory, call).await.input;
+    *face = Some(crate::asked::face(tool, input));
 }
 
 /// The line of a message heard at `at`: the owner's own in the app, or traffic of its channel.

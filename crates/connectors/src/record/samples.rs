@@ -2,6 +2,8 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Action;
+use dotori_core::conversation::AskedCard;
+use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
@@ -26,6 +28,7 @@ use dotori_core::message::Speaker;
 use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::Origin;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -242,6 +245,47 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             },
             text: String::from("요약 \"글\"\n둘째 줄"),
         },
+        Entry::Card(CardStep::Asked(AskedCard {
+            card: 71,
+            call: ToolCall {
+                id: ToolCallId::new("toolu_4"),
+                name: String::from("mail__send"),
+                input: String::from(r#"{"to":"a@example.com"}"#),
+            },
+            by: String::from("tools"),
+            with: Some(String::from("m1")),
+            to: Some(String::from("0f")),
+            origin: Some(Origin {
+                address: Address {
+                    channel: ChannelId::parse("slack").expect("valid"),
+                    place: Place::new("C1"),
+                },
+                owner: String::from("Kim"),
+                audience: Some(Audience::Owner),
+            }),
+            pc: Some(String::from("work-pc-key")),
+        })),
+        Entry::Card(CardStep::Posted {
+            card: 71,
+            channel: ChannelId::parse("slack").expect("valid"),
+            room: String::from("D1"),
+            message: String::from("1700.1"),
+            tag: String::from("00ff"),
+            answers: true,
+        }),
+        Entry::Card(CardStep::Answered {
+            card: 71,
+            ok: true,
+            app_wide: true,
+        }),
+        Entry::Card(CardStep::Done {
+            card: 71,
+            text: String::from("sent"),
+        }),
+        Entry::Card(CardStep::Passed {
+            card: 71,
+            to: String::from("home-pc-key"),
+        }),
     ]
 }
 

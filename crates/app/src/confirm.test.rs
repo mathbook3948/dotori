@@ -534,7 +534,7 @@ async fn a_calls_status_says_whether_it_waits_and_what_came_of_it() {
     assert_eq!(asking.status(id), Status::Decided(true));
     assert_eq!(asking.status(id + 1), Status::Lapsed);
     asking.run(call("mail__send")).await.expect("waits");
-    asking.lapse_waiting();
+    asking.let_go();
     assert_eq!(asking.status(id + 1), Status::Lapsed);
 }
 
@@ -672,6 +672,7 @@ async fn a_command_card_shows_only_what_the_command_does() {
                 input: String::from(r#"{"command":"ls","purpose":"list","seconds":30}"#),
             },
             Arc::clone(&counting) as Arc<dyn Toolbox>,
+            By::Tools,
         )
         .await
         .expect("waits");

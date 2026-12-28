@@ -2348,3 +2348,26 @@ fn the_owners_own_words_go_along_with_what_is_passed_on() {
     ];
     assert!(ids(&routine).is_empty());
 }
+
+#[tokio::test]
+async fn a_kept_card_holds_none_of_the_owners_words_and_a_forgotten_message_allows_nothing() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    let message = heard(Role::Owner);
+    kept(&tools, message.clone()).await;
+    tools.turn.heard(None, &[message]);
+
+    let by = tools.turn.spoke().expect("the owner spoke").by();
+    assert!(!format!("{by:?}").contains("생일"));
+    assert!(tools.allowed(&by, None).await.is_some());
+
+    let id = tools.store.heard("app", "m").await.expect("read");
+    let forgotten = vec![id.expect("kept")];
+    tools
+        .store
+        .forget(forgotten, Vec::new())
+        .await
+        .expect("forgot");
+    assert!(tools.allowed(&by, None).await.is_none());
+    let _ = std::fs::remove_dir_all(folder);
+}
