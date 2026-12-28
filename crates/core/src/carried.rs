@@ -253,7 +253,15 @@ pub fn weight(entry: &Entry) -> usize {
     }
     SMALL
         + match entry {
-            Entry::Heard { message, .. } => chars(message.content.as_str()),
+            Entry::Heard { message, .. } => {
+                chars(message.content.as_str())
+                    + message
+                        .content
+                        .owner_said()
+                        .iter()
+                        .map(|said| chars(&said.text))
+                        .sum::<usize>()
+            }
             Entry::Acted { actions, trace, .. } => match trace {
                 Some(trace) => chars(&trace.data),
                 None => actions

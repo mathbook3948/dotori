@@ -21,6 +21,7 @@ use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::message::Message;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Role;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
@@ -48,6 +49,7 @@ use crate::forget::FORGET;
 use crate::forms;
 use crate::grants;
 use crate::grants::Leave;
+use crate::greeting::GREETING;
 use crate::instructions;
 use crate::judge;
 use crate::judge::Verdict;
@@ -95,6 +97,8 @@ const CHANGES: [&str; 11] = [
     connector_changes::EDIT,
     connector_changes::REMOVE,
 ];
+const SAID_PASSED_ON: usize = 3;
+const SAID_EACH: usize = 4_000;
 const ALLOWED_ON_A_CARD: [&str; 2] = [ADD_FACT, EDIT_INSTRUCTIONS];
 pub(crate) const MAX_LENGTH: usize = 500;
 pub(crate) const MAX_NAME: usize = 100;
@@ -129,6 +133,7 @@ struct Turn {
 struct TopicTurn {
     owner: Option<Turn>,
     topic_hop: u8,
+    owner_said: Vec<OwnerSaid>,
 }
 
 /// Whether the owner spoke last in each topic, as the main session's model last read it.
@@ -146,6 +151,7 @@ impl OwnerTurn {
                     since: Since::OnlyOwn,
                 }),
                 topic_hop: 0,
+                owner_said: Vec::new(),
             },
         );
         Self(Mutex::new(map))
@@ -178,6 +184,7 @@ impl OwnerTurn {
                 TopicTurn {
                     owner,
                     topic_hop: hop,
+                    owner_said: owner_said(conversation),
                 },
             );
         }
@@ -207,6 +214,15 @@ impl OwnerTurn {
             .current()
             .map(|turn| turn.spoke.said)
             .unwrap_or_default())
+    }
+
+    /// The owner's own words behind the current turn, which go along when it is passed on to
+    /// another topic.
+    pub(crate) fn owner_said(&self) -> Vec<OwnerSaid> {
+        self.held()
+            .get(&current_topic())
+            .map(|turn| turn.owner_said.clone())
+            .unwrap_or_default()
     }
 
     fn spoke(&self) -> Result<Spoke, String> {
@@ -246,11 +262,59 @@ impl OwnerTurn {
     }
 }
 
+fn last_heard(conversation: &[Entry]) -> Option<&Message> {
+    conversation.iter().rev().find_map(|entry| match entry {
+        Entry::Heard { message, .. } if message.address.channel.as_str() != confirm::DECISION => {
+            Some(message)
+        }
+        _ => None,
+    })
+}
+
+fn clipped(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+fn owner_said(conversation: &[Entry]) -> Vec<OwnerSaid> {
+    match last_heard(conversation) {
+        Some(last) if last.sender.role == Role::Routine => return Vec::new(),
+        Some(last)
+            if last.sender.role == Role::Dotori
+                && !topics::is_reply_place(last.address.place.as_str()) =>
+        {
+            return last.content.owner_said().to_vec();
+        }
+        _ => {}
+    }
+    let mut said: Vec<OwnerSaid> = conversation
+        .iter()
+        .rev()
+        .filter_map(|entry| match entry {
+            Entry::Heard { message, .. }
+                if message.sender.role == Role::Owner
+                    && ![confirm::DECISION, GREETING]
+                        .contains(&message.address.channel.as_str()) =>
+            {
+                Some(OwnerSaid {
+                    channel: message.address.channel.clone(),
+                    message: message.id.clone(),
+                    text: clipped(message.content.as_str(), SAID_EACH),
+                    at: message.at,
+                })
+            }
+            _ => None,
+        })
+        .take(SAID_PASSED_ON)
+        .collect();
+    said.reverse();
+    said
+}
+
 fn topic_hop(conversation: &[Entry]) -> u8 {
-    let Some(Entry::Heard { message, .. }) = conversation.iter().rev().find(|entry| match entry {
-        Entry::Heard { message, .. } => message.address.channel.as_str() != confirm::DECISION,
-        _ => false,
-    }) else {
+    let Some(message) = last_heard(conversation) else {
         return 0;
     };
     if message.address.channel.as_str() != topics::TOPIC {

@@ -35,6 +35,7 @@ pub struct Content {
     attachments: Vec<Attachment>,
     missed: Vec<Missed>,
     quote: Option<Quote>,
+    owner_said: Vec<OwnerSaid>,
 }
 
 impl Content {
@@ -65,12 +66,23 @@ impl Content {
             attachments,
             missed,
             quote: None,
+            owner_said: Vec::new(),
         })
     }
 
     /// The same words, answering the earlier message `quote` names.
     pub fn quoting(self, quote: Option<Quote>) -> Self {
         Self { quote, ..self }
+    }
+
+    /// The same words, passed on because of what the owner said in `owner_said`, oldest first.
+    pub fn passing_on(self, owner_said: Vec<OwnerSaid>) -> Self {
+        Self { owner_said, ..self }
+    }
+
+    /// What the owner said that led dotori to pass these words on, oldest first.
+    pub fn owner_said(&self) -> &[OwnerSaid] {
+        &self.owner_said
     }
 
     pub fn as_str(&self) -> &str {
@@ -98,12 +110,14 @@ impl Content {
             attachments: self.attachments,
             missed: Vec::new(),
             quote: None,
+            owner_said: Vec::new(),
         });
         let text = (!self.text.trim().is_empty()).then(|| Content {
             text: self.text,
             attachments: Vec::new(),
             missed: Vec::new(),
             quote: self.quote,
+            owner_said: self.owner_said,
         });
         (text, files)
     }
@@ -276,12 +290,54 @@ impl Audience {
     }
 }
 
-/// Everything heard now is the owner's. `Other` survives only in records from before dotori
-/// heard the owner alone.
+/// The internal channel that carries messages and replies between conversation topics.
+pub const TOPIC: &str = "topic";
+/// The internal channel a routine's task comes in on when it runs.
+pub const ROUTINE: &str = "routine";
+
+/// Whose words a message holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Owner,
+    /// dotori itself, passing words on from another of its conversations.
+    Dotori,
+    /// A routine the owner set up, on its own schedule.
+    Routine,
+    /// Someone else, only in records from before dotori heard the owner alone.
     Other,
+}
+
+impl Role {
+    /// Whose words come in on `channel`. The connectors hand over only the owner's messages, so
+    /// all but dotori's own channels carry the owner's words.
+    pub fn on(channel: &ChannelId) -> Self {
+        match channel.as_str() {
+            TOPIC => Self::Dotori,
+            ROUTINE => Self::Routine,
+            _ => Self::Owner,
+        }
+    }
+
+    /// The role as the model is told.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Dotori => "you",
+            Self::Routine => "routine",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// A message of the owner's that led dotori to pass words on to another conversation, kept
+/// beside those words as the owner said it. `channel` and `message` name the original, so
+/// forgetting it finds this copy too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerSaid {
+    pub channel: ChannelId,
+    pub message: ExternalMessageId,
+    pub text: String,
+    pub at: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -14,6 +14,7 @@ use dotori_core::message::Address;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
@@ -119,6 +120,44 @@ struct MessageForm {
     host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     quote: Option<QuoteForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    owner_said: Vec<OwnerSaidForm>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct OwnerSaidForm {
+    channel: String,
+    message: String,
+    text: String,
+    #[serde(default)]
+    at: i64,
+}
+
+impl OwnerSaidForm {
+    fn of(said: &OwnerSaid) -> Self {
+        Self {
+            channel: said.channel.as_str().to_owned(),
+            message: said.message.as_str().to_owned(),
+            text: said.text.clone(),
+            at: said
+                .at
+                .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                .and_then(|since| i64::try_from(since.as_millis()).ok())
+                .unwrap_or(0),
+        }
+    }
+
+    fn into_said(self) -> Result<OwnerSaid, String> {
+        Ok(OwnerSaid {
+            channel: channel(&self.channel)?,
+            message: ExternalMessageId::new(self.message),
+            text: self.text,
+            at: u64::try_from(self.at)
+                .ok()
+                .filter(|ms| *ms > 0)
+                .map(|ms| UNIX_EPOCH + Duration::from_millis(ms)),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -225,7 +264,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 place: message.address.place.as_str().to_owned(),
                 sender_id: message.sender.id.as_str().to_owned(),
                 sender_name: message.sender.name.clone(),
-                owner: message.sender.role == Role::Owner,
+                owner: message.sender.role != Role::Other,
                 content: message.content.as_str().to_owned(),
                 attachments: message
                     .content
@@ -252,6 +291,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 pc: message.pc.clone(),
                 host: message.host.clone(),
                 quote: message.content.quote().map(QuoteForm::of),
+                owner_said: message
+                    .content
+                    .owner_said()
+                    .iter()
+                    .map(OwnerSaidForm::of)
+                    .collect(),
             },
         },
         Entry::Acted {
@@ -379,7 +424,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                     id: ExternalUserId::new(message.sender_id),
                     name: message.sender_name,
                     role: if message.owner {
-                        Role::Owner
+                        Role::on(&channel(&message.channel)?)
                     } else {
                         Role::Other
                     },
@@ -398,7 +443,14 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .collect(),
                 )
                 .map_err(|error| error.to_string())?
-                .quoting(message.quote.map(QuoteForm::into_quote)),
+                .quoting(message.quote.map(QuoteForm::into_quote))
+                .passing_on(
+                    message
+                        .owner_said
+                        .into_iter()
+                        .map(OwnerSaidForm::into_said)
+                        .collect::<Result<_, _>>()?,
+                ),
                 audience: message.audience.map(|audience| match audience {
                     AudienceForm::Owner => Audience::Owner,
                     AudienceForm::People { some, total } => Audience::People { some, total },

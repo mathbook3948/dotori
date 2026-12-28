@@ -569,7 +569,7 @@ impl Columns {
                 sender_id: Some(message.sender.id.as_str().to_owned()),
                 sender_name: Some(message.sender.name.clone()),
                 role: Some(match message.sender.role {
-                    Role::Owner => "owner",
+                    Role::Owner | Role::Dotori | Role::Routine => "owner",
                     Role::Other => "other",
                 }),
                 text: Some(message.content.as_str().to_owned()),
