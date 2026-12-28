@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 
+use dotori_connectors::channel::PASSED_FROM_DEFAULT;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -161,7 +162,7 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
             text,
             ..
         } if channel == crate::topics::TOPIC
-            && crate::topics::is_reply_place(place)
+            && (crate::topics::is_reply_place(place) || place.starts_with(PASSED_FROM_DEFAULT))
             && who == "dotori" =>
         {
             notice(Topic::Reply, identity::name(), plain(text))

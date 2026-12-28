@@ -3443,3 +3443,52 @@ async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
             .contains(&Some(String::from("t1")))
     );
 }
+
+fn answers_the_default(text: &str, at: i64) -> ToWindow {
+    ToWindow::Traffic {
+        channel: String::from("topic"),
+        place: String::from("req:default:t1:1"),
+        who: String::from("dotori"),
+        text: text.to_owned(),
+        at,
+        before_card: false,
+    }
+}
+
+#[tokio::test]
+async fn a_topics_answer_shows_in_the_default_conversation_without_being_told_again() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut main = Window::open(&address).await;
+    let topic = Some(String::from("t1"));
+    let answer = answers_the_default("비행기를 예약했어요", 1);
+    channel.hub.publish(topic.clone(), &answer);
+    channel
+        .hub
+        .publish(topic.clone(), &says("따로 한 말", 2, false));
+    channel.hub.publish(topic, &asks(7, 3));
+
+    let expected = [
+        from_travel(answer),
+        from_travel(says("따로 한 말", 2, false)),
+        from_travel(asks(7, 3)),
+    ];
+    assert_eq!(from_others(&mut main, 3).await, expected);
+
+    let mut later = Window::open(&address).await;
+    assert_eq!(from_others(&mut later, 3).await, expected);
+}
+
+#[tokio::test]
+async fn an_answer_nobody_saw_leaves_its_dot_on_the_default_conversation() {
+    let (channel, _address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    channel.hub.publish(
+        Some(String::from("t1")),
+        &answers_the_default("비행기를 예약했어요", 1),
+    );
+
+    let state = channel.hub.topics_state();
+    assert!(state.unread.contains(&None));
+    assert!(!state.unread.contains(&Some(String::from("t1"))));
+}

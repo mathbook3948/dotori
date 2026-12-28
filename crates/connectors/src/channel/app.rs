@@ -1032,7 +1032,12 @@ impl Hub {
                 changed = true;
             }
         }
-        if mark_unread && state.unread.insert(topic.clone()) {
+        let unread = if in_main::answers(event) {
+            None
+        } else {
+            topic.clone()
+        };
+        if mark_unread && state.unread.insert(unread) {
             changed = true;
         }
         if changed {
@@ -1587,7 +1592,9 @@ fn marks_unread(event: &ToWindow) -> bool {
             place,
             who,
             ..
-        } if channel == super::TOPIC => place.starts_with("reply:") && who == "dotori",
+        } if channel == super::TOPIC => {
+            who == "dotori" && (place.starts_with("reply:") || in_main::answers(event))
+        }
         ToWindow::Traffic { .. } => true,
         _ => false,
     }

@@ -1,5 +1,6 @@
 //! What the default conversation shows of the other topics: the cards that ask the owner for
-//! something, with what dotori said ahead of each, so the owner can answer them all there. It is
+//! something, with what dotori said ahead of each, so the owner can answer them all there, and
+//! what a topic answered to a request the default conversation passed on. It is
 //! read off each topic's own lines, so every PC finds the same whichever one showed the card.
 
 use std::collections::HashMap;
@@ -8,6 +9,8 @@ use std::collections::VecDeque;
 use dotori_link::window::ToWindow;
 
 use super::TopicMeta;
+use crate::channel::PASSED_FROM_DEFAULT;
+use crate::channel::TOPIC;
 
 /// Whether the default conversation shows `event` of another topic too.
 pub(super) fn shows(event: &ToWindow) -> bool {
@@ -15,7 +18,7 @@ pub(super) fn shows(event: &ToWindow) -> bool {
         ToWindow::Reply { before_card, .. } => *before_card,
         ToWindow::Traffic {
             before_card, who, ..
-        } => *before_card && who == "dotori",
+        } => who == "dotori" && (*before_card || answers(event)),
         ToWindow::Ask { .. }
         | ToWindow::Form { .. }
         | ToWindow::ModelFailed { .. }
@@ -26,6 +29,16 @@ pub(super) fn shows(event: &ToWindow) -> bool {
         | ToWindow::FormClosed { .. } => true,
         _ => false,
     }
+}
+
+/// Whether `event` is what dotori answered in a topic to a request the default conversation
+/// passed on.
+pub(super) fn answers(event: &ToWindow) -> bool {
+    matches!(
+        event,
+        ToWindow::Traffic { channel, place, who, .. }
+            if channel == TOPIC && place.starts_with(PASSED_FROM_DEFAULT) && who == "dotori"
+    )
 }
 
 fn shown(lines: &VecDeque<String>) -> impl Iterator<Item = ToWindow> + '_ {
@@ -119,7 +132,14 @@ fn groups(topic: &TopicMeta, shown: &VecDeque<String>) -> Vec<Group> {
                 ToWindow::Ask { id, at, .. } | ToWindow::Form { id, at, .. } => (*at, Some(*id)),
                 ToWindow::ModelFailed { at, .. } => (*at, None),
                 ToWindow::Reply { at, .. } | ToWindow::Traffic { at, .. } => {
-                    words = Some(groups.len());
+                    let ahead = !matches!(
+                        inner.as_ref(),
+                        ToWindow::Traffic {
+                            before_card: false,
+                            ..
+                        }
+                    );
+                    words = ahead.then_some(groups.len());
                     groups.push(Group {
                         at: *at,
                         waits: false,

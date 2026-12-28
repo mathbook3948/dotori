@@ -428,3 +428,19 @@ fn a_channels_card_seen_in_the_default_conversation_is_withdrawn_and_its_reply_s
 
     assert_eq!(platform.take(), [Event::Withdraw(String::from("ask:9"))]);
 }
+
+#[test]
+fn a_channels_answer_to_the_default_conversation_notifies() {
+    let line = ToWindow::Traffic {
+        channel: String::from("topic"),
+        place: String::from("req:default:work:1"),
+        who: String::from("dotori"),
+        text: String::from("배포를 마쳤어요"),
+        at: 1,
+        before_card: false,
+    };
+    assert!(matches!(
+        read(&line),
+        Some(Change::Show(Notice { topic: Topic::Reply, body, .. })) if body == "배포를 마쳤어요"
+    ));
+}

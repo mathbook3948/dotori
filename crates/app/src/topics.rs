@@ -380,8 +380,9 @@ const BEFORE_CARDS: &str = "\n\
      done.";
 
 const PASSED_BACK: &str = "\n\
-     - When a channel's answer to a job you passed on arrives, tell the owner in one or two short \
-     sentences what came of it. The whole answer stays in that channel, so do not repeat it.\n\
+     - dotori itself shows the owner here what a channel answers to a job you passed on, so do not \
+     repeat it. When it arrives, speak only to add what the owner still needs, or to go on with \
+     what they asked.\n\
      - The cards of every channel show here too. When the owner answers one in words, use \
      list_cards and answer_card. If you cannot tell which card they mean, ask.";
 
