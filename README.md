@@ -32,7 +32,7 @@ With Rust 1.100 or later (on Linux, `libxkbcommon-dev` and `libxkbcommon-x11-dev
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
 
-To work on dotori, see [CONTRIBUTING](.github/CONTRIBUTING.md). How it works is written down in [`docs/`](docs/README.md), in Korean.
+To work on dotori, see [CONTRIBUTING](.github/CONTRIBUTING.md). The main decisions are written down in [`docs/`](docs/README.md), in Korean.
 
 ## License
 

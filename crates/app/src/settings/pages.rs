@@ -244,6 +244,7 @@ impl Pages {
                             .map(|ask| option(ask.id(), ask.word()))
                             .collect(),
                         blank: String::new(),
+                        longest: None,
                     },
                 )
             }
@@ -272,6 +273,7 @@ impl Pages {
                                 .map(|ask| option(ask.id(), ask.word()))
                                 .collect(),
                             blank: String::new(),
+                            longest: None,
                         },
                     )
                 });
@@ -423,6 +425,7 @@ fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
                     .map(|language| option(language.code(), language.name()))
                     .collect(),
                 blank: String::new(),
+                longest: None,
             },
         ),
         row(

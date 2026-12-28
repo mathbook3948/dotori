@@ -21,24 +21,24 @@ use crate::judge::Judge;
 use crate::recall::Recall;
 use crate::routines::Routines;
 use crate::skills::Skills;
+use crate::topics::Topics;
 
 use super::OwnerTurn;
 
-fn joined(instructions: Option<String>, skills: Option<String>) -> Option<String> {
-    match (instructions, skills) {
-        (Some(instructions), Some(skills)) => Some(format!("{instructions}\n\n{skills}")),
-        (instructions, skills) => instructions.or(skills),
-    }
+fn joined(parts: [Option<String>; 3]) -> Option<String> {
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
-/// instructions after the system prompt, attaches related memory to each message, reads
+/// instructions and topics after the system prompt, attaches related memory to each message, reads
 /// routines in the owner's time zone, and tells extraction when it works.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) instructions: Arc<Attach>,
     pub(crate) skills: Arc<Skills>,
+    pub(crate) topics: Arc<Topics>,
     pub(crate) recall: Arc<Recall>,
     pub(crate) routines: Arc<Routines>,
     pub(crate) activity: Arc<Activity>,
@@ -49,7 +49,11 @@ pub(crate) struct MainModel {
 
 impl MainModel {
     async fn dressed(&self, mut request: ModelRequest) -> ModelRequest {
-        request.context = joined(self.instructions.context(), self.skills.index());
+        request.context = joined([
+            self.instructions.context(),
+            self.skills.index(),
+            self.topics.context(request.topic.as_deref()),
+        ]);
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
         request.attached = self.recall.attach(&request.conversation, &zone).await;

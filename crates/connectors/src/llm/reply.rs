@@ -190,15 +190,21 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                 "Hand a job to a sub-session that works on its own, with the same browser and its \
                  own shell and files. The brief is all it knows, nobody answers its questions, and \
                  only its final result comes back.\n\
+                 A job that belongs to another of the owner's channels is not yours to hand off: \
+                 pass it there with say_to_topic.\n\
                  Do the job yourself only when one of these holds:\n\
                  - It is a sign-in. The sub-session cannot sign in or ask the owner to fill \
                  anything, but it uses the browser still signed in, so sign in yourself and hand \
                  off the rest.\n\
                  - It needs the owner partway, such as a choice. Ask before or after, and hand off \
                  the work in between.\n\
-                 - It takes at most two pages or screenshots and at most one shell command or file \
-                 change.\n\
-                 Hand off everything else. Once what you do yourself goes past those limits, stop \
+                 - It needs connectors, the owner's screen, channels, rooms, saving or changing \
+                 memory, instructions or routines, which a sub-session may not have. Do that part \
+                 yourself and hand off the rest, with what it returned in the brief.\n\
+                 - It takes at most three calls of the tools a sub-session also has, such as \
+                 fetching or browsing pages, reading documents or files, shell commands and file \
+                 changes.\n\
+                 Hand off everything else. Once what you do yourself goes past that limit, stop \
                  and hand off the rest, with what you found so far in the brief.\n\
                  To continue a finished job in the same sub-session context, pass its `job` id \
                  from `<sub_session>` with only the follow-up `brief`.\n\

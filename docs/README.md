@@ -7,9 +7,9 @@
 - [에이전트 실행](architecture/agents.md): 세션을 무엇으로 실행하는지 정한다.
 - [첨부 파일](architecture/attachments.md): 주인과 비서가 채팅창과 채널에서 주고받는 파일을 어디에 두고 모델에 어떻게 넘기는지 정한다.
 - [브라우저](architecture/browser.md): 에이전트가 쓰는 브라우저를 어떻게 띄우고, 모델과 사용자가 어떻게 움직이는지 정한다.
+- [메신저 채널](architecture/channels.md): Slack, Telegram, Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [데스크톱 읽기와 조작](architecture/desktop.md): 메인 세션이 PC에 열린 창을 어떻게 나열하고 읽고 찍고 다루는지 정한다.
 - [여러 PC](architecture/devices.md): 여러 PC에 설치한 dotori를 비서 하나로 묶는 방법을 정한다.
-- [Discord 연결](architecture/discord.md): Discord를 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [문서 읽기](architecture/documents.md): 모델이 PDF, 워드, 한글 문서 파일을 어떻게 읽는지 정한다.
 - [그래프 DB](architecture/graph.md): 메모리의 대상과 관계를 저장하고 질의하는 그래프 DB를 Rust로 직접 만든다.
 - [dotori 폴더](architecture/home-folder.md): dotori가 쓰는 파일을 한 폴더 안에서 어떻게 나누는지 정한다.
@@ -25,8 +25,6 @@
 - [세션](architecture/sessions.md): 주인이 어디서 비서와 말하고, 대화를 어떤 세션으로 나누는지 정한다.
 - [설정](architecture/settings.md): 주인의 설정을 어디에 어떤 모양으로 두고, 여러 프로세스가 어떻게 읽고 쓰는지 정한다.
 - [스킬](architecture/skills.md): 비서가 일하는 방법을 스킬로 남기고, 다시 찾아 읽고, 고치는 방법을 정한다.
-- [Slack 연결](architecture/slack.md): Slack을 채널과 연동으로 어떻게 쓰는지 정한다.
-- [Telegram 연결](architecture/telegram.md): Telegram을 주인이 비서와 말하는 채널로 어떻게 쓰는지 정한다.
 - [비밀값 보관](architecture/vault.md): API 키, 봇 토큰, 연동한 사이트의 계정 같은 비밀값을 어디에 두고 어떻게 다른 PC로 옮기는지 정한다.
 - [창](architecture/windows.md): 창의 모양을 무엇이 정하고, 코드만 봐서는 알 수 없는 창 전체의 규칙을 정한다.
 

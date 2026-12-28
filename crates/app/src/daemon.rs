@@ -309,11 +309,13 @@ pub(crate) async fn serve(
         Reach::here(Some(home.private())),
         home.work(),
     ));
+    let topics = Topics::of(&home);
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions,
         skills: Arc::clone(&skills),
+        topics: Arc::clone(&topics),
         recall: Arc::new(Recall::new(
             recall::nearest(Arc::clone(&memory)),
             recall::ready(Arc::clone(&memory)),
@@ -338,7 +340,6 @@ pub(crate) async fn serve(
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
-    let topics = Topics::of(&home);
     let script_connectors = ScriptConnectors::of(&home);
     let _script_watch = Following(Arc::clone(&script_connectors).watch());
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
