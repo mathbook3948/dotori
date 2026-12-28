@@ -95,6 +95,7 @@ pub(crate) const KIND_MEANING: &str =
 struct Spoke {
     channel: String,
     message: String,
+    said: String,
     at_ms: i64,
 }
 
@@ -145,6 +146,7 @@ impl OwnerTurn {
                 _ => Spoke {
                     channel,
                     message: id,
+                    said: message.content.as_str().to_owned(),
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
@@ -177,6 +179,14 @@ impl OwnerTurn {
         self.held()
             .get(&current_topic())
             .map_or(0, |turn| turn.topic_hop)
+    }
+
+    fn said(&self) -> Result<String, String> {
+        self.owners()?;
+        Ok(self
+            .current()
+            .map(|turn| turn.spoke.said)
+            .unwrap_or_default())
     }
 
     fn after_outside(&self) -> Option<Spoke> {

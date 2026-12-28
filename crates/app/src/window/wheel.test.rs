@@ -391,3 +391,80 @@ fn a_part_whose_children_fit_does_not_scroll_and_shows_no_bar(cx: &mut TestAppCo
         assert_eq!(wheel.scroll_by(px(-50.)), px(0.), "part {n} scrolls");
     }
 }
+
+struct Wide {
+    wheel: Wheel<Sideways>,
+    needs: f32,
+}
+
+impl Render for Wide {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(sideways("wide", &self.wheel).child(div().min_w(px(self.needs)).h(px(150.))))
+            .child(self.wheel.bar_below(px(self.needs)))
+            .child(div().debug_selector(|| "under".into()).h(px(10.)))
+    }
+}
+
+fn wide(needs: f32, cx: &mut TestAppContext) -> (Wheel<Sideways>, &mut VisualTestContext) {
+    let wheel = Wheel::sideways();
+    let view = Wide {
+        wheel: wheel.clone(),
+        needs,
+    };
+    (wheel, opened(cx, view))
+}
+
+fn room_under(wheel: &Wheel<Sideways>, cx: &mut VisualTestContext) -> Pixels {
+    cx.debug_bounds("under").expect("drawn").top() - wheel.bounds().bottom()
+}
+
+#[gpui::test]
+fn a_part_that_goes_sideways_moves_with_the_bar_under_it(cx: &mut TestAppContext) {
+    let (wheel, cx) = wide(1000., cx);
+    assert_eq!(
+        room_under(&wheel, cx),
+        px(BAR_TRACK),
+        "the bar has room of its own, so it covers nothing"
+    );
+    let farthest = px(1000. - 400.);
+    let y = wheel.bounds().bottom() + px(BAR_TRACK / 2.);
+    let left = MouseButton::Left;
+
+    cx.simulate_mouse_down(point(px(398.), y), left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(wheel.held());
+    assert_eq!(wheel.offset(), point(-farthest, px(0.)));
+
+    cx.simulate_mouse_move(point(px(2.), px(20.)), left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(wheel.offset().x, px(0.));
+
+    cx.simulate_mouse_up(point(px(2.), y), left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(!wheel.held());
+}
+
+#[gpui::test]
+fn a_part_that_fits_across_has_no_bar_and_no_gap_under_it(cx: &mut TestAppContext) {
+    for needs in [200., 400., 400.7] {
+        let (wheel, cx) = wide(needs, cx);
+        assert_eq!(wheel.span(), None);
+        assert_eq!(room_under(&wheel, cx), px(0.), "needs {needs}");
+    }
+}
+
+#[gpui::test]
+fn a_part_that_goes_sideways_glides_with_a_sideways_turn_only(cx: &mut TestAppContext) {
+    let (wheel, cx) = wide(1000., cx);
+
+    turn(cx, ScrollDelta::Lines(point(0., -3.)));
+    assert!(!wheel.gliding());
+    assert_eq!(wheel.offset().x, px(0.));
+
+    turn(cx, ScrollDelta::Lines(point(-3., 0.)));
+    assert!(wheel.gliding(), "the notch starts a glide");
+    settle(&wheel, cx);
+    assert!(wheel.offset().x < px(-40.), "{:?}", wheel.offset());
+}

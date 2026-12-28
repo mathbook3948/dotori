@@ -2,6 +2,10 @@ use std::collections::HashMap;
 use std::mem;
 use std::time::SystemTime;
 
+use crate::agent::cut::HELD_AT_STOP;
+use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::still_unknown;
+use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
 use crate::agent::event::Event;
 use crate::agent::ids::CallId;
@@ -25,6 +29,7 @@ use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::llm::Branch;
+use crate::llm::Failure;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
@@ -35,6 +40,7 @@ use crate::message::Incoming;
 use crate::message::Message;
 use crate::message::Role;
 use crate::message::Sender;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
@@ -61,7 +67,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         } => on_model_done(state, call, result, holds_words),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry { topic } => on_retry(state, &topic),
-        Event::Resumed => on_resumed(state),
+        Event::Resumed { owed } => on_resumed(state, owed),
         Event::Quiet { topic } => on_quiet(state, &topic),
         Event::SummaryDone { summary, result } => {
             on_summary_done(state, summary, result);
@@ -92,6 +98,12 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             record,
             ack,
         } => on_returned(state, spec, outcome, session, record, ack),
+        Event::ReturnedLate {
+            topic,
+            call,
+            result,
+            ack,
+        } => on_returned_late(state, &topic, call, result, ack),
         Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
@@ -349,30 +361,32 @@ fn on_retry(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
     .collect()
 }
 
-fn on_resumed(state: &mut AgentState) -> Vec<Effect> {
-    let owed_topics: Vec<Option<String>> = state
-        .topics
-        .iter()
-        .filter(|&(_, ts)| matches!(ts.phase, Phase::Idle) && owed(&ts.conversation))
-        .map(|(topic, _)| topic.clone())
-        .collect();
+fn on_resumed(state: &mut AgentState, owed: Vec<Option<String>>) -> Vec<Effect> {
     let mut effects = Vec::new();
-    for topic in owed_topics {
-        effects.extend(call_model(state, &topic));
+    for topic in owed {
+        let ts = state.topic_mut(&topic);
+        if !matches!(ts.phase, Phase::Idle) {
+            continue;
+        }
+        if !stops_dotori(&ts.conversation) {
+            effects.extend(call_model(state, &topic));
+            continue;
+        }
+        let failure = Failure::Unfinished;
+        let detail = String::from(STOPS_DOTORI);
+        ts.conversation.push(Entry::ModelFailed {
+            failure,
+            detail: detail.clone(),
+        });
+        let origin = origin(&ts.conversation);
+        effects.push(Effect::Failed {
+            topic,
+            failure,
+            detail,
+            origin,
+        });
     }
     effects
-}
-
-fn owed(conversation: &[Entry]) -> bool {
-    conversation
-        .iter()
-        .rev()
-        .find_map(|entry| match entry {
-            Entry::Heard { .. } => Some(true),
-            Entry::Acted { .. } | Entry::ModelFailed { .. } | Entry::Unsent { .. } => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
 }
 
 fn retryable(conversation: &[Entry]) -> bool {
@@ -561,11 +575,31 @@ fn on_tool_done(
     effects
 }
 
+fn on_returned_late(
+    state: &mut AgentState,
+    topic: &Option<String>,
+    call: ToolCallId,
+    result: Result<ToolOutput, ToolError>,
+    ack: u64,
+) -> Vec<Effect> {
+    if !state
+        .topic(topic)
+        .is_some_and(|ts| still_unknown(&ts.conversation, &call))
+    {
+        return vec![Effect::Acknowledge(ack, false)];
+    }
+    let ts = state.topic_mut(topic);
+    ts.conversation.push(Entry::ToolReturned { call, result });
+    ts.flushed = ts.conversation.len();
+    let mut effects = vec![Effect::Acknowledge(ack, true)];
+    effects.extend(absorb(state, topic, Arrival::Joins));
+    effects
+}
+
 const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \
                       not be true";
 const ASKED: &str = "held back until the calls beside it were done, and one waits for the \
                      owner's answer on a card, so it may not be true yet";
-const STOPPED: &str = "held back until the calls beside it were done, and dotori stopped first";
 
 fn settle(
     state: &mut AgentState,
@@ -612,9 +646,7 @@ fn stop(state: &mut AgentState) -> Effect {
         for (_, spec) in stopped {
             ts.conversation.push(Entry::SubSessionReturned {
                 spec,
-                outcome: SubSessionOutcome::Failed(String::from(
-                    "stopped: the main session stopped running on this PC",
-                )),
+                outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                 session: None,
             });
         }
@@ -638,7 +670,7 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
                 HashMap::new()
             }
             Phase::UsingTools { waiting, held, .. } => {
-                settle(state, &topic, held, Err(STOPPED));
+                settle(state, &topic, held, Err(HELD_AT_STOP));
                 waiting
             }
             stopping @ Phase::Stopping { .. } => {
