@@ -23,6 +23,7 @@ expo-linking
 expo-notifications
 expo-router
 expo-secure-store
+expo-splash-screen
 expo-task-manager
 playwright
 react

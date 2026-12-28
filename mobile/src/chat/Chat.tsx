@@ -4,21 +4,10 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentRef,
-  type Ref,
   type RefObject,
 } from "react";
 import { BlurTargetView } from "expo-blur";
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  Text,
-  View,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -31,29 +20,22 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import type { Job, JobNow, Line, Quote, Room, TopicInfo } from "../link/link";
+import type { Job, JobNow, Line, Quote, TopicInfo } from "../link/link";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import { tick } from "../feel";
-import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
-import { ChatLine } from "./ChatLine";
-import { TopicHead } from "./OriginHead";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
 import { Places, useSiding, type Siding } from "./Places";
-import { ChatFoot } from "./ChatFoot";
 import {
   EXPAND_MS,
   GLASS,
-  TOUCHES_STEER,
   ICON,
-  KEEPS_PLACE,
   PLACES_SHARE,
   PLACES_WIDTH,
-  WINDOW,
   RISE,
   sheets,
   type Sheet,
@@ -61,37 +43,20 @@ import {
 import { Glass } from "./Glass";
 import { GlassButton } from "./GlassButton";
 import {
-  SHOWN_FIRST,
-  beginCoast,
-  beginSteer,
-  createTrack,
-  endDrag,
-  endSteer,
-  handleContentSize,
-  handleResize,
-  handleScroll,
-  jumpToItem,
-  jumpToLatest,
-  jumpToQuoted,
-  loadOlder,
-  sliceItems,
-  type ScrollPort,
-  type ScrollTrack,
-} from "./follow";
-import {
+  UNHEARD,
   activeTopicName,
   hasOtherUnreadTopic,
-  lastOwn,
   waitingIds,
   type Frame,
   type Held,
   type Item,
   type Looked,
   type Point,
-  type Sought,
 } from "./store";
 import { connection } from "../pc";
+import { liftSplash } from "../splash";
 import { chat } from ".";
+import { Talks, type TalkHandle } from "./Talks";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE } from "./slide";
 
@@ -100,61 +65,9 @@ const EXPAND = {
   easing: Easing.bezier(0.42, 0, 0.58, 1),
 };
 
-type LatestValue = ReturnType<typeof useSharedValue<number>>;
+type Watch = { readonly of: string; readonly ids: ReadonlySet<string> };
 
-function ChatRow({
-  item,
-  lastId,
-  days,
-  pictures,
-  rooms,
-  sought,
-  styles,
-  scheme,
-  onQuote,
-  onHold,
-}: {
-  readonly item: Item;
-  readonly lastId: string | undefined;
-  readonly days: ReadonlyMap<string, string>;
-  readonly pictures: ReadonlyMap<string, string>;
-  readonly rooms: ReadonlyMap<string, Room | null>;
-  readonly sought: Sought | null;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-  readonly onQuote: (quote: Quote) => void;
-  readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
-}) {
-  if (item.kind === "line") {
-    return (
-      <ChatLine
-        line={item.line}
-        from={item.head}
-        day={days.get(item.line.id) ?? null}
-        pictures={pictures}
-        rooms={rooms}
-        flash={sought?.line === item.line.id ? sought : null}
-        styles={styles}
-        scheme={scheme}
-        onQuote={onQuote}
-        onHold={onHold}
-      />
-    );
-  }
-  return (
-    <>
-      {item.head === null ? null : (
-        <TopicHead from={item.head} styles={styles} scheme={scheme} />
-      )}
-      <CardView
-        card={item.card}
-        last={item.id === lastId}
-        styles={styles}
-        scheme={scheme}
-      />
-    </>
-  );
-}
+type LatestValue = ReturnType<typeof useSharedValue<number>>;
 
 function ChatTop({
   over,
@@ -219,12 +132,6 @@ function ChatTop({
     </>
   );
 }
-
-const SEEN = { itemVisiblePercentThreshold: 50 } as const;
-
-type Watched = {
-  readonly viewableItems: readonly { readonly item: Item }[];
-};
 
 function ToWaitingButton({
   count,
@@ -453,141 +360,21 @@ function ChatOverlays({
   );
 }
 
-function ChatFeed({
-  ref,
-  shownItems,
-  lastId,
-  onScreen,
-  over,
-  under,
-  thinking,
-  pulling,
-  days,
-  pictures,
-  rooms,
-  sought,
-  styles,
-  scheme,
-  onStartReached,
-  onSeen,
-  onScroll,
-  onBeginSteer,
-  onEndDrag,
-  onBeginCoast,
-  onEndSteer,
-  onContentSizeChange,
-  onLayout,
-  onScrollToIndexFailed,
-  onRefresh,
-  onQuote,
-  onHold,
-}: {
-  readonly ref: Ref<FlatList<Item>>;
-  readonly shownItems: readonly Item[];
-  readonly lastId: string | undefined;
-  readonly onScreen: boolean;
-  readonly over: number;
-  readonly under: number;
-  readonly thinking: boolean;
-  readonly pulling: boolean;
-  readonly days: ReadonlyMap<string, string>;
-  readonly pictures: ReadonlyMap<string, string>;
-  readonly rooms: ReadonlyMap<string, Room | null>;
-  readonly sought: Sought | null;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-  readonly onStartReached: () => void;
-  readonly onSeen: (seen: ReadonlySet<string>) => void;
-  readonly onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-  readonly onBeginSteer: () => void;
-  readonly onEndDrag: () => void;
-  readonly onBeginCoast: () => void;
-  readonly onEndSteer: () => void;
-  readonly onContentSizeChange: (width: number, height: number) => void;
-  readonly onLayout: (event: LayoutChangeEvent) => void;
-  readonly onScrollToIndexFailed: (info: {
-    readonly averageItemLength: number;
-    readonly index: number;
-  }) => void;
-  readonly onRefresh: () => void;
-  readonly onQuote: (quote: Quote) => void;
-  readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
-}) {
-  function saw({ viewableItems }: Watched) {
-    onSeen(new Set(viewableItems.map(({ item }) => item.id)));
+function awayAfter(
+  was: string | null,
+  from: string,
+  far: boolean,
+): string | null {
+  if (far) {
+    return from;
   }
-
-  return (
-    <FlatList
-      ref={ref}
-      viewabilityConfig={SEEN}
-      onViewableItemsChanged={saw}
-      testID="lines"
-      style={[styles.lineList, onScreen ? null : styles.unplaced]}
-      data={shownItems}
-      initialNumToRender={KEEPS_PLACE ? SHOWN_FIRST : shownItems.length}
-      windowSize={KEEPS_PLACE ? undefined : Math.max(WINDOW, shownItems.length)}
-      onStartReached={onStartReached}
-      onStartReachedThreshold={1}
-      maintainVisibleContentPosition={
-        KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
-      }
-      scrollsToTop={false}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => (
-        <ChatRow
-          item={item}
-          lastId={lastId}
-          days={days}
-          pictures={pictures}
-          rooms={rooms}
-          sought={sought}
-          styles={styles}
-          scheme={scheme}
-          onQuote={onQuote}
-          onHold={onHold}
-        />
-      )}
-      onScroll={onScroll}
-      onScrollBeginDrag={onBeginSteer}
-      onScrollEndDrag={onEndDrag}
-      onMomentumScrollBegin={onBeginCoast}
-      onMomentumScrollEnd={onEndSteer}
-      onTouchMove={TOUCHES_STEER ? onBeginSteer : undefined}
-      onTouchEnd={TOUCHES_STEER ? onEndSteer : undefined}
-      onTouchCancel={TOUCHES_STEER ? onEndSteer : undefined}
-      onContentSizeChange={onContentSizeChange}
-      onLayout={onLayout}
-      scrollEventThrottle={64}
-      automaticallyAdjustsScrollIndicatorInsets={false}
-      scrollIndicatorInsets={{ top: over, bottom: under }}
-      onScrollToIndexFailed={onScrollToIndexFailed}
-      ListHeaderComponent={<View style={placed({ height: over })} />}
-      ListFooterComponent={
-        <>
-          <ChatFoot thinking={thinking} styles={styles} scheme={scheme} />
-          <View style={placed({ height: under })} />
-        </>
-      }
-      refreshControl={
-        <RefreshControl
-          refreshing={pulling}
-          onRefresh={onRefresh}
-          tintColor={palettes[scheme].muted}
-          colors={[palettes[scheme].muted]}
-          progressBackgroundColor={palettes[scheme].surface}
-          progressViewOffset={over}
-        />
-      }
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.lines}
-    />
-  );
+  return was === from ? null : was;
 }
 
 export function Chat() {
   const {
+    id,
+    leaving,
     lines,
     items,
     record,
@@ -611,8 +398,10 @@ export function Chat() {
     topics,
     defaultUnread,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
-  const topicName = activeTopicName(topic, topics);
-  const topicUnread = hasOtherUnreadTopic(topic, topics, defaultUnread);
+  const talk = { id, topic, lines, items, days, record, working };
+  const shown = leaving ?? talk;
+  const topicName = activeTopicName(shown.topic, topics);
+  const topicUnread = hasOtherUnreadTopic(shown.topic, topics, defaultUnread);
   const openedJob = cards
     .flatMap((card) => (card.kind === "job" ? [card.job] : []))
     .find((job) => job.id === opened);
@@ -624,29 +413,11 @@ export function Chat() {
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const styles = sheets[scheme];
-  const list = useRef<FlatList<Item>>(null);
+  const feed = useRef<TalkHandle>(null);
   const behind = useRef<ComponentRef<typeof View>>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
-  const track = useRef<ScrollTrack | null>(null);
-  const [onScreen, setOnScreen] = useState(false);
-  const [top, setTop] = useState<string | null>(null);
-  const [away, setAway] = useState(false);
-  const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
-  const [shownTopic, setShownTopic] = useState<string | null>(null);
-  const [known, setKnown] = useState(0);
-  const topicChanged = shownTopic !== topic;
-  if (topicChanged) {
-    setShownTopic(topic);
-    setAway(false);
-    setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
-  }
-  if (known !== record) {
-    setKnown(record);
-    if (!away || topicChanged) {
-      setTop(items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
-    }
-  }
-  const { from, shownItems } = sliceItems(items, top);
+  const [away, setAway] = useState<string | null>(null);
+  const [seen, setSeen] = useState<Watch | null>(null);
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
@@ -667,69 +438,18 @@ export function Chat() {
   });
   const latest = useSharedValue(0);
 
-  function currentTrack(): ScrollTrack {
-    if (track.current === null) {
-      track.current = createTrack();
+  function showLatest(far: boolean) {
+    latest.set(withTiming(far ? 1 : 0, EXPAND));
+  }
+
+  function arrived(arriving: string) {
+    if (leaving !== null) {
+      showLatest(false);
     }
-    return track.current;
-  }
-
-  function port(): ScrollPort {
-    return {
-      scrollToOffset: (offset, animated) =>
-        list.current?.scrollToOffset({ offset, animated }),
-      scrollToIndex: (index) =>
-        list.current?.scrollToIndex({
-          index,
-          animated: true,
-          viewPosition: 0.5,
-        }),
-      showLatest: (far) => latest.set(withTiming(far ? 1 : 0, EXPAND)),
-      setAway,
-      setOnScreen,
-      setTop,
-    };
-  }
-
-  function scrolled(event: NativeSyntheticEvent<NativeScrollEvent>) {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    handleScroll(
-      currentTrack(),
-      port(),
-      {
-        offsetY: contentOffset.y,
-        contentHeight: contentSize.height,
-        viewHeight: layoutMeasurement.height,
-      },
-      record,
-    );
-  }
-
-  function grew(_width: number, height: number) {
-    handleContentSize(
-      currentTrack(),
-      port(),
-      height,
-      shownItems,
-      thinking,
-      record,
-      over,
-      under,
-      top,
-      topic,
-    );
-  }
-
-  function resized(event: LayoutChangeEvent) {
-    handleResize(
-      currentTrack(),
-      port(),
-      event.nativeEvent.layout.height,
-      shownItems,
-      over,
-      under,
-      top,
-    );
+    chat.arrived(arriving);
+    if (arriving !== UNHEARD) {
+      liftSplash();
+    }
   }
 
   function hold(line: Line, frame: Frame, touch: Point) {
@@ -743,26 +463,17 @@ export function Chat() {
     siding.show();
   }
 
-  function pulled() {
-    void connection.refresh();
-  }
-
-  function toItem(id: string) {
+  function toItem(item: string) {
     tick();
-    jumpToItem(currentTrack(), port(), items, shownItems, from, id);
+    feed.current?.toItem(item);
   }
 
   function toQuoted(quote: Quote) {
-    jumpToQuoted(
-      currentTrack(),
-      port(),
-      lines,
-      items,
-      shownItems,
-      from,
-      quote,
-      (id) => chat.seek(id),
-    );
+    feed.current?.toQuoted(quote);
+  }
+
+  function wentAway(from: string, far: boolean) {
+    setAway((was) => awayAfter(was, from, far));
   }
 
   return (
@@ -778,42 +489,26 @@ export function Chat() {
       >
         <GestureDetector gesture={sliding}>
           <View ref={area} style={styles.lineArea}>
-            <BlurTargetView ref={behind} style={styles.lineList}>
-              <ChatFeed
-                ref={list}
-                shownItems={shownItems}
-                lastId={lastOwn(items)?.id}
-                onSeen={setSeen}
-                onScreen={onScreen}
+            <BlurTargetView ref={behind} style={styles.talks}>
+              <Talks
+                ref={feed}
+                talk={talk}
+                leaving={leaving}
                 over={over}
                 under={under}
                 thinking={thinking}
                 pulling={pulling}
-                days={days}
                 pictures={pictures}
                 rooms={rooms}
                 sought={sought}
                 styles={styles}
                 scheme={scheme}
-                onStartReached={() =>
-                  loadOlder(currentTrack(), port(), items, from)
-                }
-                onScroll={scrolled}
-                onBeginSteer={() => beginSteer(currentTrack())}
-                onEndDrag={() => endDrag(currentTrack(), port())}
-                onBeginCoast={() => beginCoast(currentTrack())}
-                onEndSteer={() => endSteer(currentTrack(), port())}
-                onContentSizeChange={grew}
-                onLayout={resized}
-                onScrollToIndexFailed={(failed) =>
-                  list.current?.scrollToOffset({
-                    offset: failed.averageItemLength * failed.index,
-                    animated: true,
-                  })
-                }
-                onRefresh={pulled}
-                onQuote={toQuoted}
+                onArrived={arrived}
+                onFar={showLatest}
+                onAway={wentAway}
+                onSeen={(of, ids) => setSeen({ of, ids })}
                 onHold={hold}
+                onQuote={toQuoted}
               />
             </BlurTargetView>
             <ChatTop
@@ -828,16 +523,16 @@ export function Chat() {
               onMeasured={setOver}
             />
             <ChatJumps
-              items={items}
-              seen={seen}
-              away={away}
+              items={shown.items}
+              seen={seen?.of === shown.id ? seen.ids : null}
+              away={away === shown.id}
               under={under}
               latest={latest}
               styles={styles}
               scheme={scheme}
               behind={behind}
               onWaiting={toItem}
-              onLatest={() => jumpToLatest(currentTrack(), port())}
+              onLatest={() => feed.current?.toLatest()}
             />
             <SafeAreaView
               edges={["bottom"]}

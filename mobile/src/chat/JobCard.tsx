@@ -45,7 +45,10 @@ export function JobCard({
   }
 
   return (
-    <Animated.View testID="job-card" style={[styles.job, moving.entering]}>
+    <Animated.View
+      testID="job-card"
+      style={[styles.job, card.fresh ? moving.entering : null]}
+    >
       <Pressable
         testID="job"
         accessibilityRole="button"

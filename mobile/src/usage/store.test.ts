@@ -52,6 +52,7 @@ function counting() {
     },
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,

@@ -115,6 +115,7 @@ function recordingLink() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic(topic) {
       openedTopics.push(topic);
       return true;
@@ -261,6 +262,7 @@ test("a reply that the link refuses stays in the composer", () => {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
@@ -447,6 +449,8 @@ test("dotori at work shows until the PC says it stopped or starts over", () => {
   expect(store.snapshot().working).toBe(false);
   fake.send({ kind: "working", busy: true });
   fake.send({ kind: "again" });
+  expect(store.snapshot().working).toBe(true);
+  fake.send({ kind: "live", at: null });
   expect(store.snapshot().working).toBe(false);
   stop();
 });
@@ -563,13 +567,13 @@ test("only the newest failure is tried again, once, until the PC takes it", () =
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "failed", failure: "busy", detail: "529" });
   send({ kind: "line", line: line("1", "owner", "hi") });
-  store.retry("failed-1");
+  store.retry("failed--1");
   expect(retried).toEqual([]);
 
   send({ kind: "failed", failure: "busy", detail: "529" });
-  store.retry("failed-1");
-  store.retry("failed-2");
-  store.retry("failed-2");
+  store.retry("failed--1");
+  store.retry("failed-1-1");
+  store.retry("failed-1-1");
   expect(retried).toEqual([true]);
   const tried = () =>
     store
@@ -579,9 +583,9 @@ test("only the newest failure is tried again, once, until the PC takes it", () =
   send({ kind: "retried" });
   expect(tried()).toEqual(["yes", "yes"]);
   expect(store.snapshot().items.map((item) => item.id)).toEqual([
-    "failed-1",
+    "failed--1",
     "1",
-    "failed-2",
+    "failed-1-1",
   ]);
   unsubscribe();
 });
@@ -591,7 +595,7 @@ test("a key the model server refused is not tried again from the phone", () => {
   const store = chatStore(link);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "failed", failure: "key", detail: "" });
-  store.retry("failed-1");
+  store.retry("failed--1");
   expect(retried).toEqual([]);
   unsubscribe();
 });
@@ -997,6 +1001,26 @@ test("a stop that a PC never answers brings the stop button back", async () => {
   leave();
 });
 
+test("a job being stopped is still being stopped after the conversations swap", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const leave = store.subscribe(() => {});
+  const job = { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null };
+  fake.send({ kind: "live", at: null });
+  fake.send({ kind: "job", job });
+  store.stopJob("j1");
+
+  fake.send({ kind: "recalling" });
+  fake.send({ kind: "job", job });
+  fake.send({ kind: "recalled" });
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+  store.stopJob("j1");
+  expect(fake.stoppedJobs).toEqual(["j1"]);
+
+  fake.send({ kind: "jobStopFailed", id: "j1" });
+  leave();
+});
+
 test("stopping a job sends once, marks stopping, and clears once stopped", () => {
   const fake = recordingLink();
   const store = chatStore(fake.link);
@@ -1175,7 +1199,7 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     failure: "other",
     detail: "err",
   });
-  store.retry("failed-1");
+  store.retry("failed-1-1");
   expect(fake.retriedTopics).toEqual(["work"]);
 
   store.reply(line("1", "assistant", "업무 대화"));
@@ -1197,40 +1221,198 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     ],
     defaultUnread: false,
   });
+  fake.send({ kind: "again" });
+  fake.send({ kind: "topic", topic: null });
+  fake.send({ kind: "live", at: null });
   expect(store.snapshot().topic).toBeNull();
   expect(store.snapshot().replying).toBeNull();
-
-  fake.send({ kind: "topic", topic: "home" });
-  expect(store.snapshot().topic).toBe("home");
-  fake.send({ kind: "closed" });
-  expect(store.snapshot().topic).toBeNull();
   expect(store.snapshot().topics).toHaveLength(1);
 });
 
-test("openTopic queues until live when the link is temporarily disconnected", () => {
+function keepingLink(kept: ReadonlyMap<string | null, readonly LinkEvent[]>) {
   const fake = recordingLink();
-  let connected = false;
-  const gatedLink: Link = {
+  const pc = { connected: true };
+  const link: Link = {
     ...fake.link,
-    openTopic(topic) {
-      if (!connected) {
+    recall(topic) {
+      const said = kept.get(topic);
+      if (said === undefined) {
         return false;
       }
-      return fake.link.openTopic(topic);
+      fake.send({ kind: "recalling" });
+      fake.send({ kind: "topic", topic });
+      for (const event of said) {
+        fake.send(event);
+      }
+      fake.send({ kind: "recalled" });
+      return true;
     },
+    openTopic: (topic) => pc.connected && fake.link.openTopic(topic),
   };
-  const store = chatStore(gatedLink);
+  function replays(topic: string | null, said: readonly LinkEvent[]) {
+    fake.send({ kind: "again" });
+    fake.send({ kind: "topic", topic });
+    for (const event of said) {
+      fake.send(event);
+    }
+    fake.send({ kind: "live", at: null });
+  }
+  return { ...fake, link, pc, replays };
+}
+
+function lineEvents(...ids: readonly string[]): LinkEvent[] {
+  return ids.map((id) => ({ kind: "line", line: line(id, "owner", id) }));
+}
+
+function shown(store: ChatStore) {
+  const { topic, items, leaving } = store.snapshot();
+  return {
+    topic,
+    items: items.map((item) => item.id),
+    leaving: leaving?.items.map((item) => item.id) ?? null,
+  };
+}
+
+test("a channel opened first keeps the one shown until its own words have come and are placed", () => {
+  const { link, replays } = keepingLink(new Map());
+  const store = chatStore(link);
   store.subscribe(() => {});
+  replays(null, lineEvents("a", "b"));
+  store.arrived(store.snapshot().id);
+  const first = store.snapshot().id;
 
+  expect(store.openTopic("work")).toBe(true);
+  expect(shown(store)).toEqual({
+    topic: null,
+    items: ["a", "b"],
+    leaving: null,
+  });
+  replays("work", lineEvents("w"));
+  expect(shown(store)).toEqual({
+    topic: "work",
+    items: ["w"],
+    leaving: ["a", "b"],
+  });
+  store.arrived(first);
+  expect(store.snapshot().leaving).not.toBeNull();
+  store.arrived(store.snapshot().id);
+  expect(store.snapshot().leaving).toBeNull();
+});
+
+test("a channel seen before shows at once, and what came since joins it in place", () => {
+  const { link, replays } = keepingLink(
+    new Map([["work", lineEvents("w1", "w2")]]),
+  );
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays(null, lineEvents("a"));
   store.openTopic("work");
-  expect(fake.openedTopics).toEqual([]);
-  expect(store.snapshot().topic).toBeNull();
+  expect(shown(store).items).toEqual(["w1", "w2"]);
+  const { id } = store.snapshot();
+  store.arrived(id);
+  replays("work", lineEvents("w0", "w1", "w2", "w3"));
+  expect(store.snapshot().id).toBe(id);
+  expect(shown(store)).toEqual({
+    topic: "work",
+    items: ["w0", "w1", "w2", "w3"],
+    leaving: null,
+  });
+});
 
-  connected = true;
-  fake.send({ kind: "again" });
-  fake.send({ kind: "live", at: null });
-  expect(fake.openedTopics).toEqual(["work"]);
-  expect(store.snapshot().topic).toBe("work");
+test("a record with nothing of what is shown takes its place as a new conversation", () => {
+  const { link, replays } = keepingLink(new Map());
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays(null, lineEvents("a"));
+  store.arrived(store.snapshot().id);
+  replays(null, lineEvents("x", "y"));
+  expect(shown(store).leaving).toEqual(["a"]);
+});
+
+test("channels tapped one after another show the last one without passing back through the others", () => {
+  const { link, replays, openedTopics } = keepingLink(
+    new Map([
+      ["work", lineEvents("w")],
+      ["home", lineEvents("h")],
+    ]),
+  );
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays(null, lineEvents("a"));
+  const topics: (string | null)[] = [];
+  store.subscribe(() => topics.push(store.snapshot().topic));
+  store.openTopic("work");
+  store.openTopic("home");
+  replays("work", lineEvents("w"));
+  replays("home", lineEvents("h"));
+  expect(openedTopics).toEqual(["work", "home"]);
+  expect([...new Set(topics)]).toEqual(["work", "home"]);
+  expect(topics.at(-1)).toBe("home");
+});
+
+test("the channel shown when the link dropped is asked for again, and the default one never shows between", () => {
+  const { link, send, replays, openedTopics } = keepingLink(new Map());
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays("work", lineEvents("w"));
+  send({ kind: "closed" });
+  const topics: (string | null)[] = [];
+  store.subscribe(() => topics.push(store.snapshot().topic));
+  replays(null, lineEvents("a"));
+  expect(openedTopics).toEqual(["work"]);
+  replays("work", lineEvents("w", "w2"));
+  expect(topics.filter((topic) => topic !== "work")).toEqual([]);
+  expect(shown(store).items).toEqual(["w", "w2"]);
+});
+
+test("a channel taken away while the link was down gives way to the default one", () => {
+  const { link, send, replays } = keepingLink(new Map());
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays("work", lineEvents("w"));
+  send({ kind: "closed" });
+  replays(null, lineEvents("a"));
+  replays(null, lineEvents("a"));
+  expect(shown(store).topic).toBeNull();
+  expect(shown(store).items).toEqual(["a"]);
+});
+
+test("with no PC a kept channel opens and one never seen does not", () => {
+  const { link, pc, replays, openedTopics } = keepingLink(
+    new Map([["work", lineEvents("w")]]),
+  );
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  replays(null, lineEvents("a"));
+  pc.connected = false;
+  expect(store.openTopic("home")).toBe(false);
+  expect(shown(store).topic).toBeNull();
+  expect(store.openTopic("work")).toBe(true);
+  expect(shown(store).topic).toBe("work");
+
+  pc.connected = true;
+  replays(null, lineEvents("a"));
+  expect(openedTopics).toEqual(["work"]);
+  expect(shown(store).topic).toBe("work");
+});
+
+test("a kept card answers nothing until the PC has sent its record", () => {
+  const { link, send, decided, retried, replays } = keepingLink(new Map());
+  const store = chatStore(link);
+  store.subscribe(() => {});
+  send({ kind: "recalling" });
+  send({ kind: "ask", ask: ask(1) });
+  send({ kind: "failed", failure: "busy", detail: "" });
+  send({ kind: "recalled" });
+  expect(store.snapshot().items).toHaveLength(2);
+  store.decide(1, true);
+  store.retry("failed--1");
+  expect(decided).toEqual([]);
+  expect(retried).toEqual([]);
+
+  replays(null, [{ kind: "ask", ask: ask(1) }]);
+  store.decide(1, true);
+  expect(decided).toEqual([[1, true]]);
 });
 
 test("waitsOnOwner watches only open ask and form cards after the last turn", () => {
@@ -1380,8 +1562,8 @@ test("a channel's card leaves this conversation's own work and failure alone", (
 
   send({ kind: "failed", failure: "busy", detail: "" });
   send(fromWork({ kind: "failed", failure: "busy", detail: "" }));
-  store.retry("failed-1");
-  store.retry("failed-2");
+  store.retry("failed-2-1");
+  store.retry("failed-2-2");
   expect(retriedTopics).toEqual([null, "work"]);
   send(fromWork({ kind: "retried" }));
   expect(

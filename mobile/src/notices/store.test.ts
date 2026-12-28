@@ -63,6 +63,7 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.address ?? "none"}`);
       return true;
     },
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,

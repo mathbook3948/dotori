@@ -911,7 +911,7 @@ async fn line_from(other: &Pc, to: &Pc) -> (wire::Line, wire::Line) {
         wire::answer(
             stream,
             &to.config.identity,
-            |_, _| true,
+            |_, _| wire::Admit::Yes,
             || None,
             &hello(to),
         )

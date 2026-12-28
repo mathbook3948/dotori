@@ -9,9 +9,9 @@ use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
-use dotori_link::notice;
 use dotori_link::notice::Preview;
 use dotori_link::notice::Pusher;
+use dotori_link::seal;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
@@ -2783,7 +2783,7 @@ async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
     let window = phone.open(&home).await.expect("opened");
     let seat = Seat {
         address: Secret::from("ExponentPushToken[phone]"),
-        seal: notice::new_seal().expect("seal"),
+        seal: seal::new_seal().expect("seal"),
         pusher: Pusher::Google,
     };
     assert!(window.say(&FromWindow::Notices {

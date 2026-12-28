@@ -50,6 +50,7 @@ function heard() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
