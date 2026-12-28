@@ -63,8 +63,8 @@ const SHAPE_EXPONENT: f32 = 5.;
 const SHAPE_POINTS: usize = 256;
 const RIM: f32 = 32.;
 const ACORN: &str = include_str!("../acorn.svg");
-const ACORN_WIDTH: f32 = 176.;
-const ACORN_HEIGHT: f32 = 196.;
+const ACORN_WIDTH: f32 = 350.;
+const ACORN_HEIGHT: f32 = 398.;
 
 fn acorn_svg(height: f32, colors: Colors) -> String {
     ACORN
