@@ -4,19 +4,11 @@
 //! its platform's push service, which carries the preview sealed with a key only the PC and the
 //! phone hold, so the service relays the notification without reading it.
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use chacha20poly1305::ChaCha20Poly1305;
-use chacha20poly1305::KeyInit;
-use chacha20poly1305::Nonce;
-use chacha20poly1305::aead::Aead;
 use dotori_secret::Secret;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// The length of the key a preview is sealed with.
-pub const SEAL: usize = 32;
-const NONCE: usize = 12;
+use crate::seal;
 
 /// What a notification shows, and `tag`, which a later notice about the same thing replaces it
 /// by.
@@ -39,7 +31,7 @@ pub enum Pusher {
 }
 
 /// Where a PC pushes a phone's notifications: the phone's `address` at its push service, and
-/// the key the previews are sealed with, as [`new_seal`] makes it.
+/// the key the previews are sealed with, as [`seal::new_seal`] makes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
     pub address: Secret<String>,
@@ -47,42 +39,14 @@ pub struct Seat {
     pub pusher: Pusher,
 }
 
-/// A new key for sealing previews, in base64.
-pub fn new_seal() -> Result<Secret<String>, String> {
-    let mut seal = [0_u8; SEAL];
-    getrandom::fill(&mut seal).map_err(|error| format!("no random source: {error}"))?;
-    Ok(Secret::new(STANDARD.encode(seal)))
+/// `preview` sealed with `key`, in base64. `None` when `key` is not a key [`seal::new_seal`] made.
+pub fn seal(key: &Secret<String>, preview: &Preview) -> Option<String> {
+    seal::seal(key, &serde_json::to_vec(preview).ok()?)
 }
 
-/// `preview` sealed with `seal`, in base64: the nonce, then the sealed words with their tag.
-/// `None` when `seal` is not a key [`new_seal`] made.
-pub fn seal(seal: &Secret<String>, preview: &Preview) -> Option<String> {
-    let cipher = cipher(seal)?;
-    let mut nonce = [0_u8; NONCE];
-    getrandom::fill(&mut nonce).ok()?;
-    let words = serde_json::to_vec(preview).ok()?;
-    let sealed = cipher.encrypt(&Nonce::from(nonce), words.as_slice()).ok()?;
-    let mut whole = nonce.to_vec();
-    whole.extend(sealed);
-    Some(STANDARD.encode(whole))
-}
-
-/// The preview `sealed` holds, when `seal` is the key it was sealed with.
-pub fn open(seal: &Secret<String>, sealed: &str) -> Option<Preview> {
-    let cipher = cipher(seal)?;
-    let whole = STANDARD.decode(sealed).ok()?;
-    if whole.len() < NONCE {
-        return None;
-    }
-    let (nonce, sealed) = whole.split_at(NONCE);
-    let words = cipher.decrypt(&Nonce::try_from(nonce).ok()?, sealed).ok()?;
-    serde_json::from_slice(&words).ok()
-}
-
-fn cipher(seal: &Secret<String>) -> Option<ChaCha20Poly1305> {
-    let bytes = STANDARD.decode(seal.expose()).ok()?;
-    let bytes: [u8; SEAL] = bytes.try_into().ok()?;
-    Some(ChaCha20Poly1305::new(&bytes.into()))
+/// The preview `sealed` holds, when `key` is the key it was sealed with.
+pub fn open(key: &Secret<String>, sealed: &str) -> Option<Preview> {
+    serde_json::from_slice(&seal::open(key, sealed)?).ok()
 }
 
 #[cfg(test)]

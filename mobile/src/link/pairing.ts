@@ -1,4 +1,4 @@
-import type { Link } from "./link";
+import type { Link, LinkEvent } from "./link";
 
 export type Pc = {
   readonly key: string;
@@ -24,4 +24,5 @@ export type Pairing = {
   readonly join: (code: string) => Promise<Joined>;
   readonly open: (pc: Pc) => Promise<Opened>;
   readonly seal: () => Promise<string>;
+  readonly recall: (topic?: string | null) => readonly LinkEvent[] | null;
 };

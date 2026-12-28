@@ -103,8 +103,11 @@ export function connectionStore(
   function letGo() {
     unhear?.();
     unhear = null;
-    current?.close();
-    current = null;
+    if (current !== null) {
+      current.close();
+      current = null;
+      tell({ kind: "closed" });
+    }
   }
 
   function know(next: readonly Pc[]) {
@@ -230,6 +233,14 @@ export function connectionStore(
     change({ ...state, phase: "stuck", blocked: opened.why });
   }
 
+  function recall(topic?: string | null): boolean {
+    const events = pairing.recall(topic);
+    for (const event of events ?? []) {
+      tell(event);
+    }
+    return events !== null;
+  }
+
   async function start() {
     if (state.pc !== null) {
       await connect();
@@ -247,6 +258,10 @@ export function connectionStore(
       return;
     }
     known = kept;
+    if (!recall()) {
+      tell({ kind: "recalling" });
+      tell({ kind: "recalled" });
+    }
     change({ ...state, phase: "connecting", pc });
     await connect();
   }
@@ -368,6 +383,7 @@ export function connectionStore(
       watched: (watched, topic) => current?.watched(watched, topic) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,
       openTopic: (topic) => current?.openTopic(topic) ?? false,
+      recall,
       addTopic: (name) => current?.addTopic(name) ?? false,
       removeTopic: (id) => current?.removeTopic(id) ?? false,
       close() {

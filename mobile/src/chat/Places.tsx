@@ -190,12 +190,10 @@ export function Places({
   }
 
   function selectTopic(target: string | null) {
-    if (target !== topic && !connected) {
-      return;
+    if (chat.openTopic(target)) {
+      tick();
+      shut();
     }
-    tick();
-    chat.openTopic(target);
-    shut();
   }
 
   function submitAdd(name: string) {

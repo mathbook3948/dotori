@@ -7,12 +7,15 @@ import {
   newSeal,
   open,
   openNotice,
+  openWords,
+  sealWords,
 } from "../ffi/index";
 import { PC } from "../ffi/pc";
 import { blocksOf } from "../src/link/blocks";
-import type { KnownPc, Line, Link } from "../src/link/link";
+import type { KnownPc, Line, Link, LinkEvent } from "../src/link/link";
 import { rustPairing, type RustCalls } from "../src/link/rust";
 import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
+import { memoryDrawer } from "../src/link/shelf";
 import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
 import { openedPreview } from "../src/notices/sealed";
@@ -21,7 +24,15 @@ import { FAKE_SEAL } from "../src/link/fake";
 const WAIT_MS = 10_000;
 const DOT =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-const CALLS: RustCalls = { newDevice, join, open, blocks, newSeal };
+const CALLS: RustCalls = {
+  newDevice,
+  join,
+  open,
+  blocks,
+  newSeal,
+  sealWords,
+  openWords,
+};
 
 const pc = Bun.spawn([PC], { stdin: "pipe", stdout: "pipe" });
 let code = "";
@@ -75,12 +86,19 @@ function listened(link: Link) {
   return { heard, kept, pcs, said };
 }
 
+function linesOf(events: readonly LinkEvent[] | null): readonly Line[] {
+  return (events ?? []).flatMap((event) =>
+    event.kind === "line" ? [event.line] : [],
+  );
+}
+
 const vault = memoryVault();
+const files = memoryDrawer();
 
 test(
   "a phone joins the PC by code, keeps it, and talks to it through the Rust link",
   async () => {
-    const pairing = rustPairing(CALLS, vault, "Phone");
+    const pairing = rustPairing(CALLS, vault, files, "Phone");
     expect(await pairing.kept()).toEqual([]);
     const joined = await pairing.join(code);
     if (joined.kind !== "joined") {
@@ -117,6 +135,10 @@ test(
       text: "re: hello from bun",
       at: answer.at,
     });
+    expect(linesOf(pairing.recall())).toEqual(heard);
+    const again = rustPairing(CALLS, vault, files, "Phone");
+    await again.kept();
+    expect(linesOf(again.recall())).toEqual(heard);
     link.close();
     expect(link.say("after closing", null, [], "m3")).toBe(false);
   },
@@ -126,7 +148,7 @@ test(
 test(
   "the same phone opens its kept PC again without a code",
   async () => {
-    const pairing = rustPairing(CALLS, vault, "Phone");
+    const pairing = rustPairing(CALLS, vault, files, "Phone");
     const [kept] = await pairing.kept();
     if (kept === undefined) {
       throw new Error("the PC was not kept");
@@ -172,8 +194,8 @@ test(
 test(
   "a phone the PC never met is not let in, and a bad code is named",
   async () => {
-    const stranger = rustPairing(CALLS, memoryVault(), "Other");
-    const [kept] = await rustPairing(CALLS, vault, "Phone").kept();
+    const stranger = rustPairing(CALLS, memoryVault(), memoryDrawer(), "Other");
+    const [kept] = await rustPairing(CALLS, vault, files, "Phone").kept();
     if (kept === undefined) {
       throw new Error("the PC was not kept");
     }

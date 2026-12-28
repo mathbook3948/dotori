@@ -16,6 +16,7 @@ use dotori_link::KEY;
 use dotori_link::away;
 use dotori_link::hex;
 use dotori_link::notice;
+use dotori_link::seal;
 use dotori_link::unhex;
 use dotori_link::window::FromWindow;
 use dotori_link::wire::Hello;
@@ -180,11 +181,11 @@ impl WindowLine {
     }
 }
 
-/// A new key for the PC to seal this phone's notifications with, in base64. Made once and kept
-/// with the phone's key.
+/// A new key to seal words with, in base64: one for the PC to seal this phone's notifications,
+/// and one for the conversation the phone keeps. Each is made once and kept with the phone's key.
 #[uniffi::export]
 pub fn new_seal() -> Result<String, LinkError> {
-    notice::new_seal()
+    seal::new_seal()
         .map(Secret::into_inner)
         .map_err(|reason| LinkError::Failed { reason })
 }
@@ -195,6 +196,19 @@ pub fn new_seal() -> Result<String, LinkError> {
 pub fn open_notice(seal: String, sealed: String) -> Option<String> {
     let preview = notice::open(&Secret::new(seal), &sealed)?;
     serde_json::to_string(&preview).ok()
+}
+
+/// `words` sealed with a key [`new_seal`] made, for this phone to keep in a file. `None` when
+/// `seal` is not such a key.
+#[uniffi::export]
+pub fn seal_words(seal: String, words: String) -> Option<String> {
+    seal::seal(&Secret::new(seal), words.as_bytes())
+}
+
+/// The words [`seal_words`] sealed. `None` when `sealed` was not sealed with `seal`.
+#[uniffi::export]
+pub fn open_words(seal: String, sealed: String) -> Option<String> {
+    String::from_utf8(seal::open(&Secret::new(seal), &sealed)?).ok()
 }
 
 /// The blocks of a reply as JSON, read by the same rules a chat window on a PC draws it by.

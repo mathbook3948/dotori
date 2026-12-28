@@ -666,6 +666,8 @@ export type LinkEvent =
       readonly gone: readonly string[];
     }
   | { readonly kind: "again" }
+  | { readonly kind: "recalling" }
+  | { readonly kind: "recalled" }
   | { readonly kind: "live"; readonly at: number | null }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "taken"; readonly id: string }
@@ -738,6 +740,7 @@ export type Link = {
   readonly watched: (watched: boolean, topic?: string | null) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly openTopic: (topic: string | null) => boolean;
+  readonly recall: (topic: string | null) => boolean;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => boolean;
   readonly close: () => void;

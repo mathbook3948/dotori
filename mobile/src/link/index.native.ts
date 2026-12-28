@@ -1,8 +1,17 @@
 import { deviceName, modelName } from "expo-device";
 import { getLinkingURL } from "expo-linking";
 import { LogBox, Platform, Settings } from "react-native";
-import { blocks, join, newDevice, newSeal, open } from "dotori-link";
+import {
+  blocks,
+  join,
+  newDevice,
+  newSeal,
+  open,
+  openWords,
+  sealWords,
+} from "dotori-link";
 import { FAKE_PC, fakePairing, type FakePc } from "./fake";
+import { fileDrawer } from "./files";
 import { rustPairing } from "./rust";
 import { secureVault } from "./secure";
 
@@ -18,6 +27,9 @@ const MORE = "more";
 const SILENT = "silent";
 const DROPS = "drops";
 const GROWS = "grows";
+const CHANNELS = "channels";
+const KEEPS = "keeps";
+const HOPS = "hops";
 const ROUTE = "route";
 const PLACES = "places";
 const FACT = "fact";
@@ -79,6 +91,9 @@ function sampled(): Sampled | null {
       silent: has(SILENT),
       drops: has(DROPS) ? Number(first(DROPS)) : null,
       grows: Number(first(GROWS) ?? 0),
+      channels: Number(first(CHANNELS) ?? 0),
+      keeps: Number(first(KEEPS) ?? 0),
+      hops: has(HOPS) ? Number(first(HOPS)) : null,
     },
     route: first(ROUTE),
     places: has(PLACES),
@@ -97,8 +112,9 @@ if (sampling) {
 export const pairing =
   sample === null
     ? rustPairing(
-        { newDevice, join, open, blocks, newSeal },
+        { newDevice, join, open, blocks, newSeal, sealWords, openWords },
         secureVault,
+        fileDrawer,
         deviceName ?? modelName ?? "Phone",
       )
     : fakePairing(FAKE_PC, sample.talk, sample.pc);

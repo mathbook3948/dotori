@@ -233,6 +233,19 @@ fn a_reply_crosses_as_the_blocks_a_window_draws() {
 }
 
 #[test]
+fn words_the_phone_seals_open_with_the_same_seal_alone() {
+    let seal = new_seal().expect("seal");
+    let sealed = seal_words(seal.clone(), String::from("dentist at three")).expect("sealed");
+    assert!(!sealed.contains("dentist"));
+    assert_eq!(
+        open_words(seal, sealed.clone()),
+        Some(String::from("dentist at three")),
+    );
+    assert_eq!(open_words(new_seal().expect("seal"), sealed), None);
+    assert_eq!(seal_words(String::from("short"), String::from("words")), None);
+}
+
+#[test]
 fn a_notice_sealed_with_a_new_seal_opens_on_the_phone() {
     let seal = new_seal().expect("seal");
     let preview = notice::Preview {

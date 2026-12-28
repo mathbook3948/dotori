@@ -121,6 +121,7 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.pusher ?? "none"}`);
       return true;
     },
+    recall: () => false,
     openTopic(topic) {
       said.push(`open-topic:${topic ?? "default"}`);
       return true;
@@ -158,6 +159,7 @@ function testPairing(
   const pairing: Pairing = {
     kept: () => Promise.resolve(keep),
     seal: () => Promise.resolve("seal"),
+    recall: () => null,
     keep(pcs) {
       keep = pcs;
       return Promise.resolve();
@@ -200,6 +202,11 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true);
 }
 
+const UNKEPT: readonly LinkEvent[] = [
+  { kind: "recalling" },
+  { kind: "recalled" },
+];
+
 test("a phone with no PC kept waits to be paired", async () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
   store.subscribe(() => {});
@@ -227,7 +234,7 @@ test("a kept PC is opened, and the chat talks through it", async () => {
     quote: null,
   } as const;
   fake.links[0]?.send({ kind: "line", line });
-  expect(heard).toEqual([{ kind: "again" }, { kind: "line", line }]);
+  expect(heard).toEqual([...UNKEPT, { kind: "again" }, { kind: "line", line }]);
 });
 
 test("words are refused while no PC is open", () => {
@@ -364,7 +371,12 @@ test("a reopened link starts the chat over before its backlog", async () => {
   await until(() => store.snapshot().phase === "open");
   fake.links[0]?.send({ kind: "closed" });
   await until(() => fake.links.length === 2);
-  expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+  expect(heard).toEqual([
+    ...UNKEPT,
+    { kind: "again" },
+    { kind: "closed" },
+    { kind: "again" },
+  ]);
 });
 
 test("a PC that cannot be opened by waiting stops the retries and asks for a code", async () => {
@@ -475,7 +487,12 @@ test("pulling an open line opens a fresh one and starts the chat over", async ()
   await store.refresh();
   expect(fake.links[0]?.closed()).toBe(true);
   expect(fake.links.filter((made) => made.live())).toHaveLength(1);
-  expect(heard).toEqual([{ kind: "again" }, { kind: "again" }]);
+  expect(heard).toEqual([
+    ...UNKEPT,
+    { kind: "again" },
+    { kind: "closed" },
+    { kind: "again" },
+  ]);
 });
 
 test("pulling with no PC kept does nothing", async () => {
@@ -486,6 +503,23 @@ test("pulling with no PC kept does nothing", async () => {
   await store.refresh();
   expect(store.snapshot().phase).toBe("unpaired");
   expect(fake.links).toHaveLength(0);
+});
+
+test("what the phone kept is told before any PC answers", async () => {
+  const fake = testPairing(PC);
+  const kept: readonly LinkEvent[] = [
+    { kind: "recalling" },
+    { kind: "topic", topic: "work" },
+    { kind: "recalled" },
+  ];
+  const store = connectionStore({ ...fake.pairing, recall: () => kept }, SHORT);
+  const heard: LinkEvent[] = [];
+  store.link.open((event) => heard.push(event));
+  store.subscribe(() => {});
+  await until(() => store.snapshot().phase === "open");
+  expect(heard).toEqual([...kept, { kind: "again" }]);
+  expect(store.link.recall("work")).toBe(true);
+  expect(heard).toEqual([...kept, { kind: "again" }, ...kept]);
 });
 
 const LAPTOP: Pc = { key: "l", name: "Laptop", addresses: ["l:1"] };
@@ -499,6 +533,7 @@ function manyPcs(pcs: readonly Pc[]) {
   const pairing: Pairing = {
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve("seal"),
+    recall: () => null,
     keep(next) {
       kept = next;
       return Promise.resolve();
@@ -599,7 +634,7 @@ test("the PCs the open one names are kept, opened when it goes, and dropped when
     gone: [],
   });
   expect(fake.kept()).toEqual([PC, LAPTOP]);
-  expect(heard).toEqual([{ kind: "again" }]);
+  expect(heard).toEqual([...UNKEPT, { kind: "again" }]);
   fake.answer("k", () => Promise.resolve("refused"));
   fake.link("k")?.send({ kind: "closed" });
   await until(() => store.snapshot().phase === "open");

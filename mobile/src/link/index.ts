@@ -12,6 +12,9 @@ const MORE = "more";
 const SILENT = "silent";
 const DROPS = "drops";
 const GROWS = "grows";
+const CHANNELS = "channels";
+const KEEPS = "keeps";
+const HOPS = "hops";
 const PLACES = "places";
 const FACT = "fact";
 
@@ -43,5 +46,8 @@ export const pairing = fakePairing(
     silent: params.has(SILENT),
     drops: params.has(DROPS) ? Number(params.get(DROPS)) : null,
     grows: Number(params.get(GROWS) ?? 0),
+    channels: Number(params.get(CHANNELS) ?? 0),
+    keeps: Number(params.get(KEEPS) ?? 0),
+    hops: params.has(HOPS) ? Number(params.get(HOPS)) : null,
   },
 );
