@@ -43,6 +43,36 @@ fn add_list_find_and_remove_topics() {
 }
 
 #[test]
+fn the_model_is_told_the_topics_and_which_one_it_answers_in() {
+    let topics = Topics::new(scratch());
+    assert_eq!(topics.context(None), None);
+
+    let dev = topics.add("개발", 100).expect("added");
+    let trip = topics.add("일본 여행", 200).expect("added");
+    let head = |here: Option<&str>| {
+        let told = topics.context(here).expect("told");
+        told.lines().next().expect("a line").to_owned()
+    };
+    let listed =
+        "The owner's channels in dotori, each a conversation of its own: \"일본 여행\", \"개발\".";
+    assert_eq!(
+        head(None),
+        format!("{listed} You are answering in the default conversation.")
+    );
+    assert_eq!(
+        head(Some(&dev.id)),
+        format!("{listed} You are answering in the channel \"개발\".")
+    );
+
+    topics.remove(&dev.id, 300).expect("removed");
+    assert!(!topics.context(None).expect("told").contains("개발"));
+    assert!(!head(Some(&dev.id)).contains("You are answering"));
+
+    topics.remove(&trip.id, 300).expect("removed");
+    assert_eq!(topics.context(None), None);
+}
+
+#[test]
 fn rejects_empty_multiline_or_overlong_names() {
     let topics = Topics::new(scratch());
     assert!(topics.add("   ", 100).is_err());
