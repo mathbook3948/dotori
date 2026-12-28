@@ -146,6 +146,7 @@ fn on_received(
             before_card: false,
         }));
     }
+    let role = Role::on(&address.channel);
     ts.conversation.push(Entry::Heard {
         thread,
         message: Message {
@@ -154,7 +155,7 @@ fn on_received(
             sender: Sender {
                 id: incoming.sender_id,
                 name: incoming.sender_name,
-                role: Role::Owner,
+                role,
             },
             content: incoming.content,
             audience: Some(incoming.audience),
