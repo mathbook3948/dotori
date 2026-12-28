@@ -101,6 +101,26 @@ impl Feed {
         self.settle();
     }
 
+    /// Whether line `n` is out of sight: over the view, of which the first `above` is covered,
+    /// or with `below`, under it too.
+    pub(crate) fn out_of_sight(&self, n: usize, above: Pixels, below: bool) -> bool {
+        let view = self.list.viewport_bounds();
+        let item = n + 1;
+        match self.list.bounds_for_item(item) {
+            Some(line) => {
+                line.bottom() <= view.top() + above || (below && line.top() >= view.bottom())
+            }
+            None => {
+                below
+                    || (item + 1..self.items()).any(|later| {
+                        self.list
+                            .bounds_for_item(later)
+                            .is_some_and(|line| line.top() < view.bottom())
+                    })
+            }
+        }
+    }
+
     /// Takes `more` lines that go before all the others, leaving the place in sight where it is.
     pub(crate) fn put_before(&self, more: usize) {
         if more == 0 {

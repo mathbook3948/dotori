@@ -12,6 +12,7 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  Text,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
@@ -32,11 +33,12 @@ import {
 } from "react-native-safe-area-context";
 import type { Job, JobNow, Line, Quote, Room, TopicInfo } from "../link/link";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
-import { words } from "../words";
+import { filled, words } from "../words";
 import { tick } from "../feel";
 import { CardView } from "./CardView";
 import { ChatHead } from "./ChatHead";
 import { ChatLine } from "./ChatLine";
+import { TopicHead } from "./OriginHead";
 import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { PictureView } from "./PictureView";
@@ -68,6 +70,7 @@ import {
   handleContentSize,
   handleResize,
   handleScroll,
+  jumpToItem,
   jumpToLatest,
   jumpToQuoted,
   loadOlder,
@@ -78,6 +81,8 @@ import {
 import {
   activeTopicName,
   hasOtherUnreadTopic,
+  lastOwn,
+  waitingIds,
   type Frame,
   type Held,
   type Item,
@@ -124,6 +129,7 @@ function ChatRow({
     return (
       <ChatLine
         line={item.line}
+        from={item.head}
         day={days.get(item.line.id) ?? null}
         pictures={pictures}
         rooms={rooms}
@@ -136,12 +142,17 @@ function ChatRow({
     );
   }
   return (
-    <CardView
-      card={item.card}
-      last={item.id === lastId}
-      styles={styles}
-      scheme={scheme}
-    />
+    <>
+      {item.head === null ? null : (
+        <TopicHead from={item.head} styles={styles} scheme={scheme} />
+      )}
+      <CardView
+        card={item.card}
+        last={item.id === lastId}
+        styles={styles}
+        scheme={scheme}
+      />
+    </>
   );
 }
 
@@ -209,9 +220,50 @@ function ChatTop({
   );
 }
 
+const SEEN = { itemVisiblePercentThreshold: 50 } as const;
+
+type Watched = {
+  readonly viewableItems: readonly { readonly item: Item }[];
+};
+
+function ToWaitingButton({
+  count,
+  styles,
+  scheme,
+  behind,
+  onPress,
+}: {
+  readonly count: number;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly behind: RefObject<ComponentRef<typeof View> | null>;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Glass
+      styles={styles}
+      scheme={scheme}
+      shape="waitingPill"
+      interactive
+      behind={behind}
+    >
+      <Pressable
+        testID="to-waiting"
+        accessibilityRole="button"
+        onPress={onPress}
+        style={styles.waitingPillPress}
+      >
+        <Text style={styles.waitingPillText}>
+          {filled(words.waitingCards, { count: String(count) })}
+        </Text>
+      </Pressable>
+    </Glass>
+  );
+}
+
 function ToLatestButton({
   away,
-  under,
+  alone,
   latest,
   styles,
   scheme,
@@ -219,7 +271,7 @@ function ToLatestButton({
   onPress,
 }: {
   readonly away: boolean;
-  readonly under: number;
+  readonly alone: boolean;
   readonly latest: LatestValue;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -240,11 +292,7 @@ function ToLatestButton({
       pointerEvents={away ? "box-none" : "none"}
       accessibilityElementsHidden={!away}
       importantForAccessibility={away ? "auto" : "no-hide-descendants"}
-      style={[
-        styles.toLatest,
-        placed({ bottom: under + spacing.md }),
-        latestShown,
-      ]}
+      style={[alone || away ? null : styles.gone, latestShown]}
     >
       <Glass
         styles={styles}
@@ -272,6 +320,60 @@ function ToLatestButton({
         </Pressable>
       </Glass>
     </Animated.View>
+  );
+}
+
+function ChatJumps({
+  items,
+  seen,
+  away,
+  under,
+  latest,
+  styles,
+  scheme,
+  behind,
+  onWaiting,
+  onLatest,
+}: {
+  readonly items: readonly Item[];
+  readonly seen: ReadonlySet<string> | null;
+  readonly away: boolean;
+  readonly under: number;
+  readonly latest: LatestValue;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly behind: RefObject<ComponentRef<typeof View> | null>;
+  readonly onWaiting: (id: string) => void;
+  readonly onLatest: () => void;
+}) {
+  const hidden =
+    seen === null ? [] : waitingIds(items).filter((id) => !seen.has(id));
+  const first = hidden[0];
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.chatFoot, placed({ bottom: under + spacing.md })]}
+    >
+      {first === undefined ? null : (
+        <ToWaitingButton
+          count={hidden.length}
+          styles={styles}
+          scheme={scheme}
+          behind={behind}
+          onPress={() => onWaiting(first)}
+        />
+      )}
+      <ToLatestButton
+        away={away}
+        alone={first === undefined}
+        latest={latest}
+        styles={styles}
+        scheme={scheme}
+        behind={behind}
+        onPress={onLatest}
+      />
+    </View>
   );
 }
 
@@ -364,6 +466,7 @@ function ChatFeed({
   styles,
   scheme,
   onStartReached,
+  onSeen,
   onScroll,
   onBeginSteer,
   onEndDrag,
@@ -391,6 +494,7 @@ function ChatFeed({
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onStartReached: () => void;
+  readonly onSeen: (seen: ReadonlySet<string>) => void;
   readonly onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   readonly onBeginSteer: () => void;
   readonly onEndDrag: () => void;
@@ -406,9 +510,15 @@ function ChatFeed({
   readonly onQuote: (quote: Quote) => void;
   readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
 }) {
+  function saw({ viewableItems }: Watched) {
+    onSeen(new Set(viewableItems.map(({ item }) => item.id)));
+  }
+
   return (
     <FlatList
       ref={ref}
+      viewabilityConfig={SEEN}
+      onViewableItemsChanged={saw}
       testID="lines"
       style={[styles.lineList, onScreen ? null : styles.unplaced]}
       data={shownItems}
@@ -517,6 +627,7 @@ export function Chat() {
   const [onScreen, setOnScreen] = useState(false);
   const [top, setTop] = useState<string | null>(null);
   const [away, setAway] = useState(false);
+  const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
   const [shownTopic, setShownTopic] = useState<string | null>(null);
   const [known, setKnown] = useState(0);
   const topicChanged = shownTopic !== topic;
@@ -632,6 +743,11 @@ export function Chat() {
     void connection.refresh();
   }
 
+  function toItem(id: string) {
+    tick();
+    jumpToItem(currentTrack(), port(), items, shownItems, from, id);
+  }
+
   function toQuoted(quote: Quote) {
     jumpToQuoted(
       currentTrack(),
@@ -662,7 +778,8 @@ export function Chat() {
               <ChatFeed
                 ref={list}
                 shownItems={shownItems}
-                lastId={items.at(-1)?.id}
+                lastId={lastOwn(items)?.id}
+                onSeen={setSeen}
                 onScreen={onScreen}
                 over={over}
                 under={under}
@@ -706,14 +823,17 @@ export function Chat() {
               onOpenMenu={openMenu}
               onMeasured={setOver}
             />
-            <ToLatestButton
+            <ChatJumps
+              items={items}
+              seen={seen}
               away={away}
               under={under}
               latest={latest}
               styles={styles}
               scheme={scheme}
               behind={behind}
-              onPress={() => jumpToLatest(currentTrack(), port())}
+              onWaiting={toItem}
+              onLatest={() => jumpToLatest(currentTrack(), port())}
             />
             <SafeAreaView
               edges={["bottom"]}

@@ -20,6 +20,7 @@ import {
   type ChatStore,
   type Draft,
   soughtNext,
+  waitingIds,
 } from "./store";
 
 function line(id: string, speaker: Line["speaker"], text: string): Line {
@@ -555,12 +556,13 @@ test("only the newest failure is tried again, once, until the PC takes it", () =
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "failed", failure: "busy", detail: "529" });
   send({ kind: "line", line: line("1", "owner", "hi") });
-  store.retry();
+  store.retry("failed-1");
   expect(retried).toEqual([]);
 
   send({ kind: "failed", failure: "busy", detail: "529" });
-  store.retry();
-  store.retry();
+  store.retry("failed-1");
+  store.retry("failed-2");
+  store.retry("failed-2");
   expect(retried).toEqual([true]);
   const tried = () =>
     store
@@ -582,7 +584,7 @@ test("a key the model server refused is not tried again from the phone", () => {
   const store = chatStore(link);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "failed", failure: "key", detail: "" });
-  store.retry();
+  store.retry("failed-1");
   expect(retried).toEqual([]);
   unsubscribe();
 });
@@ -1098,7 +1100,7 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     failure: "other",
     detail: "err",
   });
-  store.retry();
+  store.retry("failed-1");
   expect(fake.retriedTopics).toEqual(["work"]);
 
   store.reply(line("1", "assistant", "업무 대화"));
@@ -1258,4 +1260,59 @@ test("waitsOnOwner reflects replayed turns and trailing cards across again/live"
   expect(store.snapshot().waitsOnOwner).toBe(true);
 
   leave();
+});
+
+const WORK = { topic: "work", name: "업무" };
+
+function fromWork(event: LinkEvent): LinkEvent {
+  return { kind: "from", from: WORK, event };
+}
+
+test("a channel's words and card stand under its name once, and the card closes by its id", () => {
+  const { link, send, decided } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "line", line: line("1", "owner", "hi") });
+  send(fromWork({ kind: "line", line: line("2", "owner", "checked it") }));
+  send(fromWork({ kind: "ask", ask: ask(7) }));
+
+  const items = store.snapshot().items;
+  expect(items.map((item) => [item.id, item.head?.name ?? null])).toEqual([
+    ["1", null],
+    ["2", "업무"],
+    ["ask-7", null],
+  ]);
+  expect(store.snapshot().lines[1]?.speaker).toBe("assistant");
+  expect(waitingIds(items)).toEqual(["ask-7"]);
+
+  store.decide(7, true);
+  expect(decided).toEqual([[7, true]]);
+  send(fromWork({ kind: "decided", id: 7, ok: true }));
+  expect(waitingIds(store.snapshot().items)).toEqual([]);
+  unsubscribe();
+});
+
+test("a channel's card leaves this conversation's own work and failure alone", () => {
+  const { link, send, retriedTopics } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({ kind: "ask", ask: ask(1) });
+  send(fromWork({ kind: "line", line: line("2", "assistant", "checked") }));
+  expect(store.snapshot().waitsOnOwner).toBe(true);
+  send({ kind: "decided", id: 1, ok: true });
+  send(fromWork({ kind: "ask", ask: ask(7) }));
+  expect(store.snapshot().waitsOnOwner).toBe(false);
+
+  send({ kind: "failed", failure: "busy", detail: "" });
+  send(fromWork({ kind: "failed", failure: "busy", detail: "" }));
+  store.retry("failed-1");
+  store.retry("failed-2");
+  expect(retriedTopics).toEqual([null, "work"]);
+  send(fromWork({ kind: "retried" }));
+  expect(
+    store
+      .snapshot()
+      .cards.flatMap((card) => (card.kind === "failed" ? [card.tried] : [])),
+  ).toEqual(["sent", "yes"]);
+  unsubscribe();
 });

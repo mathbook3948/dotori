@@ -1,5 +1,6 @@
 //! A turn that stopped with dotori: how the next start tells what was cut off, and goes on.
 
+use crate::agent::event::Beside;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::sub_session::SubSessionOutcome;
@@ -67,8 +68,8 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
     let told = conversation[reply..].iter().any(
         |entry| matches!(entry, Entry::DeliveryFailed { detail, .. } if detail == HELD_AT_STOP),
     );
-    if !told && calls.iter().any(|call| toolbox.holds_words(call)) {
-        cut.extend(actions.iter().filter_map(|action| match action {
+    if !told && let Some(from) = Beside::of(actions, toolbox).holds_from {
+        cut.extend(actions[from..].iter().filter_map(|action| match action {
             Action::Say {
                 thread, content, ..
             } => Some(Entry::DeliveryFailed {

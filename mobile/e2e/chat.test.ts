@@ -12,6 +12,9 @@ import {
   SAMPLE_PAGE_ASK,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_CARD_ASK,
+  SAMPLE_CHANNEL,
+  SAMPLE_CHANNEL_ASK,
+  SAMPLE_CHANNEL_TOLD,
   SAMPLE_CODE_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
@@ -571,6 +574,29 @@ test("a call that waits for the owner is allowed on its card", async () => {
   await page.getByTestId("ask-working").waitFor({ state: "detached" });
   await saying(page, SAMPLE_SENT).waitFor();
   expect(await page.getByTestId("ask-ended").count()).toBe(0);
+});
+
+test("a channel's card shows after its words under the channel's name and is answered here", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_CHANNEL_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").waitFor();
+  expect(await page.getByTestId("origin").count()).toBe(1);
+  expect(await read(page.getByTestId("origin"))).toContain(SAMPLE_CHANNEL.name);
+  const words = await saying(page, SAMPLE_CHANNEL_TOLD).boundingBox();
+  const card = await page.getByTestId("ask").boundingBox();
+  expect((words?.y ?? 0) + (words?.height ?? 0)).toBeLessThanOrEqual(
+    card?.y ?? 0,
+  );
+  expect(await page.getByTestId("to-waiting").count()).toBe(0);
+
+  await say(page, Array.from({ length: 24 }, () => "hello").join("\n"));
+  const toWaiting = page.getByTestId("to-waiting");
+  await toWaiting.waitFor();
+  await toWaiting.click();
+  await toWaiting.waitFor({ state: "detached" });
+  await page.getByTestId("allow").click();
+  await page.getByTestId("allow").waitFor({ state: "detached" });
 });
 
 test("an allowed command shows what it printed on its card", async () => {

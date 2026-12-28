@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Filled;
@@ -26,7 +26,6 @@ use dotori_secret::Secret;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::oneshot;
-use tokio::time;
 
 use crate::connector_add;
 use crate::connector_add::Draft;
@@ -45,7 +44,6 @@ pub(crate) const ALREADY_SHOWN_TO_THE_OWNER: &str =
 
 /// The tool that shows the owner a form card.
 pub(crate) const ADD: &str = "ask_owner_to_add";
-const WAIT: Duration = Duration::from_secs(10 * 60);
 const SECRET: &str = "secret";
 const CONNECTOR: &str = "connector";
 const FILL: &str = "form_fill";
@@ -58,6 +56,8 @@ pub(crate) struct Forms {
     vault: Arc<Vault>,
     settings: PathBuf,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Typed>>>,
+    shown: Mutex<HashSet<u64>>,
+    open: Mutex<Vec<(Option<String>, Asked)>>,
     hand: OnceLock<Hand>,
 }
 
@@ -68,6 +68,8 @@ impl Forms {
             vault,
             settings,
             waiting: Mutex::new(HashMap::new()),
+            shown: Mutex::new(HashSet::new()),
+            open: Mutex::new(Vec::new()),
             hand: OnceLock::new(),
         }
     }
@@ -116,6 +118,28 @@ impl Forms {
         }
     }
 
+    /// Whether the conversation `topic` may show a card for `asked`: not while the same card
+    /// still waits there, as a card waits for as long as the owner needs.
+    pub(crate) fn opens(&self, topic: &Option<String>, asked: &Asked) -> bool {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let new = !open.iter().any(|(at, one)| at == topic && one == asked);
+        if new {
+            open.push((topic.clone(), asked.clone()));
+        }
+        new
+    }
+
+    /// Lets the same card as `asked` be shown in `topic` again.
+    pub(crate) fn ended(&self, topic: &Option<String>, asked: &Asked) {
+        self.open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|(at, one)| at != topic || one != asked);
+    }
+
     /// Whether a form card still waits for the owner.
     pub(crate) fn waits(&self) -> bool {
         !self
@@ -125,7 +149,16 @@ impl Forms {
             .is_empty()
     }
 
-    /// Takes what the owner typed on the card `id`. A card that no longer waits is passed over.
+    /// Lets every form card lapse, as when this PC stops running the main session.
+    pub(crate) fn lapse_waiting(&self) {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+    }
+
+    /// Takes what the owner typed on the card `id`. A card answered already is passed over, and
+    /// one this dotori never showed, as one from before it started again, closes as lapsed.
     pub(crate) fn fill(&self, (id, typed): Filled) {
         let waiting = self
             .waiting
@@ -134,11 +167,22 @@ impl Forms {
             .remove(&id);
         if let Some(waiting) = waiting {
             let _ = waiting.send(typed);
+            return;
+        }
+        let ours = self
+            .shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&id);
+        if !ours && let Some((topic, form)) = self.app.waiting_form(id) {
+            let said = crate::asked::form_came(&form, &Closed::Lapsed);
+            self.app
+                .form_closed(topic.as_deref(), id, Closed::Lapsed, said);
         }
     }
 
     /// Shows the card the model asked for as the card `id`, and says what came of it once the
-    /// owner answered or it waited too long.
+    /// owner answered it or it lapsed.
     pub(crate) async fn run(&self, id: u64, asked: Asked) -> Result<String, String> {
         let vault = Arc::clone(&self.vault);
         match asked {
@@ -226,7 +270,8 @@ impl Forms {
             Answer::Lapsed => (
                 Closed::Lapsed,
                 Told::happened(
-                    "The owner did not answer the card in time, so it closed and nothing was kept.",
+                    "The card closed before the owner answered it, as dotori started again or moved \
+                     to another PC, so nothing was kept.",
                 ),
             ),
         };
@@ -240,6 +285,10 @@ impl Forms {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, typed);
+        self.shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id);
         let still = match self.hand.get() {
             Some(hand) => Some(hand.lock().await),
             None => None,
@@ -252,15 +301,15 @@ impl Forms {
             crate::asked::form_face(form),
         );
         drop(still);
-        let typed = time::timeout(WAIT, answer).await;
+        let typed = answer.await;
         self.waiting
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&id);
         match typed {
-            Ok(Ok(Some(values))) => Answer::Filled(values),
-            Ok(Ok(None)) => Answer::Later,
-            Ok(Err(_)) | Err(_) => Answer::Lapsed,
+            Ok(Some(values)) => Answer::Filled(values),
+            Ok(None) => Answer::Later,
+            Err(_) => Answer::Lapsed,
         }
     }
 
@@ -284,7 +333,7 @@ pub(crate) enum Answer {
     Filled(BTreeMap<String, Secret<String>>),
     /// Put it off or declined it.
     Later,
-    /// Left it until it closed.
+    /// Had not answered when the card closed.
     Lapsed,
 }
 

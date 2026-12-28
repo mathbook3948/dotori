@@ -12,6 +12,7 @@ use super::BACKLOG;
 use super::Backlog;
 use super::Followed;
 use super::Taken;
+use super::in_main;
 use super::places;
 
 fn merged(ours: &VecDeque<String>, theirs: Vec<String>) -> VecDeque<String> {
@@ -40,7 +41,7 @@ fn merged(ours: &VecDeque<String>, theirs: Vec<String>) -> VecDeque<String> {
     lines
 }
 
-fn at_of(line: &str) -> Option<i64> {
+pub(super) fn at_of(line: &str) -> Option<i64> {
     serde_json::from_str::<serde_json::Value>(line)
         .ok()?
         .get("at")?
@@ -72,6 +73,7 @@ impl AppChannel {
                 | ToWindow::Again
                 | ToWindow::Topics { .. }
                 | ToWindow::Topic { .. }
+                | ToWindow::From { .. }
         ) {
             return Followed::Passed;
         }
@@ -183,11 +185,10 @@ impl AppChannel {
         if added == held.lines {
             return false;
         }
+        let in_main = in_main::differ(&held.lines, &added);
         held.lines = added;
         drop(map);
-        self.hub.again.send_modify(|again| {
-            *again.entry(topic_key).or_insert(0) += 1;
-        });
+        self.hub.show_again(topic_key, in_main);
         true
     }
 
@@ -201,25 +202,26 @@ impl AppChannel {
             .iter()
             .filter_map(|line| serde_json::from_str::<ToWindow>(line).ok())
             .collect();
-        {
+        let in_main = {
             let mut map = self.hub.shown_map();
             let held = map.entry(topic_key.clone()).or_default();
             held.apart.retain(|line| !backlog.lines.contains(line));
             let skip = backlog.lines.len().saturating_sub(BACKLOG);
-            held.lines = backlog.lines.into_iter().skip(skip).collect();
+            let lines = backlog.lines.into_iter().skip(skip).collect();
+            let in_main = in_main::differ(&held.lines, &lines);
+            held.lines = lines;
             held.taken = Some(Taken {
                 pc: pc.to_owned(),
                 run: backlog.run,
                 seq: backlog.seq,
             });
             held.behind = false;
-        }
+            in_main
+        };
         for event in &parsed_lines {
             self.hub.note_event(&topic_key, event, false);
         }
-        self.hub.again.send_modify(|again| {
-            *again.entry(topic_key).or_insert(0) += 1;
-        });
+        self.hub.show_again(topic_key, in_main);
     }
 
     /// The channels and places of the other channels' lines windows are shown now.

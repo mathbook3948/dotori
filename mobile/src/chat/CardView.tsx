@@ -26,5 +26,12 @@ export function CardView({
   if (card.kind === "job") {
     return <JobCard card={card} styles={styles} scheme={scheme} />;
   }
-  return <FailedCard card={card} last={last} styles={styles} scheme={scheme} />;
+  return (
+    <FailedCard
+      card={card}
+      last={last || card.from !== null}
+      styles={styles}
+      scheme={scheme}
+    />
+  );
 }

@@ -93,6 +93,7 @@ fn talk(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
                 text: format!("대답 {n}번") + &text,
                 files,
                 at,
+                before_card: false,
             }
         };
         wired.updates.send(Update::Event(line)).expect("sent");
@@ -286,6 +287,7 @@ fn a_line_that_arrives_meanwhile_waits_among_the_latest(cx: &mut TestAppContext)
             text: String::from("새 소식"),
             files: Vec::new(),
             at: 1,
+            before_card: false,
         }))
         .expect("sent");
     frames(cx);

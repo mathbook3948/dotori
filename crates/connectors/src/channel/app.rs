@@ -309,6 +309,8 @@ pub struct Published {
     pub said: Option<String>,
     /// The topic the line belongs to (`None` for the default conversation).
     pub topic: Option<String>,
+    /// The lines the default conversation shows for it, when it belongs to another topic.
+    pub in_main: Vec<String>,
 }
 
 impl AppChannel {
@@ -385,6 +387,12 @@ impl AppChannel {
         self.hub.is_watched_topic(&topic.map(str::to_owned))
     }
 
+    /// Whether some window here shows `line` of `topic` to the owner now, in the topic or, for a
+    /// card, in the default conversation.
+    pub fn sees(&self, topic: Option<&str>, line: &ToWindow) -> bool {
+        self.hub.sees(&topic.map(str::to_owned), line)
+    }
+
     /// Topic additions and removals asked for by windows, from now on. Only the last caller hears.
     pub fn topic_actions(&self) -> mpsc::UnboundedReceiver<TopicAction> {
         let (actions, heard) = mpsc::unbounded_channel();
@@ -410,9 +418,18 @@ impl AppChannel {
     /// window currently viewing a topic that no longer exists is returned to the default topic.
     pub fn set_topics(&self, topics: Vec<TopicMeta>) {
         let valid: HashSet<String> = topics.iter().map(|topic| topic.id.clone()).collect();
+        let mut in_main = HashSet::new();
         let stranded: Vec<u64> = {
             let mut state = self.hub.topics_state();
             state.initialized = true;
+            in_main.extend(
+                state
+                    .known
+                    .iter()
+                    .filter(|known| !topics.contains(known))
+                    .chain(topics.iter().filter(|topic| !state.known.contains(topic)))
+                    .map(|changed| Some(changed.id.clone())),
+            );
             state.known = topics;
             state
                 .unread
@@ -431,6 +448,14 @@ impl AppChannel {
         };
         for window in stranded {
             self.open_topic_for(window, None);
+        }
+        let shows_cards = self
+            .hub
+            .shown_map()
+            .iter()
+            .any(|(topic, shown)| in_main.contains(topic) && in_main::any(&shown.lines));
+        if shows_cards {
+            self.hub.show_again(None, true);
         }
     }
 
@@ -660,10 +685,13 @@ impl AppChannel {
         );
     }
 
-    /// Shows every window viewing `topic` that the call `id` no longer waits for the owner.
+    /// Shows every window viewing `topic` that the call `id` no longer waits for the owner. With
+    /// no `topic`, the one that shows the card is told, if any does.
     pub fn lapsed(&self, topic: Option<&str>, id: u64) {
-        self.hub
-            .publish(topic.map(str::to_owned), &ToWindow::Lapsed { id });
+        let topic = topic
+            .map(str::to_owned)
+            .or_else(|| self.hub.card(id).and_then(|(topic, _)| topic));
+        self.hub.publish(topic, &ToWindow::Lapsed { id });
     }
 
     /// Takes what the owner decided about the call `id` somewhere other than a window here, such
@@ -789,6 +817,14 @@ impl AppChannel {
         );
     }
 
+    /// The topic that shows the form card `id` while it waits for the owner, and what it asks.
+    pub fn waiting_form(&self, id: u64) -> Option<(Option<String>, Form)> {
+        match self.hub.card(id)? {
+            (topic, ToWindow::Form { form, .. }) => Some((topic, form)),
+            _ => None,
+        }
+    }
+
     /// Takes the owner's ask to try again somewhere other than a window here, such as a chat
     /// room's card, as if they asked in a window.
     pub fn retry(&self, topic: Option<String>) {
@@ -838,6 +874,7 @@ impl AppChannel {
             seq,
             said: None,
             topic: None,
+            in_main: Vec::new(),
         });
     }
 
@@ -984,7 +1021,7 @@ impl Hub {
             return;
         }
         let mut state = self.topics_state();
-        let mark_unread = wants_unread && !self.is_watched_topic(topic);
+        let mark_unread = wants_unread && !self.sees(topic, event);
         let mut changed = false;
         if let Some((text, at)) = preview {
             let replace = state.last.get(topic).is_none_or(|(prev_text, prev_at)| {
@@ -1125,6 +1162,10 @@ impl Hub {
             .any(|watched_topic| watched_topic == topic)
     }
 
+    fn sees(&self, topic: &Option<String>, line: &ToWindow) -> bool {
+        self.is_watched_topic(topic) || (in_main::shows(line) && self.is_watched_topic(&None))
+    }
+
     fn watch(&self, window: u64, watched: bool, topic: Option<String>) {
         {
             let mut watching = self
@@ -1213,6 +1254,7 @@ impl Hub {
         origin: Option<String>,
         said: Option<String>,
     ) {
+        let in_main = self.in_main(topic.as_ref(), shown.lines.back(), &line);
         let backlog = &mut shown.lines;
         if backlog.len() == BACKLOG {
             backlog.pop_front();
@@ -1225,6 +1267,62 @@ impl Hub {
             seq: shown.seq,
             said,
             topic,
+            in_main,
+        });
+    }
+
+    fn in_main(&self, topic: Option<&String>, before: Option<&String>, line: &str) -> Vec<String> {
+        let Some(topic) = topic else {
+            return Vec::new();
+        };
+        let state = self.topics_state();
+        let Some(topic) = state.known.iter().find(|known| known.id == *topic) else {
+            return Vec::new();
+        };
+        let Ok(event) = serde_json::from_str::<ToWindow>(line) else {
+            return Vec::new();
+        };
+        let before = before.and_then(|line| serde_json::from_str::<ToWindow>(line).ok());
+        in_main::lines(topic, before.as_ref(), &event)
+            .iter()
+            .filter_map(|line| serde_json::to_string(line).ok())
+            .collect()
+    }
+
+    fn card(&self, id: u64) -> Option<(Option<String>, ToWindow)> {
+        self.shown_map().iter().find_map(|(topic, shown)| {
+            let mut card = None;
+            for event in shown
+                .lines
+                .iter()
+                .filter_map(|line| serde_json::from_str::<ToWindow>(line).ok())
+            {
+                match &event {
+                    ToWindow::Ask { id: shown, .. } | ToWindow::Form { id: shown, .. }
+                        if *shown == id =>
+                    {
+                        card = Some(event);
+                    }
+                    ToWindow::Decided { id: over, .. }
+                    | ToWindow::Lapsed { id: over }
+                    | ToWindow::FormClosed { id: over, .. }
+                        if *over == id =>
+                    {
+                        card = None;
+                    }
+                    _ => {}
+                }
+            }
+            Some((topic.clone(), card?))
+        })
+    }
+
+    fn show_again(&self, topic: Option<String>, in_main: bool) {
+        self.again.send_modify(|again| {
+            if topic.is_some() && in_main {
+                *again.entry(None).or_insert(0) += 1;
+            }
+            *again.entry(topic).or_insert(0) += 1;
         });
     }
 
@@ -1254,7 +1352,17 @@ impl Hub {
         if topic.is_none() {
             first.extend(rooms.values().cloned());
         }
-        if let Some(shown) = map.get(topic) {
+        if topic.is_none() {
+            let state = self.topics_state();
+            let none = VecDeque::new();
+            first.extend(in_main::among(
+                map.get(&None).map_or(&none, |shown| &shown.lines),
+                state
+                    .known
+                    .iter()
+                    .filter_map(|known| Some((known, &map.get(&Some(known.id.clone()))?.lines))),
+            ));
+        } else if let Some(shown) = map.get(topic) {
             first.extend(shown.lines.iter().cloned());
         }
         (first, self.live.subscribe(), revealed)
@@ -1398,8 +1506,24 @@ impl Channel for AppChannel {
     }
 
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
+        self.reply(&place, &content, false);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        self.reply(&place, &content, true);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl AppChannel {
+    fn reply(&self, place: &Place, content: &Content, before_card: bool) {
         self.hub.publish(
-            topic_of_place(&place),
+            topic_of_place(place),
             &ToWindow::Reply {
                 text: content.as_str().to_owned(),
                 files: content
@@ -1408,9 +1532,9 @@ impl Channel for AppChannel {
                     .map(|attachment| attachment.path.clone())
                     .collect(),
                 at: now_ms(),
+                before_card,
             },
         );
-        Box::pin(async { Ok(()) })
     }
 }
 
@@ -1445,6 +1569,7 @@ impl AppWindow for AppChannel {
                 who: traffic.who,
                 text: traffic.text,
                 at: now_ms(),
+                before_card: traffic.before_card,
             },
         );
         Box::pin(async { Ok(()) })
@@ -1531,6 +1656,7 @@ async fn next_away(away: &mut Option<mpsc::UnboundedReceiver<Window>>) -> Window
 }
 
 mod backlog;
+mod in_main;
 mod kept;
 mod screen;
 mod serving;

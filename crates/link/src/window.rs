@@ -937,6 +937,16 @@ fn answerable() -> bool {
     true
 }
 
+impl ToWindow {
+    /// The line itself, whether it is this conversation's own or shown here of another topic.
+    pub fn itself(&self) -> &Self {
+        match self {
+            Self::From { line, .. } => line,
+            line => line,
+        }
+    }
+}
+
 /// What the daemon sends to every window, one JSON object per line.
 /// A window that connects first gets the recent backlog, then everything live.
 /// A window that falls too far behind is hung up on, so it reconnects and reads the backlog.
@@ -968,6 +978,8 @@ pub enum ToWindow {
         files: Vec<String>,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before_card: bool,
     },
     /// What the chat app calls the place of the lines of `channel` at `place` now, or `None`
     /// when it cannot tell. Sent once a place is looked up and again when its name changes, and
@@ -986,6 +998,17 @@ pub enum ToWindow {
         text: String,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before_card: bool,
+    },
+    /// A line of the topic `topic`, called `name`, that the default conversation shows too, so
+    /// the owner can answer that topic's cards there. Its card has the id it has in the topic, so
+    /// one answer settles both. Each PC makes these for its own windows, and never keeps them or
+    /// passes them on.
+    From {
+        topic: String,
+        name: String,
+        line: Box<ToWindow>,
     },
     /// dotori wants to call a tool that acts toward other people, and waits for the owner.
     /// `face` is the card already worded, for a window that cannot word it from `tool` and

@@ -63,6 +63,7 @@ fn reply(text: &str) -> ToWindow {
         text: text.into(),
         files: Vec::new(),
         at: 0,
+        before_card: false,
     }
 }
 
@@ -101,6 +102,7 @@ fn routine(place: &str, who: &str, text: &str) -> ToWindow {
         who: who.into(),
         text: text.into(),
         at: 0,
+        before_card: false,
     }
 }
 
@@ -252,6 +254,7 @@ fn a_routine_result_is_shown_under_the_routine_s_name_without_its_delivery_tag()
         who: String::from("dotori"),
         text: String::from("슬랙 답"),
         at: 0,
+        before_card: false,
     });
 
     assert_eq!(
@@ -350,17 +353,13 @@ async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click(
         platform.take(),
         [
             shown("topic:work:reply", &name, "업무 답변"),
-            shown(
-                "topic:work:ask:9",
-                asked::title("send_email"),
-                "팀에 메일을 보내요"
-            ),
-            Event::Withdraw(String::from("topic:work:ask:9")),
+            shown("ask:9", asked::title("send_email"), "팀에 메일을 보내요"),
+            Event::Withdraw(String::from("ask:9")),
         ]
     );
     assert_eq!(
-        parse_tag("topic:work:ask:9"),
-        Some((Some(String::from("work")), Topic::Ask(9)))
+        parse_tag("topic:work:reply"),
+        Some((Some(String::from("work")), Topic::Reply))
     );
     assert_eq!(parse_tag("topic::reply"), None);
 
@@ -386,10 +385,10 @@ async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click(
             break;
         }
     }
-    click(&app, "topic:work:ask:9");
+    click(&app, "ask:9");
     assert_eq!(
         revealed_with_topic(&mut lines).await,
-        Some((Spot::Ask { id: 9 }, Some(String::from("work"))))
+        Some((Spot::Ask { id: 9 }, None))
     );
 }
 
@@ -408,12 +407,24 @@ fn watching_one_topic_still_notifies_other_topics_and_withdraws_selectively() {
         ]
     );
 
-    notices.withdraw_watched(|topic| topic == Some("work"));
+    notices.withdraw_watched(|topic, _| topic == Some("work"));
     assert_eq!(
         platform.take(),
         [Event::Withdraw(String::from("topic:work:reply"))]
     );
 
-    notices.withdraw_watched(|topic| topic == Some("home"));
+    notices.withdraw_watched(|topic, _| topic == Some("home"));
     assert_eq!(platform.take(), [Event::WithdrawAll]);
+}
+
+#[test]
+fn a_channels_card_seen_in_the_default_conversation_is_withdrawn_and_its_reply_stays() {
+    let (mut notices, platform) = watching(false);
+    notices.line_if_unwatched(Some("work"), &reply("업무 답"), false);
+    notices.line_if_unwatched(Some("work"), &ask(9), false);
+    platform.take();
+
+    notices.withdraw_watched(|_, topic| topic.in_main());
+
+    assert_eq!(platform.take(), [Event::Withdraw(String::from("ask:9"))]);
 }

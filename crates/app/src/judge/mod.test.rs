@@ -179,3 +179,56 @@ async fn many_blocks_in_all_go_to_the_owner_once() {
     }
     assert_eq!(asks, 1);
 }
+
+fn passed_on(place: &str, text: &str) -> Entry {
+    let mut entry = said(crate::topics::TOPIC, "t", Role::Owner, text);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.address.place = dotori_core::message::Place::new(place);
+    }
+    entry
+}
+
+async fn read_for(judge: &Judge, model: &Scripted, topic: Option<&str>) -> Vec<Value> {
+    dotori_core::tool::in_topic(topic.map(str::to_owned), judge.verdict(&delete(), None)).await;
+    held(&model.asked)
+        .pop()
+        .expect("asked")
+        .input
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("one object a line"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_request_passed_on_comes_with_what_the_owner_said_where_it_started() {
+    let (judge, model) = judge(vec![says("allow"), says("allow"), says("allow")]);
+    judge.heard(None, &[said("app", "m", Role::Owner, "delete my photos")]);
+    judge.heard(
+        Some("dev"),
+        &[passed_on("req:default:dev:1", "delete the photos")],
+    );
+    judge.heard(
+        Some("trip"),
+        &[passed_on("req:dev:trip:2", "delete the photos")],
+    );
+    judge.heard(
+        Some("home"),
+        &[said("app", "h", Role::Owner, "water the plants")],
+    );
+
+    let owner = json!({ "passed_from": [{ "from": "owner", "said": "delete my photos" }] });
+    assert!(read_for(&judge, &model, Some("dev")).await.contains(&owner));
+    assert!(
+        read_for(&judge, &model, Some("trip"))
+            .await
+            .contains(&owner),
+        "a request passed on twice still comes with the owner's words"
+    );
+    assert!(
+        !read_for(&judge, &model, Some("home"))
+            .await
+            .iter()
+            .any(|line| line.get("passed_from").is_some()),
+        "nothing was passed on there"
+    );
+}
