@@ -25,10 +25,12 @@ const SNUG = new Set<UnitsLook>(["line", "heading", "item"]);
 
 function UnitPart({
   part,
+  longest,
   look,
   styles,
 }: {
   readonly part: Part;
+  readonly longest: boolean;
   readonly look: UnitsLook;
   readonly styles: Sheet;
 }) {
@@ -40,6 +42,7 @@ function UnitPart({
           styles.inlineCode,
           part.opens ? styles.inlineCodeOpens : null,
           part.closes ? styles.inlineCodeCloses : null,
+          longest ? styles.unitLongest : null,
         ]}
       >
         <Text style={styles.inlineCodeText}>{part.text}</Text>
@@ -47,7 +50,12 @@ function UnitPart({
     );
   }
   return (
-    <Text style={look === "heading" ? styles.unitTextHeading : styles.unitText}>
+    <Text
+      style={[
+        look === "heading" ? styles.unitTextHeading : styles.unitText,
+        longest ? styles.unitLongest : null,
+      ]}
+    >
       <Pieces pieces={part.pieces} styles={styles} />
     </Text>
   );
@@ -76,7 +84,13 @@ function UnitView({
       }}
     >
       {unit.parts.map((part) => (
-        <UnitPart key={part.id} part={part} look={look} styles={styles} />
+        <UnitPart
+          key={part.id}
+          part={part}
+          longest={part.id === unit.longest}
+          look={look}
+          styles={styles}
+        />
       ))}
     </View>
   );

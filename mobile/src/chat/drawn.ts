@@ -26,6 +26,7 @@ export type Part =
 export type Unit = {
   readonly id: string;
   readonly parts: readonly Part[];
+  readonly longest: string | null;
   readonly spaced: boolean;
 };
 
@@ -120,6 +121,26 @@ function codeParts(code: string, id: string): Part[] {
   }));
 }
 
+function lengthOf(part: Part): number {
+  return part.kind === "code"
+    ? part.text.length
+    : part.pieces.reduce((sum, piece) => sum + piece.text.length, 0);
+}
+
+function longestOf(parts: readonly Part[]): string | null {
+  return (
+    parts.reduce<Part | null>(
+      (longest, part) =>
+        longest === null || lengthOf(part) > lengthOf(longest) ? part : longest,
+      null,
+    )?.id ?? null
+  );
+}
+
+function unitOf(id: string, parts: readonly Part[], spaced: boolean): Unit {
+  return { id, parts, longest: longestOf(parts), spaced };
+}
+
 function unitsOf(word: Word, id: string, bold: boolean, last: boolean): Unit[] {
   const parts = word.flatMap((run, n): Part[] =>
     run.code
@@ -137,11 +158,13 @@ function unitsOf(word: Word, id: string, bold: boolean, last: boolean): Unit[] {
       ? [n + 1]
       : [],
   );
-  return (ends.length === 0 ? [0] : ends).map((end, n) => ({
-    id: `${id}/${n}`,
-    parts: parts.slice(ends[n - 1] ?? 0, end),
-    spaced: !last && end === parts.length,
-  }));
+  return (ends.length === 0 ? [0] : ends).map((end, n) =>
+    unitOf(
+      `${id}/${n}`,
+      parts.slice(ends[n - 1] ?? 0, end),
+      !last && end === parts.length,
+    ),
+  );
 }
 
 function writtenOf(words: readonly Word[], id: string, bold = false): Written {

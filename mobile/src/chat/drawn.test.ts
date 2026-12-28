@@ -98,6 +98,17 @@ test("code breaks only at its spaces and after its path separators, as one fill"
   expect(units([[run("/", true)]])).toEqual(["[/]"]);
 });
 
+test("only the longest part of a unit gives way when the unit is too wide", () => {
+  const longest = (word: Word) => {
+    const drawn = drawnOf([{ kind: "line", words: [word] }])[0];
+    return drawn?.kind === "line" && drawn.written.kind === "units"
+      ? drawn.written.units.map((unit) => unit.longest)
+      : [];
+  };
+  expect(longest([run("deadbeef", true), run("a")])).toEqual(["0.0.0.0"]);
+  expect(longest([run("longer"), run("a", true)])).toEqual(["0.0.0"]);
+});
+
 test("words apart by more than one space keep their code whole", () => {
   expect(units([[run("a", true)], [], [run("b")]])).toEqual(["[a]_", "_", "b"]);
 });
