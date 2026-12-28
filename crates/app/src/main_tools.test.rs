@@ -669,6 +669,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
             folder.join("skills"),
             folder.join("skills.lock"),
         ),
+        topics: crate::topics::Topics::new(folder.join("topics.sqlite3")),
         recall: Arc::new(Recall::new(
             Arc::new(|_| {
                 Box::pin(async {
@@ -753,6 +754,25 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     );
     model.complete(ask()).await.expect("answered");
     assert_eq!(told().as_deref(), Some(with_skills.as_str()));
+
+    let dev = model.topics.add("개발", 1).expect("added");
+    model.complete(ask()).await.expect("answered");
+    let in_default = told().expect("topics");
+    assert!(in_default.starts_with(&with_skills), "{in_default}");
+    assert_eq!(
+        in_default.strip_prefix(&format!("{with_skills}\n\n")),
+        model.topics.context(None).as_deref()
+    );
+    let mut in_dev = ask();
+    in_dev.topic = Some(dev.id.clone());
+    model.complete(in_dev).await.expect("answered");
+    assert!(
+        told()
+            .expect("topics")
+            .contains("You are answering in the channel \"개발\"."),
+    );
+    model.complete(ask()).await.expect("answered");
+    assert_eq!(told(), Some(in_default));
     let replied = seen.0.lock().expect("unpoisoned").clone().expect("asked");
 
     model
@@ -1603,6 +1623,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             folder.join("skills"),
             folder.join("skills.lock"),
         ),
+        topics: crate::topics::Topics::new(folder.join("topics.sqlite3")),
         recall: Arc::new(Recall::new(
             Arc::new(|_| Box::pin(async { Ok(Vec::new()) })),
             Arc::new(|| Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) })),

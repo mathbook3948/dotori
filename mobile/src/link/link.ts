@@ -324,6 +324,7 @@ export type SettingsValue =
       readonly chosen: string;
       readonly options: readonly SettingsOption[];
       readonly blank: string;
+      readonly longest: number | null;
     }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }

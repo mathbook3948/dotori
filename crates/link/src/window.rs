@@ -369,11 +369,15 @@ pub enum SettingsValue {
         digits: bool,
     },
     /// One of `options`, by id. `blank` stands in for the choice while none of them is chosen.
+    /// With a `longest`, the owner may also type a value of at most that many characters that is
+    /// none of the options.
     Choice {
         chosen: String,
         options: Vec<SettingsOption>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         blank: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        longest: Option<u32>,
     },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },

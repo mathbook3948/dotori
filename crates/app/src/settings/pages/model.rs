@@ -15,6 +15,7 @@ use crate::settings::Provider;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings::choices;
+use crate::settings::choices::Choices;
 use crate::settings::drafts::ApiFields;
 use crate::settings::local_model;
 use crate::settings::served::Asked;
@@ -25,6 +26,7 @@ use crate::words::words;
 
 use super::Pages;
 use super::rows::choice;
+use super::rows::choice_or_typed;
 use super::rows::grouped;
 use super::rows::number;
 use super::rows::option;
@@ -124,6 +126,7 @@ impl Pages {
                     .map(|provider| option(provider_id(provider), provider_name(provider)))
                     .collect(),
                 blank: String::new(),
+                longest: None,
             },
         ));
         rows.push(row(
@@ -142,28 +145,24 @@ impl Pages {
             ..row(
                 CHAT_MODEL,
                 said.chat_model,
-                if unlisted(provider, &served) {
-                    text(model.as_str(), MODEL_LONGEST, said.choose_model)
-                } else {
-                    choice(
-                        choices::chat_models(provider, &model, &served),
-                        said.choose_model,
-                    )
-                },
+                model_value(
+                    provider,
+                    &served,
+                    choices::chat_models(provider, &model, &served),
+                    said.choose_model,
+                ),
             )
         });
         let summary = form.summary_model.clone().unwrap_or_default();
         rows.push(row(
             SUMMARY_MODEL,
             said.summary_model,
-            if unlisted(provider, &served) {
-                text(summary, MODEL_LONGEST, said.same_as_chat)
-            } else {
-                choice(
-                    choices::summary_models(provider, &summary, &served),
-                    said.choose_model,
-                )
-            },
+            model_value(
+                provider,
+                &served,
+                choices::summary_models(provider, &summary, &served),
+                said.same_as_chat,
+            ),
         ));
         rows.push(row(API_KEY, said.api_key, self.secret(provider.key_name())));
         let effort = form.effort.clone().unwrap_or_default();
@@ -203,6 +202,7 @@ impl Pages {
                     option(API, said.openai_compatible),
                 ],
                 blank: String::new(),
+                longest: None,
             },
         )];
         if !fields.on {
@@ -396,13 +396,25 @@ fn counted(typed: &str, largest: u32) -> Result<Option<u32>, String> {
     choices::typed_count(typed, largest).map_err(|()| (words().settings.capacity_range)(largest))
 }
 
-fn unlisted(provider: Provider, served: &Served) -> bool {
-    !provider.knows_models()
-        && match served {
-            Served::Failed(_) => true,
-            Served::Found(names) => names.is_empty(),
-            Served::Unasked | Served::NoKey | Served::Asking => false,
-        }
+fn model_value(
+    provider: Provider,
+    served: &Served,
+    choices: Choices,
+    blank: &str,
+) -> SettingsValue {
+    if provider.knows_models() {
+        return choice(choices, blank);
+    }
+    let unlisted = match served {
+        Served::Failed(_) => true,
+        Served::Found(names) => names.is_empty(),
+        Served::Unasked | Served::NoKey | Served::Asking => false,
+    };
+    if unlisted {
+        text(choices.chosen, MODEL_LONGEST, blank)
+    } else {
+        choice_or_typed(choices, MODEL_LONGEST, blank)
+    }
 }
 
 #[cfg(test)]

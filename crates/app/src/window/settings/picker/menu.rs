@@ -157,6 +157,7 @@ impl SettingsView {
         let drawn = self.drawn.clone();
         let input = picker.input.clone();
         let editable = input.is_some();
+        let opens = !editable || !empty;
         let editing = input.as_ref().is_some_and(|input| {
             input.focus_handle(cx).is_focused(window) && window.is_window_active()
         });
@@ -167,6 +168,7 @@ impl SettingsView {
         };
         let text = match &input {
             Some(input) if editing || unchosen => div()
+                .debug_selector(move || format!("{id}-text"))
                 .flex_1()
                 .min_w_0()
                 .child(input.clone())
@@ -177,6 +179,7 @@ impl SettingsView {
                     .map(|input| input.focus_handle(cx))
                     .expect("an editable picker has a field");
                 div()
+                    .debug_selector(move || format!("{id}-text"))
                     .flex_1()
                     .min_w_0()
                     .cursor_text()
@@ -201,7 +204,7 @@ impl SettingsView {
             .id(SharedString::from(format!("{id}-toggle")))
             .debug_selector(move || format!("{id}-toggle"))
             .flex_none()
-            .when(editable && !empty, |chevron| chevron.cursor_pointer())
+            .when(editable, |chevron| chevron.cursor_pointer())
             .when(editable, |chevron| {
                 chevron.in_tab_order(theme).on_click(
                     cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
@@ -238,7 +241,7 @@ impl SettingsView {
                 )
             })
             .child(text)
-            .child(chevron)
+            .children(opens.then_some(chevron))
             .when(!editable, |trigger| {
                 trigger.in_tab_order(theme).on_click(
                     cx.listener(move |view, _, window, cx| view.toggle_picker(id, window, cx)),
@@ -268,10 +271,8 @@ impl SettingsView {
             chosen,
             picks,
             searchable,
-            input,
             ..
         } = picker;
-        let show_default = input.is_none();
         let picks = self.matching(searchable, picks, cx);
         let highlight = self.highlighted(picks.len(), cx);
         let nothing = picks.is_empty();
@@ -328,7 +329,7 @@ impl SettingsView {
                             .when(is_chosen, |text| text.font_weight(FontWeight::SEMIBOLD))
                             .child(name_line("name", pick.label)),
                     )
-                    .when(pick.default && show_default, |row| {
+                    .when(pick.default, |row| {
                         row.child(
                             div()
                                 .flex_none()

@@ -984,6 +984,7 @@ function settingsValueOf(said: object): SettingsValue {
     };
   }
   if (kind === "choice") {
+    const longest = field(said, "longest");
     return {
       kind,
       chosen: wordOf(said, "chosen"),
@@ -992,6 +993,7 @@ function settingsValueOf(said: object): SettingsValue {
         label: wordOf(option, "label"),
       })),
       blank: wordOf(said, "blank"),
+      longest: typeof longest === "number" ? longest : null,
     };
   }
   if (kind === "secret") {
