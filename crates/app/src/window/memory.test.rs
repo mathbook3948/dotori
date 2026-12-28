@@ -100,9 +100,10 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 #[gpui::test]
-fn a_fact_asked_for_clears_the_search_and_opens_or_is_chosen_on_the_map(cx: &mut TestAppContext) {
+fn a_fact_asked_for_clears_the_search_and_opens(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("fact-sought");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     view.update(cx, |view, cx| {
         view.query
@@ -111,7 +112,7 @@ fn a_fact_asked_for_clears_the_search_and_opens_or_is_chosen_on_the_map(cx: &mut
     });
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |view, _| view.facts.is_empty()),
+        view.read_with(cx, |view, _| view.listed().next().is_none()),
         "the search hides it"
     );
 
@@ -142,22 +143,14 @@ fn a_fact_asked_for_clears_the_search_and_opens_or_is_chosen_on_the_map(cx: &mut
         assert!(view.open.opens(&id));
     });
 
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
-    cx.run_until_parked();
-    view.update(cx, |view, cx| view.reveal(id.clone(), cx));
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        let picked = view.picked.as_ref().expect("chosen on the map");
-        assert_eq!(picked.id, id);
-        assert!(picked.detail.is_some());
-    });
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("facts");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
 
@@ -171,7 +164,7 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     });
     view.read_with(cx, |view, _| {
         assert!(!view.loading);
-        assert_eq!(view.facts.len(), 1);
+        assert_eq!(view.listed().count(), 1);
         assert!(view.open.get().is_none());
     });
 
@@ -206,7 +199,8 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestAppContext) {
     let (home, root) = recorded("empty");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
@@ -230,7 +224,8 @@ fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestApp
 #[gpui::test]
 fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     let (home, id, root) = seeded("motion");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     let head = format!("memory-fact-{id}").leak();
@@ -308,7 +303,8 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
         .expect("added")
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     let head = format!("memory-fact-{id}").leak();
@@ -341,25 +337,97 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn refreshed(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+}
+
+fn sort_into(
+    home: &Home,
+    id: &str,
+    area: Area,
+    view: &Entity<MemoryView>,
+    cx: &mut VisualTestContext,
+) {
+    let elsewhere = Home {
+        root: home.root.join("elsewhere"),
+    };
+    view.update(cx, |view, cx| view.memory = shared(&elsewhere, cx));
+    cx.update(|_, cx| cx.default_global::<Shared>().0.clear());
+    let writer = Memory::new(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: false,
+    });
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(writer.sort_facts(vec![(id.to_owned(), area)]))
+        .expect("sorted");
+    drop(writer);
+    view.update(cx, |view, cx| view.memory = shared(home, cx));
+}
+
 #[gpui::test]
-fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContext) {
-    let (home, _id, root) = seeded("refresh");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+fn a_fact_sorted_while_it_is_read_stays_open_where_it_was(cx: &mut TestAppContext) {
+    let (home, _, root) = sorted("sorted-open");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::Other), cx));
+    cx.run_until_parked();
+    let (before, id) = view.read_with(cx, |view, _| {
+        let mut listed = view.listed().map(|fact| fact.id.clone());
+        (
+            listed.next().expect("the first"),
+            listed.next().expect("the second"),
+        )
+    });
+    view.update(cx, |view, cx| view.choose(id.clone(), cx));
+    cx.run_until_parked();
+
+    sort_into(&home, &id, Area::People, &view, cx);
+    refreshed(cx);
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shown, Shown::Of(Area::Other));
+        assert_eq!(view.book.area_of(&id), Some(Area::People));
+        assert_eq!(view.opened(), Some(id.as_str()));
+        let aside = view.aside.as_ref().expect("kept in its place");
+        assert_eq!(aside.after.as_deref(), Some(before.as_str()));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_screen_reads_again_only_what_changed_while_it_is_shown(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("refresh");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, false, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     let before = view.read_with(cx, |view, _| view.load_seq);
 
-    cx.executor()
-        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
-    cx.run_until_parked();
+    refreshed(cx);
+    refreshed(cx);
+    let same = view.read_with(cx, |view, _| view.load_seq);
+    assert_eq!(same, before, "nothing changed, so nothing is read");
+
+    sort_into(&home, &id, Area::People, &view, cx);
+    refreshed(cx);
     let after = view.read_with(cx, |view, _| view.load_seq);
-    assert!(after > before, "the screen reads the graph again");
+    assert_eq!(after, before + 1, "the screen reads the graph again");
 
     view.update(cx, |view, cx| view.set_shown(false, cx));
+    sort_into(&home, &id, Area::Life, &view, cx);
     let hidden = view.read_with(cx, |view, _| view.load_seq);
-    cx.executor()
-        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
-    cx.run_until_parked();
+    refreshed(cx);
     let still = view.read_with(cx, |view, _| view.load_seq);
     assert_eq!(still, hidden, "a hidden screen does not read");
     let _ = std::fs::remove_dir_all(&root);
@@ -370,12 +438,13 @@ fn the_drawer_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppContex
     let (home, _, root) = seeded("side-by-side");
     let keeper = cx.update(|cx| crate::window::side::keeper(&home, cx));
     assert_eq!(keeper.read().remembered.len(), 1);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, false, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, false, ScrollHandle::new(), cx));
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
         assert!(view.failed.is_none());
-        assert_eq!(view.facts.len(), 1);
+        assert_eq!(view.listed().count(), 1);
     });
     assert_eq!(keeper.read().remembered.len(), 1);
     let _ = std::fs::remove_dir_all(&root);
@@ -408,7 +477,7 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
 ) {
     let (home, id, root) = seeded("search");
     let (view, cx) = cx.add_window_view(|_, cx| MemoryPage {
-        memory: cx.new(|cx| MemoryView::new(home, false, cx)),
+        memory: cx.new(|cx| MemoryView::new(&home, false, ScrollHandle::new(), cx)),
     });
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
@@ -424,9 +493,9 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     memory.read_with(cx, |memory, _| {
-        assert!(memory.searching);
-        assert_eq!(memory.facts.len(), 1);
-        assert_eq!(memory.facts[0].id, id);
+        let found = memory.found.as_ref().expect("a search");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, id);
     });
 
     memory.update(cx, |memory, cx| {
@@ -437,36 +506,9 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
     });
     cx.run_until_parked();
     memory.read_with(cx, |memory, _| {
-        assert!(memory.searching);
-        assert!(memory.facts.is_empty());
+        assert_eq!(memory.found, Some(Vec::new()));
         assert!(memory.open.get().is_none());
     });
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_fact_chosen_on_the_graph_shows_its_records_beside_it(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("map-panel");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
-    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
-    cx.run_until_parked();
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("memory-map").is_some());
-    view.update(cx, |view, cx| view.choose(id.clone(), cx));
-    cx.run_until_parked();
-    view.read_with(cx, |view, cx| {
-        let picked = view.picked.as_ref().expect("the chosen fact");
-        let detail = picked.detail.as_ref().expect("its records");
-        assert_eq!(detail.records.len(), 1);
-        let map = view.map.as_ref().expect("the graph").read(cx);
-        assert_eq!(map.chosen_fact(), Some(id.clone()));
-    });
-    assert!(cx.debug_bounds("memory-map-panel").is_some());
-
-    view.update(cx, |view, cx| view.show_as(Shown::List, cx));
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| assert_eq!(view.facts.len(), 1));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -517,7 +559,8 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
         (taken[0].clone(), taken[1].clone())
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(1200.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -529,7 +572,7 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
         .detach();
     });
     view.read_with(cx, |view, _| {
-        let listed: Vec<&str> = view.facts.iter().map(|fact| fact.id.as_str()).collect();
+        let listed: Vec<&str> = view.listed().map(|fact| fact.id.as_str()).collect();
         assert_eq!(listed, [kept.as_str()], "the merged fact is not listed");
     });
 
@@ -602,7 +645,8 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
         older
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(1200.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -637,9 +681,7 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
 }
 
 #[gpui::test]
-fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_it(
-    cx: &mut TestAppContext,
-) {
+fn an_earlier_fact_is_not_listed_and_opens_under_the_one_that_replaced_it(cx: &mut TestAppContext) {
     let (home, _, root) = seeded("earlier");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -655,7 +697,7 @@ fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_i
             read_only: false,
         });
         let mut made = Vec::new();
-        for at in 0..=LIST + 1 {
+        for at in 0..3 {
             let fact = writer
                 .add_fact(NewFact {
                     text: format!("지어낸 사실 {at}"),
@@ -685,11 +727,12 @@ fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_i
         (older, latest)
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(1200.)));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
-        assert!(!view.facts.iter().any(|fact| fact.id == older));
+        assert!(!view.lists(&older));
     });
 
     click(cx, format!("memory-fact-{latest}").leak());
@@ -704,7 +747,7 @@ fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_i
         let open = view.open.get().expect("the earlier fact is open");
         assert_eq!(open.id, older);
         assert!(open.detail.is_some());
-        assert!(view.facts.iter().any(|fact| fact.id == older));
+        assert!(view.lists(&older));
     });
     cx.executor().advance_clock(REFRESH);
     cx.run_until_parked();
@@ -714,6 +757,8 @@ fn an_earlier_fact_too_old_for_the_list_still_opens_from_the_one_that_replaced_i
             Some(older.clone()),
             "a refresh keeps the fact being read"
         );
+        let aside = view.aside.as_ref().expect("the earlier fact");
+        assert_eq!(aside.after.as_deref(), Some(latest.as_str()));
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -748,7 +793,8 @@ fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestApp
         writer.end_passed_facts(5_000).await.expect("swept");
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(1200.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -759,6 +805,16 @@ fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestApp
         })
         .detach();
     });
+
+    view.read_with(cx, |view, _| {
+        assert!(view.remembers_nothing(), "a passed plan is not listed");
+    });
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("부산", cx));
+        view.search(cx);
+    });
+    cx.run_until_parked();
 
     click(cx, format!("memory-fact-{plan}").leak());
     cx.executor()
@@ -781,7 +837,7 @@ fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mut TestAppContext) {
+fn a_name_taken_in_shows_under_the_heading_and_splits_off_at_a_click(cx: &mut TestAppContext) {
     let (home, _, root) = seeded("alias");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -811,7 +867,7 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
             })
             .await
             .expect("added");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.entities
                 .iter()
@@ -831,7 +887,7 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
             )
             .await
             .expect("joined");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let alias = map
             .entities
             .iter()
@@ -841,7 +897,8 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
         (kept, alias)
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(1100.), px(760.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -852,14 +909,13 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
         })
         .detach();
     });
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::Other), cx));
     cx.run_until_parked();
-    view.update(cx, |view, cx| {
-        let map = view.map.clone().expect("the graph");
-        map.update(cx, |map, cx| map.choose_entity(&kept, cx));
-    });
+    click(cx, format!("memory-heading-{kept}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("memory-map-entity-panel").is_some());
     assert!(
         cx.debug_bounds(format!("memory-alias-{alias}").leak())
             .is_some()
@@ -868,14 +924,17 @@ fn a_name_taken_in_shows_on_the_chosen_subject_and_splits_off_at_a_click(cx: &mu
     click(cx, "memory-split-alias");
     assert_eq!(heard.borrow().as_deref(), Some(alias.as_str()));
     view.read_with(cx, |view, _| {
-        let named = view.picked_entity.as_ref().expect("still chosen");
-        assert!(named.aliases.is_empty(), "the split name leaves at once");
+        let heading = view.book.chapters[0].sections[0]
+            .heading
+            .as_ref()
+            .expect("still there");
+        assert!(heading.names.is_empty(), "the split name leaves at once");
     });
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppContext) {
+fn a_headings_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppContext) {
     let (home, _, root) = seeded("groups");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -890,7 +949,7 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
             follows: false,
             read_only: false,
         });
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let kept = map
             .entities
             .iter()
@@ -911,7 +970,8 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
         kept
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(1100.), px(760.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -922,12 +982,12 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
         })
         .detach();
     });
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::Other), cx));
     cx.run_until_parked();
-    view.update(cx, |view, cx| {
-        let map = view.map.clone().expect("the graph");
-        map.update(cx, |map, cx| map.choose_entity(&kept, cx));
-    });
+    click(cx, format!("memory-heading-{kept}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(cx.debug_bounds("memory-group-동창").is_some());
 
@@ -937,14 +997,17 @@ fn a_chosen_subjects_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppConte
         Some((kept.clone(), String::from("동창")))
     );
     view.read_with(cx, |view, _| {
-        let named = view.picked_entity.as_ref().expect("still chosen");
-        assert!(named.groups.is_empty(), "the group leaves at once");
+        let heading = view.book.chapters[0].sections[0]
+            .heading
+            .as_ref()
+            .expect("still there");
+        assert!(heading.groups.is_empty(), "the group leaves at once");
     });
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
-fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_click(
+fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_click(
     cx: &mut TestAppContext,
 ) {
     let (home, _, root) = seeded("group-names");
@@ -952,7 +1015,7 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
         .enable_all()
         .build()
         .expect("a runtime");
-    let (member, other, name) = runtime.block_on(async {
+    let (member, other, name, group) = runtime.block_on(async {
         let writer = Memory::new(MemoryConfig {
             record: home.record(),
             graph: home.graph(),
@@ -976,7 +1039,7 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
             })
             .await
             .expect("added");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.entities
                 .iter()
@@ -1002,7 +1065,7 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
                 .await
                 .expect("grouped");
         }
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.groups
                 .iter()
@@ -1015,11 +1078,17 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
             .join_groups(1, Vec::new(), vec![(kept, vec![taken])])
             .await
             .expect("joined");
-        let map = writer.latest_map(10).expect("mapped");
-        (member, other, map.groups[0].names[0].0.clone())
+        let map = writer.whole_map().expect("mapped");
+        (
+            member,
+            other,
+            map.groups[0].names[0].0.clone(),
+            map.groups[0].id.clone(),
+        )
     });
     drop(runtime);
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(1100.), px(760.)));
     cx.run_until_parked();
     let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -1030,14 +1099,13 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
         })
         .detach();
     });
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::Other), cx));
     cx.run_until_parked();
-    view.update(cx, |view, cx| {
-        let map = view.map.clone().expect("the graph");
-        map.update(cx, |map, cx| map.choose_group("동창", cx));
-    });
+    click(cx, format!("memory-heading-{group}").leak());
+    cx.executor()
+        .advance_clock(crate::window::motion::EXPAND.duration);
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("memory-map-group-panel").is_some());
     assert!(
         cx.debug_bounds(format!("memory-group-name-{name}").leak())
             .is_some()
@@ -1046,17 +1114,11 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
     click(cx, "memory-split-group-name");
     assert_eq!(heard.borrow().as_deref(), Some(name.as_str()));
     view.read_with(cx, |view, _| {
-        let group = view.picked_group.as_ref().expect("still chosen");
-        assert!(group.names.is_empty(), "the split name leaves at once");
-    });
-
-    click(cx, format!("memory-group-member-{member}").leak());
-    view.read_with(cx, |view, _| {
-        assert!(view.picked_group.is_none());
-        assert_eq!(
-            view.picked_entity.as_ref().map(|named| named.id.clone()),
-            Some(member.clone())
-        );
+        let heading = view.book.chapters[0].sections[0]
+            .heading
+            .as_ref()
+            .expect("still there");
+        assert!(heading.names.is_empty(), "the split name leaves at once");
     });
 
     let left = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -1067,16 +1129,11 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
         })
         .detach();
     });
-    view.update(cx, |view, cx| {
-        let map = view.map.clone().expect("the graph");
-        map.update(cx, |map, cx| map.choose_group("동창", cx));
-    });
-    cx.run_until_parked();
     let row = cx
         .debug_bounds(format!("memory-group-member-{other}").leak())
         .expect("the other member is drawn");
     cx.simulate_click(
-        gpui::point(row.right() + px(22.), row.center().y),
+        gpui::point(row.right() - px(14.), row.center().y),
         Modifiers::none(),
     );
     cx.run_until_parked();
@@ -1086,37 +1143,12 @@ fn a_chosen_group_shows_its_other_names_and_members_and_lets_either_go_at_a_clic
         "each row's icon lets its own member go"
     );
     view.read_with(cx, |view, _| {
-        let group = view.picked_group.as_ref().expect("still chosen");
-        let left: Vec<&str> = group.members.iter().map(|(id, _)| id.as_str()).collect();
+        let heading = view.book.chapters[0].sections[0]
+            .heading
+            .as_ref()
+            .expect("still there");
+        let left: Vec<&str> = heading.members.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(left, [member.as_str()], "the member leaves at once");
-    });
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui::test]
-fn a_chosen_subject_lists_its_facts_and_one_opens_with_a_click(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("memory-subject-facts");
-    let (view, cx) = cx.add_window_view(|_, cx| MemoryView::new(home, true, cx));
-    cx.simulate_resize(gpui::size(px(1100.), px(760.)));
-    cx.run_until_parked();
-    view.update(cx, |view, cx| view.show_as(Shown::Map, cx));
-    cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    view.update(cx, |view, cx| {
-        let map = view.map.clone().expect("the graph");
-        map.update(cx, |map, cx| map.choose_named("민수", cx));
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("memory-map-entity-panel").is_some());
-    let row = format!("memory-entity-fact-{id}").leak();
-    click(cx, row);
-    view.read_with(cx, |view, _| {
-        assert!(view.picked_entity.is_none());
-        assert_eq!(
-            view.picked.as_ref().map(|open| open.id.clone()),
-            Some(id.clone())
-        );
     });
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1138,12 +1170,25 @@ fn a_phone_reads_the_facts_and_one_fact_with_the_words_it_rests_on() {
     assert_eq!(list.facts.len(), 1);
     assert_eq!(list.facts[0].id, id);
     assert_eq!(list.facts[0].text, "민수는 부산에 살아요");
+    assert_eq!(list.facts[0].subject, "민수");
+    let parts: Vec<(&str, Option<usize>)> = list
+        .parts
+        .iter()
+        .map(|part| (part.id.as_str(), part.count))
+        .collect();
+    assert_eq!(parts, [("recent", None), ("other", Some(1))]);
+    assert_eq!(list.parts[0].sections[0].kind, "day");
+    assert_eq!(list.parts[1].sections[0].name, "");
     assert_eq!(list.empty.title, words().memory.empty);
     assert_eq!(list.overview, (words().memory.overview)(1, 1));
 
     let missed = listed(&memory, "제주");
     assert_eq!(missed.query, "제주");
     assert!(missed.facts.is_empty());
+    assert!(
+        missed.parts.is_empty(),
+        "a search lists what it finds alone"
+    );
     assert_eq!(missed.empty.title, words().memory.no_match);
 
     let page = shown(&memory, &id).expect("the fact");
@@ -1218,5 +1263,96 @@ fn a_phone_sees_the_facts_tidying_merged_with_a_button_to_take_each_back() {
             label: words().memory.split.to_owned(),
         })
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn sorted(name: &str) -> (Home, String, PathBuf) {
+    let (home, first, root) = seeded(name);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let writer = Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        });
+        for at in 0..crate::memory_book::RECENT {
+            writer
+                .add_fact(NewFact {
+                    text: format!("지어낸 사실 {at}"),
+                    valid_from_ms: 500,
+                    source: FactSource::Extracted,
+                    about: Vec::new(),
+                    mentions: Vec::new(),
+                    evidence: vec![String::from("r0001")],
+                    style: 0,
+                })
+                .await
+                .expect("added");
+        }
+        writer
+            .sort_facts(vec![(first.clone(), Area::People)])
+            .await
+            .expect("sorted");
+    });
+    drop(runtime);
+    (home, first, root)
+}
+
+#[gpui::test]
+fn a_part_shows_its_own_facts_and_leaves_a_search_and_what_was_open(cx: &mut TestAppContext) {
+    let (home, id, root) = sorted("parts");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shown, Shown::Recent);
+        assert!(!view.lists(&id), "too old for the newest");
+    });
+    view.update(cx, |view, cx| {
+        view.query
+            .update(cx, |query, cx| query.set_text("지어낸", cx));
+        view.search(cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        let first = view.listed().next().expect("found").id.clone();
+        view.choose(first, cx);
+    });
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::People), cx));
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, cx| {
+        let listed: Vec<&str> = view.listed().map(|fact| fact.id.as_str()).collect();
+        assert_eq!(listed, [id.as_str()]);
+        assert!(view.query.read(cx).text().is_empty());
+        assert!(view.open.get().is_none());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn a_fact_asked_for_that_the_newest_leave_out_opens_in_its_part(cx: &mut TestAppContext) {
+    let (home, id, root) = sorted("part-sought");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.reveal(id.clone(), cx));
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shown, Shown::Of(Area::People));
+        assert_eq!(view.opened(), Some(id.as_str()));
+    });
     let _ = std::fs::remove_dir_all(&root);
 }

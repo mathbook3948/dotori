@@ -415,16 +415,14 @@ impl Shell {
                             let _ = time::timeout_at(until, went).await;
                         }
                         let result = match stored.await {
-                            Err(why) => Err(ToolError {
-                                detail: String::from(why),
-                            }),
+                            Err(why) => Err(ToolError::new(String::from(why))),
                             Ok(()) => {
                                 match time::timeout(timeout, caught(|| toolbox.run(call))).await {
                                     Ok(Ok(result)) => result,
-                                    Ok(Err(detail)) => Err(ToolError { detail }),
-                                    Err(_) => Err(ToolError {
-                                        detail: format!("timed out after {timeout:?}"),
-                                    }),
+                                    Ok(Err(detail)) => Err(ToolError::new(detail)),
+                                    Err(_) => {
+                                        Err(ToolError::new(format!("timed out after {timeout:?}")))
+                                    }
                                 }
                             }
                         };

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -194,9 +195,8 @@ impl McpTools {
     }
 
     async fn call_at(&self, url: &str, call: ToolCall) -> Result<ToolOutput, ToolError> {
-        let arguments: Value = serde_json::from_str(&call.input).map_err(|error| ToolError {
-            detail: format!("the input is not JSON: {error}"),
-        })?;
+        let arguments: Value = serde_json::from_str(&call.input)
+            .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
         let (result, _) = self
             .request_at(
                 url,
@@ -205,7 +205,7 @@ impl McpTools {
                 (self.waits)(&call.name),
             )
             .await
-            .map_err(|detail| ToolError { detail })?;
+            .map_err(ToolError::new)?;
         let text = result
             .get("content")
             .and_then(Value::as_array)
@@ -226,9 +226,9 @@ impl McpTools {
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            Err(ToolError { detail: text })
+            Err(ToolError::from(Told::read(&text)))
         } else {
-            Ok(ToolOutput::from(text))
+            Ok(ToolOutput::from(Told::read(&text)))
         }
     }
 }

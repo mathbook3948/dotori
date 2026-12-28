@@ -4,12 +4,10 @@ use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
-use gpui::FontWeight;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
-use gpui::svg;
 
 use crate::window::focus::TabStopExt;
 use crate::window::form;
@@ -21,6 +19,7 @@ use crate::window::pages::PANE_TOP;
 use crate::window::pages::about_line;
 use crate::window::pages::back_head;
 use crate::window::pages::back_to_chat;
+use crate::window::pages::nav_item;
 use crate::window::pages::page_head;
 use crate::window::pages::search_field;
 use crate::window::pages::searched;
@@ -260,29 +259,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let chosen = self.section == section;
-        div()
-            .id(section.id())
+        nav_item(theme, section.id(), section.icon(), section.label(), chosen)
             .debug_selector(move || format!("section-{}", section.id()))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(10.))
-            .h(px(38.))
-            .px_3()
-            .rounded_md()
-            .cursor_pointer()
-            .when(chosen, |item| {
-                item.bg(theme.bubble).font_weight(FontWeight::SEMIBOLD)
-            })
-            .when(!chosen, |item| item.hover(|item| item.bg(theme.bubble)))
-            .child(
-                svg()
-                    .path(section.icon())
-                    .flex_none()
-                    .size(px(17.))
-                    .text_color(if chosen { theme.text } else { theme.muted }),
-            )
-            .child(section.label())
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _, _, cx| view.open_section(section, cx)))
     }

@@ -261,12 +261,29 @@ export type FactRow = {
   readonly id: string;
   readonly text: string;
   readonly learned: string;
+  readonly subject: string;
+};
+
+export type MemorySection = {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly caption: string;
+  readonly facts: readonly FactRow[];
+};
+
+export type MemoryPart = {
+  readonly id: string;
+  readonly name: string;
+  readonly about: string;
+  readonly count: number | null;
+  readonly sections: readonly MemorySection[];
 };
 
 export type MemoryList = {
   readonly query: string;
-  readonly overview: string;
   readonly facts: readonly FactRow[];
+  readonly parts: readonly MemoryPart[];
   readonly empty: Hinted;
   readonly failed: string | null;
 };

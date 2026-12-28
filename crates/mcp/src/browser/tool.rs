@@ -7,6 +7,7 @@ use std::time::Duration;
 use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
+use dotori_core::tool::quoted;
 use reqwest::Url;
 use serde_json::Value;
 use serde_json::json;
@@ -193,8 +194,8 @@ impl BrowserTool {
                 let ran = time::timeout(RUN_WAIT, script::engine::run(code, &driver, home)).await;
                 driver.page.stop_dialogs().await;
                 match ran {
-                    Ok(Ok(outcome)) => Ok(said(&outcome)),
-                    Ok(Err(error)) => Err(error),
+                    Ok(Ok(outcome)) => Ok(quoted(&said(&outcome))),
+                    Ok(Err(error)) => Err(quoted(&error)),
                     Err(_) => page.document().await.and_then(|(_, loader)| {
                         page.mark(loader);
                         Err(format!(
@@ -591,6 +592,10 @@ impl Tool for BrowserTool {
                 "required": ["files", "site"]
             }),
         }
+    }
+
+    fn marks_next(&self) -> bool {
+        true
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {

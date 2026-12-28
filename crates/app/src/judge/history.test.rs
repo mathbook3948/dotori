@@ -167,9 +167,7 @@ fn a_call_says_how_the_owner_or_this_check_answered_it() {
         acted(shell("c4", "rm d")),
         Entry::ToolReturned {
             call: ToolCallId::new("c4"),
-            result: Err(ToolError {
-                detail: String::from("no such file"),
-            }),
+            result: Err(ToolError::new(String::from("no such file"))),
         },
     ]);
     let outcomes: Vec<Option<&str>> = shown.iter().map(|line| line["outcome"].as_str()).collect();

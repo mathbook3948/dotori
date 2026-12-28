@@ -1321,9 +1321,7 @@ fn held_words_beside_a_failed_call_are_not_sent_and_the_model_hears_why() {
     let thread = h.thread_of("remember my birthday");
     h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
 
-    h.tool_returns(Err(ToolError {
-        detail: String::from("not kept"),
-    }));
+    h.tool_returns(Err(ToolError::new(String::from("not kept"))));
 
     assert!(h.deliveries().is_empty());
     assert_eq!(not_delivered(h.the_model_call()), vec!["Kept it"]);
@@ -1671,9 +1669,7 @@ fn a_turn_an_older_dotori_closed_does_not_come_back() {
     let mut h = Harness::new();
     h.owner_says("send the mail");
     h.model_answers(vec![use_tool("t1")]);
-    h.tool_returns(Err(ToolError {
-        detail: String::from("stopped by a restart"),
-    }));
+    h.tool_returns(Err(ToolError::new(String::from("stopped by a restart"))));
 
     assert!(h.restarted().model_calls().is_empty());
 }

@@ -164,11 +164,13 @@ impl Replication {
             self.step_down().await;
         }
         loop {
+            let mut moved = false;
             tokio::select! {
                 changed = holder.changed() => {
                     if changed.is_err() {
                         return;
                     }
+                    moved = true;
                 }
                 _ = every.tick() => {}
                 () = self.memory.owing() => {
@@ -179,7 +181,11 @@ impl Replication {
                     continue;
                 }
             }
-            let main = holder.borrow_and_update().clone();
+            let main = {
+                let now = holder.borrow_and_update();
+                moved |= now.has_changed();
+                now.clone()
+            };
             match main {
                 Some(main) if main == self.linked.own => {
                     if !self.memory.leads() {
@@ -187,6 +193,9 @@ impl Replication {
                         told = None;
                         erased = None;
                         continue;
+                    }
+                    if moved {
+                        self.memory.right_is_back();
                     }
                     self.tell_moves(&mut told, &mut erased).await;
                     self.scrub_when_due().await;

@@ -260,13 +260,26 @@ impl Memory {
             let (graph, analyzer) = memory.writer(&mut state)?;
             let words = analyzer.terms(&fact.text).join(" ");
             let created_ms = now_ms();
-            let vector = vector
-                .filter(|(model, vector)| graph.ready_for_vectors(model, vector.len()).is_ok());
+            let current = memory.embedder().map(|embedder| embedder.name());
+            let vector = vector.filter(|(model, vector)| {
+                current.as_ref() == Some(model)
+                    && graph
+                        .name_first_model(model)
+                        .and_then(|()| graph.ready_for_vectors(model, vector.len()))
+                        .inspect_err(|error| {
+                            eprintln!("dotori: a fact waits for its vector: {error}")
+                        })
+                        .is_ok()
+            });
+            let waits = vector.is_none() && current.is_some();
             let id = graph.insert_fact(old.as_deref(), &fact, &words, vector, created_ms)?;
-            if let Some(model) = memory.embedder().map(|embedder| embedder.name())
+            if let Some(model) = current
                 && graph.any_vector(&model)?
             {
                 memory.ready_for(&model);
+            }
+            if waits {
+                memory.wake_fill.notify_one();
             }
             Ok(id)
         })
@@ -359,7 +372,7 @@ impl Memory {
         near: Option<Near>,
     ) -> Result<Vec<FoundFact>, String> {
         let Some(near) = near else {
-            let Some(graph) = self.caught_up(state)? else {
+            let Some((graph, _)) = self.worded_for_facts(state)? else {
                 return Ok(Vec::new());
             };
             let found = graph.live_facts_by_meaning(model, wanted)?;
@@ -367,7 +380,7 @@ impl Memory {
             ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             return graph.found_facts(&ids);
         };
-        let Some((graph, analyzer)) = self.worded(state)? else {
+        let Some((graph, analyzer)) = self.worded_for_facts(state)? else {
             return Ok(Vec::new());
         };
         let terms = analyzer.terms(said);

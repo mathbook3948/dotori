@@ -820,10 +820,8 @@ impl Toolbox for JobStops {
             return self.rest.run(call);
         }
         Box::pin(async move {
-            let input: StopInput =
-                serde_json::from_str(&call.input).map_err(|error| ToolError {
-                    detail: format!("invalid input: {error}"),
-                })?;
+            let input: StopInput = serde_json::from_str(&call.input)
+                .map_err(|error| ToolError::new(format!("invalid input: {error}")))?;
             let job = input.job.trim();
             let told = match self.handoff.stop(job).await {
                 Ok(Stopping::Here) => Ok(format!(
@@ -841,8 +839,7 @@ impl Toolbox for JobStops {
                      stop, its result arrives as a message of its own."
                 )),
             };
-            told.map(ToolOutput::from)
-                .map_err(|detail| ToolError { detail })
+            told.map(ToolOutput::from).map_err(ToolError::new)
         })
     }
 

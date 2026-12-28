@@ -164,7 +164,7 @@ impl Fake {
     fn notifier(&self) -> (Notifier, mpsc::Receiver<String>) {
         let (clicked, hears) = mpsc::channel();
         let clicked = Mutex::new(clicked);
-        let notifier = Notifier::on_bus(&self.address, "Dotori", move |tag| {
+        let notifier = Notifier::on_bus(&self.address, move |tag| {
             let _ = clicked.lock().expect("sender").send(tag);
         })
         .expect("connects to the fake server");
@@ -191,9 +191,15 @@ fn a_notification_names_the_app_asks_for_a_click_action_and_is_replaced_by_its_t
     let fake = Fake::start(&["actions", "body"]);
     let (notifier, _) = fake.notifier();
 
-    notifier.show("reply", "Dotori", "first").expect("shown");
-    notifier.show("ask:7", "Ask", "may I").expect("shown");
-    notifier.show("reply", "Dotori", "second").expect("shown");
+    notifier
+        .show("Dotori", "reply", "Dotori", "first")
+        .expect("shown");
+    notifier
+        .show("Dotori", "ask:7", "Ask", "may I")
+        .expect("shown");
+    notifier
+        .show("Acorn", "reply", "Acorn", "second")
+        .expect("shown");
 
     let notifies = fake.notifies();
     assert_eq!(notifies.len(), 3);
@@ -206,6 +212,7 @@ fn a_notification_names_the_app_asks_for_a_click_action_and_is_replaced_by_its_t
     assert_eq!(notifies[1].replaces_id, 0);
     assert_eq!(notifies[2].replaces_id, 101);
     assert_eq!(notifies[2].body, "second");
+    assert_eq!(notifies[2].app_name, "Acorn");
 }
 
 #[test]
@@ -213,13 +220,13 @@ fn a_body_is_escaped_only_when_the_server_reads_markup() {
     let body = "a & <b>bold</b> > c";
     let plain = Fake::start(&["actions", "body"]);
     let (notifier, _) = plain.notifier();
-    notifier.show("t", "title", body).expect("shown");
+    notifier.show("Dotori", "t", "title", body).expect("shown");
     assert_eq!(plain.notifies()[0].body, body);
     drop(notifier);
 
     let markup = Fake::start(&["actions", "body", "body-markup"]);
     let (notifier, _) = markup.notifier();
-    notifier.show("t", "title", body).expect("shown");
+    notifier.show("Dotori", "t", "title", body).expect("shown");
     assert_eq!(
         markup.notifies()[0].body,
         "a &amp; &lt;b&gt;bold&lt;/b&gt; &gt; c"
@@ -231,8 +238,8 @@ fn the_capabilities_are_asked_once_for_a_connection() {
     let fake = Fake::start(&["body-markup"]);
     let (notifier, _) = fake.notifier();
 
-    notifier.show("a", "t", "b").expect("shown");
-    notifier.show("b", "t", "b").expect("shown");
+    notifier.show("Dotori", "a", "t", "b").expect("shown");
+    notifier.show("Dotori", "b", "t", "b").expect("shown");
 
     assert_eq!(fake.record.lock().expect("record").capability_calls, 1);
 }
@@ -241,9 +248,9 @@ fn the_capabilities_are_asked_once_for_a_connection() {
 fn withdrawing_closes_the_notification_and_withdrawing_all_closes_every_one() {
     let fake = Fake::start(&["actions"]);
     let (notifier, _) = fake.notifier();
-    notifier.show("a", "t", "b").expect("shown");
-    notifier.show("b", "t", "b").expect("shown");
-    notifier.show("c", "t", "b").expect("shown");
+    notifier.show("Dotori", "a", "t", "b").expect("shown");
+    notifier.show("Dotori", "b", "t", "b").expect("shown");
+    notifier.show("Dotori", "c", "t", "b").expect("shown");
 
     notifier.withdraw("b").expect("withdrawn");
     assert_eq!(fake.closed(), [102]);
@@ -260,8 +267,8 @@ fn withdrawing_closes_the_notification_and_withdrawing_all_closes_every_one() {
 fn clicking_a_notification_tells_the_caller_its_tag() {
     let fake = Fake::start(&["actions"]);
     let (notifier, hears) = fake.notifier();
-    notifier.show("ask:7", "t", "b").expect("shown");
-    notifier.show("reply", "t", "b").expect("shown");
+    notifier.show("Dotori", "ask:7", "t", "b").expect("shown");
+    notifier.show("Dotori", "reply", "t", "b").expect("shown");
 
     fake.invoke(102, "default");
     assert_eq!(hears.recv_timeout(WAIT).as_deref(), Ok("reply"));

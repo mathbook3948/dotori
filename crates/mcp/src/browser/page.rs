@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::tool::quoted;
 use reqwest::Url;
 use serde_json::Value;
 use serde_json::json;
@@ -164,7 +165,7 @@ impl Page<'_> {
                 .or_else(|| details.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or("the page script failed");
-            return Err(shown.to_owned());
+            return Err(quoted(shown));
         }
         Ok(reply
             .pointer("/result/value")
@@ -376,7 +377,7 @@ impl Page<'_> {
                 .or_else(|| details.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or("the page script failed");
-            return Err(shown.to_owned());
+            return Err(quoted(shown));
         }
         Ok(reply
             .pointer("/result/value")
@@ -409,7 +410,7 @@ impl Page<'_> {
         let mut tries = 0;
         loop {
             match self.read(tries > 0).await {
-                Ok(Value::String(text)) => return Ok(text),
+                Ok(Value::String(text)) => return Ok(quoted(&text)),
                 Ok(_) => return Err(String::from("the page could not be read")),
                 Err(error) if tries < 2 && error.contains("context") => {
                     tries += 1;

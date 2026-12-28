@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
+use dotori_core::tool::quoted;
 use dotori_document::Kind;
 use dotori_secret::Secret;
 use reqwest::Client;
@@ -153,7 +154,7 @@ impl WebFetch {
         let text = tokio::task::spawn_blocking(move || read(&kind, &body, raw))
             .await
             .map_err(|error| error.to_string())??;
-        let page = window(&text, start, length);
+        let page = window(&quoted(&text), start, length);
         if status.is_success() {
             Ok(self.told(&reached, page))
         } else {
@@ -292,6 +293,10 @@ impl Tool for WebFetch {
             },
             "required": ["url"]
         })
+    }
+
+    fn marks_next(&self) -> bool {
+        true
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {

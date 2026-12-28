@@ -42,7 +42,7 @@ async fn family() -> (Arc<Memory>, String, String, String) {
     ] {
         memory.add_fact(about(text, name)).await.expect("added");
     }
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let id = |name: &str| {
         map.entities
             .iter()
@@ -71,7 +71,7 @@ fn group_names(memory: &Memory) -> Vec<String> {
 
 fn groups_of(memory: &Memory, name: &str) -> Vec<String> {
     memory
-        .latest_map(10)
+        .whole_map()
         .expect("mapped")
         .entities
         .into_iter()
@@ -261,7 +261,7 @@ async fn a_group_joined_into_another_takes_its_members_and_its_name_leads_there(
     assert_eq!(groups_of(&memory, "엄마"), ["가족"]);
     assert_eq!(groups_of(&memory, "아빠"), ["가족"]);
     assert_eq!(group_names(&memory), ["가족"]);
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     assert_eq!(map.groups.len(), 1);
     assert_eq!(map.groups[0].names[0].1, "우리 가족");
 
@@ -424,7 +424,7 @@ async fn groups_near_one_share_members_then_its_facts_then_a_word_however_many_t
             .await
             .expect("grouped");
     }
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let group = |name: &str| {
         map.groups
             .iter()
@@ -462,7 +462,7 @@ async fn an_entity_is_shown_the_groups_its_near_facts_name_then_those_its_words_
             .expect("grouped");
     }
     let facts: Vec<String> = memory
-        .latest_map(10)
+        .whole_map()
         .expect("mapped")
         .facts
         .into_iter()
@@ -494,7 +494,7 @@ async fn a_word_meets_another_name_of_a_group_whatever_the_case() {
             .await
             .expect("grouped");
     }
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let group = |name: &str| {
         map.groups
             .iter()

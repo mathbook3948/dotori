@@ -43,7 +43,7 @@ impl Files {
         Ok((path, real))
     }
 
-    pub(crate) fn open_document(&self, path: &str) -> Result<Opened, String> {
+    pub(crate) fn open_document(&self, path: &str) -> Result<Opened, Told> {
         let path = self.resolve(path)?;
         let shown = path.display().to_string();
         let fail = |error: std::io::Error| format!("{shown}: {error}");
@@ -55,33 +55,31 @@ impl Files {
                 return Err(Told::happened(format!(
                     "{shown} is {what}, and only {} documents read this way",
                     Format::listed()
-                ))
-                .text());
+                )));
             }
             Kind::Unknown => {
                 return Err(Told::happened(format!(
                     "{shown} is not a {} document",
                     Format::listed()
                 ))
-                .next(format!("Read a text file with {READ_FILE}."))
-                .text());
+                .next(format!("Read a text file with {READ_FILE}.")));
             }
         };
         if meta.len() > MAX_FILE {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
                 MAX_FILE / 1024 / 1024
-            ));
+            )));
         }
         let mut bytes = Vec::new();
         file.take(MAX_FILE + 1)
             .read_to_end(&mut bytes)
             .map_err(fail)?;
         if bytes.len() as u64 > MAX_FILE {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "{shown} is larger than {} MiB, more than {READ_DOCUMENT} reads",
                 MAX_FILE / 1024 / 1024
-            ));
+            )));
         }
         Ok(Opened {
             shown,

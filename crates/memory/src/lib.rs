@@ -6,6 +6,7 @@
 mod absorb;
 mod alias;
 mod analyzer;
+mod area;
 mod belong;
 mod chunks;
 mod dictionary;
@@ -17,6 +18,7 @@ mod graph;
 mod group;
 mod local;
 mod map;
+mod naming;
 mod raw;
 mod redo;
 mod relink;
@@ -38,6 +40,7 @@ pub use absorb::Tidying;
 pub use alias::EntityCard;
 pub use alias::EntityTidying;
 use analyzer::Analyzer;
+pub use area::Area;
 pub use belong::Belonging;
 pub use belong::Called;
 pub use belong::GROUP;
@@ -77,6 +80,8 @@ pub use map::MapGroup;
 pub use map::MapLink;
 pub use map::MemoryMap;
 pub use map::Naming;
+pub use naming::Known;
+pub use naming::Named;
 use raw::RawRecord;
 pub use redo::Redo;
 pub use relink::Linked;
@@ -327,6 +332,26 @@ impl Memory {
         Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
     }
 
+    fn worded_for_facts<'a>(
+        &self,
+        state: &'a mut State,
+    ) -> Result<Option<(&'a Graph, &'a Analyzer)>, String> {
+        self.load_words(state);
+        self.open(state)?;
+        let erased = match (&state.graph, &state.part) {
+            (Some(graph), Part::Writes(writer)) if self.writes(&state.part) => {
+                let erased = drop_forgotten(graph, &self.config.record, writer)?;
+                graph.use_analyzer(&state.analyzer)?;
+                erased
+            }
+            _ => false,
+        };
+        if erased {
+            self.compacted(state)?;
+        }
+        Ok(state.graph.as_ref().map(|graph| (graph, &state.analyzer)))
+    }
+
     fn load_words(&self, state: &mut State) {
         if matches!(state.analyzer, Analyzer::Plain)
             && !state.dictionary_failed
@@ -371,14 +396,15 @@ impl Memory {
     }
 
     fn writes(&self, part: &Part) -> bool {
-        !self.config.read_only
-            && matches!(part, Part::Writes(_))
-            && self
-                .holds_the_right
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .as_ref()
-                .is_none_or(|holds| holds())
+        !self.config.read_only && matches!(part, Part::Writes(_)) && self.has_the_right()
+    }
+
+    fn has_the_right(&self) -> bool {
+        self.holds_the_right
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .is_none_or(|holds| holds())
     }
 
     fn writer<'a>(&self, state: &'a mut State) -> Result<(&'a Graph, &'a Analyzer), String> {

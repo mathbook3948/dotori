@@ -147,6 +147,20 @@ pub(crate) fn near_day(day: Date, today: Date) -> String {
     }
 }
 
+/// The day of `at`, in milliseconds since the Unix epoch, named as [`near_day`] does.
+pub(crate) fn day_of(at: i64, zone: &TimeZone, today: Date) -> String {
+    local(at, zone)
+        .map(|at| near_day(at.date(), today))
+        .unwrap_or_default()
+}
+
+/// The day of `at`, as [`day_of`], and the time.
+pub(crate) fn moment(at: i64, zone: &TimeZone, today: Date) -> String {
+    local(at, zone)
+        .map(|at| format!("{} {}", near_day(at.date(), today), clock(&at)))
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 #[path = "when.test.rs"]
 mod tests;

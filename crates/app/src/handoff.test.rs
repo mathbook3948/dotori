@@ -275,7 +275,7 @@ impl Toolbox for Nothing {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        Box::pin(async move { Err(ToolError { detail: call.name }) })
+        Box::pin(async move { Err(ToolError::new(call.name)) })
     }
 }
 
