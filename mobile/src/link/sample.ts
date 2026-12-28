@@ -1146,7 +1146,7 @@ function coded(text: string): Word[] {
 const CODE_LINE = "가게 앱 `v2.4.1`을 올렸어요. `main`은 그대로예요.";
 
 const CODE_ITEMS = [
-  "빵집 `4f1c2ab` · 꽃집 `90be7d1` · 책방 `c03da58` · 찻집 `7ae61f4` · 문구점 `e5520b9`",
+  "빵집 `4f1c2ab`, 꽃집 `90be7d1`, 책방 `c03da58`, 찻집 `7ae61f4`, 문구점 `e5520b9`",
   "`feature/spring-menu` 브랜치는 남겨 뒀어요.",
   "`menu`는 원래 `1d94c7e`로 최신이에요.",
   "사진은 `C:\\Users\\Mina\\Pictures\\<가게>\\spring-menu-final.png`에 있어요.",
