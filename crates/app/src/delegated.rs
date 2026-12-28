@@ -112,12 +112,11 @@ impl Delegated {
     /// Tells how the job `spec`, which ran here, ended.
     pub(crate) fn ended(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
         let id = spec.card_id();
-        let finished = matches!(outcome, SubSessionOutcome::Finished(_));
         let mut ended_at = now_ms();
         self.change(id, None, |now| {
             let at = now_ms().max(now.started);
             ended_at = at;
-            now.ended = Some(JobEnd { at, finished });
+            now.ended = Some(end(at, outcome));
         });
         let mut last_at = self.last_at.lock().expect("unpoisoned");
         let entry = last_at.entry(id.to_owned()).or_insert(0);
@@ -146,14 +145,17 @@ impl Delegated {
             ..JobNow::default()
         });
         let at = at.max(now.started);
-        now.ended = Some(JobEnd {
-            at,
-            finished: matches!(outcome, SubSessionOutcome::Finished(_)),
-        });
+        now.ended = Some(end(at, outcome));
         let mut last_at = self.last_at.lock().expect("unpoisoned");
         let entry = last_at.entry(id.to_owned()).or_insert(0);
         *entry = (*entry).max(at);
         self.tell(&now);
+    }
+
+    /// How the job whose card id is `id` goes now, as the windows here show it.
+    pub(crate) fn now(&self, id: &str) -> Option<JobNow> {
+        let app = self.app.get()?;
+        app.jobs_now().into_iter().find(|now| now.id == id)
     }
 
     fn step(&self, id: &str, step: &Step) {
@@ -228,6 +230,15 @@ impl Delegated {
             }
             _ => false,
         }
+    }
+}
+
+/// How a job with `outcome` ended at `at`, as windows show it.
+pub(crate) fn end(at: i64, outcome: &SubSessionOutcome) -> JobEnd {
+    JobEnd {
+        at,
+        finished: matches!(outcome, SubSessionOutcome::Finished(_)),
+        stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
     }
 }
 

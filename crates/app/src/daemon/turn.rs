@@ -24,6 +24,8 @@ use crate::fleet::Listing;
 use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff::HandedOff;
+use crate::handoff::Handoff;
+use crate::handoff::JobStops;
 use crate::identity;
 use crate::language;
 use crate::main_session::AgentApp;
@@ -61,6 +63,7 @@ pub(super) struct Turn {
     pub(super) toolbox: Arc<dyn Toolbox>,
     pub(super) topics: Arc<crate::topics::Topics>,
     pub(super) sub_sessions: Arc<HandedOff>,
+    pub(super) handoff: Arc<Handoff>,
     pub(super) linked: Option<Linked>,
 }
 
@@ -129,10 +132,14 @@ impl Turn {
             toolbox: Arc::new(FencedTools {
                 tools: Arc::new(Listing {
                     fleet: Arc::clone(&self.fleet),
-                    rest: Arc::new(WithDesktop {
-                        desktops: Arc::clone(&self.desktops),
-                        asking: Arc::clone(&self.asking),
-                        rest: Arc::clone(&self.toolbox),
+                    rest: Arc::new(JobStops {
+                        handoff: Arc::clone(&self.handoff),
+                        fleet: Arc::clone(&self.fleet),
+                        rest: Arc::new(WithDesktop {
+                            desktops: Arc::clone(&self.desktops),
+                            asking: Arc::clone(&self.asking),
+                            rest: Arc::clone(&self.toolbox),
+                        }),
                     }),
                 }),
                 linked: self.linked.clone(),

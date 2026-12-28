@@ -23,6 +23,7 @@ use serde_json::json;
 use crate::confirm;
 use crate::greeting::GREETING;
 use crate::routines::ROUTINE;
+use crate::routines::task_of;
 use crate::topics;
 
 const SAID_IN_ALL: usize = 24_000;
@@ -299,8 +300,7 @@ fn spoken(message: &Message) -> Option<Value> {
         return None;
     }
     if channel(message) == ROUTINE {
-        let task = text.split("\n\n<routine_check>").next().unwrap_or_default();
-        return Some(json!({ "from": "routine", "task": cut(task, SAID_EACH) }));
+        return Some(json!({ "from": "routine", "task": cut(task_of(text), SAID_EACH) }));
     }
     if channel(message) == topics::TOPIC {
         let label = topics::sender_label(&message.sender.name).unwrap_or(&message.sender.name);

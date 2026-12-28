@@ -867,11 +867,14 @@ pub struct RanOutput {
     pub text: String,
 }
 
-/// How a job dotori handed to a sub-session ended: when, and whether it finished.
+/// How a job dotori handed to a sub-session ended: when, whether it finished, and whether it was
+/// stopped on request before it finished.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobEnd {
     pub at: i64,
     pub finished: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 /// How a job dotori handed to a sub-session goes now, as the PC that runs it tells it.

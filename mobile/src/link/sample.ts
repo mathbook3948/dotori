@@ -1152,3 +1152,63 @@ export const SAMPLE_PAST_NEWEST: readonly PastLine[] = SAMPLE_PAST.flatMap(
     return said === undefined ? [] : [said];
   },
 );
+
+export const SAMPLE_CODE_ASK = "코드 샘플";
+
+function coded(text: string): Word[] {
+  return text.split(/ (?=(?:[^`]*`[^`]*`)*[^`]*$)/u).map((word) =>
+    word
+      .split("`")
+      .map((part, at) => run(part, false, at % 2 === 1))
+      .filter((part) => part.text !== ""),
+  );
+}
+
+const CODE_LINE = "가게 앱 `v2.4.1`을 올렸어요. `main`은 그대로예요.";
+
+const CODE_ITEMS = [
+  "빵집 `4f1c2ab`, 꽃집 `90be7d1`, 책방 `c03da58`, 찻집 `7ae61f4`, 문구점 `e5520b9`",
+  "`feature/spring-menu` 브랜치는 남겨 뒀어요.",
+  "`menu`는 원래 `1d94c7e`로 최신이에요.",
+  "사진은 `C:\\Users\\Mina\\Pictures\\<가게>\\spring-menu-final.png`에 있어요.",
+  "`npm run build -- --mode production --out dist`로 다시 만들 수 있어요.",
+];
+
+const CODE_HEAD = "`menu` 정리";
+
+const CODE_ROWS = [
+  ["`price`", "값 `won`"],
+  ["`soldOut`", "`true`면 숨겨요"],
+];
+
+export const SAMPLE_CODE_TEXT = [
+  CODE_LINE,
+  "",
+  ...CODE_ITEMS.map((item) => `- ${item}`),
+  "",
+  ["##", CODE_HEAD].join(" "),
+  "",
+  "| 이름 | 뜻 |",
+  "|:--|:--|",
+  ...CODE_ROWS.map((row) => `| ${row.join(" | ")} |`),
+].join("\n");
+
+export const SAMPLE_CODE_BLOCKS: readonly Block[] = [
+  { kind: "line", words: coded(CODE_LINE) },
+  { kind: "gap" },
+  ...CODE_ITEMS.map((item): Block => ({
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: coded(item),
+  })),
+  { kind: "gap" },
+  { kind: "heading", words: coded(CODE_HEAD) },
+  { kind: "gap" },
+  {
+    kind: "table",
+    columns: ["start", "start"],
+    head: [plain("이름"), plain("뜻")],
+    rows: CODE_ROWS.map((row) => row.map(coded)),
+  },
+];

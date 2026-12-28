@@ -1046,6 +1046,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             ended: Some(dotori_link::window::JobEnd {
                 at: 3,
                 finished: true,
+                stopped: false,
             }),
         }))
         .expect("sent");
@@ -5549,6 +5550,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                 ended: Some(JobEnd {
                     at: 200,
                     finished: true,
+                    stopped: false,
                 }),
             },
         }))
