@@ -89,76 +89,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      - uses: ./.github/actions/check
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
-          version: 2026.12.10
-          install_args: rust ast-grep cargo-deny cargo-nextest
-      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
-        shell: bash
-        run: |
-          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
-          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
-          cache-on-failure: true
-      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev bubblewrap dbus
-      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - if: needs.scope.outputs.full == 'true'
-        run: mise run check
-      - name: Run format, clippy, tests, guards, and licenses for the affected workspace packages
-        if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.full != 'true'
-        shell: bash
-        env:
-          PACKAGES: ${{ needs.scope.outputs.packages }}
-          DOC_PACKAGES: ${{ needs.scope.outputs.doc_packages }}
-          WINDOW: ${{ needs.scope.outputs.window }}
-        run: |
-          set -euo pipefail
-          read -r -a pkg_args <<< "$PACKAGES"
-          cargo fmt --all --check
-          cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
-          cargo nextest run "${pkg_args[@]}" --locked
-          if [ -n "$DOC_PACKAGES" ]; then
-            read -r -a doc_args <<< "$DOC_PACKAGES"
-            cargo test "${doc_args[@]}" --doc --locked
-          fi
-          mise run guards
-          if [ "$WINDOW" = true ]; then
-            cargo nextest run -p dotori --profile window --locked
-          fi
-          cargo deny check licenses sources
-      - name: Start dotori from the Mac app bundle, using the binary check already built, where macOS reads what no test sets
-        if: runner.os == 'macOS' && needs.scope.outputs.mac_bundle == 'true'
-        run: |
-          [ -x target/debug/dotori ] || { echo "check did not leave target/debug/dotori"; exit 1; }
-          mkdir carried
-          cp LICENSE-MIT LICENSE-APACHE carried/
-          .github/scripts/mac-image.sh v0.0.0 target/debug
-          .github/scripts/mac-starts.sh dotori-v0.0.0-macos-arm64.dmg
-      - name: Lint the build for a server without a desktop, which only Linux has
-        if: runner.os == 'Linux' && needs.scope.outputs.server == 'true'
-        run: mise run server
-      - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
-        if: runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true'
-        run: cargo nextest run -p dotori-mcp --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
-      - name: List every Chrome process still running after the tests
-        if: ${{ !cancelled() && runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true' }}
-        shell: pwsh
-        run: |
-          $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")
-          "chrome.exe processes: $($left.Count)"
-          $left | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
-      - name: Only docs, agent notes, guards or the phone app changed, so run the guards alone
-        if: needs.scope.outputs.rust == 'false'
-        run: mise run guards
-      - name: Mark every cached package as used, so a partial cache match next time keeps it
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
-        shell: bash
-        run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
+          full: ${{ needs.scope.outputs.full }}
+          rust: ${{ needs.scope.outputs.rust }}
+          packages: ${{ needs.scope.outputs.packages }}
+          doc_packages: ${{ needs.scope.outputs.doc_packages }}
+          window: ${{ needs.scope.outputs.window }}
+          server: ${{ needs.scope.outputs.server }}
+          mac_bundle: ${{ needs.scope.outputs.mac_bundle }}
+          windows_chrome: ${{ needs.scope.outputs.windows_chrome }}
 
   spared:
     name: check (${{ matrix.os }})
