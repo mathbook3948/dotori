@@ -969,13 +969,12 @@ mod linked {
             a.runner.handoff.stop("job-mute").await,
             Err(NotStopped::Unreachable)
         );
-        assert!(!a.runner.handoff.stop_from_window("job-gone"));
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
-    async fn stop_from_window_broadcasts_for_a_job_unknown_locally_and_stops_it_on_the_runner() {
+    async fn a_stop_from_a_pc_that_does_not_know_who_runs_the_job_reaches_the_one_that_does() {
         let (mut a, b) = pair("win-a", "win-b").await;
         let dropped = Arc::new(AtomicBool::new(false));
         b.runner.swap(Arc::new(Forever(Arc::clone(&dropped))));
@@ -992,7 +991,7 @@ mod linked {
         })
         .await;
         a.runner.handoff.remote.lock().expect("unpoisoned").clear();
-        assert!(a.runner.handoff.stop_from_window("job-win"));
+        assert_eq!(a.runner.handoff.stop("job-win").await, Ok(Stopping::There));
 
         let (spec, outcome, _) = time::timeout(Duration::from_secs(10), a.returned.recv())
             .await

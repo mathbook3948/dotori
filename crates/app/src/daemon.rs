@@ -749,9 +749,13 @@ pub(crate) async fn serve(
         let app = Arc::clone(&app);
         tokio::spawn(async move {
             while let Some(id) = job_stops.recv().await {
-                if !handoff.stop_from_window(&id) {
-                    app.job_stop_failed(id);
-                }
+                let handoff = Arc::clone(&handoff);
+                let app = Arc::clone(&app);
+                tokio::spawn(async move {
+                    if handoff.stop(&id).await.is_err() {
+                        app.job_stop_failed(id);
+                    }
+                });
             }
         });
     }
