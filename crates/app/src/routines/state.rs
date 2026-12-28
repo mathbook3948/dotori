@@ -296,7 +296,7 @@ impl Routines {
         Ok(())
     }
 
-    pub(super) fn checked(
+    pub(crate) fn checked(
         &self,
         key: &str,
         came: &Result<Map<String, Value>, String>,
