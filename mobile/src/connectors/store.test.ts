@@ -311,6 +311,19 @@ test("the answer to a refresh asked before a save neither saves it nor hides why
   expect(store.snapshot().list?.note?.field).toBe("token");
 });
 
+test("a change the PC failed to answer asks for the list again, and a failed refresh does not", () => {
+  const { link, sent, emit } = harness();
+  const store = connectorsStore(link);
+  store.subscribe(() => {});
+  emit({ kind: "connectors", list: SAMPLE });
+  store.removeMcp("mcp:github", "github");
+  const asked = sent.length;
+  emit({ kind: "unanswered", page: { page: "connectors" } });
+  expect(sent.length).toBe(asked + 1);
+  emit({ kind: "unanswered", page: { page: "connectors" } });
+  expect(sent.length).toBe(asked + 1);
+});
+
 test("shownConnectors and shownPresets filter multi-word queries and shortUrl formats https URLs", () => {
   expect(shownConnectors(SAMPLE.items, "git data").map((i) => i.id)).toEqual([
     "mcp:github",

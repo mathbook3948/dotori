@@ -606,6 +606,11 @@ export type TopicInfo = {
   readonly unread: boolean;
 };
 
+export type AskedPage =
+  | { readonly page: "settings"; readonly part: SettingsPart }
+  | { readonly page: "vault" }
+  | { readonly page: "connectors" };
+
 export type LinkEvent =
   | {
       readonly kind: "from";
@@ -661,6 +666,7 @@ export type LinkEvent =
   | { readonly kind: "settings"; readonly page: SettingsPage }
   | { readonly kind: "vault"; readonly list: VaultList }
   | { readonly kind: "connectors"; readonly list: ConnectorList }
+  | { readonly kind: "unanswered"; readonly page: AskedPage }
   | { readonly kind: "persona"; readonly persona: Persona }
   | {
       readonly kind: "named";

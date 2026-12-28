@@ -105,6 +105,13 @@ export function settingsStore(link: Link): SettingsStore {
       unhear = link.open((event) => {
         if (event.kind === "settings") {
           heard(event.page);
+        } else if (
+          event.kind === "unanswered" &&
+          event.page.page === "settings"
+        ) {
+          if (asksOf(event.page.part).answered() !== null) {
+            ask(event.page.part);
+          }
         } else if (event.kind === "again") {
           asks.clear();
           const answering = new Set<SettingsPart>();

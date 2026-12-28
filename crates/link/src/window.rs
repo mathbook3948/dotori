@@ -1201,12 +1201,29 @@ pub enum ToWindow {
     /// The connectors page, worded by this PC, for the window on another device that asked or
     /// changed a connector.
     ConnectorsListed { list: ConnectorList },
+    /// This PC failed to answer the oldest ask of `page` still without an answer, so the window
+    /// on another device that asked stops waiting for it. Whether a change it asked for took is
+    /// not known. A window that does not know this line passes it over.
+    Unanswered {
+        #[serde(flatten)]
+        page: AskedPage,
+    },
     /// The assistant as this PC names and draws it, sent as a window joins and again when the
     /// owner changes it.
     Persona { persona: Persona },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
+}
+
+/// A page whose asks are answered in the order they came, one answer each, so a window on another
+/// device knows which of its asks an answer is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "page", rename_all = "snake_case")]
+pub enum AskedPage {
+    Settings { part: SettingsPart },
+    Vault,
+    Connectors,
 }
 
 /// The vault page worded by this PC: its caption, each named secret and linked site account, what

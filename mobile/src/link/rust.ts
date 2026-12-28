@@ -1,6 +1,7 @@
 import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
 import {
+  type AskedPage,
   ROUTINE,
   TOPIC,
   type AddConnectorInput,
@@ -722,6 +723,10 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
   if (field(said, "kind") === "settings_shown") {
     return { kind: "settings", page: settingsPageOf(field(said, "page")) };
   }
+  if (field(said, "kind") === "unanswered") {
+    const page = askedPageOf(said);
+    return page === null ? null : { kind: "unanswered", page };
+  }
   if (field(said, "kind") === "usage_shown") {
     return { kind: "usage", usage: usageOf(field(said, "usage")) };
   }
@@ -1059,6 +1064,15 @@ function settingsValueOf(said: object): SettingsValue {
   return kind === "link" && url.startsWith("https://")
     ? { kind, text, url }
     : { kind: "shown", text };
+}
+
+function askedPageOf(said: object): AskedPage | null {
+  const page = field(said, "page");
+  if (page === "vault" || page === "connectors") {
+    return { page };
+  }
+  const part = PARTS.find((known) => known === field(said, "part"));
+  return page === "settings" && part !== undefined ? { page, part } : null;
 }
 
 function settingsPageOf(said: unknown): SettingsPage {

@@ -101,6 +101,14 @@ export function connectorsStore(link: Link): ConnectorsStore {
             if (event.list.note === null) {
               settled.onSaved?.();
             }
+          } else if (
+            event.kind === "unanswered" &&
+            event.page.page === "connectors"
+          ) {
+            if (asks.answered() !== null) {
+              change({ ...shelf, saving: null });
+              ask();
+            }
           } else if (event.kind === "siteIcons") {
             change({
               ...shelf,

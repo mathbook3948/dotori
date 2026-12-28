@@ -249,6 +249,29 @@ test("a save the line dropped is no longer waited for once the line is back", ()
   expect(saved).toBe(1);
 });
 
+test("a save the PC failed to answer is no longer waited for, and the list is asked for again", () => {
+  const { link, sent, emit } = harness();
+  const store = vaultStore(link);
+  store.subscribe(() => {});
+  emit({ kind: "vault", list: SAMPLE });
+  let saved = 0;
+  store.changeSite(SITE, "Work", "alice", "", true, () => {
+    saved += 1;
+  });
+  emit({ kind: "unanswered", page: { page: "connectors" } });
+  expect(store.snapshot().saving).toBe(SITE);
+  emit({ kind: "unanswered", page: { page: "vault" } });
+  expect(store.snapshot().saving).toBeNull();
+  expect(sent.at(-1)).toBe("vault");
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toBe(0);
+  store.changeSite(SITE, "Work", "alice", "", true, () => {
+    saved += 1;
+  });
+  emit({ kind: "vault", list: SAMPLE });
+  expect(saved).toBe(1);
+});
+
 test("shownVault matches multi-word queries across names, hosts, and usernames", () => {
   expect(shownVault(SAMPLE.items, "git ali").map((i) => i.id)).toEqual([
     "site:https://github.com#1",

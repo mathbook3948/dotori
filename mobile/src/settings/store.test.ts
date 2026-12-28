@@ -308,3 +308,32 @@ test("a change whose answer was lost with the link does not hold back the pages 
   expect(store.snapshot().pages.general).toEqual(named("Dot"));
   stop();
 });
+
+test("a change the PC failed to answer asks for the part again, and the next answer is the page", () => {
+  const { link, said, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn");
+  send({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(said.slice(-2)).toEqual([
+    "set:general:name:Acorn:Dot",
+    "open:general",
+  ]);
+  send({ kind: "settings", page: named("Dot") });
+  expect(store.snapshot().pages.general).toEqual(named("Dot"));
+
+  const asked = said.length;
+  store.open("general");
+  send({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(said.length).toBe(asked + 1);
+  stop();
+});
