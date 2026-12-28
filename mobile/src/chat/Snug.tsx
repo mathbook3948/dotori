@@ -5,17 +5,13 @@ import { drawnText } from "./drawnText";
 import { fitOf, type Drawn, type Fit } from "./fit";
 import type { Sheet } from "./look";
 
-export type Look = "owner" | "line" | "heading" | "item";
-
 export function Snug({
   said,
-  look,
   styles,
   testID,
   children,
 }: {
   readonly said: string;
-  readonly look: Look;
   readonly styles: Sheet;
   readonly testID?: string;
   readonly children: ReactNode;
@@ -50,13 +46,7 @@ export function Snug({
       testID={testID}
       lineBreakStrategyIOS="hangul-word"
       style={[
-        look === "owner"
-          ? styles.ownerText
-          : look === "heading"
-            ? styles.heading
-            : look === "item"
-              ? styles.itemText
-              : styles.lineText,
+        styles.ownerText,
         fit?.key === key ? placed({ maxWidth: fit.widest }) : null,
       ]}
       onTextLayout={laidOut}

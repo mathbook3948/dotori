@@ -272,11 +272,14 @@ impl OwnerTurn {
     }
 }
 
+/// Whether `message` tells what the owner decided on a card.
+pub(crate) fn is_decision(message: &Message) -> bool {
+    message.address.channel.as_str() == confirm::DECISION
+}
+
 fn last_heard(conversation: &[Entry]) -> Option<&Message> {
     conversation.iter().rev().find_map(|entry| match entry {
-        Entry::Heard { message, .. } if message.address.channel.as_str() != confirm::DECISION => {
-            Some(message)
-        }
+        Entry::Heard { message, .. } if !is_decision(message) => Some(message),
         _ => None,
     })
 }
@@ -403,15 +406,7 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
         })
         .flatten()
         .filter_map(|action| match action {
-            Action::UseTool(call)
-                if OWN_TOOLS.contains(&call.name.as_str())
-                    || SAYS_ONLY_ITS_OWN.contains(&call.name.as_str())
-                    || OWNER_TURN_TOOLS.contains(&call.name.as_str())
-                    || OWN_TOPIC_TOOLS.contains(&call.name.as_str())
-                    || connector_changes::MUTATING.contains(&call.name.as_str()) =>
-            {
-                Some(call.id.as_str())
-            }
+            Action::UseTool(call) if tells_only_its_own(&call.name) => Some(call.id.as_str()),
             _ => None,
         })
         .collect();
@@ -430,6 +425,15 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
         Since::Outside
     };
     Some((message, since))
+}
+
+/// Whether the results of the tool `name` hold only what dotori itself says.
+pub(crate) fn tells_only_its_own(name: &str) -> bool {
+    OWN_TOOLS.contains(&name)
+        || SAYS_ONLY_ITS_OWN.contains(&name)
+        || OWNER_TURN_TOOLS.contains(&name)
+        || OWN_TOPIC_TOOLS.contains(&name)
+        || connector_changes::MUTATING.contains(&name)
 }
 
 fn ms(at: SystemTime) -> i64 {
