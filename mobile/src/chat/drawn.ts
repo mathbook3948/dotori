@@ -205,7 +205,8 @@ function rowOf(
   };
 }
 
-const WIDE_LETTER = /[\u1100-\u11FF\u2E80-\uD7FF\uF900-\uFAFF\uFF00-\uFF60]/u;
+const WIDE_LETTER =
+  /[\u1100-\u11FF\u2E80-\uD7FF\uF900-\uFAFF\uFF00-\uFF60\u{20000}-\u{3FFFF}]|\p{Emoji_Presentation}/u;
 const NARROW_EM = 0.65;
 const TABLE_EMS = 21;
 const COLUMN_GAP_EMS = 1.5;

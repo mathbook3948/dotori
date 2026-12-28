@@ -1310,12 +1310,14 @@ function sheet(scheme: Scheme) {
     cell: {
       flexBasis: 0,
       flexShrink: 1,
+      minWidth: 0,
       color: palette.text,
       ...typography.body,
     },
     cellCenter: {
       flexBasis: 0,
       flexShrink: 1,
+      minWidth: 0,
       color: palette.text,
       ...typography.body,
       textAlign: "center",
@@ -1323,6 +1325,7 @@ function sheet(scheme: Scheme) {
     cellEnd: {
       flexBasis: 0,
       flexShrink: 1,
+      minWidth: 0,
       color: palette.text,
       ...typography.body,
       textAlign: "right",

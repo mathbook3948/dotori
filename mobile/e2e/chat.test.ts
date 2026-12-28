@@ -1777,6 +1777,29 @@ test("the cells of a table's column line up from row to row", async () => {
   expect(await right("30분")).toBeCloseTo(await right("1시간"), 0);
 });
 
+test("a long address or a long name in a table stays inside the reply", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  const address = reply.getByText("https://example.com/menus", {
+    exact: false,
+  });
+  await address.last().waitFor();
+  const side = async (part: Locator) => {
+    const box = await part.boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const edge = await side(reply);
+  const drawn = await address
+    .last()
+    .evaluate((part) => part.scrollWidth - part.clientWidth);
+  expect(drawn).toBeLessThanOrEqual(0);
+  expect(await side(address.last())).toBeLessThan(edge);
+  for (const code of await reply.getByTestId("inline-code").all()) {
+    expect(await side(code)).toBeLessThanOrEqual(edge);
+  }
+});
+
 test("the topic add, default checkmark, and remove icons line up on the right edge", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();

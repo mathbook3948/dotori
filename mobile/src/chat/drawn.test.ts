@@ -225,6 +225,15 @@ test("a table's columns share its width by their longest cells", () => {
   expect(price).toBe(2);
 });
 
+test("emoji and rare Hanzi count as wide as Hangul", () => {
+  const [emoji = 0, hanzi = 0, hangul = 0] = sharesIn(
+    ["표", "표", "표"],
+    ["🌿🌿🌿", "𠀀𠀀𠀀", "수목원"],
+  );
+  expect(emoji).toBe(hangul);
+  expect(hanzi).toBe(hangul);
+});
+
 test("a long column leaves the short ones what they need", () => {
   const long = "가".repeat(60);
   const [short = 0, first = 0, second = 0] = sharesIn(["구분", long, long]);
