@@ -33,7 +33,7 @@ pub(super) struct Toasts {
 }
 
 impl Toasts {
-    pub(super) fn new(app_id: &str, _: &str, clicked: Clicked) -> Result<Self, String> {
+    pub(super) fn new(app_id: &str, clicked: Clicked) -> Result<Self, String> {
         in_apartment();
         let app_id = HSTRING::from(app_id);
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&app_id)
@@ -46,7 +46,7 @@ impl Toasts {
         })
     }
 
-    pub(super) fn show(&self, tag: &str, title: &str, body: &str) -> Result<(), String> {
+    pub(super) fn show(&self, _: &str, tag: &str, title: &str, body: &str) -> Result<(), String> {
         in_apartment();
         let setting = self.notifier.Setting().map_err(|error| error.to_string())?;
         if setting != NotificationSetting::Enabled {

@@ -102,7 +102,7 @@ unsafe impl Send for Center {}
 unsafe impl Sync for Center {}
 
 impl Center {
-    pub(super) fn new(_: &str, _: &str, clicked: Clicked) -> Result<Self, String> {
+    pub(super) fn new(_: &str, clicked: Clicked) -> Result<Self, String> {
         if NSBundle::mainBundle().bundleIdentifier().is_none() {
             return Err(String::from(
                 "macOS shows notifications only for an app in a bundle",
@@ -142,7 +142,7 @@ impl Center {
         })
     }
 
-    pub(super) fn show(&self, tag: &str, title: &str, body: &str) -> Result<(), String> {
+    pub(super) fn show(&self, _: &str, tag: &str, title: &str, body: &str) -> Result<(), String> {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(body));
