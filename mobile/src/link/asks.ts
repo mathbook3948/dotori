@@ -4,6 +4,7 @@ export type Asks = {
   readonly read: () => void;
   readonly change: (onSaved: (() => void) | null) => void;
   readonly answered: () => Change | null;
+  readonly changing: () => boolean;
   readonly leave: () => void;
   readonly clear: () => void;
 };
@@ -22,6 +23,7 @@ export function asksInOrder(): Asks {
       waiting = rest;
       return rest.some((ask) => ask !== null) ? null : first;
     },
+    changing: () => waiting.some((ask) => ask !== null),
     leave() {
       waiting = waiting.map((ask) => (ask === null ? null : { onSaved: null }));
     },

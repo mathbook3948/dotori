@@ -236,3 +236,75 @@ test("a page that comes late keeps the note shown, unless it brings its own", ()
   expect(store.snapshot().pages.model?.note).toBeNull();
   stop();
 });
+
+function named(text: string, note: string | null = null): SettingsPage {
+  return {
+    ...page("general", note),
+    rows: [
+      {
+        id: "name",
+        label: "Name",
+        under: null,
+        group: "",
+        value: {
+          kind: "text",
+          text,
+          longest: 40,
+          lines: false,
+          blank: "",
+          digits: false,
+        },
+      },
+    ],
+  };
+}
+
+test("what was asked before a change does not bring the old value back, and the change's own answer is the page", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  const shown = () => store.snapshot().pages.general;
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.open("general");
+  store.set("general", "name", "Acorn");
+  send({ kind: "settings", page: named("Dot") });
+  expect(shown()).toEqual(named("Acorn"));
+  send({ kind: "settings", page: { ...named("Dot"), late: true } });
+  expect(shown()).toEqual(named("Acorn"));
+  send({ kind: "settings", page: named("Dot", "too long") });
+  expect(shown()).toEqual(named("Dot", "too long"));
+  stop();
+});
+
+test("of two changes made at once, the first one's answer leaves the second shown and its refusal stays said", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  const shown = () => store.snapshot().pages.general;
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn, the longest name");
+  store.set("general", "name", "Acorn");
+  send({ kind: "settings", page: named("Dot", "too long") });
+  expect(shown()).toEqual(named("Acorn", "too long"));
+  send({ kind: "settings", page: named("Acorn") });
+  expect(shown()).toEqual(named("Acorn", "too long"));
+  stop();
+});
+
+test("a change whose answer was lost with the link does not hold back the pages after it", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn");
+  send({ kind: "again" });
+  send({ kind: "settings", page: named("Dot") });
+  expect(store.snapshot().pages.general).toEqual(named("Dot"));
+  stop();
+});

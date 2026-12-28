@@ -1875,11 +1875,12 @@ test("a phone the owner took away on a PC clears the conversation it kept", asyn
     throw new Error("the web build did not start");
   }
   const page = await web.open(
-    "/?keeps=60&removed=1",
+    "/?keeps=60&removed=1500",
     { scheme: "light", scale: 1 },
     filmed,
   );
   const lines = page.getByTestId("line");
+  await lines.first().waitFor();
   expect(await soon(async () => (await lines.count()) === 0)).toBe(true);
   await Bun.sleep(1500);
   expect(await lines.count()).toBe(0);

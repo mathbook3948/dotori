@@ -154,7 +154,7 @@ export type FakePc = {
   readonly quiet: boolean;
   readonly bare: boolean;
   readonly away: boolean;
-  readonly removed: boolean;
+  readonly removed: number | null;
   readonly later: string | null;
   readonly backlog: number;
   readonly more: number;
@@ -172,7 +172,7 @@ export const PLAIN_PC: FakePc = {
   quiet: false,
   bare: false,
   away: false,
-  removed: false,
+  removed: null,
   later: null,
   backlog: 0,
   more: 0,
@@ -1288,8 +1288,8 @@ export function fakePairing(
         );
   }
 
-  function soon<T>(value: T): Promise<T> {
-    return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
+  function soon<T>(value: T, after = REPLY_DELAY_MS): Promise<T> {
+    return new Promise((done) => setTimeout(() => done(value), after));
   }
 
   return {
@@ -1313,8 +1313,8 @@ export function fakePairing(
       );
     },
     open() {
-      if (pc.removed) {
-        return soon({ kind: "removed" });
+      if (pc.removed !== null) {
+        return soon({ kind: "removed" }, pc.removed);
       }
       if (pc.away) {
         return soon({ kind: "failed", why: WAITS_IT_OUT });

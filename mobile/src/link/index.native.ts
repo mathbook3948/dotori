@@ -86,7 +86,7 @@ function sampled(): Sampled | null {
       quiet: has(QUIET),
       bare: has(BARE),
       away: has(AWAY),
-      removed: has(REMOVED),
+      removed: has(REMOVED) ? Number(first(REMOVED)) : null,
       later: first(LATER),
       backlog: Number(first(BACKLOG) ?? 0),
       more: Number(first(MORE) ?? 0),

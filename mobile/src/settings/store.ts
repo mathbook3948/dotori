@@ -1,3 +1,4 @@
+import { type Asks, asksInOrder } from "../link/asks";
 import type {
   Link,
   SettingsPage,
@@ -48,6 +49,7 @@ export function settingsStore(link: Link): SettingsStore {
   let asked: readonly SettingsPart[] = [];
   let unsent: readonly Change[] = [];
   let unhear: (() => void) | null = null;
+  const asks = new Map<SettingsPart, Asks>();
   const parts = new Map<SettingsPart, PartStore>();
 
   function change(next: Desk) {
@@ -61,13 +63,40 @@ export function settingsStore(link: Link): SettingsStore {
     change({ pages: { ...desk.pages, [page.part]: page } });
   }
 
+  function asksOf(part: SettingsPart): Asks {
+    const known = asks.get(part);
+    if (known !== undefined) {
+      return known;
+    }
+    const made = asksInOrder();
+    asks.set(part, made);
+    return made;
+  }
+
   function heard(page: SettingsPage) {
-    const before = desk.pages[page.part]?.note ?? null;
-    kept(page.late && page.note === null ? { ...page, note: before } : page);
+    const waiting = asksOf(page.part);
+    const settled = page.late ? null : waiting.answered();
+    const shown = desk.pages[page.part];
+    const note = page.note ?? shown?.note ?? null;
+    if (shown !== undefined && waiting.changing()) {
+      kept({ ...shown, note });
+      return;
+    }
+    kept(page.late || settled !== null ? { ...page, note } : page);
+  }
+
+  function ask(part: SettingsPart) {
+    if (link.settings(part)) {
+      asksOf(part).read();
+    }
   }
 
   function sent({ part, row, value, was }: Change): boolean {
-    return link.setSetting(part, row, value, was);
+    const went = link.setSetting(part, row, value, was);
+    if (went) {
+      asksOf(part).change(null);
+    }
+    return went;
   }
 
   function subscribe(listener: () => void) {
@@ -77,6 +106,7 @@ export function settingsStore(link: Link): SettingsStore {
         if (event.kind === "settings") {
           heard(event.page);
         } else if (event.kind === "again") {
+          asks.clear();
           const answering = new Set<SettingsPart>();
           unsent = unsent.filter((change) => {
             if (!sent(change)) {
@@ -87,7 +117,7 @@ export function settingsStore(link: Link): SettingsStore {
           });
           for (const part of asked) {
             if (!answering.has(part)) {
-              link.settings(part);
+              ask(part);
             }
           }
         }
@@ -96,6 +126,7 @@ export function settingsStore(link: Link): SettingsStore {
     return () => {
       listeners.delete(listener);
       if (listeners.size === 0) {
+        asks.clear();
         unhear?.();
         unhear = null;
       }
@@ -106,7 +137,7 @@ export function settingsStore(link: Link): SettingsStore {
     if (!asked.includes(part)) {
       asked = [...asked, part];
     }
-    link.settings(part);
+    ask(part);
   }
 
   function partOf(part: SettingsPart): PartStore {
