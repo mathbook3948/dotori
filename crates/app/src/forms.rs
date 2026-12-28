@@ -57,6 +57,7 @@ pub(crate) struct Forms {
     settings: PathBuf,
     waiting: Mutex<HashMap<u64, oneshot::Sender<Typed>>>,
     shown: Mutex<HashSet<u64>>,
+    open: Mutex<Vec<(Option<String>, Asked)>>,
     hand: OnceLock<Hand>,
 }
 
@@ -68,6 +69,7 @@ impl Forms {
             settings,
             waiting: Mutex::new(HashMap::new()),
             shown: Mutex::new(HashSet::new()),
+            open: Mutex::new(Vec::new()),
             hand: OnceLock::new(),
         }
     }
@@ -114,6 +116,28 @@ impl Forms {
             })
             .to_string(),
         }
+    }
+
+    /// Whether the conversation `topic` may show a card for `asked`: not while the same card
+    /// still waits there, as a card waits for as long as the owner needs.
+    pub(crate) fn opens(&self, topic: &Option<String>, asked: &Asked) -> bool {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let new = !open.iter().any(|(at, one)| at == topic && one == asked);
+        if new {
+            open.push((topic.clone(), asked.clone()));
+        }
+        new
+    }
+
+    /// Lets the same card as `asked` be shown in `topic` again.
+    pub(crate) fn ended(&self, topic: &Option<String>, asked: &Asked) {
+        self.open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|(at, one)| at != topic || one != asked);
     }
 
     /// Whether a form card still waits for the owner.

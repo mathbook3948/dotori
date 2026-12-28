@@ -492,12 +492,16 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
 
     asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["a.com"]}"#);
     assert_eq!(
-        waits.run(asked).await.expect("shown"),
+        waits.run(asked.clone()).await.expect("shown"),
         ToolOutput::from(form_shown())
     );
     let ToWindow::Form { id, .. } = shown(&published.recv().await.expect("shown").line) else {
         panic!("a form card");
     };
+    assert_eq!(
+        waits.run(asked.clone()).await.expect("waits"),
+        ToolOutput::from(form_waits())
+    );
     forms.fill((id, None));
     let outcome = time::timeout(Duration::from_secs(5), heard.recv())
         .await
@@ -509,6 +513,10 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
         outcome.text.contains("put the card off"),
         "{}",
         outcome.text
+    );
+    assert_eq!(
+        waits.run(asked).await.expect("shown again"),
+        ToolOutput::from(form_shown())
     );
 }
 
