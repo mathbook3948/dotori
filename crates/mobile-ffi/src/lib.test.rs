@@ -242,7 +242,10 @@ fn words_the_phone_seals_open_with_the_same_seal_alone() {
         Some(String::from("dentist at three")),
     );
     assert_eq!(open_words(new_seal().expect("seal"), sealed), None);
-    assert_eq!(seal_words(String::from("short"), String::from("words")), None);
+    assert_eq!(
+        seal_words(String::from("short"), String::from("words")),
+        None
+    );
 }
 
 #[test]
