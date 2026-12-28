@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -33,8 +34,11 @@ use serde_json::Value;
 use serde_json::json;
 use serde_json::value::RawValue;
 use tokio::net::TcpListener;
+use tokio::runtime::Handle;
+use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
+use tokio::time;
 
 use crate::peer::Book;
 use crate::peer::Peer;
@@ -54,6 +58,7 @@ mod keep;
 
 const DIAL_WAIT: Duration = Duration::from_secs(5);
 const SAME_MOMENT: Duration = DIAL_WAIT.saturating_add(dotori_link::wire::HANDSHAKE_WAIT);
+const SAVE_AGAIN: Duration = Duration::from_secs(2);
 const BOOK: &str = "book";
 const CARRIED: &str = "carried";
 const ROUTES: &str = "routes";
@@ -134,7 +139,7 @@ impl LinkState {
 struct Linked {
     id: u64,
     dialed_by: [u8; KEY],
-    since: tokio::time::Instant,
+    since: time::Instant,
     device: String,
     outbox: Outbox,
 }
@@ -145,21 +150,69 @@ impl Drop for Linked {
     }
 }
 
-/// The lines to the other PCs.
+#[derive(Clone, Debug)]
+enum News {
+    Book {
+        other: Book,
+        own: String,
+        from: String,
+        at: u64,
+    },
+    Moved {
+        public_key: String,
+        hello: Hello,
+    },
+}
+
+impl News {
+    fn tell(&self, book: &mut Book) -> bool {
+        match self {
+            Self::Book {
+                other,
+                own,
+                from,
+                at,
+            } => book.merge(other, own, from, *at),
+            Self::Moved { public_key, hello } => book.moved(public_key, hello),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    book: Book,
+    unsaved: VecDeque<News>,
+}
+
+impl Known {
+    fn stored(&mut self, book: Book) {
+        self.book = book;
+        for news in &self.unsaved {
+            news.tell(&mut self.book);
+        }
+    }
+}
+
+/// The lines to the other PCs. What it knows of them is answered from memory, and a separate
+/// task keeps it on disk, so a slow disk never holds up what the PCs say to each other.
 #[derive(Debug)]
 pub struct Hub {
+    runs_on: Handle,
     config: HubConfig,
     own: String,
     lines: Mutex<HashMap<String, Linked>>,
     dialing: Mutex<HashSet<String>>,
     redials: Mutex<HashMap<(String, String), Redial>>,
     seen: Mutex<Seen>,
+    saved: Mutex<Seen>,
     heard: mpsc::UnboundedSender<Heard>,
     next: AtomicU64,
     ended_before: AtomicU64,
     listening: Mutex<Option<(SocketAddr, tokio::task::AbortHandle)>>,
     address: Mutex<Option<String>>,
-    kept: Mutex<Book>,
+    known: Mutex<Known>,
+    storing: Mutex<()>,
+    unsaved: Notify,
     shared: Mutex<Option<Book>>,
     joining: AtomicBool,
     routes: Mutex<Routes>,
@@ -215,6 +268,7 @@ impl Hub {
         let (heard, hearing) = mpsc::unbounded_channel();
         let (windows, unserved) = mpsc::unbounded_channel();
         let hub = Arc::new(Self {
+            runs_on: Handle::current(),
             own: hex(&config.identity.public),
             address: Mutex::new(config.address.clone()),
             config,
@@ -222,11 +276,14 @@ impl Hub {
             dialing: Mutex::new(HashSet::new()),
             redials: Mutex::new(HashMap::new()),
             seen: Mutex::new(seen),
+            saved: Mutex::default(),
             heard,
             next: AtomicU64::new(1),
             ended_before: AtomicU64::new(0),
             listening: Mutex::new(None),
-            kept: Mutex::new(Book::default()),
+            known: Mutex::default(),
+            storing: Mutex::new(()),
+            unsaved: Notify::new(),
             shared: Mutex::new(None),
             joining: AtomicBool::new(false),
             routes: Mutex::new(Routes::default()),
@@ -239,7 +296,8 @@ impl Hub {
             pcs: watch::Sender::default(),
         });
         hub.pcs_changed(&hub.book());
-        let _ = hub.write_seen();
+        let _ = hub.config.keep.keep_seen(&hub.seen_now());
+        tokio::spawn(Arc::clone(&hub).save());
         if let Some(listener) = listener {
             hub.listen_on(listener)?;
         }
@@ -393,7 +451,7 @@ impl Hub {
         if key == self.own {
             return self.config.name.clone();
         }
-        self.book()
+        self.known()
             .find(key)
             .map(called)
             .unwrap_or_else(|| format!("PC {}", key.get(..6).unwrap_or(key)))
@@ -407,7 +465,7 @@ impl Hub {
     /// The keys of every PC the owner approved, linked now or not. Windows on other devices are
     /// left out, as they never link with the PCs.
     pub fn approved(&self) -> Vec<String> {
-        self.book()
+        self.known()
             .peers
             .into_iter()
             .filter(|peer| !peer.window)
@@ -418,7 +476,7 @@ impl Hub {
 
     /// The keys of every PC the owner took away.
     pub fn removed(&self) -> Vec<String> {
-        self.book().removed.into_iter().collect()
+        self.known().removed.into_iter().collect()
     }
 
     /// Where this PC listens for the others, if it does.
@@ -452,9 +510,10 @@ impl Hub {
         if let Some(line) = self.lines.lock().expect("unpoisoned").get(key) {
             return line.device.clone();
         }
-        self.kept
+        self.known
             .lock()
             .expect("unpoisoned")
+            .book
             .find(key)
             .map(|peer| peer.device.clone())
             .unwrap_or_default()
@@ -507,7 +566,7 @@ impl Hub {
     /// with, as when the owner lets the others reach it or stops them.
     pub fn set_address(&self, address: Option<String>) {
         *self.address.lock().expect("unpoisoned") = address;
-        self.pcs_changed(&self.book());
+        self.pcs_changed(&self.known());
     }
 
     fn pcs_changed(&self, book: &Book) {
@@ -536,39 +595,109 @@ impl Hub {
         });
     }
 
-    fn book(&self) -> Book {
-        let mut kept = self.kept.lock().expect("unpoisoned");
-        match self.config.keep.book() {
-            Ok(book) => {
-                kept.clone_from(&book);
-                book
-            }
-            Err(error) => {
-                eprintln!("dotori: {error}");
-                kept.clone()
-            }
-        }
+    fn known(&self) -> Book {
+        self.known.lock().expect("unpoisoned").book.clone()
     }
 
-    fn edit_book(&self, edit: impl FnOnce(&mut Book) -> bool) -> Option<Book> {
-        let mut kept = self.kept.lock().expect("unpoisoned");
-        let mut edit = Some(edit);
+    fn book(&self) -> Book {
+        let _storing = self.storing.lock().expect("unpoisoned");
+        let read = self.config.keep.book();
+        let mut known = self.known.lock().expect("unpoisoned");
+        match read {
+            Ok(book) => known.stored(book),
+            Err(error) => eprintln!("dotori: {error}"),
+        }
+        known.book.clone()
+    }
+
+    fn approve(&self, peer: Peer) -> Option<Book> {
+        let _storing = self.storing.lock().expect("unpoisoned");
         let mut last = None;
         let edited = self.config.keep.edit_book(&mut |book| {
-            let changed = edit.take().is_some_and(|edit| edit(book));
+            let changed = book.approve(peer.clone());
             last = Some(book.clone());
             changed
         });
+        let mut known = self.known.lock().expect("unpoisoned");
         if let Some(last) = last {
-            *kept = last;
+            known.stored(last);
         }
         match edited {
-            Ok(book) => book,
+            Ok(edited) => edited.map(|_| known.book.clone()),
             Err(error) => {
                 eprintln!("dotori: the book of PCs is left alone: {error}");
                 None
             }
         }
+    }
+
+    fn learn(&self, news: News) -> Option<Book> {
+        let book = {
+            let mut known = self.known.lock().expect("unpoisoned");
+            if !news.tell(&mut known.book) {
+                return None;
+            }
+            known.unsaved.push_back(news);
+            known.book.clone()
+        };
+        self.unsaved.notify_one();
+        Some(book)
+    }
+
+    async fn save(self: Arc<Self>) {
+        loop {
+            self.unsaved.notified().await;
+            while !self.keep_learned().await {
+                time::sleep(SAVE_AGAIN).await;
+            }
+        }
+    }
+
+    /// Keeps on disk what this PC learned of the others and had not kept yet, as before dotori
+    /// quits. Says whether all of the book is kept.
+    pub async fn keep_learned(self: &Arc<Self>) -> bool {
+        let hub = Arc::clone(self);
+        self.runs_on
+            .spawn_blocking(move || hub.save_now())
+            .await
+            .unwrap_or(false)
+    }
+
+    fn save_now(&self) -> bool {
+        let kept = self.save_news();
+        let seen = self.seen_now();
+        if *self.saved.lock().expect("unpoisoned") != seen
+            && self.config.keep.keep_seen(&seen).is_ok()
+        {
+            *self.saved.lock().expect("unpoisoned") = seen;
+        }
+        kept
+    }
+
+    fn save_news(&self) -> bool {
+        let _storing = self.storing.lock().expect("unpoisoned");
+        let news = self.known.lock().expect("unpoisoned").unsaved.clone();
+        if news.is_empty() {
+            return true;
+        }
+        let mut last = None;
+        let edited = self.config.keep.edit_book(&mut |book| {
+            let changed = news
+                .iter()
+                .fold(false, |changed, news| news.tell(book) | changed);
+            last = Some(book.clone());
+            changed
+        });
+        if let Err(error) = edited {
+            eprintln!("dotori: what the other PCs told is not kept yet: {error}");
+            return false;
+        }
+        let mut known = self.known.lock().expect("unpoisoned");
+        known.unsaved.drain(..news.len());
+        if let Some(last) = last {
+            known.stored(last);
+        }
+        true
     }
 
     fn share_changed(&self, book: &Book, except: Option<&str>) {

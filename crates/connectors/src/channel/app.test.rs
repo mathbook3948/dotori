@@ -1297,6 +1297,73 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
     assert!(here.own_lines(None).is_empty());
 }
 
+fn owner_said(channel: &AppChannel) -> Vec<String> {
+    channel
+        .backlog(None)
+        .lines
+        .iter()
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(ToWindow::Owner { text, .. }) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn said_as(channel: &AppChannel, id: &str, text: &str) -> Incoming {
+    channel.incoming(
+        Some(id.to_owned()),
+        Content::parse(text).expect("words"),
+        None,
+        None,
+        None,
+    )
+}
+
+#[tokio::test]
+async fn words_said_here_while_no_pc_answers_show_once_on_the_pc_that_answers_next() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+
+    assert!(there.add_lines(None, here.own_lines(None)));
+    there.show_said(&said_as(&there, "m1", "between"), String::from("here"));
+    assert!(!there.add_lines(None, here.own_lines(None)));
+    assert_eq!(owner_said(&there), ["between"]);
+
+    here.answerer_shows(&there.said_here());
+    here.take_backlog("there", there.backlog(None));
+    assert_eq!(owner_said(&here), ["between"]);
+    assert!(here.own_lines(None).is_empty());
+}
+
+#[tokio::test]
+async fn words_the_pc_that_answers_already_shows_are_not_added_under_another_time() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    there.show_said(&said_as(&there, "m1", "twice"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+    here.show_said(&said_as(&here, "m1", "twice"), String::from("here"));
+
+    assert!(!there.add_lines(None, here.own_lines(None)));
+
+    assert_eq!(owner_said(&there), ["twice"]);
+}
+
+#[tokio::test]
+async fn words_another_pcs_backlog_left_out_show_again_once_this_pc_answers() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    here.take_backlog("there", there.backlog(None));
+    assert!(owner_said(&here).is_empty());
+
+    here.answering(true);
+    here.show_own_lines();
+
+    assert_eq!(owner_said(&here), ["between"]);
+}
+
 #[tokio::test]
 async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;

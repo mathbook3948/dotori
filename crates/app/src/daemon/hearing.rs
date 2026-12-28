@@ -79,7 +79,6 @@ impl Hearers {
     /// Hands each message to the first part that takes it, and the rest to the main session.
     pub(super) async fn hear(self, mut heard: mpsc::UnboundedReceiver<Heard>) {
         while let Some(heard) = heard.recv().await {
-            self.linked.keeper.hear(&heard);
             main_session::hear_link(&self.linked, &self.app, &heard);
             if self.delegated.hear(&heard)
                 || self.fleet.hear(&heard)
