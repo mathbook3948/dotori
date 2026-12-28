@@ -8,6 +8,9 @@
 //! that PC records it dropped when no go comes. So a job this PC failed never starts there, and
 //! a job that never starts never stays open. That PC waits for the go longer than this PC waits
 //! for the ready, so a go sent just before this PC would have given up still finds the job.
+//!
+//! A stop for a job on another PC waits for that PC's answer, so a stop nobody took never counts
+//! as one that worked.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,6 +24,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::peer::hub::Hub;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Entry;
 use dotori_core::record::Record;
@@ -40,8 +44,10 @@ use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time;
 
@@ -58,10 +64,12 @@ const REFUSED: &str = "delegate_refused";
 const GO: &str = "delegate_go";
 const WITHDRAWN: &str = "delegate_withdrawn";
 const STOP: &str = "delegate_stop";
+const STOP_ANSWERED: &str = "delegate_stop_answered";
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
+const STOP_WAIT: Duration = Duration::from_secs(10);
 const STOPPED: &str = "stopped by a restart";
 const STOPPED_ON_REQUEST: &str = "stopped on request before it finished";
 
@@ -70,7 +78,7 @@ const STOPPED_ON_REQUEST: &str = "stopped on request before it finished";
 pub(crate) enum Stopping {
     /// It ran on this PC and ends now.
     Here,
-    /// It runs on another PC, which was asked to end it.
+    /// It ran on another PC, which said it ends now.
     There,
 }
 
@@ -82,11 +90,15 @@ pub(crate) enum NotStopped {
     Unreachable,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 enum LocalStop {
     Stopping,
     Ending,
     Absent,
 }
+
+type StopAnswer = (String, LocalStop);
 
 struct Run {
     id: u64,
@@ -108,6 +120,7 @@ pub(crate) struct Handoff {
     asked: Mutex<HashMap<u64, (String, SubSessionSpec)>>,
     offered: Mutex<HashMap<(String, u64), SubSessionSpec>>,
     remote: Mutex<HashMap<String, String>>,
+    stops: Mutex<HashMap<u64, mpsc::UnboundedSender<StopAnswer>>>,
     delegated: Arc<Delegated>,
 }
 
@@ -160,9 +173,9 @@ impl Handoff {
     }
 
     /// Ends the job whose card id is `job`, wherever it runs. Its result reaches the main session
-    /// marked stopped, as any result does. A job that already ended, never was, or runs on an
-    /// unreachable PC says so.
-    pub(crate) fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NotStopped> {
+    /// marked stopped, as any result does. A job that already ended or never was says so, and so
+    /// does one whose PC does not answer, as one that is off or runs an older dotori.
+    pub(crate) async fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NotStopped> {
         if job.is_empty() {
             return Err(NotStopped::Unknown);
         }
@@ -176,28 +189,58 @@ impl Handoff {
             self.remote.lock().expect("unpoisoned").remove(job);
             return Err(NotStopped::Ended);
         }
-        let pc = self.remote.lock().expect("unpoisoned").get(job).cloned();
-        if let Some(pc) = pc {
-            let Some((linked, _)) = self.peers.get() else {
-                return Err(NotStopped::Unreachable);
-            };
-            return if linked.hub.send(&pc, json!({ "kind": STOP, "job": job })) {
-                Ok(Stopping::There)
-            } else {
-                Err(NotStopped::Unreachable)
-            };
+        let runs_on = self.remote.lock().expect("unpoisoned").get(job).cloned();
+        let nowhere = match (&runs_on, &now) {
+            (Some(_), _) => NotStopped::Ended,
+            (None, Some(_)) => NotStopped::Unreachable,
+            (None, None) => NotStopped::Unknown,
+        };
+        let Some((linked, _)) = self.peers.get() else {
+            return Err(nowhere);
+        };
+        let asked = match runs_on {
+            Some(pc) => vec![pc],
+            None => linked.hub.linked().into_iter().map(|(pc, _)| pc).collect(),
+        };
+        match self.stop_there(&linked.hub, asked, job).await {
+            Some(LocalStop::Stopping) => Ok(Stopping::There),
+            Some(LocalStop::Ending) => Err(NotStopped::Ended),
+            Some(LocalStop::Absent) => Err(nowhere),
+            None => Err(NotStopped::Unreachable),
         }
-        if now.is_some() {
-            let Some((linked, _)) = self.peers.get() else {
-                return Err(NotStopped::Ended);
-            };
-            if linked.hub.linked().is_empty() {
-                return Err(NotStopped::Unreachable);
+    }
+
+    async fn stop_there(&self, hub: &Hub, pcs: Vec<String>, job: &str) -> Option<LocalStop> {
+        let ask = self.next.fetch_add(1, Ordering::SeqCst);
+        let (answer, mut answers) = mpsc::unbounded_channel();
+        {
+            let mut stops = self.stops.lock().expect("unpoisoned");
+            stops.retain(|_, waiting| !waiting.is_closed());
+            stops.insert(ask, answer);
+        }
+        let said = json!({ "kind": STOP, "ask": ask, "job": job });
+        let mut silent = pcs;
+        let mut all_reached = true;
+        silent.retain(|pc| {
+            let reached = hub.send(pc, said.clone());
+            all_reached &= reached;
+            reached
+        });
+        let heard = time::timeout(STOP_WAIT, async {
+            while !silent.is_empty() {
+                let (pc, answer) = answers.recv().await?;
+                if !silent.contains(&pc) {
+                    continue;
+                }
+                if answer != LocalStop::Absent {
+                    return Some(answer);
+                }
+                silent.retain(|waiting| *waiting != pc);
             }
-            linked.hub.broadcast(&json!({ "kind": STOP, "job": job }));
-            return Ok(Stopping::There);
-        }
-        Err(NotStopped::Unknown)
+            all_reached.then_some(LocalStop::Absent)
+        })
+        .await;
+        heard.ok().flatten()
     }
 
     fn stop_here(self: &Arc<Self>, job: &str) -> LocalStop {
@@ -524,9 +567,11 @@ impl HandedOff {
     pub(crate) fn hear(&self, heard: &Heard) -> bool {
         let kind = heard.message.get("kind").and_then(Value::as_str);
         if kind == Some(STOP) {
-            if let Some(job) = heard.message.get("job").and_then(Value::as_str) {
-                self.handoff.stop_here(job);
-            }
+            self.answer_stop(heard);
+            return true;
+        }
+        if kind == Some(STOP_ANSWERED) {
+            self.take_stop_answer(heard);
             return true;
         }
         if ![OFFER, READY, REFUSED, GO, WITHDRAWN].contains(&kind.unwrap_or_default()) {
@@ -619,6 +664,33 @@ impl HandedOff {
         true
     }
 
+    fn answer_stop(&self, heard: &Heard) {
+        let job = heard.message.get("job").and_then(Value::as_str);
+        let ask = heard.message.get("ask").and_then(Value::as_u64);
+        if let (Some(job), Some(ask)) = (job, ask)
+            && let Some((linked, _)) = self.handoff.peers.get()
+        {
+            let answer = self.handoff.stop_here(job);
+            linked.hub.send(
+                &heard.public_key,
+                json!({ "kind": STOP_ANSWERED, "ask": ask, "answer": answer }),
+            );
+        }
+    }
+
+    fn take_stop_answer(&self, heard: &Heard) {
+        let ask = heard.message.get("ask").and_then(Value::as_u64);
+        let answer = heard
+            .message
+            .get("answer")
+            .and_then(|answer| LocalStop::deserialize(answer).ok());
+        if let (Some(ask), Some(answer)) = (ask, answer)
+            && let Some(waiting) = self.handoff.stops.lock().expect("unpoisoned").get(&ask)
+        {
+            let _ = waiting.send((heard.public_key.clone(), answer));
+        }
+    }
+
     /// Runs the next sub-session on `inner`. One already running finishes on its own runner.
     pub(crate) fn swap(&self, inner: Arc<dyn SubSessionRunner>) {
         *self.inner.write().expect("unpoisoned") = inner;
@@ -705,31 +777,28 @@ impl Toolbox for JobStops {
         if call.name != STOP_JOB {
             return self.rest.run(call);
         }
-        let stopped = serde_json::from_str::<StopInput>(&call.input)
-            .map_err(|error| format!("invalid input: {error}"))
-            .and_then(|input| {
-                let job = input.job.trim();
-                if job.is_empty() {
-                    return Err(String::from("job must not be empty"));
-                }
-                match self.handoff.stop(job) {
-                    Ok(Stopping::Here) => Ok(format!(
-                        "Job `{job}` is stopping. Its result arrives as a message of its own."
-                    )),
-                    Ok(Stopping::There) => Ok(format!(
-                        "The PC that runs job `{job}` was asked to stop it. Its result arrives \
-                         as a message of its own."
-                    )),
-                    Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
-                    Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
-                    Err(NotStopped::Unreachable) => Err(format!(
-                        "the PC that runs job `{job}` is not reachable right now"
-                    )),
-                }
-            });
         Box::pin(async move {
-            stopped
-                .map(ToolOutput::from)
+            let input: StopInput =
+                serde_json::from_str(&call.input).map_err(|error| ToolError {
+                    detail: format!("invalid input: {error}"),
+                })?;
+            let job = input.job.trim();
+            let told = match self.handoff.stop(job).await {
+                Ok(Stopping::Here) => Ok(format!(
+                    "Job `{job}` is stopping. Its result arrives as a message of its own."
+                )),
+                Ok(Stopping::There) => Ok(format!(
+                    "Job `{job}` is stopping on the PC that runs it. Its result arrives as a \
+                     message of its own."
+                )),
+                Err(_) if job.is_empty() => Err(String::from("job must not be empty")),
+                Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
+                Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
+                Err(NotStopped::Unreachable) => Err(format!(
+                    "job `{job}` was not stopped: the PC that runs it did not answer"
+                )),
+            };
+            told.map(ToolOutput::from)
                 .map_err(|detail| ToolError { detail })
         })
     }
