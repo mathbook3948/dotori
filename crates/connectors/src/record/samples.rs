@@ -177,6 +177,11 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             outcome: SubSessionOutcome::Failed(String::from("broke")),
             session: None,
         },
+        Entry::SubSessionReturned {
+            spec: spec(),
+            outcome: SubSessionOutcome::Stopped(String::from("stopped")),
+            session: None,
+        },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),
             content: Content::parse("lost").expect("non-empty"),

@@ -15,7 +15,6 @@ use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
-use dotori_core::sub_session::SubSessionOutcome;
 use rusqlite::Connection;
 use rusqlite::OpenFlags;
 use rusqlite::OptionalExtension;
@@ -549,11 +548,7 @@ impl Columns {
             },
             Entry::SubSessionReturned { spec, outcome, .. } => Self {
                 kind: Cow::Borrowed("sub_task_returned"),
-                text: Some(match outcome {
-                    SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => {
-                        format!("{}\n{text}", spec.title)
-                    }
-                }),
+                text: Some(format!("{}\n{}", spec.title, outcome.text())),
                 ..Self::default()
             },
             Entry::Refused(_) => Self {
