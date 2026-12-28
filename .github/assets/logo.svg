@@ -1,9 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img">
 <title>dotori logo</title>
 <rect width="256" height="256" rx="56" fill="#f7f3ee"/>
-<g transform="translate(128 128) scale(0.72) translate(-128 -128) rotate(15 128 140) translate(0 -4)">
-<path fill="#c98a4b" d="M 64 124 Q 128 152 192 124 C 202 154 196 190 162 214 C 146 226 134 231 128 236 C 122 231 110 226 94 214 C 60 190 54 154 64 124 Z"/>
-<path fill="#5b3a1e" d="M 56 112 Q 46 112 46 102 C 46 70 82 52 128 52 C 174 52 210 70 210 102 Q 210 112 200 112 Q 128 140 56 112 Z"/>
-<path d="M128 54 Q128 36 112 26" fill="none" stroke="#5b3a1e" stroke-width="16" stroke-linecap="round"/>
+<g transform="translate(128 128) scale(0.4925) translate(-275 -265)">
+<g transform="rotate(12 256 266)">
+<g fill="#5b3a1e">
+<path d="M244 128 C244 102 254 84 270 76 C279 72 288 80 283 89 C274 100 270 112 270 128 Z"/>
+<path d="M104 202 C104 144 166 116 256 116 C346 116 408 144 408 202 C408 216 398 223 384 226 Q256 250 128 226 C114 223 104 216 104 202 Z"/>
+</g>
+<path fill="#b67839" fill-rule="evenodd" d="M144 248 Q256 269 368 248 C382 246 388 256 387 272 C386 322 374 376 334 416 C308 440 282 450 256 450 C230 450 204 440 178 416 C138 376 126 322 125 272 C124 256 130 246 144 248 Z M192 324 A16 16 0 0 1 224 324 V344 A16 16 0 0 1 192 344 Z M288 324 A16 16 0 0 1 320 324 V344 A16 16 0 0 1 288 344 Z"/>
+</g>
 </g>
 </svg>
