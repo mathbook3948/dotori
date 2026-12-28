@@ -36,6 +36,11 @@ fn first_vectors(meta: &Meta, model: &str, dimension: usize) -> Result<bool, Str
     if meta.model.as_deref() != Some(model) {
         return Err(String::from("the graph keeps vectors of another model now"));
     }
+    if !meta.cleared {
+        return Err(String::from(
+            "the graph is still dropping vectors of another model",
+        ));
+    }
     match meta.dimension {
         Some(kept) if kept == dimension => Ok(false),
         Some(_) => Err(String::from(
@@ -63,6 +68,23 @@ pub(super) fn vector_indexes(
 }
 
 impl Graph {
+    /// Names `model` in a graph that never kept a vector, where there is nothing to clear. A graph
+    /// of another model stays as it is until `use_model` clears it.
+    pub(crate) fn name_first_model(&self, model: &str) -> Result<(), String> {
+        if self.meta()?.model.is_some() {
+            return Ok(());
+        }
+        self.execute(
+            "MATCH (m:Meta) WHERE m.model IS NULL SET m.model = $model, m.cleared = true, \
+             m.dimension = NULL, m.vector_done = 0, m.chunking = $chunking",
+            &Parameters::from([
+                ("model", Value::from(model)),
+                ("chunking", Value::from(CHUNKING)),
+            ]),
+        )?;
+        Ok(())
+    }
+
     /// Makes `model` the model of the graph's vectors. Another model's vectors are dropped,
     /// with their indexes, and every record waits for a vector again.
     pub(crate) fn use_model(&self, model: &str) -> Result<(), String> {

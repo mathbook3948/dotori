@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -88,19 +89,22 @@ pub(crate) async fn ready_when_watched(
     }
 }
 
+type Kept = HashMap<MessageRef, Got>;
+
 struct Got {
     facts: Vec<String>,
     text: Option<String>,
 }
 
 /// Looks up memory once for each message the main session has not read yet, and keeps what each
-/// message got, even nothing, while the message is in the conversation.
+/// message got, even nothing, while the message is in the conversation of its topic. Topics run
+/// at the same time, so each has what its own messages got.
 pub(crate) struct Recall {
     find: Find,
     ready: Ready,
     wait: Duration,
     load_wait: Duration,
-    kept: Mutex<HashMap<MessageRef, Got>>,
+    kept: Mutex<HashMap<Option<String>, Kept>>,
 }
 
 impl Recall {
@@ -114,11 +118,17 @@ impl Recall {
         }
     }
 
-    /// What to attach to the messages of `conversation`. The model is loaded first under its own
-    /// wait, then the lookups run together under one wait, and a lookup that fails or does not
-    /// end in time attaches nothing to its message.
-    pub(crate) async fn attach(&self, conversation: &[Entry], zone: &TimeZone) -> Vec<Attached> {
-        let unseen = self.unseen(conversation);
+    /// What to attach to the messages of `conversation`, the one of `topic`. The model is loaded
+    /// first under its own wait, then the lookups run together under one wait, and a lookup that
+    /// fails or does not end in time attaches nothing to its message.
+    pub(crate) async fn attach(
+        &self,
+        topic: Option<&str>,
+        conversation: &[Entry],
+        zone: &TimeZone,
+    ) -> Vec<Attached> {
+        let topic = topic.map(str::to_owned);
+        let unseen = self.unseen(&topic, conversation);
         let ready = if unseen.is_empty() {
             None
         } else {
@@ -138,7 +148,13 @@ impl Recall {
             .map(MessageRef::of)
             .collect();
         let present: HashSet<&MessageRef> = heard.iter().collect();
-        self.kept().retain(|message, _| present.contains(message));
+        if let hash_map::Entry::Occupied(mut kept) = self.kept().entry(topic.clone()) {
+            kept.get_mut()
+                .retain(|message, _| present.contains(message));
+            if kept.get().is_empty() {
+                kept.remove();
+            }
+        }
         for (message, lookup) in lookups {
             let facts = match lookup.await {
                 Ok(Ok(Ok(facts))) => facts,
@@ -155,7 +171,8 @@ impl Recall {
                     Vec::new()
                 }
             };
-            let mut kept = self.kept();
+            let mut topics = self.kept();
+            let kept = topics.entry(topic.clone()).or_default();
             if kept.contains_key(&message) {
                 continue;
             }
@@ -174,7 +191,10 @@ impl Recall {
             kept.insert(message, got);
         }
         drop(ready);
-        let kept = self.kept();
+        let topics = self.kept();
+        let Some(kept) = topics.get(&topic) else {
+            return Vec::new();
+        };
         heard
             .into_iter()
             .filter_map(|message| {
@@ -198,7 +218,7 @@ impl Recall {
         }
     }
 
-    fn unseen(&self, conversation: &[Entry]) -> Vec<(usize, MessageRef)> {
+    fn unseen(&self, topic: &Option<String>, conversation: &[Entry]) -> Vec<(usize, MessageRef)> {
         let unread = conversation
             .iter()
             .rev()
@@ -207,17 +227,18 @@ impl Recall {
                 _ => None,
             })
             .unwrap_or(0);
-        let kept = self.kept();
+        let topics = self.kept();
+        let kept = topics.get(topic);
         conversation
             .iter()
             .enumerate()
             .skip(unread)
             .filter_map(|(index, entry)| Some((index, MessageRef::of(heard(entry)?))))
-            .filter(|(_, message)| !kept.contains_key(message))
+            .filter(|(_, message)| kept.is_none_or(|kept| !kept.contains_key(message)))
             .collect()
     }
 
-    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<MessageRef, Got>> {
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Kept>> {
         self.kept
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

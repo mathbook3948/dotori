@@ -63,6 +63,10 @@ impl Toolbox for Nothing {
 }
 
 fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
+    tools_with(folder, shared, false)
+}
+
+fn tools_with(folder: &Path, shared: Arc<dyn Toolbox>, follows: bool) -> MainTools {
     MainTools {
         turn: Arc::default(),
         memory: Memory::new(MemoryConfig {
@@ -70,7 +74,7 @@ fn tools(folder: &Path, shared: Arc<dyn Toolbox>) -> MainTools {
             graph: folder.join("graph.rhizodb"),
             dictionaries: folder.join("dictionaries"),
             embedding: None,
-            follows: false,
+            follows,
             read_only: false,
         }),
         store: SqliteStore::new(folder.join("record"), "here"),
@@ -305,11 +309,18 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
     let tools = tools(&folder, Arc::new(Nothing));
     tools.turn.heard(None, &[heard(Role::Owner)]);
 
-    let early = tools
-        .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
-        .await
-        .expect_err("not recorded yet");
+    let early = tokio::spawn({
+        let tools = tools.clone();
+        async move {
+            tools
+                .run(call(ADD_FACT, json!({ "text": "우유는 두유" })))
+                .await
+        }
+    });
+    tokio::task::yield_now().await;
+    assert!(!early.is_finished(), "it waits for the message it rests on");
     kept(&tools, heard(Role::Owner)).await;
+    early.await.expect("joined").expect("kept once recorded");
     let refusals = [
         json!({ "text": "  " }),
         json!({ "text": "x".repeat(MAX_LENGTH + 1) }),
@@ -317,11 +328,6 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
         json!({ "text": "커피는 아이스", "about": [{ "kind": "person", "name": " " }] }),
     ];
 
-    assert!(
-        early.detail.contains("not in the record"),
-        "{}",
-        early.detail
-    );
     for input in refusals {
         assert!(tools.run(call(ADD_FACT, input)).await.is_err());
     }
@@ -329,6 +335,29 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
         .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
         .await
         .expect("kept");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn a_fact_asked_for_before_this_pc_writes_memory_waits_until_it_does() {
+    let folder = folder();
+    let tools = tools_with(&folder, Arc::new(Nothing), true);
+    tools.turn.heard(None, &[heard(Role::Owner)]);
+    kept(&tools, heard(Role::Owner)).await;
+    let early = tokio::spawn({
+        let tools = tools.clone();
+        async move {
+            tools
+                .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
+                .await
+        }
+    });
+    time::sleep(Duration::from_millis(100)).await;
+    assert!(!early.is_finished(), "it waits to write memory");
+
+    tools.memory.lead("here").expect("leads");
+
+    early.await.expect("joined").expect("kept");
     let _ = std::fs::remove_dir_all(folder);
 }
 
