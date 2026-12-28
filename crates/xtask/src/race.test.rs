@@ -14,6 +14,7 @@ struct Fake {
     started: Vec<String>,
     cancelled: Vec<u64>,
     silent: usize,
+    refused: usize,
 }
 
 impl Fake {
@@ -45,7 +46,8 @@ impl GitHub for Fake {
                 .map(|run| {
                     let (status, conclusion) = match self.shown(run) {
                         "waits" => ("queued", Value::Null),
-                        "works" => ("in_progress", Value::Null),
+                        "unmanned" | "works" => ("in_progress", Value::Null),
+                        "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
                         ended => ("completed", json!(ended)),
                     };
@@ -62,7 +64,16 @@ impl GitHub for Fake {
             .and_then(|id| id.parse().ok())
             .ok_or_else(|| format!("unexpected request: {path}"))?;
         if path.ends_with("/jobs") {
-            return Ok(json!({"jobs": [{"id": run, "conclusion": "cancelled", "runner_id": 0}]}));
+            let (conclusion, runner) = match self.shown(run) {
+                "works" => (Value::Null, 7),
+                "unmanned" => (Value::Null, 0),
+                "skipped" => (json!("skipped"), 0),
+                "starves" | "dropped" => (json!("cancelled"), 0),
+                ended => (json!(ended), 7),
+            };
+            return Ok(
+                json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner}]}),
+            );
         }
         Ok(if self.shown(run) == "starves" {
             json!([{"message": NO_RUNNER}])
@@ -77,6 +88,10 @@ impl GitHub for Fake {
 
     fn send(&mut self, _: &str, path: &str, body: &Value) -> Result<Value, String> {
         if path.ends_with("/dispatches") {
+            if self.refused > 0 {
+                self.refused -= 1;
+                return Err("not now".into());
+            }
             self.started
                 .push(body["inputs"]["label"].as_str().unwrap_or_default().into());
             return Ok(json!({"workflow_run_id": self.started.len()}));
@@ -176,6 +191,45 @@ fn a_silent_github_is_asked_again_but_not_forever() {
 
     assert_eq!(ran(&mut briefly), finished("one", 1, true));
     assert_eq!(ran(&mut always), Err("no answer".into()));
+}
+
+#[test]
+fn a_run_in_progress_without_a_runner_is_not_kept() {
+    let mut github = Fake::new(&[
+        (1, &["unmanned", "unmanned", "dropped"]),
+        (2, &["waits", "works", "success"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("two", 2, true));
+    assert_eq!(github.cancelled, [1]);
+}
+
+#[test]
+fn a_run_that_skipped_its_work_does_not_pass() {
+    let mut github = Fake::new(&[(1, &["skipped"]), (2, &["waits"])]);
+
+    assert_eq!(ran(&mut github), finished("one", 1, false));
+}
+
+#[test]
+fn a_refused_start_is_tried_again_but_not_forever() {
+    let mut briefly = Fake::new(&[(1, &["success"]), (2, &["waits"])]);
+    briefly.refused = 2;
+    let mut always = Fake::new(&[]);
+    always.refused = usize::MAX;
+
+    assert_eq!(ran(&mut briefly), finished("one", 1, true));
+    assert_eq!(ran(&mut always), Err("not now".into()));
+}
+
+#[test]
+fn a_race_no_runner_joins_ends() {
+    let mut github = Fake::new(&[(1, &["waits"]), (2, &["waits"])]);
+
+    assert_eq!(
+        ran(&mut github),
+        Err("no runner came in 5 hours".to_owned())
+    );
 }
 
 #[test]

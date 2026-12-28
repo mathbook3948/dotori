@@ -20,6 +20,8 @@ const WORKFLOW: &str = "mac.yml";
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 const LOOK_AT_WORK_EVERY: Duration = Duration::from_secs(60);
 const UNANSWERED_LOOKS: u32 = 20;
+const START_TRIES: u32 = 4;
+const GIVES_UP_AFTER: Duration = Duration::from_hours(5);
 
 /// What the runs are started with.
 #[derive(Debug)]
@@ -55,7 +57,26 @@ pub struct Finish {
     pub passed: bool,
 }
 
-fn start(github: &mut impl GitHub, race: &Race, label: &str) -> Result<Ticket, String> {
+fn start(
+    github: &mut impl GitHub,
+    race: &Race,
+    label: &str,
+    pause: &mut impl FnMut(Duration),
+) -> Result<Ticket, String> {
+    let mut tries = 1;
+    loop {
+        match dispatch(github, race, label) {
+            Err(error) if tries < START_TRIES => {
+                println!("{label} was not asked for, so ask again: {error}");
+                tries += 1;
+                pause(LOOK_EVERY);
+            }
+            answer => return answer,
+        }
+    }
+}
+
+fn dispatch(github: &mut impl GitHub, race: &Race, label: &str) -> Result<Ticket, String> {
     let mut inputs = race.inputs.clone();
     inputs["label"] = json!(label);
     inputs["asked_by"] = json!(race.asked_by);
@@ -95,13 +116,35 @@ fn runs(github: &mut impl GitHub, repo: &str) -> Result<Vec<Value>, String> {
 }
 
 fn standing(github: &mut impl GitHub, repo: &str, run: &Value) -> Result<Standing, String> {
-    match (run["status"].as_str(), run["conclusion"].as_str()) {
-        (Some("completed"), Some("success")) => Ok(Standing::Passed),
-        (Some("completed"), Some("cancelled")) => {
-            let jobs = github.get(&format!("repos/{repo}/actions/runs/{}/jobs", run["id"]))?;
-            let jobs = jobs["jobs"]
-                .as_array()
-                .ok_or_else(|| format!("run {} lists no jobs: {jobs}", run["id"]))?;
+    if run["status"] != "in_progress" && run["status"] != "completed" {
+        return Ok(Standing::Waiting);
+    }
+    let jobs = github.get(&format!("repos/{repo}/actions/runs/{}/jobs", run["id"]))?;
+    let jobs = jobs["jobs"]
+        .as_array()
+        .ok_or_else(|| format!("run {} lists no jobs: {jobs}", run["id"]))?;
+    let on_a_runner = |job: &&Value| job["runner_id"].as_u64().is_some_and(|id| id != 0);
+    if run["status"] == "in_progress" {
+        let taken = jobs.iter().any(|job| on_a_runner(&job));
+        return Ok(if taken {
+            Standing::Working
+        } else {
+            Standing::Waiting
+        });
+    }
+    match run["conclusion"].as_str() {
+        Some("success") => {
+            let worked = jobs
+                .iter()
+                .filter(on_a_runner)
+                .any(|job| job["conclusion"] == "success");
+            Ok(if worked {
+                Standing::Passed
+            } else {
+                Standing::Failed
+            })
+        }
+        Some("cancelled") => {
             for job in jobs {
                 if starved(github, repo, job)? {
                     return Ok(Standing::Starved);
@@ -109,9 +152,7 @@ fn standing(github: &mut impl GitHub, repo: &str, run: &Value) -> Result<Standin
             }
             Ok(Standing::Cancelled)
         }
-        (Some("completed"), _) => Ok(Standing::Failed),
-        (Some("in_progress"), _) => Ok(Standing::Working),
-        _ => Ok(Standing::Waiting),
+        _ => Ok(Standing::Failed),
     }
 }
 
@@ -142,12 +183,21 @@ pub fn race(
     let mut tickets = race
         .labels
         .iter()
-        .map(|label| start(github, race, label))
+        .map(|label| start(github, race, label, &mut pause))
         .collect::<Result<Vec<_>, _>>()?;
     let mut kept = false;
     let mut unanswered = 0;
+    let mut waited = Duration::ZERO;
     loop {
-        pause(if kept { LOOK_AT_WORK_EVERY } else { LOOK_EVERY });
+        if !kept && waited >= GIVES_UP_AFTER {
+            return Err(format!(
+                "no runner came in {} hours",
+                GIVES_UP_AFTER.as_secs() / 3600
+            ));
+        }
+        let rest = if kept { LOOK_AT_WORK_EVERY } else { LOOK_EVERY };
+        pause(rest);
+        waited += rest;
         let seen = match standings(github, &race.repo, &tickets) {
             Ok(seen) => seen,
             Err(error) => {
@@ -193,7 +243,7 @@ pub fn race(
             match standing {
                 Standing::Starved => {
                     println!("GitHub found no {} for run {}", ticket.label, ticket.run);
-                    *ticket = start(github, race, &ticket.label)?;
+                    *ticket = start(github, race, &ticket.label, &mut pause)?;
                 }
                 Standing::Cancelled => {
                     return Err(format!("someone cancelled run {}", ticket.run));
