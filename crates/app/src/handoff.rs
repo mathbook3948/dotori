@@ -795,7 +795,8 @@ impl Toolbox for JobStops {
                 Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
                 Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
                 Err(NotStopped::Unreachable) => Err(format!(
-                    "job `{job}` was not stopped: the PC that runs it did not answer"
+                    "the PC that runs job `{job}` did not answer, so it may still be running. If it did \
+                     stop, its result arrives as a message of its own."
                 )),
             };
             told.map(ToolOutput::from)
