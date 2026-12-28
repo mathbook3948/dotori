@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -106,6 +107,7 @@ use crate::outbound::Outbound;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
+use crate::peers::Links;
 use crate::permits::Permits;
 use crate::recall;
 use crate::recall::Recall;
@@ -123,6 +125,7 @@ use crate::script_connectors::ScriptConnectors;
 use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
+use crate::settings_copies;
 use crate::settings_copies::SettingsCopies;
 use crate::silent_ends::SilentEnds;
 use crate::site_skills;
@@ -158,6 +161,7 @@ const TOOL_TIMEOUT: Duration = SHELL_LIMIT
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
+const LEARNED_KEPT: Duration = Duration::from_secs(2);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
@@ -207,15 +211,19 @@ pub(crate) async fn serve(
     let usage = Usage::of(&home);
     let meter = Some(Arc::new(usage::Counting(Arc::clone(&usage))) as Arc<dyn Meter>);
     let here = peers::name(&settings);
-    let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
-        let rest = take_shared(
-            heard,
-            store.clone(),
-            Arc::clone(&settings_copies),
-            Arc::clone(&vault),
-        );
-        (hub, rest)
-    });
+    let links = Links::new()?;
+    let peers = peers::start(&home, &settings, &links.handle())
+        .await
+        .map(|(hub, heard)| {
+            let rest = take_shared(
+                &links.handle(),
+                heard,
+                store.clone(),
+                Arc::clone(&settings_copies),
+                Arc::clone(&vault),
+            );
+            (hub, rest)
+        });
     let (persona, mut told) = tokio::sync::watch::channel(identity::persona());
     let _following = Following(tokio::spawn(follow_settings(
         home.clone(),
@@ -673,7 +681,8 @@ pub(crate) async fn serve(
         slots.all(),
         room_names::Timing::DEFAULT,
     ));
-    let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
+    let (records, linked, heard) =
+        link(peers, records, &app, &main_keeper, &store, &links.handle());
     let records: Arc<dyn RecordStore> = Arc::new(Watched {
         store: records,
         activity: Arc::clone(&activity),
@@ -1008,7 +1017,12 @@ pub(crate) async fn serve(
                 agent.shutdown().await;
                 handoff.stop_all();
             }
-            Ended::Lost => route.leave(agent.hand_off().await).await,
+            Ended::Lost => {
+                route.leave(agent.hand_off().await).await;
+                if let Some(linked) = &linked {
+                    main_session::ask_backlog(linked, &app);
+                }
+            }
         }
         asking.let_go();
         for outcome in decision.unheard().await {
@@ -1035,7 +1049,10 @@ pub(crate) async fn serve(
     }
     if let Some(linked) = &linked {
         linked.keeper.release_all();
-        time::sleep(RELEASE_SENT).await;
+        let _ = tokio::join!(
+            time::sleep(RELEASE_SENT),
+            time::timeout(LEARNED_KEPT, linked.hub.keep_learned())
+        );
     }
     stopped
 }
@@ -1134,22 +1151,36 @@ async fn model_when_set_up(
 }
 
 fn take_shared(
+    links: &Handle,
     mut heard: mpsc::UnboundedReceiver<Heard>,
     store: PcStore,
     settings: Arc<SettingsCopies>,
     vault: Arc<Vault>,
 ) -> mpsc::UnboundedReceiver<Heard> {
     let (rest, passed) = mpsc::unbounded_channel();
+    let (shared, mut sharing) = mpsc::unbounded_channel::<Heard>();
+    let known = store.clone();
     tokio::spawn(async move {
+        while let Some(heard) = sharing.recv().await {
+            let joining = first_run::read(&known) != FirstRun::Done;
+            settings.take_heard(&heard, joining);
+        }
+    });
+    links.spawn(async move {
+        let mut serving = false;
         while let Some(heard) = heard.recv().await {
-            let first_run = first_run::read(&store);
-            let joining = first_run != FirstRun::Done;
-            if settings.take_heard(&heard, joining) || vault::take_heard(&vault, &heard) {
+            if settings_copies::shares(&heard) {
+                let _ = shared.send(heard);
                 continue;
             }
-            let serving = matches!(first_run, FirstRun::Joined | FirstRun::Done);
-            if !serving && lease_talk(&heard) {
+            if vault::take_heard(&vault, &heard) {
                 continue;
+            }
+            if !serving && lease_talk(&heard) {
+                serving = matches!(first_run::read(&store), FirstRun::Joined | FirstRun::Done);
+                if !serving {
+                    continue;
+                }
             }
             if rest.send(heard).is_err() {
                 return;
@@ -1175,18 +1206,34 @@ fn link(
     app: &Arc<AppChannel>,
     kept: &OnceLock<Arc<Keeper>>,
     store: &PcStore,
+    links: &Handle,
 ) -> (Arc<dyn RecordStore>, Option<Linked>, Option<Hearing>) {
-    let Some((hub, heard)) = peers else {
+    let Some((hub, mut heard)) = peers else {
         return (Arc::new(records), None, None);
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start_paced(
-        Arc::clone(&hub),
-        own.clone(),
-        &[BROWSER_JOB],
-        crate::peers::lease_pace(),
-    );
+    let keeper = {
+        let _on = links.enter();
+        Keeper::start_paced(
+            Arc::clone(&hub),
+            own.clone(),
+            &[BROWSER_JOB],
+            crate::peers::lease_pace(),
+        )
+    };
+    let (rest, passed) = mpsc::unbounded_channel();
+    {
+        let keeper = Arc::clone(&keeper);
+        links.spawn(async move {
+            while let Some(heard) = heard.recv().await {
+                keeper.hear(&heard);
+                if rest.send(heard).is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let _ = kept.set(Arc::clone(&keeper));
     if first_run::read(store) != FirstRun::Joined {
         keeper.want(MAIN_JOB, true);
@@ -1204,7 +1251,7 @@ fn link(
             copies: Arc::clone(&copies),
         }),
         Some(linked),
-        Some((heard, copies)),
+        Some((passed, copies)),
     )
 }
 

@@ -16,6 +16,7 @@ use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Backlog;
 use dotori_connectors::channel::app::Followed;
+use dotori_connectors::channel::app::OwnLine;
 use dotori_connectors::channel::files;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
@@ -772,17 +773,33 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             let run = heard.message.get("run").and_then(Value::as_str);
             let seq = heard.message.get("seq").and_then(Value::as_u64);
             let topic = heard.message.get("topic").and_then(Value::as_str);
-            if let Some(id) = heard.message.get("said").and_then(Value::as_str) {
+            let said = heard.message.get("said").and_then(Value::as_str);
+            if let Some(id) = said {
                 app.shown_elsewhere(id.to_owned());
             }
+            if linked.runs_main() {
+                return true;
+            }
+            if let Some(id) = said {
+                app.answerer_shows(&[id.to_owned()]);
+            }
             if !from_here
-                && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
                 && let (Some(run), Some(seq)) = (run, seq)
-                && app.show_line(topic, line, &heard.public_key, run, seq) == Followed::Behind
-                && !linked.hub.send(&heard.public_key, backlog_ask(app, topic))
             {
-                app.ask_failed(topic);
+                match app.show_line(topic, line, &heard.public_key, run, seq) {
+                    Followed::Shown => {
+                        if let Some(id) = said {
+                            app.shown_here(id.to_owned());
+                        }
+                    }
+                    Followed::Passed => {}
+                    Followed::Behind => {
+                        if !linked.hub.send(&heard.public_key, backlog_ask(app, topic)) {
+                            app.ask_failed(topic);
+                        }
+                    }
+                }
             }
             true
         }
@@ -794,8 +811,20 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .cloned()
                 .and_then(|lines| serde_json::from_value::<Vec<String>>(lines).ok())
                 .unwrap_or_default();
+            let said = heard
+                .message
+                .get("said")
+                .cloned()
+                .and_then(|said| serde_json::from_value::<Vec<Option<String>>>(said).ok())
+                .unwrap_or_default();
+            let lines = lines
+                .into_iter()
+                .zip(said.into_iter().chain(std::iter::repeat(None)))
+                .map(|(line, said)| OwnLine { line, said })
+                .collect();
             let added = app.add_lines(topic, lines);
-            let backlog = json!({ "kind": BACKLOG, "backlog": app.backlog(topic) });
+            let backlog =
+                json!({ "kind": BACKLOG, "backlog": app.backlog(topic), "said": app.said_here() });
             if added {
                 linked.hub.broadcast(&backlog);
             } else {
@@ -814,6 +843,16 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                     if linked.main_pc().as_deref() == Some(heard.public_key.as_str())
                         && !linked.runs_main() =>
                 {
+                    let shown = heard
+                        .message
+                        .get("said")
+                        .cloned()
+                        .and_then(|said| serde_json::from_value::<Vec<String>>(said).ok())
+                        .unwrap_or_default();
+                    app.answerer_shows(&shown);
+                    for id in shown {
+                        app.shown_here(id);
+                    }
                     app.take_backlog(&heard.public_key, backlog);
                 }
                 Some(backlog) => app.ask_failed(backlog.topic.as_deref()),
@@ -859,10 +898,16 @@ pub(crate) fn ask_backlog(linked: &Linked, app: &AppChannel) {
 }
 
 fn backlog_ask(app: &AppChannel, topic: Option<&str>) -> Value {
+    let (lines, said): (Vec<String>, Vec<Option<String>>) = app
+        .own_lines(topic)
+        .into_iter()
+        .map(|own| (own.line, own.said))
+        .unzip();
     json!({
         "kind": BACKLOG_ASK,
         "topic": topic,
-        "lines": app.own_lines(topic),
+        "lines": lines,
+        "said": said,
     })
 }
 
