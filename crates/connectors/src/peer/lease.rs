@@ -806,16 +806,7 @@ impl Keeper {
         let mut every = time::interval(self.pace.renew);
         loop {
             every.tick().await;
-            let took = Instant::now();
-            {
-                let book = self.book.lock().expect("unpoisoned");
-                let gap = Moment::now().since(&book.awake);
-                let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() % 100_000;
-                if gap > Duration::from_millis(900) { eprintln!("PROBE {at} tick gap {gap:?}"); }
-                for (job, h) in &book.jobs { if h.holder != book.own && Moment::now().since(&h.heard) > Duration::from_millis(900) { eprintln!("PROBE {at} {job} holder unheard for {:?}", Moment::now().since(&h.heard)); } }
-            }
             self.step();
-            if took.elapsed() > Duration::from_millis(300) { eprintln!("PROBE step took {:?}", took.elapsed()); }
         }
     }
 
@@ -844,7 +835,6 @@ impl Keeper {
                 }
             }
             let lapsed = book.lapse(now);
-            if !lapsed.is_empty() || woke { eprintln!("PROBE lapsed {lapsed:?} woke {woke}"); }
             for job in &lapsed {
                 self.because(job, Why::Slept);
             }

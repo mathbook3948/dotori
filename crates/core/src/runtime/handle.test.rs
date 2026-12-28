@@ -1474,7 +1474,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
             .await
             .expect("started in time");
 
-        agent.hand_off().await;
+        let _ = agent.hand_off().await;
         assert!(
             !stored(&store)
                 .iter()
@@ -1972,5 +1972,39 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
         let saved = store.records.lock().expect("unpoisoned");
         assert!(saved.iter().any(|r| r.topic.is_none()));
         assert!(saved.iter().any(|r| r.topic.as_deref() == Some("dev")));
+    });
+}
+
+#[test]
+fn a_message_that_comes_while_the_agent_stops_is_recorded_and_the_next_agent_answers_it() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        let (app, probe) = FakeChannel::new("app");
+        let mut first = ports(app, Vec::new());
+        first.records = Arc::clone(&store) as _;
+        let agent = Agent::spawn(config(Duration::from_secs(1)), first)
+            .await
+            .expect("valid");
+        owner_says(&probe, "m1", "are you there?");
+
+        let mut left = agent.hand_off().await;
+
+        assert!(
+            matches!(&stored(&store)[..], [Entry::Heard { message, .. }] if message.id.as_str() == "m1"),
+            "{:?}",
+            stored(&store)
+        );
+        let (app, mut probe) = FakeChannel::new("app");
+        let mut next_ports = ports(app, Vec::new());
+        next_ports.model = Arc::new(model(|request| say(last_heard(&request), "yes")));
+        let agent = Agent::spawn(config(Duration::from_secs(1)), next_ports)
+            .await
+            .expect("valid");
+        assert_eq!(
+            agent.takeovers().take(left.remove(0)).await,
+            Delivered::Taken
+        );
+        assert_eq!(next(&mut probe.delivered).await.1, "yes");
+        agent.shutdown().await;
     });
 }

@@ -284,8 +284,6 @@ impl Shell {
         state.left(self.toolbox.as_ref())
     }
 
-    /// Takes what still came in while the agent stopped, so no message is lost that the agent
-    /// was given and no reply counts as sent that did not go out.
     fn take_last(&self, state: &mut AgentState, event: Event) {
         if !matches!(event, Event::Received { .. } | Event::DeliveryDone { .. }) {
             return;

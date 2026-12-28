@@ -20,9 +20,8 @@ impl Left {
     pub(crate) fn of(topic: &Option<String>, ts: &TopicState) -> Self {
         let start = turn_start(&ts.conversation);
         let turn = &ts.conversation[start..];
-        let goes = |entry: &Entry| {
-            !matches!(entry, Entry::Summarized { .. } | Entry::ChannelEnded { .. })
-        };
+        let goes =
+            |entry: &Entry| !matches!(entry, Entry::Summarized { .. } | Entry::ChannelEnded { .. });
         let entries = turn
             .iter()
             .filter(|entry| goes(entry))
@@ -51,8 +50,6 @@ impl Left {
     }
 }
 
-/// Where the last turn begins. A reply that made calls, or whose words did not go out, does not
-/// end a turn.
 fn turn_start(conversation: &[Entry]) -> usize {
     let mut open = false;
     for (index, entry) in conversation.iter().enumerate().rev() {
@@ -62,14 +59,15 @@ fn turn_start(conversation: &[Entry]) -> usize {
                 actions, answered, ..
             } => {
                 if !open && !actions.iter().any(|action| called(action).is_some()) {
-                    let unread = conversation[(*answered).min(index)..index]
-                        .iter()
-                        .position(|entry| {
-                            matches!(
-                                entry,
-                                Entry::Heard { .. } | Entry::SubSessionReturned { .. }
-                            )
-                        });
+                    let unread =
+                        conversation[(*answered).min(index)..index]
+                            .iter()
+                            .position(|entry| {
+                                matches!(
+                                    entry,
+                                    Entry::Heard { .. } | Entry::SubSessionReturned { .. }
+                                )
+                            });
                     return unread.map_or(index + 1, |unread| (*answered).min(index) + unread);
                 }
                 open = false;
@@ -95,7 +93,10 @@ pub(super) fn rethreaded(entry: Entry, thread: impl Fn(ThreadRef) -> ThreadRef) 
         action => action,
     };
     match entry {
-        Entry::Heard { thread: on, message } => Entry::Heard {
+        Entry::Heard {
+            thread: on,
+            message,
+        } => Entry::Heard {
             thread: thread(on),
             message,
         },

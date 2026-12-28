@@ -914,7 +914,6 @@ pub(crate) async fn serve(
         route.takeovers_to(agent.takeovers()).await;
         *forget_agent.lock().expect("unpoisoned") = Some(agent.forgets());
         if linked.is_some() {
-            eprintln!("PROBE {} this", dotori_core::clock::now_ms() % 100_000);
             eprintln!("dotori: this PC runs the assistant now");
         }
         let ended = tokio::select! {
@@ -939,7 +938,7 @@ pub(crate) async fn serve(
         desktops.forget_allowed();
         match ended {
             Ended::Stopped(stopped) => break stopped,
-            Ended::Lost => { eprintln!("PROBE {} another", dotori_core::clock::now_ms() % 100_000); eprintln!("dotori: another PC runs the assistant now") }
+            Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
     if let Err(error) = store.close_door(&door) {

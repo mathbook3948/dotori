@@ -35,12 +35,7 @@ pub struct Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.daemon.start_kill();
-        if let Ok(c) = rusqlite::Connection::open(self.home.join("pc.sqlite3")) {
-            let mut q = c.prepare("SELECT job, at_ms%100000, was_name, now_name, why FROM job_moves ORDER BY seq").unwrap();
-            let v: Vec<String> = q.query_map([], |r| Ok(format!("{:?} {:?} {:?} {:?} {:?}", r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))).unwrap().map(|x| x.unwrap()).collect();
-            eprintln!("MOVES {}\n  {}", self.home.display(), v.join("\n  "));
-        }
-        if true
+        if std::thread::panicking()
             && let Ok(log) = std::fs::read_to_string(self.home.join("daemon.log"))
         {
             eprintln!("daemon.log:\n{log}");
@@ -123,8 +118,6 @@ impl Window {
             .await
             .expect("sent to the daemon");
     }
-
-    pub async fn lines_next(&mut self) -> std::io::Result<Option<String>> { self.lines.next_line().await }
 
     pub async fn say(&mut self, text: &str) {
         self.send(&FromWindow::Say {

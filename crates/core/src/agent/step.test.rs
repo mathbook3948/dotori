@@ -8,6 +8,8 @@ use std::time::SystemTime;
 use super::*;
 use crate::BoxFuture;
 use crate::agent::CUT_OFF_CALL;
+use crate::agent::Left;
+use crate::agent::MOVED;
 use crate::agent::heard_once;
 use crate::carried::Room;
 use crate::channel::ChannelError;
@@ -2950,4 +2952,156 @@ fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
         ),
         "default topic stays untouched while dev topic handles its sub-session"
     );
+}
+
+fn left_by(mut h: Harness) -> Left {
+    h.feed(Event::Shutdown { handing_off: true });
+    let mut left = h.state.left(&Cards);
+    assert_eq!(left.len(), 1, "one turn left: {left:?}");
+    left.remove(0)
+}
+
+fn on_another_pc() -> Harness {
+    let mut h = Harness::new();
+    h.sent = 100;
+    h
+}
+
+#[test]
+fn a_message_nobody_answered_is_answered_by_the_agent_that_takes_over_and_only_once() {
+    let mut here = Harness::new();
+    here.owner_says_on_slack("general", "earlier");
+    let thread = here.thread_of("earlier");
+    here.model_answers(vec![say(thread, "done")]);
+    here.owner_says("hello");
+    let left = left_by(here);
+    let mut there = on_another_pc();
+    there.owner_says("hi there");
+    there.model_answers(Vec::new());
+
+    there.feed(Event::TakenOver {
+        left: left.clone(),
+        ack: 1,
+    });
+    there.gather_fires();
+
+    assert_eq!(heard(there.the_model_call()), ["hi there", "hello"]);
+    let thread = there.thread_of("hello");
+    there.model_answers(vec![say(thread, "hi")]);
+    assert_eq!(texts(&there.deliveries()), ["hi"]);
+    assert_eq!(there.deliveries()[0].0.channel, app());
+    there.feed(Event::TakenOver { left, ack: 2 });
+    assert!(there.model_calls().is_empty(), "it was answered already");
+}
+
+#[test]
+fn a_turn_that_made_a_call_goes_on_from_its_result_on_a_pc_that_heard_none_of_it() {
+    let mut here = Harness::new();
+    here.owner_says_on_slack("general", "read the notes");
+    let thread = here.thread_of("read the notes");
+    here.model_answers(vec![say(thread, "reading"), use_tool("t1")]);
+    here.tool_returns(Ok(String::from("the notes")));
+    let left = left_by(here);
+    let mut there = on_another_pc();
+    there.owner_says("hi there");
+    there.model_answers(Vec::new());
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+
+    let conversation = there.the_model_call();
+    assert_eq!(heard(conversation), ["hi there", "read the notes"]);
+    assert_eq!(tool_results(conversation), ["t1"]);
+    let there_thread = there.thread_of("read the notes");
+    let replied = conversation
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Acted {
+                actions, answered, ..
+            } if !actions.is_empty() => Some((actions[0].clone(), *answered)),
+            _ => None,
+        })
+        .expect("the reply came along");
+    assert_eq!(replied, (say(there_thread, "reading"), 3));
+}
+
+#[test]
+fn a_turn_loaded_from_the_record_takes_only_the_message_it_lacks() {
+    let mut here = Harness::new();
+    here.owner_says("read the notes");
+    here.model_answers(vec![use_tool("t1")]);
+    let loaded = here
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    here.owner_types("and the list");
+    here.tool_returns(Ok(String::from("the notes")));
+    let left = left_by(here);
+    let mut there = Harness::resumed(loaded.into_iter().map(|entry| (entry, false)).collect());
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+    there.gather_fires();
+
+    let conversation = there.the_model_call();
+    assert_eq!(heard(conversation), ["read the notes", "and the list"]);
+    assert_eq!(
+        tool_results(conversation),
+        ["t1"],
+        "one result for the call"
+    );
+}
+
+#[test]
+fn words_that_did_not_go_out_because_the_main_session_moved_are_for_the_next_agent_to_say() {
+    let mut here = Harness::new();
+    here.owner_says("hello");
+    let thread = here.thread_of("hello");
+    here.model_answers(vec![say(thread, "hi")]);
+    let loaded = here
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    here.feed(Event::Shutdown { handing_off: true });
+    here.feed(Event::DeliveryDone {
+        topic: None,
+        thread,
+        place: Place::new("main"),
+        text: String::from("hi"),
+        before_card: false,
+        result: Err(ChannelError {
+            detail: String::from(MOVED),
+        }),
+    });
+    let left = left_by(here);
+
+    for known in [Vec::new(), loaded] {
+        let mut there = Harness::resumed(known.into_iter().map(|entry| (entry, false)).collect());
+        there.feed(Event::TakenOver {
+            left: left.clone(),
+            ack: 1,
+        });
+        there.gather_fires();
+
+        assert!(
+            there
+                .the_model_call()
+                .iter()
+                .any(|entry| matches!(entry, Entry::DeliveryFailed { text, .. } if text == "hi"))
+        );
+    }
+}
+
+#[test]
+fn a_turn_that_ended_is_not_left() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    let thread = h.thread_of("hello");
+    h.model_answers(vec![say(thread, "hi")]);
+
+    h.feed(Event::Shutdown { handing_off: true });
+
+    assert_eq!(h.state.left(&Cards), []);
 }

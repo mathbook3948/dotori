@@ -299,7 +299,8 @@ impl Route {
     }
 
     /// Sends the turns left unfinished and the words that waited to the PC running the main
-    /// session, if one does now, oldest first. The files that go with them are read with no lock held, so words said meanwhile
+    /// session, if one does now, oldest first. The files that go with them are read with no lock
+    /// held, so words said meanwhile
     /// wait behind them without stopping anyone.
     pub(crate) async fn flush(&self) {
         let Some(linked) = &self.linked else {
@@ -429,16 +430,13 @@ impl Inbox for Route {
             }
         };
         Box::pin(async move {
-            match agent {
-                Some(inbox) => {
-                    self.spoke(&incoming);
-                    let handed = self.hand(inbox.as_ref(), incoming.clone()).await;
-                    if handed.is_ok() || self.linked.is_none() {
-                        return handed;
-                    }
-                    self.wait(incoming, None);
+            if let Some(inbox) = agent {
+                self.spoke(&incoming);
+                let handed = self.hand(inbox.as_ref(), incoming.clone()).await;
+                if handed.is_ok() || self.linked.is_none() {
+                    return handed;
                 }
-                None => {}
+                self.wait(incoming, None);
             }
             self.flush().await;
             Ok(())
@@ -617,9 +615,11 @@ impl Toolbox for FencedTools {
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !still_main(self.linked.as_ref()) {
             return Box::pin(async {
-                Err(Told::happened("this call did not run, because the assistant moved to another PC first")
-                    .next("Make it again if it is still needed.")
-                    .into())
+                Err(Told::happened(
+                    "this call did not run, because the assistant moved to another PC first",
+                )
+                .next("Make it again if it is still needed.")
+                .into())
             });
         }
         self.tools.run(call)

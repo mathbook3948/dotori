@@ -1,6 +1,7 @@
 use std::sync::Mutex as StdMutex;
 use std::time::SystemTime;
 
+use dotori_core::conversation::Entry;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
@@ -715,6 +716,48 @@ mod two_pcs {
 
         assert_eq!(agent.texts(), ["폰에서"]);
         assert_eq!(shown(&main_app, "폰에서"), 1);
+    }
+
+    #[tokio::test]
+    async fn words_the_stopping_agent_here_does_not_take_go_to_the_pc_that_runs_the_main_session() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        pcs.later_route
+            .hand_to(Arc::new(Shuts(Kept::default())), &pcs.later_app)
+            .await;
+
+        pcs.later_route
+            .push(from_phone("옮기는 사이에"))
+            .await
+            .expect("the window stays open");
+
+        until("the words reach the main PC", || !agent.texts().is_empty()).await;
+        assert_eq!(agent.texts(), ["옮기는 사이에"]);
+    }
+
+    #[tokio::test]
+    async fn a_turn_left_here_goes_to_the_pc_that_runs_the_main_session() {
+        let pcs = two_pcs(app(), app(), &[]).await;
+        let left = Left {
+            topic: Some(String::from("일")),
+            threads: Vec::new(),
+            entries: vec![Entry::Unsent {
+                text: String::from("아직 못 한 말"),
+            }],
+        };
+
+        pcs.later_route.leave(vec![left.clone()]).await;
+
+        let kept = |route: &Route| route.left.lock().expect("unpoisoned").clone();
+        until("the turn waits on the main PC for its agent", || {
+            kept(&pcs.main_route) == [left.clone()]
+        })
+        .await;
+        assert_eq!(kept(&pcs.later_route), []);
     }
 
     #[tokio::test]

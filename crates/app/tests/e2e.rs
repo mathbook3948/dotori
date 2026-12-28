@@ -941,7 +941,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         .expect("the PC's store")
         .execute(
             "UPDATE peers SET address = ?1",
-            [format!("127.0.0.1:{}", late_way(peer_port(&first), Duration::from_millis(std::env::var("LATE").map_or(4000, |n| n.parse().unwrap()))).await)],
+            [format!("127.0.0.1:{}", peer_port(&first))],
         )
         .expect("the first PC at the address it has now");
     let _first = Running {
@@ -1279,62 +1279,48 @@ async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_co
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn zz_stress_words_across_moves() {
+async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
     let model = model::start(Script {
         command: String::from("echo e2e"),
-        purpose: String::from("p"),
+        purpose: String::from("확인 문구를 출력해요"),
         think: Duration::from_millis(50),
         ..Script::default()
     })
     .await;
-    let first = home("stress-first");
+    let first = home("words-first");
     settings(&first, model);
     add_part(&first, "peers", &serde_json::json!({}));
     chosen_now(&first);
-    let running = Running { daemon: daemon(&first), home: first.clone() };
-    let mut window = Window::open(&first).await;
-    window.greeted().await;
-    let later = home("stress-later");
-    let later_running = Running { daemon: daemon(&later), home: later.clone() };
+    let first_running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    Window::open(&first).await.greeted().await;
+    let later = home("words-later");
+    let later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
     takes_settings_from(&first, &later).await;
-    until("settle", || holds_main(&first) != holds_main(&later)).await;
-    let mut lost = Vec::new();
-    for round in 0..std::env::var("ROUNDS").map_or(1, |n| n.parse().unwrap()) {
-        until("settle", || holds_main(&first) != holds_main(&later)).await;
-        time::sleep(Duration::from_secs(2)).await;
-        let (main, main_home) = if holds_main(&first) { (&running, &first) } else { (&later_running, &later) };
-        let mut window = Window::open(main_home).await;
-        ready(&mut window).await;
-        signal(main, "-STOP");
-        time::sleep(Duration::from_millis(3500)).await;
-        window.say(&format!("안녕 {round}")).await;
-        if round % 2 == 0 { signal(main, "-CONT"); }
-        else { signal(main, "-CONT"); }
-        let answered = time::timeout(Duration::from_secs(15), async {
-            loop {
-                let Ok(Some(line)) = window.lines_next().await else { return Err("closed") };
-                if line.contains(model::OTHER) { return Ok(()); }
-            }
-        }).await;
-        eprintln!("round {round}: {answered:?} heard first {} later {}",
-            recorded(&first).iter().filter(|l| l.contains(&format!("안녕 {round}"))).count(),
-            recorded(&later).iter().filter(|l| l.contains(&format!("안녕 {round}"))).count());
-        if !matches!(answered, Ok(Ok(()))) { lost.push(round); }
-    }
-    assert!(lost.is_empty(), "lost {lost:?}");
-}
+    until("the PCs settle on one assistant", || {
+        settled(&first, &later)
+    })
+    .await;
+    let (main, home, other) = if holds_main(&first) {
+        (&first_running, &first, &later)
+    } else {
+        (&later_running, &later, &first)
+    };
+    let mut window = Window::open(home).await;
+    ready(&mut window).await;
 
-async fn late_way(to: u16, after: Duration) -> u16 {
-    let way = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = way.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        time::sleep(after).await;
-        while let Ok((mut from, _)) = way.accept().await {
-            tokio::spawn(async move {
-                let mut to = tokio::net::TcpStream::connect(("127.0.0.1", to)).await.unwrap();
-                let _ = tokio::io::copy_bidirectional(&mut from, &mut to).await;
-            });
-        }
-    });
-    port
+    signal(main, "-STOP");
+    until("the other PC takes the assistant over", || {
+        holds_main(other)
+    })
+    .await;
+    window.say("안녕").await;
+    signal(main, "-CONT");
+
+    window.reply(model::OTHER).await;
 }
