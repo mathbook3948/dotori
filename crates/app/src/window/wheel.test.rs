@@ -448,7 +448,7 @@ fn a_part_that_goes_sideways_moves_with_the_bar_under_it(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_part_that_fits_across_has_no_bar_and_no_gap_under_it(cx: &mut TestAppContext) {
-    for needs in [200., 400.] {
+    for needs in [200., 400., 400.7] {
         let (wheel, cx) = wide(needs, cx);
         assert_eq!(wheel.span(), None);
         assert_eq!(room_under(&wheel, cx), px(0.), "needs {needs}");

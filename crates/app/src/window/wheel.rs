@@ -683,7 +683,7 @@ impl Element for BarRoom {
                     AvailableSpace::Definite(width) => Some(width),
                     AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
                 });
-                let past = room.is_some_and(|room| needs - room >= ROUNDING_SLACK / 2.);
+                let past = room.is_some_and(|room| needs - room >= ROUNDING_SLACK);
                 size(px(0.), if past { px(BAR_TRACK) } else { px(0.) })
             });
         (layout, ())
