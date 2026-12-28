@@ -71,6 +71,10 @@ pub struct SubSessionReply {
     pub session: Option<String>,
 }
 
+/// What the model reads for a sub-session that ended with the dotori it ran in.
+pub const CUT_OFF: &str = "dotori stopped while this job ran, so the job ended before it was \
+    done. What it did until then stands. Check that before you start it again.";
+
 impl From<SubSessionOutcome> for SubSessionReply {
     fn from(outcome: SubSessionOutcome) -> Self {
         Self {

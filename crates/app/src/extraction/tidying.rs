@@ -19,7 +19,6 @@ use super::Extraction;
 use super::Missed;
 use super::Narrowed;
 use super::TRIES_ALONE;
-use super::day;
 use super::held;
 
 impl Extraction {
@@ -99,7 +98,7 @@ impl Extraction {
         };
         let near = match self
             .memory
-            .search_facts(fact.text.clone(), tidy::NEIGHBORS + 1)
+            .search_holding_facts(fact.text.clone(), tidy::NEIGHBORS + 1)
             .await
         {
             Ok(found) => found.facts,
@@ -111,7 +110,7 @@ impl Extraction {
         let mut facts = vec![fact.clone()];
         facts.extend(
             near.into_iter()
-                .filter(|near| near.id != fact.id && near.valid_to_ms.is_none())
+                .filter(|near| near.id != fact.id)
                 .take(usize::try_from(tidy::NEIGHBORS).unwrap_or(usize::MAX)),
         );
         let tidying = match self.ask_tidy(facts).await {
@@ -215,27 +214,38 @@ impl Extraction {
 
     async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<Tidying, Missed> {
         let ids: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
+        let crossed = self.memory.crossed_facts(ids.clone()).await?;
         let memory = Arc::clone(&self.memory);
         let zone = self.routines.zone();
-        let days = zone.clone();
         let shown = tokio::task::spawn_blocking(move || {
             facts
                 .into_iter()
                 .map(|fact| {
-                    let said = memory
+                    let mut said: Vec<tidy::Said> = memory
                         .fact_detail(&fact.id)?
                         .map(|detail| {
                             detail
                                 .records
                                 .into_iter()
-                                .filter_map(|record| record.text)
+                                .filter_map(|record| {
+                                    Some(tidy::Said {
+                                        at_ms: record.at_ms,
+                                        text: record.text?,
+                                    })
+                                })
                                 .collect()
                         })
                         .unwrap_or_default();
+                    said.sort_by_key(|said| std::cmp::Reverse(said.at_ms));
+                    let crossed = crossed
+                        .iter()
+                        .filter(|(a, _)| *a == fact.id)
+                        .map(|(_, b)| b.clone())
+                        .collect();
                     Ok(tidy::Shown {
-                        day: day(fact.valid_from_ms, &zone),
                         fact,
                         said,
+                        crossed,
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()
@@ -247,11 +257,11 @@ impl Extraction {
             .model
             .task(TaskRequest {
                 instructions: String::from(tidy::INSTRUCTIONS),
-                input: tidy::input(&shown),
+                input: tidy::input(&shown, &zone),
                 tool: tidy::spec(),
             })
             .await?;
-        Ok(tidy::decide(&answer, &shown, &apart, &days)?)
+        Ok(tidy::decide(&answer, &shown, &apart, &zone)?)
     }
 
     /// Writes again the next facts written in an older way. Says whether there were any. After

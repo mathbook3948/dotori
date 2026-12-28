@@ -510,3 +510,21 @@ async fn a_check_can_call_a_script_connector_only_when_its_hosts_are_in_routine_
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn a_watch_repeats_only_what_reads_and_needs_nobody() {
+    let shed = toolshed();
+    for (name, input, repeats) in [
+        ("read_page", json!({ "url": "https://a.example/1" }), true),
+        ("fetch_url", json!({ "url": "https://a.example/1" }), true),
+        ("mail__read", json!({ "id": "1" }), true),
+        ("read_page", json!({}), false),
+        ("mail__send", json!({ "id": "1" }), false),
+        ("run_in_browser", json!({ "code": "1" }), false),
+        ("fill_login", json!({ "url": "https://a.example" }), false),
+        ("run_shell", json!({ "command": "ls" }), false),
+    ] {
+        let tools = open(&shed, &[name], Mode::Watch);
+        assert_eq!(tools.call(name, input).await.is_ok(), repeats, "{name}");
+    }
+}

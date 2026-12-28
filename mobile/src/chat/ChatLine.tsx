@@ -143,7 +143,7 @@ function LineContent({
               : styles.assistantBubble
         }
       >
-        {blank ? null : <Said line={line} styles={styles} />}
+        {blank ? null : <Said line={line} alone={false} styles={styles} />}
       </View>
     </View>
   );

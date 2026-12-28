@@ -6,6 +6,7 @@ use crate::agent::ids::SubSessionId;
 use crate::agent::ids::SummaryId;
 use crate::agent::ids::ToolRunId;
 use crate::channel::ChannelError;
+use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
@@ -15,8 +16,10 @@ use crate::message::Incoming;
 use crate::message::Place;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
+use crate::tool::Toolbox;
 
 /// How the words of a reply stand to the calls beside them, by place among its actions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,6 +29,28 @@ pub(crate) struct Beside {
     /// The last call that waits for the owner. Words before it say why the owner is asked, so
     /// they go out before its card shows.
     pub(crate) card_at: Option<usize>,
+}
+
+impl Beside {
+    /// What the calls among `actions` say of the words beside them.
+    pub(crate) fn of(actions: &[Action], toolbox: &dyn Toolbox) -> Self {
+        let mut beside = Beside::default();
+        for (n, action) in actions.iter().enumerate() {
+            let Action::UseTool(call) = action else {
+                continue;
+            };
+            let (waits, holds) = (toolbox.waits_for_owner(call), toolbox.holds_words(call));
+            if waits {
+                beside.card_at = Some(n);
+            }
+            match (holds, waits) {
+                (true, false) => beside.holds_from = Some(0),
+                (true, true) if beside.holds_from != Some(0) => beside.holds_from = Some(n),
+                _ => {}
+            }
+        }
+        beside
+    }
 }
 
 /// The single inbound queue item. Crate-private, so outside code reaches the queue only
@@ -78,6 +103,14 @@ pub(crate) enum Event {
         record: bool,
         ack: u64,
     },
+    /// What came of a call that was cut off here while the PC that ran it still did. That PC
+    /// recorded it already.
+    ReturnedLate {
+        topic: Option<String>,
+        call: ToolCallId,
+        result: Result<ToolOutput, ToolError>,
+        ack: u64,
+    },
     /// Records the owner erased, which must leave the conversation too.
     Forgotten {
         entries: Vec<Entry>,
@@ -86,9 +119,11 @@ pub(crate) enum Event {
     Retry {
         topic: Option<String>,
     },
-    /// The conversation was loaded from the record. What was heard last and never answered,
-    /// because the agent stopped first, is answered now.
-    Resumed,
+    /// The conversation was loaded from the record. The turns in the topics `owed`, which the
+    /// agent stopped in the middle of, go on now.
+    Resumed {
+        owed: Vec<Option<String>>,
+    },
     /// The conversation in `topic` has been quiet since the last request for a reply, and the
     /// provider's cache of that request is about to run out.
     Quiet {

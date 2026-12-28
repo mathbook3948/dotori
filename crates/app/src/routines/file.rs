@@ -6,6 +6,7 @@
 use dotori_core::tool::ToolName;
 use serde_json::Map;
 use serde_json::Value;
+use serde_json::json;
 
 use crate::routines::schedule::Schedule;
 
@@ -18,6 +19,8 @@ const MAX_DEPTH: usize = 16;
 const MAX_SECRETS: usize = 8;
 const MAX_TOOLS: usize = 12;
 const MAX_HOSTS: usize = 8;
+const MAX_WAITS_FOR: usize = 300;
+const MAX_WATCH_INPUT: usize = 4_000;
 const FEWEST_MINUTES_WITHOUT_CHECK: u16 = 30;
 const HEAD: &str = "const meta";
 
@@ -72,6 +75,64 @@ pub(crate) struct Meta {
     /// The only hosts a check that calls tools fetches from, so what a tool read reaches no
     /// other place.
     pub(crate) hosts: Vec<String>,
+    /// The one thing it waits for, after which it ends.
+    pub(crate) watch: Option<Watch>,
+}
+
+/// One read that is repeated until what the owner waits for shows in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Watch {
+    pub(crate) tool: String,
+    pub(crate) input: Value,
+    pub(crate) waits_for: String,
+}
+
+impl Watch {
+    fn parse(given: &Value) -> Result<Self, String> {
+        let fields = given.as_object().ok_or("`watch` is an object")?;
+        if let Some(unknown) = fields
+            .keys()
+            .find(|key| !["tool", "input", "waits_for"].contains(&key.as_str()))
+        {
+            return Err(format!(
+                "`watch.{unknown}` is not a field; use tool, input, waits_for"
+            ));
+        }
+        let text = |key: &str| {
+            fields
+                .get(key)
+                .and_then(Value::as_str)
+                .map(|text| without_invisible_marks(&one_line(text)))
+                .filter(|text| !text.is_empty())
+                .ok_or(format!("`watch.{key}` is required"))
+        };
+        let tool = text("tool")?;
+        if ToolName::listed(&tool).is_none() {
+            return Err(format!("`{tool}` is not the name of a tool"));
+        }
+        let waits_for = text("waits_for")?;
+        if waits_for.chars().count() > MAX_WAITS_FOR {
+            return Err(format!(
+                "`watch.waits_for` is at most {MAX_WAITS_FOR} characters"
+            ));
+        }
+        let input = fields
+            .get("input")
+            .filter(|input| input.is_object())
+            .ok_or("`watch.input` is the input of the tool, an object")?;
+        if input.to_string().len() > MAX_WATCH_INPUT {
+            return Err(format!("`watch.input` is at most {MAX_WATCH_INPUT} bytes"));
+        }
+        Ok(Self {
+            tool,
+            input: input.clone(),
+            waits_for,
+        })
+    }
+
+    fn to_json(&self) -> Value {
+        json!({ "tool": self.tool, "input": self.input, "waits_for": self.waits_for })
+    }
 }
 
 impl Meta {
@@ -89,6 +150,7 @@ impl Meta {
             "secrets",
             "tools",
             "hosts",
+            "watch",
         ];
         if let Some(unknown) = fields.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!(
@@ -127,7 +189,15 @@ impl Meta {
                 }
             }
         };
-        Ok(Self {
+        let watch = fields.get("watch").map(Watch::parse).transpose()?;
+        if watch.is_some()
+            && let Some(other) = ["secrets", "tools", "hosts"]
+                .iter()
+                .find(|key| fields.contains_key(**key))
+        {
+            return Err(format!("`{other}` goes with a `check`, not with `watch`"));
+        }
+        let meta = Self {
             name: text("name", MAX_NAME, true)?,
             description: text("description", MAX_DESCRIPTION, false)?,
             schedule: Schedule::parse(fields.get("schedule").ok_or("`schedule` is required")?)?,
@@ -144,7 +214,14 @@ impl Meta {
             vault_names: secrets_of(fields.get("secrets"))?,
             tool_names: tools_of(fields.get("tools"))?,
             hosts: hosts_of(fields.get("hosts"))?,
-        })
+            watch,
+        };
+        if meta.watch.is_some() && meta.schedule.once() {
+            return Err(String::from(
+                "a routine with `watch` looks again and again, so its `schedule` repeats",
+            ));
+        }
+        Ok(meta)
     }
 
     pub(crate) fn to_json(&self) -> Value {
@@ -181,6 +258,9 @@ impl Meta {
         }
         if !self.hosts.is_empty() {
             fields.insert(String::from("hosts"), Value::from(self.hosts.clone()));
+        }
+        if let Some(watch) = &self.watch {
+            fields.insert(String::from("watch"), watch.to_json());
         }
         Value::Object(fields)
     }
@@ -279,7 +359,7 @@ pub(crate) fn code(source: &str) -> String {
     }
 }
 
-/// A routine's file as read: its `meta` and whether it has a check, or why it cannot be read.
+/// A routine's file as read: its `meta` and whether something looks before the model runs, or why it cannot be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Parsed {
     pub(crate) meta: Meta,
@@ -307,6 +387,12 @@ pub(crate) fn parse(source: &str) -> Result<Parsed, String> {
              only when the model is needed"
         ));
     }
+    if checks && meta.watch.is_some() {
+        return Err(String::from(
+            "a routine has a `check` or a `watch`, not both",
+        ));
+    }
+    let checks = checks || meta.watch.is_some();
     Ok(Parsed { meta, checks })
 }
 
@@ -388,6 +474,15 @@ pub(crate) fn without_invisible_marks(text: &str) -> String {
         .collect::<String>()
         .trim()
         .to_owned()
+}
+
+/// The task of a routine that waits for something: what the owner `said` when they asked, never
+/// words the model wrote, since a routine's task permits what it says.
+pub(crate) fn task_from(said: &str) -> String {
+    without_invisible_marks(&one_line(said))
+        .chars()
+        .take(MAX_TASK)
+        .collect()
 }
 
 /// Text on one line, with control characters as spaces.

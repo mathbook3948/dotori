@@ -111,6 +111,9 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   sampleBacklog,
+  SAMPLE_CODE_ASK,
+  SAMPLE_CODE_BLOCKS,
+  SAMPLE_CODE_TEXT,
   SAMPLE_WRAP_ASK,
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
@@ -673,6 +676,8 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else if (text === SAMPLE_CODE_ASK) {
+          broadcast("assistant", SAMPLE_CODE_TEXT, SAMPLE_CODE_BLOCKS, null);
         } else if (text === SAMPLE_WRAP_ASK) {
           broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {

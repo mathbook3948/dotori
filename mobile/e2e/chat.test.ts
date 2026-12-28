@@ -15,6 +15,7 @@ import {
   SAMPLE_CHANNEL,
   SAMPLE_CHANNEL_ASK,
   SAMPLE_CHANNEL_TOLD,
+  SAMPLE_CODE_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
@@ -474,6 +475,40 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
     return box === null ? 0 : box.x + box.width;
   };
   expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
+});
+
+test("code in a reply stands on even rows, apart from the row above, with what follows it held close", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  await reply.getByText("e5520b9").waitFor();
+  const boxOf = async (text: string) => {
+    const box = await reply
+      .getByTestId("inline-code")
+      .filter({ hasText: text })
+      .first()
+      .boundingBox();
+    if (box === null) {
+      throw new Error(`${text} is not drawn`);
+    }
+    return box;
+  };
+  const above = await boxOf("c03da58");
+  const below = await boxOf("e5520b9");
+  expect(below.x).toBe(above.x);
+  expect(below.height).toBe(above.height);
+  expect(below.y - (above.y + above.height)).toBeGreaterThan(1);
+  const code = await boxOf("1d94c7e");
+  const joined = await reply
+    .getByText("로", { exact: true })
+    .first()
+    .boundingBox();
+  expect(Math.abs((joined?.x ?? 0) - (code.x + code.width))).toBeLessThan(1);
+  const bubble = await reply.boundingBox();
+  const file = await boxOf("spring-menu-final.png");
+  expect(file.x + file.width).toBeLessThanOrEqual(
+    (bubble?.x ?? 0) + (bubble?.width ?? 0),
+  );
 });
 
 test("dotori at work shows a thinking bubble until the answer comes", async () => {
