@@ -83,6 +83,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                         place: place.to_owned(),
                         who: message.sender.name.clone(),
                         text: text.to_owned(),
+                        files: Vec::new(),
                         at,
                         before_card: false,
                     }));
@@ -230,6 +231,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 place: address.place.as_str().to_owned(),
                 who: words.who,
                 text: words.text,
+                files: words.files,
                 at,
                 before_card: words.before_card,
             }));
@@ -253,7 +255,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
     if message.address.channel.as_str() == APP {
         ToWindow::Owner {
             text,
-            files: paths(&message.content),
+            files: message.content.paths(),
             quote: message.content.quote().map(QuoteForm::of),
             at,
         }
@@ -263,6 +265,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
             place: message.address.place.as_str().to_owned(),
             who: message.sender.name.clone(),
             text,
+            files: message.content.traffic_files(&message.address.channel),
             at,
             before_card: false,
         }
@@ -282,12 +285,13 @@ pub(crate) fn told(
     if address.channel.as_str() == APP {
         (!blank || !content.attachments().is_empty()).then(|| ToWindow::Reply {
             text,
-            files: paths(content),
+            files: content.paths(),
             at,
             before_card: false,
         })
     } else {
-        (!blank).then(|| ToWindow::Traffic {
+        let files = content.traffic_files(&address.channel);
+        (!blank || !files.is_empty()).then(|| ToWindow::Traffic {
             channel: address.channel.as_str().to_owned(),
             place: if privately {
                 String::from(OWNER_DIRECT)
@@ -296,18 +300,11 @@ pub(crate) fn told(
             },
             who: String::from("dotori"),
             text,
+            files,
             at,
             before_card: false,
         })
     }
-}
-
-fn paths(content: &Content) -> Vec<String> {
-    content
-        .attachments()
-        .iter()
-        .map(|attachment| attachment.path.clone())
-        .collect()
 }
 
 /// When `record` was made, in milliseconds since the Unix epoch.

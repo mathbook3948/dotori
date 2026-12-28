@@ -1219,6 +1219,7 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
         thread,
         place: Place::new("main"),
         text: String::from("hi"),
+        files: Vec::new(),
         before_card: false,
         result: Err(ChannelError {
             detail: String::from("window closed"),
@@ -1836,6 +1837,7 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: general,
         place: Place::new("general"),
         text: String::from("sure"),
+        files: Vec::new(),
         before_card: false,
         result: Ok(()),
     });
@@ -1851,6 +1853,7 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: owner,
         place: Place::new("main"),
         text: String::from("hi"),
+        files: Vec::new(),
         before_card: false,
         result: Ok(()),
     });
@@ -1998,6 +2001,7 @@ fn a_private_reply_shows_on_the_app_where_it_went() {
         thread: general,
         place: Place::new("D-owner"),
         text: String::from("dentist at 3"),
+        files: Vec::new(),
         before_card: false,
         result: Ok(()),
     });
@@ -2796,6 +2800,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        files: Vec::new(),
         before_card: false,
         result: Ok(()),
     });
@@ -2806,6 +2811,7 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        files: Vec::new(),
         before_card: false,
         result: Err(ChannelError {
             detail: String::from("not sent: report.pdf (too large); any other file was sent"),
@@ -2816,6 +2822,57 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         Some(Entry::DeliveryFailed { text, detail, .. })
             if text.is_empty() && detail.starts_with("not sent: report.pdf")
     ));
+}
+
+#[test]
+fn a_topics_answer_goes_whole_and_shows_its_files() {
+    let mut h = Harness::new();
+    let incoming = h.incoming("req:default:t1:1", "me", "send me the report");
+    let topic = ChannelId::parse(TOPIC).expect("valid");
+    h.feed(Event::Received {
+        channel: topic,
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    h.gather_fires();
+    let asked = h.thread_of("send me the report");
+    let report = Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: asked,
+        content: Content::with_attachments("here it is", vec![report]).expect("said"),
+        privately: false,
+    }]);
+
+    let delivered: Vec<usize> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => Some(content.attachments().len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delivered, [1]);
+
+    h.feed(Event::DeliveryDone {
+        topic: None,
+        thread: asked,
+        place: Place::new("req:default:t1:1"),
+        text: String::new(),
+        files: vec![String::from("/home/me/report.pdf")],
+        before_card: false,
+        result: Ok(()),
+    });
+    let shown = h.shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].files, ["/home/me/report.pdf"]);
 }
 
 #[test]

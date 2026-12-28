@@ -7,21 +7,38 @@ use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::message::Address;
 use crate::message::Place;
+use crate::message::TOPIC;
+
+/// A delivery that is over, sent or not.
+pub(super) struct Delivered {
+    pub(super) thread: ThreadRef,
+    pub(super) place: Place,
+    pub(super) text: String,
+    pub(super) files: Vec<String>,
+    pub(super) before_card: bool,
+}
 
 pub(super) fn on_delivery_done(
     state: &mut AgentState,
     topic: Option<String>,
-    thread: ThreadRef,
-    place: Place,
-    text: String,
-    before_card: bool,
+    delivered: Delivered,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
+    let Delivered {
+        thread,
+        place,
+        text,
+        files,
+        before_card,
+    } = delivered;
     let app = state.wiring.app.clone();
     let ts = state.topic_mut(&topic);
     match result {
         Ok(()) => match ts.threads.resolve(thread) {
-            Some(address) if address.channel != app && !text.is_empty() => {
+            Some(address)
+                if address.channel != app
+                    && (!text.is_empty() || address.channel.as_str() == TOPIC) =>
+            {
                 vec![Effect::Show(Traffic {
                     topic,
                     address: Address {
@@ -30,6 +47,7 @@ pub(super) fn on_delivery_done(
                     },
                     who: String::from("dotori"),
                     text,
+                    files,
                     before_card,
                 })]
             }

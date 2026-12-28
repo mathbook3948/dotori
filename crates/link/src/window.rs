@@ -990,12 +990,15 @@ pub enum ToWindow {
         place: String,
         room: Option<RoomName>,
     },
-    /// A message or reply on another channel, such as Slack.
+    /// A message or reply on another channel, such as Slack. Only what dotori passes between
+    /// topics tells its `files`, by path.
     Traffic {
         channel: String,
         place: String,
         who: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
         #[serde(default)]
         at: i64,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

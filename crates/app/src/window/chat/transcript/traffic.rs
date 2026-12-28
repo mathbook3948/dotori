@@ -82,7 +82,9 @@ impl ChatView {
         theme: &Theme,
         n: usize,
         (channel, place, who, text): (&str, &str, &str, &str),
+        files: &[String],
         pen: &Pen,
+        cx: &mut Context<Self>,
     ) -> (Div, Option<Hover>) {
         if channel == DECISION {
             return decided_row(theme, (place, text), pen);
@@ -183,6 +185,13 @@ impl ChatView {
                 } else {
                     traffic.child(div().flex().child(bubble))
                 }
+            })
+            .when(!files.is_empty(), |traffic| {
+                let edge = if mine { Edge::End } else { Edge::Start };
+                traffic.child(
+                    self.sent_chips(theme, n, files, edge, cx)
+                        .max_w(relative(0.8)),
+                )
             });
         let hover = Hover {
             copy: Some(text.to_owned()),

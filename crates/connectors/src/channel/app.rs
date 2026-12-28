@@ -1552,11 +1552,7 @@ impl AppChannel {
             topic_of_place(place),
             &ToWindow::Reply {
                 text: content.as_str().to_owned(),
-                files: content
-                    .attachments()
-                    .iter()
-                    .map(|attachment| attachment.path.clone())
-                    .collect(),
+                files: content.paths(),
                 at: now_ms(),
                 before_card,
             },
@@ -1594,6 +1590,7 @@ impl AppWindow for AppChannel {
                 place: traffic.address.place.as_str().to_owned(),
                 who: traffic.who,
                 text: traffic.text,
+                files: traffic.files,
                 at: now_ms(),
                 before_card: traffic.before_card,
             },
@@ -1657,11 +1654,7 @@ fn places(lines: &VecDeque<String>) -> HashSet<(String, String)> {
 fn owner_line(content: &Content) -> ToWindow {
     ToWindow::Owner {
         text: content.as_str().to_owned(),
-        files: content
-            .attachments()
-            .iter()
-            .map(|attachment| attachment.path.clone())
-            .collect(),
+        files: content.paths(),
         quote: content.quote().map(QuoteForm::of),
         at: now_ms(),
     }

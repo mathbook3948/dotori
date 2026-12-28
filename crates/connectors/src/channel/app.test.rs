@@ -175,6 +175,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             who,
             text,
             at: 0,
+            files: Vec::new(),
             before_card: false,
         },
         other => other,
@@ -278,6 +279,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             topic: None,
+            files: Vec::new(),
             before_card: false,
         })
         .await
@@ -301,6 +303,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         })
     );
@@ -994,6 +997,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
             before_card: false,
         }],
     );
@@ -1055,6 +1059,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
             before_card: false,
         }],
     );
@@ -2820,6 +2825,7 @@ fn traffic_from(who: &str) -> Traffic {
         who: who.to_owned(),
         text: String::from("ping"),
         topic: None,
+        files: Vec::new(),
         before_card: false,
     }
 }
@@ -2838,6 +2844,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
                 who: String::from("Alice"),
                 text: String::from("before"),
                 at: 1,
+                files: Vec::new(),
                 before_card: false,
             },
             ToWindow::Reply {
@@ -3451,6 +3458,7 @@ fn answers_the_default(text: &str, at: i64) -> ToWindow {
         who: String::from("dotori"),
         text: text.to_owned(),
         at,
+        files: Vec::new(),
         before_card: false,
     }
 }

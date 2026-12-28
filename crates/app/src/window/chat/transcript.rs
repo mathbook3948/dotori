@@ -154,13 +154,16 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
 }
 
 fn before_card(line: &ToWindow) -> Cow<'_, ToWindow> {
-    let ToWindow::Traffic { text, at, .. } = line else {
+    let ToWindow::Traffic {
+        text, files, at, ..
+    } = line
+    else {
         return Cow::Borrowed(line);
     };
     let said = routines::delivery(text).map_or(text.as_str(), |(_, said)| said);
     Cow::Owned(ToWindow::Reply {
         text: said.to_owned(),
-        files: Vec::new(),
+        files: files.clone(),
         at: *at,
         before_card: true,
     })
@@ -538,8 +541,9 @@ impl ChatView {
                 place,
                 who,
                 text,
+                files,
                 ..
-            } => self.traffic(theme, n, (channel, place, who, text), &pen),
+            } => self.traffic(theme, n, (channel, place, who, text), files, &pen, cx),
         };
         let (meta, edge) = match hover {
             Some(hover) => (

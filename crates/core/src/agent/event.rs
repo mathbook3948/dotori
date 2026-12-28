@@ -89,6 +89,7 @@ pub(crate) enum Event {
         thread: ThreadRef,
         place: Place,
         text: String,
+        files: Vec<String>,
         before_card: bool,
         result: Result<(), ChannelError>,
     },

@@ -123,6 +123,7 @@ pub(crate) fn line(topic: Option<&str>, address: &Address) -> Traffic {
         address: address.clone(),
         who: String::from("dotori"),
         text: String::from(words().chat.ended_without_words),
+        files: Vec::new(),
         before_card: false,
     }
 }

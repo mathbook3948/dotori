@@ -419,7 +419,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
       ...(label !== undefined && label !== "" ? { label } : {}),
     },
     text: told,
-    files: [],
+    files: filesOf(field(said, "files")),
     blocks: read(told),
     at: time(field(said, "at")),
     quote: null,
