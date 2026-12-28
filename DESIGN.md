@@ -211,7 +211,7 @@ colors:
   logo:
     light:
       cap: "#5B3A1E"
-      nut: "#C98A4B"
+      nut: "#B67839"
       tile: "#F7F3EE"
     dark:
       cap: "#8B5A2B"

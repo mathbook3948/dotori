@@ -221,7 +221,7 @@ export const tokens = {
       },
     },
     logo: {
-      light: { cap: "#5B3A1E", nut: "#C98A4B", tile: "#F7F3EE" },
+      light: { cap: "#5B3A1E", nut: "#B67839", tile: "#F7F3EE" },
       dark: { cap: "#8B5A2B", nut: "#D99A5B", tile: "#1B1714" },
     },
     character: {

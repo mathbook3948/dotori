@@ -13,7 +13,7 @@ mod art;
 
 const COLORS: art::Colors = art::Colors {
     cap: "#5B3A1E",
-    nut: "#C98A4B",
+    nut: "#B67839",
     tile: "#F7F3EE",
 };
 /// Every size Windows 11 shows an app's icon at in the title bar, on the taskbar and in the Start

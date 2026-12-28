@@ -240,7 +240,7 @@ pub(crate) const THEMES: [(&str, Theme, Theme); 5] = [
 pub(crate) const LOGO: (Logo, Logo) = (
     Logo {
         cap: hex(0x5B3A1EFF),
-        nut: hex(0xC98A4BFF),
+        nut: hex(0xB67839FF),
         tile: hex(0xF7F3EEFF),
     },
     Logo {

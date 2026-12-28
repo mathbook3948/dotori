@@ -34,6 +34,30 @@ fn the_menu_bar_template_is_the_acorn_in_black_alone() {
 }
 
 #[test]
+fn the_acorn_logo_cuts_out_its_eyes_through_the_nut() {
+    let side = 128;
+    let pixels = tray(side);
+    let mut holes = 0;
+    for y in (side / 2)..(side * 4 / 5) {
+        let mut inside_nut = false;
+        let mut crossed_hole = false;
+        for x in 0..side {
+            let opaque = pixels.get_pixel(x, y).0[3] > 200;
+            if opaque {
+                if crossed_hole {
+                    holes += 1;
+                    crossed_hole = false;
+                }
+                inside_nut = true;
+            } else if inside_nut {
+                crossed_hole = true;
+            }
+        }
+    }
+    assert!(holes >= 20, "the nut shows two cutout eye holes: {holes}");
+}
+
+#[test]
 fn the_raised_tile_sits_inside_the_grid_margin() {
     let side = 256;
     let icon = image(
