@@ -152,10 +152,7 @@ pub(super) async fn look(
     let answer: Answer = serde_json::from_str(&answer)
         .map_err(|error| format!("what the model saw does not read: {error}"))?;
     let fired = match answer.answer {
-        Saw::Happened => Some(json!({
-            "waited_for": watch.waits_for,
-            "what_happened": cut(&one_line(&answer.what), LONGEST_ANSWER),
-        })),
+        Saw::Happened => Some(Value::from(cut(&one_line(&answer.what), LONGEST_ANSWER))),
         Saw::Waiting => None,
         Saw::Unreadable => {
             return Err(String::from(

@@ -47,12 +47,13 @@ use state::keep_in_step;
 
 pub(crate) use channel::KnownRuns;
 pub(crate) use channel::NoWeb;
+pub(crate) use channel::Ran;
 pub(crate) use channel::RoutineChannel;
 pub(crate) use channel::RunRecord;
 pub(crate) use channel::delivered_to;
 pub(crate) use channel::delivery;
+pub(crate) use channel::ran;
 pub(crate) use channel::reaches;
-pub(crate) use channel::task_of;
 pub(crate) use channel::try_check;
 pub(crate) use channel::try_watch;
 pub(crate) use elsewhere::Elsewhere;

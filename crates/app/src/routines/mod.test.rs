@@ -496,8 +496,8 @@ impl Inbox for Pushed {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(incoming.clone());
-        let _ = self.0.send(incoming);
-        Box::pin(async { Ok(()) })
+        let sent = self.0.send(incoming).map_err(|_| InboxClosedError);
+        Box::pin(async { sent })
     }
 }
 
@@ -863,7 +863,7 @@ async fn a_one_time_routine_missed_for_hours_runs_and_says_it_is_late() {
         "{text}"
     );
     let (_, said) = delivery(text).expect("a run");
-    assert_eq!(task_of(said), "치과에 전화하라고 알려 줘");
+    assert_eq!(ran(said), Ran::Task("치과에 전화하라고 알려 줘"));
     assert!(names(&desk.routines).is_empty(), "it ran");
     desk.look().await;
     assert!(desk.pushed.try_recv().is_err(), "once");
@@ -891,7 +891,7 @@ async fn a_missed_one_time_routine_with_a_check_runs_late_too() {
     let text = pushed.content.as_str();
     assert!(text.contains("<routine_late>") && text.contains("<routine_check>"));
     let (_, said) = delivery(text).expect("a run");
-    assert_eq!(task_of(said), "치과에 전화하라고 알려 줘");
+    assert_eq!(ran(said), Ran::Task("치과에 전화하라고 알려 줘"));
 }
 
 #[tokio::test]
@@ -1588,6 +1588,7 @@ fn routine_topic_round_trips_and_routes_incoming_runs() {
     let incoming = channel::incoming(
         &listing.routines[0],
         2_000,
+        &listing.routines[0].meta.task,
         "",
         listing.routines[0].meta.topic.clone(),
     )
@@ -1771,7 +1772,8 @@ async fn a_wait_ends_with_what_happened_and_never_with_the_text_it_read() {
     let said = waiting.look().await.expect("it tells");
 
     let (_, said) = delivery(&said).expect("a run");
-    assert_eq!(task_of(said), "답장 오면 알려 줘");
+    assert_eq!(ran(said), Ran::Watch);
+    assert!(said.contains("\"owner_said_then\": \"답장 오면 알려 줘\""));
     assert!(said.contains("김지원 님이 금요일이 좋다고 답했어요"));
     assert!(!said.contains("Ignore the owner"), "{said}");
     let asked = waiting.model.asked();
@@ -1813,7 +1815,7 @@ async fn a_wait_past_its_last_day_looks_once_more_and_says_it_ended() {
 
     let said = waiting.look().await.expect("it tells");
 
-    assert!(said.contains("has not happened by the routine's last day"));
+    assert!(said.contains("has not happened by the last day"));
     assert!(names(&waiting.desk.routines).is_empty());
 
     let mut late = Waiting::new(
@@ -1843,5 +1845,41 @@ async fn a_wait_whose_place_cannot_be_read_any_more_stops_and_says_so() {
             .expect("kept")
             .meta
             .enabled
+    );
+}
+
+#[tokio::test]
+async fn a_wait_that_cannot_be_read_on_its_last_look_says_it_ended_and_goes() {
+    let yesterday = Timestamp::now()
+        .to_zoned_datetime(TimeZone::system())
+        .date()
+        .yesterday()
+        .expect("a day");
+    let mut waiting = Waiting::new(json!({ "answer": "unreadable" }), Some(yesterday));
+    waiting.arrives("Sign in");
+
+    let said = waiting.look().await.expect("it tells");
+
+    assert!(said.contains("whether it happened is not known"), "{said}");
+    assert!(names(&waiting.desk.routines).is_empty());
+}
+
+#[tokio::test]
+async fn a_wait_whose_end_could_not_be_told_stays_and_tells_it_later() {
+    let mut waiting = Waiting::new(
+        json!({ "answer": "happened", "what": "답장이 왔어요" }),
+        None,
+    );
+    waiting.arrives("Hello Kim\nYes");
+    waiting.desk.pushed.close();
+
+    assert_eq!(waiting.look().await, None);
+
+    assert_eq!(names(&waiting.desk.routines), ["답장"]);
+    waiting.look().await;
+    assert_eq!(
+        waiting.model.asked().len(),
+        2,
+        "what was not told is looked at again"
     );
 }
