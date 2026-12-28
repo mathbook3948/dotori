@@ -351,6 +351,34 @@ pub(crate) fn asked(settings: &Settings) -> Asked {
     asked
 }
 
+/// What the connector that has the tool `tool` is now, in the settings at `settings` or as a
+/// script: where it goes and what it signs in with, but not which of its calls wait for the owner.
+/// It gives nothing for a tool no connector has, and nothing known when it cannot be read.
+pub(crate) fn connector_of(
+    settings: &Path,
+    scripts: &crate::script_connectors::ScriptConnectors,
+    tool: &str,
+) -> Option<String> {
+    let (first, _) = tool.split_once("__")?;
+    let has = |server: &crate::settings::RelaySettings| {
+        server
+            .servers()
+            .iter()
+            .any(|(name, _)| tool.starts_with(&format!("{name}__")))
+    };
+    let known = Settings::load(settings).ok().and_then(|settings| {
+        match settings.mcp.into_iter().find(has) {
+            Some(server) => serde_json::to_string(&crate::settings::RelaySettings {
+                ask: crate::settings::Ask::default(),
+                ..server
+            })
+            .ok(),
+            None => scripts.read_file_checked(first).ok().flatten(),
+        }
+    });
+    Some(known.unwrap_or_default())
+}
+
 /// Combines an active MCP `Asked` policy with the clamped ask policy of every non-colliding
 /// script connector in `listing`.
 pub(crate) fn asked_from_listing(

@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::check_tools::Mode;
 use crate::confirm::APP_WIDE;
+use crate::confirm::By;
 use crate::grants;
 use crate::grants::Uses;
 use crate::routines;
@@ -313,10 +314,16 @@ impl MainTools {
             input: Value::Object(fields).to_string(),
             ..call
         };
-        let allowed = Arc::new(Allowed {
+        leave
+            .asking
+            .ask(card, self.allowed_routine(), By::Routines)
+            .await
+    }
+
+    pub(super) fn allowed_routine(&self) -> Arc<dyn Toolbox> {
+        Arc::new(Allowed {
             tools: self.clone(),
-        });
-        leave.asking.ask(card, allowed).await
+        })
     }
 
     async fn granted(&self, draft: &Draft) -> Result<bool, String> {

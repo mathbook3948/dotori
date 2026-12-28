@@ -1276,3 +1276,210 @@ async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_co
     there.reply(model::CAME_LATE).await;
     assert_eq!(times(&ran), 1);
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_wait_again_after_a_restart_and_the_work_goes_on_once_the_owner_answers() {
+    let home = home("cards");
+    let (ran, command) = counted(&home, 0);
+    let model = model::start(Script {
+        command: command.clone(),
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    window.say("확인 명령 실행해 줘").await;
+    let card = window.asked_to_run(&command).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    let mut window = Window::open(&home).await;
+    assert_eq!(window.asked_to_run(&command).await, card);
+    window.decide(card, true).await;
+    window.reply(model::RAN).await;
+    assert_eq!(times(&ran), 1);
+
+    let mut window = Window::open(&home).await;
+    assert_eq!(window.asked_to_type().await, form);
+    window
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    window.reply(model::SECRET_KEPT).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_owner_allowed_before_dotori_stopped_does_not_run_again() {
+    let home = home("cards-ran");
+    let (ran, command) = counted(&home, 20);
+    let model = model::start(Script {
+        command: command.clone(),
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    let card = window.asked_to_run(&command).await;
+    window.decide(card, true).await;
+    until("the command starts", || times(&ran) == 1).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    Window::open(&home).await.reply(model::UNKNOWN).await;
+    assert_eq!(times(&ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waits_on_the_pc_that_runs_the_main_session_next() {
+    let first = home("cards-first");
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cards-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    assert_eq!(there.asked_to_type().await, form);
+    until("the card is on both PCs", || {
+        recorded(&later)
+            .iter()
+            .any(|line| line.contains("\"step\":\"asked\""))
+    })
+    .await;
+    signal(&running, "-STOP");
+    until("the main session moves", || holds_main(&later)).await;
+
+    there
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    there.reply(model::SECRET_KEPT).await;
+
+    there.say("할 일 루틴 만들어 줘").await;
+    let routine = there.asked_to_set_up("할 일").await;
+    signal(&running, "-CONT");
+    there.decide(routine, true).await;
+    there.reply(model::ROUTINE_ALLOWED).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
+    let first = home("cards-quit");
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let mut running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cards-quit-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    window
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    window.reply(model::SECRET_KEPT).await;
+    until("the secret is on both PCs", || {
+        rusqlite::Connection::open(later.join("data").join("vault.sqlite3"))
+            .and_then(|vault| {
+                vault.query_row(
+                    "SELECT count(*) FROM secrets WHERE name = 'secret:todoist'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+            })
+            .is_ok_and(|count| count == 1)
+    })
+    .await;
+    window.say("할 일 루틴 만들어 줘").await;
+    let card = window.asked_to_set_up("할 일").await;
+    assert_eq!(there.asked_to_set_up("할 일").await, card);
+    signal(&running, "-TERM");
+    running.daemon.wait().await.expect("ended");
+    until("the main session moves", || holds_main(&later)).await;
+
+    there.decide(card, true).await;
+    there.reply(model::ROUTINE_ALLOWED).await;
+}

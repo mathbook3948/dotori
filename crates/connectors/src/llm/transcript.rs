@@ -332,7 +332,7 @@ impl Builder {
                     self.notes.extend(next.map(Part::Note));
                 }
             }
-            Entry::Summarized { .. } => {}
+            Entry::Summarized { .. } | Entry::Card(_) => {}
             other => self.notes.push(Part::Note(note(other, zone))),
         }
     }
