@@ -49,6 +49,7 @@ import {
   SAMPLE_WRAP_ASK,
 } from "../src/link/sample";
 import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
+import { SHOWN_FIRST } from "../src/chat/follow";
 import { GLOW_MS } from "../src/chat/store";
 import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
@@ -1593,6 +1594,8 @@ type Frame = {
   readonly shown: boolean;
   readonly left: number;
   readonly lines: number;
+  readonly head: string;
+  readonly last: string;
 };
 
 async function filmed(page: Page): Promise<void> {
@@ -1602,7 +1605,8 @@ async function filmed(page: Page): Promise<void> {
     function look() {
       const list = document.querySelector('[data-testid="lines"]');
       if (list instanceof HTMLElement) {
-        const lines = list.querySelectorAll('[data-testid="line"]').length;
+        const said = list.querySelectorAll('[data-testid="line"]');
+        const lines = said.length;
         let shown = lines > 0;
         for (
           let node: HTMLElement | null = list;
@@ -1617,6 +1621,11 @@ async function filmed(page: Page): Promise<void> {
           shown,
           left: list.scrollHeight - list.clientHeight - list.scrollTop,
           lines,
+          head:
+            document.querySelector('[data-testid="head"]')?.textContent ?? "",
+          last:
+            said[lines - 1]?.querySelector('[data-testid="said"]')
+              ?.textContent ?? "",
         });
       }
       requestAnimationFrame(look);
@@ -1630,7 +1639,10 @@ function isFrame(value: unknown): value is Frame {
     typeof value === "object" &&
     value !== null &&
     typeof Reflect.get(value, "shown") === "boolean" &&
-    typeof Reflect.get(value, "left") === "number"
+    typeof Reflect.get(value, "left") === "number" &&
+    typeof Reflect.get(value, "lines") === "number" &&
+    typeof Reflect.get(value, "head") === "string" &&
+    typeof Reflect.get(value, "last") === "string"
   );
 }
 
@@ -1716,8 +1728,118 @@ test("lines the PC took while the link was down show in one step, never scrolled
   );
   expect(since.length).toBeGreaterThan(0);
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
-  expect(since.filter((frame) => frame.lines !== since[0]?.lines)).toEqual([]);
+  const grown = steps(since.map((frame) => frame.lines));
+  expect(grown).toEqual([SHOWN_FIRST, SHOWN_FIRST + 40]);
   expect(passed.size).toBeLessThan(2);
+}, 20_000);
+
+function steps<T>(values: readonly T[]): readonly T[] {
+  return values.filter((value, index) => value !== values[index - 1]);
+}
+
+async function toTopic(page: Page, row: string) {
+  await page.getByTestId("menu").click();
+  await page.getByTestId(row).click();
+  await page.getByTestId("places-shut").waitFor({ state: "attached" });
+  await Bun.sleep(300);
+}
+
+function seenThrough(frames: readonly Frame[]) {
+  return steps(
+    frames.map(
+      ({ head, last }) =>
+        `${head}: ${last.replaceAll("\u2060", "").slice(0, 3).trim()}`,
+    ),
+  );
+}
+
+test("another channel takes the place of the one shown in one step, with its name, at its latest line", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?channels=60&backlog=300",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const last = page.getByTestId("line").last();
+  await last.waitFor();
+  await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-row-trip");
+  await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-default");
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.left > 2)).toEqual([]);
+  expect(seenThrough(since)).toEqual([
+    "도토리: 300",
+    "가계부 앱 개발: 가계부",
+    "제주 여행: 제주",
+    "가계부 앱 개발: 가계부",
+    "도토리: 300",
+  ]);
+}, 20_000);
+
+test("a phone that starts again shows what it kept until the PC's newer lines come", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?keeps=290&backlog=300",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  await Bun.sleep(500);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(steps(since.map((frame) => frame.last.slice(0, 4)))).toEqual([
+    "290.",
+    "300.",
+  ]);
+  expect(
+    new Set(since.filter((frame) => frame.left > 2).map((frame) => frame.left))
+      .size,
+  ).toBeLessThan(2);
+}, 20_000);
+
+test("what the phone kept shows at its latest line with no PC in reach", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?keeps=60&away=1", {
+    scheme: "light",
+    scale: 1,
+  });
+  const last = page.getByTestId("line").last();
+  await last.waitFor();
+  expect(await last.textContent()).toContain("60.");
+  expect(await soon(() => inView(page, last))).toBe(true);
+  await page.getByTestId("composer").fill("안녕");
+  expect(await page.getByTestId("send").isDisabled()).toBe(true);
+}, 20_000);
+
+test("a phone the owner took away on a PC clears the conversation it kept", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?keeps=60&removed=1",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const lines = page.getByTestId("line");
+  expect(await soon(async () => (await lines.count()) === 0)).toBe(true);
+  await Bun.sleep(1500);
+  expect(await lines.count()).toBe(0);
+  expect(await page.getByTestId("talk-arriving").count()).toBe(0);
+  expect((await framesOf(page)).some((frame) => frame.lines > 0)).toBe(true);
 }, 20_000);
 
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {

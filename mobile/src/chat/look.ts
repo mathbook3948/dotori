@@ -370,7 +370,16 @@ function sheet(scheme: Scheme) {
     },
     lineArea: { flex: 1, justifyContent: "flex-end" },
     lineList: { flexGrow: 0, flexShrink: 1 },
-    unplaced: { opacity: 0 },
+    talks: { flex: 1 },
+    talk: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      justifyContent: "flex-end",
+    },
+    arriving: { opacity: 0 },
     lines: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
     ownerRow: {
       flexDirection: "row",

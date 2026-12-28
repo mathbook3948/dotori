@@ -16,6 +16,7 @@ import { Character } from "../character/Character";
 import { welcoming } from "../pc";
 import { HOME } from "../pc/code";
 import type { Step } from "../pc/store";
+import { liftSplash } from "../splash";
 import { palettes, spacing, useScheme } from "../theme";
 import { FaceSlot } from "./Flying";
 import { Greeting } from "./Greeting";
@@ -114,7 +115,7 @@ export function Welcome() {
   const greeting = step === "greeting";
 
   return (
-    <View ref={root} style={styles.screen}>
+    <View ref={root} style={styles.screen} onLayout={liftSplash}>
       {greeting ? (
         <Greeting
           again={again}

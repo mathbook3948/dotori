@@ -20,6 +20,7 @@ use dotori_link::KEY;
 use dotori_link::hex;
 use dotori_link::unhex;
 use dotori_link::wire;
+use dotori_link::wire::Admit;
 use dotori_link::wire::Line;
 use dotori_link::wire::Refused;
 use dotori_link::wire::Start;
@@ -175,15 +176,17 @@ impl Hub {
                 let book = hub.book();
                 let took = AtomicBool::new(false);
                 let admit = |key: &[u8; KEY], start: &Start| match start {
-                    Start::Link => book.find(&hex(key)).is_some(),
+                    Start::Link if book.find(&hex(key)).is_some() => Admit::Yes,
+                    Start::Link if book.removed.contains(&hex(key)) => Admit::Removed,
+                    Start::Link => Admit::No,
                     Start::Join(_) => {
                         if book.removed.contains(&hex(key))
                             || hub.joining.swap(true, Ordering::SeqCst)
                         {
-                            return false;
+                            return Admit::No;
                         }
                         took.store(true, Ordering::SeqCst);
-                        true
+                        Admit::Yes
                     }
                 };
                 let answered = wire::answer(
@@ -224,7 +227,7 @@ impl Hub {
                             hub.mark(&key, LinkState::OtherVersion, None);
                         }
                     }
-                    Err(Refused::Failed(_)) => {}
+                    Err(Refused::Removed | Refused::Failed(_)) => {}
                 }
             });
         }
@@ -333,7 +336,7 @@ impl Hub {
                 self.mark(key, LinkState::OtherVersion, None);
                 return false;
             }
-            Err(Refused::Failed(_)) => return false,
+            Err(Refused::Removed | Refused::Failed(_)) => return false,
         };
         let dialer = self.config.identity.public;
         Arc::clone(self).take(line, dialer).await;

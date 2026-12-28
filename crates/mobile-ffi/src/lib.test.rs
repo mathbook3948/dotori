@@ -187,6 +187,23 @@ async fn a_phone_that_never_joined_is_refused() {
     assert!(matches!(opened, Err(LinkError::Refused { .. })));
 }
 
+#[tokio::test]
+async fn a_phone_the_owner_took_away_is_told_so() {
+    let pc = pc().await;
+    let phone = phone();
+    let joined = join(phone.clone(), pc.code(vec![pc.address()]))
+        .await
+        .expect("joined");
+    let key = hex(&read_key(&phone.key).expect("key").public);
+    pc.keep
+        .edit_book(&mut |book| book.remove(&key))
+        .expect("written");
+
+    let opened = open(phone, joined.public_key, vec![joined.address]).await;
+
+    assert!(matches!(opened, Err(LinkError::Removed)));
+}
+
 #[test]
 fn a_new_device_is_named_by_its_own_key() {
     let one = new_device(String::from("Phone")).expect("device");
@@ -230,6 +247,24 @@ fn a_reply_crosses_as_the_blocks_a_window_draws() {
             },
         ])
     );
+}
+
+#[test]
+fn words_the_phone_seals_open_with_the_same_seal_and_place_alone() {
+    let text = String::from;
+    let seal = new_seal().expect("seal");
+    let sealed = seal_words(seal.clone(), text("work"), text("dentist at three")).expect("sealed");
+    assert!(!sealed.contains("dentist"));
+    assert_eq!(
+        open_words(seal.clone(), text("work"), sealed.clone()),
+        Some(text("dentist at three")),
+    );
+    assert_eq!(open_words(seal, text("trip"), sealed.clone()), None);
+    assert_eq!(
+        open_words(new_seal().expect("seal"), text("work"), sealed),
+        None
+    );
+    assert_eq!(seal_words(text("short"), text("work"), text("words")), None);
 }
 
 #[test]

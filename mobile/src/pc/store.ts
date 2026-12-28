@@ -34,7 +34,9 @@ const HEAD_START_MS = 800;
 
 type Dialed =
   | (Extract<Opened, { readonly kind: "opened" }> & { readonly key: string })
-  | Extract<Opened, { readonly kind: "failed" }>;
+  | (Extract<Opened, { readonly kind: "failed" }> & {
+      readonly removed: boolean;
+    });
 
 const STARTING: Connection = {
   phase: "starting",
@@ -60,6 +62,7 @@ export function connectionStore(
   let attempt = 0;
   let running = false;
   let round = 0;
+  let forgotten = false;
   let stopping: ReturnType<typeof setTimeout> | null = null;
 
   function change(next: Connection) {
@@ -85,8 +88,15 @@ export function connectionStore(
     }
   }
 
+  function tellNothingSaid() {
+    tell({ kind: "recalling" });
+    tell({ kind: "topics", list: [], defaultUnread: false });
+    tell({ kind: "recalled" });
+  }
+
   function attach(opened: Link) {
     wait();
+    forgotten = false;
     letGo();
     current = opened;
     attempt = 0;
@@ -103,8 +113,11 @@ export function connectionStore(
   function letGo() {
     unhear?.();
     unhear = null;
-    current?.close();
-    current = null;
+    if (current !== null) {
+      current.close();
+      current = null;
+      tell({ kind: "closed" });
+    }
   }
 
   function know(next: readonly Pc[]) {
@@ -150,6 +163,7 @@ export function connectionStore(
       let left = known.length;
       let why: JoinFailure | null = null;
       let done = false;
+      let removed = false;
       let waiting: ReturnType<typeof setTimeout> | null = null;
 
       function finish(dialed: Dialed) {
@@ -171,12 +185,15 @@ export function connectionStore(
           }
           return;
         }
-        if (why !== WAITS_IT_OUT) {
+        if (opened.kind === "removed") {
+          removed = true;
+          why = WAITS_IT_OUT;
+        } else if (why !== WAITS_IT_OUT) {
           why = opened.why;
         }
         callOthers();
         if (left === 0 && !done) {
-          finish({ kind: "failed", why: why ?? WAITS_IT_OUT });
+          finish({ kind: "failed", why: why ?? WAITS_IT_OUT, removed });
         }
       }
 
@@ -192,7 +209,7 @@ export function connectionStore(
       }
 
       if (first === undefined) {
-        finish({ kind: "failed", why: WAITS_IT_OUT });
+        finish({ kind: "failed", why: WAITS_IT_OUT, removed });
         return;
       }
       waiting = setTimeout(callOthers, headStart);
@@ -223,11 +240,27 @@ export function connectionStore(
       attach(opened.link);
       return;
     }
+    if (opened.removed && !forgotten) {
+      forgotten = true;
+      tellNothingSaid();
+      await pairing.forget().catch(() => {});
+      if (mine !== round || !running) {
+        return;
+      }
+    }
     if (opened.why === WAITS_IT_OUT) {
       lost();
       return;
     }
     change({ ...state, phase: "stuck", blocked: opened.why });
+  }
+
+  function recall(topic?: string | null): boolean {
+    const events = pairing.recall(topic);
+    for (const event of events ?? []) {
+      tell(event);
+    }
+    return events !== null;
   }
 
   async function start() {
@@ -247,6 +280,9 @@ export function connectionStore(
       return;
     }
     known = kept;
+    if (!recall()) {
+      tellNothingSaid();
+    }
     change({ ...state, phase: "connecting", pc });
     await connect();
   }
@@ -368,6 +404,7 @@ export function connectionStore(
       watched: (watched, topic) => current?.watched(watched, topic) ?? false,
       notices: (stays, push) => current?.notices(stays, push) ?? false,
       openTopic: (topic) => current?.openTopic(topic) ?? false,
+      recall,
       addTopic: (name) => current?.addTopic(name) ?? false,
       removeTopic: (id) => current?.removeTopic(id) ?? false,
       close() {

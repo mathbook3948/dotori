@@ -69,7 +69,23 @@ import {
   VaultNote,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
-import { DEVICE, deviceOf, PC, pcsOf, SEAL, sealOf, type Vault } from "./vault";
+import {
+  NO_SHELF,
+  sealedDrawer,
+  shelfOver,
+  type Drawer,
+  type Shelf,
+} from "./shelf";
+import {
+  DEVICE,
+  deviceOf,
+  PC,
+  pcsOf,
+  SEAL,
+  sealOf,
+  SHELF,
+  type Vault,
+} from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -1660,28 +1676,69 @@ export function decideLine(id: number, ok: boolean): string {
   return JSON.stringify({ kind: "decide", id, ok });
 }
 
-export function rustLink(line: WindowLine, read: Read): Link {
+type Naming = (event: LinkEvent) => LinkEvent;
+
+function naming(): Naming {
+  const times = new Map<string, number>();
+  function named(event: LinkEvent): LinkEvent {
+    if (event.kind === "from") {
+      return { ...event, event: named(event.event) };
+    }
+    if (event.kind !== "line") {
+      return event;
+    }
+    const said = `${String(event.line.at)}-${event.line.speaker}`;
+    const nth = (times.get(said) ?? 0) + 1;
+    times.set(said, nth);
+    const id = nth === 1 ? said : `${said}-${String(nth)}`;
+    return { ...event, line: { ...event.line, id } };
+  }
+  return named;
+}
+
+export function recalledFrom(
+  lines: readonly string[],
+  read: Read,
+): readonly LinkEvent[] {
+  const named = naming();
+  return [
+    { kind: "recalling" },
+    ...lines.flatMap((line) => {
+      const event = heardEvent(line, "", read);
+      return event === null ? [] : [named(event)];
+    }),
+    { kind: "recalled" },
+  ];
+}
+
+export function rustLink(
+  line: WindowLine,
+  read: Read,
+  shelf: Shelf = NO_SHELF,
+): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
-  let count = 0;
+  let named = naming();
   let reading = false;
 
   async function hear() {
+    shelf.begin();
     for (
       let heard = await line.next();
       heard !== undefined;
       heard = await line.next()
     ) {
-      const event = heardEvent(heard, String(count + 1), read);
+      const event = heardEvent(heard, "", read);
       if (event === null) {
         continue;
       }
-      if (event.kind === "line") {
-        count += 1;
-      } else if (event.kind === "again") {
-        count = 0;
+      if (event.kind === "again") {
+        named = naming();
+        shelf.begin();
       }
+      shelf.hear(heard, event);
+      const told = named(event);
       for (const receive of receivers) {
-        receive(event);
+        receive(told);
       }
     }
     for (const receive of receivers) {
@@ -1811,6 +1868,7 @@ export function rustLink(line: WindowLine, read: Read): Link {
     openTopic(topic) {
       return line.say(openTopicLine(topic));
     },
+    recall: () => false,
     addTopic(name) {
       return line.say(addTopicLine(name));
     },
@@ -1846,6 +1904,16 @@ export type RustCalls = {
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
   readonly newSeal: () => string;
+  readonly sealWords: (
+    seal: string,
+    place: string,
+    words: string,
+  ) => string | undefined;
+  readonly openWords: (
+    seal: string,
+    place: string,
+    sealed: string,
+  ) => string | undefined;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -1854,21 +1922,73 @@ const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
   ["Refused", "refused"],
 ]);
 
+function tagOf(thrown: unknown): unknown {
+  return typeof thrown === "object" && thrown !== null
+    ? field(thrown, "tag")
+    : null;
+}
+
 export function failureOf(thrown: unknown): JoinFailure {
-  const tag =
-    typeof thrown === "object" && thrown !== null ? field(thrown, "tag") : null;
-  return FAILURES.get(tag) ?? "failed";
+  return FAILURES.get(tagOf(thrown)) ?? "failed";
+}
+
+function wasRemoved(thrown: unknown): boolean {
+  return tagOf(thrown) === "Removed";
 }
 
 export function rustPairing(
   calls: RustCalls,
   vault: Vault,
+  files: Drawer,
   name: string,
 ): Pairing {
   let made: Promise<Device> | null = null;
+  let shelf = NO_SHELF;
   const read: Read = (text) => blocksOf(calls.blocks(text));
 
+  async function sealFor(name: string): Promise<string> {
+    const written = sealOf(await vault.read(name));
+    if (written !== null) {
+      return written;
+    }
+    const fresh = calls.newSeal();
+    await vault.write(name, fresh);
+    return fresh;
+  }
+
+  async function openShelf() {
+    if (shelf !== NO_SHELF) {
+      return;
+    }
+    try {
+      const seal = await sealFor(SHELF);
+      shelf = shelfOver(
+        sealedDrawer(files, {
+          seal: (place, words) => calls.sealWords(seal, place, words),
+          open: (place, sealed) => calls.openWords(seal, place, sealed),
+        }),
+      );
+    } catch {
+      shelf = NO_SHELF;
+    }
+  }
+
+  async function forgetShelf() {
+    shelf.close();
+    for (const name of files.names()) {
+      files.forget(name);
+    }
+    shelf = NO_SHELF;
+    await vault.forget(SHELF);
+  }
+
+  async function startShelfOver() {
+    await forgetShelf();
+    await openShelf();
+  }
+
   async function startOver() {
+    await forgetShelf();
     await vault.forget(PC);
     await vault.forget(DEVICE);
     await vault.forget(SEAL);
@@ -1903,7 +2023,11 @@ export function rustPairing(
         await startOver();
         return [];
       }
-      return written === null ? [] : pcsOf(await vault.read(PC));
+      const pcs = written === null ? [] : pcsOf(await vault.read(PC));
+      if (pcs.length > 0) {
+        await openShelf();
+      }
+      return pcs;
     },
     async keep(pcs) {
       await vault.write(PC, JSON.stringify(pcs));
@@ -1914,6 +2038,7 @@ export function rustPairing(
         const joined = await calls.join(fresh, code);
         await vault.write(DEVICE, JSON.stringify(fresh));
         made = Promise.resolve(fresh);
+        await startShelfOver();
         return {
           kind: "joined",
           pc: {
@@ -1926,24 +2051,24 @@ export function rustPairing(
         return { kind: "failed", why: failureOf(thrown) };
       }
     },
-    async seal() {
-      const kept = sealOf(await vault.read(SEAL));
-      if (kept !== null) {
-        return kept;
-      }
-      const fresh = calls.newSeal();
-      await vault.write(SEAL, fresh);
-      return fresh;
+    seal: () => sealFor(SEAL),
+    forget: startShelfOver,
+    recall(topic) {
+      const lines = shelf.recall(topic);
+      return lines === null ? null : recalledFrom(lines, read);
     },
     async open(pc) {
       try {
         const line = await calls.open(await me(), pc.key, [...pc.addresses]);
         return {
           kind: "opened",
-          link: rustLink(line, read),
+          link: rustLink(line, read, shelf),
           address: line.address(),
         };
       } catch (thrown) {
+        if (wasRemoved(thrown)) {
+          return { kind: "removed" };
+        }
         return { kind: "failed", why: failureOf(thrown) };
       }
     },
