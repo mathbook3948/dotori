@@ -8,6 +8,7 @@ export type Going = {
   readonly took: string | null;
   readonly ink: Ink;
   readonly running: boolean;
+  readonly stoppable: boolean;
 };
 
 export type Row = {
@@ -37,24 +38,46 @@ function endOf(job: Job, now: JobNow | undefined): JobEnd | null {
   return job.ended;
 }
 
-export function going(job: Job, now: JobNow | undefined, at: number): Going {
+function endedWord(end: JobEnd): string {
+  if (end.finished) {
+    return words.jobFinished;
+  }
+  return end.stopped === true ? words.jobStopped : words.jobFailed;
+}
+
+export function going(
+  job: Job,
+  now: JobNow | undefined,
+  at: number,
+  stopping = false,
+): Going {
   const end = endOf(job, now);
   if (end !== null) {
     return {
-      said: end.finished ? words.jobFinished : words.jobFailed,
+      said: endedWord(end),
       took: now === undefined ? null : clock(end.at - now.started),
-      ink: end.finished ? "muted" : "danger",
+      ink: end.finished || end.stopped === true ? "muted" : "danger",
       running: false,
+      stoppable: false,
     };
   }
   if (now === undefined) {
-    return { said: words.jobWaiting, took: null, ink: "muted", running: false };
+    return {
+      said: stopping ? words.jobStopping : words.jobWaiting,
+      took: null,
+      ink: "muted",
+      running: false,
+      stoppable: !stopping,
+    };
   }
   return {
-    said: now.steps.at(-1)?.said ?? words.jobStarted,
+    said: stopping
+      ? words.jobStopping
+      : (now.steps.at(-1)?.said ?? words.jobStarted),
     took: clock(at - now.started),
     ink: "muted",
     running: true,
+    stoppable: !stopping,
   };
 }
 
@@ -94,9 +117,9 @@ export function timeline(job: Job, now: JobNow | undefined): readonly Row[] {
       : [
           {
             id: "ended",
-            said: end.finished ? words.jobFinished : words.jobFailed,
+            said: endedWord(end),
             when: now === undefined ? null : clock(end.at - started),
-            ink: end.finished ? "text" : "danger",
+            ink: end.finished || end.stopped === true ? "text" : "danger",
           },
         ];
   return [

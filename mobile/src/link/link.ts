@@ -540,7 +540,11 @@ export type Seat = {
   readonly pusher: Pusher;
 };
 
-export type JobEnd = { readonly at: number; readonly finished: boolean };
+export type JobEnd = {
+  readonly at: number;
+  readonly finished: boolean;
+  readonly stopped?: boolean;
+};
 
 export type Job = {
   readonly id: string;
@@ -677,6 +681,7 @@ export type Link = {
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: (topic?: string | null) => boolean;
+  readonly stopJob: (id: string) => boolean;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,

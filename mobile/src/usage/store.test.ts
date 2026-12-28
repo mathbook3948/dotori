@@ -15,6 +15,7 @@ function counting() {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen: () => false,
     nextFrame: () => false,

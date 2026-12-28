@@ -122,10 +122,21 @@ function sheet(scheme: Scheme) {
     },
     job: {
       ...card,
-      flexDirection: "row",
-      alignItems: "flex-start",
       backgroundColor: palette.surface,
     },
+    jobOpen: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: spacing.md,
+    },
+    jobActions: { flexDirection: "row" },
+    jobStopButton: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    jobStopText: { color: palette.text, ...typography.body, fontWeight: 500 },
     jobMark: { marginTop: spacing.ring },
     jobWords: { flex: 1, gap: spacing.xs },
     jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },

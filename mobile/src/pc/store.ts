@@ -329,6 +329,7 @@ export function connectionStore(
         current?.say(text, quote, carried, id, topic) ?? false,
       decide: (id, ok) => current?.decide(id, ok) ?? false,
       retry: (topic) => current?.retry(topic) ?? false,
+      stopJob: (id) => current?.stopJob(id) ?? false,
       answerForm: (id, values) => current?.answerForm(id, values) ?? false,
       watchScreen: () => current?.watchScreen() ?? false,
       nextFrame: () => current?.nextFrame() ?? false,

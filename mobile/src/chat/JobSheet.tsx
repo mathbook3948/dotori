@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
+import { tick } from "../feel";
 import type { Job, JobNow } from "../link/link";
 import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
@@ -14,12 +15,14 @@ import { chat } from ".";
 export function JobSheet({
   job,
   now,
+  stopping,
   clock,
   styles,
   scheme,
 }: {
   readonly job: Job;
   readonly now: JobNow | undefined;
+  readonly stopping: boolean;
   readonly clock: number;
   readonly styles: Look;
   readonly scheme: Scheme;
@@ -27,9 +30,14 @@ export function JobSheet({
   const palette = palettes[scheme];
   const id = useId();
   const close = () => chat.closeJob(job.id);
-  const state = going(job, now, clock);
+  const state = going(job, now, clock, stopping);
   const said =
     state.took === null ? state.said : `${state.said} (${state.took})`;
+
+  function stop() {
+    tick();
+    chat.stopJob(job.id);
+  }
 
   return (
     <Sheet id={id} testID="job-sheet" onClose={close}>
@@ -51,6 +59,16 @@ export function JobSheet({
               {keptTogether(said)}
             </Text>
           </View>
+          {state.stoppable ? (
+            <Pressable
+              testID="job-sheet-stop"
+              accessibilityRole="button"
+              onPress={stop}
+              style={styles.jobStopButton}
+            >
+              <Text style={styles.jobStopText}>{words.jobStop}</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             testID="job-close"
             accessibilityRole="button"

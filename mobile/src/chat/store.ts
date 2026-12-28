@@ -119,6 +119,18 @@ function withoutJob(
   return next;
 }
 
+function withoutStopping(
+  stopping: ReadonlySet<string>,
+  id: string,
+): ReadonlySet<string> {
+  if (!stopping.has(id)) {
+    return stopping;
+  }
+  const next = new Set(stopping);
+  next.delete(id);
+  return next;
+}
+
 function formId(id: number): string {
   return `form-${String(id)}`;
 }
@@ -185,6 +197,7 @@ export type Chat = {
   readonly pictures: ReadonlyMap<string, string>;
   readonly rooms: ReadonlyMap<string, Room | null>;
   readonly jobs: ReadonlyMap<string, JobNow>;
+  readonly stoppingJobs: ReadonlySet<string>;
   readonly opened: string | null;
   readonly clock: number;
   readonly topic: string | null;
@@ -235,6 +248,7 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
+  readonly stopJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
@@ -257,6 +271,7 @@ const EMPTY: Chat = {
   pictures: new Map(),
   rooms: new Map(),
   jobs: new Map(),
+  stoppingJobs: new Set(),
   opened: null,
   clock: 0,
   topic: null,
@@ -423,6 +438,7 @@ export function chatStore(
           card.id === id ? { ...known, job: next } : card,
         ),
         jobs,
+        stoppingJobs: withoutStopping(chat.stoppingJobs, job.id),
         clock: pcClock(),
       });
       return;
@@ -435,14 +451,22 @@ export function chatStore(
     change({
       ...chat,
       cards,
+      stoppingJobs: withoutStopping(chat.stoppingJobs, job.id),
       clock: pcClock(),
     });
   }
 
   function heardJob(news: JobNow) {
+    const prior = chat.jobs.get(news.id);
+    const restarted = prior !== undefined && news.started > prior.started;
+    const stoppingJobs =
+      news.ended !== null || restarted
+        ? withoutStopping(chat.stoppingJobs, news.id)
+        : chat.stoppingJobs;
     change({
       ...chat,
       jobs: new Map([...chat.jobs, [news.id, news]]),
+      stoppingJobs,
       clock: pcClock(),
     });
   }
@@ -752,6 +776,16 @@ export function chatStore(
       if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
+    },
+    stopJob(id) {
+      if (chat.stoppingJobs.has(id) || !link.stopJob(id)) {
+        return;
+      }
+      change({
+        ...chat,
+        stoppingJobs: new Set([...chat.stoppingJobs, id]),
+        clock: pcClock(),
+      });
     },
     openTopic(topic) {
       if (topic === chat.topic) {

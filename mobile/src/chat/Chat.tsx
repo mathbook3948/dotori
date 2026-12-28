@@ -279,6 +279,7 @@ function ChatOverlays({
   siding,
   openedJob,
   jobs,
+  stoppingJobs,
   clock,
   held,
   looked,
@@ -294,6 +295,7 @@ function ChatOverlays({
   readonly siding: Siding;
   readonly openedJob: Job | undefined;
   readonly jobs: ReadonlyMap<string, JobNow>;
+  readonly stoppingJobs: ReadonlySet<string>;
   readonly clock: number;
   readonly held: Held | null;
   readonly looked: Looked | null;
@@ -322,6 +324,7 @@ function ChatOverlays({
         <JobSheet
           job={openedJob}
           now={jobs.get(openedJob.id)}
+          stopping={stoppingJobs.has(openedJob.id)}
           clock={clock}
           styles={styles}
           scheme={scheme}
@@ -491,6 +494,7 @@ export function Chat() {
     pictures,
     rooms,
     jobs,
+    stoppingJobs,
     opened,
     clock,
     topic,
@@ -737,6 +741,7 @@ export function Chat() {
         siding={siding}
         openedJob={openedJob}
         jobs={jobs}
+        stoppingJobs={stoppingJobs}
         clock={clock}
         held={held}
         looked={looked}
