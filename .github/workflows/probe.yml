@@ -1,0 +1,48 @@
+name: probe
+on:
+  push:
+    branches: [claude/project-thread-4n9rpp]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache_save: false
+          version: 2026.12.10
+          install_args: rust ast-grep cargo-deny cargo-nextest
+      - shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - shell: bash
+        run: cargo test -p dotori -p dotori-memory --no-run --locked
+      - shell: bash
+        run: |
+          set +e
+          export LATE=0
+          (for i in 1 2 3; do cargo nextest run -p dotori-memory -p dotori --locked -E 'not (binary(e2e) | binary(desktop))' > load$i.txt 2>&1; done; touch done) &
+          sleep 5
+          n=0
+          while [ ! -f done ] && [ $n -lt 60 ]; do
+            n=$((n+1))
+            for lane in 1 2 3; do cargo nextest run -p dotori --test e2e --locked --no-capture -E 'test(/two_pcs_dotori_0_1_6/)' > run-$n-$lane.txt 2>&1 & pids[$lane]=$!; done
+            wait ${pids[1]} ${pids[2]} ${pids[3]}
+          done
+          grep -c . /dev/null
+          for f in run-*.txt; do
+            if grep -q "panicked" $f; then r=FAIL; else r=ok; fi
+            echo "=== $f $r $(grep -oE 'finished in [0-9.]+s' $f)"
+            grep -E "PROBE|MOVES|\"main\"|panicked|in time$|daemon keeps" $f | cut -c1-220
+          done

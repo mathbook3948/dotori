@@ -911,8 +911,10 @@ pub(crate) async fn serve(
             .map_err(|error| error.to_string())?;
         handoff.serve(Some(agent.returns()));
         route.retries_to(agent.retries());
+        route.takeovers_to(agent.takeovers()).await;
         *forget_agent.lock().expect("unpoisoned") = Some(agent.forgets());
         if linked.is_some() {
+            eprintln!("PROBE {} this", dotori_core::clock::now_ms() % 100_000);
             eprintln!("dotori: this PC runs the assistant now");
         }
         let ended = tokio::select! {
@@ -930,14 +932,14 @@ pub(crate) async fn serve(
                 agent.shutdown().await;
                 handoff.stop_all();
             }
-            Ended::Lost => agent.hand_off().await,
+            Ended::Lost => route.leave(agent.hand_off().await).await,
         }
         asking.lapse_waiting();
         forms.lapse_waiting();
         desktops.forget_allowed();
         match ended {
             Ended::Stopped(stopped) => break stopped,
-            Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
+            Ended::Lost => { eprintln!("PROBE {} another", dotori_core::clock::now_ms() % 100_000); eprintln!("dotori: another PC runs the assistant now") }
         }
     };
     if let Err(error) = store.close_door(&door) {

@@ -106,6 +106,7 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             result,
             ack,
         } => on_returned_late(state, &topic, call, result, ack),
+        Event::TakenOver { left, ack } => on_taken_over(state, left, ack),
         Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
@@ -931,10 +932,12 @@ fn call(state: &mut AgentState, topic: &Option<String>, gather: Option<GatherId>
 }
 
 mod deliveries;
+mod left;
 mod sub_sessions;
 
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;
+use left::on_taken_over;
 use sub_sessions::on_returned;
 use sub_sessions::on_sub_session_done;
 

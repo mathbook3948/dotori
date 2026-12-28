@@ -1,0 +1,122 @@
+use crate::agent::cut::called;
+use crate::agent::state::TopicState;
+use crate::conversation::Action;
+use crate::conversation::Entry;
+use crate::conversation::ThreadRef;
+use crate::message::Address;
+
+/// A turn an agent stopped in the middle of: what it heard, did and said since the last turn
+/// that ended. An agent on another PC goes on with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    pub topic: Option<String>,
+    /// What the thread handles in `entries` stand for, in order.
+    pub threads: Vec<Address>,
+    /// `answered` of a reply counts from the first of these.
+    pub entries: Vec<Entry>,
+}
+
+impl Left {
+    pub(crate) fn of(topic: &Option<String>, ts: &TopicState) -> Self {
+        let start = turn_start(&ts.conversation);
+        let turn = &ts.conversation[start..];
+        let goes = |entry: &Entry| {
+            !matches!(entry, Entry::Summarized { .. } | Entry::ChannelEnded { .. })
+        };
+        let entries = turn
+            .iter()
+            .filter(|entry| goes(entry))
+            .cloned()
+            .map(|entry| match entry {
+                Entry::Acted {
+                    actions,
+                    answered,
+                    trace,
+                } => Entry::Acted {
+                    actions,
+                    answered: turn[..answered.saturating_sub(start)]
+                        .iter()
+                        .filter(|entry| goes(entry))
+                        .count(),
+                    trace,
+                },
+                entry => entry,
+            })
+            .collect();
+        Self {
+            topic: topic.clone(),
+            threads: ts.threads.addresses().to_vec(),
+            entries,
+        }
+    }
+}
+
+/// Where the last turn begins. A reply that made calls, or whose words did not go out, does not
+/// end a turn.
+fn turn_start(conversation: &[Entry]) -> usize {
+    let mut open = false;
+    for (index, entry) in conversation.iter().enumerate().rev() {
+        match entry {
+            Entry::DeliveryFailed { .. } => open = true,
+            Entry::Acted {
+                actions, answered, ..
+            } => {
+                if !open && !actions.iter().any(|action| called(action).is_some()) {
+                    let unread = conversation[(*answered).min(index)..index]
+                        .iter()
+                        .position(|entry| {
+                            matches!(
+                                entry,
+                                Entry::Heard { .. } | Entry::SubSessionReturned { .. }
+                            )
+                        });
+                    return unread.map_or(index + 1, |unread| (*answered).min(index) + unread);
+                }
+                open = false;
+            }
+            _ => {}
+        }
+    }
+    0
+}
+
+/// `entry` with each thread handle put through `thread`.
+pub(super) fn rethreaded(entry: Entry, thread: impl Fn(ThreadRef) -> ThreadRef) -> Entry {
+    let action = |action| match action {
+        Action::Say {
+            thread: to,
+            content,
+            privately,
+        } => Action::Say {
+            thread: thread(to),
+            content,
+            privately,
+        },
+        action => action,
+    };
+    match entry {
+        Entry::Heard { thread: on, message } => Entry::Heard {
+            thread: thread(on),
+            message,
+        },
+        Entry::Acted {
+            actions,
+            answered,
+            trace,
+        } => Entry::Acted {
+            actions: actions.into_iter().map(action).collect(),
+            answered,
+            trace,
+        },
+        Entry::DeliveryFailed {
+            thread: to,
+            text,
+            detail,
+        } => Entry::DeliveryFailed {
+            thread: thread(to),
+            text,
+            detail,
+        },
+        entry => entry,
+    }
+}

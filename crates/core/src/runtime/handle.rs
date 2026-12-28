@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::AgentState;
 use crate::agent::Event;
+use crate::agent::Left;
 use crate::agent::heard_once;
 use crate::conversation::Entry;
 use crate::record::RecordError;
@@ -33,7 +34,7 @@ static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug)]
 pub struct Agent {
     tx: mpsc::Sender<Event>,
-    done: JoinHandle<()>,
+    done: JoinHandle<Vec<Left>>,
     acks: Acks,
 }
 
@@ -105,8 +106,16 @@ impl Agent {
 
     /// Stops like `shutdown`, for when the main session moves to another PC: sub-sessions still
     /// running are not recorded as stopped, since whoever runs them passes their results on.
-    pub async fn hand_off(self) {
-        self.stop(true).await;
+    /// Gives the turns the model did not have its say in, for the agent on the PC that runs the
+    /// main session next to go on with.
+    #[must_use]
+    pub async fn hand_off(self) -> Vec<Left> {
+        self.stop(true).await
+    }
+
+    /// Where turns come in that an agent on another PC left unfinished.
+    pub fn takeovers(&self) -> Takeovers {
+        Takeovers(self.returns())
     }
 
     /// Where results of sub-sessions this agent did not start itself come in, such as one
@@ -132,12 +141,12 @@ impl Agent {
         }
     }
 
-    async fn stop(mut self, handing_off: bool) {
+    async fn stop(mut self, handing_off: bool) -> Vec<Left> {
         let _ = self.tx.send(Event::Shutdown { handing_off }).await;
-        if let Err(error) = (&mut self.done).await
-            && error.is_panic()
-        {
-            panic::resume_unwind(error.into_panic());
+        match (&mut self.done).await {
+            Ok(left) => left,
+            Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
+            Err(_) => Vec::new(),
         }
     }
 }
@@ -205,6 +214,17 @@ impl Returns {
             Ok(false) => Delivered::NotOpen,
             Err(_) => Delivered::Gone,
         }
+    }
+}
+
+/// Takes turns that an agent on another PC left unfinished into a running agent, which goes on
+/// with them.
+#[derive(Clone, Debug)]
+pub struct Takeovers(Returns);
+
+impl Takeovers {
+    pub async fn take(&self, left: Left) -> Delivered {
+        self.0.hand_in(|ack| Event::TakenOver { left, ack }).await
     }
 }
 

@@ -216,7 +216,7 @@ async fn the_main_session_names_this_pc_as_its_host() {
 #[tokio::test]
 async fn alone_this_pc_always_runs_the_main_session() {
     gained(None).await;
-    assert!(still_main(None).is_ok());
+    assert!(still_main(None));
     let lost = tokio::time::timeout(std::time::Duration::from_millis(50), lost(None)).await;
     assert!(lost.is_err());
 }

@@ -5,6 +5,7 @@ use crate::agent::ids::GatherId;
 use crate::agent::ids::SubSessionId;
 use crate::agent::ids::SummaryId;
 use crate::agent::ids::ToolRunId;
+use crate::agent::left::Left;
 use crate::channel::ChannelError;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -109,6 +110,12 @@ pub(crate) enum Event {
         topic: Option<String>,
         call: ToolCallId,
         result: Result<ToolOutput, ToolError>,
+        ack: u64,
+    },
+    /// A turn the agent on another PC left unfinished when the main session moved here. That PC
+    /// recorded it already.
+    TakenOver {
+        left: Left,
         ack: u64,
     },
     /// Records the owner erased, which must leave the conversation too.

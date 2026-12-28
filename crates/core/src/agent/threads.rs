@@ -22,6 +22,11 @@ impl Threads {
         thread
     }
 
+    /// Every address heard from, in the order of their handles.
+    pub(crate) fn addresses(&self) -> &[Address] {
+        &self.addresses
+    }
+
     pub(crate) fn resolve(&self, thread: ThreadRef) -> Option<&Address> {
         self.addresses.get(thread.get() as usize)
     }
