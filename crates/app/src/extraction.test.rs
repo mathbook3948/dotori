@@ -1231,6 +1231,146 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
     assert!(next.by_tidying);
 }
 
+fn told(text: &str, said: &str, from: i64, about: &str) -> NewFact {
+    NewFact {
+        text: text.to_owned(),
+        valid_from_ms: from,
+        source: FactSource::Extracted,
+        about: vec![dotori_memory::EntityName {
+            kind: String::from("thing"),
+            name: about.to_owned(),
+        }],
+        mentions: Vec::new(),
+        evidence: vec![said.to_owned()],
+        style: fact_style::STYLE,
+    }
+}
+
+fn changes_by_time(request: &TaskRequest) -> String {
+    let facts: Vec<(&str, &str)> = request
+        .input
+        .split("<fact id=\"")
+        .skip(1)
+        .filter_map(|fact| {
+            let (id, rest) = fact.split_once('"')?;
+            let (from, _) = rest.strip_prefix(" from=\"")?.split_once('"')?;
+            Some((id, from))
+        })
+        .collect();
+    let changes = match facts.as_slice() {
+        [(a, first), (b, second)] if first < second => json!([{ "older": a, "newer": b }]),
+        [(a, first), (b, second)] if first > second => json!([{ "older": b, "newer": a }]),
+        _ => json!([]),
+    };
+    json!({ "merges": [], "changes": changes, "passes": [] }).to_string()
+}
+
+#[tokio::test]
+async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier_round() {
+    let mut setup = Setup::new();
+    let first = setup.owner("독서 모임 회원 명단에 7명 있어").await;
+    let second = setup.owner("한 명 늘어서 이제 8명이야").await;
+    let at = i64::try_from(AT_MS).expect("small");
+    let mut ids = Vec::new();
+    for fact in [
+        told(
+            "독서 모임 회원 명단에 7명이 있다",
+            &first,
+            at + 60_000,
+            "독서 모임",
+        ),
+        told(
+            "독서 모임 회원 명단에 8명이 있다",
+            &second,
+            at + 120_000,
+            "회원 명단",
+        ),
+    ] {
+        ids.push(setup.memory.add_fact(fact).await.expect("added"));
+    }
+    setup
+        .memory
+        .tidy_facts(3, ids.clone(), dotori_memory::Tidying::default())
+        .await
+        .expect("compared in the round before");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            changes_by_time(request)
+        } else {
+            json!({ "facts": [] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let ended = setup
+        .memory
+        .fact_detail(&ids[0])
+        .expect("read")
+        .expect("there");
+    assert_eq!(ended.fact.valid_to_ms, Some(at + 120_000));
+    let next = ended.next.expect("replaced");
+    assert_eq!(next.fact.id, ids[1]);
+    assert!(next.by_tidying);
+    assert_eq!(next.fact.valid_to_ms, None);
+}
+
+#[tokio::test]
+async fn facts_that_ended_never_crowd_out_the_one_still_holding() {
+    let mut setup = Setup::new();
+    let said = setup.owner("독서 모임 회원 수를 새로 셌어").await;
+    let mut last = setup
+        .memory
+        .add_fact(told("독서 모임 회원은 10명이다", &said, 0, "독서 모임"))
+        .await
+        .expect("added");
+    for count in 11..=20 {
+        last = setup
+            .memory
+            .supersede_fact(
+                last,
+                told(
+                    &format!("독서 모임 회원은 {count}명이다"),
+                    &said,
+                    count,
+                    "독서 모임",
+                ),
+            )
+            .await
+            .expect("added");
+    }
+    setup
+        .memory
+        .tidy_facts(tidy::ROUND, vec![last], dotori_memory::Tidying::default())
+        .await
+        .expect("compared");
+    setup
+        .memory
+        .add_fact(told("독서 모임 회원은 21명이다", &said, 21, "독서 모임"))
+        .await
+        .expect("added");
+    setup.owner("독서 모임 회원은 몇 명이지").await;
+    let model = Scripted::new(|_| Ok(json!({ "facts": [] }).to_string()));
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let asked = model.asked();
+    for tool in [TOOL, tidy::TOOL] {
+        let request = asked
+            .iter()
+            .find(|request| request.tool.name.as_str() == tool)
+            .expect("asked");
+        assert!(
+            request.input.contains("회원은 20명이다"),
+            "{tool} sees the fact still holding: {}",
+            request.input
+        );
+        assert!(!request.input.contains("회원은 19명이다"));
+    }
+}
+
 #[tokio::test]
 async fn a_plan_tidying_dated_ends_once_its_day_passed() {
     let mut setup = Setup::new();
