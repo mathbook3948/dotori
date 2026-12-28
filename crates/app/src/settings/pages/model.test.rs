@@ -312,8 +312,18 @@ fn the_models_of_a_server_come_after_the_page_and_can_be_typed_when_it_lists_non
     assert_eq!(row_of(&listed, CHAT_MODEL).under, None);
     assert!(matches!(
         &row_of(&listed, CHAT_MODEL).value,
-        SettingsValue::Choice { chosen, options, .. } if chosen == "m1" && options.len() == 1
+        SettingsValue::Choice { chosen, options, longest: Some(MODEL_LONGEST), .. }
+            if chosen == "m1" && options.len() == 1
     ));
+
+    let typed = set(&pages, CHAT_MODEL, " m1-tuned ");
+    assert_eq!(typed.note, None);
+    assert_eq!(text_of(&typed, CHAT_MODEL).as_deref(), Some("m1-tuned"));
+    assert!(matches!(
+        kept(&pages).model,
+        ModelSettings::OpenaiCompatible { ref model, .. } if model == "m1-tuned"
+    ));
+    set(&pages, CHAT_MODEL, "m1");
 
     set(&pages, ADDRESS, ELSEWHERE);
     assert!(pages.settle(SettingsPart::Model));
@@ -326,6 +336,24 @@ fn the_models_of_a_server_come_after_the_page_and_can_be_typed_when_it_lists_non
         &row_of(&failed, CHAT_MODEL).value,
         SettingsValue::Text { text, .. } if text == "m1"
     ));
+}
+
+#[test]
+fn a_claude_model_is_only_picked() {
+    let (_folder, pages) = pages();
+    Settings::change_part(&pages.path, MODEL, |settings| {
+        settings.model = ModelSettings::default();
+    })
+    .expect("saved");
+
+    let page = pages.page(SettingsPart::Model);
+
+    for id in [CHAT_MODEL, SUMMARY_MODEL] {
+        assert!(matches!(
+            &row_of(&page, id).value,
+            SettingsValue::Choice { longest: None, options, .. } if !options.is_empty()
+        ));
+    }
 }
 
 #[test]

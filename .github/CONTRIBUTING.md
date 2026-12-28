@@ -35,7 +35,7 @@ mise run quick
 
 This runs `rustfmt`, `clippy`, the tests, the `ast-grep` rules in `guards/`, and the `xtask` checks. It leaves out the window tests, which drive GPUI windows and take longer. Run them with `mise run window-test` when you change a window.
 
-CI runs `mise run check` on Linux, macOS, and Windows. That is `mise run quick`, the window tests, and the license check of `cargo deny`. A pull request merges only when all three pass.
+CI also runs the window tests and the license check of `cargo deny`. On a pull request it checks only the crates and systems your change affects, and the pull request merges only when the `check` job passes.
 
 The checks enforce these rules, so you do not need to remember them:
 

@@ -30,6 +30,7 @@ export const SAMPLE_SETTINGS: KeptSettings = {
 const NAME_LONGEST = 20;
 const INSTRUCTIONS_LONGEST = 2000;
 const TYPED_LONGEST = 2000;
+const MODEL_LONGEST = 200;
 
 type Said = { readonly ko: string; readonly en: string };
 
@@ -112,8 +113,9 @@ function choice(
   chosen: string,
   options: readonly SettingsOption[],
   blank = "",
+  longest: number | null = null,
 ): SettingsValue {
-  return { kind: "choice", chosen, options, blank };
+  return { kind: "choice", chosen, options, blank, longest };
 }
 
 function generalRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
@@ -209,7 +211,12 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
   const provider = kept["provider"] ?? "anthropic";
   const claude = provider === "anthropic";
   const models = claude ? CLAUDE_MODELS : SERVED;
-  const choose = say("모델을 선택해 주세요", "Choose a model");
+  const choose = say(
+    "모델을 선택하거나 입력해 주세요",
+    "Choose or type a model",
+  );
+  const same = say("대화 모델과 동일", "Same as chat model");
+  const longest = claude ? null : MODEL_LONGEST;
   const usual = say("서버 기본값", "Server default");
   const effort = kept["effort"] ?? "";
   return [
@@ -241,6 +248,7 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
         kept["chat_model"] ?? (claude ? "claude-sonnet-5-6" : ""),
         models,
         choose,
+        longest,
       ),
     ),
     row(
@@ -248,13 +256,9 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
       say("보조 모델", "Background model"),
       choice(
         kept["summary_model"] ?? (claude ? "claude-haiku-5-5" : ""),
-        claude
-          ? models
-          : [
-              { id: "", label: say("대화 모델과 동일", "Same as chat model") },
-              ...models,
-            ],
-        choose,
+        claude ? models : [{ id: "", label: same }, ...models],
+        same,
+        longest,
       ),
     ),
     row("api_key", say("API 키", "API key"), {
