@@ -10,8 +10,9 @@ use crate::tool::Toolbox;
 
 /// What the model reads for a call dotori stopped in the middle of.
 pub(crate) const CUT_OFF_CALL: &str = "dotori stopped while this call ran, so it is not known \
-    whether it was done. Check whether it was before you call it again. A call that only reads can \
-    simply be made again. If you cannot check, tell the owner what may or may not have been done.";
+    whether it was done, and it may still be under way. Do not make it again unless you first \
+    check and find that it was not done. If you cannot check, tell the owner what may or may not \
+    have been done and leave it at that. Only a call that just reads can simply be made again.";
 
 pub(crate) const HELD_AT_STOP: &str = "held back until the calls beside it were done, and dotori \
     stopped first";
