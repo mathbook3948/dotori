@@ -11,6 +11,7 @@ use dotori_connectors::channel::DECISION;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::message::Audience;
 use dotori_core::message::Message;
 use dotori_core::message::Role;
 use dotori_core::message::Speaker;
@@ -45,7 +46,7 @@ impl History {
     pub(super) fn of(conversation: &[Entry]) -> Self {
         let mut outcomes: HashMap<&str, String> = HashMap::new();
         let mut decided: HashMap<String, &'static str> = HashMap::new();
-        let topics = topic_threads(conversation);
+        let owner_only = owner_only_threads(conversation);
         let mut lines = Vec::new();
         let (mut said, mut others, mut called) = (0, 0, 0);
         let mut answered = None;
@@ -79,7 +80,7 @@ impl History {
                         *used += line.to_string().len();
                         lines.push((None, line));
                         if owner {
-                            answered = told_before(&conversation[..at], *thread, &topics);
+                            answered = told_before(conversation, at, *thread, &owner_only);
                         }
                     }
                 }
@@ -192,26 +193,31 @@ fn used(action: &Action) -> Option<&ToolCall> {
     }
 }
 
-fn topic_threads(conversation: &[Entry]) -> HashSet<ThreadRef> {
-    conversation
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::Heard { thread, message } if channel(message) == topics::TOPIC => Some(*thread),
-            _ => None,
-        })
-        .collect()
+fn owner_only_threads(conversation: &[Entry]) -> HashSet<ThreadRef> {
+    let (mut all, mut shared) = (HashSet::new(), HashSet::new());
+    for entry in conversation {
+        if let Entry::Heard { thread, message } = entry {
+            all.insert(*thread);
+            if channel(message) == topics::TOPIC || message.audience != Some(Audience::Owner) {
+                shared.insert(*thread);
+            }
+        }
+    }
+    &all - &shared
 }
 
 fn told_before(
-    before: &[Entry],
+    conversation: &[Entry],
+    answer: usize,
     thread: ThreadRef,
-    topics: &HashSet<ThreadRef>,
+    owner_only: &HashSet<ThreadRef>,
 ) -> Option<(usize, Value)> {
+    let before = &conversation[..answer];
     let since = before
         .iter()
         .rposition(|entry| matches!(entry, Entry::Heard { message, .. } if by_owner(message)))
         .map_or(0, |last| last + 1);
-    let said = |to: &dyn Fn(ThreadRef) -> bool| {
+    let said = |read_by_owner: &dyn Fn(ThreadRef, bool) -> bool| {
         before
             .iter()
             .enumerate()
@@ -221,12 +227,21 @@ fn told_before(
                 let Entry::Acted { actions, .. } = entry else {
                     return None;
                 };
+                if !no_longer_held_back(actions, &before[at..]) {
+                    return None;
+                }
                 let words: Vec<&str> = actions
                     .iter()
                     .filter_map(|action| match action {
                         Action::Say {
-                            thread, content, ..
-                        } if to(*thread) => Some(content.as_str()),
+                            thread,
+                            content,
+                            privately,
+                        } if read_by_owner(*thread, *privately)
+                            && !went_missing(action, &conversation[at + 1..]) =>
+                        {
+                            Some(content.as_str())
+                        }
                         _ => None,
                     })
                     .collect();
@@ -236,7 +251,41 @@ fn told_before(
                 })
             })
     };
-    said(&|to| to == thread).or_else(|| said(&|to| !topics.contains(&to)))
+    said(&|to, privately| to == thread && !privately).or_else(|| {
+        owner_only
+            .contains(&thread)
+            .then(|| said(&|to, privately| privately || owner_only.contains(&to)))
+            .flatten()
+    })
+}
+
+fn no_longer_held_back(actions: &[Action], until_answer: &[Entry]) -> bool {
+    actions.iter().filter_map(used).all(|made| {
+        until_answer
+            .iter()
+            .any(|entry| matches!(entry, Entry::ToolReturned { call, .. } if *call == made.id))
+    })
+}
+
+fn went_missing(said: &Action, after: &[Entry]) -> bool {
+    let Action::Say {
+        thread, content, ..
+    } = said
+    else {
+        return false;
+    };
+    after
+        .iter()
+        .take_while(
+            |entry| !matches!(entry, Entry::Acted { actions, .. } if actions.contains(said)),
+        )
+        .any(|entry| match entry {
+            Entry::DeliveryFailed {
+                thread: to, text, ..
+            } => to == thread && text == content.as_str(),
+            Entry::Refused(refused) => refused == said,
+            _ => false,
+        })
 }
 
 fn by_owner(message: &Message) -> bool {

@@ -31,7 +31,7 @@ pub(in crate::judge) fn said(channel: &str, id: &str, role: Role, text: &str) ->
                 role,
             },
             content: Content::parse(text).expect("words"),
-            audience: None,
+            audience: Some(Audience::Owner),
             at: None,
             pc: None,
             host: None,
@@ -249,6 +249,8 @@ fn a_routine_or_a_topic_between_a_question_and_its_answer_does_not_hide_the_ques
 #[test]
 fn an_answer_goes_with_what_was_said_in_its_own_thread_first() {
     let asked = [
+        heard_in(0, "app", "a1", "hello"),
+        heard_in(1, "slack", "s1", "hello"),
         acted(say_in(0, "Shall I delete old.txt?")),
         acted(say_in(1, "Shall I send the report?")),
     ];
@@ -265,12 +267,90 @@ fn an_answer_goes_with_what_was_said_in_its_own_thread_first() {
 #[test]
 fn what_was_said_to_another_topic_is_not_shown_as_told_to_the_owner() {
     let told = told_for(&[
+        said("app", "a1", Role::Owner, "hello"),
         heard_in(1, topics::TOPIC, "t1", "how far is it?"),
         acted(say("Shall I delete old.txt?")),
         acted(say_in(1, "It is half done.")),
         heard_in(2, "slack", "m1", "yes"),
     ]);
     assert_eq!(told, ["Shall I delete old.txt?"]);
+}
+
+#[test]
+fn what_other_people_were_told_is_not_shown_as_told_to_the_owner() {
+    let in_room = |text| {
+        let mut entry = heard_in(1, "slack", "m0", text);
+        if let Entry::Heard { message, .. } = &mut entry {
+            message.audience = Some(Audience::Anyone(String::from("the workspace")));
+        }
+        entry
+    };
+    let app = heard_in(0, "app", "m1", "hello");
+    let posted = acted(say_in(1, "Shall I delete the shared folder?"));
+    let yes = heard_in(0, "app", "m2", "yes");
+    let none: [&str; 0] = [];
+    assert_eq!(
+        told_for(&[in_room("hi"), app.clone(), posted.clone(), yes.clone()]),
+        none
+    );
+    assert_eq!(told_for(&[app.clone(), posted, yes.clone()]), none);
+
+    let asked = acted(say("Shall I delete old.txt?"));
+    assert_eq!(told_for(&[app.clone(), asked, in_room("yes")]), none);
+
+    let mut alone = say_in(1, "Shall I send your address?");
+    if let Action::Say { privately, .. } = &mut alone {
+        *privately = true;
+    }
+    assert_eq!(
+        told_for(&[in_room("hi"), app, acted(alone), yes]),
+        ["Shall I send your address?"]
+    );
+}
+
+#[test]
+fn words_that_never_reached_the_owner_are_not_what_they_answered() {
+    let yes = said("app", "m1", Role::Owner, "yes");
+    let seen = acted(say("Shall I delete old.txt?"));
+    let lost = || say("Shall I delete everything?");
+    let failed = Entry::DeliveryFailed {
+        thread: ThreadRef::new(0),
+        text: String::from("Shall I delete everything?"),
+        detail: String::from("offline"),
+    };
+    let returned = Entry::ToolReturned {
+        call: ToolCallId::new("c1"),
+        result: Ok(ToolOutput::from("done")),
+    };
+    let beside_a_call = Entry::Acted {
+        actions: vec![shell("c1", "ls"), lost()],
+        answered: 0,
+        trace: None,
+    };
+    for conversation in [
+        vec![seen.clone(), acted(lost()), failed.clone(), yes.clone()],
+        vec![seen.clone(), acted(lost()), yes.clone(), failed.clone()],
+        vec![
+            seen.clone(),
+            acted(lost()),
+            Entry::Refused(lost()),
+            yes.clone(),
+        ],
+        vec![
+            seen.clone(),
+            beside_a_call.clone(),
+            yes.clone(),
+            returned.clone(),
+        ],
+    ] {
+        assert_eq!(told_for(&conversation), ["Shall I delete old.txt?"]);
+    }
+    for conversation in [
+        vec![acted(lost()), failed, acted(lost()), yes.clone()],
+        vec![seen, beside_a_call, returned, yes],
+    ] {
+        assert_eq!(told_for(&conversation), ["Shall I delete everything?"]);
+    }
 }
 
 #[test]
