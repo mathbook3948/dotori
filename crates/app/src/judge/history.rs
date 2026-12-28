@@ -1,21 +1,27 @@
 //! What the judge is shown of the conversation: what the owner said and which calls were made,
 //! the newest first to be kept. Results and other people's words stay out, and of what the
-//! assistant wrote only the message an owner's answer came right after, so a bare "yes" has a
-//! meaning. Each line is one JSON object, so nothing inside a line can pass for another one.
+//! assistant wrote only the last message to the owner before they answered and the one they
+//! picked to reply to, so a bare "yes" has a meaning. Each line is one JSON object, so nothing
+//! inside a line can pass for another one.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use dotori_connectors::channel::DECISION;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::ThreadRef;
+use dotori_core::message::Audience;
 use dotori_core::message::Message;
 use dotori_core::message::Role;
+use dotori_core::message::Speaker;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use serde_json::Value;
 use serde_json::json;
 
 use crate::confirm;
+use crate::greeting::GREETING;
 use crate::routines::ROUTINE;
 use crate::routines::Ran;
 use crate::routines::ran;
@@ -23,6 +29,8 @@ use crate::topics;
 
 const SAID_IN_ALL: usize = 24_000;
 const SAID_EACH: usize = 6_000;
+const OTHERS_IN_ALL: usize = 12_000;
+const FILES_EACH: usize = 20;
 const PASSED_IN_ALL: usize = 8_000;
 const TOLD: usize = 1_500;
 const CALLS_IN_ALL: usize = 40_000;
@@ -40,15 +48,16 @@ impl History {
     pub(super) fn of(conversation: &[Entry]) -> Self {
         let mut outcomes: HashMap<&str, String> = HashMap::new();
         let mut decided: HashMap<String, &'static str> = HashMap::new();
+        let owner_only = owner_only_threads(conversation);
         let mut lines = Vec::new();
-        let (mut said, mut called) = (0, 0);
-        let mut answers = false;
+        let (mut said, mut others, mut called) = (0, 0, 0);
+        let mut answered = None;
         let mut passed_by = None;
-        for entry in conversation.iter().rev() {
+        for (at, entry) in conversation.iter().enumerate().rev() {
             match entry {
                 Entry::Heard { message, .. } if channel(message) == DECISION => {
                     if let Some((_, Some(call))) = confirm::told_about(&message.id) {
-                        let declined = message.content.as_str().contains(confirm::DECLINED);
+                        let declined = message.content.as_str() == confirm::DECLINED;
                         let outcome = if declined {
                             "the owner declined it"
                         } else {
@@ -57,16 +66,24 @@ impl History {
                         decided.insert(call.as_str().to_owned(), outcome);
                     }
                 }
-                Entry::Heard { message, .. } => {
+                Entry::Heard { thread, message } => {
                     if passed_by.is_none() {
                         passed_by = requester(message);
                     }
-                    let line = spoken(message);
-                    let fits = said < SAID_IN_ALL;
-                    answers = fits && line["from"] == "owner";
-                    if fits {
-                        said += line.to_string().len();
+                    let Some(line) = spoken(message) else {
+                        continue;
+                    };
+                    let owner = by_owner(message);
+                    let (used, most) = match owner {
+                        true => (&mut said, SAID_IN_ALL),
+                        false => (&mut others, OTHERS_IN_ALL),
+                    };
+                    if *used < most {
+                        *used += line.to_string().len();
                         lines.push((None, line));
+                        if owner {
+                            answered = told_before(conversation, at, *thread, &owner_only);
+                        }
                     }
                 }
                 Entry::ToolReturned {
@@ -78,11 +95,19 @@ impl History {
                         outcomes.insert(call.as_str(), format!("this check stopped it: {why}"));
                     }
                 }
-                Entry::Acted { actions, .. } if called < CALLS_IN_ALL => {
-                    if let Some(told) = actions.iter().rev().find_map(told).filter(|_| answers) {
-                        answers = false;
-                        called += told.to_string().len();
+                Entry::ToolReturned {
+                    call,
+                    result: Ok(output),
+                } if confirm::waited(output) => {
+                    outcomes.insert(call.as_str(), String::from("it waits for the owner"));
+                }
+                Entry::Acted { actions, .. } => {
+                    if let Some((_, told)) = answered.take_if(|(told_at, _)| *told_at == at) {
+                        said += told.to_string().len();
                         lines.push((None, told));
+                    }
+                    if called >= CALLS_IN_ALL {
+                        continue;
                     }
                     for call in actions.iter().rev().filter_map(used) {
                         let mut line = made(call);
@@ -170,31 +195,141 @@ fn used(action: &Action) -> Option<&ToolCall> {
     }
 }
 
-fn told(action: &Action) -> Option<Value> {
-    match action {
-        Action::Say { content, .. } => {
-            Some(json!({ "assistant_told_owner": cut(content.as_str(), TOLD) }))
+fn owner_only_threads(conversation: &[Entry]) -> HashSet<ThreadRef> {
+    let (mut all, mut shared) = (HashSet::new(), HashSet::new());
+    for entry in conversation {
+        if let Entry::Heard { thread, message } = entry {
+            all.insert(*thread);
+            if channel(message) == topics::TOPIC || message.audience != Some(Audience::Owner) {
+                shared.insert(*thread);
+            }
         }
-        _ => None,
     }
+    &all - &shared
 }
 
-fn spoken(message: &Message) -> Value {
+fn told_before(
+    conversation: &[Entry],
+    answer: usize,
+    thread: ThreadRef,
+    owner_only: &HashSet<ThreadRef>,
+) -> Option<(usize, Value)> {
+    let before = &conversation[..answer];
+    let since = before
+        .iter()
+        .rposition(|entry| matches!(entry, Entry::Heard { message, .. } if by_owner(message)))
+        .map_or(0, |last| last + 1);
+    let said = |read_by_owner: &dyn Fn(ThreadRef, bool) -> bool| {
+        before
+            .iter()
+            .enumerate()
+            .skip(since)
+            .rev()
+            .find_map(|(at, entry)| {
+                let Entry::Acted { actions, .. } = entry else {
+                    return None;
+                };
+                if !no_longer_held_back(actions, &before[at..]) {
+                    return None;
+                }
+                let words: Vec<&str> = actions
+                    .iter()
+                    .filter_map(|action| match action {
+                        Action::Say {
+                            thread,
+                            content,
+                            privately,
+                        } if read_by_owner(*thread, *privately)
+                            && !went_missing(action, &conversation[at + 1..]) =>
+                        {
+                            Some(content.as_str())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                (!words.is_empty()).then(|| {
+                    let told = cut(&words.join("\n\n"), TOLD);
+                    (at, json!({ "assistant_told_owner": told }))
+                })
+            })
+    };
+    said(&|to, privately| to == thread && !privately).or_else(|| {
+        owner_only
+            .contains(&thread)
+            .then(|| said(&|to, privately| privately || owner_only.contains(&to)))
+            .flatten()
+    })
+}
+
+fn no_longer_held_back(actions: &[Action], until_answer: &[Entry]) -> bool {
+    actions.iter().filter_map(used).all(|made| {
+        until_answer
+            .iter()
+            .any(|entry| matches!(entry, Entry::ToolReturned { call, .. } if *call == made.id))
+    })
+}
+
+fn went_missing(said: &Action, after: &[Entry]) -> bool {
+    let Action::Say {
+        thread, content, ..
+    } = said
+    else {
+        return false;
+    };
+    after
+        .iter()
+        .take_while(
+            |entry| !matches!(entry, Entry::Acted { actions, .. } if actions.contains(said)),
+        )
+        .any(|entry| match entry {
+            Entry::DeliveryFailed {
+                thread: to, text, ..
+            } => to == thread && text == content.as_str(),
+            Entry::Refused(refused) => refused == said,
+            _ => false,
+        })
+}
+
+fn by_owner(message: &Message) -> bool {
+    message.sender.role == Role::Owner
+        && ![ROUTINE, topics::TOPIC, DECISION, GREETING].contains(&channel(message))
+}
+
+fn spoken(message: &Message) -> Option<Value> {
     let text = message.content.as_str();
+    if channel(message) == GREETING {
+        return None;
+    }
     if channel(message) == ROUTINE {
-        return match ran(text) {
+        return Some(match ran(text) {
             Ran::Task(task) => json!({ "from": "routine", "task": cut(task, SAID_EACH) }),
             Ran::Watch => json!({ "from": "watch" }),
-        };
+        });
     }
     if channel(message) == topics::TOPIC {
         let label = topics::sender_label(&message.sender.name).unwrap_or(&message.sender.name);
-        return json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) });
+        return Some(json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) }));
     }
     if message.sender.role != Role::Owner {
-        return json!({ "from": "someone_else" });
+        return Some(json!({ "from": "someone_else" }));
     }
-    json!({ "from": "owner", "said": cut(text, SAID_EACH) })
+    let mut line = json!({ "from": "owner", "said": cut(text, SAID_EACH) });
+    if let Some(quote) = message.content.quote() {
+        let by = match quote.by() {
+            Speaker::Owner => "owner",
+            Speaker::Assistant => "assistant",
+        };
+        line["replying_to"] = json!({ "from": by, "said": quote.text() });
+    }
+    let files = message.content.attachments();
+    if !files.is_empty() {
+        let paths = files.iter().take(FILES_EACH).map(|file| file.path.as_str());
+        line["files"] = paths.collect();
+        if files.len() > FILES_EACH {
+            line["files_left_out"] = Value::from(files.len() - FILES_EACH);
+        }
+    }
+    Some(line)
 }
 
 fn made(call: &ToolCall) -> Value {
