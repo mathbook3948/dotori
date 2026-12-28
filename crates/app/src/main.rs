@@ -261,7 +261,12 @@ fn runtime() -> Result<Runtime, String> {
 }
 
 fn on_runtime(work: impl Future<Output = Result<(), String>>) -> Result<(), String> {
-    runtime()?.block_on(work)
+    let runtime = runtime()?;
+    let done = runtime.block_on(work);
+    eprintln!("hunt {:?}: work done", std::time::SystemTime::now());
+    drop(runtime);
+    eprintln!("hunt {:?}: runtime gone", std::time::SystemTime::now());
+    done
 }
 
 fn fail(error: &str) -> ExitCode {

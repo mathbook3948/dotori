@@ -262,7 +262,9 @@ impl Shell {
             while self.senders.join_next().await.is_some() {}
         })
         .await;
+        eprintln!("hunt: {} senders left", self.senders.len());
         self.senders.shutdown().await;
+        eprintln!("hunt: {} tasks left", self.tasks.len());
         self.tasks.shutdown().await;
     }
 
