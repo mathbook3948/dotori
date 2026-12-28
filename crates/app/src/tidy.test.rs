@@ -15,8 +15,11 @@ fn shown(n: usize) -> Vec<Shown> {
                 about: Vec::new(),
                 evidence: Vec::new(),
             },
-            said: vec![format!("말 {n}")],
-            day: String::from("2026-12-16"),
+            said: vec![Said {
+                at_ms: 1_797_379_200_000,
+                text: format!("말 {n}"),
+            }],
+            crossed: Vec::new(),
         })
         .collect()
 }
@@ -140,6 +143,38 @@ fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() 
 }
 
 #[test]
+fn facts_from_the_same_time_change_only_by_words_the_owner_said_later() {
+    let answer = r#"{"changes": [{"older": "f1", "newer": "f2"}]}"#;
+    let backwards = r#"{"changes": [{"older": "f2", "newer": "f1"}]}"#;
+    let changes = |answer: &str, shown: &[Shown]| {
+        decide(answer, shown, &[], &TimeZone::UTC)
+            .expect("read")
+            .changes
+    };
+    let mut shown = shown(4);
+    assert_eq!(changes(answer, &shown), []);
+    shown[1].said[0].at_ms += 60_000;
+    assert_eq!(changes(answer, &shown), [pair("id2", "id1")]);
+    assert_eq!(changes(backwards, &shown), []);
+}
+
+#[test]
+fn crossed_facts_under_different_things_change_but_never_merge() {
+    let mut shown = dated(4);
+    shown[0].fact.about = vec![String::from("독서 모임")];
+    shown[1].fact.about = vec![String::from("회원 명단")];
+    let change = r#"{"changes": [{"older": "f1", "newer": "f2"}]}"#;
+    let merge = r#"{"merges": [{"keep": "f2", "same": ["f1"]}]}"#;
+    let decided =
+        |answer: &str, shown: &[Shown]| decide(answer, shown, &[], &TimeZone::UTC).expect("read");
+    assert_eq!(decided(change, &shown), Tidying::default());
+    shown[0].crossed = vec![String::from("id2")];
+    shown[1].crossed = vec![String::from("id1")];
+    assert_eq!(decided(change, &shown).changes, [pair("id2", "id1")]);
+    assert_eq!(decided(merge, &shown), Tidying::default());
+}
+
+#[test]
 fn a_newer_fact_may_end_several_but_an_older_one_ends_once() {
     let answer = r#"{"changes": [{"older": "f1", "newer": "f5"}, {"older": "f2", "newer": "f5"},
         {"older": "f1", "newer": "f6"}, {"older": "f5", "newer": "f6"}]}"#;
@@ -163,12 +198,11 @@ fn merges_and_changes_count_together_against_ending_too_many() {
 
 #[test]
 fn the_input_shows_each_fact_with_the_owners_words() {
-    let input = input(&shown(2));
-    assert!(
-        input.contains(
-            "<fact id=\"f2\" from=\"2026-12-16\" about=\"\">\n사실 2\n<owner>말 2</owner>"
-        )
-    );
+    let input = input(&shown(2), &TimeZone::UTC);
+    assert!(input.contains(
+        "<fact id=\"f2\" from=\"1970-01-01 00:00\" about=\"\">\n사실 2\n\
+             <owner time=\"2026-12-16 00:00\">말 2</owner>"
+    ));
 }
 
 fn cards(n: usize) -> Vec<EntityCard> {

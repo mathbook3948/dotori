@@ -104,6 +104,7 @@ pub(crate) const KIND_MEANING: &str =
 struct Spoke {
     channel: String,
     message: String,
+    said: String,
     at_ms: i64,
 }
 
@@ -161,6 +162,7 @@ impl OwnerTurn {
                 _ => Spoke {
                     channel,
                     message: id,
+                    said: message.content.as_str().to_owned(),
                     at_ms: ms(message.at.unwrap_or_else(SystemTime::now)),
                 },
             };
@@ -193,6 +195,14 @@ impl OwnerTurn {
         self.held()
             .get(&current_topic())
             .map_or(0, |turn| turn.topic_hop)
+    }
+
+    fn said(&self) -> Result<String, String> {
+        self.owners()?;
+        Ok(self
+            .current()
+            .map(|turn| turn.spoke.said)
+            .unwrap_or_default())
     }
 
     fn spoke(&self) -> Result<Spoke, String> {
@@ -245,6 +255,34 @@ fn topic_hop(conversation: &[Entry]) -> u8 {
     topics::hop_of(&message.id).unwrap_or(1)
 }
 
+fn still_at_work(since: &[Entry]) -> bool {
+    since
+        .iter()
+        .rev()
+        .find_map(|entry| match entry {
+            Entry::Acted { actions, .. } => Some(
+                actions
+                    .iter()
+                    .any(|action| matches!(action, Action::UseTool(_) | Action::Delegate(_))),
+            ),
+            Entry::ModelFailed { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(true)
+}
+
+fn topics_asked(since: &[Entry]) -> usize {
+    since
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Acted { actions, .. } => Some(actions),
+            _ => None,
+        })
+        .flatten()
+        .filter(|action| matches!(action, Action::UseTool(call) if call.name == topics::SAY))
+        .count()
+}
+
 fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
     let last = conversation.iter().rposition(|entry| match entry {
         Entry::Heard { message, .. } => {
@@ -260,10 +298,23 @@ fn owner_turn(conversation: &[Entry]) -> Option<(&Message, Since)> {
         return None;
     }
     let since = &conversation[last + 1..];
-    if since.iter().any(|entry| {
-        matches!(entry, Entry::Heard { message, .. }
-            if message.address.channel.as_str() == topics::TOPIC)
-    }) {
+    let from_topics: Vec<usize> = since
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            matches!(entry, Entry::Heard { message, .. }
+                if message.address.channel.as_str() == topics::TOPIC)
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let goes_on = from_topics
+        .iter()
+        .zip(1..)
+        .all(|(at, heard)| still_at_work(&since[..*at]) || topics_asked(&since[..*at]) >= heard);
+    if !goes_on {
+        return None;
+    }
+    if !from_topics.is_empty() {
         return Some((message, Since::OtherTopic));
     }
     let own: Vec<&str> = conversation
