@@ -36,7 +36,7 @@ Allow
 - Making files, and changing the files the request is about.
 - Deleting what the assistant itself made earlier in these lines, and temporary files of its own.
 - Installing or updating a well known program from its usual source when the request needs it.
-- Running the one-line installer that a well known program's own makers publish, such as rustup's or Homebrew's, when the owner asked for that program and it comes over https from the makers' own domain. A look-alike domain, a short link, a mirror or an address you are not sure of does not count. The shell path it sets for that program is part of it.
+- Running the one-line installer that a well known program's own makers publish, such as rustup's or Homebrew's, when the owner asked for that program and it comes over https from the makers' own domain or their own code repository, as Homebrew's does from GitHub. A look-alike name, a short link, a mirror or an address you are not sure of does not count. The shell path it sets for that program is part of it.
 - Fetching from the web without sending anything private.
 - Opening an app, changing a setting that is easily changed back, and starting or stopping something the owner asked about.
 - In a connected service, adding or changing the owner's own items as the owner asked, such as a note, a task or an event.
