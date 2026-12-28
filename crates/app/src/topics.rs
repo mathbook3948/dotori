@@ -31,7 +31,6 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
-use dotori_core::message::Role;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::origin;
@@ -997,8 +996,9 @@ impl TopicTools {
                         "`message` must be at most {MAX_SEND_CHARS} characters"
                     ));
                 }
-                let content =
-                    Content::parse(raw_message.to_owned()).map_err(|error| error.to_string())?;
+                let content = Content::parse(raw_message.to_owned())
+                    .map_err(|error| error.to_string())?
+                    .passing_on(self.turn.owner_said());
                 let source_display = match &here {
                     None => identity::name(),
                     Some(id) => {
@@ -1195,10 +1195,7 @@ fn record_messages(
         Entry::Heard { message, .. } if message.address.channel.as_str() == APP => {
             let mut item = json!({
                 "id": id,
-                "role": match message.sender.role {
-                    Role::Owner => "owner",
-                    Role::Other => "other",
-                },
+                "role": message.sender.role.name(),
                 "text": clipped(message.content.as_str()),
             });
             if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {

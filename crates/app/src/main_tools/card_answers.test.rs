@@ -202,6 +202,7 @@ async fn a_card_is_not_answered_once_another_channel_has_spoken_since() {
     let mut from_topic = said_at(SPOKE_MS);
     if let Entry::Heard { message, .. } = &mut from_topic {
         message.address.channel = ChannelId::parse(TOPIC).expect("valid");
+        message.sender.role = Role::Dotori;
     }
     let answer = json!({ "card": id, "allow": true });
 

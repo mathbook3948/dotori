@@ -11,6 +11,7 @@ use dotori_core::llm::Failure;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Sender;
 use dotori_core::tool::ToolOutput;
@@ -1129,4 +1130,46 @@ fn a_file_moved_from_format_1_lets_only_unread_rows_get_columns() {
             .execute("UPDATE records SET kind = 'heard' WHERE id = 'b'", [])
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_message_that_carries_what_the_owner_said_is_forgotten_with_it() {
+    let store = SqliteStore::new(scratch(), "here");
+    let mut original = heard_in("app", "main", "card 1234");
+    if let Entry::Heard { message, .. } = &mut original.entry {
+        message.id = ExternalMessageId::new("app-1");
+    }
+    let passed_on = |id: &str, from: &str, message: &str| {
+        let mut passed = heard_in(crate::channel::TOPIC, "req:default:dev:1", "use the card");
+        if let Entry::Heard { message: held, .. } = &mut passed.entry {
+            held.id = ExternalMessageId::new(id);
+            held.content = held.content.clone().passing_on(vec![OwnerSaid {
+                channel: ChannelId::parse(from).expect("valid"),
+                message: ExternalMessageId::new(message),
+                text: String::from("card 1234"),
+                at: None,
+            }]);
+        }
+        passed
+    };
+    store
+        .append(vec![
+            original,
+            passed_on("topic-1", "app", "app-1"),
+            passed_on("topic-2", "slack", "app-1"),
+            passed_on("topic-3", "app", "app-2"),
+        ])
+        .await
+        .expect("appended");
+    let ids: Vec<String> = store
+        .after("here", "", 10, 1 << 20)
+        .await
+        .expect("after")
+        .iter()
+        .map(|line| line.id.clone())
+        .collect();
+
+    let carrying = store.carrying(vec![ids[0].clone()]).await.expect("found");
+    let found: Vec<&str> = carrying.iter().map(|record| record.id.as_str()).collect();
+    assert_eq!(found, [ids[1].as_str()]);
 }
