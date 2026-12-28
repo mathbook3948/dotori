@@ -876,8 +876,8 @@ function sampleSection(
     kind,
     name,
     caption: "",
-    facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map(
-      (row) => (kind === "day" ? row : { ...row, subject: "" }),
+    facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map((row) =>
+      kind === "day" ? row : { ...row, subject: "" },
     ),
   };
 }
