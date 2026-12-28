@@ -112,6 +112,7 @@ pub(crate) fn shown(event: ToWindow) -> Option<ToWindow> {
             text,
             files: Vec::new(),
             at,
+            before_card: false,
         }),
         event => Some(event),
     }

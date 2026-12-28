@@ -222,6 +222,9 @@ pub struct ToolOutput {
     /// record keeps it, so a window that shows an earlier conversation again knows the card
     /// whatever `text` said.
     pub waits_for_owner: bool,
+    /// How the model goes on from here, in dotori's own words. `text` may come from anywhere, so
+    /// nothing in it is ever read as this.
+    pub next: Option<String>,
 }
 
 impl From<String> for ToolOutput {
@@ -230,6 +233,7 @@ impl From<String> for ToolOutput {
             text,
             attachments: Vec::new(),
             waits_for_owner: false,
+            next: None,
         }
     }
 }
@@ -243,8 +247,7 @@ impl From<&str> for ToolOutput {
 /// What a call or a card says came of it, failed or not: what happened, in words the owner
 /// knows, and how the model goes on from it, which is the model's alone. Tool names, input keys
 /// and code belong in `next`, so nothing in `happened` reads as something to pass on to the
-/// owner. Both may carry text from outside, such as a page title, so a `<next>` tag in them is
-/// written as text and only the tag this sets apart reads as one.
+/// owner. `happened` may carry text from outside, such as a page title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Told {
     happened: String,
@@ -254,7 +257,7 @@ pub struct Told {
 impl Told {
     pub fn happened(text: impl Into<String>) -> Self {
         Self {
-            happened: untagged(&text.into()),
+            happened: text.into(),
             next: None,
         }
     }
@@ -263,44 +266,121 @@ impl Told {
     #[must_use]
     pub fn next(self, text: impl Into<String>) -> Self {
         Self {
-            next: Some(untagged(&text.into())),
+            next: Some(text.into()),
             ..self
         }
     }
 
-    /// The text the model reads, with how it goes on set apart in a `<next>` tag.
+    /// This, with `head` in front of what happened.
+    #[must_use]
+    pub fn headed(self, head: &str) -> Self {
+        Self {
+            happened: format!("{head}{}", self.happened),
+            ..self
+        }
+    }
+
+    /// Both parts as one text, for a way that carries only text, with how the model goes on set
+    /// apart in a `<next>` tag. A `<next>` tag in either part is written as text, so only the tag
+    /// this sets apart reads as one.
     pub fn text(&self) -> String {
         match &self.next {
-            Some(next) => format!("{}\n<next>{next}</next>", self.happened),
-            None => self.happened.clone(),
+            Some(next) => format!("{}\n<next>{}</next>", quoted(&self.happened), quoted(next)),
+            None => quoted(&self.happened),
         }
+    }
+
+    /// The parts of a text in which every `<next>` tag is dotori's own, as [`Told::text`] writes
+    /// it and as [`quoted`] leaves text from outside.
+    pub fn read(text: &str) -> Self {
+        let mut happened = String::with_capacity(text.len());
+        let mut next = Vec::new();
+        let mut rest = text;
+        while let Some((before, (said, after))) = rest
+            .split_once("<next>")
+            .and_then(|(before, inner)| Some((before, inner.split_once("</next>")?)))
+        {
+            happened.push_str(before.strip_suffix('\n').unwrap_or(before));
+            next.push(said);
+            rest = after;
+        }
+        happened.push_str(rest);
+        Self {
+            happened,
+            next: (!next.is_empty()).then(|| next.join("\n")),
+        }
+    }
+
+    pub fn into_parts(self) -> (String, Option<String>) {
+        (self.happened, self.next)
+    }
+}
+
+impl From<String> for Told {
+    fn from(happened: String) -> Self {
+        Self::happened(happened)
+    }
+}
+
+impl From<&str> for Told {
+    fn from(happened: &str) -> Self {
+        Self::happened(happened)
     }
 }
 
 impl From<Told> for ToolOutput {
     fn from(told: Told) -> Self {
-        Self::from(told.text())
+        let (text, next) = told.into_parts();
+        Self {
+            next,
+            ..Self::from(text)
+        }
     }
 }
 
 impl From<Told> for ToolError {
     fn from(told: Told) -> Self {
+        let (detail, next) = told.into_parts();
+        Self { detail, next }
+    }
+}
+
+impl From<ToolOutput> for Told {
+    fn from(output: ToolOutput) -> Self {
         Self {
-            detail: told.text(),
+            happened: output.text,
+            next: output.next,
         }
     }
 }
 
-fn untagged(text: &str) -> String {
+impl From<ToolError> for Told {
+    fn from(error: ToolError) -> Self {
+        Self {
+            happened: error.detail,
+            next: error.next,
+        }
+    }
+}
+
+/// `text` from outside dotori with every `<next>` tag in it written as text, so none reads as
+/// dotori's own.
+pub fn quoted(text: &str) -> String {
+    without_tag(text, "next")
+}
+
+/// `text` with every opening and closing tag named `tag` written as text.
+pub fn without_tag(text: &str, tag: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {
         out.push_str(&rest[..at]);
         let after = rest[at + 1..].trim_start_matches(|c: char| c == '/' || c.is_whitespace());
-        let tag = after
-            .get(..4)
-            .is_some_and(|word| word.eq_ignore_ascii_case("next"));
-        out.push_str(if tag { "&lt;" } else { "<" });
+        let named = after
+            .get(..tag.len())
+            .is_some_and(|word| word.eq_ignore_ascii_case(tag))
+            && !after[tag.len()..].starts_with(|c: char| c.is_alphanumeric() || "-_:.".contains(c));
+        out.push_str(if named { "&lt;" } else { "<" });
         rest = &rest[at + 1..];
     }
     out.push_str(rest);
@@ -310,6 +390,14 @@ fn untagged(text: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolError {
     pub detail: String,
+    /// How the model goes on from here, in dotori's own words, as in [`ToolOutput::next`].
+    pub next: Option<String>,
+}
+
+impl ToolError {
+    pub fn new(detail: String) -> Self {
+        Self { detail, next: None }
+    }
 }
 
 impl fmt::Display for ToolError {
@@ -346,9 +434,10 @@ pub trait Toolbox: Send + Sync + 'static {
     /// Whether words the model writes beside `call` can only be about how it went, as when it
     /// changes what the owner keeps or does something once the owner allows it. Such words reach
     /// the owner once every call of the reply went through, and never when one failed or waits
-    /// for the owner. A call that asks the owner to do something themselves holds no words: they
-    /// say why the owner is asked, and the owner reads them with the card. A toolbox that wraps
-    /// another passes this on.
+    /// for the owner. A call that itself waits for the owner holds only the words after it: those
+    /// before it say why the owner is asked, and the owner reads them above the card. A call that
+    /// asks the owner to do something themselves holds none. A toolbox that wraps another passes
+    /// this on.
     fn holds_words(&self, call: &ToolCall) -> bool {
         self.waits_for_owner(call)
     }

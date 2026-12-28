@@ -413,6 +413,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `todoist`."),
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -497,6 +498,7 @@ fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppC
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `openai`."),
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -541,6 +543,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("dotori"),
             text: serde_json::to_string(&closed).expect("written"),
             at: 0,
+            before_card: false,
         }),
         reply("The card closed."),
         Update::Event(ToWindow::Traffic {
@@ -553,6 +556,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
                  stderr (0 characters):\n",
             ),
             at: 0,
+            before_card: false,
         }),
         Update::Event(ToWindow::Traffic {
             channel: String::from("slack"),
@@ -560,6 +564,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("someone"),
             text: String::from("hi"),
             at: 0,
+            before_card: false,
         }),
         failed(Failure::Other, "later"),
         owner("again"),
@@ -597,6 +602,7 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
             who: String::from("dotori"),
             text: serde_json::to_string(&shown).expect("written"),
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -707,6 +713,7 @@ fn reply(text: &str) -> Update {
         files: Vec::new(),
         text: text.to_owned(),
         at: 0,
+        before_card: false,
     })
 }
 
@@ -995,6 +1002,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             who: String::from("Yuno"),
             text: String::from("ran pwd"),
             at: 0,
+            before_card: false,
         }),
         Update::Event(ToWindow::Working { busy: true }),
     ] {
@@ -1476,6 +1484,7 @@ fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) 
             files: Vec::new(),
             text: String::from("반가워요."),
             at,
+            before_card: false,
         }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -1601,6 +1610,7 @@ Enter the new date: (yy-mm-dd)";
                 shown.chars().count()
             ),
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1649,6 +1659,7 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             who: String::from("결과"),
             text,
             at: 0,
+            before_card: false,
         },
     ] {
         wired.updates.send(Update::Event(event)).expect("sent");
@@ -3503,6 +3514,7 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             who: String::from("민수"),
             text: String::from("hi"),
             at: 0,
+            before_card: false,
         }),
         Update::Event(ToWindow::Ask {
             id: 1,
@@ -3616,6 +3628,7 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            before_card: false,
         })
     };
     for update in [
@@ -4378,6 +4391,7 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
                     text: format!("다시 {n}"),
                     files: Vec::new(),
                     at: n * day,
+                    before_card: false,
                 }),
                 cx,
             );
@@ -4517,6 +4531,7 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
             text: String::from("정리했어요"),
             files: vec![report.to_string_lossy().into_owned()],
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4731,6 +4746,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
             who: String::from("Yuno"),
             text: String::from("이 메시지 보여?"),
             at: 0,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4795,6 +4811,7 @@ fn dotoris_words_sent_to_another_channel_are_drawn_from_their_markdown(cx: &mut 
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            before_card: false,
         })
     };
     for update in [
@@ -4899,6 +4916,7 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
             who: String::from("dotori"),
             text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
             at: 0,
+            before_card: false,
         }),
         Update::Event(ToWindow::Live { at: 0 }),
     ] {
@@ -4937,6 +4955,7 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
             who: String::from("민아"),
             text: String::from("안녕"),
             at: 0,
+            before_card: false,
         }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -6278,6 +6297,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:도토리"),
             text: String::from("로그인 버그 고쳐줘"),
             at: 2,
+            before_card: false,
         }))
         .expect("sent");
     wired
@@ -6288,6 +6308,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:개발"),
             text: String::from("숨겨질 내부 릴레이"),
             at: 3,
+            before_card: false,
         }))
         .expect("sent");
     wired
@@ -6298,6 +6319,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("dotori"),
             text: String::from("개발 쪽에서 고쳤대요"),
             at: 4,
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -6402,4 +6424,186 @@ fn a_routine_card_shows_owner_tool_labels_instead_of_internal_names(cx: &mut Tes
     assert!(tool_label.is_some());
     assert!(raw_tool.is_none());
     assert!(cx.debug_bounds("allow-42").is_some());
+}
+
+fn from_topic(topic: &str, line: ToWindow) -> Update {
+    Update::Event(ToWindow::From {
+        topic: topic.to_owned(),
+        name: String::from("가계부 앱 개발"),
+        line: Box::new(line),
+    })
+}
+
+fn event(update: Update) -> ToWindow {
+    match update {
+        Update::Event(event) => event,
+        _ => panic!("a line"),
+    }
+}
+
+fn words_before(text: &str) -> ToWindow {
+    ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at: 0,
+        before_card: true,
+    }
+}
+
+fn runs_ls(id: u64) -> ToWindow {
+    ToWindow::Ask {
+        id,
+        tool: String::from("run_shell"),
+        input: String::from(r#"{"command":"ls"}"#),
+        at: 0,
+        face: None,
+    }
+}
+
+#[gpui::test]
+fn a_channels_words_and_card_stand_under_its_name_once_and_the_card_is_answered_there(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("안녕"),
+        from_topic("t1", words_before("시험이 통과해서 파일을 볼게요")),
+        from_topic("t1", runs_ls(7)),
+        Update::Event(ToWindow::Live { at: 0 }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    let words = cx.debug_bounds("line-1").expect("the words");
+    let head = cx.debug_bounds("topic-head").expect("the channel's name");
+    let card = cx.debug_bounds("allow-7").expect("the card");
+    assert!(head.origin.y >= words.origin.y && head.bottom() < card.origin.y);
+    assert!(words.bottom() <= card.origin.y, "the words come first");
+    assert!(
+        head.bottom() < words.bottom(),
+        "the name is over the words, and not again over the card"
+    );
+
+    click(cx, "allow-7");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Decide {
+            id: 7,
+            ok: true,
+            app_wide: false
+        })
+    );
+    wired
+        .updates
+        .send(from_topic("t1", ToWindow::Decided { id: 7, ok: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.decided.get(&7), Some(&Some(true)));
+    });
+}
+
+#[gpui::test]
+fn a_channels_card_leaves_the_default_conversations_own_work_alone(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        Update::Event(ToWindow::Working { busy: true }),
+        from_topic("t1", runs_ls(7)),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.shows_working(), "the channel waits, not this one");
+    });
+
+    wired
+        .updates
+        .send(failed(Failure::Busy, "x"))
+        .expect("sent");
+    wired
+        .updates
+        .send(from_topic("t1", runs_ls(8)))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.failure_card().is_some(),
+            "a channel's card does not fold what failed here"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_channels_failure_is_tried_again_in_that_channel(cx: &mut TestAppContext) {
+    let (_, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        from_topic("t1", event(failed(Failure::Busy, "x"))),
+        Update::Event(ToWindow::Live { at: 0 }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    click(cx, "failure-retry");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Retry {
+            topic: Some(String::from("t1"))
+        })
+    );
+
+    wired
+        .updates
+        .send(from_topic("t1", ToWindow::Retried))
+        .expect("sent");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("failure-line").is_some());
+}
+
+#[gpui::test]
+fn a_waiting_card_out_of_sight_is_counted_and_pressing_the_count_goes_to_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for line in [words_before("시험이 통과했어요"), runs_ls(7)] {
+        wired.updates.send(from_topic("t1", line)).expect("sent");
+    }
+    for n in 0..20 {
+        for update in [
+            owner(&format!("질문 {n}")),
+            reply(&format!("답 {n}\n\n둘째 줄\n\n셋째 줄")),
+        ] {
+            wired.updates.send(update).expect("sent");
+        }
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    next_frame(cx);
+
+    click(cx, "to-waiting");
+    for _ in 0..20 {
+        next_frame(cx);
+    }
+    let card = cx.debug_bounds("allow-7").expect("the card is drawn");
+    let shown = view.read_with(cx, |view, _| view.scroll.bounds());
+    assert!(
+        shown.contains(&card.center()),
+        "the card is in sight now: {card:?} in {shown:?}"
+    );
+    let words = cx.debug_bounds("line-0").expect("the words are drawn");
+    assert!(shown.contains(&words.center()), "with the words before it");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.waiting_cards().count()),
+        1
+    );
 }

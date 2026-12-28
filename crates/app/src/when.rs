@@ -44,7 +44,7 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
 
 /// When the line was said, in milliseconds since the Unix epoch, for a line the conversation shows.
 pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
-    match line {
+    match line.itself() {
         ToWindow::Owner { at, .. }
         | ToWindow::Reply { at, .. }
         | ToWindow::Traffic { at, .. }
@@ -52,7 +52,8 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Job { at, .. }
         | ToWindow::Form { at, .. }
         | ToWindow::ModelFailed { at, .. } => Some(*at),
-        ToWindow::BrowserAt { .. }
+        ToWindow::From { .. }
+        | ToWindow::BrowserAt { .. }
         | ToWindow::Named { .. }
         | ToWindow::Live { .. }
         | ToWindow::Working { .. }

@@ -415,6 +415,17 @@ impl Channel for AgentApp {
         self.app.deliver(place, content)
     }
 
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        if let Err(error) = still_main(self.linked.as_ref()) {
+            return Box::pin(async move { Err(error) });
+        }
+        self.app.deliver_before_card(place, content)
+    }
+
     fn private_place(&self) -> Place {
         self.app.private_place()
     }
@@ -484,6 +495,17 @@ impl Channel for Fenced {
         self.channel.deliver(place, content)
     }
 
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        if let Err(error) = still_main(self.linked.as_ref()) {
+            return Box::pin(async move { Err(error) });
+        }
+        self.channel.deliver_before_card(place, content)
+    }
+
     fn private_place(&self) -> Place {
         self.channel.private_place()
     }
@@ -524,11 +546,7 @@ impl Toolbox for FencedTools {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if let Err(error) = still_main(self.linked.as_ref()) {
-            return Box::pin(async move {
-                Err(ToolError {
-                    detail: error.detail,
-                })
-            });
+            return Box::pin(async move { Err(ToolError::new(error.detail)) });
         }
         self.tools.run(call)
     }

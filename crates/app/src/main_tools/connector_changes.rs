@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use dotori_core::BoxFuture;
 use dotori_core::clock::now_ms;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -241,7 +242,7 @@ impl ConnectorTools {
         turn: &OwnerTurn,
         call: ToolCall,
     ) -> Result<ToolOutput, ToolError> {
-        let failed = |detail| ToolError { detail };
+        let failed = ToolError::new;
         let input: Value = serde_json::from_str(&call.input)
             .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
         match call.name.as_str() {
@@ -254,7 +255,7 @@ impl ConnectorTools {
             ADD | EDIT => {
                 turn.owners().map_err(failed)?;
                 let adding = call.name == ADD;
-                let prepared = self.prepare_write(adding, &input).await.map_err(failed)?;
+                let prepared = self.prepare_write(adding, &input).await?;
                 let mut fields = write_card(&prepared);
                 fields.insert(String::from(shown::ASKED), Value::from(input.to_string()));
                 let card = ToolCall {
@@ -398,7 +399,7 @@ impl ConnectorTools {
         .map_err(|error| error.to_string())?
     }
 
-    async fn prepare_write(&self, adding: bool, input: &Value) -> Result<PreparedWrite, String> {
+    async fn prepare_write(&self, adding: bool, input: &Value) -> Result<PreparedWrite, Told> {
         let obj = input
             .as_object()
             .ok_or("input must be a JSON object")?
@@ -410,9 +411,9 @@ impl ConnectorTools {
             .trim()
             .to_owned();
         if !connector_add::script_name_fits(&name) {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "`{name}` is not a valid connector name: use 1 to 32 lowercase letters, digits, `_` or `-`, without `__`"
-            ));
+            )));
         }
         let test = parse_test(obj.get("test"))?;
         let connectors = Arc::clone(&self.connectors);
@@ -423,17 +424,17 @@ impl ConnectorTools {
             let existing = connectors.read_file_checked(&name)?;
             let (meta_value, code_body, base_hash, prior_grant) = if adding {
                 if connector_add::taken_by_mcp(&settings.mcp, &name) || existing.is_some() {
-                    return Err(format!(
+                    return Err(Told::from(format!(
                         "a connector named `{name}` already exists; pick another name or use `edit_connector`"
-                    ));
+                    )));
                 }
                 let listing = connectors.list()?;
                 let total = listing.connectors.len() + listing.broken.len();
                 if total >= crate::script_connectors::MAX_CONNECTORS {
-                    return Err(format!(
+                    return Err(Told::from(format!(
                         "dotori keeps at most {} script connectors; remove one first",
                         crate::script_connectors::MAX_CONNECTORS
-                    ));
+                    )));
                 }
                 let code = obj
                     .get("code")
@@ -450,12 +451,12 @@ impl ConnectorTools {
                 (Value::Object(meta_map), code, None, None)
             } else {
                 let Some(current_raw) = existing else {
-                    return Err(format!("no script connector named `{name}` to edit"));
+                    return Err(Told::from(format!("no script connector named `{name}` to edit")));
                 };
                 if connector_add::taken_by_mcp(&settings.mcp, &name) {
-                    return Err(format!(
+                    return Err(Told::from(format!(
                         "an external MCP connector named `{name}` already exists; remove it before editing this script connector"
-                    ));
+                    )));
                 }
                 let base_hash = Some(file::fingerprint(&current_raw));
                 let current_meta = file::parse_meta_only(&current_raw).ok().map(|(meta, _)| meta);
@@ -477,12 +478,10 @@ impl ConnectorTools {
                 }
                 let code = match obj.get("code") {
                     Some(Value::String(new_code)) => new_code.clone(),
-                    Some(_) => return Err(String::from("`code` must be a JavaScript string")),
+                    Some(_) => return Err(Told::happened("the connector's code is not text").next("Give `code` as a JavaScript string.")),
                     None if current_meta.is_some() => file::code(&current_raw).to_owned(),
                     None => {
-                        return Err(String::from(
-                            "the existing connector's `const meta` header is broken; pass `code` along with metadata to repair it",
-                        ));
+                        return Err(Told::happened("the connector's saved file is broken").next("Its `const meta` header does not read; pass `code` along with metadata to repair it."));
                     }
                 };
                 (Value::Object(meta_map), code, base_hash, prior_grant)
@@ -500,10 +499,10 @@ impl ConnectorTools {
                         )
                     })?;
                 if !target.read_only {
-                    return Err(format!(
+                    return Err(Told::from(format!(
                         "`test.tool` `{}` has `readOnly: false`; only `readOnly: true` tools may be trial-run",
                         trial.tool
-                    ));
+                    )));
                 }
             }
             let lent = grants::lent(&vault, &meta.vault_names)?;
@@ -514,12 +513,12 @@ impl ConnectorTools {
                         .any(|allowed| allowed.eq_ignore_ascii_case(bound))
                 });
                 if !overlaps {
-                    return Err(format!(
+                    return Err(Told::from(format!(
                         "vault secret `{}` is bound to {}, which shares no host with `hosts` ({})",
                         item.name,
                         item.hosts.join(", "),
                         meta.hosts.join(", ")
-                    ));
+                    )));
                 }
             }
             let source = file::format(&meta, &code_body);
@@ -743,28 +742,25 @@ impl Toolbox for Allowed {
                         let adding = call.name == ADD;
                         let prepared = self.tools.prepare_write(adding, &input).await?;
                         if write_card(&prepared) != shown {
-                            return Err(String::from(
+                            return Err(Told::happened(
                                 "the connector is not what the owner saw on the card any more, so nothing was saved; ask again",
                             ));
                         }
-                        self.tools.commit_write(adding, prepared).await
+                        Ok(self.tools.commit_write(adding, prepared).await?)
                     }
                     REMOVE => {
                         let target = self.tools.prepare_remove(&input).await?;
                         if remove_card(&target) != shown {
-                            return Err(String::from(
+                            return Err(Told::happened(
                                 "the connector changed since the card was shown, so nothing was removed; ask again",
                             ));
                         }
-                        self.tools.commit_remove(target).await
+                        Ok(self.tools.commit_remove(target).await?)
                     }
-                    other => Err(format!("unknown connector action `{other}`")),
+                    other => Err(Told::from(format!("unknown connector action `{other}`"))),
                 }
             };
-            outcome
-                .await
-                .map(ToolOutput::from)
-                .map_err(|detail| ToolError { detail })
+            outcome.await.map(ToolOutput::from).map_err(ToolError::from)
         })
     }
 }

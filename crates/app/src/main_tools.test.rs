@@ -1367,9 +1367,11 @@ async fn a_name_the_vault_lacks_shows_no_card_and_saves_nothing() {
         .await
         .expect_err("not in the vault");
     assert!(
-        lacking.detail.contains("ask_owner_to_add"),
-        "{}",
-        lacking.detail
+        lacking
+            .next
+            .as_deref()
+            .is_some_and(|next| next.contains("ask_owner_to_add")),
+        "{lacking:?}"
     );
     assert!(granting.tools.routines.find("가격").is_err());
     let _ = std::fs::remove_dir_all(folder);

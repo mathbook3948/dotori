@@ -23,13 +23,18 @@ use crate::topics;
 
 const SAID_IN_ALL: usize = 24_000;
 const SAID_EACH: usize = 6_000;
+const PASSED_IN_ALL: usize = 8_000;
 const TOLD: usize = 1_500;
 const CALLS_IN_ALL: usize = 40_000;
 const CALLS_EACH: usize = 4_000;
 
-/// The lines, oldest first, each with the call it tells of.
+/// The lines, oldest first, each with the call it tells of, and the conversation that last passed
+/// a request on to this one, if any did.
 #[derive(Default)]
-pub(super) struct History(Vec<(Option<ToolCallId>, Value)>);
+pub(super) struct History {
+    lines: Vec<(Option<ToolCallId>, Value)>,
+    passed_by: Option<Option<String>>,
+}
 
 impl History {
     pub(super) fn of(conversation: &[Entry]) -> Self {
@@ -38,6 +43,7 @@ impl History {
         let mut lines = Vec::new();
         let (mut said, mut called) = (0, 0);
         let mut answers = false;
+        let mut passed_by = None;
         for entry in conversation.iter().rev() {
             match entry {
                 Entry::Heard { message, .. } if channel(message) == DECISION => {
@@ -52,6 +58,9 @@ impl History {
                     }
                 }
                 Entry::Heard { message, .. } => {
+                    if passed_by.is_none() {
+                        passed_by = requester(message);
+                    }
                     let line = spoken(message);
                     let fits = said < SAID_IN_ALL;
                     answers = fits && line["from"] == "owner";
@@ -93,11 +102,11 @@ impl History {
             }
         }
         lines.reverse();
-        Self(lines)
+        Self { lines, passed_by }
     }
 
     pub(super) fn acts(&mut self, actions: &[Action]) {
-        self.0.extend(
+        self.lines.extend(
             actions
                 .iter()
                 .filter_map(used)
@@ -107,11 +116,46 @@ impl History {
 
     /// Every line but the one of the call `under_review`.
     pub(super) fn lines(&self, under_review: &ToolCallId) -> Vec<Value> {
-        self.0
+        self.lines
             .iter()
             .filter(|(call, _)| call.as_ref() != Some(under_review))
             .map(|(_, line)| line.clone())
             .collect()
+    }
+
+    /// The conversation that last passed a request on to this one, if any did.
+    pub(super) fn passed_by(&self) -> Option<&Option<String>> {
+        self.passed_by.as_ref()
+    }
+
+    /// The last things the owner said here, each with what the assistant told them right before.
+    pub(super) fn owner_said(&self) -> Vec<Value> {
+        let mut said = 0;
+        let mut lines: Vec<Value> = self
+            .lines
+            .iter()
+            .rev()
+            .map(|(_, line)| line)
+            .filter(|line| line["from"] == "owner" || line.get("assistant_told_owner").is_some())
+            .take_while(|line| {
+                let fits = said < PASSED_IN_ALL;
+                said += line.to_string().len();
+                fits
+            })
+            .cloned()
+            .collect();
+        lines.reverse();
+        lines
+    }
+}
+
+fn requester(message: &Message) -> Option<Option<String>> {
+    if channel(message) != topics::TOPIC {
+        return None;
+    }
+    match topics::TopicPlace::parse(message.address.place.as_str()) {
+        Some(topics::TopicPlace::Request { from, .. }) => Some(from),
+        _ => None,
     }
 }
 

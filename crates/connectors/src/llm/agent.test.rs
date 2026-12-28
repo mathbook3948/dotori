@@ -285,6 +285,7 @@ fn called(id: &str) -> Turn {
 fn result(id: &str, text: &str) -> Part {
     Part::Result(Outcome {
         id: String::from(id),
+        from: None,
         text: String::from(text),
         failed: false,
     })

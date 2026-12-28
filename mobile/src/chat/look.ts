@@ -1123,12 +1123,27 @@ function sheet(scheme: Scheme) {
     quoteSaid: { flexShrink: 1 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
-    toLatest: {
+    chatFoot: {
       position: "absolute",
       left: 0,
       right: 0,
+      flexDirection: "row",
       alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.sm,
     },
+    waitingPill: { height: BUTTON, borderRadius: rounded.full },
+    waitingPillPress: {
+      flex: 1,
+      justifyContent: "center",
+      paddingHorizontal: spacing.lg,
+    },
+    waitingPillText: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
+    gone: { display: "none" },
     toLatestButton: {
       width: BUTTON,
       height: BUTTON,

@@ -59,6 +59,8 @@ enum EntryForm {
         attachments: Vec<AttachmentForm>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         waits_for_owner: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
     },
     #[serde(rename = "sub_task_returned")]
     SubSessionReturned {
@@ -275,6 +277,10 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 Err(_) => Vec::new(),
             },
             waits_for_owner: result.as_ref().is_ok_and(|output| output.waits_for_owner),
+            next: match result {
+                Ok(output) => output.next.clone(),
+                Err(error) => error.next.clone(),
+            },
         },
         Entry::SubSessionReturned {
             spec,
@@ -420,6 +426,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             attachments,
             waits_for_owner,
+            next,
         } => Entry::ToolReturned {
             call: ToolCallId::new(call),
             result: match result {
@@ -430,8 +437,9 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .map(AttachmentForm::into_attachment)
                         .collect(),
                     waits_for_owner,
+                    next,
                 }),
-                OutcomeForm::Failed(detail) => Err(ToolError { detail }),
+                OutcomeForm::Failed(detail) => Err(ToolError { detail, next }),
             },
         },
         EntryForm::SubSessionReturned {

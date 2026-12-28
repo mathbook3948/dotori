@@ -92,6 +92,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 files: Vec::new(),
                 text: String::from("안녕하세요"),
                 at: 11_000,
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -99,6 +100,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("Alice"),
                 text: String::from("회의 언제야?"),
                 at: 20_000,
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -106,6 +108,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("3시예요"),
                 at: 21_000,
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -113,6 +116,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("주인님께만"),
                 at: 21_000,
+                before_card: false,
             },
         ]
     );
@@ -278,6 +282,7 @@ fn a_card_comes_back_by_its_mark_whatever_the_model_was_told() {
                 text: String::from("words the model is no longer told"),
                 attachments: Vec::new(),
                 waits_for_owner: true,
+                next: None,
             }),
         },
         ..returned
@@ -346,6 +351,7 @@ fn a_decision_no_card_was_shown_for_stays_a_line_of_its_own() {
             who: String::from(DECISION),
             text: String::from(lapsed),
             at: 13_000,
+            before_card: false,
         }]
     );
 }
@@ -406,6 +412,7 @@ fn a_file_dotori_sent_here_comes_back_with_its_words() {
             files: vec![String::from("/home/me/report.pdf")],
             text: String::from("여기요"),
             at: 11_000,
+            before_card: false,
         }]
     );
 }
@@ -660,6 +667,40 @@ fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
                 text: String::from(SENT),
                 face: Some(ran_face("mail__send", SENT)),
             },
+        ]
+    );
+}
+
+#[test]
+fn only_the_words_said_ahead_of_a_card_come_back_marked() {
+    let content = |text: &str| Content::parse(text.to_owned()).expect("words");
+    let say = |text: &str| Action::Say {
+        thread: ThreadRef::new(0),
+        content: content(text),
+        privately: false,
+    };
+    let mut records = vec![heard(10, 0, "app", "main", "owner", "메일 보내 줘")];
+    records.extend(called(11, "a", "mail__send"));
+    let Entry::Acted { actions, .. } = &mut records[1].entry else {
+        panic!("the call");
+    };
+    actions.insert(0, say("받는 사람을 확인했어요"));
+    actions.push(say("보낸 뒤 알려 드릴게요"));
+
+    let marked: Vec<(String, bool)> = lines(&records)
+        .into_iter()
+        .filter_map(|line| match line {
+            ToWindow::Reply {
+                text, before_card, ..
+            } => Some((text, before_card)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            (String::from("받는 사람을 확인했어요"), true),
+            (String::from("보낸 뒤 알려 드릴게요"), false),
         ]
     );
 }

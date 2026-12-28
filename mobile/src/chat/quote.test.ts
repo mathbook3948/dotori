@@ -56,3 +56,20 @@ test("a routine's words are answered here, and another app's in that app", () =>
   expect(quotable(from("slack"))).toBe(false);
   expect(quotable(line("1", " ", 1))).toBe(false);
 });
+
+test("a channel's words shown here are not answered here", () => {
+  const here = {
+    id: "1",
+    speaker: "assistant",
+    origin: null,
+    text: "checked it",
+    files: [],
+    blocks: [],
+    at: 1,
+    quote: null,
+  } as const;
+  expect(quotable(here)).toBe(true);
+  expect(quotable({ ...here, from: { topic: "work", name: "업무" } })).toBe(
+    false,
+  );
+});

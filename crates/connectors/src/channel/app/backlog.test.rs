@@ -5,6 +5,7 @@ fn reply_at(text: &str, at: i64) -> String {
         text: text.to_owned(),
         files: Vec::new(),
         at,
+        before_card: false,
     })
     .expect("json")
 }

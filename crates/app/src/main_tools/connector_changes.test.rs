@@ -558,9 +558,10 @@ async fn edit_connector_rejects_non_string_code() {
             .await
             .expect_err("non-string code must be rejected");
         assert!(
-            err.detail.contains("`code`"),
-            "unexpected error: {}",
-            err.detail
+            err.next
+                .as_deref()
+                .is_some_and(|next| next.contains("`code`")),
+            "unexpected error: {err:?}"
         );
     }
 }

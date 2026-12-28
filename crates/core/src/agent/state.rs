@@ -6,6 +6,7 @@ use std::num::NonZeroUsize;
 
 use crate::agent::cut::cut_off;
 use crate::agent::cut::owed;
+use crate::agent::event::Beside;
 use crate::agent::ids::CallId;
 use crate::agent::ids::GatherId;
 use crate::agent::ids::Ids;
@@ -300,7 +301,7 @@ pub(crate) enum Phase {
 /// What a model call came back with.
 pub(crate) struct Reply {
     pub(crate) result: Result<ModelReply, ModelError>,
-    pub(crate) holds_words: bool,
+    pub(crate) beside: Beside,
 }
 
 /// What happens when the reply in flight arrives. Its actions always run.

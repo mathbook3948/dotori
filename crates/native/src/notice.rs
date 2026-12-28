@@ -62,37 +62,40 @@ impl fmt::Debug for Notifier {
 }
 
 impl Notifier {
-    /// Connects to the desktop's notifications for the app named `app_name`, which Windows knows
-    /// by `app_id`, the id of the Start menu shortcut that carries it. `clicked` hears the tag of
+    /// Connects to the desktop's notifications for the app Windows knows by `app_id`, the id of
+    /// the Start menu shortcut that carries it. `clicked` hears the tag of
     /// each notification the owner clicks, on a thread of the desktop's choosing. It fails where
     /// the desktop has nothing to show notifications, as on macOS outside an app bundle or on
     /// Linux with no notification service, and the caller may try again later.
     pub fn new(
         app_id: &str,
-        app_name: &str,
         clicked: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let app_id = plain_name(app_id, "the app id")?;
-        let app_name = plain_name(app_name, "the app name")?;
-        Platform::new(app_id, app_name, Arc::new(clicked)).map(|platform| Self { platform })
+        Platform::new(app_id, Arc::new(clicked)).map(|platform| Self { platform })
     }
 
     #[cfg(all(test, target_os = "linux"))]
     fn on_bus(
         address: &str,
-        app_name: &str,
         clicked: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let app_name = plain_name(app_name, "the app name")?;
-        Platform::at(address, app_name, Arc::new(clicked)).map(|platform| Self { platform })
+        Platform::at(address, Arc::new(clicked)).map(|platform| Self { platform })
     }
 
     /// Shows a notification tagged `tag`, in place of the one with that tag if it is still shown.
+    /// `app_name` is what the desktop says it came from, where the notification itself carries
+    /// that, as on Linux.
     /// A title or body too long for a notification is cut.
-    pub fn show(&self, tag: &str, title: &str, body: &str) -> Result<(), String> {
+    pub fn show(&self, app_name: &str, tag: &str, title: &str, body: &str) -> Result<(), String> {
+        let app_name = plain_name(app_name, "the app name")?;
         let tag = checked_tag(tag)?;
-        self.platform
-            .show(tag, &capped(title, MAX_TITLE), &capped(body, MAX_BODY))
+        self.platform.show(
+            app_name,
+            tag,
+            &capped(title, MAX_TITLE),
+            &capped(body, MAX_BODY),
+        )
     }
 
     /// Takes back the notification tagged `tag`, if it is still shown.

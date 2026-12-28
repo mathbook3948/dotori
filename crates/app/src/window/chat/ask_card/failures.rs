@@ -49,6 +49,7 @@ impl ChatView {
         theme: &Theme,
         n: usize,
         (failure, detail): (Failure, &str),
+        topic: Option<&str>,
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Card {
@@ -60,7 +61,7 @@ impl ChatView {
                 Remedy::Settings => ("failure-settings", chat.open_settings),
             };
             div()
-                .id(key)
+                .id((key, n))
                 .debug_selector(|| key.to_owned())
                 .flex_none()
                 .px_4()
@@ -82,24 +83,27 @@ impl ChatView {
                 })
                 .child(label)
                 .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
-                    match remedy {
-                        Remedy::Retry => {
-                            dotori_native::let_any_process_come_to_front();
-                            let _ = view.say.send(FromWindow::Retry {
-                                topic: view.topic.clone(),
-                            });
+                .on_click(cx.listener({
+                    let topic = topic.map(str::to_owned);
+                    move |view, _: &ClickEvent, window, cx| {
+                        match remedy {
+                            Remedy::Retry => {
+                                dotori_native::let_any_process_come_to_front();
+                                let _ = view.say.send(FromWindow::Retry {
+                                    topic: topic.clone(),
+                                });
+                            }
+                            Remedy::Settings => view.open_settings(Some(Part::Model), window, cx),
                         }
-                        Remedy::Settings => view.open_settings(Some(Part::Model), window, cx),
+                        cx.notify();
                     }
-                    cx.notify();
                 }))
         };
         let opened = self
             .failure_open
             .and_then(|(at, since)| (at == n).then_some(since));
         let toggle = div()
-            .id("failure-details")
+            .id(("failure-details", n))
             .debug_selector(|| String::from("failure-details"))
             .flex()
             .items_center()

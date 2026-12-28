@@ -161,6 +161,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             files: Vec::new(),
             text,
             at: 0,
+            before_card: false,
         },
         ToWindow::Traffic {
             channel,
@@ -174,6 +175,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             who,
             text,
             at: 0,
+            before_card: false,
         },
         other => other,
     }
@@ -276,6 +278,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             topic: None,
+            before_card: false,
         })
         .await
         .expect("shown");
@@ -287,6 +290,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             files: Vec::new(),
             text: String::from("hi there"),
             at: 0,
+            before_card: false,
         })
     );
     assert_eq!(
@@ -297,6 +301,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             at: 0,
+            before_card: false,
         })
     );
     assert_eq!(
@@ -627,6 +632,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
             files: Vec::new(),
             text: String::from("elsewhere"),
             at: 1_700_000_000_000,
+            before_card: false,
         })
     );
     assert_eq!(
@@ -661,6 +667,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
                 files: Vec::new(),
                 text: String::from("answered"),
                 at: 2,
+                before_card: false,
             },
         ],
     );
@@ -681,6 +688,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
             files: Vec::new(),
             text: String::from("answered"),
             at: 2,
+            before_card: false,
         })
     );
     assert!(matches!(
@@ -938,6 +946,7 @@ async fn an_ask_to_quit_gets_no_backlog_however_long_it_is() {
             files: Vec::new(),
             text: long.clone(),
             at,
+            before_card: false,
         })
         .collect();
     channel.show_earlier(None, &earlier);
@@ -1024,6 +1033,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            before_card: false,
         }],
     );
     let mut live = Window::open(&address).await;
@@ -1084,6 +1094,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            before_card: false,
         }],
     );
     channel.named(String::from("discord"), String::from("kept"), None);
@@ -1108,6 +1119,7 @@ fn said(text: &str) -> String {
         text: text.to_owned(),
         files: Vec::new(),
         at: 1,
+        before_card: false,
     })
     .expect("json")
 }
@@ -1117,6 +1129,7 @@ fn reply(text: &str) -> Option<ToWindow> {
         text: text.to_owned(),
         files: Vec::new(),
         at: 1,
+        before_card: false,
     })
 }
 
@@ -1150,6 +1163,7 @@ async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
             text: String::from("only here"),
             files: Vec::new(),
             at: 0,
+            before_card: false,
         })
     );
 
@@ -1532,6 +1546,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             files: Vec::new(),
             text: String::from("earlier"),
             at: 0,
+            before_card: false,
         })
     );
     let mut desk = Window::open(&home.address).await;
@@ -1541,6 +1556,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             files: Vec::new(),
             text: String::from("earlier"),
             at: 0,
+            before_card: false,
         })
     );
 
@@ -2843,6 +2859,7 @@ fn traffic_from(who: &str) -> Traffic {
         who: who.to_owned(),
         text: String::from("ping"),
         topic: None,
+        before_card: false,
     }
 }
 
@@ -2860,11 +2877,13 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
                 who: String::from("Alice"),
                 text: String::from("before"),
                 at: 1,
+                before_card: false,
             },
             ToWindow::Reply {
                 files: Vec::new(),
                 text: String::from("kept"),
                 at: 2,
+                before_card: false,
             },
         ],
     );
@@ -2878,6 +2897,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
             files: Vec::new(),
             text: String::from("kept"),
             at: 2,
+            before_card: false,
         })
     );
     assert!(matches!(
@@ -3110,6 +3130,7 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
             text: String::from("오사카 항공권 확인했어요"),
             files: Vec::new(),
             at: 0,
+            before_card: false,
         })
     );
     let Some(ToWindow::Topics { list, .. }) = window.next().await else {
@@ -3262,4 +3283,202 @@ async fn a_phone_hears_connector_icons_and_changes() {
         panic!("expected connectors list after script remove");
     };
     assert_eq!(list.items.len(), 1);
+}
+
+fn travel() -> TopicMeta {
+    TopicMeta {
+        id: String::from("t1"),
+        name: String::from("여행"),
+        created_ms: 100,
+    }
+}
+
+fn from_travel(line: ToWindow) -> ToWindow {
+    ToWindow::From {
+        topic: String::from("t1"),
+        name: String::from("여행"),
+        line: Box::new(line),
+    }
+}
+
+fn asks(id: u64, at: i64) -> ToWindow {
+    ToWindow::Ask {
+        id,
+        tool: String::from("run_shell"),
+        input: String::from("{}"),
+        at,
+        face: None,
+    }
+}
+
+fn says(text: &str, at: i64, before_card: bool) -> ToWindow {
+    ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at,
+        before_card,
+    }
+}
+
+async fn from_others(window: &mut Window, count: usize) -> Vec<ToWindow> {
+    let mut lines = Vec::new();
+    while lines.len() < count {
+        if let line @ ToWindow::From { .. } = window.next().await.expect("a line") {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+#[tokio::test]
+async fn a_topics_card_shows_in_the_default_conversation_after_its_words_and_closes_in_both() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut main = Window::open(&address).await;
+    let mut topic = Window::open(&address).await;
+    let open = serde_json::to_string(&FromWindow::OpenTopic {
+        topic: Some(String::from("t1")),
+    })
+    .expect("json");
+    send(&mut topic.write, &open).await.expect("sent");
+    while !matches!(topic.next().await, Some(ToWindow::Topic { .. })) {}
+
+    channel
+        .deliver(
+            place_of_topic(Some("t1")),
+            Content::parse("Nothing to ask yet").expect("words"),
+        )
+        .await
+        .expect("delivered");
+    channel
+        .deliver_before_card(
+            place_of_topic(Some("t1")),
+            Content::parse("Two flights fit, so I ask before booking").expect("words"),
+        )
+        .await
+        .expect("delivered");
+    channel.ask(
+        Some("t1"),
+        7,
+        String::from("book"),
+        String::from("{}"),
+        AskFace {
+            title: String::from("Book"),
+            rows: Vec::new(),
+            cut: false,
+            answerable: true,
+        },
+    );
+    channel.lapsed(None, 7);
+
+    let lines = from_others(&mut main, 3).await;
+    assert!(matches!(
+        lines.as_slice(),
+        [
+            ToWindow::From { topic, name, line: words },
+            ToWindow::From { line: card, .. },
+            ToWindow::From { line: over, .. },
+        ] if topic == "t1" && name == "여행"
+            && matches!(words.as_ref(), ToWindow::Reply { text, before_card: true, .. }
+                if text == "Two flights fit, so I ask before booking")
+            && matches!(card.as_ref(), ToWindow::Ask { id: 7, .. })
+            && matches!(over.as_ref(), ToWindow::Lapsed { id: 7 })
+    ));
+    loop {
+        match topic.next().await.expect("a line") {
+            ToWindow::Lapsed { id } => break assert_eq!(id, 7),
+            ToWindow::From { .. } => panic!("the topic shows its own lines as they are"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_window_opened_later_finds_each_waiting_card_of_a_topic_where_it_was_shown() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let settled = ToWindow::Decided { id: 1, ok: true };
+    channel.show_earlier(
+        Some("t1"),
+        &[
+            asks(1, 10),
+            settled,
+            asks(2, 20),
+            says("Is this the right hotel?", 110, false),
+            asks(3, 120),
+            ToWindow::Decided { id: 3, ok: false },
+            says("Done", 125, false),
+        ],
+    );
+    channel.show_earlier(None, &[says("one", 100, false), says("two", 130, false)]);
+
+    let mut window = Window::open(&address).await;
+    let mut lines = Vec::new();
+    while lines.len() < 6 {
+        if let line @ (ToWindow::From { .. } | ToWindow::Reply { .. }) =
+            window.next().await.expect("a line")
+        {
+            lines.push(line);
+        }
+    }
+    assert_eq!(
+        lines,
+        [
+            from_travel(asks(2, 20)),
+            says("one", 100, false),
+            from_travel(says("Is this the right hotel?", 110, false)),
+            from_travel(asks(3, 120)),
+            from_travel(ToWindow::Decided { id: 3, ok: false }),
+            says("two", 130, false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_topic_that_goes_on_takes_its_failure_out_of_the_default_conversation() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut window = Window::open(&address).await;
+    channel.failed(Some("t1"), Failure::Busy, String::from("busy"), None);
+    channel
+        .deliver(
+            place_of_topic(Some("t1")),
+            Content::parse("Here again").expect("words"),
+        )
+        .await
+        .expect("delivered");
+
+    let lines = from_others(&mut window, 2).await;
+    assert!(matches!(&lines[0], ToWindow::From { line, .. }
+        if matches!(line.as_ref(), ToWindow::ModelFailed { .. })));
+    assert_eq!(lines[1], from_travel(ToWindow::Retried));
+}
+
+#[tokio::test]
+async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut window = Window::open(&address).await;
+    say_watched(&mut window, true).await;
+    let mut watched = channel.watched();
+    becomes(&mut watched, true).await;
+    channel.hub.publish(Some(String::from("t1")), &asks(7, 1));
+    assert!(
+        !channel
+            .hub
+            .topics_state()
+            .unread
+            .contains(&Some(String::from("t1")))
+    );
+
+    say_watched(&mut window, false).await;
+    becomes(&mut watched, false).await;
+    channel.hub.publish(Some(String::from("t1")), &asks(8, 2));
+    assert!(
+        channel
+            .hub
+            .topics_state()
+            .unread
+            .contains(&Some(String::from("t1")))
+    );
 }

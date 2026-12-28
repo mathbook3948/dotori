@@ -31,7 +31,7 @@ function lineOf(id: string, at: number, text = id): Line {
 function itemsOf(count: number): Item[] {
   return Array.from({ length: count }, (_, index) => {
     const id = `l${String(index + 1)}`;
-    return { kind: "line", id, line: lineOf(id, index + 1) };
+    return { kind: "line", id, head: null, line: lineOf(id, index + 1) };
   });
 }
 

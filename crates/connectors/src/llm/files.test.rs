@@ -156,13 +156,12 @@ async fn a_picture_a_tool_made_is_looked_at_like_one_the_owner_sent() {
                 text: String::from("a window"),
                 attachments: vec![made.clone()],
                 waits_for_owner: false,
+                next: None,
             }),
         },
         Entry::ToolReturned {
             call: ToolCallId::new("c2"),
-            result: Err(ToolError {
-                detail: String::from("failed"),
-            }),
+            result: Err(ToolError::new(String::from("failed"))),
         },
     ];
 

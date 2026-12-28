@@ -144,6 +144,7 @@ pub(crate) struct Chat {
     pub(crate) find_failed: &'static str,
     /// The name of the round button that takes the conversation down to its latest line.
     pub(crate) to_latest: &'static str,
+    pub(crate) waiting_cards: fn(usize) -> String,
     /// The button on a file waiting to be sent that takes it off.
     pub(crate) take_off: &'static str,
     /// The item of a line's menu that answers that line.
@@ -496,6 +497,7 @@ pub(crate) const KOREAN: Chat = Chat {
     find_none: "일치하는 대화가 없어요",
     find_failed: "지난 대화를 불러오지 못했어요",
     to_latest: "맨 아래로 이동",
+    waiting_cards: |count| format!("기다리는 카드 {count}"),
     take_off: "제거",
     reply: "답글",
     reply_off: "답글 취소",
@@ -838,6 +840,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     find_none: "No matches",
     find_failed: "Couldn't load past messages.",
     to_latest: "Scroll to bottom",
+    waiting_cards: |count| match count {
+        1 => String::from("1 card waiting"),
+        count => format!("{count} cards waiting"),
+    },
     take_off: "Remove",
     reply: "Reply",
     reply_off: "Cancel reply",

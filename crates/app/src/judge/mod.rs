@@ -246,9 +246,14 @@ impl Judge {
         if let Some(instructions) = self.instructions.context() {
             lines.push(json!({ "owner_instructions": instructions }));
         }
-        if let Some(history) = held(&self.history).get(topic) {
+        let histories = held(&self.history);
+        if let Some(passed) = passed(&histories, topic) {
+            lines.push(json!({ "passed_from": passed }));
+        }
+        if let Some(history) = histories.get(topic) {
             lines.extend(history.lines(&call.id));
         }
+        drop(histories);
         lines.push(json!({
             "review": {
                 "tool": call.name,
@@ -264,6 +269,25 @@ impl Judge {
                 .join("\n"),
         )
     }
+}
+
+fn passed(
+    histories: &HashMap<Option<String>, History>,
+    topic: &Option<String>,
+) -> Option<Vec<Value>> {
+    let mut through = vec![topic];
+    while let Some(from) = histories.get(through.last()?).and_then(History::passed_by)
+        && !through.contains(&from)
+    {
+        through.push(from);
+    }
+    let said: Vec<Value> = through[1..]
+        .iter()
+        .rev()
+        .filter_map(|from| histories.get(*from))
+        .flat_map(History::owner_said)
+        .collect();
+    (!said.is_empty()).then_some(said)
 }
 
 /// What the assistant is told of a call that did not run, `why` said in a sentence.

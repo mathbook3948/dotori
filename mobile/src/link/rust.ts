@@ -452,6 +452,36 @@ function lineOf(said: object, id: string, read: Read): Line | null {
   };
 }
 
+const ELSEWHERE: ReadonlySet<LinkEvent["kind"]> = new Set([
+  "line",
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+  "form",
+  "formClosed",
+  "failed",
+  "retried",
+]);
+
+function fromEvent(said: object, id: string, read: Read): LinkEvent | null {
+  const topic = field(said, "topic");
+  const name = field(said, "name");
+  const line = field(said, "line");
+  if (
+    typeof topic !== "string" ||
+    typeof name !== "string" ||
+    typeof line !== "object" ||
+    line === null
+  ) {
+    return null;
+  }
+  const event = eventOf(line, id, read);
+  return event !== null && ELSEWHERE.has(event.kind)
+    ? { kind: "from", from: { topic, name }, event }
+    : null;
+}
+
 function personaOf(persona: unknown): Persona | null {
   if (typeof persona !== "object" || persona === null) {
     return null;
@@ -573,8 +603,12 @@ export function heardEvent(
   read: Read,
 ): LinkEvent | null {
   const said = parsed(heard);
-  if (said === null) {
-    return null;
+  return said === null ? null : eventOf(said, id, read);
+}
+
+function eventOf(said: object, id: string, read: Read): LinkEvent | null {
+  if (field(said, "kind") === "from") {
+    return fromEvent(said, id, read);
   }
   if (field(said, "kind") === "again") {
     return { kind: "again" };

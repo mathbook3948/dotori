@@ -3,8 +3,10 @@
 
 use std::time::Instant;
 
+use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
+use gpui::FontWeight;
 use gpui::ListState;
 use gpui::MouseButton;
 use gpui::Pixels;
@@ -18,6 +20,7 @@ use gpui::svg;
 use super::BOTTOM_SLACK;
 use super::ChatView;
 use super::Follow;
+use super::HEAD;
 use super::Jump;
 use super::LinkState;
 use super::SEND_SIDE;
@@ -90,7 +93,7 @@ impl ChatView {
                     .size(px(ICON_BUTTON_ICON))
                     .text_color(theme.text),
             );
-        let button = if opens {
+        if opens {
             button
                 .cursor_pointer()
                 .hover(|button| button.bg(theme.bubble))
@@ -102,15 +105,70 @@ impl ChatView {
                 }))
         } else {
             button
+        }
+    }
+
+    /// The lines whose cards wait for the owner out of sight, as the last frame laid them out.
+    pub(super) fn waiting_out_of_sight(&self) -> Vec<usize> {
+        if self.earlier.is_some() || !self.scroll.laid_out() {
+            return Vec::new();
+        }
+        self.waiting_cards()
+            .filter(|n| {
+                self.scroll
+                    .out_of_sight(*n, px(HEAD), self.follow == Follow::Off)
+            })
+            .collect()
+    }
+
+    fn words_ahead_of(&self, n: usize) -> usize {
+        let Some(topic) = topic_of(&self.lines[n]) else {
+            return n;
         };
-        div()
-            .absolute()
-            .bottom_3()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(button)
+        let words = self.lines[..n]
+            .iter()
+            .rev()
+            .take_while(|line| {
+                topic_of(line) == Some(topic)
+                    && matches!(
+                        line.itself(),
+                        ToWindow::Reply { .. } | ToWindow::Traffic { .. }
+                    )
+            })
+            .count();
+        n - words
+    }
+
+    /// The button to the first of the cards `hidden` out of sight, with how many there are, or
+    /// nothing when there are none.
+    pub(super) fn to_waiting(
+        &self,
+        theme: &Theme,
+        hidden: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let first = self.words_ahead_of(*hidden.first()?);
+        Some(
+            div()
+                .id("to-waiting")
+                .debug_selector(|| String::from("to-waiting"))
+                .flex()
+                .items_center()
+                .h(px(SEND_SIDE))
+                .px_4()
+                .rounded_full()
+                .card(theme)
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|button| button.bg(theme.bubble))
+                .child((words().chat.waiting_cards)(hidden.len()))
+                .in_tab_order(theme)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                    view.go_to_line(first, cx);
+                    cx.notify();
+                })),
+        )
     }
 
     fn go_to_latest(&mut self, cx: &mut Context<Self>) {
@@ -200,6 +258,13 @@ impl ChatView {
         self.feed().scroll_by(to - jump.gone);
         self.jump = moving.then_some(Jump { gone: to, ..jump });
         moving
+    }
+}
+
+fn topic_of(line: &ToWindow) -> Option<&str> {
+    match line {
+        ToWindow::From { topic, .. } => Some(topic),
+        _ => None,
     }
 }
 

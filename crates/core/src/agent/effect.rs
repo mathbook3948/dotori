@@ -22,6 +22,7 @@ pub(crate) enum Effect {
         thread: ThreadRef,
         to: Address,
         content: Content,
+        before_card: bool,
     },
     Show(Traffic),
     /// The shell adds the current tool specs to build the request. `gather` is the wait for more

@@ -194,7 +194,10 @@ fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
     assert_eq!(messages[3]["role"], "tool");
     assert_eq!(messages[3]["tool_call_id"], "call_1");
     assert_eq!(messages[4]["tool_call_id"], "call_2");
-    assert_eq!(messages[4]["content"], "contents");
+    assert_eq!(
+        messages[4]["content"],
+        "<tool_output from=\"read_file\">\ncontents\n</tool_output>"
+    );
     assert_eq!(messages[5]["role"], "user");
 }
 
@@ -269,15 +272,16 @@ fn a_failed_tool_says_so_in_its_message() {
         },
         Entry::ToolReturned {
             call: ToolCallId::new("c"),
-            result: Err(ToolError {
-                detail: String::from("no such file"),
-            }),
+            result: Err(ToolError::new(String::from("no such file"))),
         },
     ];
 
     let body = sent(&config(), &request(conversation));
 
-    assert_eq!(body["messages"][3]["content"], "Error: no such file");
+    assert_eq!(
+        body["messages"][3]["content"],
+        "Error: <tool_output from=\"read_file\">\nno such file\n</tool_output>"
+    );
 }
 
 #[tokio::test]

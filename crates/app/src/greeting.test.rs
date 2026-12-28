@@ -84,6 +84,7 @@ fn the_window_shows_the_greeting_as_a_reply_and_never_the_note() {
         who: who.to_owned(),
         text: String::from("안녕하세요"),
         at: 7,
+        before_card: false,
     };
 
     assert_eq!(
@@ -92,6 +93,7 @@ fn the_window_shows_the_greeting_as_a_reply_and_never_the_note() {
             files: Vec::new(),
             text: String::from("안녕하세요"),
             at: 7,
+            before_card: false,
         })
     );
     assert_eq!(shown(traffic(GREETING)), None);
@@ -101,6 +103,7 @@ fn the_window_shows_the_greeting_as_a_reply_and_never_the_note() {
         who: String::from("dotori"),
         text: String::from("hi"),
         at: 1,
+        before_card: false,
     };
     assert_eq!(shown(slack.clone()), Some(slack));
 }

@@ -48,7 +48,7 @@ export function FailedCard({
 
   function retry() {
     tick();
-    chat.retry();
+    chat.retry(card.id);
   }
 
   return (

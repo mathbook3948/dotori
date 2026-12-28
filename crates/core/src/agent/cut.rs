@@ -1,16 +1,20 @@
 //! A turn that stopped with dotori: how the next start tells what was cut off, and goes on.
 
+use crate::agent::event::Beside;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::sub_session::SubSessionOutcome;
+use crate::tool::Told;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
-use crate::tool::ToolError;
 use crate::tool::Toolbox;
 
 /// What the model reads for a call dotori stopped in the middle of.
 pub(crate) const CUT_OFF_CALL: &str = "dotori stopped while this call ran, so it is not known \
-    whether it was done, and it may still be under way. Do not make it again unless you first \
+    whether it was done, and it may still be under way.";
+
+/// How the model goes on after a call dotori stopped in the middle of.
+pub(crate) const AFTER_A_CUT_OFF_CALL: &str = "Do not make it again unless you first \
     check and find that it was not done. If you cannot check, tell the owner what may or may not \
     have been done and leave it at that. Only a call that just reads can simply be made again.";
 
@@ -56,16 +60,16 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
         .into_iter()
         .map(|call| Entry::ToolReturned {
             call: call.id.clone(),
-            result: Err(ToolError {
-                detail: String::from(CUT_OFF_CALL),
-            }),
+            result: Err(Told::happened(CUT_OFF_CALL)
+                .next(AFTER_A_CUT_OFF_CALL)
+                .into()),
         })
         .collect();
     let told = conversation[reply..].iter().any(
         |entry| matches!(entry, Entry::DeliveryFailed { detail, .. } if detail == HELD_AT_STOP),
     );
-    if !told && calls.iter().any(|call| toolbox.holds_words(call)) {
-        cut.extend(actions.iter().filter_map(|action| match action {
+    if !told && let Some(from) = Beside::of(actions, toolbox).holds_from {
+        cut.extend(actions[from..].iter().filter_map(|action| match action {
             Action::Say {
                 thread, content, ..
             } => Some(Entry::DeliveryFailed {

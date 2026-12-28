@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
-import type { Origin } from "../link/link";
+import { TOPIC, type From, type Origin } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { ICON_SMALL, type Sheet } from "./look";
 import { logoOf, type Head } from "./origin";
@@ -26,6 +26,25 @@ export function OriginHead({
         scheme={scheme}
       />
     </View>
+  );
+}
+
+export function TopicHead({
+  from,
+  styles,
+  scheme,
+}: {
+  readonly from: From;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  return (
+    <OriginHead
+      origin={{ channel: TOPIC, place: "", alsoTo: null }}
+      head={{ kind: "routine", name: from.name, also: null }}
+      styles={styles}
+      scheme={scheme}
+    />
   );
 }
 

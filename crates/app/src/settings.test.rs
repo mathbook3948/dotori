@@ -1125,6 +1125,10 @@ fn the_assistant_is_told_the_name_the_owner_gave_it() {
         "{told}"
     );
     assert!(
+        told.contains("say dotori, they mean the app you run in"),
+        "{told}"
+    );
+    assert!(
         told.contains(&format!(
             "When nothing shows it, write in {}.",
             crate::language::current().english_name()

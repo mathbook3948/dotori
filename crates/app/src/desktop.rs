@@ -596,6 +596,7 @@ impl Desktops {
                     ),
                     attachments: vec![kept],
                     waits_for_owner: false,
+                    next: None,
                 })
             }
             Answer::Failed(failure) => Err(failure.describe()),

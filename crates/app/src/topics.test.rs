@@ -73,6 +73,64 @@ fn the_model_is_told_the_topics_and_which_one_it_answers_in() {
 }
 
 #[test]
+fn only_a_channel_is_told_to_speak_before_a_card() {
+    let topics = Topics::new(scratch());
+    let dev = topics.add("개발", 100).expect("added");
+
+    assert!(
+        topics
+            .context(Some(&dev.id))
+            .expect("told")
+            .ends_with(BEFORE_CARDS)
+    );
+    assert!(!topics.context(None).expect("told").contains(BEFORE_CARDS));
+}
+
+#[tokio::test]
+async fn words_before_a_card_are_not_handed_to_the_default_conversation_as_an_answer() {
+    let topics = Arc::new(Topics::new(scratch()));
+    let dev = topics.add("개발", 100).expect("added");
+    let (channel, _deliver) = TopicChannel::new(Arc::clone(&topics));
+    let (heard, mut hears) = mpsc::unbounded_channel();
+    let running = {
+        let channel = Arc::clone(&channel);
+        tokio::spawn(async move {
+            let _ = channel.run(Arc::new(Hears(heard))).await;
+        })
+    };
+    for (from, words) in [(None, "shown there"), (Some(dev.id.clone()), "handed over")] {
+        let place = TopicPlace::Request {
+            from,
+            to: Some(dev.id.clone()),
+            hop: 1,
+        };
+        channel
+            .deliver_before_card(
+                Place::new(place.encode()),
+                Content::parse(words).expect("words"),
+            )
+            .await
+            .expect("delivered");
+    }
+
+    let first = hears.recv().await.expect("heard");
+    assert_eq!(first.content.as_str(), "handed over");
+    running.abort();
+}
+
+struct Hears(mpsc::UnboundedSender<Incoming>);
+
+impl Inbox for Hears {
+    fn push(
+        &self,
+        incoming: Incoming,
+    ) -> BoxFuture<'_, Result<(), dotori_core::channel::InboxClosedError>> {
+        let _ = self.0.send(incoming);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[test]
 fn rejects_empty_multiline_or_overlong_names() {
     let topics = Topics::new(scratch());
     assert!(topics.add("   ", 100).is_err());

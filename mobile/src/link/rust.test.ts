@@ -2039,3 +2039,25 @@ test("topic events and commands match the PC wire format", () => {
     },
   });
 });
+
+test("a channel's line keeps the channel it is from, and only lines and cards come that way", () => {
+  const from = (line: object) =>
+    heardEvent(
+      JSON.stringify({ kind: "from", topic: "t1", name: "업무", line }),
+      "1",
+      read,
+    );
+  expect(from({ kind: "decided", id: 7, ok: true })).toEqual({
+    kind: "from",
+    from: { topic: "t1", name: "업무" },
+    event: { kind: "decided", id: 7, ok: true },
+  });
+  expect(from({ kind: "reply", text: "hi", files: [], at: 3 })).toMatchObject({
+    kind: "from",
+    event: { kind: "line", line: { text: "hi", speaker: "assistant" } },
+  });
+  expect(from({ kind: "working", busy: true })).toBeNull();
+  expect(
+    from({ kind: "from", topic: "t2", name: "집", line: { kind: "retried" } }),
+  ).toBeNull();
+});

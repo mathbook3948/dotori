@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::mem;
 
+use dotori_link::form::Form;
 use dotori_link::window::ToWindow;
 use gpui::Context;
 use gpui::prelude::*;
@@ -127,6 +128,7 @@ impl ChatView {
             jobs_open: Folding::default(),
             jobs_stopping: HashSet::new(),
             ticking: None,
+            failed_elsewhere: HashMap::new(),
             failure_open: None,
             live: false,
             entered: HashMap::new(),
@@ -211,6 +213,7 @@ impl ChatView {
                 self.jobs.clear();
                 self.jobs_open.clear();
                 self.jobs_stopping.clear();
+                self.failed_elsewhere.clear();
                 self.failure_open = None;
                 self.browser_at = None;
                 self.rooms.clear();
@@ -268,14 +271,10 @@ impl ChatView {
                 }
             }
             ToWindow::Form { id, ref form, .. } => {
-                let card = self
-                    .forms_before
-                    .remove(&id)
-                    .filter(|before| before.waits() && before.form == *form)
-                    .unwrap_or_else(|| FormCard::new(form.clone(), cx));
-                self.forms.insert(id, card);
+                self.keep_form(id, form, cx);
                 self.show(event, now(cx));
             }
+            ToWindow::From { topic, name, line } => self.show_from(topic, name, line, cx),
             ToWindow::BrowserAt { pc, here } => self.browser_at = Some((pc, here)),
             ToWindow::Named {
                 channel,
@@ -363,5 +362,40 @@ impl ChatView {
             }
             event => self.show(event, now(cx)),
         }
+    }
+
+    fn keep_form(&mut self, id: u64, form: &Form, cx: &mut Context<Self>) {
+        let card = self
+            .forms_before
+            .remove(&id)
+            .filter(|before| before.waits() && before.form == *form)
+            .unwrap_or_else(|| FormCard::new(form.clone(), cx));
+        self.forms.insert(id, card);
+    }
+
+    fn show_from(
+        &mut self,
+        topic: String,
+        name: String,
+        line: Box<ToWindow>,
+        cx: &mut Context<Self>,
+    ) {
+        match line.as_ref() {
+            ToWindow::Decided { .. }
+            | ToWindow::Lapsed { .. }
+            | ToWindow::Ran { .. }
+            | ToWindow::FormClosed { .. } => return self.apply(Update::Event(*line), cx),
+            ToWindow::Retried => {
+                self.failed_elsewhere.remove(&topic);
+                return;
+            }
+            ToWindow::ModelFailed { .. } => {
+                self.failed_elsewhere
+                    .insert(topic.clone(), self.lines.len());
+            }
+            ToWindow::Form { id, form, .. } => self.keep_form(*id, form, cx),
+            _ => {}
+        }
+        self.show(ToWindow::From { topic, name, line }, now(cx));
     }
 }

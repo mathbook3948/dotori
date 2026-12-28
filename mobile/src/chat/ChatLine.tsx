@@ -10,9 +10,16 @@ import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
-import type { Line, Quote, Room, SentFile, TopicInfo } from "../link/link";
+import type {
+  From,
+  Line,
+  Quote,
+  Room,
+  SentFile,
+  TopicInfo,
+} from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
-import { OriginHead } from "./OriginHead";
+import { OriginHead, TopicHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
@@ -55,11 +62,13 @@ function lineSummary(
           assistantName,
         );
   const by =
-    head !== null
-      ? headSaid(head)
-      : line.speaker === "owner"
-        ? words.me
-        : assistantName;
+    line.from !== undefined
+      ? line.from.name
+      : head !== null
+        ? headSaid(head)
+        : line.speaker === "owner"
+          ? words.me
+          : assistantName;
   const what = [line.text, ...line.files.map((file) => file.name)]
     .filter((part) => part !== "")
     .join(", ");
@@ -70,11 +79,13 @@ function LineContent({
   ref,
   line,
   head,
+  from,
   pictures,
   styles,
   scheme,
   onQuote,
 }: {
+  readonly from: From | null;
   readonly ref: Ref<ComponentRef<typeof View>>;
   readonly line: Line;
   readonly head: Head | null;
@@ -89,6 +100,9 @@ function LineContent({
     <View
       style={line.speaker === "owner" ? styles.ownerSide : styles.assistantSide}
     >
+      {from === null ? null : (
+        <TopicHead from={from} styles={styles} scheme={scheme} />
+      )}
       {line.origin === null || head === null ? null : (
         <OriginHead
           origin={line.origin}
@@ -143,6 +157,7 @@ export function ChatLine({
   pictures,
   rooms,
   flash,
+  from = null,
   still = false,
   onQuote = unquoted,
   onHold = unheld,
@@ -154,6 +169,7 @@ export function ChatLine({
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly from?: From | null;
   readonly still?: boolean;
   readonly onQuote?: (quote: Quote) => void;
   readonly onHold?: (line: Line, frame: Frame, touch: Point) => void;
@@ -212,6 +228,7 @@ export function ChatLine({
             ref={bubble}
             line={line}
             head={head}
+            from={from}
             pictures={pictures}
             styles={styles}
             scheme={scheme}

@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
 import { keptTogether } from "../chat/keep";
 import { ICON, type Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
+import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import type { LogInCard } from "./screen";
@@ -23,6 +24,7 @@ export function KeptLogin({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const [chosen, setChosen] = useState(0);
   const [trust, setTrust] = useState(false);
   const several = card.accounts.length > 1;
@@ -74,7 +76,11 @@ export function KeptLogin({
       </View>
       <Text style={styles.askNote}>
         {keptTogether(
-          filled(words.logInNote, { host: card.host, path: card.path }),
+          filled(words.logInNote, {
+            name: look.name,
+            host: card.host,
+            path: card.path,
+          }),
         )}
       </Text>
       <Tick

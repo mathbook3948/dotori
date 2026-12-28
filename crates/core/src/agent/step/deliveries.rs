@@ -14,6 +14,7 @@ pub(super) fn on_delivery_done(
     thread: ThreadRef,
     place: Place,
     text: String,
+    before_card: bool,
     result: Result<(), ChannelError>,
 ) -> Vec<Effect> {
     let app = state.wiring.app.clone();
@@ -29,6 +30,7 @@ pub(super) fn on_delivery_done(
                     },
                     who: String::from("dotori"),
                     text,
+                    before_card,
                 })]
             }
             _ => Vec::new(),
