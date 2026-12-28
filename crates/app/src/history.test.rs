@@ -606,6 +606,28 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
             }),
         }]
     );
+    let halted = lines(&[
+        handed(10, &first),
+        returned(
+            25,
+            &first,
+            SubSessionOutcome::Stopped(String::from("Stopped on request.")),
+        ),
+    ]);
+    assert_eq!(
+        halted,
+        vec![ToWindow::Job {
+            id: String::from("job-a"),
+            title: String::from("Weather"),
+            brief: String::from("Check Saturday."),
+            at: 10_000,
+            ended: Some(JobEnd {
+                at: 25_000,
+                finished: false,
+                stopped: true,
+            }),
+        }]
+    );
 }
 
 #[test]

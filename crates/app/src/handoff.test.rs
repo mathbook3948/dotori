@@ -422,6 +422,107 @@ async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() 
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[tokio::test]
+async fn stop_job_holds_words_and_rejects_empty_ids_without_stopping_unnamed_runs() {
+    let dropped = Arc::new(AtomicBool::new(false));
+    let (delegated, _app) = served();
+    let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Forever(Arc::clone(&dropped))),
+        fleet(),
+    ));
+    let tools = JobStops {
+        handoff: Arc::clone(&handoff),
+        fleet: fleet(),
+        rest: Arc::new(Nothing),
+    };
+    let call = stop_call("   ");
+    assert!(tools.holds_words(&call));
+    assert!(!tools.waits_for_owner(&call));
+
+    let _waiting = started(
+        &runner,
+        SubSessionSpec {
+            id: String::new(),
+            ..spec("unnamed")
+        },
+    );
+    assert_eq!(handoff.stop(""), Err(NotStopped::Unknown));
+    let empty = tools.run(call).await;
+    assert!(
+        matches!(&empty, Err(error) if error.detail.contains("empty")),
+        "{empty:?}"
+    );
+    assert!(!dropped.load(Ordering::SeqCst), "unnamed run stayed alive");
+    handoff.quit();
+    handoff.stop_all();
+}
+
+#[tokio::test]
+async fn stopping_a_settling_local_job_returns_ended_and_resumed_job_stops_by_card_id() {
+    let dropped = Arc::new(AtomicBool::new(false));
+    let (delegated, app) = served();
+    let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
+    let runner = Arc::new(HandedOff::new(
+        Arc::clone(&handoff),
+        Arc::new(Forever(Arc::clone(&dropped))),
+        fleet(),
+    ));
+    let resumed = SubSessionSpec {
+        id: String::from("run-2"),
+        job: Some(String::from("card-1")),
+        session: Some(String::from("sess-1")),
+        ..spec("continue")
+    };
+
+    let _waiting = started(&runner, resumed);
+    until("the resumed job runs", || !handoff.running().is_empty()).await;
+    assert_eq!(handoff.stop("card-1"), Ok(Stopping::Here));
+    until("the resumed job shows stopped", || {
+        app.jobs_now()
+            .iter()
+            .any(|now| now.id == "card-1" && now.ended.is_some_and(|end| end.stopped))
+    })
+    .await;
+    assert!(dropped.load(Ordering::SeqCst));
+
+    let finished = Arc::new(Handoff::new(Arc::clone(&delegated)));
+    let fast = Arc::new(HandedOff::new(
+        Arc::clone(&finished),
+        Arc::new(Ended(SubSessionOutcome::Finished(String::from("done")))),
+        fleet(),
+    ));
+    let _waiting = started(
+        &fast,
+        SubSessionSpec {
+            id: String::from("fast-1"),
+            ..spec("fast")
+        },
+    );
+    until("fast work finishes while settling waits", || {
+        finished
+            .running
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .any(|run| {
+                run.spec.card_id() == "fast-1"
+                    && run
+                        .work
+                        .as_ref()
+                        .is_some_and(tokio::task::AbortHandle::is_finished)
+            })
+    })
+    .await;
+    assert_eq!(finished.stop("fast-1"), Err(NotStopped::Ended));
+
+    handoff.quit();
+    handoff.stop_all();
+    finished.quit();
+    finished.stop_all();
+}
+
 mod linked {
     use std::path::PathBuf;
 
@@ -702,6 +803,126 @@ mod linked {
                 .expect("unpoisoned")
                 .is_empty(),
             "nothing waits for a go"
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn stopping_a_pending_offer_withdraws_it_and_returns_stopped() {
+        let (a, b) = pair("withdraw-a", "withdraw-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-asked"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("asked")
+        };
+        a.runner
+            .handoff
+            .asked
+            .lock()
+            .expect("unpoisoned")
+            .insert(7, (b.linked.own.clone(), job.clone()));
+        b.runner
+            .handoff
+            .offered
+            .lock()
+            .expect("unpoisoned")
+            .insert((a.linked.own.clone(), 7), job.clone());
+
+        let stopping = a.runner.handoff.stop("job-asked");
+
+        assert_eq!(stopping, Ok(Stopping::Here));
+        until("a marks the withdrawn job stopped", || {
+            a.runner
+                .handoff
+                .delegated
+                .now("job-asked")
+                .is_some_and(|now| now.ended.is_some_and(|end| end.stopped))
+        })
+        .await;
+        until("b withdraws the offer", || {
+            b.runner
+                .handoff
+                .offered
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        })
+        .await;
+        a.runner.handoff.quit();
+        a.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn stopping_a_remote_job_before_go_arrives_stops_it_without_starting_the_runner() {
+        let (mut a, b) = pair("prego-a", "prego-b").await;
+        let dropped = Arc::new(AtomicBool::new(false));
+        b.runner.swap(Arc::new(Forever(Arc::clone(&dropped))));
+        let job = SubSessionSpec {
+            id: String::from("job-prego"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("prego")
+        };
+        a.runner
+            .handoff
+            .remote
+            .lock()
+            .expect("unpoisoned")
+            .insert(String::from("job-prego"), b.linked.own.clone());
+        b.runner
+            .handoff
+            .offered
+            .lock()
+            .expect("unpoisoned")
+            .insert((a.linked.own.clone(), 11), job.clone());
+
+        let stopping = a.runner.handoff.stop("job-prego");
+        let (spec, outcome, _) = time::timeout(Duration::from_secs(10), a.returned.recv())
+            .await
+            .expect("stopped result")
+            .expect("a result");
+
+        assert_eq!(stopping, Ok(Stopping::There));
+        assert_eq!(spec, job);
+        assert!(
+            matches!(outcome, SubSessionOutcome::Stopped(_)),
+            "{outcome:?}"
+        );
+        assert!(!dropped.load(Ordering::SeqCst), "the runner never started");
+        assert!(
+            b.runner
+                .handoff
+                .offered
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn stopping_a_remote_job_on_an_unreachable_pc_reports_unreachable() {
+        let (a, b) = pair("offline-a", "offline-b").await;
+        a.runner
+            .handoff
+            .remote
+            .lock()
+            .expect("unpoisoned")
+            .insert(String::from("job-gone"), b.linked.own.clone());
+        a.linked.hub.hang_up_all();
+        until("b is no longer reached", || {
+            a.linked.hub.linked().is_empty()
+        })
+        .await;
+
+        assert_eq!(
+            a.runner.handoff.stop("job-gone"),
+            Err(NotStopped::Unreachable)
         );
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);

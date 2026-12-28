@@ -79,6 +79,13 @@ pub(crate) enum Stopping {
 pub(crate) enum NotStopped {
     Ended,
     Unknown,
+    Unreachable,
+}
+
+enum LocalStop {
+    Stopping,
+    Ending,
+    Absent,
 }
 
 struct Run {
@@ -100,6 +107,7 @@ pub(crate) struct Handoff {
     quitting: AtomicBool,
     asked: Mutex<HashMap<u64, (String, SubSessionSpec)>>,
     offered: Mutex<HashMap<(String, u64), SubSessionSpec>>,
+    remote: Mutex<HashMap<String, String>>,
     delegated: Arc<Delegated>,
 }
 
@@ -152,35 +160,66 @@ impl Handoff {
     }
 
     /// Ends the job whose card id is `job`, wherever it runs. Its result reaches the main session
-    /// marked stopped, as any result does. A job that already ended or never was says so.
+    /// marked stopped, as any result does. A job that already ended, never was, or runs on an
+    /// unreachable PC says so.
     pub(crate) fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NotStopped> {
-        if self.stop_here(job) {
-            return Ok(Stopping::Here);
+        if job.is_empty() {
+            return Err(NotStopped::Unknown);
         }
-        match self.delegated.now(job) {
-            Some(now) if now.ended.is_none() => {
-                if let Some((linked, _)) = self.peers.get() {
-                    linked.hub.broadcast(&json!({ "kind": STOP, "job": job }));
-                }
+        match self.stop_here(job) {
+            LocalStop::Stopping => return Ok(Stopping::Here),
+            LocalStop::Ending => return Err(NotStopped::Ended),
+            LocalStop::Absent => {}
+        }
+        let now = self.delegated.now(job);
+        if matches!(&now, Some(now) if now.ended.is_some()) {
+            self.remote.lock().expect("unpoisoned").remove(job);
+            return Err(NotStopped::Ended);
+        }
+        let pc = self.remote.lock().expect("unpoisoned").get(job).cloned();
+        if let Some(pc) = pc {
+            let Some((linked, _)) = self.peers.get() else {
+                return Err(NotStopped::Unreachable);
+            };
+            return if linked.hub.send(&pc, json!({ "kind": STOP, "job": job })) {
                 Ok(Stopping::There)
-            }
-            Some(_) => Err(NotStopped::Ended),
-            None => Err(NotStopped::Unknown),
+            } else {
+                Err(NotStopped::Unreachable)
+            };
         }
+        if now.is_some() {
+            let Some((linked, _)) = self.peers.get() else {
+                return Err(NotStopped::Ended);
+            };
+            if linked.hub.linked().is_empty() {
+                return Err(NotStopped::Unreachable);
+            }
+            linked.hub.broadcast(&json!({ "kind": STOP, "job": job }));
+            return Ok(Stopping::There);
+        }
+        Err(NotStopped::Unknown)
     }
 
-    fn stop_here(self: &Arc<Self>, job: &str) -> bool {
-        let running = self.running.lock().expect("unpoisoned");
-        let working = running
-            .iter()
-            .filter(|run| run.spec.card_id() == job)
-            .filter_map(|run| run.work.as_ref())
-            .find(|work| !work.is_finished());
-        if let Some(work) = working {
-            work.abort();
-            return true;
+    fn stop_here(self: &Arc<Self>, job: &str) -> LocalStop {
+        if job.is_empty() {
+            return LocalStop::Absent;
         }
-        drop(running);
+        {
+            let running = self.running.lock().expect("unpoisoned");
+            let mut settling = false;
+            for run in running.iter().filter(|run| run.spec.card_id() == job) {
+                if let Some(work) = run.work.as_ref() {
+                    if !work.is_finished() {
+                        work.abort();
+                        return LocalStop::Stopping;
+                    }
+                    settling = true;
+                }
+            }
+            if settling {
+                return LocalStop::Ending;
+            }
+        }
         let withdrawn = {
             let mut asked = self.asked.lock().expect("unpoisoned");
             let ask = asked
@@ -189,17 +228,30 @@ impl Handoff {
                 .map(|(ask, _)| *ask);
             ask.and_then(|ask| asked.remove(&ask).map(|asked| (ask, asked)))
         };
-        let Some((ask, (key, spec))) = withdrawn else {
-            return false;
-        };
-        if let Some((linked, _)) = self.peers.get() {
-            linked
-                .hub
-                .send(&key, json!({ "kind": WITHDRAWN, "ask": ask }));
+        if let Some((ask, (key, spec))) = withdrawn {
+            if let Some((linked, _)) = self.peers.get() {
+                linked
+                    .hub
+                    .send(&key, json!({ "kind": WITHDRAWN, "ask": ask }));
+            }
+            let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
+            self.start(spec, Arc::new(Ended(stopped)));
+            return LocalStop::Stopping;
         }
-        let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
-        self.start(spec, Arc::new(Ended(stopped)));
-        true
+        let offered = {
+            let mut offered = self.offered.lock().expect("unpoisoned");
+            let key = offered
+                .iter()
+                .find(|(_, spec)| spec.card_id() == job)
+                .map(|(key, _)| key.clone());
+            key.and_then(|key| offered.remove(&key))
+        };
+        if let Some(spec) = offered {
+            let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
+            self.start(spec, Arc::new(Ended(stopped)));
+            return LocalStop::Stopping;
+        }
+        LocalStop::Absent
     }
 
     fn done(&self, id: u64) {
@@ -282,6 +334,10 @@ impl Handoff {
         outcome: SubSessionOutcome,
         session: Option<String>,
     ) {
+        self.remote
+            .lock()
+            .expect("unpoisoned")
+            .remove(spec.card_id());
         if spec.job.is_none() || spec.session.is_some() {
             self.delegated.settled(&spec, &outcome);
         }
@@ -527,7 +583,15 @@ impl HandedOff {
                 });
             }
             Some(READY) => {
-                if handoff.take_asked(&heard.public_key, ask).is_some() {
+                if let Some((_, spec)) = handoff.take_asked(&heard.public_key, ask) {
+                    let card = spec.card_id();
+                    if !card.is_empty() {
+                        handoff
+                            .remote
+                            .lock()
+                            .expect("unpoisoned")
+                            .insert(card.to_owned(), heard.public_key.clone());
+                    }
                     linked
                         .hub
                         .send(&heard.public_key, json!({ "kind": GO, "ask": ask }));
@@ -645,6 +709,9 @@ impl Toolbox for JobStops {
             .map_err(|error| format!("invalid input: {error}"))
             .and_then(|input| {
                 let job = input.job.trim();
+                if job.is_empty() {
+                    return Err(String::from("job must not be empty"));
+                }
                 match self.handoff.stop(job) {
                     Ok(Stopping::Here) => Ok(format!(
                         "Job `{job}` is stopping. Its result arrives as a message of its own."
@@ -655,6 +722,9 @@ impl Toolbox for JobStops {
                     )),
                     Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
                     Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
+                    Err(NotStopped::Unreachable) => Err(format!(
+                        "the PC that runs job `{job}` is not reachable right now"
+                    )),
                 }
             });
         Box::pin(async move {
@@ -665,11 +735,11 @@ impl Toolbox for JobStops {
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        self.rest.waits_for_owner(call)
+        call.name != STOP_JOB && self.rest.waits_for_owner(call)
     }
 
     fn holds_words(&self, call: &ToolCall) -> bool {
-        self.rest.holds_words(call)
+        call.name == STOP_JOB || self.rest.holds_words(call)
     }
 }
 
