@@ -32,7 +32,7 @@ Rust 1.100 이상이 필요합니다. Linux에서는 먼저 `libxkbcommon-dev`�
 cargo install --locked --git https://github.com/mathbook3948/dotori dotori
 ```
 
-개발에 참여하려면 [CONTRIBUTING](.github/CONTRIBUTING.md)을 보세요. 내부 동작은 [`docs/`](docs/README.md)에서 볼 수 있습니다.
+개발에 참여하려면 [CONTRIBUTING](.github/CONTRIBUTING.md)을 보세요. 중요한 결정은 [`docs/`](docs/README.md)에 정리해 두었습니다.
 
 ## 라이선스
 
