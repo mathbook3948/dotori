@@ -471,6 +471,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     hub.retry(topic);
                     continue;
                 }
+                Some(FromWindow::StopJob { id }) => {
+                    hub.stop_job(id);
+                    continue;
+                }
                 Some(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
                     continue;

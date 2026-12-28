@@ -200,6 +200,20 @@ impl Handoff {
         Err(NotStopped::Unknown)
     }
 
+    /// Ends the job `job` on a window's request, including a job handed out on another PC whose
+    /// status has not reached this PC yet.
+    pub(crate) fn stop_from_window(self: &Arc<Self>, job: &str) {
+        let job = job.trim();
+        if job.is_empty() {
+            return;
+        }
+        if self.stop(job) == Err(NotStopped::Unknown)
+            && let Some((linked, _)) = self.peers.get()
+        {
+            linked.hub.broadcast(&json!({ "kind": STOP, "job": job }));
+        }
+    }
+
     fn stop_here(self: &Arc<Self>, job: &str) -> LocalStop {
         if job.is_empty() {
             return LocalStop::Absent;

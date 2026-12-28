@@ -859,6 +859,30 @@ async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
 }
 
 #[tokio::test]
+async fn a_window_asks_to_stop_a_job_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut job_stops = channel.job_stops();
+    let mut window = Window::open(&address).await;
+    let line = serde_json::to_string(&FromWindow::StopJob {
+        id: String::from("job-1"),
+    })
+    .expect("json");
+    assert_eq!(line, r#"{"kind":"stop_job","id":"job-1"}"#);
+    send(&mut window.write, &line).await.expect("sent");
+
+    let id = time::timeout(WAIT, job_stops.recv())
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(id, "job-1");
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn an_ask_to_quit_is_answered_once_dotori_quits_and_never_reaches_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let asked = channel.quit_asked();

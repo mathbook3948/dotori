@@ -111,6 +111,8 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
     },
+    /// The owner asks to stop a sub-session job from its card.
+    StopJob { id: String },
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
     Fill {
         id: u64,

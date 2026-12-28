@@ -743,6 +743,15 @@ pub(crate) async fn serve(
     let route = Route::new(linked.clone(), here);
     route.heeded_by(desktops.heed());
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
+    {
+        let mut job_stops = app.job_stops();
+        let handoff = Arc::clone(&handoff);
+        tokio::spawn(async move {
+            while let Some(id) = job_stops.recv().await {
+                handoff.stop_from_window(&id);
+            }
+        });
+    }
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
     permits.bind(Arc::clone(&asking), linked.clone());
