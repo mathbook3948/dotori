@@ -753,6 +753,28 @@ test("stopping a running job from its card ends it as stopped without opening th
   expect(await page.getByTestId("job-stop").count()).toBe(0);
 }, 15_000);
 
+test("stopping a running job from its sheet keeps the sheet open and updates it to stopped", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("job").click();
+  const sheet = page.getByTestId("job-sheet");
+  await sheet.waitFor();
+  const stop = page.getByTestId("job-sheet-stop");
+  await stop.waitFor();
+  await stop.click();
+  await page
+    .getByTestId("job-sheet-said")
+    .filter({ hasText: drawnAs(ko.jobStopped) })
+    .waitFor({ timeout: 10_000 });
+  expect(await sheet.count()).toBe(1);
+  expect(await page.getByTestId("job-sheet-stop").count()).toBe(0);
+  expect(await read(page.getByTestId("job-step-ended"))).toContain(
+    ko.jobStopped,
+  );
+}, 15_000);
+
 async function browserAsks(page: Page, text: string, card: string) {
   await page.getByTestId("composer").fill(text);
   await page.getByTestId("send").click();

@@ -552,6 +552,11 @@ export function chatStore(
       handed(event.job);
     } else if (event.kind === "jobNow") {
       heardJob(event.now);
+    } else if (event.kind === "jobStopFailed") {
+      const stoppingJobs = withoutStopping(chat.stoppingJobs, event.id);
+      if (stoppingJobs !== chat.stoppingJobs) {
+        change({ ...chat, stoppingJobs });
+      }
     } else if (event.kind === "named") {
       change({
         ...chat,

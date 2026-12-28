@@ -601,6 +601,7 @@ export type LinkEvent =
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "jobNow"; readonly now: JobNow }
+  | { readonly kind: "jobStopFailed"; readonly id: string }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "glance"; readonly glance: Glance }

@@ -1823,6 +1823,15 @@ test("a handed job reads as its card, and how it goes as its news", () => {
     kind: "stop_job",
     id: "j1",
   });
+  expect(heardEvent('{"kind":"job_stop_failed","id":"j1"}', "6", read)).toEqual(
+    {
+      kind: "jobStopFailed",
+      id: "j1",
+    },
+  );
+  expect(
+    heardEvent('{"kind":"job_stop_failed","id":""}', "7", read),
+  ).toBeNull();
   expect(
     heardEvent('{"kind":"job","id":"","title":"x"}', "3", read),
   ).toBeNull();

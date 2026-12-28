@@ -991,6 +991,13 @@ test("stopping a job sends once, marks stopping, and clears once stopped", () =>
   expect(fake.stoppedJobs).toEqual(["j1"]);
   expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
 
+  fake.send({ kind: "jobStopFailed", id: "j1" });
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(false);
+
+  store.stopJob("j1");
+  expect(fake.stoppedJobs).toEqual(["j1", "j1"]);
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+
   fake.send({
     kind: "jobNow",
     now: {

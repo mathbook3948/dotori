@@ -5657,6 +5657,31 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
 
     wired
         .updates
+        .send(Update::Event(ToWindow::JobStopFailed {
+            id: String::from("job-1"),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(
+            !chat.jobs_stopping.contains("job-1"),
+            "failed stop clears waiting state"
+        );
+    });
+
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "job-stop-job-1");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::StopJob {
+            id: String::from("job-1"),
+        })
+    );
+
+    wired
+        .updates
         .send(Update::Event(ToWindow::JobNow {
             now: JobNow {
                 id: String::from("job-1"),
@@ -5680,6 +5705,43 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
             chat.going("job-1", None),
             job_card::Going::Ended(_, end) if end.stopped && !end.finished
         ));
+    });
+}
+
+#[gpui::test]
+async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Down(String::from("offline")))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "job-stop-job-1");
+    assert!(
+        wired.said.try_recv().is_err(),
+        "no StopJob is queued while disconnected"
+    );
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(!chat.jobs_stopping.contains("job-1"));
     });
 }
 

@@ -230,6 +230,9 @@ impl ChatView {
                     .child(words().chat.job_stop)
                     .in_tab_order(theme)
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        if !matches!(view.link, super::LinkState::Connected) {
+                            return;
+                        }
                         if view.jobs_stopping.insert(stop_id.clone()) {
                             let _ = view.say.send(FromWindow::StopJob {
                                 id: stop_id.clone(),

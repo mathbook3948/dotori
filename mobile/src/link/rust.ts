@@ -719,6 +719,12 @@ export function heardEvent(
     const now = jobNowOf(field(said, "now"));
     return now === null ? null : { kind: "jobNow", now };
   }
+  if (field(said, "kind") === "job_stop_failed") {
+    const id = field(said, "id");
+    return typeof id === "string" && id !== ""
+      ? { kind: "jobStopFailed", id }
+      : null;
+  }
   if (field(said, "kind") === "named") {
     const channel = field(said, "channel");
     const place = field(said, "place");

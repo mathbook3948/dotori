@@ -70,6 +70,7 @@ impl AppChannel {
                 | ToWindow::Named { .. }
                 | ToWindow::Reveal { .. }
                 | ToWindow::Again
+                | ToWindow::JobStopFailed { .. }
                 | ToWindow::Topics { .. }
                 | ToWindow::Topic { .. }
         ) {

@@ -358,6 +358,9 @@ impl ChatView {
                 }
                 self.jobs.insert(now.id.clone(), now);
             }
+            ToWindow::JobStopFailed { id } => {
+                self.jobs_stopping.remove(&id);
+            }
             event => self.show(event, now(cx)),
         }
     }

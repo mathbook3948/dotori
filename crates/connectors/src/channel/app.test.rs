@@ -875,6 +875,21 @@ async fn a_window_asks_to_stop_a_job_without_saying_it_to_the_agent() {
         .expect("in time")
         .expect("asked");
     assert_eq!(id, "job-1");
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
+    channel.job_stop_failed(String::from("job-1"));
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::JobStopFailed {
+            id: String::from("job-1"),
+        })
+    );
     assert!(
         time::timeout(Duration::from_millis(100), inbox.recv())
             .await

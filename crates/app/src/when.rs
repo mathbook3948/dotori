@@ -57,6 +57,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Live { .. }
         | ToWindow::Working { .. }
         | ToWindow::JobNow { .. }
+        | ToWindow::JobStopFailed { .. }
         | ToWindow::Decided { .. }
         | ToWindow::Lapsed { .. }
         | ToWindow::Ran { .. }

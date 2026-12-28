@@ -370,7 +370,13 @@ export function fakeLink(
     timers: readonly ReturnType<typeof setTimeout>[];
   } | null = null;
 
+  let stopTimer: ReturnType<typeof setTimeout> | null = null;
+
   function clearActiveJob() {
+    if (stopTimer !== null) {
+      clearTimeout(stopTimer);
+      stopTimer = null;
+    }
     if (activeJob === null) {
       return;
     }
@@ -1056,7 +1062,8 @@ export function fakeLink(
       }
       const stopped = activeJob;
       clearActiveJob();
-      setTimeout(() => {
+      stopTimer = setTimeout(() => {
+        stopTimer = null;
         tell({
           kind: "jobNow",
           now: {
