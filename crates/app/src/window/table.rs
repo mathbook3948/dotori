@@ -36,7 +36,8 @@ use crate::window::theme::Theme;
 use gpui::px;
 
 const MARK: f32 = 32.;
-const BUTTON: f32 = 30.;
+/// The side of a row's remove button.
+pub(crate) const BUTTON: f32 = 30.;
 const BUTTON_ICON: f32 = 16.;
 const UNDER_SKELETON: f32 = 64.;
 

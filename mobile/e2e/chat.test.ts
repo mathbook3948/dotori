@@ -30,7 +30,6 @@ import {
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
   SAMPLE_FACTS,
-  SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
   SAMPLE_USAGE,
@@ -1007,13 +1006,31 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
-    SAMPLE_MEMORY.overview,
-  );
+  await page.getByTestId("memory-part-recent").waitFor();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor();
+  expect(await page.getByTestId("memory-part-recent").count()).toBe(0);
+  expect(await page.getByTestId("fact-f5").count()).toBe(0);
   await page.getByTestId("memory-search-clear").click();
-  await page.getByTestId("fact-f5").waitFor();
+  await page.getByTestId("memory-part-recent").waitFor();
+});
+
+test("a part of the memory lists its facts under what they are about, and one erased there leaves it", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-memory").click();
+  await page.getByTestId("memory-part-work").click();
+  await page
+    .getByTestId("memory-section-e1")
+    .getByText("회사")
+    .first()
+    .waitFor();
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-forget").click();
+  await page.getByTestId("fact-forget-yes").click();
+  await page.getByTestId("fact-page").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f0").waitFor();
 });
 
 test("a fact shows the words it rests on and leads to the one it replaced", async () => {
@@ -1021,7 +1038,6 @@ test("a fact shows the words it rests on and leads to the one it replaced", asyn
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").click();
   const moved = SAMPLE_FACTS.get("f3");
   await page.getByTestId("fact-heard").first().waitFor();
@@ -1046,7 +1062,7 @@ test("a fact is erased once asked", async () => {
   await page.getByTestId("fact-forget-yes").click();
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
+  expect(await read(page.getByTestId("memory-missed"))).toBe(
     SAMPLE_NO_MATCH.title,
   );
 });

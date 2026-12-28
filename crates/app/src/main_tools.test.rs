@@ -1505,7 +1505,7 @@ async fn works_at(tools: &MainTools) {
 }
 
 fn wholes(tools: &MainTools, name: &str) -> Vec<String> {
-    let map = tools.memory.latest_map(20).expect("mapped");
+    let map = tools.memory.whole_map().expect("mapped");
     let part = map
         .entities
         .iter()
@@ -1545,7 +1545,7 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
     );
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
     assert_eq!(
-        tools.memory.latest_map(20).expect("mapped").entities.len(),
+        tools.memory.whole_map().expect("mapped").entities.len(),
         2,
         "a name spaced another way makes no new entity"
     );

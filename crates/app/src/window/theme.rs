@@ -168,11 +168,6 @@ impl Theme {
         0.2126 * self.canvas.r + 0.7152 * self.canvas.g + 0.0722 * self.canvas.b < 0.5
     }
 
-    /// The color of a mark drawn on `fill`: `text` or `surface`, whichever stands further from it.
-    pub(crate) fn on(&self, fill: Rgba) -> Rgba {
-        self.inks_on(fill).0
-    }
-
     /// The mark under words selected in the owner's message, at the strength of `selection`:
     /// whichever of `text` and `surface` lifts the words further off the fill, or the words' own
     /// color where that one would not show on the fill, as on light acorn's bright orange.

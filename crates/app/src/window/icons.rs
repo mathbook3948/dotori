@@ -71,9 +71,12 @@ impl AssetSource for Assets {
             SharedString::new_static(MENU_ICON),
             SharedString::new_static(REPLY_ICON),
             SharedString::new_static(MINUS_ICON),
-            SharedString::new_static(LIST_ICON),
-            SharedString::new_static(GRAPH_ICON),
-            SharedString::new_static(FIT_ICON),
+            SharedString::new_static(BAG_ICON),
+            SharedString::new_static(CODE_ICON),
+            SharedString::new_static(PEOPLE_ICON),
+            SharedString::new_static(HOUSE_ICON),
+            SharedString::new_static(CARD_ICON),
+            SharedString::new_static(MORE_ICON),
         ])
     }
 }
@@ -140,12 +143,18 @@ pub(crate) const PLUG_ICON: &str = "icons/plug.svg";
 pub(crate) const PLUS_ICON: &str = "icons/plus.svg";
 /// A minus, for zooming out.
 pub(crate) const MINUS_ICON: &str = "icons/minus.svg";
-/// Lines, for showing something as a list.
-pub(crate) const LIST_ICON: &str = "icons/list.svg";
-/// Joined dots, for showing something as a graph.
-pub(crate) const GRAPH_ICON: &str = "icons/graph.svg";
-/// Four corners, for fitting everything in view.
-pub(crate) const FIT_ICON: &str = "icons/fit.svg";
+/// A briefcase, for the owner's work.
+pub(crate) const BAG_ICON: &str = "icons/bag.svg";
+/// Two angle brackets, for what the owner makes.
+pub(crate) const CODE_ICON: &str = "icons/code.svg";
+/// Two people, for a group the memory knows.
+pub(crate) const PEOPLE_ICON: &str = "icons/people.svg";
+/// A house, for the owner's life at home.
+pub(crate) const HOUSE_ICON: &str = "icons/house.svg";
+/// A bank card, for the owner's money.
+pub(crate) const CARD_ICON: &str = "icons/card.svg";
+/// Three dots in a circle, for what fits nowhere else.
+pub(crate) const MORE_ICON: &str = "icons/more.svg";
 /// The mark of KakaoTalk, for the Kakao PlayMCP connector.
 pub(crate) const KAKAO_ICON: &str = "icons/kakaotalk.svg";
 /// The mark of Notion, for the connector of the same name.
@@ -256,7 +265,7 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 73] = [
+const ICONS: [(&str, &str); 76] = [
     (
         BUILDING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
@@ -290,18 +299,6 @@ const ICONS: [(&str, &str); 73] = [
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg>"#,
     ),
     (
-        LIST_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>"#,
-    ),
-    (
-        GRAPH_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.4 6.4l7.2.9M6.8 8.4l2.3 7.2M16.5 10.1l-4.9 6"/></svg>"#,
-    ),
-    (
-        FIT_ICON,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>"#,
-    ),
-    (
         MENU_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M6 9h12M6 15h12"/></svg>"#,
     ),
@@ -316,6 +313,30 @@ const ICONS: [(&str, &str); 73] = [
     (
         SKILL_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7C10.5 5.4 8 4.8 4.5 4.8v12.6c3.5 0 6 .6 7.5 2.2 1.5-1.6 4-2.2 7.5-2.2V4.8C16 4.8 13.5 5.4 12 7zM12 7v12.6"/></svg>"#,
+    ),
+    (
+        BAG_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M8.5 7.5V6A1.5 1.5 0 0 1 10 4.5h4A1.5 1.5 0 0 1 15.5 6v1.5M3.5 13h17"/></svg>"#,
+    ),
+    (
+        CODE_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5L3.5 12l5 5.5M15.5 6.5l5 5.5-5 5.5"/></svg>"#,
+    ),
+    (
+        PEOPLE_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.9c1.9.7 3.1 2.2 3.5 4.6"/></svg>"#,
+    ),
+    (
+        HOUSE_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5z"/><path d="M9.5 20v-6h5v6"/></svg>"#,
+    ),
+    (
+        CARD_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18M6.5 15h3"/></svg>"#,
+    ),
+    (
+        MORE_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg>"#,
     ),
     (
         PERSON_ICON,
