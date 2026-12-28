@@ -14,6 +14,7 @@ use gpui::AnyElement;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
+use gpui::ElementId;
 use gpui::FontWeight;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -34,7 +35,6 @@ use crate::window::hug::hug;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::parts::SAID;
 use crate::window::parts::SMALL_BUTTON_ICON;
 use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
@@ -44,6 +44,7 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::reply;
 use crate::window::rich::REPLY_PAD;
+use crate::window::rich::is_one_line;
 use crate::window::rich::rich;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
@@ -88,6 +89,16 @@ fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     match writer {
         Writer::Dotori => rich(text, theme, pen),
         Writer::Person => prose_in(text, Some(pen)),
+    }
+}
+
+fn reply_bubble(id: impl Into<ElementId>, text: &str, bubble: Div) -> AnyElement {
+    if is_one_line(text) {
+        hug(id, text, Edge::Start, bubble)
+            .filling_once_wrapped()
+            .into_any_element()
+    } else {
+        bubble.id(id).w_full().into_any_element()
     }
 }
 
@@ -479,25 +490,21 @@ impl ChatView {
                     .items_start()
                     .gap_2()
                     .when(!text.trim().is_empty(), |line| {
-                        line.child(
-                            hug(
-                                ("reply", n),
-                                text,
-                                Edge::Start,
-                                div()
-                                    .px(px(REPLY_PAD))
-                                    .py_2p5()
-                                    .rounded_2xl()
-                                    .raised(theme)
-                                    .child(written(text, Writer::Dotori, theme, &pen)),
-                            )
-                            .max_w(relative(SAID)),
-                        )
+                        line.child(reply_bubble(
+                            ("reply", n),
+                            text,
+                            div()
+                                .px(px(REPLY_PAD))
+                                .py_2p5()
+                                .rounded_2xl()
+                                .raised(theme)
+                                .child(written(text, Writer::Dotori, theme, &pen)),
+                        ))
                     })
                     .when(!files.is_empty(), |line| {
                         line.child(
                             self.sent_chips(theme, n, files, Edge::Start, cx)
-                                .max_w(relative(SAID)),
+                                .max_w_full(),
                         )
                     }),
                 Some(Hover {

@@ -59,6 +59,7 @@ pub(crate) fn hug(
         id: id.into(),
         content: hasher.finish(),
         edge,
+        fills: false,
         style: StyleRefinement::default().w_full(),
         child: child.into_any_element(),
     }
@@ -69,8 +70,17 @@ pub(crate) struct Hug {
     id: ElementId,
     content: u64,
     edge: Edge,
+    fills: bool,
     style: StyleRefinement,
     child: AnyElement,
+}
+
+impl Hug {
+    /// Takes the whole room once `child` wraps, and hugs it only while it is one line.
+    pub(crate) fn filling_once_wrapped(mut self) -> Self {
+        self.fills = true;
+        self
+    }
 }
 
 impl Edge {
@@ -196,10 +206,14 @@ impl Element for Hug {
                 .collect::<Vec<_>>()
         };
         let wide = layout_at(f32::from(room), window, cx);
-        let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
-        let width = px(narrowest(f32::from(room), reach, |width| {
-            same(&layout_at(width, window, cx), &wide)
-        }));
+        let width = if self.fills && !one_row(&wide) {
+            room
+        } else {
+            let reach = wide.iter().map(|[x, _, w, _]| x + w).fold(0., f32::max);
+            px(narrowest(f32::from(room), reach, |width| {
+                same(&layout_at(width, window, cx), &wide)
+            }))
+        };
         let id = id.expect("a hug has an id");
         window.with_element_state(id, |_: Option<Option<Fitted>>, _| {
             let fitted = Fitted {
@@ -329,6 +343,11 @@ fn same(these: &[[f32; 4]], those: &[[f32; 4]]) -> bool {
             .flatten()
             .zip(those.iter().flatten())
             .all(|(this, that)| (this - that).abs() <= FLOAT_SLACK)
+}
+
+fn one_row(pieces: &[[f32; 4]]) -> bool {
+    let lowest_top = pieces.iter().map(|[_, y, _, _]| *y).fold(0., f32::max);
+    pieces.iter().all(|[_, y, _, h]| y + h > lowest_top)
 }
 
 /// The narrowest width, at most `room`, at which something that wraps is laid out as it is at

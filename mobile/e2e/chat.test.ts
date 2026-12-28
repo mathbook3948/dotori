@@ -491,8 +491,8 @@ test("code in a reply stands on even rows, apart from the row above, with what f
     }
     return box;
   };
-  const above = await boxOf("c03da58");
-  const below = await boxOf("e5520b9");
+  const above = await boxOf("4f1c2ab");
+  const below = await boxOf("7ae61f4");
   expect(below.x).toBe(above.x);
   expect(below.height).toBe(above.height);
   expect(below.y - (above.y + above.height)).toBeGreaterThan(1);
@@ -1766,28 +1766,81 @@ async function slack(line: Locator): Promise<number> {
   });
 }
 
-test("a bubble that wraps is as wide as its widest line, at every phone width", async () => {
+test("my words that wrap are as wide as their widest line, at every phone width", async () => {
   const page = await opened("light");
   const words =
     "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
   await say(page, words);
-  await say(page, SAMPLE_WRAP_ASK);
-  const lines = [
-    saying(page, words),
-    saying(page, `${words}?`),
-    page.getByTestId("line").last(),
-  ];
-  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  const line = saying(page, words);
   for (const width of [320, 393, 430]) {
     await page.setViewportSize({ width, height: PHONE.height });
     await Bun.sleep(300);
-    for (const line of lines) {
-      const box = await line.getByTestId("said").boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThan(40);
-      expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
-    }
+    const box = await line.getByTestId("said").boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(40);
+    expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
   }
 }, 15_000);
+
+test("a reply that wraps or holds more than a line takes the whole width, and one line hugs its words", async () => {
+  const page = await opened("light");
+  const words =
+    "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
+  await say(page, "했어");
+  await say(page, words);
+  await say(page, SAMPLE_WRAP_ASK);
+  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  const wrapped = [saying(page, `${words}?`), page.getByTestId("line").last()];
+  const short = saying(page, "했어?");
+  const shares = async (line: Locator) => {
+    const bubble = await line.getByTestId("said").locator("..").boundingBox();
+    const row = await line.boundingBox();
+    return (bubble?.width ?? 0) / (row?.width ?? 1);
+  };
+  for (const width of [320, 393, 430]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await Bun.sleep(300);
+    for (const line of wrapped) {
+      expect(await shares(line)).toBeCloseTo(1, 2);
+    }
+    expect(await shares(short)).toBeLessThan(0.4);
+  }
+}, 15_000);
+
+test("the cells of a table's column line up from row to row", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_ASK);
+  const reply = page.getByTestId("said").last();
+  const right = async (text: string) => {
+    const box = await reply.getByText(drawnAs(text)).last().boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  await reply.getByText(drawnAs("1시간")).last().waitFor();
+  expect(await right("30분")).toBeGreaterThan(0);
+  expect(await right("30분")).toBeCloseTo(await right("1시간"), 0);
+});
+
+test("a long address or a long name in a table stays inside the reply", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  const address = reply.getByText("https://example.com/menus", {
+    exact: false,
+  });
+  await address.last().waitFor();
+  const side = async (part: Locator) => {
+    const box = await part.boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const edge = await side(reply);
+  const drawn = await address
+    .last()
+    .evaluate((part) => part.scrollWidth - part.clientWidth);
+  expect(drawn).toBeLessThanOrEqual(0);
+  expect(await side(address.last())).toBeLessThan(edge);
+  for (const code of await reply.getByTestId("inline-code").all()) {
+    expect(await side(code)).toBeLessThanOrEqual(edge);
+  }
+});
 
 test("the topic add, default checkmark, and remove icons line up on the right edge", async () => {
   const page = await opened("light");

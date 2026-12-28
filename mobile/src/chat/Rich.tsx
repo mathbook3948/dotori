@@ -1,15 +1,9 @@
 import { Text, View } from "react-native";
 import type { Block } from "../link/link";
+import { placed } from "../theme";
 import type { Sheet } from "./look";
-import {
-  drawnOf,
-  type Drawn,
-  type DrawnCell,
-  type Piece,
-  type Written,
-} from "./drawn";
+import { drawnOf, type Drawn, type DrawnCell, type Written } from "./drawn";
 import { Pieces } from "./Pieces";
-import { Snug } from "./Snug";
 import { Units } from "./Units";
 
 function Cell({
@@ -21,7 +15,7 @@ function Cell({
   readonly alone: boolean;
   readonly styles: Sheet;
 }) {
-  const { align, written } = cell;
+  const { align, share, written } = cell;
   if (written.kind === "units") {
     return (
       <Units
@@ -33,6 +27,7 @@ function Cell({
               ? "cellEnd"
               : "cell"
         }
+        share={share}
         alone={alone}
         styles={styles}
       />
@@ -41,22 +36,25 @@ function Cell({
   return (
     <Text
       lineBreakStrategyIOS="hangul-word"
-      style={
+      style={[
         align === "center"
           ? styles.cellCenter
           : align === "end"
             ? styles.cellEnd
-            : styles.cell
-      }
+            : styles.cell,
+        placed({ flexGrow: share }),
+      ]}
     >
       <Pieces pieces={written.pieces} styles={styles} />
     </Text>
   );
 }
 
-function textOf(pieces: readonly Piece[]): string {
-  return pieces.map((piece) => piece.text).join("");
-}
+const TEXTS = {
+  line: "lineText",
+  heading: "heading",
+  item: "itemText",
+} as const satisfies Record<string, keyof Sheet>;
 
 function Wrapped({
   written,
@@ -65,7 +63,7 @@ function Wrapped({
   styles,
 }: {
   readonly written: Written;
-  readonly look: "line" | "heading" | "item";
+  readonly look: keyof typeof TEXTS;
   readonly alone: boolean;
   readonly styles: Sheet;
 }) {
@@ -75,9 +73,9 @@ function Wrapped({
     );
   }
   return (
-    <Snug said={textOf(written.pieces)} look={look} styles={styles}>
+    <Text lineBreakStrategyIOS="hangul-word" style={styles[TEXTS[look]]}>
       <Pieces pieces={written.pieces} styles={styles} />
-    </Snug>
+    </Text>
   );
 }
 

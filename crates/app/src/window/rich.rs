@@ -105,6 +105,15 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
         }))
 }
 
+/// Whether [`rich`] draws `text` as one line while there is room for it: one paragraph, heading
+/// or item, with no table or fenced code.
+pub(crate) fn is_one_line(text: &str) -> bool {
+    matches!(
+        blocks(text).as_slice(),
+        [Block::Line(_) | Block::Heading(_) | Block::Item { .. }]
+    )
+}
+
 fn code(n: usize, text: String, theme: &Theme, pen: &Pen) -> Div {
     let group = SharedString::from(format!("code-{n}"));
     div()
