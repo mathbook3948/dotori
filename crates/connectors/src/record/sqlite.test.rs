@@ -1065,6 +1065,27 @@ async fn the_last_message_heard_in_a_place_is_found() {
     );
 }
 
+#[tokio::test]
+async fn a_message_heard_in_a_place_is_known_by_its_id() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let mut run = heard_in("routine", "가격", "first");
+    if let Entry::Heard { message, .. } = &mut run.entry {
+        message.id = ExternalMessageId::new("routine-가격-1");
+    }
+    store.append(vec![run]).await.expect("appended");
+
+    for (place, id, heard) in [
+        ("가격", "routine-가격-1", true),
+        ("가격", "routine-가격-2", false),
+        ("아침", "routine-가격-1", false),
+    ] {
+        assert_eq!(
+            store.was_heard("routine", place, id).await.expect("looked"),
+            heard
+        );
+    }
+}
+
 #[test]
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");

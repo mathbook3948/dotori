@@ -50,6 +50,7 @@ impl Going {
                 let end = now.ended.unwrap_or(JobEnd {
                     at: 0,
                     finished: false,
+                    stopped: false,
                 });
                 Self::Ended(Some(now.clone()), end)
             }

@@ -15,7 +15,6 @@ use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
-use dotori_core::sub_session::SubSessionOutcome;
 use rusqlite::Connection;
 use rusqlite::OpenFlags;
 use rusqlite::OptionalExtension;
@@ -231,6 +230,35 @@ impl SqliteStore {
                 }
             }
             Ok(None)
+        })
+        .await
+    }
+
+    /// Whether the message `id` was heard on `channel` in `place`, on any PC.
+    pub async fn was_heard(
+        &self,
+        channel: &str,
+        place: &str,
+        id: &str,
+    ) -> Result<bool, RecordError> {
+        let (channel, place, id) = (channel.to_owned(), place.to_owned(), id.to_owned());
+        self.with(move |book, folder, _| {
+            for year in years(folder)?.into_iter().rev() {
+                let found = book
+                    .year(folder, year)?
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM records WHERE kind = 'heard' \
+                         AND channel = ?1 AND place = ?2 \
+                         AND json_extract(line, '$.entry.message.id') = ?3)",
+                        [&channel, &place, &id],
+                        |row| row.get(0),
+                    )
+                    .map_err(fail)?;
+                if found {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         })
         .await
     }
@@ -568,11 +596,7 @@ impl Columns {
             },
             Entry::SubSessionReturned { spec, outcome, .. } => Self {
                 kind: Cow::Borrowed("sub_task_returned"),
-                text: Some(match outcome {
-                    SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => {
-                        format!("{}\n{text}", spec.title)
-                    }
-                }),
+                text: Some(format!("{}\n{}", spec.title, outcome.text())),
                 ..Self::default()
             },
             Entry::Refused(_) => Self {

@@ -2857,6 +2857,7 @@ fn job(id: &str, started: i64, count: u32, ended: bool) -> dotori_link::window::
         ended: ended.then_some(dotori_link::window::JobEnd {
             at: started + 1,
             finished: true,
+            stopped: false,
         }),
     }
 }

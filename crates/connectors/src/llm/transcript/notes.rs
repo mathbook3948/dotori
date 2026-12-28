@@ -125,6 +125,7 @@ pub(super) fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, 
     match outcome {
         SubSessionOutcome::Finished(text) => ("finished", text),
         SubSessionOutcome::Failed(text) => ("failed", text),
+        SubSessionOutcome::Stopped(text) => ("stopped", text),
     }
 }
 
