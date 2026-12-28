@@ -97,6 +97,7 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::CardAnswers;
 use crate::main_tools::ConnectorTools;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
@@ -124,6 +125,7 @@ use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
 use crate::settings_copies::SettingsCopies;
+use crate::silent_ends::SilentEnds;
 use crate::site_skills;
 use crate::site_skills::SiteSkills;
 use crate::skill_tools;
@@ -314,6 +316,7 @@ pub(crate) async fn serve(
     ));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let topics = Topics::of(&home);
+    let silent_ends = Arc::new(SilentEnds::default());
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
@@ -329,6 +332,7 @@ pub(crate) async fn serve(
         fleet: Arc::clone(&fleet),
         heed: desktops.heed(),
         judge: Arc::clone(&judge),
+        silent_ends: Arc::clone(&silent_ends),
         outbound: Arc::clone(&outbound),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
@@ -370,6 +374,7 @@ pub(crate) async fn serve(
     }
     app.on_pc(here.clone());
     let app = Arc::new(app);
+    tokio::spawn(silent_ends.show(app.working_changes(), Arc::clone(&app)));
     delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());
     let telling = Arc::clone(&app);
@@ -446,7 +451,7 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
-    asking.judged_by(judge);
+    asking.judged_by(Arc::clone(&judge));
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -606,8 +611,15 @@ pub(crate) async fn serve(
             app: Arc::clone(&app),
             record_folder: home.record(),
             routines: Arc::clone(&routines),
-            turn,
+            turn: Arc::clone(&turn),
             deliver: topic_deliver,
+        })),
+        cards: Some(Arc::new(CardAnswers {
+            asking: Arc::clone(&asking),
+            topics: Arc::clone(&topics),
+            judge,
+            turn,
+            app: Arc::clone(&app),
         })),
         connectors: Some(Arc::new(ConnectorTools {
             connectors: Arc::clone(&script_connectors),

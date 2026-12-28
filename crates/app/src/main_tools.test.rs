@@ -86,6 +86,7 @@ fn tools_with(folder: &Path, shared: Arc<dyn Toolbox>, follows: bool) -> MainToo
         leave: None,
         rooms: None,
         topics: None,
+        cards: None,
         connectors: None,
         shared,
     }
@@ -160,7 +161,7 @@ fn returned(id: &str) -> Entry {
 }
 
 fn asked(conversation: &[Entry]) -> bool {
-    owner_turn(conversation).is_some_and(|(_, since)| since == Since::OnlyOwn)
+    owner_turn(conversation).is_some_and(|(_, came)| came.since == Since::OnlyOwn)
 }
 
 #[tokio::test]
@@ -735,6 +736,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         folder.clone(),
     ));
     let model = MainModel {
+        silent_ends: Arc::default(),
         outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
         judge,
         model: Arc::clone(&seen) as Arc<dyn Model>,
@@ -1859,7 +1861,7 @@ fn another_topics_message_never_wakes_a_request_that_was_done() {
     let goes_on = |rest: Vec<Entry>| {
         let mut conversation = vec![heard(Role::Owner)];
         conversation.extend(rest);
-        owner_turn(&conversation).map(|(_, since)| since)
+        owner_turn(&conversation).map(|(_, came)| came.since)
     };
 
     for at_work in [
@@ -1985,6 +1987,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         folder.clone(),
     ));
     let model = MainModel {
+        silent_ends: Arc::default(),
         outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
         judge,
         model: Arc::clone(&reply) as Arc<dyn Model>,

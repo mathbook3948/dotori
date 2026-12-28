@@ -416,6 +416,7 @@ async fn stop(
             who: String::from("dotori"),
             text: tagged(went, &said),
             topic,
+            files: Vec::new(),
             before_card: false,
         })
         .await;

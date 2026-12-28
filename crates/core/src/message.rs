@@ -102,6 +102,23 @@ impl Content {
         self.quote.as_ref()
     }
 
+    /// The paths of its files that windows show when it went over `channel`: only what passes
+    /// between topics has files here for the owner to open.
+    pub fn traffic_files(&self, channel: &ChannelId) -> Vec<String> {
+        match channel.as_str() {
+            TOPIC => self.paths(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Where its files are, by path.
+    pub fn paths(&self) -> Vec<String> {
+        self.attachments
+            .iter()
+            .map(|attachment| attachment.path.clone())
+            .collect()
+    }
+
     /// The text alone and the files alone, each when there is any, so each is delivered and
     /// fails on its own.
     pub fn split(self) -> (Option<Content>, Option<Content>) {

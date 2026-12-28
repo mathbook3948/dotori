@@ -5,6 +5,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Failure;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -100,6 +101,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("Alice"),
                 text: String::from("회의 언제야?"),
                 at: 20_000,
+                files: Vec::new(),
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -108,6 +110,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("3시예요"),
                 at: 21_000,
+                files: Vec::new(),
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -116,6 +119,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("주인님께만"),
                 at: 21_000,
+                files: Vec::new(),
                 before_card: false,
             },
         ]
@@ -351,6 +355,7 @@ fn a_decision_no_card_was_shown_for_stays_a_line_of_its_own() {
             who: String::from(DECISION),
             text: String::from(lapsed),
             at: 13_000,
+            files: Vec::new(),
             before_card: false,
         }]
     );
@@ -703,6 +708,60 @@ fn only_the_words_said_ahead_of_a_card_come_back_marked() {
             (String::from("보낸 뒤 알려 드릴게요"), false),
         ]
     );
+}
+
+#[test]
+fn a_request_a_channel_ended_without_a_word_reads_back_as_ended() {
+    let records = [
+        heard(
+            10,
+            0,
+            "topic",
+            "req:default:t1:1",
+            "topic:유노",
+            "배포해 줘",
+        ),
+        said(11, &[]),
+    ];
+    let shown = lines(&records);
+    assert_eq!(shown.len(), 2);
+    assert!(matches!(
+        &shown[1],
+        ToWindow::Traffic { place, who, at: 11_000, .. }
+            if place == "req:default:t1:1" && who == "dotori"
+    ));
+}
+
+#[test]
+fn a_file_a_channel_answered_with_reads_back_with_its_path() {
+    let place = "req:default:t1:1";
+    let mut answered = said(11, &[]);
+    if let Entry::Acted { actions, .. } = &mut answered.entry {
+        actions.push(Action::Say {
+            thread: ThreadRef::new(0),
+            content: Content::with_attachments(
+                "",
+                vec![Attachment {
+                    path: String::from("/home/me/report.pdf"),
+                    size: 10,
+                    modified_ms: 1,
+                    image: None,
+                    pc: None,
+                }],
+            )
+            .expect("a file"),
+            privately: false,
+        });
+    }
+    let shown = lines(&[
+        heard(10, 0, "topic", place, "topic:유노", "보고서 줘"),
+        answered,
+    ]);
+    assert_eq!(shown.len(), 2);
+    assert!(matches!(
+        &shown[1],
+        ToWindow::Traffic { files, .. } if *files == ["/home/me/report.pdf"]
+    ));
 }
 
 fn kept(seconds: u64, step: CardStep) -> Record {

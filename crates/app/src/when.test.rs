@@ -107,6 +107,7 @@ fn lines_without_a_time_show_none() {
         who: String::from("Alice"),
         text: String::from("ping"),
         at,
+        files: Vec::new(),
         before_card: false,
     };
     let lines = [

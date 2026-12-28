@@ -17,6 +17,8 @@ use dotori_core::tool::ToolCallId;
 /// from a tool, not the owner's words.
 pub const DECISION: &str = "decision";
 
+/// What the place of a request that the default conversation passed on to a topic starts with.
+pub const PASSED_FROM_DEFAULT: &str = "req:default:";
 /// The card and the call a message on the decision channel tells about, from its id. A message
 /// from a dotori that did not name the call gives only the card.
 pub fn told_about(message: &ExternalMessageId) -> Option<(u64, Option<ToolCallId>)> {

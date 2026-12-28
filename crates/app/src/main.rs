@@ -99,6 +99,7 @@ mod settings_copies;
 #[cfg(any(target_os = "windows", test))]
 #[cfg(feature = "window")]
 mod shell_name;
+mod silent_ends;
 mod site_icons;
 mod site_skills;
 mod skill_import;

@@ -175,6 +175,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             who,
             text,
             at: 0,
+            files: Vec::new(),
             before_card: false,
         },
         other => other,
@@ -278,6 +279,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             topic: None,
+            files: Vec::new(),
             before_card: false,
         })
         .await
@@ -301,6 +303,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         })
     );
@@ -994,6 +997,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
             before_card: false,
         }],
     );
@@ -1055,6 +1059,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
             before_card: false,
         }],
     );
@@ -2820,6 +2825,7 @@ fn traffic_from(who: &str) -> Traffic {
         who: who.to_owned(),
         text: String::from("ping"),
         topic: None,
+        files: Vec::new(),
         before_card: false,
     }
 }
@@ -2838,6 +2844,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
                 who: String::from("Alice"),
                 text: String::from("before"),
                 at: 1,
+                files: Vec::new(),
                 before_card: false,
             },
             ToWindow::Reply {
@@ -3442,4 +3449,54 @@ async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
             .unread
             .contains(&Some(String::from("t1")))
     );
+}
+
+fn answers_the_default(text: &str, at: i64) -> ToWindow {
+    ToWindow::Traffic {
+        channel: String::from("topic"),
+        place: String::from("req:default:t1:1"),
+        who: String::from("dotori"),
+        text: text.to_owned(),
+        at,
+        files: Vec::new(),
+        before_card: false,
+    }
+}
+
+#[tokio::test]
+async fn a_topics_answer_shows_in_the_default_conversation_without_being_told_again() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut main = Window::open(&address).await;
+    let topic = Some(String::from("t1"));
+    let answer = answers_the_default("비행기를 예약했어요", 1);
+    channel.hub.publish(topic.clone(), &answer);
+    channel
+        .hub
+        .publish(topic.clone(), &says("따로 한 말", 2, false));
+    channel.hub.publish(topic, &asks(7, 3));
+
+    let expected = [
+        from_travel(answer),
+        from_travel(says("따로 한 말", 2, false)),
+        from_travel(asks(7, 3)),
+    ];
+    assert_eq!(from_others(&mut main, 3).await, expected);
+
+    let mut later = Window::open(&address).await;
+    assert_eq!(from_others(&mut later, 3).await, expected);
+}
+
+#[tokio::test]
+async fn an_answer_nobody_saw_leaves_its_dot_on_the_default_conversation() {
+    let (channel, _address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    channel.hub.publish(
+        Some(String::from("t1")),
+        &answers_the_default("비행기를 예약했어요", 1),
+    );
+
+    let state = channel.hub.topics_state();
+    assert!(state.unread.contains(&None));
+    assert!(!state.unread.contains(&Some(String::from("t1"))));
 }

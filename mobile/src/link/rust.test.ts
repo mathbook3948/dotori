@@ -2063,6 +2063,36 @@ test("a channel's line keeps the channel it is from, and only lines and cards co
     kind: "from",
     event: { kind: "line", line: { text: "hi", speaker: "assistant" } },
   });
+  expect(
+    from({
+      kind: "traffic",
+      channel: "topic",
+      place: "req:default:t1:1",
+      who: "dotori",
+      text: "올렸어요",
+      at: 4,
+    }),
+  ).toMatchObject({
+    kind: "from",
+    event: { kind: "line", line: { text: "올렸어요", speaker: "assistant" } },
+  });
+  expect(
+    from({
+      kind: "traffic",
+      channel: "topic",
+      place: "req:default:t1:1",
+      who: "dotori",
+      text: "",
+      files: ["/home/me/report.pdf"],
+      at: 5,
+    }),
+  ).toMatchObject({
+    kind: "from",
+    event: {
+      kind: "line",
+      line: { files: [{ id: "/home/me/report.pdf", name: "report.pdf" }] },
+    },
+  });
   expect(from({ kind: "working", busy: true })).toBeNull();
   expect(
     from({ kind: "from", topic: "t2", name: "집", line: { kind: "retried" } }),

@@ -25,6 +25,7 @@ use dotori_core::BoxFuture;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
+use dotori_core::clock::now_ms;
 use dotori_core::conversation::AskedCard;
 use dotori_core::conversation::CardStep;
 use dotori_core::id::ChannelId;
@@ -346,8 +347,24 @@ struct Card {
     held: Held,
     topic: Option<String>,
     shown: bool,
+    seen: Option<Seen>,
     kept: bool,
     asked: Option<AskedCard>,
+}
+
+struct Seen {
+    at_ms: i64,
+    input: String,
+}
+
+/// A card that waits for the owner, as the model answers it in their words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WaitingCard {
+    pub(crate) id: u64,
+    pub(crate) topic: Option<String>,
+    pub(crate) tool: String,
+    pub(crate) input: String,
+    pub(crate) shown_ms: i64,
 }
 
 enum Held {
@@ -459,6 +476,34 @@ impl Asking {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .is_empty()
             || self.rooms.browser_waits()
+    }
+
+    /// The cards the owner has been shown and not answered, oldest first. A form or a browser
+    /// card is not among them, since only the owner can fill it.
+    pub(crate) fn waiting_cards(&self) -> Vec<WaitingCard> {
+        let waiting = self
+            .waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cards: Vec<WaitingCard> = waiting
+            .iter()
+            .filter_map(|(id, card)| {
+                let seen = card.seen.as_ref()?;
+                let tool = match &card.held {
+                    Held::Call(call, _) => call.name.clone(),
+                    Held::Answer { tool, .. } => tool.clone(),
+                };
+                Some(WaitingCard {
+                    id: *id,
+                    topic: card.topic.clone(),
+                    tool,
+                    input: seen.input.clone(),
+                    shown_ms: seen.at_ms,
+                })
+            })
+            .collect();
+        cards.sort_by_key(|card| card.id);
+        cards
     }
 
     /// Whether the call `id` still waits for the owner, and if not, what came of it.
@@ -779,6 +824,7 @@ impl Asking {
                             held: Held::Call(call, runs),
                             topic: topic.clone(),
                             shown: false,
+                            seen: None,
                             kept: false,
                             asked: Some(asked),
                         },
@@ -840,6 +886,7 @@ impl Asking {
                             },
                             topic: topic.clone(),
                             shown: false,
+                            seen: None,
                             kept: false,
                             asked: None,
                         },
@@ -927,6 +974,17 @@ impl Asking {
                 if let Some(asked) = &mut card.asked {
                     asked.to = to;
                 }
+            }
+            if let Some(card) = self
+                .waiting
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_mut(&id)
+            {
+                card.seen = Some(Seen {
+                    at_ms: now_ms(),
+                    input: input.clone(),
+                });
             }
             self.show(origin, topic, id, tool, input);
         }

@@ -25,6 +25,7 @@ fn traffic(channel: &str, who: &str, text: &str) -> ToWindow {
         who: String::from(who),
         text: String::from(text),
         at: 7,
+        files: Vec::new(),
         before_card: false,
     }
 }

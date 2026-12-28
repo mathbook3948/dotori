@@ -36,6 +36,7 @@ use crate::confirm::waited;
 use crate::delegated;
 use crate::forget;
 use crate::forget::FORGET;
+use crate::silent_ends;
 use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
@@ -66,9 +67,11 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
     let mut asked: Vec<(&ToolCallId, usize)> = Vec::new();
     let mut handed: Vec<(&SubSessionSpec, usize)> = Vec::new();
     let mut cards: HashMap<&str, usize> = HashMap::new();
+    let entries: Vec<&Entry> = records.iter().map(|record| &record.entry).collect();
+    let silent = silent_ends::ends(&entries);
     let mut kept: HashMap<&ToolCallId, &AskedCard> = HashMap::new();
     let mut answered: HashSet<u64> = HashSet::new();
-    for record in records {
+    for (n, record) in records.iter().enumerate() {
         let at = millis(record);
         match &record.entry {
             Entry::Heard { thread, message } if message.address.channel.as_str() == DECISION => {
@@ -92,6 +95,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                         place: place.to_owned(),
                         who: message.sender.name.clone(),
                         text: text.to_owned(),
+                        files: Vec::new(),
                         at,
                         before_card: false,
                     }));
@@ -251,6 +255,18 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
             }
             _ => {}
         }
+        for (_, address) in silent.iter().filter(|(end, _)| *end == n) {
+            let words = silent_ends::line(None, address);
+            lines.push(Some(ToWindow::Traffic {
+                channel: address.channel.as_str().to_owned(),
+                place: address.place.as_str().to_owned(),
+                who: words.who,
+                text: words.text,
+                files: words.files,
+                at,
+                before_card: words.before_card,
+            }));
+        }
     }
     for (_, line) in asked {
         let card = u64::try_from(line).unwrap_or(u64::MAX);
@@ -291,7 +307,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
     if message.address.channel.as_str() == APP {
         ToWindow::Owner {
             text,
-            files: paths(&message.content),
+            files: message.content.paths(),
             quote: message.content.quote().map(QuoteForm::of),
             at,
         }
@@ -301,6 +317,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
             place: message.address.place.as_str().to_owned(),
             who: message.sender.name.clone(),
             text,
+            files: message.content.traffic_files(&message.address.channel),
             at,
             before_card: false,
         }
@@ -320,12 +337,13 @@ pub(crate) fn told(
     if address.channel.as_str() == APP {
         (!blank || !content.attachments().is_empty()).then(|| ToWindow::Reply {
             text,
-            files: paths(content),
+            files: content.paths(),
             at,
             before_card: false,
         })
     } else {
-        (!blank).then(|| ToWindow::Traffic {
+        let files = content.traffic_files(&address.channel);
+        (!blank || !files.is_empty()).then(|| ToWindow::Traffic {
             channel: address.channel.as_str().to_owned(),
             place: if privately {
                 String::from(OWNER_DIRECT)
@@ -334,18 +352,11 @@ pub(crate) fn told(
             },
             who: String::from("dotori"),
             text,
+            files,
             at,
             before_card: false,
         })
     }
-}
-
-fn paths(content: &Content) -> Vec<String> {
-    content
-        .attachments()
-        .iter()
-        .map(|attachment| attachment.path.clone())
-        .collect()
 }
 
 /// When `record` was made, in milliseconds since the Unix epoch.

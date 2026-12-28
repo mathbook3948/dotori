@@ -72,6 +72,8 @@ pub struct Traffic {
     pub address: Address,
     pub who: String,
     pub text: String,
+    /// Where the files that went with the text are, by path.
+    pub files: Vec<String>,
     /// Whether the assistant said this ahead of a card that asks the owner for something.
     pub before_card: bool,
 }

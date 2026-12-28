@@ -413,6 +413,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `todoist`."),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -498,6 +499,7 @@ fn what_came_of_a_form_card_read_back_is_no_wider_than_the_column(cx: &mut TestA
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `openai`."),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -543,6 +545,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("dotori"),
             text: serde_json::to_string(&closed).expect("written"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         reply("The card closed."),
@@ -556,6 +559,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
                  stderr (0 characters):\n",
             ),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         Update::Event(ToWindow::Traffic {
@@ -564,6 +568,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("someone"),
             text: String::from("hi"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         failed(Failure::Other, "later"),
@@ -602,6 +607,7 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
             who: String::from("dotori"),
             text: serde_json::to_string(&shown).expect("written"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -1001,6 +1007,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             who: String::from("Yuno"),
             text: String::from("ran pwd"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         Update::Event(ToWindow::Working { busy: true }),
@@ -1609,6 +1616,7 @@ Enter the new date: (yy-mm-dd)";
                 shown.chars().count()
             ),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -1658,6 +1666,7 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             who: String::from("결과"),
             text,
             at: 0,
+            files: Vec::new(),
             before_card: false,
         },
     ] {
@@ -3512,6 +3521,7 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             who: String::from("민수"),
             text: String::from("hi"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         Update::Event(ToWindow::Ask {
@@ -3626,6 +3636,7 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         })
     };
@@ -4540,6 +4551,36 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
 
+#[gpui::test]
+fn a_file_a_channel_answered_with_opens_from_the_default_conversation(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let report = files_folder("answered").join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::From {
+            topic: String::from("t1"),
+            name: String::from("개발"),
+            line: Box::new(ToWindow::Traffic {
+                channel: String::from(crate::topics::TOPIC),
+                place: String::from("req:default:t1:1"),
+                who: String::from("dotori"),
+                text: String::new(),
+                files: vec![report.to_string_lossy().into_owned()],
+                at: 1,
+                before_card: false,
+            }),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&report), Some(&true));
+    });
+    assert!(cx.debug_bounds("sent-0-0").is_some());
+}
+
 fn picture_file(dir: &std::path::Path, name: &str, width: u32, height: u32) -> std::path::PathBuf {
     let path = dir.join(name);
     image::RgbaImage::from_pixel(width, height, image::Rgba([40, 120, 200, 255]))
@@ -4744,6 +4785,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
             who: String::from("Yuno"),
             text: String::from("이 메시지 보여?"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -4809,6 +4851,7 @@ fn dotoris_words_sent_to_another_channel_are_drawn_from_their_markdown(cx: &mut 
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         })
     };
@@ -4914,6 +4957,7 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
             who: String::from("dotori"),
             text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
         Update::Event(ToWindow::Live { at: 0 }),
@@ -4953,6 +4997,7 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
             who: String::from("민아"),
             text: String::from("안녕"),
             at: 0,
+            files: Vec::new(),
             before_card: false,
         }),
     ] {
@@ -6144,6 +6189,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:도토리"),
             text: String::from("로그인 버그 고쳐줘"),
             at: 2,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -6155,6 +6201,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:개발"),
             text: String::from("숨겨질 내부 릴레이"),
             at: 3,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
@@ -6166,6 +6213,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("dotori"),
             text: String::from("개발 쪽에서 고쳤대요"),
             at: 4,
+            files: Vec::new(),
             before_card: false,
         }))
         .expect("sent");
