@@ -73,11 +73,7 @@ impl Toolbox for Nothing {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        Box::pin(async move {
-            Err(ToolError {
-                detail: format!("no tool {}", call.name),
-            })
-        })
+        Box::pin(async move { Err(ToolError::new(format!("no tool {}", call.name))) })
     }
 }
 

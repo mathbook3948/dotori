@@ -187,7 +187,10 @@ fn a_reply_is_replayed_as_it_came_and_answered_by_call_outputs() {
     assert_eq!(input[4]["type"], "function_call_output");
     assert_eq!(input[4]["call_id"], "call_1");
     assert_eq!(input[5]["call_id"], "call_2");
-    assert_eq!(input[5]["output"], "contents");
+    assert_eq!(
+        input[5]["output"],
+        "<tool_output from=\"read_file\">\ncontents\n</tool_output>"
+    );
     assert_eq!(input[6]["role"], "user");
     assert_eq!(input.len(), 7);
 }
@@ -234,15 +237,16 @@ fn a_failed_tool_says_so_in_its_output() {
         },
         Entry::ToolReturned {
             call: ToolCallId::new("c"),
-            result: Err(ToolError {
-                detail: String::from("no such file"),
-            }),
+            result: Err(ToolError::new(String::from("no such file"))),
         },
     ];
 
     let body = sent(&config(), &request(conversation));
 
-    assert_eq!(body["input"][2]["output"], "Error: no such file");
+    assert_eq!(
+        body["input"][2]["output"],
+        "Error: <tool_output from=\"read_file\">\nno such file\n</tool_output>"
+    );
 }
 
 #[test]

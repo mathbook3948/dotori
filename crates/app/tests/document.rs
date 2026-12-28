@@ -20,6 +20,7 @@ use dotori_connectors::tool::document::Documents;
 use dotori_connectors::tool::document::Parser;
 use dotori_connectors::tool::document::ReadDocument;
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -42,11 +43,7 @@ impl Toolbox for Nothing {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        Box::pin(async move {
-            Err(ToolError {
-                detail: format!("no {}", call.name),
-            })
-        })
+        Box::pin(async move { Err(ToolError::new(format!("no {}", call.name))) })
     }
 }
 
@@ -153,7 +150,7 @@ async fn call(tools: &WithBasic, name: &str, input: Value) -> Result<String, Str
         })
         .await
         .map(|output| output.text)
-        .map_err(|error| error.detail)
+        .map_err(|error| Told::from(error).text())
 }
 
 #[tokio::test]

@@ -328,12 +328,7 @@ impl Toolbox for OwnerTools {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            let owner = self
-                .shared
-                .current()
-                .await
-                .map_err(|detail| ToolError { detail })?
-                .2;
+            let owner = self.shared.current().await.map_err(ToolError::new)?.2;
             owner.run(call).await
         })
     }
@@ -342,12 +337,7 @@ impl Toolbox for OwnerTools {
 impl InTab for OwnerTools {
     fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            let owner = self
-                .shared
-                .current()
-                .await
-                .map_err(|detail| ToolError { detail })?
-                .2;
+            let owner = self.shared.current().await.map_err(ToolError::new)?.2;
             owner.run_at(&tab, call).await
         })
     }
@@ -422,10 +412,7 @@ impl SharedTools {
     }
 
     async fn call(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
-        let (tools, _, _) = self
-            .current()
-            .await
-            .map_err(|detail| ToolError { detail })?;
+        let (tools, _, _) = self.current().await.map_err(ToolError::new)?;
         tools.run(call).await
     }
 }
@@ -442,10 +429,7 @@ impl BrowserScreen for SharedTools {
 impl InTab for SharedTools {
     fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            let (tools, _, _) = self
-                .current()
-                .await
-                .map_err(|detail| ToolError { detail })?;
+            let (tools, _, _) = self.current().await.map_err(ToolError::new)?;
             tools.run_at(&tab, call).await
         })
     }

@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use dotori_core::clock::now_ms;
+use dotori_core::tool::Told;
 use dotori_link::form::Lent;
 use dotori_mcp::routine::NoSecrets;
 use dotori_mcp::routine::Opened;
@@ -190,7 +191,7 @@ pub(crate) fn in_use(routines: &Routines) -> Result<Vec<String>, String> {
 
 /// What a card asking for leave names: each of `names` with the hosts it goes to. A name the
 /// vault does not keep is refused, in words the model can act on.
-pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, String> {
+pub(crate) fn lent(vault: &Vault, names: &[String]) -> Result<Vec<Lent>, Told> {
     names
         .iter()
         .map(|name| {

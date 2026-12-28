@@ -201,7 +201,7 @@ impl Toolbox for Previewed {
             return self.inner.run(call);
         }
         Box::pin(async move {
-            let failed = |detail: String| ToolError { detail };
+            let failed = ToolError::new;
             let arguments: Value = serde_json::from_str(&call.input)
                 .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
             let (ids, facts) = asked(&arguments).map_err(failed)?;

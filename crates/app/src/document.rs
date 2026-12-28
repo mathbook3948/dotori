@@ -72,6 +72,10 @@ impl Tool for DocumentTool {
         ReadDocument::input_schema()
     }
 
+    fn marks_next(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(self.tool.call(arguments))
     }

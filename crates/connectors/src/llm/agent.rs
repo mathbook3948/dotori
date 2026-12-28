@@ -521,7 +521,7 @@ impl Live {
         for part in parts {
             match part {
                 Part::Result(outcome) if held.contains(&outcome.id.as_str()) => {
-                    let text = outcome.text.clone();
+                    let text = outcome.shown().into_owned();
                     results.push((
                         outcome.id.clone(),
                         if outcome.failed { Err(text) } else { Ok(text) },
@@ -722,6 +722,10 @@ impl Tool for Bridge {
 
     fn input_schema(&self) -> Value {
         self.schema.clone()
+    }
+
+    fn marks_next(&self) -> bool {
+        true
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {

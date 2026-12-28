@@ -196,9 +196,13 @@ fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
             },
         ])
     );
-    assert!(lent(&vault, &names(&["bank"])).is_err_and(|error| error.contains("ask_owner_to_add")));
     assert!(
-        lent(&vault, &names(&["shop"])).is_err_and(|error| error.contains("vault('www.shop.com')")),
+        lent(&vault, &names(&["bank"]))
+            .is_err_and(|error| error.text().contains("ask_owner_to_add"))
+    );
+    assert!(
+        lent(&vault, &names(&["shop"]))
+            .is_err_and(|error| error.text().contains("vault('www.shop.com')")),
         "a routine that names the site opens nothing, and the model hears the host to use"
     );
     assert!(

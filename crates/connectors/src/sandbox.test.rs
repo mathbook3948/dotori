@@ -29,11 +29,7 @@ impl Toolbox for Nothing {
     }
 
     fn run(&self, _: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        Box::pin(async {
-            Err(ToolError {
-                detail: String::from("none"),
-            })
-        })
+        Box::pin(async { Err(ToolError::new(String::from("none"))) })
     }
 }
 

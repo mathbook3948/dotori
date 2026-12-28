@@ -167,9 +167,7 @@ impl Toolbox for Allowed {
                 .get_mut(BOUND)
                 .map(Value::take)
                 .and_then(|bound| serde_json::from_value::<Bound>(bound).ok())
-                .ok_or_else(|| ToolError {
-                    detail: String::from("the allowed act could not be read"),
-                })?;
+                .ok_or_else(|| ToolError::new(String::from("the allowed act could not be read")))?;
             let kept = app_wide.then(|| self.desktops.allow_app(&bound));
             let by_window = bound.at.is_some() || !matches!(kept, Some(Ok(())));
             if by_window {
@@ -179,7 +177,7 @@ impl Toolbox for Allowed {
                 .desktops
                 .act(&bound, by_window, false)
                 .await
-                .map_err(|detail| ToolError { detail })?;
+                .map_err(ToolError::new)?;
             match kept {
                 Some(Ok(())) => output.text.push_str(&format!(
                     "\n\nThe owner also let you act on {} from now on without asking, but for \
@@ -209,12 +207,12 @@ impl Toolbox for WithDesktop {
         if call.name == ACT_ON_DESKTOP {
             let bound = match self.desktops.bind(&call.input) {
                 Ok(bound) => bound,
-                Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
+                Err(detail) => return Box::pin(async { Err(ToolError::new(detail)) }),
             };
             if self.desktops.asks(&bound) {
                 let card = match self.desktops.card(call, &bound) {
                     Ok(card) => card,
-                    Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
+                    Err(detail) => return Box::pin(async { Err(ToolError::new(detail)) }),
                 };
                 let allowed = Arc::new(Allowed {
                     desktops: Arc::clone(&self.desktops),
@@ -226,7 +224,7 @@ impl Toolbox for WithDesktop {
                 self.desktops
                     .act(&bound, by_window, true)
                     .await
-                    .map_err(|detail| ToolError { detail })
+                    .map_err(ToolError::new)
             });
         }
         if call.name == READ_DESKTOP || call.name == SCREENSHOT_DESKTOP {
@@ -234,7 +232,7 @@ impl Toolbox for WithDesktop {
                 self.desktops
                     .run(&call.name, &call.input)
                     .await
-                    .map_err(|detail| ToolError { detail })
+                    .map_err(ToolError::new)
             });
         }
         self.rest.run(call)

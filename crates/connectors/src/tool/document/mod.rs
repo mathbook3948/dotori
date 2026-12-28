@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_core::tool::quoted;
 use dotori_document::Format;
 use serde::Deserialize;
 use serde_json::Value;
@@ -148,15 +149,22 @@ impl ReadDocument {
         })
     }
 
-    /// Reads or searches the document `arguments` names.
+    /// Reads or searches the document `arguments` names. Every `<next>` tag in what it gives is
+    /// dotori's own.
     pub async fn call(&self, arguments: Value) -> Result<String, String> {
         let input: DocumentInput = serde_json::from_value(arguments)
             .map_err(|error| format!("the input does not fit: {error}"))?;
         let confined = self.documents.parser.confined().await?;
         let tool = self.clone();
         tokio::task::spawn_blocking(move || {
-            let opened = tool.files.open_document(&input.path)?;
-            tool.documents.read(&opened, &input, confined.as_ref())
+            let opened = tool
+                .files
+                .open_document(&input.path)
+                .map_err(|told| told.text())?;
+            tool.documents
+                .read(&opened, &input, confined.as_ref())
+                .map(|text| quoted(&text))
+                .map_err(|why| quoted(&why))
         })
         .await
         .map_err(|error| error.to_string())?

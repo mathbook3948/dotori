@@ -278,6 +278,7 @@ fn a_card_comes_back_by_its_mark_whatever_the_model_was_told() {
                 text: String::from("words the model is no longer told"),
                 attachments: Vec::new(),
                 waits_for_owner: true,
+                next: None,
             }),
         },
         ..returned
