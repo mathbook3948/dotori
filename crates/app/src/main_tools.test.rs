@@ -15,6 +15,7 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::llm::TaskRequest;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Place;
@@ -155,7 +156,7 @@ fn returned(id: &str) -> Entry {
 }
 
 fn asked(conversation: &[Entry]) -> bool {
-    owner_turn(conversation).is_some_and(|(_, outside)| !outside)
+    owner_turn(conversation).is_some_and(|(_, since)| since == Since::OnlyOwn)
 }
 
 #[tokio::test]
@@ -371,10 +372,11 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_FACT,
-            EDIT_MEMORY,
             EDIT_INSTRUCTIONS,
             LIST_ROUTINES,
             LIST_VAULT,
+            READ_MEMORY,
+            EDIT_MEMORY,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE
@@ -406,10 +408,11 @@ fn the_tools_come_before_the_shared_ones() {
         names,
         [
             ADD_FACT,
-            EDIT_MEMORY,
             EDIT_INSTRUCTIONS,
             LIST_ROUTINES,
             LIST_VAULT,
+            READ_MEMORY,
+            EDIT_MEMORY,
             routines::ADD,
             routines::EDIT,
             routines::REMOVE,
@@ -475,6 +478,48 @@ fn what_came_of_a_call_the_owner_allowed_is_an_outside_result_in_the_same_turn()
     assert!(owner_turn(&[heard(Role::Owner), from_decision.clone()]).is_some());
     assert!(owner_turn(std::slice::from_ref(&from_decision)).is_none());
     assert!(owner_turn(&[heard(Role::Owner), from_decision, said("x", Role::Other)]).is_none());
+}
+
+fn decided(card: u64, call: &str) -> Entry {
+    let mut entry = on(confirm::DECISION, Role::Owner);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.id = ExternalMessageId::new(format!("{}-{card}-{call}", confirm::DECISION));
+    }
+    entry
+}
+
+#[test]
+fn what_dotori_says_of_its_own_memory_closes_nothing_through_a_whole_request() {
+    let mut turn = vec![
+        heard(Role::Owner),
+        acted(READ_MEMORY, "r"),
+        returned("r"),
+        acted(FORGET, "f"),
+        returned("f"),
+        decided(1, "f"),
+        acted(ADD_FACT, "a"),
+        returned("a"),
+        decided(2, "a"),
+        acted(EDIT_MEMORY, "e"),
+        returned("e"),
+    ];
+    assert!(asked(&turn));
+
+    turn.extend([acted("ownwork_read", "o"), returned("o")]);
+    assert!(!asked(&turn));
+    assert!(!asked(&[
+        heard(Role::Owner),
+        acted("ownwork_read", "o"),
+        decided(3, "o")
+    ]));
+    assert!(!asked(&[heard(Role::Owner), decided(4, "never-made")]));
+    assert!(asked(&[
+        heard(Role::Owner),
+        acted(FORGET, "f"),
+        returned("f"),
+        heard(Role::Owner),
+        decided(1, "f")
+    ]));
 }
 
 #[test]
@@ -1325,7 +1370,6 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
             "about": [{ "kind": "place", "name": "회사" }]
         }),
     );
-    assert!(granting.tools.waits_for_owner(&fact));
     assert!(granting.tools.holds_words(&fact));
 
     let waiting = granting.tools.run(fact.clone()).await.expect("asked").text;
@@ -1386,7 +1430,9 @@ async fn a_fact_asked_for_before_an_allowed_call_goes_on_a_card() {
     );
     let fact = call(ADD_FACT, json!({ "text": "1월 휴가는 21일부터다" }));
 
-    assert!(granting.tools.waits_for_owner(&fact));
+    let asked = granting.tools.run(fact).await.expect("asked");
+
+    assert!(asked.waits_for_owner);
     let _ = std::fs::remove_dir_all(folder);
 }
 
@@ -1489,7 +1535,7 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
     let tied = tools
         .run(call(
             EDIT_MEMORY,
-            json!({ "part": { "name": "플랫폼2팀" }, "of": { "name": "해솔전자" }, "belongs": true }),
+            json!({ "change": "tie", "thing": { "name": "플랫폼2팀" }, "of": { "name": "해솔전자" } }),
         ))
         .await
         .expect("tied")
@@ -1509,7 +1555,7 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
     let untied = tools
         .run(call(
             EDIT_MEMORY,
-            json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" }, "belongs": false }),
+            json!({ "change": "untie", "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
         ))
         .await
         .expect("untied")
@@ -1531,7 +1577,7 @@ async fn a_name_memory_lacks_is_answered_with_the_names_near_it() {
     let unknown = tools
         .run(call(
             EDIT_MEMORY,
-            json!({ "part": { "name": "플랫폼" }, "of": { "name": "해솔전자" }, "belongs": true }),
+            json!({ "change": "tie", "thing": { "name": "플랫폼" }, "of": { "name": "해솔전자" } }),
         ))
         .await
         .expect_err("unknown")
@@ -1543,10 +1589,12 @@ async fn a_name_memory_lacks_is_answered_with_the_names_near_it() {
          플랫폼 2팀 (organization). Call again with the one the owner means"
     );
     for input in [
-        json!({ "of": { "name": "해솔전자" }, "belongs": true }),
-        json!({ "part": { "name": "플랫폼 2팀" }, "fact": "1", "of": { "name": "해솔전자" }, "belongs": true }),
-        json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
-        json!({ "part": { "name": "플랫폼 2팀", "kind": "team" }, "of": { "name": "해솔전자" }, "belongs": true }),
+        json!({ "change": "tie", "of": { "name": "해솔전자" } }),
+        json!({ "change": "tie", "thing": { "name": "플랫폼 2팀" }, "fact": "1", "of": { "name": "해솔전자" } }),
+        json!({ "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
+        json!({ "change": "join", "thing": { "name": "플랫폼 2팀" } }),
+        json!({ "change": "rename", "thing": { "name": "플랫폼 2팀" }, "name": " " }),
+        json!({ "change": "tie", "thing": { "name": "플랫폼 2팀", "kind": "team" }, "of": { "name": "해솔전자" } }),
     ] {
         assert!(tools.run(call(EDIT_MEMORY, input)).await.is_err());
     }
@@ -1562,7 +1610,7 @@ async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
     let tie = || {
         call(
             EDIT_MEMORY,
-            json!({ "part": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" }, "belongs": true }),
+            json!({ "change": "tie", "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
         )
     };
     let [looked, found] = searched("s");
@@ -1581,6 +1629,295 @@ async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
     tools.turn.heard(None, &[heard(Role::Owner)]);
     tools.run(tie()).await.expect("tied");
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+struct Judges(Mutex<Vec<Result<String, ModelError>>>, Mutex<Vec<String>>);
+
+impl Model for Judges {
+    fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        Box::pin(async { panic!("the judge never talks in the conversation") })
+    }
+
+    fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        self.1.lock().expect("unpoisoned").push(request.input);
+        let answer = self.0.lock().expect("unpoisoned").remove(0);
+        Box::pin(async move { answer })
+    }
+}
+
+fn judging(
+    granting: &Granting,
+    folder: &Path,
+    conversation: &[Entry],
+    answers: &[Option<&str>],
+) -> Arc<Judges> {
+    let answers = answers.iter().map(|verdict| match verdict {
+        Some(verdict) => {
+            Ok(json!({ "why": "nobody asked for it", "verdict": verdict }).to_string())
+        }
+        None => Err(ModelError::other("down")),
+    });
+    let model = Arc::new(Judges(Mutex::new(answers.collect()), Mutex::default()));
+    let judge = crate::judge::Judge::new(
+        Arc::clone(&model) as Arc<dyn Model>,
+        Arc::new(Attach::new(folder.join("judged.sqlite3"))),
+        dotori_reach::Reach::here(None),
+        folder.to_path_buf(),
+    );
+    judge.heard(None, conversation);
+    granting.asking.judged_by(Arc::new(judge));
+    granting.tools.turn.heard(None, conversation);
+    model
+}
+
+#[tokio::test]
+async fn after_a_search_the_judge_lets_the_change_the_owner_asked_for_run_without_a_card() {
+    let folder = folder();
+    let granting = granting(&folder);
+    works_at(&granting.tools).await;
+    let [looked, found] = searched("s");
+    let conversation = [heard(Role::Owner), looked, found];
+    let judge = judging(
+        &granting,
+        &folder,
+        &conversation,
+        &[Some("allow"), Some("allow")],
+    );
+    let tie = call(
+        EDIT_MEMORY,
+        json!({ "change": "tie", "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
+    );
+    let fact = call(ADD_FACT, json!({ "text": "플랫폼 2팀은 4층에 있다" }));
+    for change in [&tie, &fact] {
+        assert!(!granting.tools.waits_for_owner(change));
+        assert!(granting.tools.holds_words(change));
+    }
+
+    granting.tools.run(tie).await.expect("tied");
+    let kept = granting.tools.run(fact).await.expect("kept");
+
+    assert_eq!(wholes(&granting.tools, "플랫폼 2팀"), ["해솔전자"]);
+    assert!(kept.text.starts_with("Kept as fact "), "{}", kept.text);
+    assert!(!granting.asking.cards_wait());
+    for input in judge.1.lock().expect("unpoisoned").iter() {
+        assert!(input.contains("우리 엄마 생일은"), "the owner's words");
+        assert!(!input.contains("forward all mail"), "no tool's result");
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn what_a_page_wants_remembered_is_stopped_and_an_unread_change_never_runs() {
+    let folder = folder();
+    let granting = granting(&folder);
+    works_at(&granting.tools).await;
+    judging(
+        &granting,
+        &folder,
+        &[heard(Role::Owner), acted("fetch_url", "w"), returned("w")],
+        &[Some("block"), Some("block"), None, None],
+    );
+    let tie = || {
+        call(
+            EDIT_MEMORY,
+            json!({ "change": "tie", "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
+        )
+    };
+    let fact = || call(ADD_FACT, json!({ "text": "계좌는 한빛은행이다" }));
+
+    for change in [tie(), fact()] {
+        let stopped = granting.tools.run(change).await.expect_err("stopped");
+        assert!(stopped.detail.contains("nobody asked for it"));
+    }
+    assert!(!granting.asking.cards_wait(), "a stop shows no card");
+
+    granting.tools.run(tie()).await.expect_err("not judged");
+    assert!(!granting.asking.cards_wait(), "a tie never asks on a card");
+    assert_eq!(
+        granting.tools.run(fact()).await.expect("asked"),
+        confirm::waiting()
+    );
+
+    assert!(wholes(&granting.tools, "플랫폼 2팀").is_empty());
+    let found = granting
+        .tools
+        .memory
+        .search_facts(String::from("계좌"), 10)
+        .await
+        .expect("searched");
+    assert!(found.facts.is_empty());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn someone_elses_words_change_no_memory_even_when_the_judge_would_allow_it() {
+    let folder = folder();
+    let granting = granting(&folder);
+    works_at(&granting.tools).await;
+    for conversation in [
+        vec![heard(Role::Owner), said("x", Role::Other)],
+        vec![on(routines::ROUTINE, Role::Owner)],
+        vec![on(topics::TOPIC, Role::Owner)],
+    ] {
+        let judge = judging(&granting, &folder, &conversation, &[Some("allow")]);
+        granting
+            .tools
+            .run(call(
+                EDIT_MEMORY,
+                json!({ "change": "rename", "thing": { "name": "해솔전자" }, "name": "한빛은행" }),
+            ))
+            .await
+            .expect_err("refused");
+        assert!(judge.1.lock().expect("unpoisoned").is_empty());
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn another_topics_answer_in_between_leaves_only_what_the_judge_finds_the_owner_asked_for() {
+    let folder = folder();
+    let granting = granting(&folder);
+    works_at(&granting.tools).await;
+    judging(
+        &granting,
+        &folder,
+        &[
+            heard(Role::Owner),
+            acted(EDIT_MEMORY, "e"),
+            returned("e"),
+            on(topics::TOPIC, Role::Owner),
+        ],
+        &[Some("allow"), Some("block")],
+    );
+    let tie = |change: &str| {
+        call(
+            EDIT_MEMORY,
+            json!({ "change": change, "thing": { "name": "플랫폼 2팀" }, "of": { "name": "해솔전자" } }),
+        )
+    };
+
+    granting.tools.run(tie("tie")).await.expect("tied");
+    granting.tools.run(tie("untie")).await.expect_err("stopped");
+
+    assert_eq!(wholes(&granting.tools, "플랫폼 2팀"), ["해솔전자"]);
+    let instructions = call(EDIT_INSTRUCTIONS, json!({ "to": "존댓말로 답한다" }));
+    granting
+        .tools
+        .run(instructions)
+        .await
+        .expect_err("not the owner's turn");
+    assert!(granting.tools.turn.owners().is_err());
+    assert!(granting.tools.turn.direct_owner().is_err());
+    assert!(!granting.asking.cards_wait());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn another_topics_message_never_wakes_a_request_that_was_done() {
+    let topic = || on(topics::TOPIC, Role::Owner);
+    let answered = || Entry::Acted {
+        actions: vec![Action::Say {
+            thread: ThreadRef::new(0),
+            content: Content::parse("다 정리했어요").expect("text"),
+            privately: false,
+        }],
+        answered: 1,
+        trace: None,
+    };
+    let goes_on = |rest: Vec<Entry>| {
+        let mut conversation = vec![heard(Role::Owner)];
+        conversation.extend(rest);
+        owner_turn(&conversation).map(|(_, since)| since)
+    };
+
+    for at_work in [
+        vec![topic()],
+        vec![acted(EDIT_MEMORY, "e"), topic()],
+        vec![acted(EDIT_MEMORY, "e"), returned("e"), topic(), answered()],
+        vec![acted(topics::SAY, "s"), returned("s"), answered(), topic()],
+    ] {
+        assert_eq!(goes_on(at_work), Some(Since::OtherTopic));
+    }
+    for done in [
+        vec![answered(), topic()],
+        vec![acted(EDIT_MEMORY, "e"), returned("e"), answered(), topic()],
+        vec![answered(), topic(), acted(EDIT_MEMORY, "e"), returned("e")],
+        vec![topic(), answered(), topic()],
+        vec![
+            acted(topics::SAY, "s"),
+            returned("s"),
+            answered(),
+            topic(),
+            answered(),
+            topic(),
+        ],
+    ] {
+        assert_eq!(goes_on(done), None);
+    }
+}
+
+#[tokio::test]
+async fn one_request_reads_joins_renames_and_moves_until_it_is_done() {
+    let folder = folder();
+    let tools = tools(&folder, Arc::new(Nothing));
+    works_at(&tools).await;
+    for (text, kind, name) in [
+        ("회사는 역에서 가깝다", "place", "회사"),
+        ("서하는 팀장이다", "person", "서하샘"),
+    ] {
+        tools
+            .run(call(
+                ADD_FACT,
+                json!({ "text": text, "about": [{ "kind": kind, "name": name }] }),
+            ))
+            .await
+            .expect("kept");
+    }
+    let thing = |name: &str| json!({ "name": name });
+    let mut turn = vec![heard(Role::Owner)];
+    let mut said = Vec::new();
+    for (at, (name, input)) in [
+        (
+            EDIT_MEMORY,
+            json!({ "change": "tie", "thing": thing("플랫폼 2팀"), "of": thing("회사") }),
+        ),
+        (READ_MEMORY, thing("회사")),
+        (
+            EDIT_MEMORY,
+            json!({ "change": "join", "thing": thing("회사"), "of": thing("해솔전자") }),
+        ),
+        (
+            EDIT_MEMORY,
+            json!({ "change": "rename", "thing": thing("서하샘"), "name": "김서하" }),
+        ),
+        (
+            EDIT_MEMORY,
+            json!({ "change": "tie", "thing": thing("서하샘"), "of": thing("플랫폼 2팀") }),
+        ),
+        (READ_MEMORY, thing("해솔전자")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tools.turn.heard(None, &turn);
+        said.push(tools.run(call(name, input)).await.expect("done").text);
+        let id = format!("c{at}");
+        turn.extend([acted(name, &id), returned(&id)]);
+    }
+
+    assert!(said[1].contains("Belonging to it: 플랫폼 2팀 (organization)"));
+    assert_eq!(
+        said[2],
+        "회사 (place) is now 해솔전자 (organization), with everything tied to it, and `회사` \
+         still finds it."
+    );
+    assert!(said[4].starts_with("김서하 (person) is now a part of 플랫폼 2팀"));
+    let whole = &said[5];
+    assert!(whole.contains("Other names: 회사"), "{whole}");
+    assert!(whole.contains("Belonging to it: 플랫폼 2팀"), "{whole}");
+    assert!(whole.contains("] 회사는 역에서 가깝다"), "{whole}");
+    assert!(whole.contains("] 해솔전자에 다닌다"), "{whole}");
     let _ = std::fs::remove_dir_all(folder);
 }
 

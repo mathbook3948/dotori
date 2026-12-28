@@ -594,11 +594,7 @@ impl Toolbox for Asking {
             return self.inner.run(call);
         }
         Box::pin(async move {
-            let verdict = match self.judge.get() {
-                Some(judge) => judge.verdict(&call, self.described(&call).as_deref()).await,
-                None => Verdict::Asks,
-            };
-            match verdict {
+            match self.judged(&call, self.described(&call).as_deref()).await {
                 Verdict::Runs => self.inner.run(call).await,
                 Verdict::Stopped(why) => Err(judge::told(&why)),
                 Verdict::Asks => self.ask(call, Arc::clone(&self.inner)).await,
@@ -639,6 +635,15 @@ impl Asking {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .judges(&call.name, self.inner.only_reads(call))
+    }
+
+    /// What the judge makes of `call`, to a tool described as `described`, that no setting names.
+    /// Without a judge the owner is asked.
+    pub(crate) async fn judged(&self, call: &ToolCall, described: Option<&str>) -> Verdict {
+        match self.judge.get() {
+            Some(judge) => judge.verdict(call, described).await,
+            None => Verdict::Asks,
+        }
     }
 
     fn described(&self, call: &ToolCall) -> Option<String> {
