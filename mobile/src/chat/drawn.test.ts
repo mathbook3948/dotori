@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import type { Run, Word } from "../link/link";
 import { plainBlocks } from "../link/blocks";
 import { SAMPLE_BLOCKS } from "../link/sample";
-import { CODE_PAD, drawnOf } from "./drawn";
+import { drawnOf, type Written } from "./drawn";
 import { keptTogether } from "./keep";
 
 test("words are drawn with the spaces between them", () => {
@@ -9,68 +10,116 @@ test("words are drawn with the spaces between them", () => {
     {
       id: "0",
       kind: "line",
-      pieces: [
-        {
-          id: "0.0.0",
-          text: "a",
-          kind: "text",
-          bold: false,
-          italic: false,
-          strike: false,
-        },
-        {
-          id: "0.1",
-          text: " ",
-          kind: "text",
-          bold: false,
-          italic: false,
-          strike: false,
-        },
-        {
-          id: "0.2",
-          text: " ",
-          kind: "text",
-          bold: false,
-          italic: false,
-          strike: false,
-        },
-        {
-          id: "0.2.0",
-          text: "b",
-          kind: "text",
-          bold: false,
-          italic: false,
-          strike: false,
-        },
-      ],
+      written: {
+        kind: "flow",
+        pieces: [
+          {
+            id: "0.0.0",
+            text: "a",
+            bold: false,
+            italic: false,
+            strike: false,
+          },
+          {
+            id: "0.1",
+            text: " ",
+            bold: false,
+            italic: false,
+            strike: false,
+          },
+          {
+            id: "0.2",
+            text: " ",
+            bold: false,
+            italic: false,
+            strike: false,
+          },
+          {
+            id: "0.2.0",
+            text: "b",
+            bold: false,
+            italic: false,
+            strike: false,
+          },
+        ],
+      },
     },
   ]);
 });
 
-test("code wins over inline styles and keeps a little room inside its fill, and a table's head row is bold", () => {
+function run(text: string, code = false): Run {
+  return { text, bold: false, italic: false, strike: false, code };
+}
+
+function units(words: readonly Word[]): string[] {
+  const drawn = drawnOf([{ kind: "line", words }])[0];
+  if (drawn?.kind !== "line" || drawn.written.kind !== "units") {
+    return [];
+  }
+  return drawn.written.units.map((unit) =>
+    unit.parts
+      .map((part) =>
+        part.kind === "code"
+          ? `${part.opens ? "[" : ""}${part.text}${part.closes ? "]" : ""}`
+          : part.pieces.map((piece) => piece.text).join(""),
+      )
+      .join("")
+      .concat(unit.spaced ? "_" : ""),
+  );
+}
+
+function piecesIn(written: Written | null) {
+  return written?.kind === "flow" ? written.pieces : [];
+}
+
+test("what is joined to code stays on its row, and only real spaces leave room", () => {
+  expect(units([[run("menu", true), run("a,")], [run("b")]])).toEqual([
+    "[menu]a,_",
+    "b",
+  ]);
+  expect(units([[run("("), run("a", true), run("b", true), run(")")]])).toEqual(
+    ["([a][b])"],
+  );
+});
+
+test("code breaks only at its spaces and after its path separators, as one fill", () => {
+  expect(units([[run("C:\\Users\\<b>", true), run("a")], [run("b")]])).toEqual([
+    "[C:\\",
+    "Users\\",
+    "<b>]a_",
+    "b",
+  ]);
+  expect(units([[run("mise run a//b", true)]])).toEqual([
+    "[mise\u00A0",
+    "run\u00A0",
+    "a//",
+    "b]",
+  ]);
+  expect(units([[run("/", true)]])).toEqual(["[/]"]);
+});
+
+test("words apart by more than one space keep their code whole", () => {
+  expect(units([[run("a", true)], [], [run("b")]])).toEqual(["[a]_", "_", "b"]);
+});
+
+test("a line without code flows as text, and a table's head row is bold", () => {
   const drawn = drawnOf(SAMPLE_BLOCKS);
   const appointment = drawn[2];
-  expect(appointment?.kind === "item" ? appointment.pieces : []).toContainEqual(
-    {
-      id: "2.2.0",
-      text: keptTogether("치과"),
-      kind: "text",
-      bold: false,
-      italic: true,
-      strike: false,
-    },
-  );
-  const shopping = drawn[3];
-  expect(shopping?.kind === "item" ? shopping.pieces : []).toContainEqual({
-    id: "3.1.0",
-    text: `${CODE_PAD}우유${CODE_PAD}`,
-    kind: "code",
+  expect(
+    piecesIn(appointment?.kind === "item" ? appointment.written : null),
+  ).toContainEqual({
+    id: "2.2.0",
+    text: keptTogether("치과"),
+    bold: false,
+    italic: true,
+    strike: false,
   });
   const report = drawn[5];
-  expect(report?.kind === "item" ? report.pieces : []).toContainEqual({
+  expect(
+    piecesIn(report?.kind === "item" ? report.written : null),
+  ).toContainEqual({
     id: "5.2.0",
     text: keptTogether("초안"),
-    kind: "text",
     bold: false,
     italic: false,
     strike: true,
@@ -78,8 +127,7 @@ test("code wins over inline styles and keeps a little room inside its fill, and 
   const table = drawn[7];
   const rows = table?.kind === "table" ? table.rows : [];
   expect(rows.map((row) => row.head)).toEqual([true, false, false]);
-  const headPiece = rows[0]?.cells[0]?.pieces[0];
-  expect(headPiece?.kind === "text" && headPiece.bold).toBe(true);
+  expect(piecesIn(rows[0]?.cells[0]?.written ?? null)[0]?.bold).toBe(true);
   expect(rows[1]?.cells[1]?.align).toBe("end");
 });
 
@@ -121,7 +169,7 @@ test("a row with fewer cells than the head is filled with empty ones", () => {
   ]);
   const table = drawn[0];
   const last = table?.kind === "table" ? table.rows[1]?.cells[1] : null;
-  expect(last?.pieces).toEqual([]);
+  expect(last?.written).toEqual({ kind: "flow", pieces: [] });
 });
 
 test("lists deeper than two stay at the second indent", () => {

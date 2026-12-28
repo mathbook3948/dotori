@@ -21,7 +21,7 @@ export function CameView({
       {came.note === null ? null : (
         <NoteView note={came.note} styles={styles} scheme={scheme} />
       )}
-      {said ? <Rich blocks={came.body} styles={styles} /> : null}
+      {said ? <Rich blocks={came.body} alone styles={styles} /> : null}
       {came.outputs.map((output) => (
         <View key={output.id} style={styles.output}>
           <Text style={styles.outputLabel}>{output.label}</Text>

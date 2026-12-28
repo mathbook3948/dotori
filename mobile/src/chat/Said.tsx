@@ -20,7 +20,7 @@ export function Said({
   if (line.speaker === "owner") {
     return <Words line={line} styles={styles} />;
   }
-  return <Rich blocks={line.blocks} styles={styles} />;
+  return <Rich blocks={line.blocks} alone={false} styles={styles} />;
 }
 
 function Words({
