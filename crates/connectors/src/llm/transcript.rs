@@ -26,7 +26,7 @@ use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
 const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
-const DELEGATED: &str = "It started. The result arrives as a message of its own.";
+const RESULT_ARRIVES: &str = "The result arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
 const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
@@ -378,9 +378,13 @@ impl Builder {
                     (String::from(SAY), input.to_string())
                 }
                 Action::Delegate(spec) => {
+                    let text = match spec.card_id() {
+                        "" => format!("It started. {RESULT_ARRIVES}"),
+                        job => format!("It started as job `{job}`. {RESULT_ARRIVES}"),
+                    };
                     done.push(Outcome {
                         id: id.clone(),
-                        text: String::from(DELEGATED),
+                        text,
                         failed: false,
                     });
                     let mut input = serde_json::json!({ "title": spec.title });

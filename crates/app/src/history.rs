@@ -16,17 +16,16 @@ use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::record::Record;
-use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_link::quote::QuoteForm;
-use dotori_link::window::JobEnd;
 use dotori_link::window::ToWindow;
 
 use crate::confirm::DECLINED;
 use crate::confirm::told_about;
 use crate::confirm::waited;
+use crate::delegated;
 use crate::worded::outcome::ran_face;
 
 /// How many of the last lines windows are shown after a start.
@@ -133,10 +132,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 if let Some(n) = handed.iter().position(|(handed, _)| *handed == spec) {
                     let (_, line) = handed.remove(n);
                     if let Some(ToWindow::Job { ended, .. }) = &mut lines[line] {
-                        *ended = Some(JobEnd {
-                            at,
-                            finished: matches!(outcome, SubSessionOutcome::Finished(_)),
-                        });
+                        *ended = Some(delegated::end(at, outcome));
                     }
                 }
             }
