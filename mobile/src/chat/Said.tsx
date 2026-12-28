@@ -12,15 +12,17 @@ import { Snug } from "./Snug";
 
 export function Said({
   line,
+  alone,
   styles,
 }: {
   readonly line: Line;
+  readonly alone: boolean;
   readonly styles: Sheet;
 }) {
   if (line.speaker === "owner") {
     return <Words line={line} styles={styles} />;
   }
-  return <Rich blocks={line.blocks} alone={false} styles={styles} />;
+  return <Rich blocks={line.blocks} alone={alone} styles={styles} />;
 }
 
 function Words({
