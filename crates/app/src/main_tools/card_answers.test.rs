@@ -1,6 +1,7 @@
 use std::time::Duration;
 use std::time::SystemTime;
 
+use dotori_connectors::channel::TOPIC;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
@@ -141,7 +142,7 @@ async fn run(
         asked_from(owner, cards.run(tool, &input)),
     )
     .await
-    .map(|text| serde_json::from_str(&text).expect("json"))
+    .map(|told| serde_json::from_str(&ToolOutput::from(told).text).expect("json"))
 }
 
 #[tokio::test]
@@ -190,6 +191,23 @@ async fn a_card_is_not_answered_by_words_from_before_it_or_after_another_tool() 
     cards.turn.heard(None, &conversation);
     let late = run(&cards, None, ANSWER, answer).await;
     assert!(late.is_err_and(|why| why.contains("before any other tool")));
+    assert_eq!(cards.asking.waiting_cards().len(), 1);
+}
+
+#[tokio::test]
+async fn a_card_is_not_answered_once_another_channel_has_spoken_since() {
+    let cards = cards();
+    ask(&cards, "dev", "a@example.com").await;
+    let id = cards.asking.waiting_cards()[0].id.to_string();
+    let mut from_topic = said_at(SPOKE_MS);
+    if let Entry::Heard { message, .. } = &mut from_topic {
+        message.address.channel = ChannelId::parse(TOPIC).expect("valid");
+    }
+    let answer = json!({ "card": id, "allow": true });
+
+    cards.turn.heard(None, &[said_at(SPOKE_MS), from_topic]);
+
+    assert!(run(&cards, None, ANSWER, answer).await.is_err());
     assert_eq!(cards.asking.waiting_cards().len(), 1);
 }
 

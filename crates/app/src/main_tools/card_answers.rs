@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_core::message::Audience;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::origin;
@@ -76,7 +77,7 @@ impl CardAnswers {
         ]
     }
 
-    pub(crate) async fn run(&self, tool: &str, input: &Value) -> Result<String, String> {
+    pub(crate) async fn run(&self, tool: &str, input: &Value) -> Result<Told, String> {
         if !origin().is_some_and(|asked| asked.audience == Some(Audience::Owner)) {
             return Err(String::from(
                 "cards are private to the owner and cannot be answered in a shared room",
@@ -90,7 +91,7 @@ impl CardAnswers {
             .filter(|card| here.is_none() || card.topic == here)
             .collect();
         match tool {
-            LIST => self.listed(cards).await,
+            LIST => self.listed(cards).await.map(Told::happened),
             ANSWER => self.answered(&cards, input),
             _ => Err(format!("unknown card tool `{tool}`")),
         }
@@ -119,7 +120,7 @@ impl CardAnswers {
         Ok(json!({ "cards": cards }).to_string())
     }
 
-    fn answered(&self, cards: &[WaitingCard], input: &Value) -> Result<String, String> {
+    fn answered(&self, cards: &[WaitingCard], input: &Value) -> Result<Told, String> {
         let spoke_ms = self.turn.answers_cards()?;
         let id: u64 = input
             .get("card")
@@ -141,11 +142,8 @@ impl CardAnswers {
             ));
         }
         self.app.decide(id, ok);
-        Ok(json!({
-            "answered": true,
-            "next": "What came of it arrives where the card was asked. Do not say the call is done.",
-        })
-        .to_string())
+        Ok(Told::happened(json!({ "answered": true }).to_string())
+            .next("What came of it arrives where the card was asked. Do not say the call is done."))
     }
 }
 
