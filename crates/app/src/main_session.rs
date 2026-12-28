@@ -64,6 +64,7 @@ const WAITING: usize = 100;
 const BACKLOG_ASK: &str = "window_backlog_ask";
 const BACKLOG: &str = "window_backlog";
 const TURN_LEFT: &str = "turn_left";
+const TURN_TAKEN: &str = "turn_taken";
 
 const HANDED_KEPT: usize = 256;
 
@@ -138,7 +139,7 @@ pub(crate) struct Route {
     linked: Option<Linked>,
     here: String,
     waiting: Mutex<VecDeque<Said>>,
-    left: Mutex<VecDeque<Left>>,
+    left: Mutex<VecDeque<(String, Left)>>,
     passing_left: tokio::sync::Mutex<()>,
     takeovers: Mutex<Option<Takeovers>>,
     sending: tokio::sync::Mutex<()>,
@@ -243,35 +244,50 @@ impl Route {
         self.pass_left().await;
     }
 
-    /// Keeps the turns the agent here, or one on another PC, left unfinished when it let the
-    /// main session go, until the agent that runs next takes them.
+    /// Keeps the turns the agent here left unfinished when it let the main session go, until
+    /// the agent that runs next, here or on another PC, says it took them.
     pub(crate) async fn leave(&self, left: Vec<Left>) {
-        self.left.lock().expect("unpoisoned").extend(left);
+        let named = left
+            .into_iter()
+            .map(|left| (uuid::Uuid::now_v7().to_string(), left));
+        self.left.lock().expect("unpoisoned").extend(named);
         self.pass_left().await;
+    }
+
+    async fn takes_left(&self, left: Left) -> bool {
+        let here = self.takeovers.lock().expect("unpoisoned").clone();
+        match here {
+            Some(here) => here.take(left).await != Delivered::Gone,
+            None => false,
+        }
+    }
+
+    fn left_taken(&self, id: &str) {
+        self.left
+            .lock()
+            .expect("unpoisoned")
+            .retain(|(left, _)| left != id);
     }
 
     async fn pass_left(&self) {
         let _passing = self.passing_left.lock().await;
-        loop {
-            let next = self.left.lock().expect("unpoisoned").front().cloned();
-            let Some(left) = next else {
-                return;
-            };
-            let here = self.takeovers.lock().expect("unpoisoned").clone();
-            let passed = match (here, &self.linked) {
-                (Some(here), _) => here.take(left).await != Delivered::Gone,
-                (None, Some(linked)) => linked.other_main().is_some_and(|main| {
-                    let turn = left::to_value(&left, &self.here);
-                    linked
-                        .hub
-                        .send(&main, json!({ "kind": TURN_LEFT, "turn": turn }))
-                }),
-                (None, None) => false,
-            };
-            if !passed {
-                return;
+        let all: Vec<(String, Left)> = {
+            let left = self.left.lock().expect("unpoisoned");
+            left.iter().cloned().collect()
+        };
+        for (id, left) in all {
+            let main = self.linked.as_ref().and_then(|linked| {
+                let main = linked.other_main()?;
+                Some((linked, main))
+            });
+            if let Some((linked, main)) = main {
+                let turn = left::to_value(&left, &self.here);
+                linked
+                    .hub
+                    .send(&main, json!({ "kind": TURN_LEFT, "id": id, "turn": turn }));
+            } else if self.takes_left(left).await {
+                self.left_taken(&id);
             }
-            self.left.lock().expect("unpoisoned").pop_front();
         }
     }
 
@@ -302,10 +318,14 @@ impl Route {
     /// session, if one does now, oldest first. The files that go with them are read with no lock
     /// held, so words said meanwhile wait behind them without stopping anyone.
     pub(crate) async fn flush(&self) {
+        self.pass_left().await;
+        self.send_waiting().await;
+    }
+
+    async fn send_waiting(&self) {
         let Some(linked) = &self.linked else {
             return;
         };
-        self.pass_left().await;
         let main = || linked.other_main();
         let _sending = self.sending.lock().await;
         while main().is_some() {
@@ -366,7 +386,7 @@ impl Route {
             }
             self.wait(incoming, Some(origin));
         }
-        self.flush().await;
+        self.send_waiting().await;
     }
 
     fn wait(&self, incoming: Incoming, origin: Option<String>) {
@@ -437,7 +457,7 @@ impl Inbox for Route {
                 }
                 self.wait(incoming, None);
             }
-            self.flush().await;
+            self.send_waiting().await;
             Ok(())
         })
     }
@@ -700,11 +720,24 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
         Some(TURN_LEFT) => {
             let turn = heard.message.get("turn").cloned().unwrap_or_default();
             match left::from_value(turn) {
-                Ok(left) => route.leave(vec![left]).await,
+                Ok(left) => {
+                    if linked.runs_main() && route.takes_left(left).await {
+                        let id = heard.message.get("id");
+                        linked
+                            .hub
+                            .send(&heard.public_key, json!({ "kind": TURN_TAKEN, "id": id }));
+                    }
+                }
                 Err(error) => eprintln!(
                     "dotori: a turn {} left unfinished does not read: {error}",
                     heard.device
                 ),
+            }
+            true
+        }
+        Some(TURN_TAKEN) => {
+            if let Some(id) = heard.message.get("id").and_then(Value::as_str) {
+                route.left_taken(id);
             }
             true
         }

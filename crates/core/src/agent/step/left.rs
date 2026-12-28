@@ -43,7 +43,9 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
     let mut replied_here = false;
     let mut heard = false;
     let mut joining = Vec::new();
+    let mut places = Vec::new();
     for (entry, known) in entries.into_iter().zip(known) {
+        places.push(before + joining.len());
         if matches!(entry, Entry::Acted { .. }) {
             replied_here = known;
         }
@@ -68,7 +70,7 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
                     trace,
                 } => Entry::Acted {
                     actions,
-                    answered: before + answered.min(joining.len()),
+                    answered: places[answered.min(places.len() - 1)],
                     trace,
                 },
                 entry => entry,

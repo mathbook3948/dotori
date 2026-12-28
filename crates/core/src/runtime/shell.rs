@@ -252,9 +252,8 @@ impl Shell {
         for topic in busy_topics {
             self.tell_working(&topic, false);
         }
-        let until = Instant::now() + self.tool_timeout;
         self.outboxes.clear();
-        let _ = time::timeout_at(until, async {
+        let _ = time::timeout(self.tool_timeout, async {
             loop {
                 tokio::select! {
                     sent = self.senders.join_next() => if sent.is_none() { break },
@@ -276,7 +275,7 @@ impl Shell {
         self.record_new(&mut state);
         drop(self.shows);
         drop(self.records);
-        let _ = time::timeout_at(until, async {
+        let _ = time::timeout(self.tool_timeout, async {
             while self.keepers.join_next().await.is_some() {}
         })
         .await;

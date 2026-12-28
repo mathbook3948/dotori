@@ -11,6 +11,7 @@ use crate::agent::CUT_OFF_CALL;
 use crate::agent::Left;
 use crate::agent::MOVED;
 use crate::agent::heard_once;
+use crate::agent::state::MessageKey;
 use crate::carried::Room;
 use crate::channel::ChannelError;
 use crate::id::ExternalMessageId;
@@ -3104,4 +3105,40 @@ fn a_turn_that_ended_is_not_left() {
     h.feed(Event::Shutdown { handing_off: true });
 
     assert_eq!(h.state.left(&Cards), []);
+}
+
+#[test]
+fn a_reply_taken_over_answers_the_same_messages_when_one_before_it_was_heard_here_already() {
+    let mut here = Harness::new();
+    here.owner_types("first");
+    here.owner_says("second");
+    let mut left = left_by(here);
+    let thread = ThreadRef::new(0);
+    left.entries.push(Entry::Acted {
+        actions: vec![say(thread, "hi"), use_tool("t1")],
+        answered: 2,
+        trace: None,
+    });
+    let mut late = left.entries[1].clone();
+    if let Entry::Heard { message, .. } = &mut late {
+        message.id = ExternalMessageId::new("late");
+        message.content = Content::parse("third").expect("non-empty");
+    }
+    left.entries.insert(2, late);
+    let mut there = on_another_pc();
+    if let Entry::Heard { message, .. } = &left.entries[0] {
+        assert!(there.state.seen.first_time(MessageKey {
+            channel: message.address.channel.clone(),
+            message: message.id.clone(),
+        }));
+    }
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+
+    let conversation = &there.state.topic(&None).expect("default").conversation;
+    assert_eq!(heard(conversation), ["second", "third"]);
+    assert!(
+        matches!(conversation[2], Entry::Acted { answered: 1, .. }),
+        "the reply answers the second message, not the third: {conversation:?}"
+    );
 }

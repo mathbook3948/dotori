@@ -2008,3 +2008,34 @@ fn a_message_that_comes_while_the_agent_stops_is_recorded_and_the_next_agent_ans
         agent.shutdown().await;
     });
 }
+
+#[test]
+fn what_an_agent_heard_last_is_recorded_even_when_a_delivery_took_all_the_time_to_stop() {
+    block_on(async {
+        time::pause();
+        let limit = Duration::from_secs(1);
+        let store = Arc::new(MemoryStore {
+            append_delay: limit / 4,
+            ..MemoryStore::default()
+        });
+        let (app, probe) = FakeChannel::slow("app", limit * 100);
+        let mut ports = ports(app, Vec::new());
+        ports.records = Arc::clone(&store) as _;
+        ports.model = Arc::new(model(|request| say(last_heard(&request), "yes")));
+        let agent = Agent::spawn(config(limit), ports).await.expect("valid");
+        owner_says(&probe, "m1", "are you there?");
+        time::sleep(limit * 3).await;
+        owner_says(&probe, "m2", "still?");
+
+        let left = agent.hand_off().await;
+
+        assert!(
+            stored(&store).iter().any(
+                |entry| matches!(entry, Entry::Heard { message, .. } if message.id.as_str() == "m2")
+            ),
+            "{:?}",
+            stored(&store)
+        );
+        assert_eq!(left.len(), 1);
+    });
+}

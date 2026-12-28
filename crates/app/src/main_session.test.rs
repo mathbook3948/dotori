@@ -740,24 +740,51 @@ mod two_pcs {
     }
 
     #[tokio::test]
-    async fn a_turn_left_here_goes_to_the_pc_that_runs_the_main_session() {
+    async fn a_turn_left_here_is_kept_until_the_agent_on_the_main_pc_says_it_took_it() {
         let pcs = two_pcs(app(), app(), &[]).await;
-        let left = Left {
-            topic: Some(String::from("일")),
+        let left = |text: &str| Left {
+            topic: None,
             threads: Vec::new(),
             entries: vec![Entry::Unsent {
-                text: String::from("아직 못 한 말"),
+                text: text.to_owned(),
             }],
         };
+        let kept = |route: &Route| -> Vec<(String, Left)> {
+            route
+                .left
+                .lock()
+                .expect("unpoisoned")
+                .iter()
+                .cloned()
+                .collect()
+        };
 
-        pcs.later_route.leave(vec![left.clone()]).await;
-
-        let kept = |route: &Route| route.left.lock().expect("unpoisoned").clone();
-        until("the turn waits on the main PC for its agent", || {
-            kept(&pcs.main_route) == [left.clone()]
+        pcs.later_route
+            .leave(vec![left("아직 못 한 말"), left("다른 말")])
+            .await;
+        pcs.later_route
+            .push(from_phone("뒤에 한 말"))
+            .await
+            .expect("sent");
+        until("the main PC heard all that came before", || {
+            !pcs.main_route
+                .waiting
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
         })
         .await;
-        assert_eq!(kept(&pcs.later_route), []);
+
+        let waiting = kept(&pcs.later_route);
+        assert_eq!(waiting.len(), 2, "no agent runs on the main PC yet");
+        pcs.main.hub.send(
+            &pcs.later.own,
+            json!({ "kind": TURN_TAKEN, "id": waiting[0].0 }),
+        );
+        until("only the turn that was not taken is kept", || {
+            kept(&pcs.later_route) == waiting[1..]
+        })
+        .await;
     }
 
     #[tokio::test]
