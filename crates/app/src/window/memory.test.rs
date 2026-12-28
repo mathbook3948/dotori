@@ -796,7 +796,7 @@ fn a_name_taken_in_shows_under_the_heading_and_splits_off_at_a_click(cx: &mut Te
             })
             .await
             .expect("added");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.entities
                 .iter()
@@ -816,7 +816,7 @@ fn a_name_taken_in_shows_under_the_heading_and_splits_off_at_a_click(cx: &mut Te
             )
             .await
             .expect("joined");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let alias = map
             .entities
             .iter()
@@ -878,7 +878,7 @@ fn a_headings_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppContext) {
             follows: false,
             read_only: false,
         });
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let kept = map
             .entities
             .iter()
@@ -968,7 +968,7 @@ fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_cli
             })
             .await
             .expect("added");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.entities
                 .iter()
@@ -994,7 +994,7 @@ fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_cli
                 .await
                 .expect("grouped");
         }
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         let id = |name: &str| {
             map.groups
                 .iter()
@@ -1007,7 +1007,7 @@ fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_cli
             .join_groups(1, Vec::new(), vec![(kept, vec![taken])])
             .await
             .expect("joined");
-        let map = writer.latest_map(10).expect("mapped");
+        let map = writer.whole_map().expect("mapped");
         (
             member,
             other,

@@ -18,7 +18,6 @@ use jiff::tz::TimeZone;
 
 use crate::memory_book::Book;
 use crate::memory_book::Chapter;
-use crate::memory_book::MOST;
 use crate::memory_book::Noted;
 use crate::memory_book::by_day;
 use crate::when;
@@ -43,7 +42,7 @@ pub(crate) fn listed(memory: &Memory, query: &str) -> MemoryList {
         }
     };
     let read = if query.is_empty() {
-        memory.latest_map(MOST).map(|map| {
+        memory.whole_map().map(|map| {
             let book = Book::of(&map);
             (book.recent.iter().map(row).collect(), parts(&book))
         })

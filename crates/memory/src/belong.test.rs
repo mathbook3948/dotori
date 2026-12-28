@@ -66,7 +66,7 @@ async fn work() -> (Arc<Memory>, String) {
 
 fn id_of(memory: &Memory, name: &str) -> String {
     memory
-        .latest_map(20)
+        .whole_map()
         .expect("mapped")
         .entities
         .into_iter()
@@ -76,7 +76,7 @@ fn id_of(memory: &Memory, name: &str) -> String {
 }
 
 fn wholes_of(memory: &Memory, name: &str) -> Vec<String> {
-    let map = memory.latest_map(20).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let Some(entity) = map.entities.iter().find(|entity| entity.name == name) else {
         return Vec::new();
     };
@@ -211,7 +211,7 @@ async fn a_name_two_things_share_needs_its_kind() {
         .expect("written")
         .expect("tied");
     assert!(matches!(group.part, Held::Thing(Thing::Group { .. })));
-    let map = memory.latest_map(20).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     assert_eq!(map.groups[0].part_of, [id_of(&memory, "해솔전자")]);
 }
 
@@ -282,29 +282,28 @@ async fn a_tie_follows_an_entity_into_the_one_that_takes_it_in_and_back_out() {
 }
 
 #[tokio::test]
-async fn a_whole_with_no_fact_shown_is_on_the_map_with_its_part() {
+async fn a_whole_with_no_fact_that_holds_is_on_the_map_with_its_part() {
     let (memory, _) = work().await;
     tied(&memory, part("플랫폼 2팀"), "해솔전자", true).await;
+    let job = memory
+        .search_facts_by_words("해솔전자", 5)
+        .expect("searched")
+        .facts
+        .remove(0);
 
-    std::thread::sleep(std::time::Duration::from_millis(2));
     memory
-        .add_fact(about(
-            "플랫폼 2팀 자리는 창가다",
-            &[named("organization", "플랫폼 2팀")],
-        ))
+        .supersede_fact(job.id, about("회사를 쉬고 있다", &[]))
         .await
-        .expect("added");
+        .expect("replaced");
 
-    let map = memory.latest_map(1).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
 
-    assert_eq!(map.facts.len(), 1);
-    let mut names: Vec<&str> = map
+    let whole = map
         .entities
         .iter()
-        .map(|entity| entity.name.as_str())
-        .collect();
-    names.sort_unstable();
-    assert_eq!(names, ["플랫폼 2팀", "해솔전자"]);
+        .find(|entity| entity.name == "해솔전자")
+        .expect("on the map");
+    assert!(!map.links.iter().any(|link| link.entity == whole.id));
 }
 
 #[tokio::test]
@@ -329,7 +328,7 @@ async fn a_fact_becomes_about_an_entity_by_its_number_or_its_words() {
     let company = id_of(&memory, "해솔전자");
     let named_by = |memory: &Memory| {
         memory
-            .latest_map(20)
+            .whole_map()
             .expect("mapped")
             .links
             .into_iter()
@@ -414,7 +413,7 @@ async fn a_tie_follows_a_group_into_the_one_that_takes_it_in_and_back_out() {
     }
     let wholes = |memory: &Memory, name: &str| {
         memory
-            .latest_map(20)
+            .whole_map()
             .expect("mapped")
             .groups
             .into_iter()
@@ -423,7 +422,7 @@ async fn a_tie_follows_a_group_into_the_one_that_takes_it_in_and_back_out() {
     };
     let id = |memory: &Memory, name: &str| {
         memory
-            .latest_map(20)
+            .whole_map()
             .expect("mapped")
             .groups
             .into_iter()
@@ -474,7 +473,7 @@ async fn an_entity_goes_in_and_out_of_a_group_on_the_owners_word() {
         .expect("grouped");
     let groups = |memory: &Memory| {
         memory
-            .latest_map(20)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()

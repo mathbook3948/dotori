@@ -4,6 +4,9 @@
 //! and each entity carries the groups it is in. What an entity or a group on the map is a part of
 //! is on the map too, whether or not a fact on it names it, so the part can be read under it.
 
+use std::collections::HashMap;
+use std::collections::HashSet;
+
 use rhizodb::Parameters;
 
 use super::Area;
@@ -70,7 +73,7 @@ pub struct MapLink {
     pub naming: Naming,
 }
 
-/// Some facts of the memory with every entity they name. Facts that ended are left out.
+/// The facts of the memory with every entity they name. Facts that ended are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MemoryMap {
     pub facts: Vec<MapFact>,
@@ -80,8 +83,8 @@ pub struct MemoryMap {
 }
 
 impl Memory {
-    /// The `limit` facts learned most recently that still hold, newest first, on a map.
-    pub fn latest_map(&self, limit: u64) -> Result<MemoryMap, String> {
+    /// Every fact that still holds, newest first, on a map.
+    pub fn whole_map(&self) -> Result<MemoryMap, String> {
         let mut state = self.lock();
         let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(MemoryMap::default());
@@ -90,9 +93,9 @@ impl Memory {
             concat!(
                 "MATCH (f:Fact) WHERE ",
                 graph::live!(),
-                " RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
+                " RETURN f.id ORDER BY f.created_ms DESC, f.id DESC"
             ),
-            &Parameters::from([("count", graph::count_value(limit)), graph::now()]),
+            &Parameters::from([graph::now()]),
         )?)?;
         if ids.is_empty() {
             return Ok(MemoryMap::default());
@@ -119,7 +122,13 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             })
         })
         .collect();
-    facts.sort_by_key(|fact| ids.iter().position(|id| *id == fact.id));
+    let places: HashMap<&str, usize> = ids
+        .iter()
+        .enumerate()
+        .map(|(at, id)| (id.as_str(), at))
+        .collect();
+    facts.sort_by_key(|fact| places.get(fact.id.as_str()).copied());
+    let mut known: HashSet<String> = HashSet::new();
     let mut map = MemoryMap {
         facts,
         ..MemoryMap::default()
@@ -142,7 +151,7 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             else {
                 continue;
             };
-            if !map.entities.iter().any(|known| known.id == entity) {
+            if known.insert(entity.clone()) {
                 map.entities.push(MapEntity {
                     id: entity.clone(),
                     kind,

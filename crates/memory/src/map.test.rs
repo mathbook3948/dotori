@@ -80,7 +80,7 @@ async fn the_map_holds_facts_that_still_hold_with_what_they_name() {
         .await
         .expect("replaced");
 
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     assert_eq!(
         texts(&map),
         ["민지는 부산에 산다", "커피는 아이스로 마신다"]
@@ -103,11 +103,6 @@ async fn the_map_holds_facts_that_still_hold_with_what_they_name() {
             .any(|link| link.fact == busan && link.naming == Naming::Mentions)
     );
     assert!(!map.links.iter().any(|link| link.fact == coffee));
-    assert_eq!(
-        texts(&memory.latest_map(1).expect("mapped")),
-        ["민지는 부산에 산다"]
-    );
-    assert_eq!(memory.latest_map(0).expect("mapped"), MemoryMap::default());
 }
 
 #[tokio::test]
@@ -148,7 +143,7 @@ async fn an_entity_named_like_a_pc_the_owner_typed_on_is_a_pc() {
         .await
         .expect("added");
 
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let pcs: Vec<(&str, &str)> = map
         .entities
         .iter()

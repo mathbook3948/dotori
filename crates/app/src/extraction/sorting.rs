@@ -1,5 +1,5 @@
 //! Sorting facts into the parts of the owner's life, such as work or money, which the memory
-//! screens list them by. Every fact is asked about once, also those kept before there were parts.
+//! screens list them by. Every fact is sorted once, also those kept before there were parts.
 
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolName;
@@ -48,8 +48,9 @@ for decides, not the words in it: the price of a work tool is `work`, and a frie
 
 impl Extraction {
     /// Puts the next facts not sorted yet in a part of the owner's life. Says whether there
-    /// were any. It narrows and gives up on a batch as [`Self::reword`] does, and a fact the
-    /// model gives no part goes under the others.
+    /// were any. A fact the model leaves out waits for the next batch. A batch it gives no
+    /// part at all failed: it narrows as [`Self::reword`] does, and a fact that keeps failing
+    /// alone goes under the others.
     pub(crate) async fn sort(&self) -> Result<bool, String> {
         let mut waiting = self.memory.facts_to_sort(AT_ONCE).await?;
         let Some(first) = waiting.first().map(|fact| fact.id.clone()) else {
@@ -154,20 +155,23 @@ struct Item {
 fn decide(answer: &str, waiting: &[FoundFact]) -> Result<Vec<(String, Area)>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's parts do not read: {error}"))?;
-    Ok(waiting
+    let sorted: Vec<(String, Area)> = waiting
         .iter()
         .enumerate()
-        .map(|(n, fact)| {
+        .filter_map(|(n, fact)| {
             let id = format!("f{}", n + 1);
             let area = answer
                 .facts
                 .iter()
                 .find(|item| item.fact.trim() == id)
-                .and_then(|item| Area::named(item.area.trim()))
-                .unwrap_or(Area::Other);
-            (fact.id.clone(), area)
+                .and_then(|item| Area::named(item.area.trim()))?;
+            Some((fact.id.clone(), area))
         })
-        .collect())
+        .collect();
+    if sorted.is_empty() {
+        return Err(String::from("the model put none of the facts in a part"));
+    }
+    Ok(sorted)
 }
 
 #[cfg(test)]

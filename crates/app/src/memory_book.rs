@@ -15,8 +15,6 @@ use jiff::tz::TimeZone;
 
 use crate::when::near_day;
 
-/// The most facts a book is made of, the newest ones.
-pub(crate) const MOST: u64 = 2_000;
 /// How many of the newest facts are shown by the day dotori learned them.
 pub(crate) const RECENT: usize = 60;
 const ENOUGH: usize = 2;

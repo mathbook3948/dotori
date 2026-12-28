@@ -16,7 +16,7 @@ fn fact(id: &str, text: &str, about: &[&str]) -> FoundFact {
 }
 
 #[test]
-fn a_fact_left_out_or_given_a_part_that_is_none_goes_under_the_others() {
+fn a_fact_left_out_or_given_a_part_that_is_none_stays_unsorted() {
     let waiting = [
         fact("a", "누리상사에서 일한다", &["누리상사"]),
         fact("b", "등산을 좋아한다", &[]),
@@ -33,19 +33,15 @@ fn a_fact_left_out_or_given_a_part_that_is_none_goes_under_the_others() {
 
     let sorted = decide(&answer, &waiting).expect("read");
 
-    assert_eq!(
-        sorted,
-        [
-            (String::from("a"), Area::Work),
-            (String::from("b"), Area::Other),
-            (String::from("c"), Area::Other),
-        ]
-    );
+    assert_eq!(sorted, [(String::from("a"), Area::Work)]);
 }
 
 #[test]
-fn an_answer_that_does_not_read_sorts_nothing() {
-    assert!(decide("{}", &[fact("a", "누리상사에서 일한다", &[])]).is_err());
+fn an_answer_that_does_not_read_or_sorts_nothing_failed() {
+    let waiting = [fact("a", "누리상사에서 일한다", &[])];
+
+    assert!(decide("{}", &waiting).is_err());
+    assert!(decide(r#"{"facts":[]}"#, &waiting).is_err());
 }
 
 #[test]

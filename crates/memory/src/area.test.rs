@@ -58,7 +58,7 @@ async fn a_fact_waits_to_be_sorted_until_it_is_in_a_part_and_the_map_says_which(
     let waiting = memory.facts_to_sort(10).await.expect("read");
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].id, ids[1]);
-    let map = memory.latest_map(10).expect("mapped");
+    let map = memory.whole_map().expect("mapped");
     let area = |id: &str| {
         map.facts
             .iter()

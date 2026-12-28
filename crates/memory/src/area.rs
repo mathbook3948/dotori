@@ -1,6 +1,6 @@
 //! The part of the owner's life a fact belongs to, such as work or money, so the facts can be
 //! read a part at a time. A fact waits without one until the background sorts it, and one whose
-//! part is unclear is kept under [`Area::Other`], so it is asked about once.
+//! part is unclear is kept under [`Area::Other`], so it is not asked about again.
 
 use std::sync::Arc;
 
@@ -62,7 +62,7 @@ impl Area {
 }
 
 impl Memory {
-    /// Up to `count` facts that hold and are in no part yet, oldest first.
+    /// Up to `count` facts that hold and are in no part yet, newest first.
     pub async fn facts_to_sort(self: &Arc<Self>, count: u64) -> Result<Vec<FoundFact>, String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
@@ -74,7 +74,7 @@ impl Memory {
                 concat!(
                     "MATCH (f:Fact) WHERE ",
                     graph::live!(),
-                    " AND f.area IS NULL RETURN f.id ORDER BY f.id LIMIT $count"
+                    " AND f.area IS NULL RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
                 ),
                 &Parameters::from([("count", graph::count_value(count)), graph::now()]),
             )?;

@@ -620,7 +620,7 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
         .expect("added");
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -712,7 +712,7 @@ async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_wr
         .expect("added");
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -959,7 +959,7 @@ async fn taking_an_entity_out_of_a_group_on_a_pc_that_follows_reaches_the_writer
     a.add_fact(told).await.expect("added");
     let groups = |memory: &Memory| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -1035,7 +1035,7 @@ async fn splitting_a_group_name_on_a_pc_that_follows_reaches_the_writer() {
     }
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()

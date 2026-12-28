@@ -30,7 +30,6 @@ use jiff::tz::TimeZone;
 
 use crate::home::Home;
 use crate::memory_book::Book;
-use crate::memory_book::MOST;
 use crate::memory_book::Noted;
 use crate::memory_book::by_day;
 use crate::when;
@@ -598,7 +597,7 @@ struct Loaded {
 
 impl Loaded {
     fn read(memory: &Memory, query: &str, kept: Option<String>) -> Result<Self, String> {
-        let map = memory.latest_map(MOST)?;
+        let map = memory.whole_map()?;
         let book = Book::of(&map);
         let found = if query.is_empty() {
             None
