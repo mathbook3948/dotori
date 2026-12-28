@@ -202,8 +202,12 @@ pub(crate) fn result_note(outcome: &Outcome) -> String {
     tagged("tool_result", &attributes, &outcome.text)
 }
 
-fn next_note(tool: &str, next: &str) -> String {
-    tagged("next", &[("after", tool)], next)
+fn next_note(tool: &str, call: Option<&str>, next: &str) -> String {
+    let mut attributes = vec![("after", tool)];
+    if let Some(call) = call {
+        attributes.push(("call", call));
+    }
+    tagged("next", &attributes, next)
 }
 
 /// The main conversation as [`build`] writes it, with the summary asked for at its end, so the
@@ -302,7 +306,7 @@ impl Builder {
                     Err(error) => (error.detail.clone(), &error.next, true),
                 };
                 let from = self.names.get(id).cloned().unwrap_or_default();
-                let next = next.as_ref().map(|next| next_note(&from, next));
+                let next = next.as_ref().map(|next| next_note(&from, Some(id), next));
                 if self.expected.iter().any(|expected| expected == id)
                     && !self.results.contains_key(id)
                 {

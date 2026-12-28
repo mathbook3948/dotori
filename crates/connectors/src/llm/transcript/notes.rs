@@ -27,7 +27,7 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             let (came, next) = Told::read(message.content.as_str()).into_parts();
             let decided = tagged("decided_call", &[("tool", tool)], &came);
             match next {
-                Some(next) => format!("{decided}\n{}", next_note(tool, &next)),
+                Some(next) => format!("{decided}\n{}", next_note(tool, None, &next)),
                 None => decided,
             }
         }
