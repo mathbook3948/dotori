@@ -1289,7 +1289,6 @@ impl Hub {
             .collect()
     }
 
-    /// The topic that shows the card `id` while nothing came of it yet, and its line.
     fn card(&self, id: u64) -> Option<(Option<String>, ToWindow)> {
         self.shown_map().iter().find_map(|(topic, shown)| {
             let mut card = None;
@@ -1318,8 +1317,6 @@ impl Hub {
         })
     }
 
-    /// Shows the windows viewing `topic` all of it again, and with `in_main`, those viewing the
-    /// default conversation too.
     fn show_again(&self, topic: Option<String>, in_main: bool) {
         self.again.send_modify(|again| {
             if topic.is_some() && in_main {

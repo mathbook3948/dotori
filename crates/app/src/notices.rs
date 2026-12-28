@@ -71,7 +71,6 @@ impl Topic {
         }
     }
 
-    /// Whether the default conversation shows it whichever topic it is of.
     fn in_main(&self) -> bool {
         matches!(self, Self::Ask(_) | Self::Form(_))
     }

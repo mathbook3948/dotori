@@ -720,6 +720,10 @@ impl Toolbox for AsksFirst {
         true
     }
 
+    fn holds_words(&self, _: &ToolCall) -> bool {
+        true
+    }
+
     fn run(&self, _: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         let _ = self.0.send(());
         Box::pin(async { Ok(ToolOutput::from("asked")) })

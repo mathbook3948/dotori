@@ -134,7 +134,7 @@ export const SAMPLE_BLOCKS: readonly Block[] = [
   { kind: "code", lines: ["알람 7:00"] },
 ];
 
-export const SAMPLE_CHANNEL_ASK = "채널 샘플";
+export const SAMPLE_CHANNEL_ASK = "가계부 앱을 시험 서버에 올려 줘";
 export const SAMPLE_CHANNEL: From = { topic: "work", name: "가계부 앱 개발" };
 export const SAMPLE_CHANNEL_TOLD =
   "로그인 화면 시험이 모두 통과했어요. 이제 시험 서버에 올리려고 해요.";

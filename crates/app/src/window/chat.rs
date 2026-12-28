@@ -429,7 +429,6 @@ impl ChatView {
         matches!(self.lines[last], ToWindow::ModelFailed { .. }).then_some(last)
     }
 
-    /// The lines whose cards still wait for the owner, oldest first.
     fn waiting_cards(&self) -> impl Iterator<Item = usize> + '_ {
         self.lines
             .iter()
@@ -502,12 +501,16 @@ impl ChatView {
                 }
             }));
         let today = today(&self.zone);
+        let hidden = self.waiting_out_of_sight();
         match &mut self.earlier {
             Some(earlier) => earlier.mark(&self.zone, today),
             None => {
                 if self.marked != Some((self.lines.len(), today)) {
                     self.marks = marks(&self.lines, &self.zone, today);
                     self.marked = Some((self.lines.len(), today));
+                    if self.waiting_cards().next().is_some() {
+                        window.request_animation_frame();
+                    }
                 }
                 self.scroll.hold(self.lines.len(), self.card.kind.is_some());
             }
@@ -521,7 +524,7 @@ impl ChatView {
             .fade_to_latest(window, now(cx))
             .map(|shown| self.to_latest(theme, shown, cx).into_any_element());
         let waiting = self
-            .to_waiting(theme, cx)
+            .to_waiting(theme, &hidden, cx)
             .map(IntoElement::into_any_element);
         pane.child(self.turning().watch())
             .child(

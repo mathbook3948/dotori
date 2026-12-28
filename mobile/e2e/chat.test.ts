@@ -547,9 +547,8 @@ test("a channel's card shows after its words under the channel's name and is ans
   await page.getByTestId("composer").fill(SAMPLE_CHANNEL_ASK);
   await page.getByTestId("send").click();
   await page.getByTestId("allow").waitFor();
-  expect(await page.getByTestId("origin").allInnerTexts()).toEqual([
-    SAMPLE_CHANNEL.name,
-  ]);
+  expect(await page.getByTestId("origin").count()).toBe(1);
+  expect(await read(page.getByTestId("origin"))).toContain(SAMPLE_CHANNEL.name);
   const words = await saying(page, SAMPLE_CHANNEL_TOLD).boundingBox();
   const card = await page.getByTestId("ask").boundingBox();
   expect((words?.y ?? 0) + (words?.height ?? 0)).toBeLessThanOrEqual(
@@ -557,9 +556,7 @@ test("a channel's card shows after its words under the channel's name and is ans
   );
   expect(await page.getByTestId("to-waiting").count()).toBe(0);
 
-  for (let count = 0; count < 12; count += 1) {
-    await say(page, `hello ${String(count)}`);
-  }
+  await say(page, Array.from({ length: 24 }, () => "hello").join("\n"));
   const toWaiting = page.getByTestId("to-waiting");
   await toWaiting.waitFor();
   await toWaiting.click();

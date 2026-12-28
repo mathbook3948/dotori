@@ -153,8 +153,6 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     }
 }
 
-/// What another topic's line reads as in the default conversation: words that went ahead of a
-/// card read as dotori's own, wherever in the topic they were said to.
 fn before_card(line: &ToWindow) -> Cow<'_, ToWindow> {
     let ToWindow::Traffic { text, at, .. } = line else {
         return Cow::Borrowed(line);

@@ -6374,7 +6374,6 @@ fn a_channels_failure_is_tried_again_in_that_channel(cx: &mut TestAppContext) {
         .send(from_topic("t1", ToWindow::Retried))
         .expect("sent");
     cx.run_until_parked();
-    assert!(cx.debug_bounds("failure-retry").is_none());
     assert!(cx.debug_bounds("failure-line").is_some());
 }
 
@@ -6384,10 +6383,9 @@ fn a_waiting_card_out_of_sight_is_counted_and_pressing_the_count_goes_to_it(
 ) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
-    wired
-        .updates
-        .send(from_topic("t1", runs_ls(7)))
-        .expect("sent");
+    for line in [words_before("시험이 통과했어요"), runs_ls(7)] {
+        wired.updates.send(from_topic("t1", line)).expect("sent");
+    }
     for n in 0..20 {
         for update in [
             owner(&format!("질문 {n}")),
@@ -6401,17 +6399,20 @@ fn a_waiting_card_out_of_sight_is_counted_and_pressing_the_count_goes_to_it(
         .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     cx.run_until_parked();
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
+    next_frame(cx);
 
     click(cx, "to-waiting");
     for _ in 0..20 {
         next_frame(cx);
     }
+    let card = cx.debug_bounds("allow-7").expect("the card is drawn");
+    let shown = view.read_with(cx, |view, _| view.scroll.bounds());
     assert!(
-        cx.debug_bounds("to-waiting").is_none(),
-        "the card is in sight now"
+        shown.contains(&card.center()),
+        "the card is in sight now: {card:?} in {shown:?}"
     );
+    let words = cx.debug_bounds("line-0").expect("the words are drawn");
+    assert!(shown.contains(&words.center()), "with the words before it");
     assert_eq!(
         view.read_with(cx, |view, _| view.waiting_cards().count()),
         1

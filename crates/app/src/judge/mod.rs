@@ -271,8 +271,6 @@ impl Judge {
     }
 }
 
-/// What the owner said in the conversations a request came to `topic` through, the farthest
-/// first.
 fn passed(
     histories: &HashMap<Option<String>, History>,
     topic: &Option<String>,

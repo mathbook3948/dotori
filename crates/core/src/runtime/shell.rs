@@ -45,8 +45,6 @@ use crate::tool::in_topic;
 
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
-/// How long a card waits for the words said before it to be delivered, as to a chat app that
-/// does not answer.
 const WORDS_GO_FIRST: Duration = Duration::from_secs(5);
 const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 
@@ -76,8 +74,6 @@ pub(crate) struct Shell {
     before_cards: HashMap<Option<String>, BeforeCards>,
 }
 
-/// The words of a topic that go ahead of cards and are not delivered yet, and the calls that
-/// wait for them before they show those cards.
 #[derive(Default)]
 struct BeforeCards {
     undelivered: usize,

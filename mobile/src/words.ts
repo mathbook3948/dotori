@@ -273,7 +273,7 @@ const en: Words = {
   share: "Share",
   toQuoted: "Go to the quoted message",
   toLatest: "Scroll to bottom",
-  waitingCards: "{count} cards waiting",
+  waitingCards: "Cards waiting: {count}",
   me: "You",
   assistant: "dotori",
   thinking: "Thinking of an answer",

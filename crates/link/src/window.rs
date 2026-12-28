@@ -943,7 +943,6 @@ pub enum ToWindow {
         files: Vec<String>,
         #[serde(default)]
         at: i64,
-        /// Whether dotori said this ahead of a card that asks the owner for something.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         before_card: bool,
     },
@@ -964,7 +963,6 @@ pub enum ToWindow {
         text: String,
         #[serde(default)]
         at: i64,
-        /// Whether dotori said this ahead of a card that asks the owner for something.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         before_card: bool,
     },

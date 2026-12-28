@@ -80,7 +80,6 @@ pub(super) fn lines(
     lines
 }
 
-/// Lines that stay together: a card with the words ahead of it and what came of it.
 struct Group {
     at: i64,
     waits: bool,

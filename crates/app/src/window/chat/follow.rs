@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::FontWeight;
@@ -107,24 +108,46 @@ impl ChatView {
         }
     }
 
-    /// The button to the first card that waits for the owner out of sight, with how many there
-    /// are, or nothing when every waiting card is in sight.
-    pub(super) fn to_waiting(
-        &self,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
+    /// The lines whose cards wait for the owner out of sight, as the last frame laid them out.
+    pub(super) fn waiting_out_of_sight(&self) -> Vec<usize> {
         if self.earlier.is_some() || !self.scroll.laid_out() {
-            return None;
+            return Vec::new();
         }
-        let hidden: Vec<usize> = self
-            .waiting_cards()
+        self.waiting_cards()
             .filter(|n| {
                 self.scroll
                     .out_of_sight(*n, px(HEAD), self.follow == Follow::Off)
             })
-            .collect();
-        let first = *hidden.first()?;
+            .collect()
+    }
+
+    fn words_ahead_of(&self, n: usize) -> usize {
+        let Some(topic) = topic_of(&self.lines[n]) else {
+            return n;
+        };
+        let words = self.lines[..n]
+            .iter()
+            .rev()
+            .take_while(|line| {
+                topic_of(line) == Some(topic)
+                    && matches!(
+                        line.itself(),
+                        ToWindow::Reply { .. } | ToWindow::Traffic { .. }
+                    )
+            })
+            .count();
+        n - words
+    }
+
+    /// The button to the first of the cards `hidden` out of sight, with how many there are, or
+    /// nothing when there are none.
+    pub(super) fn to_waiting(
+        &self,
+        theme: &Theme,
+        hidden: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let first = self.words_ahead_of(*hidden.first()?);
         Some(
             div()
                 .id("to-waiting")
@@ -235,6 +258,13 @@ impl ChatView {
         self.feed().scroll_by(to - jump.gone);
         self.jump = moving.then_some(Jump { gone: to, ..jump });
         moving
+    }
+}
+
+fn topic_of(line: &ToWindow) -> Option<&str> {
+    match line {
+        ToWindow::From { topic, .. } => Some(topic),
+        _ => None,
     }
 }
 

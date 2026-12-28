@@ -715,8 +715,6 @@ impl Channel for TopicChannel {
         })
     }
 
-    /// The default conversation shows these words itself with the card they go ahead of, so
-    /// they are not handed to the assistant there to be said once more.
     fn deliver_before_card(
         &self,
         place: Place,

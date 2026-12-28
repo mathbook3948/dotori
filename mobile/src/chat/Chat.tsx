@@ -510,19 +510,15 @@ function ChatFeed({
   readonly onQuote: (quote: Quote) => void;
   readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
 }) {
-  const [watching] = useState(() => [
-    {
-      viewabilityConfig: SEEN,
-      onViewableItemsChanged({ viewableItems }: Watched) {
-        onSeen(new Set(viewableItems.map(({ item }) => item.id)));
-      },
-    },
-  ]);
+  function saw({ viewableItems }: Watched) {
+    onSeen(new Set(viewableItems.map(({ item }) => item.id)));
+  }
 
   return (
     <FlatList
       ref={ref}
-      viewabilityConfigCallbackPairs={watching}
+      viewabilityConfig={SEEN}
+      onViewableItemsChanged={saw}
       testID="lines"
       style={[styles.lineList, onScreen ? null : styles.unplaced]}
       data={shownItems}
