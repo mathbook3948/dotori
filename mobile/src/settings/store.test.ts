@@ -178,7 +178,7 @@ test("looking at a part asks for it, and the part shows what came for it alone",
   stop();
 });
 
-test("a change made while the PC is out of reach goes out once it is back, before the page is asked for again", () => {
+test("a change made while the PC is out of reach goes out once it is back, and its answer is the page, so a refusal is not hidden by asking again", () => {
   const { link, said, line, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
@@ -215,7 +215,6 @@ test("a change made while the PC is out of reach goes out once it is back, befor
   expect(said).toEqual([
     "open:general",
     "set:general:name:Acorn:Dot",
-    "open:general",
     "open:general",
   ]);
   stop();
