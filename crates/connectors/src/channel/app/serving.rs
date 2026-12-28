@@ -286,6 +286,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let mut topics_line = hub.topics_line.subscribe();
     let mut working = hub.working.subscribe();
     let mut jobs = Jobs::new(&hub);
+    let mut stop_failed = hub.job_stop_failed.subscribe();
     let mut again = hub.again.subscribe();
     again.mark_unchanged();
     let joining = Arc::clone(&hub);
@@ -357,6 +358,15 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(line) = revealed.recv() => write.send(&line).await?,
                 Some(line) = own_lines.recv() => write.send(&line).await?,
+                failed = stop_failed.recv() => match failed {
+                    Ok(id) => {
+                        if let Ok(line) = serde_json::to_string(&ToWindow::JobStopFailed { id }) {
+                            write.send(&line).await?;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return Ok(()),
+                },
                 published = live.recv() => match published {
                     Ok(published) => {
                         if published.topic == active_topic {
@@ -473,6 +483,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Retry { topic }) => {
                     hub.retry(topic);
+                    continue;
+                }
+                Some(FromWindow::StopJob { id }) => {
+                    hub.stop_job(id);
                     continue;
                 }
                 Some(FromWindow::Fill { id, values }) => {

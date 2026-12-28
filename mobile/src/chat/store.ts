@@ -157,6 +157,18 @@ function withoutJob(
   return next;
 }
 
+function withoutStopping(
+  stopping: ReadonlySet<string>,
+  id: string,
+): ReadonlySet<string> {
+  if (!stopping.has(id)) {
+    return stopping;
+  }
+  const next = new Set(stopping);
+  next.delete(id);
+  return next;
+}
+
 function formId(id: number): string {
   return `form-${String(id)}`;
 }
@@ -242,6 +254,7 @@ export type Chat = {
   readonly pictures: ReadonlyMap<string, string>;
   readonly rooms: ReadonlyMap<string, Room | null>;
   readonly jobs: ReadonlyMap<string, JobNow>;
+  readonly stoppingJobs: ReadonlySet<string>;
   readonly opened: string | null;
   readonly clock: number;
   readonly topic: string | null;
@@ -292,6 +305,7 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
+  readonly stopJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => boolean;
   readonly arrived: (id: string) => void;
   readonly addTopic: (name: string) => boolean;
@@ -319,6 +333,7 @@ const EMPTY: Chat = {
   pictures: new Map(),
   rooms: new Map(),
   jobs: new Map(),
+  stoppingJobs: new Set(),
   opened: null,
   clock: 0,
   topic: null,
@@ -326,6 +341,7 @@ const EMPTY: Chat = {
   defaultUnread: false,
 };
 
+export const STOP_WAIT_MS = 15_000;
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
 export const GLOW_MS =
   GLOW_WAIT_MS + Number.parseInt(tokens.motion.settle.duration, 10);
@@ -355,9 +371,11 @@ export function chatStore(
   glowFor = GLOW_MS,
   back: Back | null = null,
   dismiss: () => void = () => {},
+  stopFor = STOP_WAIT_MS,
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
+  const stops = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let heard: { readonly remove: () => void } | null = null;
@@ -495,6 +513,7 @@ export function chatStore(
           card.id === id ? { ...known, job: next } : card,
         ),
         jobs,
+        stoppingJobs: stillStopping(job),
         clock: pcClock(),
       });
       return;
@@ -514,14 +533,35 @@ export function chatStore(
     change({
       ...chat,
       cards,
+      stoppingJobs: stillStopping(job),
       clock: pcClock(),
     });
   }
 
+  function stillStopping(job: Job): ReadonlySet<string> {
+    return quiet && job.ended === null
+      ? chat.stoppingJobs
+      : withoutStopping(chat.stoppingJobs, job.id);
+  }
+
+  function notStopping(id: string) {
+    const stoppingJobs = withoutStopping(chat.stoppingJobs, id);
+    if (stoppingJobs !== chat.stoppingJobs) {
+      change({ ...chat, stoppingJobs });
+    }
+  }
+
   function heardJob(news: JobNow) {
+    const prior = chat.jobs.get(news.id);
+    const restarted = prior !== undefined && news.started > prior.started;
+    const stoppingJobs =
+      news.ended !== null || restarted
+        ? withoutStopping(chat.stoppingJobs, news.id)
+        : chat.stoppingJobs;
     change({
       ...chat,
       jobs: new Map([...chat.jobs, [news.id, news]]),
+      stoppingJobs,
       clock: pcClock(),
     });
   }
@@ -614,6 +654,8 @@ export function chatStore(
       handed(event.job);
     } else if (event.kind === "jobNow") {
       heardJob(event.now);
+    } else if (event.kind === "jobStopFailed") {
+      notStopping(event.id);
     } else if (event.kind === "named") {
       change({
         ...chat,
@@ -642,6 +684,7 @@ export function chatStore(
         pictures: chat.pictures,
         rooms: chat.rooms,
         jobs: chat.jobs,
+        stoppingJobs: chat.stoppingJobs,
         opened: chat.opened,
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
@@ -889,6 +932,24 @@ export function chatStore(
       if (chat.opened === id) {
         change({ ...chat, opened: null });
       }
+    },
+    stopJob(id) {
+      if (chat.stoppingJobs.has(id) || !link.stopJob(id)) {
+        return;
+      }
+      clearTimeout(stops.get(id));
+      stops.set(
+        id,
+        setTimeout(() => {
+          stops.delete(id);
+          notStopping(id);
+        }, stopFor),
+      );
+      change({
+        ...chat,
+        stoppingJobs: new Set([...chat.stoppingJobs, id]),
+        clock: pcClock(),
+      });
     },
     openTopic(topic) {
       if (topic === (aim === null ? chat.topic : aim.topic)) {

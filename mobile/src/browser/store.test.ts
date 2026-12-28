@@ -46,6 +46,7 @@ function screenLink() {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen() {
       said.push("watch");

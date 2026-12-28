@@ -537,6 +537,7 @@ function endOf(ended: unknown): JobEnd | null {
     ? {
         at: time(field(ended, "at")),
         finished: field(ended, "finished") === true,
+        stopped: field(ended, "stopped") === true,
       }
     : null;
 }
@@ -770,6 +771,12 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
     const now = jobNowOf(field(said, "now"));
     return now === null ? null : { kind: "jobNow", now };
   }
+  if (field(said, "kind") === "job_stop_failed") {
+    const id = field(said, "id");
+    return typeof id === "string" && id !== ""
+      ? { kind: "jobStopFailed", id }
+      : null;
+  }
   if (field(said, "kind") === "named") {
     const channel = field(said, "channel");
     const place = field(said, "place");
@@ -813,6 +820,10 @@ export const RETRY = JSON.stringify({ kind: "retry" });
 
 export function retryLine(topic: string | null = null): string {
   return topic === null ? RETRY : JSON.stringify({ kind: "retry", topic });
+}
+
+export function stopJobLine(id: string): string {
+  return JSON.stringify({ kind: "stop_job", id });
 }
 
 export function openTopicLine(topic: string | null): string {
@@ -1765,6 +1776,9 @@ export function rustLink(
     },
     retry(topic = null) {
       return line.say(retryLine(topic));
+    },
+    stopJob(id) {
+      return line.say(stopJobLine(id));
     },
     answerForm(id, values) {
       return line.say(fillLine(id, values));

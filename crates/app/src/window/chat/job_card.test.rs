@@ -41,3 +41,42 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
         Going::Running(resumed)
     );
 }
+
+#[test]
+fn a_stopped_job_reads_muted_and_only_active_jobs_are_stoppable() {
+    let (theme, _) = crate::window::theme::named("acorn").expect("acorn");
+    let chat = &words().chat;
+    let now = JobNow {
+        id: String::from("j"),
+        started: 1_000,
+        ..JobNow::default()
+    };
+    let running = Going::Running(now.clone());
+    assert!(Going::Waiting.stoppable());
+    assert!(running.stoppable());
+    assert_eq!(running.said(true), chat.job_stopping);
+
+    let stopped = Going::Ended(
+        Some(now.clone()),
+        JobEnd {
+            at: 2_000,
+            finished: false,
+            stopped: true,
+        },
+    );
+    assert!(!stopped.stoppable());
+    assert_eq!(stopped.said(false), chat.job_stopped);
+    assert_eq!(stopped.tone(&theme), theme.muted);
+
+    let failed = Going::Ended(
+        Some(now),
+        JobEnd {
+            at: 2_000,
+            finished: false,
+            stopped: false,
+        },
+    );
+    assert!(!failed.stoppable());
+    assert_eq!(failed.said(false), chat.job_failed);
+    assert_eq!(failed.tone(&theme), theme.danger);
+}

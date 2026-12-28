@@ -1,10 +1,11 @@
 //! The card of a job dotori handed to a sub-session: its name and what it does now, folding out
-//! to every step it took and the brief it was handed. It only shows the job, and never asks
-//! anything.
+//! to every step it took and the brief it was handed. It shows how the job goes, lets the owner
+//! stop a running job, and never asks anything.
 
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_link::window::FromWindow;
 use dotori_link::window::JobEnd;
 use dotori_link::window::JobNow;
 use dotori_link::window::ToWindow;
@@ -14,6 +15,7 @@ use gpui::Div;
 use gpui::FontWeight;
 use gpui::Rgba;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -25,8 +27,12 @@ use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::RUNNER_ICON;
+use crate::window::icons::STOP_ICON;
+use crate::window::line::line;
 use crate::window::parts::Card;
+use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::card;
+use crate::window::parts::icon_button;
 use crate::window::parts::prose_in;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
@@ -61,16 +67,18 @@ impl Going {
         }
     }
 
-    fn said(&self) -> String {
+    fn said(&self, stopping: bool) -> String {
         let chat = &words().chat;
         match self {
+            Self::Ended(_, end) if end.finished => String::from(chat.job_finished),
+            Self::Ended(_, end) if end.stopped => String::from(chat.job_stopped),
+            Self::Ended(..) => String::from(chat.job_failed),
+            Self::Waiting | Self::Running(_) if stopping => String::from(chat.job_stopping),
             Self::Waiting => String::from(chat.job_waiting),
             Self::Running(now) => now
                 .steps
                 .last()
                 .map_or_else(|| String::from(chat.job_started), |step| step.said.clone()),
-            Self::Ended(_, end) if end.finished => String::from(chat.job_finished),
-            Self::Ended(..) => String::from(chat.job_failed),
         }
     }
 
@@ -84,9 +92,13 @@ impl Going {
 
     fn tone(&self, theme: &Theme) -> Rgba {
         match self {
-            Self::Ended(_, end) if !end.finished => theme.danger,
+            Self::Ended(_, end) if !end.finished && !end.stopped => theme.danger,
             _ => theme.muted,
         }
+    }
+
+    fn stoppable(&self) -> bool {
+        matches!(self, Self::Waiting | Self::Running(_))
     }
 }
 
@@ -138,13 +150,11 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Card {
         let going = self.going(id, ended);
+        let stopping = self.jobs_stopping.contains(id);
         let folded = self.jobs_open.find(id, cx);
         let opens = folded.as_ref().is_some_and(|folded| folded.opens());
-        let said = going.said();
-        let said = match going.took(now_ms()) {
-            Some(took) => format!("{said} ({took})"),
-            None => said,
-        };
+        let took = going.took(now_ms()).map(|took| format!("({took})"));
+        let stop = (going.stoppable() && !stopping).then(|| self.stop_button(theme, id, cx));
         let key = id.to_owned();
         let head = div()
             .id(SharedString::from(format!("job-{id}")))
@@ -178,11 +188,25 @@ impl ChatView {
                     )
                     .child(
                         div()
+                            .flex()
+                            .gap_1()
                             .text_size(px(13.))
                             .line_height(px(18.))
                             .text_color(going.tone(theme))
-                            .child(prose_in(&said, Some(pen))),
+                            .child(div().min_w_0().child(line(going.said(stopping))))
+                            .children(
+                                took.map(|took| div().flex_none().child(SharedString::from(took))),
+                            ),
                     ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .w(px(ICON_BUTTON_SIDE))
+                    .h(px(22.))
+                    .children(stop),
             )
             .child(
                 svg()
@@ -218,6 +242,27 @@ impl ChatView {
             .border_color(theme.rim)
             .child(head)
             .children(folded)
+    }
+
+    fn stop_button(&self, theme: &Theme, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.to_owned();
+        icon_button(
+            format!("job-stop-{id}"),
+            STOP_ICON,
+            words().chat.job_stop,
+            theme,
+        )
+        .in_tab_order(theme)
+        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            if !matches!(view.link, super::LinkState::Connected) {
+                return;
+            }
+            if view.jobs_stopping.insert(id.clone()) {
+                let _ = view.say.send(FromWindow::StopJob { id: id.clone() });
+            }
+            cx.notify();
+        }))
     }
 
     fn job_details(&self, theme: &Theme, going: &Going, brief: &str, pen: &Pen) -> Div {
@@ -273,15 +318,12 @@ impl ChatView {
         }
         if let Going::Ended(_, end) = going {
             let when = now.map(|_| clock(end.at - started));
-            let said = if end.finished {
-                chat.job_finished
+            let (said, ink) = if end.finished {
+                (chat.job_finished, theme.text)
+            } else if end.stopped {
+                (chat.job_stopped, theme.text)
             } else {
-                chat.job_failed
-            };
-            let ink = if end.finished {
-                theme.text
-            } else {
-                theme.danger
+                (chat.job_failed, theme.danger)
             };
             steps.push(row(when, said, ink));
         }

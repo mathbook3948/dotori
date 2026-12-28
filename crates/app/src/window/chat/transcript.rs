@@ -389,6 +389,7 @@ impl ChatView {
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
+            | ToWindow::JobStopFailed { .. }
             | ToWindow::Topics { .. }
             | ToWindow::Topic { .. }
             | ToWindow::Quitting => {

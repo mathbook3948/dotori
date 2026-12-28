@@ -35,12 +35,32 @@ test("a job says its latest step while it runs, and how it ended after", () => {
     took: null,
     ink: "muted",
     running: false,
+    stoppable: true,
   });
   expect(going(JOB, NOW, 91_000)).toEqual({
     said: "Wrote notes.md",
     took: "1:30",
     ink: "muted",
     running: true,
+    stoppable: true,
+  });
+  expect(going(JOB, NOW, 91_000, true)).toEqual({
+    said: words.jobStopping,
+    took: "1:30",
+    ink: "muted",
+    running: true,
+    stoppable: false,
+  });
+  const stopped = {
+    ...NOW,
+    ended: { at: 11_000, finished: false, stopped: true },
+  };
+  expect(going(JOB, stopped, 99_000)).toEqual({
+    said: words.jobStopped,
+    took: "0:10",
+    ink: "muted",
+    running: false,
+    stoppable: false,
   });
   const failed = { ...NOW, ended: { at: 11_000, finished: false } };
   expect(going(JOB, failed, 99_000)).toEqual({
@@ -48,6 +68,7 @@ test("a job says its latest step while it runs, and how it ended after", () => {
     took: "0:10",
     ink: "danger",
     running: false,
+    stoppable: false,
   });
   const recorded = { ...JOB, ended: { at: 5, finished: true } };
   expect(going(recorded, undefined, 0).took).toBeNull();
@@ -57,6 +78,7 @@ test("a job says its latest step while it runs, and how it ended after", () => {
     took: "0:03",
     ink: "muted",
     running: true,
+    stoppable: true,
   });
 });
 
@@ -72,6 +94,16 @@ test("the steps run from handing to the end, and steps left out show as a gap", 
     ["step-5", "Wrote notes.md", "1:00"],
     ["ended", words.jobFinished, "1:09"],
   ]);
+  const stopped = {
+    ...NOW,
+    ended: { at: 70_000, finished: false, stopped: true },
+  };
+  expect(timeline(JOB, stopped).at(-1)).toEqual({
+    id: "ended",
+    said: words.jobStopped,
+    when: "1:09",
+    ink: "text",
+  });
   expect(stepsHead(NOW)).toContain("6");
   expect(stepsHead(undefined)).toBe(words.jobSteps);
 });

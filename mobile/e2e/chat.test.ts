@@ -798,6 +798,51 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
 }, 15_000);
 
+test("stopping a running job from its card ends it as stopped without opening the sheet", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  const stop = page.getByTestId("job-stop");
+  await stop.waitFor();
+  expect(await stop.getAttribute("aria-label")).toBe(ko.jobStop);
+  const card = page.getByTestId("job-card");
+  const height = async () => (await card.boundingBox())?.height;
+  const running = await height();
+  await page.getByText(drawnAs(SAMPLE_JOB_STEPS[0] ?? "")).waitFor();
+  expect(await height()).toBe(running);
+  await stop.click();
+  expect(await page.getByTestId("job-sheet").count()).toBe(0);
+  await page
+    .getByTestId("job-said")
+    .filter({ hasText: drawnAs(ko.jobStopped) })
+    .waitFor({ timeout: 10_000 });
+  expect(await page.getByTestId("job-stop").count()).toBe(0);
+  expect(await height()).toBe(running);
+}, 15_000);
+
+test("stopping a running job from its sheet keeps the sheet open and updates it to stopped", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("job").click();
+  const sheet = page.getByTestId("job-sheet");
+  await sheet.waitFor();
+  const stop = page.getByTestId("job-sheet-stop");
+  await stop.waitFor();
+  await stop.click();
+  await page
+    .getByTestId("job-sheet-said")
+    .filter({ hasText: drawnAs(ko.jobStopped) })
+    .waitFor({ timeout: 10_000 });
+  expect(await sheet.count()).toBe(1);
+  expect(await page.getByTestId("job-sheet-stop").count()).toBe(0);
+  expect(await read(page.getByTestId("job-step-ended"))).toContain(
+    ko.jobStopped,
+  );
+}, 15_000);
+
 async function browserAsks(page: Page, text: string, card: string) {
   await page.getByTestId("composer").fill(text);
   await page.getByTestId("send").click();

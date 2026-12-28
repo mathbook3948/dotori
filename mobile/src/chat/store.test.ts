@@ -44,6 +44,7 @@ function recordingLink() {
   const decided: [number, boolean][] = [];
   const retried: true[] = [];
   const retriedTopics: (string | null | undefined)[] = [];
+  const stoppedJobs: string[] = [];
   const filled: [number, Readonly<Record<string, string>> | null][] = [];
   const openedTopics: (string | null)[] = [];
   const addedTopics: string[] = [];
@@ -72,6 +73,10 @@ function recordingLink() {
     retry(topic) {
       retried.push(true);
       retriedTopics.push(topic);
+      return true;
+    },
+    stopJob(id) {
+      stoppedJobs.push(id);
       return true;
     },
     answerForm(id, values) {
@@ -136,6 +141,7 @@ function recordingLink() {
     decided,
     retried,
     retriedTopics,
+    stoppedJobs,
     filled,
     openedTopics,
     addedTopics,
@@ -222,6 +228,7 @@ test("a reply that the link refuses stays in the composer", () => {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen: () => false,
     nextFrame: () => false,
@@ -969,6 +976,94 @@ test("a job opens in its sheet and closes", () => {
   expect(store.snapshot().opened).toBe("j1");
   store.closeJob("j1");
   expect(store.snapshot().opened).toBeNull();
+});
+
+test("a stop that a PC never answers brings the stop button back", async () => {
+  const fake = recordingLink();
+  const store = chatStore(
+    fake.link,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    20,
+  );
+  const leave = store.subscribe(() => {});
+  fake.send({
+    kind: "job",
+    job: { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null },
+  });
+
+  store.stopJob("j1");
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+  await Bun.sleep(60);
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(false);
+  leave();
+});
+
+test("a job being stopped is still being stopped after the conversations swap", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const leave = store.subscribe(() => {});
+  const job = { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null };
+  fake.send({ kind: "live", at: null });
+  fake.send({ kind: "job", job });
+  store.stopJob("j1");
+
+  fake.send({ kind: "recalling" });
+  fake.send({ kind: "job", job });
+  fake.send({ kind: "recalled" });
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+  store.stopJob("j1");
+  expect(fake.stoppedJobs).toEqual(["j1"]);
+
+  fake.send({ kind: "jobStopFailed", id: "j1" });
+  leave();
+});
+
+test("stopping a job sends once, marks stopping, and clears once stopped", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link);
+  const leave = store.subscribe(() => {});
+  fake.send({ kind: "live", at: null });
+  fake.send({
+    kind: "job",
+    job: { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null },
+  });
+  fake.send({
+    kind: "jobNow",
+    now: { id: "j1", started: 20, steps: [], count: 0, ended: null },
+  });
+
+  store.stopJob("j1");
+  store.stopJob("j1");
+  expect(fake.stoppedJobs).toEqual(["j1"]);
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+
+  fake.send({ kind: "jobStopFailed", id: "j1" });
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(false);
+
+  store.stopJob("j1");
+  expect(fake.stoppedJobs).toEqual(["j1", "j1"]);
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(true);
+
+  fake.send({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 20,
+      steps: [],
+      count: 0,
+      ended: { at: 30, finished: false, stopped: true },
+    },
+  });
+  expect(store.snapshot().stoppingJobs.has("j1")).toBe(false);
+  expect(store.snapshot().jobs.get("j1")?.ended).toEqual({
+    at: 30,
+    finished: false,
+    stopped: true,
+  });
+  leave();
 });
 
 test("a backlog shows in one change once the PC says it is live, and later lines one by one", () => {

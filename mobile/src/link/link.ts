@@ -561,7 +561,11 @@ export type Seat = {
   readonly pusher: Pusher;
 };
 
-export type JobEnd = { readonly at: number; readonly finished: boolean };
+export type JobEnd = {
+  readonly at: number;
+  readonly finished: boolean;
+  readonly stopped?: boolean;
+};
 
 export type Job = {
   readonly id: string;
@@ -623,6 +627,7 @@ export type LinkEvent =
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "jobNow"; readonly now: JobNow }
+  | { readonly kind: "jobStopFailed"; readonly id: string }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "glance"; readonly glance: Glance }
@@ -705,6 +710,7 @@ export type Link = {
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: (topic?: string | null) => boolean;
+  readonly stopJob: (id: string) => boolean;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,

@@ -32,6 +32,7 @@ import {
   openTopicLine,
   removeTopicLine,
   retryLine,
+  stopJobLine,
   rustLink,
   rustPairing,
   sayLine,
@@ -1879,9 +1880,38 @@ test("a handed job reads as its card, and how it goes as its news", () => {
         { id: "4", at: 30, said: "Wrote notes.md" },
       ],
       count: 5,
-      ended: { at: 40, finished: true },
+      ended: { at: 40, finished: true, stopped: false },
     },
   });
+  expect(
+    heardEvent(
+      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[],"count":0,"ended":{"at":45,"finished":false,"stopped":true}}}',
+      "5",
+      read,
+    ),
+  ).toEqual({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 10,
+      steps: [],
+      count: 0,
+      ended: { at: 45, finished: false, stopped: true },
+    },
+  });
+  expect(JSON.parse(stopJobLine("j1"))).toEqual({
+    kind: "stop_job",
+    id: "j1",
+  });
+  expect(heardEvent('{"kind":"job_stop_failed","id":"j1"}', "6", read)).toEqual(
+    {
+      kind: "jobStopFailed",
+      id: "j1",
+    },
+  );
+  expect(
+    heardEvent('{"kind":"job_stop_failed","id":""}', "7", read),
+  ).toBeNull();
   expect(
     heardEvent('{"kind":"job","id":"","title":"x"}', "3", read),
   ).toBeNull();

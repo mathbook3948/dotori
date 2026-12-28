@@ -220,6 +220,8 @@ struct Hub {
     forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
     splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
     retries: Mutex<Option<mpsc::UnboundedSender<Option<String>>>>,
+    job_stops: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    job_stop_failed: broadcast::Sender<String>,
     fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
     turned_away: AtomicBool,
     again: watch::Sender<BTreeMap<Option<String>, u64>>,
@@ -357,6 +359,8 @@ impl AppChannel {
                 forgets: Mutex::new(None),
                 splits: Mutex::new(None),
                 retries: Mutex::new(None),
+                job_stops: Mutex::new(None),
+                job_stop_failed: broadcast::channel(64).0,
                 fills: Mutex::new(None),
                 turned_away: AtomicBool::new(false),
                 again: watch::channel(BTreeMap::new()).0,
@@ -789,6 +793,23 @@ impl AppChannel {
         heard
     }
 
+    /// The job ids the owner asked to stop from a job card in the windows here, from now on. Only
+    /// the last caller hears.
+    pub fn job_stops(&self) -> mpsc::UnboundedReceiver<String> {
+        let (job_stops, heard) = mpsc::unbounded_channel();
+        *self
+            .hub
+            .job_stops
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(job_stops);
+        heard
+    }
+
+    /// Tells every connected window that a stop request for job `id` could not be delivered.
+    pub fn job_stop_failed(&self, id: String) {
+        let _ = self.hub.job_stop_failed.send(id);
+    }
+
     /// What the owner types on form cards in the windows here, from now on. Only the last caller
     /// hears.
     pub fn fills(&self) -> mpsc::UnboundedReceiver<Filled> {
@@ -978,6 +999,17 @@ impl Hub {
             .as_ref()
         {
             let _ = retries.send(topic);
+        }
+    }
+
+    fn stop_job(&self, id: String) {
+        if let Some(job_stops) = self
+            .job_stops
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        {
+            let _ = job_stops.send(id);
         }
     }
 

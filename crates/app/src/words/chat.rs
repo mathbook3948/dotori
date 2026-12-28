@@ -350,7 +350,10 @@ pub(crate) struct Chat {
     pub(crate) job_waiting: &'static str,
     pub(crate) job_started: &'static str,
     pub(crate) job_finished: &'static str,
+    pub(crate) job_stopped: &'static str,
+    pub(crate) job_stopping: &'static str,
     pub(crate) job_failed: &'static str,
+    pub(crate) job_stop: &'static str,
     /// The heads of all a job's steps, with how many there were, and of the brief it was handed.
     pub(crate) job_steps: &'static str,
     pub(crate) job_count: fn(u32) -> String,
@@ -702,7 +705,10 @@ pub(crate) const KOREAN: Chat = Chat {
     job_waiting: "작업을 맡기고 있어요",
     job_started: "작업을 시작했어요",
     job_finished: "완료했어요",
+    job_stopped: "중지했어요",
+    job_stopping: "중지하고 있어요",
     job_failed: "완료하지 못했어요",
+    job_stop: "중지",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
     job_brief: "프롬프트",
@@ -1063,7 +1069,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     job_waiting: "Handing off the job",
     job_started: "Started",
     job_finished: "Done",
+    job_stopped: "Stopped",
+    job_stopping: "Stopping",
     job_failed: "Couldn't finish",
+    job_stop: "Stop",
     job_steps: "Steps",
     job_count: |count| {
         if count == 1 {

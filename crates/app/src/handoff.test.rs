@@ -1012,4 +1012,38 @@ mod linked {
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }
+
+    #[tokio::test]
+    async fn a_stop_from_a_pc_that_does_not_know_who_runs_the_job_reaches_the_one_that_does() {
+        let (mut a, b) = pair("win-a", "win-b").await;
+        let dropped = Arc::new(AtomicBool::new(false));
+        b.runner.swap(Arc::new(Forever(Arc::clone(&dropped))));
+        let job = SubSessionSpec {
+            id: String::from("job-win"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("from window")
+        };
+
+        drop(started(&a.runner, job.clone()));
+        until("b starts the job", || {
+            !b.runner.handoff.running().is_empty()
+        })
+        .await;
+        a.runner.handoff.remote.lock().expect("unpoisoned").clear();
+        assert_eq!(a.runner.handoff.stop("job-win").await, Ok(Stopping::There));
+
+        let (spec, outcome, _) = time::timeout(Duration::from_secs(10), a.returned.recv())
+            .await
+            .expect("stopped result")
+            .expect("a result");
+        assert_eq!(spec, job);
+        assert!(
+            matches!(outcome, SubSessionOutcome::Stopped(_)),
+            "{outcome:?}"
+        );
+        assert!(dropped.load(Ordering::SeqCst));
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
 }

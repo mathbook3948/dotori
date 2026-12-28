@@ -5704,6 +5704,157 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
 }
 
 #[gpui::test]
+async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_stopped(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 120,
+                steps: Vec::new(),
+                count: 0,
+                ended: None,
+            },
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let height = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("job-card-job-1")
+            .expect("the card is drawn")
+            .size
+            .height
+    };
+    let running = height(cx);
+    click(cx, "job-stop-job-1");
+    assert_eq!(height(cx), running, "stopping keeps the card's height");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::StopJob {
+            id: String::from("job-1"),
+        })
+    );
+    assert!(wired.said.try_recv().is_err(), "only one StopJob is sent");
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(chat.jobs_stopping.contains("job-1"));
+        assert!(!chat.jobs_open.opens("job-1"), "stop does not toggle fold");
+    });
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobStopFailed {
+            id: String::from("job-1"),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(
+            !chat.jobs_stopping.contains("job-1"),
+            "failed stop clears waiting state"
+        );
+    });
+
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "job-stop-job-1");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::StopJob {
+            id: String::from("job-1"),
+        })
+    );
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 120,
+                steps: Vec::new(),
+                count: 0,
+                ended: Some(JobEnd {
+                    at: 180,
+                    finished: false,
+                    stopped: true,
+                }),
+            },
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(!chat.jobs_stopping.contains("job-1"));
+        assert!(matches!(
+            chat.going("job-1", None),
+            job_card::Going::Ended(_, end) if end.stopped && !end.finished
+        ));
+    });
+    assert_eq!(height(cx), running, "a stopped job keeps the card's height");
+}
+
+#[gpui::test]
+async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Down(String::from("offline")))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "job-stop-job-1");
+    assert!(
+        wired.said.try_recv().is_err(),
+        "no StopJob is queued while disconnected"
+    );
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(!chat.jobs_stopping.contains("job-1"));
+    });
+}
+
+#[gpui::test]
 fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
     cx: &mut TestAppContext,
 ) {

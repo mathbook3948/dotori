@@ -472,6 +472,34 @@ export function fakeLink(
     });
   }
 
+  let activeJob: {
+    readonly id: string;
+    readonly started: number;
+    readonly steps: readonly {
+      readonly id: string;
+      readonly at: number;
+      readonly said: string;
+    }[];
+    shown: number;
+    timers: readonly ReturnType<typeof setTimeout>[];
+  } | null = null;
+
+  let stopTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearActiveJob() {
+    if (stopTimer !== null) {
+      clearTimeout(stopTimer);
+      stopTimer = null;
+    }
+    if (activeJob === null) {
+      return;
+    }
+    for (const timer of activeJob.timers) {
+      clearTimeout(timer);
+    }
+    activeJob = null;
+  }
+
   function inChannel(event: LinkEvent) {
     tell({ kind: "from", from: SAMPLE_CHANNEL, event });
   }
@@ -496,6 +524,7 @@ export function fakeLink(
   }
 
   function handOff() {
+    clearActiveJob();
     const id = "sample-job";
     const started = Date.now();
     tell({
@@ -515,7 +544,26 @@ export function fakeLink(
       at: started + (index + 1) * SAMPLE_JOB_STEP_MS,
       said,
     }));
+    const current: {
+      readonly id: string;
+      readonly started: number;
+      readonly steps: readonly {
+        readonly id: string;
+        readonly at: number;
+        readonly said: string;
+      }[];
+      shown: number;
+      timers: readonly ReturnType<typeof setTimeout>[];
+    } = {
+      id,
+      started,
+      steps,
+      shown: 0,
+      timers: [],
+    };
+    activeJob = current;
     const news = (shown: number, ended: number | null) => {
+      current.shown = shown;
       tell({
         kind: "jobNow",
         now: {
@@ -523,16 +571,28 @@ export function fakeLink(
           started,
           steps: steps.slice(0, shown),
           count: shown,
-          ended: ended === null ? null : { at: ended, finished: true },
+          ended:
+            ended === null
+              ? null
+              : { at: ended, finished: true, stopped: false },
         },
       });
     };
     news(0, null);
-    for (const shown of steps.map((_, index) => index + 1)) {
-      setTimeout(() => news(shown, null), shown * SAMPLE_JOB_STEP_MS);
-    }
+    const stepTimers = steps.map((_, index) => {
+      const shown = index + 1;
+      return setTimeout(() => {
+        if (activeJob === current) {
+          news(shown, null);
+        }
+      }, shown * SAMPLE_JOB_STEP_MS);
+    });
     const end = (steps.length + 1) * SAMPLE_JOB_STEP_MS;
-    setTimeout(() => {
+    const endTimer = setTimeout(() => {
+      if (activeJob !== current) {
+        return;
+      }
+      activeJob = null;
       news(steps.length, started + end);
       broadcast(
         "assistant",
@@ -541,6 +601,7 @@ export function fakeLink(
         null,
       );
     }, end);
+    current.timers = [...stepTimers, endTimer];
   }
 
   let untold = talk;
@@ -1160,7 +1221,29 @@ export function fakeLink(
       }, REPLY_DELAY_MS);
       return true;
     },
+    stopJob(id) {
+      if (activeJob === null || activeJob.id !== id) {
+        return false;
+      }
+      const stopped = activeJob;
+      clearActiveJob();
+      stopTimer = setTimeout(() => {
+        stopTimer = null;
+        tell({
+          kind: "jobNow",
+          now: {
+            id: stopped.id,
+            started: stopped.started,
+            steps: stopped.steps.slice(0, stopped.shown),
+            count: stopped.shown,
+            ended: { at: Date.now(), finished: false, stopped: true },
+          },
+        });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
     close() {
+      clearActiveJob();
       receivers.clear();
     },
   };

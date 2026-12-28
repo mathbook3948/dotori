@@ -111,6 +111,8 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
     },
+    /// The owner asks to stop a sub-session job from its card.
+    StopJob { id: String },
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
     Fill {
         id: u64,
@@ -1041,6 +1043,9 @@ pub enum ToWindow {
     /// How the job `now.id` goes now. Never kept in the conversation: a window that connects
     /// hears the latest of each job this PC knows, and then each change.
     JobNow { now: JobNow },
+    /// A stop request from a job card could not be delivered, so windows clear their stopping
+    /// state and show the stop button again. Never kept in the conversation.
+    JobStopFailed { id: String },
     /// The owner allowed or declined what dotori asked about.
     Decided { id: u64, ok: bool },
     /// What dotori asked about no longer waits, so the owner's answer came too late.
