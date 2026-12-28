@@ -20,6 +20,7 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
     let end = JobEnd {
         at: 61_000,
         finished: true,
+        stopped: false,
     };
     assert_eq!(Going::of(None, Some(end)), Going::Ended(None, end));
     let told = JobNow {

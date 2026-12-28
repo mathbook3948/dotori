@@ -68,6 +68,8 @@ enum EntryForm {
         result: OutcomeForm,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stopped: bool,
     },
     Refused {
         action: ActionForm,
@@ -288,9 +290,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
             spec: spec_form(spec),
             result: match outcome {
                 SubSessionOutcome::Finished(text) => OutcomeForm::Ok(text.clone()),
-                SubSessionOutcome::Failed(text) => OutcomeForm::Failed(text.clone()),
+                SubSessionOutcome::Failed(text) | SubSessionOutcome::Stopped(text) => {
+                    OutcomeForm::Failed(text.clone())
+                }
             },
             session: session.clone(),
+            stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -441,10 +446,12 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             spec,
             result,
             session,
+            stopped,
         } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
                 OutcomeForm::Ok(text) => SubSessionOutcome::Finished(text),
+                OutcomeForm::Failed(text) if stopped => SubSessionOutcome::Stopped(text),
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
             session,

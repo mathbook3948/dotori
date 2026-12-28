@@ -1,5 +1,6 @@
 use std::future;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicI64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
@@ -131,14 +132,20 @@ fn a_routine_is_due_once_in_the_half_hour_after_its_time() {
 }
 
 #[test]
-fn a_one_time_routine_whose_time_went_by_long_ago_is_over() {
-    let once = routine(json!({ "schedule": { "date": "2026-12-24", "at": "14:00" } }));
+fn a_one_time_routine_that_can_never_run_is_over() {
+    let mut once = routine(json!({ "schedule": { "date": "2026-12-24", "at": "14:00" } }));
     let daily = routine(json!({ "schedule": { "at": "14:00" } }));
     let day = date(2026, 12, 24);
 
     assert!(!once.over(&seoul(), at(day, 13, 0)));
     assert!(!once.over(&seoul(), at(day, 14, 20)));
-    assert!(once.over(&seoul(), at(day, 14, 31)));
+    assert!(!once.over(&seoul(), at(day, 14, 31)), "it still runs, late");
+    once.meta.enabled = false;
+    assert!(!once.over(&seoul(), at(day, 14, 20)));
+    assert!(once.over(&seoul(), at(day, 14, 31)), "it was paused");
+    once.meta.enabled = true;
+    once.run.since_ms = at(day, 14, 10).as_millisecond();
+    assert!(once.over(&seoul(), at(day, 14, 31)), "its file came later");
     assert!(!daily.over(&seoul(), at(day, 20, 0)));
 }
 
@@ -474,7 +481,7 @@ fn the_owner_sets_one_time_zone_for_every_pc() {
     assert!(refused.expect_err("refused").contains("not a time zone"));
 }
 
-type Book = Arc<Mutex<Vec<(String, String)>>>;
+type Book = Arc<Mutex<Vec<Incoming>>>;
 
 struct Pushed(mpsc::UnboundedSender<Incoming>, Book);
 
@@ -483,10 +490,7 @@ impl Inbox for Pushed {
         self.1
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push((
-                incoming.place.as_str().to_owned(),
-                incoming.content.as_str().to_owned(),
-            ));
+            .push(incoming.clone());
         let _ = self.0.send(incoming);
         Box::pin(async { Ok(()) })
     }
@@ -502,8 +506,18 @@ impl RunRecord for Kept {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .iter()
             .rev()
-            .find(|(ran, _)| ran == place)
-            .map(|(_, text)| text.clone());
+            .find(|run| run.place.as_str() == place)
+            .map(|run| run.content.as_str().to_owned());
+        Box::pin(async move { found })
+    }
+
+    fn ran<'a>(&'a self, place: &'a str, id: &'a str) -> BoxFuture<'a, bool> {
+        let found = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .any(|run| run.place.as_str() == place && run.id.as_str() == id);
         Box::pin(async move { found })
     }
 }
@@ -621,11 +635,13 @@ impl Web for Price {
 }
 
 #[derive(Default)]
-struct Apart(AtomicBool);
+struct Apart(AtomicBool, AtomicI64);
 
 impl Elsewhere for Apart {
-    fn may_have_run(&self, _slot: i64) -> bool {
-        self.0.load(Ordering::SeqCst)
+    fn may_have_run_before(&self, _slot: i64) -> Option<i64> {
+        self.0
+            .load(Ordering::SeqCst)
+            .then(|| self.1.load(Ordering::SeqCst))
     }
 }
 
@@ -802,6 +818,110 @@ async fn a_time_runs_before_it_is_too_late_when_the_other_pcs_stay_silent() {
     desk.look().await;
 
     assert!(desk.pushed.try_recv().is_ok());
+}
+
+fn one_time(desk: &Desk, minutes: i64, check: Option<&str>) -> (i64, String) {
+    let due = (Timestamp::now() - jiff::SignedDuration::from_mins(minutes))
+        .to_zoned_datetime(desk.routines.zone());
+    let meta = Meta::parse(&json!({
+        "name": "전화",
+        "schedule": {
+            "date": due.date().to_string(),
+            "at": format!("{:02}:{:02}", due.hour(), due.minute()),
+        },
+        "description": "d",
+        "task": "치과에 전화하라고 알려 줘",
+    }))
+    .expect("meta");
+    std::fs::create_dir_all(&desk.routines.folder).expect("folder");
+    std::fs::write(desk.routines.path_of("전화"), file::write(&meta, check)).expect("written");
+    desk.routines.list().expect("listed");
+    desk.again();
+    let slot = meta
+        .schedule
+        .last(&desk.routines.zone(), Timestamp::now())
+        .expect("its time went by");
+    (slot, due.strftime("%Y-%m-%d %H:%M").to_string())
+}
+
+#[tokio::test]
+async fn a_one_time_routine_missed_for_hours_runs_and_says_it_is_late() {
+    let mut desk = Desk::new(Vec::new());
+    let (_, set_for) = one_time(&desk, 300, None);
+
+    desk.look().await;
+
+    let pushed = desk.pushed.try_recv().expect("it runs late");
+    let text = pushed.content.as_str();
+    assert!(
+        text.contains("<routine_late>") && text.contains(&set_for),
+        "{text}"
+    );
+    let (_, said) = delivery(text).expect("a run");
+    assert_eq!(task_of(said), "치과에 전화하라고 알려 줘");
+    assert!(names(&desk.routines).is_empty(), "it ran");
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "once");
+}
+
+#[tokio::test]
+async fn a_one_time_routine_on_time_says_nothing_of_being_late() {
+    let mut desk = Desk::new(Vec::new());
+    one_time(&desk, 1, None);
+
+    desk.look().await;
+
+    let pushed = desk.pushed.try_recv().expect("it runs");
+    assert!(!pushed.content.as_str().contains("<routine_late>"));
+}
+
+#[tokio::test]
+async fn a_missed_one_time_routine_with_a_check_runs_late_too() {
+    let mut desk = Desk::new(vec!["90"]);
+    one_time(&desk, 300, Some(BELOW));
+
+    desk.look().await;
+
+    let pushed = desk.pushed.try_recv().expect("it runs late");
+    let text = pushed.content.as_str();
+    assert!(text.contains("<routine_late>") && text.contains("<routine_check>"));
+    let (_, said) = delivery(text).expect("a run");
+    assert_eq!(task_of(said), "치과에 전화하라고 알려 줘");
+}
+
+#[tokio::test]
+async fn a_missed_one_time_routine_waits_for_the_other_pcs_from_when_this_one_woke() {
+    let mut desk = Desk::new(Vec::new());
+    one_time(&desk, 300, None);
+    let now = Timestamp::now().as_millisecond();
+    desk.elsewhere.0.store(true, Ordering::SeqCst);
+    desk.elsewhere.1.store(now, Ordering::SeqCst);
+
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_err(), "it may have run already");
+
+    desk.elsewhere
+        .1
+        .store(now - 29 * 60 * 1000, Ordering::SeqCst);
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_ok(), "no one answered");
+}
+
+#[tokio::test]
+async fn a_one_time_routine_the_record_shows_ran_does_not_run_again_when_its_file_comes_back() {
+    let mut desk = Desk::new(Vec::new());
+    one_time(&desk, 300, None);
+    let source = desk.routines.source("전화").expect("read");
+    desk.look().await;
+    assert!(desk.pushed.try_recv().is_ok());
+
+    std::fs::write(desk.routines.path_of("전화"), source).expect("written");
+    desk.routines.list().expect("listed");
+    desk.again();
+    desk.look().await;
+
+    assert!(desk.pushed.try_recv().is_err());
+    assert!(names(&desk.routines).is_empty());
 }
 
 #[test]
@@ -1463,6 +1583,7 @@ fn routine_topic_round_trips_and_routes_incoming_runs() {
     let incoming = channel::incoming(
         &listing.routines[0],
         2_000,
+        None,
         None,
         listing.routines[0].meta.topic.clone(),
     )

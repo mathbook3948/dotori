@@ -3,7 +3,6 @@ use std::ops::Range;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::MessageRef;
-use crate::sub_session::SubSessionOutcome;
 
 /// The context window, in tokens, of a model whose owner set none.
 pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
@@ -270,9 +269,7 @@ pub fn weight(entry: &Entry) -> usize {
                 Ok(output) => chars(&output.text) + output.next.as_deref().map_or(0, chars),
                 Err(error) => chars(&error.detail) + error.next.as_deref().map_or(0, chars),
             },
-            Entry::SubSessionReturned { outcome, .. } => match outcome {
-                SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => chars(text),
-            },
+            Entry::SubSessionReturned { outcome, .. } => chars(outcome.text()),
             Entry::DeliveryFailed { text, .. } | Entry::Unsent { text } => chars(text),
             _ => 0,
         }

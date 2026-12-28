@@ -11,9 +11,11 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
+use dotori_link::window::JobEnd;
 
 use super::*;
 use crate::confirm::waiting;
@@ -472,6 +474,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 ended: Some(JobEnd {
                     at: 70_000,
                     finished: true,
+                    stopped: false,
                 }),
             },
             ToWindow::Job {
@@ -489,6 +492,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 ended: Some(JobEnd {
                     at: 80_000,
                     finished: false,
+                    stopped: false,
                 }),
             },
         ]
@@ -563,6 +567,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
             ended: Some(JobEnd {
                 at: 40_000,
                 finished: true,
+                stopped: false,
             }),
         }]
     );
@@ -598,6 +603,29 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
             ended: Some(JobEnd {
                 at: 20_000,
                 finished: true,
+                stopped: false,
+            }),
+        }]
+    );
+    let halted = lines(&[
+        handed(10, &first),
+        returned(
+            25,
+            &first,
+            SubSessionOutcome::Stopped(String::from("Stopped on request.")),
+        ),
+    ]);
+    assert_eq!(
+        halted,
+        vec![ToWindow::Job {
+            id: String::from("job-a"),
+            title: String::from("Weather"),
+            brief: String::from("Check Saturday."),
+            at: 10_000,
+            ended: Some(JobEnd {
+                at: 25_000,
+                finished: false,
+                stopped: true,
             }),
         }]
     );
