@@ -82,6 +82,38 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
+    /// The pairs among the facts `ids` that each mention what the other is about, both ways
+    /// round, as when one sentence was put under different things it names. A fact about a person
+    /// is in none, since two people who name each other are still two.
+    pub async fn crossed_facts(
+        self: &Arc<Self>,
+        ids: Vec<String>,
+    ) -> Result<Vec<(String, String)>, String> {
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some(graph) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let found = graph.execute(
+                "MATCH (a:Fact)-[:MENTIONS]->(:Entity)<-[:ABOUT]-(b:Fact)\
+                 -[:MENTIONS]->(:Entity)<-[:ABOUT]-(a) \
+                 WHERE a.id IN $ids AND b.id IN $ids AND a.id <> b.id \
+                 AND NOT EXISTS { MATCH (a)-[:ABOUT]->(:Entity {kind: 'person'}) } \
+                 AND NOT EXISTS { MATCH (b)-[:ABOUT]->(:Entity {kind: 'person'}) } \
+                 RETURN DISTINCT a.id, b.id",
+                &Parameters::from([("ids", graph::strings(&ids))]),
+            )?;
+            Ok(found
+                .rows()
+                .iter()
+                .filter_map(|row| Some((graph::text(&row[0])?, graph::text(&row[1])?)))
+                .collect())
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
     /// Has each fact kept in `tidying` absorb the facts listed with it, ends each older fact for
     /// the newer one that changed it, gives the facts that pass the time they hold until, and
     /// marks every fact in `tidied` as compared in the tidying round `round`, all in one write.
