@@ -17,8 +17,73 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      rust: ${{ steps.reach.outputs.rust }}
+      systems: ${{ steps.reach.outputs.systems }}
+      spared_systems: ${{ steps.reach.outputs.spared_systems }}
+      full: ${{ steps.reach.outputs.full }}
+      packages: ${{ steps.reach.outputs.packages }}
+      doc_packages: ${{ steps.reach.outputs.doc_packages }}
+      window: ${{ steps.reach.outputs.window }}
+      server: ${{ steps.reach.outputs.server }}
+      mac_bundle: ${{ steps.reach.outputs.mac_bundle }}
+      windows_chrome: ${{ steps.reach.outputs.windows_chrome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust
+      - name: Build xtask dependencies without debug info
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: scope-xtask
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Find which systems and packages this change affects, running the full workspace on main for Rust changes
+        id: reach
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --paginate \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            cargo run --locked --quiet --package xtask -- systems <<<"$files" | tee -a "$GITHUB_OUTPUT"
+          else
+            files=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              if compared=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+                --jq '.files[] | .filename, (.previous_filename // empty)'); then
+                count=$(grep -c . <<<"$compared" || true)
+                if [ "$count" -gt 0 ] && [ "$count" -lt 300 ]; then
+                  files=$compared
+                fi
+              fi
+            fi
+            cargo run --locked --quiet --package xtask -- systems --main <<<"$files" | tee -a "$GITHUB_OUTPUT"
+          fi
+
   check:
-    runs-on: windows-latest
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.systems) }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -26,18 +91,141 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
-          cache_save: false
+          cache_save: ${{ github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
           version: 2026.12.10
-          install_args: rust cargo-nextest
-      - shell: bash
+          install_args: rust ast-grep cargo-deny cargo-nextest
+      - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+        shell: bash
         run: |
           mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
           printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
           cache-on-failure: true
-      - run: cargo nextest list -p dotori --test e2e --locked
-      - name: Quit dotori over and over until it hangs, and show where it stands
+      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev bubblewrap dbus
+      - if: runner.os == 'Linux' && needs.scope.outputs.rust != 'false'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: needs.scope.outputs.full == 'true'
+        run: mise run check
+      - name: Run format, clippy, tests, guards, and licenses for the affected workspace packages
+        if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.full != 'true'
+        shell: bash
+        env:
+          PACKAGES: ${{ needs.scope.outputs.packages }}
+          DOC_PACKAGES: ${{ needs.scope.outputs.doc_packages }}
+          WINDOW: ${{ needs.scope.outputs.window }}
+        run: |
+          set -euo pipefail
+          read -r -a pkg_args <<< "$PACKAGES"
+          cargo fmt --all --check
+          cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
+          cargo nextest run "${pkg_args[@]}" --locked
+          if [ -n "$DOC_PACKAGES" ]; then
+            read -r -a doc_args <<< "$DOC_PACKAGES"
+            cargo test "${doc_args[@]}" --doc --locked
+          fi
+          mise run guards
+          if [ "$WINDOW" = true ]; then
+            cargo nextest run -p dotori --profile window --locked
+          fi
+          cargo deny check licenses sources
+      - name: Start dotori from the Mac app bundle, using the binary check already built, where macOS reads what no test sets
+        if: runner.os == 'macOS' && needs.scope.outputs.mac_bundle == 'true'
+        run: |
+          [ -x target/debug/dotori ] || { echo "check did not leave target/debug/dotori"; exit 1; }
+          mkdir carried
+          cp LICENSE-MIT LICENSE-APACHE carried/
+          .github/scripts/mac-image.sh v0.0.0 target/debug
+          .github/scripts/mac-starts.sh dotori-v0.0.0-macos-arm64.dmg
+      - name: Lint the build for a server without a desktop, which only Linux has
+        if: runner.os == 'Linux' && needs.scope.outputs.server == 'true'
+        run: mise run server
+      - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
+        if: runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true'
+        run: cargo nextest run -p dotori-mcp --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
+      - name: List every Chrome process still running after the tests
+        if: ${{ !cancelled() && runner.os == 'Windows' && needs.scope.outputs.windows_chrome == 'true' }}
         shell: pwsh
-        run: .github/scripts/hunt.ps1
+        run: |
+          $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")
+          "chrome.exe processes: $($left.Count)"
+          $left | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
+      - name: Only docs, agent notes, guards or the phone app changed, so run the guards alone
+        if: needs.scope.outputs.rust == 'false'
+        run: mise run guards
+      - name: Mark every cached package as used, so a partial cache match next time keeps it
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.scope.outputs.full == 'true' }}
+        shell: bash
+        run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +
+
+  spared:
+    name: check (${{ matrix.os }})
+    needs: scope
+    if: ${{ github.event_name == 'pull_request' && needs.scope.outputs.spared_systems != '[]' && needs.scope.outputs.spared_systems != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.spared_systems) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Nothing the pull request changes can behave differently on this system, so main checks it there
+        run: "true"
+
+  gate:
+    name: check
+    needs: [scope, check]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require scope and every scheduled check job to pass
+        shell: bash
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ] || [ "$CHECK_RESULT" != success ]; then
+            echo "::error::check failed (scope=$SCOPE_RESULT, check=$CHECK_RESULT)"
+            exit 1
+          fi
+
+  report:
+    name: Open an issue while main fails, and close it once main passes again
+    needs: [scope, check]
+    if: >-
+      always() && github.event_name == 'push'
+      && (needs.scope.result == 'failure' || needs.check.result == 'failure'
+      || (needs.scope.result == 'success' && needs.check.result == 'success' && needs.scope.outputs.full == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ (needs.scope.result == 'failure' || needs.check.result == 'failure') && 'failure' || 'success' }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+          TITLE: The check workflow fails on main
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq "[.[] | select(.title == \"$TITLE\") | .number][0] // empty")
+          if [ "$RESULT" = success ]; then
+            [ -n "$open" ] || exit 0
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="main passes again at $GITHUB_SHA: $RUN" > /dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed > /dev/null
+            exit 0
+          fi
+          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')
+          body=$(printf '%s\n\nCommit %s: %s\n\n%s\n' "$RUN" "$GITHUB_SHA" "$(head -n 1 <<<"$SUBJECT")" "$failed")
+          if [ -n "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$body" > /dev/null
+          fi

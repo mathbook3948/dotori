@@ -692,10 +692,13 @@ pub(crate) async fn serve(
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
-        runs: Box::new(move |by, topic| {
-            let main_tools = Arc::clone(&main_tools);
-            Box::pin(async move { main_tools.allowed(&by, topic.as_deref()).await })
-        }),
+        runs: {
+            let main_tools = Arc::downgrade(&main_tools);
+            Box::new(move |by, topic| {
+                let main_tools = main_tools.upgrade();
+                Box::pin(async move { main_tools?.allowed(&by, topic.as_deref()).await })
+            })
+        },
         connector: {
             let (settings, scripts) = (home.settings(), Arc::clone(&script_connectors));
             Arc::new(move |tool| live::connector_of(&settings, &scripts, tool))
@@ -962,17 +965,14 @@ pub(crate) async fn serve(
             stopped = &mut stop => Ended::Stopped(stopped),
             () = &mut quit => Ended::Stopped(Ok(())),
         };
-        eprintln!("hunt {:?}: quitting", std::time::SystemTime::now());
         route.elsewhere();
         handoff.serve(None);
         *forget_agent.lock().expect("unpoisoned") = None;
         match &ended {
             Ended::Stopped(_) => {
                 close_windows(&app).await;
-                eprintln!("hunt {:?}: windows closed", std::time::SystemTime::now());
                 handoff.quit();
                 agent.shutdown().await;
-                eprintln!("hunt {:?}: agent ended", std::time::SystemTime::now());
                 handoff.stop_all();
             }
             Ended::Lost => agent.hand_off().await,
@@ -994,7 +994,6 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
-    eprintln!("hunt {:?}: out of the loop", std::time::SystemTime::now());
     if let Err(error) = store.close_door(&door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
     }
@@ -1005,7 +1004,6 @@ pub(crate) async fn serve(
         linked.keeper.release_all();
         time::sleep(RELEASE_SENT).await;
     }
-    eprintln!("hunt {:?}: served", std::time::SystemTime::now());
     stopped
 }
 
