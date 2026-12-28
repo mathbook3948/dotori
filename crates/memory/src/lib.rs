@@ -573,7 +573,7 @@ impl Memory {
         else {
             return Ok(String::from("Nothing is recorded yet."));
         };
-        let facts = self.ranked_facts(&mut state, query, limit, meaning)?;
+        let facts = self.ranked_facts(&mut state, query, limit, meaning, facts::Among::All)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         let count = usize::try_from(limit).unwrap_or(MAX_LIMIT as usize);
         let ids = match by_meaning {

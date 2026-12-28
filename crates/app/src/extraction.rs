@@ -104,7 +104,7 @@ How to write
 - `scope`: `life` for a lasting fact of the owner's life; `task` for what holds only for the work at hand, such as which mails to clear now or what dotori just did; `dotori` for how dotori should talk or work, such as its tone, what to call the owner, or when and where to send a briefing, which instructions and routines keep. Only `life` facts are kept.
 - `evidence`: the ids of the owner's messages that state the fact.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
-- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move. Write the new fact in full. Replace only a fact the owner's words contradict.
+- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
 - `about`: the ids of the entities the fact is about, as the conversation means it, also one the sentence leaves out, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, call `add_facts` with an empty list."
@@ -441,7 +441,7 @@ impl Extraction {
                 continue;
             }
             let query = line.text.chars().take(QUERY_LENGTH).collect();
-            let found = match self.memory.search_facts(query, RELATED_EACH).await {
+            let found = match self.memory.search_holding_facts(query, RELATED_EACH).await {
                 Ok(found) => found,
                 Err(error) => {
                     eprintln!(
@@ -451,7 +451,7 @@ impl Extraction {
                 }
             };
             for fact in found.facts {
-                if fact.valid_to_ms.is_none() && !known.iter().any(|held| held.id == fact.id) {
+                if !known.iter().any(|held| held.id == fact.id) {
                     known.push(fact);
                 }
             }
@@ -859,7 +859,7 @@ fn day(at_ms: i64, zone: &TimeZone) -> String {
     stamped(at_ms, zone, "%Y-%m-%d")
 }
 
-fn moment(at_ms: i64, zone: &TimeZone) -> String {
+pub(crate) fn moment(at_ms: i64, zone: &TimeZone) -> String {
     stamped(at_ms, zone, "%Y-%m-%d %H:%M")
 }
 
