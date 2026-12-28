@@ -27,6 +27,7 @@ use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
 use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Returns;
+use dotori_core::sub_session::CUT_OFF;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
@@ -34,6 +35,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::sub_session::open_here;
 use serde_json::Value;
 use serde_json::json;
+use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time;
 
@@ -52,7 +54,6 @@ const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
-const STOPPED: &str = "stopped by a restart";
 
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
 /// main session: the one here, or, once this PC no longer runs it, the one on the PC that does,
@@ -111,7 +112,7 @@ impl Handoff {
             for task in tasks {
                 task.abort();
             }
-            let stopped = SubSessionOutcome::Failed(String::from(STOPPED));
+            let stopped = SubSessionOutcome::Failed(String::from(CUT_OFF));
             self.delegated.ended(&spec, &stopped);
         }
     }
@@ -221,6 +222,48 @@ impl Handoff {
         }
     }
 
+    /// Shows the agent here what other PCs recorded without telling it: a call the PC that ran the
+    /// main session before finished only after the main session moved here, and a job that ended
+    /// with the dotori it ran in.
+    pub(crate) async fn show_late(&self, mut arrivals: mpsc::UnboundedReceiver<Record>) {
+        while let Some(record) = arrivals.recv().await {
+            let (call, result) = match record.entry {
+                Entry::ToolReturned { call, result } => (call, result),
+                Entry::SubSessionReturned {
+                    spec,
+                    outcome: SubSessionOutcome::Failed(why),
+                    session,
+                } if why == CUT_OFF => {
+                    if self
+                        .peers
+                        .get()
+                        .is_some_and(|(linked, _)| linked.runs_main())
+                    {
+                        self.show(spec, SubSessionOutcome::Failed(why), session)
+                            .await;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            while self
+                .peers
+                .get()
+                .is_some_and(|(linked, _)| linked.runs_main())
+            {
+                if let Some(returns) = self.current()
+                    && returns
+                        .deliver_late(record.topic.clone(), call.clone(), result.clone())
+                        .await
+                        != Delivered::Gone
+                {
+                    break;
+                }
+                time::sleep(RETRY).await;
+            }
+        }
+    }
+
     /// Records as stopped every delegation that names this PC as the one running it and has no
     /// result: none runs while dotori starts. Call before linking to the other PCs.
     pub(crate) async fn close_open(records: &dyn RecordStore, own: &str) -> Result<(), String> {
@@ -240,7 +283,7 @@ impl Handoff {
                     at,
                     entry: Entry::SubSessionReturned {
                         spec,
-                        outcome: SubSessionOutcome::Failed(String::from(STOPPED)),
+                        outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                         session: None,
                     },
                     topic,

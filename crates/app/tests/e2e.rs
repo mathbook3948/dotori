@@ -1182,3 +1182,95 @@ async fn a_pc_that_starts_apart_does_not_run_a_routine_the_other_pc_ran_while_it
     .await;
     assert_eq!(runs_by(&first), ran);
 }
+
+/// A command that writes a line to a file in `home` each time it runs, and then takes `seconds`.
+#[cfg(unix)]
+fn counted(home: &Path, seconds: u32) -> (PathBuf, String) {
+    let ran = home.join("ran.txt");
+    let command = format!("echo ran >> '{}'; sleep {seconds}", ran.display());
+    (ran, command)
+}
+
+#[cfg(unix)]
+fn times(ran: &Path) -> usize {
+    std::fs::read_to_string(ran).map_or(0, |lines| lines.lines().count())
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_once() {
+    let home = home("cut-off");
+    let (ran, command) = counted(&home, 20);
+    let model = model::start(Script {
+        command,
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    until("the command starts", || times(&ran) == 1).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    Window::open(&home).await.reply(model::UNKNOWN).await;
+    assert_eq!(times(&ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_command_ended() {
+    let first = home("cut-off-first");
+    let (ran, command) = counted(&first, 1);
+    let model = model::start(Script {
+        command,
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cut-off-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("확인 명령 실행해 줘").await;
+    until("the command starts", || times(&ran) == 1).await;
+    until("the call is on both PCs", || {
+        recorded(&later)
+            .iter()
+            .any(|line| line.contains("run_shell"))
+    })
+    .await;
+    signal(&running, "-STOP");
+
+    there.reply(model::UNKNOWN).await;
+    signal(&running, "-CONT");
+    there.reply(model::CAME_LATE).await;
+    assert_eq!(times(&ran), 1);
+}

@@ -14,6 +14,7 @@ use tokio::time;
 
 use super::*;
 use crate::BoxFuture;
+use crate::agent::CUT_OFF_CALL;
 use crate::carried::Room;
 use crate::channel::Channel;
 use crate::conversation::Action;
@@ -48,6 +49,7 @@ use crate::runtime::fakes::channel_id;
 use crate::runtime::fakes::incoming;
 use crate::runtime::fakes::next;
 use crate::runtime::fakes::ports;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
@@ -1082,11 +1084,9 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
         let error = tool_result(&request)
             .expect("tool result")
             .expect_err("stopped");
-        assert!(error.detail.contains("restart"), "{}", error.detail);
+        assert_eq!(error.detail, CUT_OFF_CALL);
         match sub_session_outcome(&request) {
-            Some(SubSessionOutcome::Failed(detail)) => {
-                assert!(detail.contains("restart"), "{detail}")
-            }
+            Some(SubSessionOutcome::Failed(detail)) => assert_eq!(detail, CUT_OFF),
             other => panic!("expected a stopped sub-session, got {other:?}"),
         }
         agent.shutdown().await;
@@ -1100,7 +1100,7 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
 }
 
 #[test]
-fn work_another_pc_started_is_left_for_that_pc_to_close() {
+fn a_job_another_pc_started_is_left_open_and_the_calls_of_its_last_reply_are_told_as_unknown() {
     block_on(async {
         let research = SubSessionSpec {
             title: String::from("research"),
@@ -1138,16 +1138,79 @@ fn work_another_pc_started_is_left_for_that_pc_to_close() {
         owner_says(&probe, "m1", "where were we?");
 
         let request = next(&mut asked).await;
-        assert!(tool_result(&request).is_none());
+        assert_eq!(
+            tool_result(&request)
+                .expect("told")
+                .expect_err("unknown")
+                .detail,
+            CUT_OFF_CALL
+        );
         assert!(sub_session_outcome(&request).is_none());
         agent.shutdown().await;
         assert!(
-            !stored(&store).iter().any(|entry| matches!(
-                entry,
-                Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. }
-            )),
-            "nothing is closed for the other PC"
+            !stored(&store)
+                .iter()
+                .any(|entry| matches!(entry, Entry::SubSessionReturned { .. })),
+            "the other PC still runs the job"
         );
+    });
+}
+
+#[test]
+fn a_call_runs_only_once_the_record_holds_it() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        let (app, probe) = FakeChannel::new("app");
+        let (seen_tx, mut seen) = mpsc::unbounded_channel();
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(tool_then_report(seen_tx));
+        ports.records = Arc::clone(&store) as _;
+        let record = Arc::clone(&store);
+        ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            let held = stored(&record)
+                .iter()
+                .any(|entry| matches!(entry, Entry::Acted { .. }));
+            Box::pin(async move { Ok(ToolOutput::from(format!("held: {held}"))) })
+        })));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("valid");
+        store.failing_appends.store(2, Ordering::SeqCst);
+
+        owner_says(&probe, "m1", "read it");
+
+        let result = next(&mut seen).await.expect("ran");
+        assert_eq!(result.text, "held: true");
+        agent.shutdown().await;
+    });
+}
+
+#[test]
+fn a_call_the_record_cannot_hold_does_not_run() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        store.failing_appends.store(usize::MAX, Ordering::SeqCst);
+        let (app, probe) = FakeChannel::new("app");
+        let (seen_tx, mut seen) = mpsc::unbounded_channel();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(tool_then_report(seen_tx));
+        ports.records = Arc::clone(&store) as _;
+        let counted = Arc::clone(&ran);
+        ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(ToolOutput::from("done")) })
+        })));
+        let agent = Agent::spawn(config(Duration::from_millis(200)), ports)
+            .await
+            .expect("valid");
+
+        owner_says(&probe, "m1", "read it");
+
+        let error = next(&mut seen).await.expect_err("not run");
+        assert!(error.detail.contains("did not run"), "{}", error.detail);
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+        agent.shutdown().await;
     });
 }
 
@@ -1200,8 +1263,9 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
             } => Some(detail),
             _ => None,
         });
-        assert!(
-            stopped.is_some_and(|detail| detail.contains("stopped running on this PC")),
+        assert_eq!(
+            stopped.as_deref(),
+            Some(CUT_OFF),
             "the PC that started it says it stopped"
         );
     });
@@ -1445,7 +1509,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
 }
 
 #[test]
-fn a_result_already_copied_here_but_not_answered_yet_still_wakes_the_agent() {
+fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
     block_on(async {
         let research = SubSessionSpec {
             title: String::from("research"),
@@ -1496,12 +1560,10 @@ fn a_result_already_copied_here_but_not_answered_yet_still_wakes_the_agent() {
                 .await,
             Delivered::NotOpen
         );
-        assert_eq!(
-            returns.deliver(research, outcome, None, false).await,
-            Delivered::Taken
-        );
         let request = next(&mut asked).await;
+        returns.deliver(research, outcome, None, false).await;
         agent.shutdown().await;
+        assert!(asked.try_recv().is_err(), "the model answers it once");
 
         assert!(matches!(
             sub_session_outcome(&request),

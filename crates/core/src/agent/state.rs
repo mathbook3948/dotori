@@ -4,6 +4,8 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 
+use crate::agent::cut::cut_off;
+use crate::agent::cut::owed;
 use crate::agent::ids::CallId;
 use crate::agent::ids::GatherId;
 use crate::agent::ids::Ids;
@@ -21,11 +23,12 @@ use crate::id::ExternalMessageId;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::runtime::Wiring;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::sub_session::open_here;
 use crate::tool::ToolCallId;
-use crate::tool::ToolError;
+use crate::tool::Toolbox;
 
 /// One topic's independent conversation state: its entries, phase, background summary, thread
 /// table, and running sub-sessions. Multiple topics can think and run tools at the same time.
@@ -85,14 +88,17 @@ pub(crate) struct AgentState {
 impl AgentState {
     /// Resumes every topic's conversation loaded from the raw record. Each topic interns its
     /// threads in arrival order so recorded `ThreadRef`s match, while recent message ids are seen
-    /// across all topics. Open tools and sub-sessions this PC started before stopping get a
-    /// stopped result appended in their own topic.
+    /// across all topics. The calls of a topic's last reply that have no result, whichever PC ran
+    /// them, get one that says it is not known whether they were done, and the words held back
+    /// beside them are told as not sent. Sub-sessions this PC started before stopping get a
+    /// stopped result.
     pub(crate) fn resume(
         wiring: Wiring,
         seen_capacity: NonZeroUsize,
         marked: Vec<(Option<String>, Entry, bool)>,
         running: Vec<SubSessionSpec>,
         pc: Option<&str>,
+        toolbox: &dyn Toolbox,
     ) -> Self {
         let mut state = Self::new(wiring, seen_capacity);
         let mut grouped: BTreeMap<Option<String>, Vec<(Entry, bool)>> = BTreeMap::new();
@@ -113,27 +119,12 @@ impl AgentState {
                 .or_default()
                 .push(spec);
         }
-        let stopped = String::from("stopped by a restart");
         for (topic, entries) in grouped {
             let mut ts = TopicState::default();
-            let mut tools = Vec::new();
             let mut delegated = open_here(&entries, pc);
-            for (entry, mine) in &entries {
-                match entry {
-                    Entry::Heard { message, .. } => {
-                        ts.threads.intern(message.address.clone());
-                    }
-                    Entry::Acted { actions, .. } if *mine => {
-                        for action in actions {
-                            if let Action::UseTool(call) = action {
-                                tools.push(call.id.clone());
-                            }
-                        }
-                    }
-                    Entry::ToolReturned { call, .. } if *mine => {
-                        tools.retain(|running| running != call);
-                    }
-                    _ => {}
+            for (entry, _) in &entries {
+                if let Entry::Heard { message, .. } = entry {
+                    ts.threads.intern(message.address.clone());
                 }
             }
             if let Some(still_running) = running_by_topic.remove(&topic) {
@@ -145,24 +136,28 @@ impl AgentState {
             }
             ts.conversation = entries.into_iter().map(|(entry, _)| entry).collect();
             ts.flushed = ts.conversation.len();
-            for call in tools {
-                ts.conversation.push(Entry::ToolReturned {
-                    call,
-                    result: Err(ToolError {
-                        detail: stopped.clone(),
-                    }),
-                });
-            }
+            let cut = cut_off(&ts.conversation, toolbox);
+            ts.conversation.extend(cut);
             for spec in delegated {
                 ts.conversation.push(Entry::SubSessionReturned {
                     spec,
-                    outcome: SubSessionOutcome::Failed(stopped.clone()),
+                    outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                     session: None,
                 });
             }
             state.topics.insert(topic, ts);
         }
         state
+    }
+
+    /// The topics whose last turn stopped before the model had its say. `toolbox` tells the calls
+    /// that wait for the owner, after which a turn ends without the model.
+    pub(crate) fn owed(&self, toolbox: &dyn Toolbox) -> Vec<Option<String>> {
+        self.topics
+            .iter()
+            .filter(|(_, ts)| owed(&ts.conversation, toolbox))
+            .map(|(topic, _)| topic.clone())
+            .collect()
     }
 
     pub(crate) fn new(wiring: Wiring, seen_capacity: NonZeroUsize) -> Self {

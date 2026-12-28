@@ -756,6 +756,8 @@ pub(crate) async fn serve(
     if let Some((_, copies)) = &heard {
         let _ = forget_copies.set(Arc::clone(copies));
         tokio::spawn(hearing::drop_forgotten(Arc::clone(copies), memory));
+        let (handoff, arrivals) = (Arc::clone(&handoff), copies.arrivals());
+        tokio::spawn(async move { handoff.show_late(arrivals).await });
     }
     if let (Some(linked), Some((heard, copies))) = (linked.clone(), heard) {
         let app = Arc::clone(&app);
