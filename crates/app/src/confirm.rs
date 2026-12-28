@@ -175,6 +175,12 @@ fn form_shown() -> String {
         .text()
 }
 
+fn form_waits() -> String {
+    Told::happened("The same card already waits for the owner, so no second card was shown.")
+        .next("Do not call it again: what came of the card arrives on the `decision` channel.")
+        .text()
+}
+
 /// Where a call that waited for the owner stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Status {
@@ -931,14 +937,17 @@ impl Waits {
             Ok(asked) => asked,
             Err(detail) => return Box::pin(async { Err(ToolError { detail }) }),
         };
-        let id = self.asking.next_id();
         let topic = current_topic();
+        if !self.forms.opens(&topic, &asked) {
+            return Box::pin(async { Ok(ToolOutput::from(form_waits())) });
+        }
+        let id = self.asking.next_id();
         let forms = Arc::clone(&self.forms);
         let outcomes = self.outcomes.clone();
         tokio::spawn(async move {
-            let text = in_topic(topic.clone(), forms.run(id, asked))
-                .await
-                .unwrap_or_else(|error| format!("The card could not be shown: {error}"));
+            let ran = in_topic(topic.clone(), forms.run(id, asked.clone())).await;
+            forms.ended(&topic, &asked);
+            let text = ran.unwrap_or_else(|error| format!("The card could not be shown: {error}"));
             let _ = outcomes.send(Outcome {
                 id,
                 call: None,

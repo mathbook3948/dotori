@@ -74,10 +74,10 @@ pub(crate) struct Shell {
     before_cards: HashMap<Option<String>, BeforeCards>,
 }
 
-#[derive(Default)]
 struct BeforeCards {
     undelivered: usize,
     calls: Vec<oneshot::Sender<()>>,
+    cards_wait_until: Instant,
 }
 
 enum ToShow {
@@ -393,7 +393,8 @@ impl Shell {
                     topic,
                     asked_from(origin, async move {
                         if let Some(words) = words {
-                            let _ = time::timeout(WORDS_GO_FIRST, words).await;
+                            let (until, went) = words;
+                            let _ = time::timeout_at(until, went).await;
                         }
                         let result =
                             match time::timeout(timeout, caught(|| toolbox.run(call))).await {
@@ -465,20 +466,42 @@ impl Shell {
         let Some(outbox) = self.outboxes.get(&to) else {
             return;
         };
-        if delivery.before_card {
-            self.before_cards
-                .entry(delivery.topic.clone())
-                .or_default()
-                .undelivered += 1;
+        let topic = delivery.before_card.then(|| delivery.topic.clone());
+        if outbox.send(delivery).is_err() {
+            return;
         }
-        let _ = outbox.send(delivery);
+        if let Some(topic) = topic {
+            self.forget_overdue_words(&topic);
+            let until = Instant::now() + WORDS_GO_FIRST;
+            let words = self.before_cards.entry(topic).or_insert(BeforeCards {
+                undelivered: 0,
+                calls: Vec::new(),
+                cards_wait_until: until,
+            });
+            words.undelivered += 1;
+            words.cards_wait_until = until;
+        }
     }
 
-    fn words_before_card(&mut self, topic: &Option<String>) -> Option<oneshot::Receiver<()>> {
+    fn words_before_card(
+        &mut self,
+        topic: &Option<String>,
+    ) -> Option<(Instant, oneshot::Receiver<()>)> {
+        self.forget_overdue_words(topic);
         let words = self.before_cards.get_mut(topic)?;
         let (went, wait) = oneshot::channel();
         words.calls.push(went);
-        Some(wait)
+        Some((words.cards_wait_until, wait))
+    }
+
+    fn forget_overdue_words(&mut self, topic: &Option<String>) {
+        if self
+            .before_cards
+            .get(topic)
+            .is_some_and(|words| words.cards_wait_until <= Instant::now())
+        {
+            self.before_cards.remove(topic);
+        }
     }
 
     fn went_before_card(&mut self, topic: &Option<String>) {
