@@ -169,7 +169,7 @@ function Head({
           </Pressable>
         </View>
         <View testID="skill-body" style={styles.skillBody}>
-          <Rich blocks={page.body} styles={styles} />
+          <Rich blocks={page.body} alone styles={styles} />
         </View>
       </View>
       {others ? (
