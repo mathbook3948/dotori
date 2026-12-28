@@ -214,6 +214,7 @@ impl Extraction {
 
     async fn ask_tidy(&self, facts: Vec<FoundFact>) -> Result<Tidying, Missed> {
         let ids: Vec<String> = facts.iter().map(|fact| fact.id.clone()).collect();
+        let crossed = self.memory.crossed_facts(ids.clone()).await?;
         let memory = Arc::clone(&self.memory);
         let zone = self.routines.zone();
         let shown = tokio::task::spawn_blocking(move || {
@@ -236,7 +237,16 @@ impl Extraction {
                         })
                         .unwrap_or_default();
                     said.sort_by_key(|said| std::cmp::Reverse(said.at_ms));
-                    Ok(tidy::Shown { fact, said })
+                    let crossed = crossed
+                        .iter()
+                        .filter(|(a, _)| *a == fact.id)
+                        .map(|(_, b)| b.clone())
+                        .collect();
+                    Ok(tidy::Shown {
+                        fact,
+                        said,
+                        crossed,
+                    })
                 })
                 .collect::<Result<Vec<_>, String>>()
         })

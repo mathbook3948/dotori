@@ -156,6 +156,9 @@ most and `same` are the others in the set.
 pub(crate) struct Shown {
     pub(crate) fact: FoundFact,
     pub(crate) said: Vec<Said>,
+    /// The other facts that memory says cross it, as [`dotori_memory::Memory::crossed_facts`]
+    /// gives them.
+    pub(crate) crossed: Vec<String>,
 }
 
 /// The owner's words, and when they were said.
@@ -372,10 +375,10 @@ struct Pass {
 
 /// What the model asked for, as [`Tidying`]. A fact named twice, or not shown, is dropped. A
 /// whole set is dropped when two of its facts were split apart by the owner, counting what each
-/// absorbed, or when two of them are about different people, places or things. Facts put under
-/// different ones still count as about the same when each names one of the other's in its text.
-/// A change is dropped for the same reasons, when its newer fact is not the later one, and when
-/// a fact it names is merged or ends in another change. The later fact became true later, or at
+/// absorbed, or when two of them are about different people, places or things. A change is
+/// dropped for the same reasons, though facts in [`Shown::crossed`] may change each other, when
+/// its newer fact is not the later one, and when a fact it names is merged or ends in another
+/// change. The later fact became true later, or at
 /// the same time from words the owner said later. A newer fact may end several. Only the
 /// first fact shown, the one compared, may pass: each fact gets its own turn, so a crowd of
 /// plans shown together never holds any of them back. It passes at the start of the day after
@@ -404,7 +407,7 @@ pub(crate) fn decide(
             || used.contains(id(newer).as_str())
             || newers.contains(id(older).as_str())
             || split(apart, id(older), id(newer))
-            || !alike(older, newer)
+            || !(alike(older, newer) || older.crossed.contains(id(newer)))
             || !later(newer, older)
         {
             continue;
@@ -522,16 +525,8 @@ fn later(newer: &Shown, older: &Shown) -> bool {
 }
 
 fn alike(a: &Shown, b: &Shown) -> bool {
-    let names = |shown: &Shown, other: &Shown| {
-        let text = shown.fact.text.to_lowercase();
-        let mut subjects = other.fact.about.iter();
-        subjects.any(|name| text.contains(&name.to_lowercase()))
-    };
-    let (of_a, of_b) = (&a.fact.about, &b.fact.about);
-    of_a.is_empty()
-        || of_b.is_empty()
-        || of_a.iter().any(|name| of_b.contains(name))
-        || (names(a, b) && names(b, a))
+    let (a, b) = (&a.fact.about, &b.fact.about);
+    a.is_empty() || b.is_empty() || a.iter().any(|name| b.contains(name))
 }
 
 fn day_after(day: &str, zone: &TimeZone) -> Option<i64> {

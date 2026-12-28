@@ -1235,15 +1235,19 @@ async fn tidying_ends_a_fact_the_owner_later_changed() {
     assert!(next.by_tidying);
 }
 
+fn named(kind: &str, name: &str) -> dotori_memory::EntityName {
+    dotori_memory::EntityName {
+        kind: kind.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
 fn told(text: &str, said: &str, from: i64, about: &str) -> NewFact {
     NewFact {
         text: text.to_owned(),
         valid_from_ms: from,
         source: FactSource::Extracted,
-        about: vec![dotori_memory::EntityName {
-            kind: String::from("thing"),
-            name: about.to_owned(),
-        }],
+        about: vec![named("thing", about)],
         mentions: Vec::new(),
         evidence: vec![said.to_owned()],
         style: fact_style::STYLE,
@@ -1276,7 +1280,7 @@ async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier
     let second = setup.owner("한 명 늘어서 이제 8명이야").await;
     let at = i64::try_from(AT_MS).expect("small");
     let mut ids = Vec::new();
-    for fact in [
+    for (mentioned, fact) in ["회원 명단", "독서 모임"].into_iter().zip([
         told(
             "독서 모임 회원 명단에 7명이 있다",
             &first,
@@ -1289,7 +1293,11 @@ async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier
             at + 120_000,
             "회원 명단",
         ),
-    ] {
+    ]) {
+        let fact = NewFact {
+            mentions: vec![named("thing", mentioned)],
+            ..fact
+        };
         ids.push(setup.memory.add_fact(fact).await.expect("added"));
     }
     setup
@@ -1318,6 +1326,52 @@ async fn a_count_that_changed_within_a_day_ends_even_when_compared_in_an_earlier
     assert_eq!(next.fact.id, ids[1]);
     assert!(next.by_tidying);
     assert_eq!(next.fact.valid_to_ms, None);
+}
+
+#[tokio::test]
+async fn facts_about_two_people_who_name_each_other_are_never_merged_or_ended() {
+    let mut setup = Setup::new();
+    let said = setup
+        .owner("민수는 지수 형이고 지수는 민수랑 같은 학교야")
+        .await;
+    let mut ids = Vec::new();
+    for (from, text, about, mentioned) in [
+        (1_000, "민수는 지수의 형이다", "민수", "지수"),
+        (2_000, "지수는 민수와 같은 학교에 다닌다", "지수", "민수"),
+    ] {
+        let fact = NewFact {
+            about: vec![named("person", about)],
+            mentions: vec![named("person", mentioned)],
+            ..told(text, &said, from, about)
+        };
+        ids.push(setup.memory.add_fact(fact).await.expect("added"));
+    }
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() != tidy::TOOL {
+            json!({ "facts": [] }).to_string()
+        } else if request
+            .input
+            .starts_with("<facts>\n<fact id=\"f1\" from=\"1970-01-01 00:00\" about=\"민수\"")
+        {
+            json!({ "merges": [{ "keep": "f1", "same": ["f2"] }] }).to_string()
+        } else {
+            json!({ "changes": [{ "older": "f2", "newer": "f1" }] }).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let compared = model
+        .asked()
+        .iter()
+        .filter(|request| request.tool.name.as_str() == tidy::TOOL)
+        .filter(|request| request.input.contains("id=\"f2\""))
+        .count();
+    assert_eq!(compared, 2, "each is compared with the other");
+    for fact in setup.memory.facts(&ids).expect("read") {
+        assert_eq!(fact.valid_to_ms, None, "{}", fact.text);
+    }
 }
 
 #[tokio::test]

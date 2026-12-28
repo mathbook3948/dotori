@@ -19,6 +19,7 @@ fn shown(n: usize) -> Vec<Shown> {
                 at_ms: 1_797_379_200_000,
                 text: format!("말 {n}"),
             }],
+            crossed: Vec::new(),
         })
         .collect()
 }
@@ -158,49 +159,19 @@ fn facts_from_the_same_time_change_only_by_words_the_owner_said_later() {
 }
 
 #[test]
-fn facts_put_under_different_things_change_only_when_each_names_the_others() {
-    let answer = r#"{"changes": [{"older": "f1", "newer": "f2"}]}"#;
-    let changes = |texts: [&str; 2], about: [&str; 2]| {
-        let mut shown = dated(4);
-        for (n, (text, about)) in texts.into_iter().zip(about).enumerate() {
-            shown[n].fact.text = text.to_owned();
-            shown[n].fact.about = vec![about.to_owned()];
-        }
-        decide(answer, &shown, &[], &TimeZone::UTC)
-            .expect("read")
-            .changes
-    };
-    assert_eq!(
-        changes(
-            ["Book 모임 명단에 7명이 있다", "book 모임 명단에 8명이 있다"],
-            ["book 모임", "명단"]
-        ),
-        [pair("id2", "id1")]
-    );
-    assert_eq!(
-        changes(
-            ["민수는 책을 7권 읽었다", "지수는 책을 8권 읽었다"],
-            ["민수", "지수"]
-        ),
-        []
-    );
-    assert_eq!(
-        changes(
-            ["여행에 카드를 3장 챙긴다", "여행에 카드를 4장 챙긴다"],
-            ["부산 여행", "제주 여행"]
-        ),
-        []
-    );
-    assert_eq!(
-        changes(
-            [
-                "민수는 책을 7권 읽었다",
-                "지수는 민수보다 많은 8권을 읽었다"
-            ],
-            ["민수", "지수"]
-        ),
-        []
-    );
+fn crossed_facts_under_different_things_change_but_never_merge() {
+    let mut shown = dated(4);
+    shown[0].fact.about = vec![String::from("독서 모임")];
+    shown[1].fact.about = vec![String::from("회원 명단")];
+    let change = r#"{"changes": [{"older": "f1", "newer": "f2"}]}"#;
+    let merge = r#"{"merges": [{"keep": "f2", "same": ["f1"]}]}"#;
+    let decided =
+        |answer: &str, shown: &[Shown]| decide(answer, shown, &[], &TimeZone::UTC).expect("read");
+    assert_eq!(decided(change, &shown), Tidying::default());
+    shown[0].crossed = vec![String::from("id2")];
+    shown[1].crossed = vec![String::from("id1")];
+    assert_eq!(decided(change, &shown).changes, [pair("id2", "id1")]);
+    assert_eq!(decided(merge, &shown), Tidying::default());
 }
 
 #[test]
