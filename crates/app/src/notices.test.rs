@@ -353,17 +353,13 @@ async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click(
         platform.take(),
         [
             shown("topic:work:reply", &name, "업무 답변"),
-            shown(
-                "topic:work:ask:9",
-                asked::title("send_email"),
-                "팀에 메일을 보내요"
-            ),
-            Event::Withdraw(String::from("topic:work:ask:9")),
+            shown("ask:9", asked::title("send_email"), "팀에 메일을 보내요"),
+            Event::Withdraw(String::from("ask:9")),
         ]
     );
     assert_eq!(
-        parse_tag("topic:work:ask:9"),
-        Some((Some(String::from("work")), Topic::Ask(9)))
+        parse_tag("topic:work:reply"),
+        Some((Some(String::from("work")), Topic::Reply))
     );
     assert_eq!(parse_tag("topic::reply"), None);
 
@@ -389,10 +385,10 @@ async fn topic_notifications_encode_topic_in_tag_and_reveal_that_topic_on_click(
             break;
         }
     }
-    click(&app, "topic:work:ask:9");
+    click(&app, "ask:9");
     assert_eq!(
         revealed_with_topic(&mut lines).await,
-        Some((Spot::Ask { id: 9 }, Some(String::from("work"))))
+        Some((Spot::Ask { id: 9 }, None))
     );
 }
 
@@ -430,8 +426,5 @@ fn a_channels_card_seen_in_the_default_conversation_is_withdrawn_and_its_reply_s
 
     notices.withdraw_watched(|_, topic| topic.in_main());
 
-    assert_eq!(
-        platform.take(),
-        [Event::Withdraw(String::from("topic:work:ask:9"))]
-    );
+    assert_eq!(platform.take(), [Event::Withdraw(String::from("ask:9"))]);
 }

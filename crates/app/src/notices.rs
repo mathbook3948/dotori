@@ -86,10 +86,11 @@ impl Topic {
 }
 
 /// The platform notification tag for `topic` inside `chat_topic` (`None` for the default
-/// conversation), which [`parse_tag`] reads back.
+/// conversation), which [`parse_tag`] reads back. A card the default conversation shows whichever
+/// topic it is of names no topic, so pressing its notification opens it there.
 pub(crate) fn tag_for(chat_topic: Option<&str>, topic: &Topic) -> String {
     match chat_topic {
-        Some(chat_topic) if !chat_topic.is_empty() => {
+        Some(chat_topic) if !chat_topic.is_empty() && !topic.in_main() => {
             format!("topic:{chat_topic}:{}", topic.tag())
         }
         _ => topic.tag(),
@@ -394,7 +395,6 @@ pub(crate) fn click(app: &AppChannel, tag: &str) {
     let Some((chat_topic, topic)) = parse_tag(tag) else {
         return;
     };
-    let chat_topic = chat_topic.filter(|_| !topic.in_main());
     launch::open("window");
     app.reveal(topic.spot(), chat_topic);
 }

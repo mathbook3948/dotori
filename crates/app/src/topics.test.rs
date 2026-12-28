@@ -91,27 +91,43 @@ async fn words_before_a_card_are_not_handed_to_the_default_conversation_as_an_an
     let topics = Arc::new(Topics::new(scratch()));
     let dev = topics.add("개발", 100).expect("added");
     let (channel, _deliver) = TopicChannel::new(Arc::clone(&topics));
-    let place = |from: Option<String>| {
-        Place::new(
-            TopicPlace::Request {
-                from,
-                to: Some(dev.id.clone()),
-                hop: 1,
-            }
-            .encode(),
-        )
+    let (heard, mut hears) = mpsc::unbounded_channel();
+    let running = {
+        let channel = Arc::clone(&channel);
+        tokio::spawn(async move {
+            let _ = channel.run(Arc::new(Hears(heard))).await;
+        })
     };
-    let words = || Content::parse("시험 서버에 올릴게요").expect("words");
-
-    let shown_in_main = channel.deliver_before_card(place(None), words());
-    assert!(shown_in_main.await.is_ok());
-    let handed_back = channel.deliver_before_card(place(Some(dev.id.clone())), words());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(50), handed_back)
+    for (from, words) in [(None, "shown there"), (Some(dev.id.clone()), "handed over")] {
+        let place = TopicPlace::Request {
+            from,
+            to: Some(dev.id.clone()),
+            hop: 1,
+        };
+        channel
+            .deliver_before_card(
+                Place::new(place.encode()),
+                Content::parse(words).expect("words"),
+            )
             .await
-            .map_or(true, |handed| handed.is_err()),
-        "words to another channel are handed over, which nothing takes here"
-    );
+            .expect("delivered");
+    }
+
+    let first = hears.recv().await.expect("heard");
+    assert_eq!(first.content.as_str(), "handed over");
+    running.abort();
+}
+
+struct Hears(mpsc::UnboundedSender<Incoming>);
+
+impl Inbox for Hears {
+    fn push(
+        &self,
+        incoming: Incoming,
+    ) -> BoxFuture<'_, Result<(), dotori_core::channel::InboxClosedError>> {
+        let _ = self.0.send(incoming);
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[test]

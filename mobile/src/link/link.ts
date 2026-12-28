@@ -55,7 +55,10 @@ export type Line = {
   readonly blocks: readonly Block[];
   readonly at: number;
   readonly quote: Quote | null;
+  readonly from?: From;
 };
+
+export type From = { readonly topic: string; readonly name: string };
 
 export type SentFile = { readonly id: string; readonly name: string };
 
@@ -583,6 +586,11 @@ export type TopicInfo = {
 };
 
 export type LinkEvent =
+  | {
+      readonly kind: "from";
+      readonly from: From;
+      readonly event: LinkEvent;
+    }
   | { readonly kind: "line"; readonly line: Line }
   | { readonly kind: "ask"; readonly ask: Ask }
   | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }

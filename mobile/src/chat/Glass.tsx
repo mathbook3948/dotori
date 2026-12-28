@@ -17,6 +17,7 @@ type Shape = Exclude<
   | "places"
   | "findGlass"
   | "toLatestButton"
+  | "waitingPill"
   | "roundButton"
   | "browserRound"
   | "browserMenu",

@@ -288,6 +288,27 @@ export function jumpToLatest(track: ScrollTrack, port: ScrollPort): void {
   scrollEnd(track, port, true);
 }
 
+export function jumpToItem(
+  track: ScrollTrack,
+  port: ScrollPort,
+  items: readonly Item[],
+  shownItems: readonly Item[],
+  from: number,
+  id: string,
+): void {
+  const index = items.findIndex((item) => item.id === id);
+  if (index < 0) {
+    return;
+  }
+  track.following = false;
+  track.seeking = id;
+  if (index < from) {
+    port.setTop(items[Math.max(0, index - SHOWN_MORE)]?.id ?? null);
+  } else {
+    seekNow(track, port, shownItems);
+  }
+}
+
 export function jumpToQuoted(
   track: ScrollTrack,
   port: ScrollPort,
@@ -299,15 +320,8 @@ export function jumpToQuoted(
   onSeek: (id: string) => void,
 ): void {
   const target = quotedLine(lines, quote);
-  const index = items.findIndex((item) => item.id === target?.id);
-  if (target !== null && target !== undefined && index >= 0) {
-    track.following = false;
+  if (target !== undefined && items.some((item) => item.id === target.id)) {
     onSeek(target.id);
-    track.seeking = target.id;
-    if (index < from) {
-      port.setTop(items[Math.max(0, index - SHOWN_MORE)]?.id ?? null);
-    } else {
-      seekNow(track, port, shownItems);
-    }
+    jumpToItem(track, port, items, shownItems, from, target.id);
   }
 }

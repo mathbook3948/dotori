@@ -57,6 +57,10 @@ import {
   SAMPLE_BLOCKS,
   SAMPLE_CARD,
   SAMPLE_CARD_ASK,
+  SAMPLE_CHANNEL,
+  SAMPLE_CHANNEL_ASK,
+  SAMPLE_CHANNEL_CARD,
+  SAMPLE_CHANNEL_TOLD,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM,
@@ -358,6 +362,29 @@ export function fakeLink(
     });
   }
 
+  function inChannel(event: LinkEvent) {
+    tell({ kind: "from", from: SAMPLE_CHANNEL, event });
+  }
+
+  function askedInChannel() {
+    count += 1;
+    inChannel({
+      kind: "line",
+      line: {
+        id: String(count),
+        speaker: "assistant",
+        origin: null,
+        text: SAMPLE_CHANNEL_TOLD,
+        files: [],
+        blocks: plainBlocks(SAMPLE_CHANNEL_TOLD),
+        at: Date.now(),
+        quote: null,
+      },
+    });
+    waiting.add(SAMPLE_CHANNEL_CARD.id);
+    inChannel({ kind: "ask", ask: SAMPLE_CHANNEL_CARD });
+  }
+
   function handOff() {
     const id = "sample-job";
     const started = Date.now();
@@ -505,6 +532,11 @@ export function fakeLink(
           tell({ kind: "working", busy: false });
           return;
         }
+        if (text === SAMPLE_CHANNEL_ASK) {
+          askedInChannel();
+          tell({ kind: "working", busy: false });
+          return;
+        }
         if (text === SAMPLE_CARD_ASK) {
           waiting.add(SAMPLE_CARD.id);
           tell({ kind: "ask", ask: SAMPLE_CARD });
@@ -531,6 +563,15 @@ export function fakeLink(
     decide(id, ok) {
       if (!waiting.delete(id)) {
         return false;
+      }
+      if (id === SAMPLE_CHANNEL_CARD.id) {
+        setTimeout(() => {
+          inChannel({ kind: "decided", id, ok });
+          if (ok) {
+            inChannel({ kind: "ran", id, came: null });
+          }
+        }, REPLY_DELAY_MS);
+        return true;
       }
       setTimeout(() => {
         tell({ kind: "decided", id, ok });
