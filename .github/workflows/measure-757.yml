@@ -1,0 +1,41 @@
+name: measure 757
+on:
+  push:
+    branches: [claude/project-thread-y910d2]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [1, 2, 3, 4]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache_save: false
+          version: 2026.12.10
+          install_args: rust cargo-nextest
+      - shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - shell: bash
+        run: |
+          cargo nextest run -p dotori --locked --no-run
+          for i in 1 2 3 4 5 6 7; do
+            cargo nextest run -p dotori --locked --success-output immediate > "out-$i.txt" 2>&1 || true
+            echo "== run $i"
+            grep -E "Summary|(PASS|FAIL).*the_owner_talks|^ +FAIL" "out-$i.txt" || true
+            grep -A110 -E "(PASS|FAIL).*the_owner_talks" "out-$i.txt" | grep -E "ZZ|panicked|left ==|dotori:" | cut -c1-900 || true
+          done

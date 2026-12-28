@@ -56,10 +56,7 @@ impl MainModel {
         ]);
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
-        request.attached = self
-            .recall
-            .attach(request.topic.as_deref(), &request.conversation, &zone)
-            .await;
+        request.attached = self.recall.attach(&request.conversation, &zone).await;
         request
     }
 }

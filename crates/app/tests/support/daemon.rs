@@ -35,8 +35,7 @@ pub struct Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.daemon.start_kill();
-        if std::thread::panicking()
-            && let Ok(log) = std::fs::read_to_string(self.home.join("daemon.log"))
+        if let Ok(log) = std::fs::read_to_string(self.home.join("daemon.log"))
         {
             eprintln!("daemon.log:\n{log}");
         }

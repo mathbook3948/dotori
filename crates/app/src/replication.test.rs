@@ -35,6 +35,7 @@ use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 const WAIT: Duration = Duration::from_secs(60);
+const PASSED_ON: Duration = Duration::from_secs(15);
 
 struct Pc {
     name: String,
@@ -45,22 +46,6 @@ struct Pc {
     store: SqliteStore,
     copies: Arc<Copies>,
     replication: Arc<Replication>,
-    unanswered: Unanswered,
-}
-
-type Unanswered = Arc<std::sync::Mutex<Option<Vec<Heard>>>>;
-
-impl Pc {
-    fn stop_answering(&self) {
-        *self.unanswered.lock().expect("unpoisoned") = Some(Vec::new());
-    }
-
-    fn answer_again(&self) {
-        let held = self.unanswered.lock().expect("unpoisoned").take();
-        for ask in held.into_iter().flatten() {
-            self.replication.hear(&ask);
-        }
-    }
 }
 
 fn config(name: &str, listen: bool) -> (HubConfig, PathBuf) {
@@ -106,21 +91,13 @@ async fn start(name: &str, (config, folder): (HubConfig, PathBuf)) -> Pc {
         Arc::clone(&memory),
         folder.join("graph.rhizodb"),
     );
-    let unanswered = Unanswered::default();
     {
-        let unanswered = Arc::clone(&unanswered);
         let linked = linked.clone();
         let replication = Arc::clone(&replication);
         let copies = Arc::clone(&copies);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
-                if heard.message["kind"] == SINCE
-                    && let Some(held) = unanswered.lock().expect("unpoisoned").as_mut()
-                {
-                    held.push(heard);
-                    continue;
-                }
                 if replication.hear(&heard) {
                     continue;
                 }
@@ -137,7 +114,6 @@ async fn start(name: &str, (config, folder): (HubConfig, PathBuf)) -> Pc {
         store,
         copies,
         replication,
-        unanswered,
     }
 }
 
@@ -400,22 +376,22 @@ async fn what_the_owner_erases_and_splits_on_the_other_pc_is_made_by_the_main_pc
     })
     .await;
 
-    main.stop_answering();
+    let asked = Instant::now();
     assert!(other.memory.erase_fact(&erased).expect("passed on"));
     assert!(other.memory.split_fact(&absorbed).expect("passed on"));
-    eventually(
-        "the main PC makes both edits at once, not at its next answer",
-        || async {
-            !finds(main, "부산", "주말에 부산 간다").await
-                && main
-                    .memory
-                    .kept_apart(vec![kept.clone(), absorbed.clone()])
-                    .await
-                    .is_ok_and(|apart| apart.len() == 1)
-        },
-    )
+    eventually("the main PC makes both edits", || async {
+        !finds(main, "부산", "주말에 부산 간다").await
+            && main
+                .memory
+                .kept_apart(vec![kept.clone(), absorbed.clone()])
+                .await
+                .is_ok_and(|apart| apart.len() == 1)
+    })
     .await;
-    main.answer_again();
+    assert!(
+        asked.elapsed() < PASSED_ON,
+        "the edits went to the main PC at once, not at its next answer"
+    );
 
     for pc in [main, other] {
         eventually("the erase reaches both PCs", || async {

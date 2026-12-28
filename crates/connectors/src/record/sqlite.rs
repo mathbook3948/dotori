@@ -20,7 +20,6 @@ use rusqlite::Connection;
 use rusqlite::OpenFlags;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
-use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::record::form::Line;
@@ -102,7 +101,6 @@ pub struct SqliteStore {
     folder: Arc<PathBuf>,
     device: Arc<str>,
     book: Arc<Mutex<Book>>,
-    grown: Arc<watch::Sender<()>>,
 }
 
 #[derive(Debug, Default)]
@@ -118,7 +116,6 @@ impl SqliteStore {
             folder: Arc::new(folder.into()),
             device: device.into(),
             book: Arc::new(Mutex::new(Book::default())),
-            grown: Arc::new(watch::Sender::new(())),
         }
     }
 
@@ -192,19 +189,6 @@ impl SqliteStore {
             Ok(None)
         })
         .await
-    }
-
-    /// Like [`Self::heard`], but waits until the message is kept. The main session writes its
-    /// record beside its work, so a tool can run before the message that asked for it is kept.
-    pub async fn once_heard(&self, channel: &str, message: &str) -> Result<String, RecordError> {
-        let mut grown = self.grown.subscribe();
-        loop {
-            grown.borrow_and_update();
-            if let Some(found) = self.heard(channel, message).await? {
-                return Ok(found);
-            }
-            grown.changed().await.map_err(fail)?;
-        }
     }
 
     /// The text of the newest message heard on `channel` in `place`, if one is kept.
@@ -388,7 +372,6 @@ impl RecordStore for SqliteStore {
     }
 
     fn append(&self, records: Vec<Record>) -> BoxFuture<'_, Result<(), RecordError>> {
-        let grown = Arc::clone(&self.grown);
         self.with(move |book, folder, device| {
             let Some(first) = records.first() else {
                 return Ok(());
@@ -415,9 +398,7 @@ impl RecordStore for SqliteStore {
                     &text,
                 )?;
             }
-            batch.commit().map_err(fail)?;
-            grown.send_replace(());
-            Ok(())
+            batch.commit().map_err(fail)
         })
     }
 }

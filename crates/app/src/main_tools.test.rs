@@ -304,18 +304,11 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
     let tools = tools(&folder, Arc::new(Nothing));
     tools.turn.heard(None, &[heard(Role::Owner)]);
 
-    let early = tokio::spawn({
-        let tools = tools.clone();
-        async move {
-            tools
-                .run(call(ADD_FACT, json!({ "text": "우유는 두유" })))
-                .await
-        }
-    });
-    tokio::task::yield_now().await;
-    assert!(!early.is_finished(), "it waits for the message it rests on");
+    let early = tools
+        .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
+        .await
+        .expect_err("not recorded yet");
     kept(&tools, heard(Role::Owner)).await;
-    early.await.expect("joined").expect("kept once recorded");
     let refusals = [
         json!({ "text": "  " }),
         json!({ "text": "x".repeat(MAX_LENGTH + 1) }),
@@ -323,6 +316,11 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
         json!({ "text": "커피는 아이스", "about": [{ "kind": "person", "name": " " }] }),
     ];
 
+    assert!(
+        early.detail.contains("not in the record"),
+        "{}",
+        early.detail
+    );
     for input in refusals {
         assert!(tools.run(call(ADD_FACT, input)).await.is_err());
     }
