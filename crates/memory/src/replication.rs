@@ -95,7 +95,6 @@ impl Memory {
         graph.lead(writer)?;
         state.part = Part::Writes(writer.to_owned());
         self.leading.send_replace(true);
-        eprintln!("ZZ led at {}", super::facts::now_ms());
         drop(state);
         self.wake_fill.notify_one();
         Ok(())

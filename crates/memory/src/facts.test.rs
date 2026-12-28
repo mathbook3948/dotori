@@ -411,6 +411,32 @@ async fn facts_get_vectors_and_are_found_by_meaning() {
 }
 
 #[tokio::test]
+async fn a_fact_kept_before_the_background_job_first_runs_is_near_at_once() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("민지"), Some("내일 미팅은 3시에 해요"))],
+    );
+    let memory = embedded(config, embedding_api(false).await);
+    let kept = memory
+        .add_fact(NewFact {
+            about: Vec::new(),
+            mentions: Vec::new(),
+            ..fact("민지와 내일 미팅", 1, &["r0001"])
+        })
+        .await
+        .expect("added");
+
+    let near = memory
+        .nearest_facts(String::from("meeting"), String::from("meeting"), 5)
+        .await
+        .expect("looked");
+
+    assert_eq!(near.len(), 1);
+    assert_eq!(near[0].id, kept);
+}
+
+#[tokio::test]
 async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
     let config = config();
     record(

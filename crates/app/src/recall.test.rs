@@ -154,7 +154,7 @@ async fn a_new_message_gets_the_nearest_facts_marked_as_memory() {
     let recall = asked.recall();
 
     let attached = recall
-        .attach(&[owner("m1", "커피 한 잔 주문해 줘")], &TimeZone::UTC)
+        .attach(None, &[owner("m1", "커피 한 잔 주문해 줘")], &TimeZone::UTC)
         .await;
 
     assert_eq!(
@@ -184,7 +184,7 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
         owner("m4", "새 말"),
     ];
 
-    recall.attach(&conversation, &TimeZone::UTC).await;
+    recall.attach(None, &conversation, &TimeZone::UTC).await;
 
     assert_eq!(
         asked.searches(),
@@ -200,7 +200,7 @@ async fn what_a_message_got_stays_the_same_in_later_requests() {
     let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     let recall = asked.recall();
     let first = vec![owner("m1", "커피 주문해 줘")];
-    let attached = recall.attach(&first, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &first, &TimeZone::UTC).await;
 
     asked.answer(Ok(vec![fact("f2", "강아지는 보리")]));
     let mut later = first.clone();
@@ -208,7 +208,7 @@ async fn what_a_message_got_stays_the_same_in_later_requests() {
         said(1, "주문했어요"),
         owner("m2", "강아지 산책 시간 알려 줘"),
     ]);
-    let again = recall.attach(&later, &TimeZone::UTC).await;
+    let again = recall.attach(None, &later, &TimeZone::UTC).await;
 
     assert_eq!(asked.queries().len(), 2, "each message is looked up once");
     assert_eq!(again[0], attached[0]);
@@ -232,7 +232,7 @@ async fn only_messages_get_memory() {
         message("routine", "r1", "커피 주문 시간이에요"),
     ];
 
-    let attached = recall.attach(&conversation, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &conversation, &TimeZone::UTC).await;
 
     assert_eq!(asked.queries().len(), 1);
     let messages: Vec<&str> = attached
@@ -248,7 +248,7 @@ async fn messages_read_before_a_restart_are_not_looked_up() {
     let recall = asked.recall();
     let conversation = [owner("m1", "커피 주문해 줘"), said(1, "주문했어요")];
 
-    let attached = recall.attach(&conversation, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &conversation, &TimeZone::UTC).await;
 
     assert!(attached.is_empty());
     assert!(asked.queries().is_empty());
@@ -261,7 +261,7 @@ async fn no_facts_or_a_failed_lookup_attach_nothing_and_keep_it_so() {
     let mut conversation = vec![owner("m1", "커피 주문해 줘")];
     assert!(
         recall
-            .attach(&conversation, &TimeZone::UTC)
+            .attach(None, &conversation, &TimeZone::UTC)
             .await
             .is_empty()
     );
@@ -270,7 +270,7 @@ async fn no_facts_or_a_failed_lookup_attach_nothing_and_keep_it_so() {
     conversation.push(owner("m2", "아이스로"));
     assert!(
         recall
-            .attach(&conversation, &TimeZone::UTC)
+            .attach(None, &conversation, &TimeZone::UTC)
             .await
             .is_empty()
     );
@@ -278,7 +278,7 @@ async fn no_facts_or_a_failed_lookup_attach_nothing_and_keep_it_so() {
     asked.answer(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     assert!(
         recall
-            .attach(&conversation, &TimeZone::UTC)
+            .attach(None, &conversation, &TimeZone::UTC)
             .await
             .is_empty()
     );
@@ -298,6 +298,7 @@ async fn a_lookup_that_takes_too_long_attaches_nothing() {
 
     let attached = recall
         .attach(
+            None,
             &[owner("m1", "커피 주문해 줘"), owner("m2", "아이스로")],
             &TimeZone::UTC,
         )
@@ -328,6 +329,7 @@ async fn a_slow_lookup_does_not_keep_memory_from_the_messages_after_it() {
 
     let attached = recall
         .attach(
+            None,
             &[owner("m1", "느린 질문"), owner("m2", "아이스로")],
             &TimeZone::UTC,
         )
@@ -358,7 +360,7 @@ async fn loading_the_model_does_not_count_toward_the_lookup_wait() {
     };
 
     let attached = recall
-        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .attach(None, &[owner("m1", "아이스로")], &TimeZone::UTC)
         .await;
 
     assert_eq!(attached.len(), 1);
@@ -376,7 +378,7 @@ async fn a_model_that_does_not_load_in_time_still_lets_the_lookups_run() {
     let started = Instant::now();
 
     let attached = recall
-        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .attach(None, &[owner("m1", "아이스로")], &TimeZone::UTC)
         .await;
 
     assert_eq!(attached.len(), 1);
@@ -410,7 +412,7 @@ async fn the_model_stays_ready_while_the_lookups_run() {
     };
 
     recall
-        .attach(&[owner("m1", "아이스로")], &TimeZone::UTC)
+        .attach(None, &[owner("m1", "아이스로")], &TimeZone::UTC)
         .await;
 
     assert!(seen_held.load(Ordering::SeqCst), "held during the lookup");
@@ -435,8 +437,8 @@ async fn messages_already_looked_up_do_not_load_the_model() {
     };
     let conversation = [owner("m1", "아이스로")];
 
-    recall.attach(&conversation, &TimeZone::UTC).await;
-    recall.attach(&conversation, &TimeZone::UTC).await;
+    recall.attach(None, &conversation, &TimeZone::UTC).await;
+    recall.attach(None, &conversation, &TimeZone::UTC).await;
 
     assert_eq!(loads.load(Ordering::SeqCst), 1);
 }
@@ -484,7 +486,7 @@ async fn a_fact_an_earlier_message_got_is_not_attached_again_while_that_message_
     let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
     let recall = asked.recall();
     let first = vec![owner("m1", "커피 주문해 줘")];
-    recall.attach(&first, &TimeZone::UTC).await;
+    recall.attach(None, &first, &TimeZone::UTC).await;
 
     asked.answer(Ok(vec![
         fact("f1", "커피는 아이스로 마신다"),
@@ -492,7 +494,7 @@ async fn a_fact_an_earlier_message_got_is_not_attached_again_while_that_message_
     ]));
     let mut later = first.clone();
     later.extend([said(1, "주문했어요"), owner("m2", "라떼로 바꿔 줘")]);
-    let attached = recall.attach(&later, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &later, &TimeZone::UTC).await;
 
     assert_eq!(attached.len(), 2);
     assert!(attached[0].text.contains("[fact f1]"), "{attached:?}");
@@ -501,11 +503,31 @@ async fn a_fact_an_earlier_message_got_is_not_attached_again_while_that_message_
 
     let mut again = later.clone();
     again.extend([said(3, "바꿨어요"), owner("m3", "커피 하나 더")]);
-    let attached = recall.attach(&again, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &again, &TimeZone::UTC).await;
     assert_eq!(attached.len(), 2, "nothing new for the third: {attached:?}");
 
     let moved_on = vec![owner("m4", "커피 또 주문해 줘")];
-    let attached = recall.attach(&moved_on, &TimeZone::UTC).await;
+    let attached = recall.attach(None, &moved_on, &TimeZone::UTC).await;
     assert_eq!(attached.len(), 1);
     assert!(attached[0].text.contains("[fact f1]"), "{attached:?}");
+}
+
+#[tokio::test]
+async fn topics_that_run_at_the_same_time_each_keep_what_their_messages_got() {
+    let asked = Asked::answering(Ok(vec![fact("f1", "커피는 아이스로 마신다")]));
+    let recall = asked.recall();
+    let main = vec![owner("m1", "커피 주문해 줘")];
+    let work = vec![owner("w1", "커피 원두 찾아 줘")];
+    let first = recall.attach(None, &main, &TimeZone::UTC).await;
+    assert_eq!(first.len(), 1);
+
+    let other = recall.attach(Some("work"), &work, &TimeZone::UTC).await;
+
+    assert_eq!(
+        other.len(),
+        1,
+        "a fact another topic got is new to this one"
+    );
+    assert_eq!(recall.attach(None, &main, &TimeZone::UTC).await, first);
+    assert_eq!(asked.queries().len(), 2, "no message is looked up again");
 }
