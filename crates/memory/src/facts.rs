@@ -98,6 +98,14 @@ pub struct FoundFact {
     pub evidence: Vec<String>,
 }
 
+/// Which facts a search looks among.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Among {
+    /// Those that hold and those that ended, except the ones another fact absorbed.
+    All,
+    Holding,
+}
+
 /// The embedding model held loaded for a search by meaning on its way. Records wait until it
 /// is dropped.
 #[derive(Debug)]
@@ -286,10 +294,29 @@ impl Memory {
         query: String,
         limit: u64,
     ) -> Result<FoundFacts, String> {
+        self.matching_facts(query, limit, Among::All).await
+    }
+
+    /// Finds the `limit` facts that best match `query` as [`Self::search_facts`] does, among those
+    /// that have not ended, so ended ones never take the place of one that holds.
+    pub async fn search_holding_facts(
+        self: &Arc<Self>,
+        query: String,
+        limit: u64,
+    ) -> Result<FoundFacts, String> {
+        self.matching_facts(query, limit, Among::Holding).await
+    }
+
+    async fn matching_facts(
+        self: &Arc<Self>,
+        query: String,
+        limit: u64,
+        among: Among,
+    ) -> Result<FoundFacts, String> {
         let meaning = self.meaning_of(&query).await;
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            memory.ranked_facts(&mut memory.lock(), &query, limit, meaning)
+            memory.ranked_facts(&mut memory.lock(), &query, limit, meaning, among)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -382,6 +409,7 @@ impl Memory {
         query: &str,
         limit: u64,
         meaning: Option<Meaning>,
+        among: Among,
     ) -> Result<FoundFacts, String> {
         let Some((graph, analyzer)) = self.worded(state)? else {
             return Ok(FoundFacts::default());
@@ -401,11 +429,12 @@ impl Memory {
             graph.by_words("fact_words", &graph::any_of(&terms), CANDIDATES)?
         };
         let count = usize::try_from(limit).unwrap_or(usize::MAX);
+        let kept = |ids| match among {
+            Among::All => graph.unabsorbed(ids),
+            Among::Holding => graph.holding(ids),
+        };
         let ids = vectors::fuse(
-            &[
-                graph.unabsorbed(by_words)?,
-                graph.unabsorbed(by_meaning.unwrap_or_default())?,
-            ],
+            &[kept(by_words)?, kept(by_meaning.unwrap_or_default())?],
             count,
         );
         Ok(FoundFacts {
@@ -444,7 +473,7 @@ impl Memory {
     /// embedding of its own. Facts that ended are found too.
     pub fn search_facts_by_words(&self, query: &str, limit: u64) -> Result<FoundFacts, String> {
         let mut state = self.lock();
-        self.ranked_facts(&mut state, query, limit, None)
+        self.ranked_facts(&mut state, query, limit, None, Among::All)
     }
 
     /// The facts learned most recently, newest first.

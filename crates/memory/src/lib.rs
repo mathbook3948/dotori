@@ -17,6 +17,7 @@ mod graph;
 mod group;
 mod local;
 mod map;
+mod naming;
 mod raw;
 mod redo;
 mod relink;
@@ -77,6 +78,8 @@ pub use map::MapGroup;
 pub use map::MapLink;
 pub use map::MemoryMap;
 pub use map::Naming;
+pub use naming::Known;
+pub use naming::Named;
 use raw::RawRecord;
 pub use redo::Redo;
 pub use relink::Linked;
@@ -572,7 +575,7 @@ impl Memory {
         else {
             return Ok(String::from("Nothing is recorded yet."));
         };
-        let facts = self.ranked_facts(&mut state, query, limit, meaning)?;
+        let facts = self.ranked_facts(&mut state, query, limit, meaning, facts::Among::All)?;
         let graph = state.graph.as_ref().ok_or("the memory graph is not open")?;
         let count = usize::try_from(limit).unwrap_or(MAX_LIMIT as usize);
         let ids = match by_meaning {
