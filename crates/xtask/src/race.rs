@@ -21,7 +21,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 const LOOK_AT_WORK_EVERY: Duration = Duration::from_secs(60);
 const UNANSWERED_LOOKS: u32 = 20;
 const START_TRIES: u32 = 4;
-const GIVES_UP_AFTER: Duration = Duration::from_hours(5);
+const GIVES_UP_AFTER: Duration = Duration::from_hours(4);
 
 /// What the runs are started with.
 #[derive(Debug)]
@@ -80,14 +80,21 @@ fn dispatch(github: &mut impl GitHub, race: &Race, label: &str) -> Result<Ticket
     let mut inputs = race.inputs.clone();
     inputs["label"] = json!(label);
     inputs["asked_by"] = json!(race.asked_by);
-    let started = github.send(
-        "POST",
-        &format!(
-            "repos/{}/actions/workflows/{WORKFLOW}/dispatches",
-            race.repo
-        ),
-        &json!({"ref": race.branch, "inputs": inputs, "return_run_details": true}),
-    )?;
+    let started = github
+        .send(
+            "POST",
+            &format!(
+                "repos/{}/actions/workflows/{WORKFLOW}/dispatches",
+                race.repo
+            ),
+            &json!({"ref": race.branch, "inputs": inputs, "return_run_details": true}),
+        )
+        .map_err(|error| {
+            format!(
+                "{error}\n{} needs main merged into it if its {WORKFLOW} is missing or old",
+                race.branch
+            )
+        })?;
     let run = started["workflow_run_id"]
         .as_u64()
         .ok_or_else(|| format!("GitHub named no run it started: {started}"))?;
