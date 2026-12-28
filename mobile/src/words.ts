@@ -93,7 +93,7 @@ const ko = {
   close: "닫기",
   logInWithKept: "금고의 {host} ({site}) 계정으로 로그인해도 될까요?",
   logInNote:
-    "앱이 {host}{path}에 직접 입력해요. AI에게는 비밀번호를 보여 주지 않아요.",
+    "{name} 앱이 {host}{path}에 직접 입력해요. AI에게는 비밀번호를 보여 주지 않아요.",
   logInAccount: "{host} ({site}), {id}",
   chooseAccount: "계정 선택",
   account: "계정",
