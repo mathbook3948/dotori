@@ -470,6 +470,51 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_pc_alone_that_could_not_renew_in_time_is_never_seen_without_its_job() {
+        let (folder, alone) = config("stalled", false);
+        let (hub, _heard) = Hub::start(alone).await.expect("started");
+        let keeper = Keeper::start_paced(
+            Arc::clone(&hub),
+            hub.own().to_owned(),
+            &["main"],
+            Pace::USUAL,
+        );
+        until("it holds the job", || keeper.holds("main")).await;
+        let done = AtomicBool::new(false);
+
+        let seen_without = std::thread::scope(|scope| {
+            let watching: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut without = 0;
+                        while !done.load(Ordering::SeqCst) {
+                            without += usize::from(!keeper.holds("main"));
+                        }
+                        without
+                    })
+                })
+                .collect();
+            for _ in 0..500 {
+                {
+                    let mut book = keeper.book.lock().expect("unpoisoned");
+                    let stalled = Moment::now().earlier_by(TTL + RENEW);
+                    book.awake = stalled;
+                    book.jobs.get_mut("main").expect("held").heard = stalled;
+                }
+                std::thread::sleep(Duration::from_micros(200));
+            }
+            done.store(true, Ordering::SeqCst);
+            watching
+                .into_iter()
+                .map(|watch| watch.join().expect("watched"))
+                .sum::<usize>()
+        });
+
+        assert_eq!(seen_without, 0);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[tokio::test]
     async fn a_pc_that_wakes_apart_claims_with_the_whole_sleep_unheard() {
         let Pair { folders, a, b, .. } = pair("apart").await;
         let a_key = a.hub.own().to_owned();

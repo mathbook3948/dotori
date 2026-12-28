@@ -371,14 +371,15 @@ impl Memory {
     }
 
     fn writes(&self, part: &Part) -> bool {
-        !self.config.read_only
-            && matches!(part, Part::Writes(_))
-            && self
-                .holds_the_right
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .as_ref()
-                .is_none_or(|holds| holds())
+        !self.config.read_only && matches!(part, Part::Writes(_)) && self.has_the_right()
+    }
+
+    fn has_the_right(&self) -> bool {
+        self.holds_the_right
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .is_none_or(|holds| holds())
     }
 
     fn writer<'a>(&self, state: &'a mut State) -> Result<(&'a Graph, &'a Analyzer), String> {
