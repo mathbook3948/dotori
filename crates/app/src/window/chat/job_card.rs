@@ -1,10 +1,11 @@
 //! The card of a job dotori handed to a sub-session: its name and what it does now, folding out
-//! to every step it took and the brief it was handed. It only shows the job, and never asks
-//! anything.
+//! to every step it took and the brief it was handed. It shows how the job goes, lets the owner
+//! stop a running job, and never asks anything.
 
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
+use dotori_link::window::FromWindow;
 use dotori_link::window::JobEnd;
 use dotori_link::window::JobNow;
 use dotori_link::window::ToWindow;
@@ -61,16 +62,18 @@ impl Going {
         }
     }
 
-    fn said(&self) -> String {
+    fn said(&self, stopping: bool) -> String {
         let chat = &words().chat;
         match self {
+            Self::Ended(_, end) if end.finished => String::from(chat.job_finished),
+            Self::Ended(_, end) if end.stopped => String::from(chat.job_stopped),
+            Self::Ended(..) => String::from(chat.job_failed),
+            Self::Waiting | Self::Running(_) if stopping => String::from(chat.job_stopping),
             Self::Waiting => String::from(chat.job_waiting),
             Self::Running(now) => now
                 .steps
                 .last()
                 .map_or_else(|| String::from(chat.job_started), |step| step.said.clone()),
-            Self::Ended(_, end) if end.finished => String::from(chat.job_finished),
-            Self::Ended(..) => String::from(chat.job_failed),
         }
     }
 
@@ -84,9 +87,13 @@ impl Going {
 
     fn tone(&self, theme: &Theme) -> Rgba {
         match self {
-            Self::Ended(_, end) if !end.finished => theme.danger,
+            Self::Ended(_, end) if !end.finished && !end.stopped => theme.danger,
             _ => theme.muted,
         }
+    }
+
+    fn stoppable(&self) -> bool {
+        matches!(self, Self::Waiting | Self::Running(_))
     }
 }
 
@@ -138,9 +145,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Card {
         let going = self.going(id, ended);
+        let stopping = self.jobs_stopping.contains(id);
         let folded = self.jobs_open.find(id, cx);
         let opens = folded.as_ref().is_some_and(|folded| folded.opens());
-        let said = going.said();
+        let said = going.said(stopping);
         let said = match going.took(now_ms()) {
             Some(took) => format!("{said} ({took})"),
             None => said,
@@ -201,6 +209,36 @@ impl ChatView {
                 }
                 cx.notify();
             }));
+        let stop = (going.stoppable() && !stopping).then(|| {
+            let stop_id = id.to_owned();
+            div().pt_3().flex().child(
+                div()
+                    .id(SharedString::from(format!("job-stop-{id}")))
+                    .debug_selector({
+                        let id = id.to_owned();
+                        move || format!("job-stop-{id}")
+                    })
+                    .flex_none()
+                    .px_4()
+                    .py_1p5()
+                    .rounded_md()
+                    .bg(theme.bubble)
+                    .text_color(theme.text)
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_pointer()
+                    .hover(|button| button.bg(theme.selection))
+                    .child(words().chat.job_stop)
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        if view.jobs_stopping.insert(stop_id.clone()) {
+                            let _ = view.say.send(FromWindow::StopJob {
+                                id: stop_id.clone(),
+                            });
+                        }
+                        cx.notify();
+                    })),
+            )
+        });
         let folded = folded.map(|folded| {
             folded.body(
                 div()
@@ -217,6 +255,7 @@ impl ChatView {
             .border_t_1()
             .border_color(theme.rim)
             .child(head)
+            .children(stop)
             .children(folded)
     }
 
@@ -273,15 +312,12 @@ impl ChatView {
         }
         if let Going::Ended(_, end) = going {
             let when = now.map(|_| clock(end.at - started));
-            let said = if end.finished {
-                chat.job_finished
+            let (said, ink) = if end.finished {
+                (chat.job_finished, theme.text)
+            } else if end.stopped {
+                (chat.job_stopped, theme.text)
             } else {
-                chat.job_failed
-            };
-            let ink = if end.finished {
-                theme.text
-            } else {
-                theme.danger
+                (chat.job_failed, theme.danger)
             };
             steps.push(row(when, said, ink));
         }

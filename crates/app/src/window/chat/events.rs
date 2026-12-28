@@ -125,6 +125,7 @@ impl ChatView {
             unfolded: HashMap::new(),
             jobs: HashMap::new(),
             jobs_open: Folding::default(),
+            jobs_stopping: HashSet::new(),
             ticking: None,
             failure_open: None,
             live: false,
@@ -209,6 +210,7 @@ impl ChatView {
                 self.unfolded.clear();
                 self.jobs.clear();
                 self.jobs_open.clear();
+                self.jobs_stopping.clear();
                 self.failure_open = None;
                 self.browser_at = None;
                 self.rooms.clear();
@@ -347,6 +349,13 @@ impl ChatView {
                 }
             }
             ToWindow::JobNow { now } => {
+                let restarted = self
+                    .jobs
+                    .get(&now.id)
+                    .is_some_and(|prior| now.started > prior.started);
+                if now.ended.is_some() || restarted {
+                    self.jobs_stopping.remove(&now.id);
+                }
                 self.jobs.insert(now.id.clone(), now);
             }
             event => self.show(event, now(cx)),

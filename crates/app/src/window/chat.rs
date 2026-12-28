@@ -189,6 +189,7 @@ pub(crate) struct ChatView {
     unfolded: HashMap<u64, Instant>,
     jobs: HashMap<String, JobNow>,
     jobs_open: Folding<()>,
+    jobs_stopping: HashSet<String>,
     ticking: Option<Task<()>>,
     failure_open: Option<(usize, Instant)>,
     live: bool,
@@ -384,6 +385,7 @@ impl ChatView {
             }
             *known_brief = brief.clone();
             *known_ended = *ended;
+            self.jobs_stopping.remove(id);
             if ended.is_none()
                 && self
                     .jobs
