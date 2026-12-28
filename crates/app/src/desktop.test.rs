@@ -581,7 +581,7 @@ async fn no_window_is_acted_on_while_a_card_waits_for_the_owner() {
         input: json!({ "command": "rm -rf ~", "purpose": "tidy up" }).to_string(),
     };
     asking
-        .ask(shell, Arc::new(Nothing))
+        .ask(shell, Arc::new(Nothing), crate::confirm::By::Tools)
         .await
         .expect("the shell card waits");
     let shell = loop {

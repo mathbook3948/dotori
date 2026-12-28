@@ -106,6 +106,9 @@ impl AgentState {
         let mut grouped: BTreeMap<Option<String>, Vec<(Entry, bool)>> = BTreeMap::new();
         grouped.insert(None, Vec::new());
         for (topic, entry, mine) in marked {
+            if matches!(entry, Entry::Card(_)) {
+                continue;
+            }
             if let Entry::Heard { message, .. } = &entry {
                 state.seen.first_time(MessageKey {
                     channel: message.address.channel.clone(),

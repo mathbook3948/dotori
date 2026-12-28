@@ -35,6 +35,8 @@ use dotori_memory::EntityName;
 use dotori_memory::FactSource;
 use dotori_memory::Memory;
 use dotori_memory::NewFact;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use tokio::time;
@@ -43,6 +45,7 @@ use crate::accounts::VaultListing;
 use crate::check_tools::CheckToolbox;
 use crate::confirm;
 use crate::confirm::Asking;
+use crate::confirm::By;
 use crate::fact_style;
 use crate::fact_style::owner_unnamed;
 use crate::forget::FORGET;
@@ -108,12 +111,19 @@ pub(crate) const KINDS: [&str; 4] = ["person", "organization", "place", "thing"]
 pub(crate) const KIND_MEANING: &str =
     "organization is a company, school, team, club or other body of people";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Spoke {
     channel: String,
     message: String,
+    #[serde(skip)]
     said: String,
     at_ms: i64,
+}
+
+impl Spoke {
+    fn by(&self) -> By {
+        By::Spoken(serde_json::to_string(self).unwrap_or_default())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -482,10 +492,8 @@ impl MainTools {
         spoke: Spoke,
     ) -> Result<ToolOutput, ToolError> {
         let name = call.name.as_str();
-        let allowed = Self {
-            turn: Arc::new(OwnerTurn::allowed(current_topic(), spoke)),
-            ..self.clone()
-        };
+        let by = spoke.by();
+        let allowed = self.as_spoken(current_topic(), spoke);
         if JUDGED_AFTER_OUTSIDE.contains(&name) {
             let described = self
                 .specs()
@@ -499,7 +507,7 @@ impl MainTools {
             }
         }
         if ALLOWED_ON_A_CARD.contains(&name) {
-            return asking.ask(call, Arc::new(allowed)).await;
+            return asking.ask(call, Arc::new(allowed), by).await;
         }
         Err(ToolError::new(String::from(
             "whether the owner asked for this could not be checked just now, so nothing changed",
@@ -517,6 +525,31 @@ impl MainTools {
         time::timeout(WRITTEN_WAIT, self.memory.led())
             .await
             .map_err(|_| String::from("memory cannot be written on this PC yet; nothing changed"))
+    }
+
+    fn as_spoken(&self, topic: Option<String>, spoke: Spoke) -> Self {
+        Self {
+            turn: Arc::new(OwnerTurn::allowed(topic, spoke)),
+            ..self.clone()
+        }
+    }
+
+    /// The tools that run a call the owner allowed in the conversation `topic`, for a card an
+    /// earlier main session showed. A message that is no longer in the record allows nothing.
+    pub(crate) async fn allowed(&self, by: &By, topic: Option<&str>) -> Option<Arc<dyn Toolbox>> {
+        match by {
+            By::Spoken(message) => {
+                let spoke: Spoke = serde_json::from_str(message).ok()?;
+                self.store
+                    .heard(&spoke.channel, &spoke.message)
+                    .await
+                    .ok()??;
+                Some(Arc::new(self.as_spoken(topic.map(str::to_owned), spoke)))
+            }
+            By::Connectors => self.connectors.as_ref().map(|tools| tools.allowed()),
+            By::Routines => Some(self.allowed_routine()),
+            By::Tools | By::Form | By::Screen => None,
+        }
     }
 
     async fn edit_memory(&self, input: &Value) -> Result<String, String> {

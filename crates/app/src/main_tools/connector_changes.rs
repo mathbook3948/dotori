@@ -24,6 +24,7 @@ use serde_json::json;
 
 use crate::confirm::APP_WIDE;
 use crate::confirm::Asking;
+use crate::confirm::By;
 use crate::connector_add;
 use crate::connector_states;
 use crate::grants;
@@ -262,10 +263,7 @@ impl ConnectorTools {
                     input: Value::Object(fields).to_string(),
                     ..call
                 };
-                let allowed = Arc::new(Allowed {
-                    tools: self.clone(),
-                });
-                self.asking.ask(card, allowed).await
+                self.asking.ask(card, self.allowed(), By::Connectors).await
             }
             REMOVE => {
                 turn.owners().map_err(failed)?;
@@ -276,13 +274,16 @@ impl ConnectorTools {
                     input: Value::Object(fields).to_string(),
                     ..call
                 };
-                let allowed = Arc::new(Allowed {
-                    tools: self.clone(),
-                });
-                self.asking.ask(card, allowed).await
+                self.asking.ask(card, self.allowed(), By::Connectors).await
             }
             other => Err(failed(format!("unknown connector tool `{other}`"))),
         }
+    }
+
+    pub(super) fn allowed(&self) -> Arc<dyn Toolbox> {
+        Arc::new(Allowed {
+            tools: self.clone(),
+        })
     }
 
     async fn list(&self) -> Result<String, String> {
@@ -556,7 +557,8 @@ impl ConnectorTools {
         tokio::task::spawn_blocking(move || {
             let settings = Settings::load(&settings_path)?;
             if let Some(server) = settings.mcp.into_iter().find(|server| server.name == name) {
-                let snapshot = serde_json::to_string(&server).unwrap_or_default();
+                let snapshot =
+                    file::fingerprint(&serde_json::to_string(&server).unwrap_or_default());
                 return Ok(RemoveTarget::Mcp { server, snapshot });
             }
             if connector_add::script_name_fits(&name)

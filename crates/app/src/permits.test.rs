@@ -153,7 +153,7 @@ async fn a_card_that_lapsed_with_the_main_session_asks_the_owner_again() {
         panic!("an ask first");
     };
 
-    asking.lapse_waiting();
+    asking.let_go();
 
     let again = loop {
         match shown(&published.recv().await.expect("asked again").line) {
@@ -187,7 +187,7 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
         panic!("an ask first");
     };
 
-    asking.lapse_waiting();
+    asking.let_go();
     while lock(&permits.shown)
         .open
         .contains_key(&(String::from("laptop"), 9))

@@ -362,6 +362,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 if text.contains("declined") {
                     return to_owner(SKIPPED);
                 }
+                if text.contains("not known whether it was done") {
+                    return to_owner(UNKNOWN);
+                }
                 return to_owner(RAN);
             }
             let Some(said) = heard(&text).pop() else {

@@ -300,8 +300,7 @@ impl Route {
 
     /// Sends the turns left unfinished and the words that waited to the PC running the main
     /// session, if one does now, oldest first. The files that go with them are read with no lock
-    /// held, so words said meanwhile
-    /// wait behind them without stopping anyone.
+    /// held, so words said meanwhile wait behind them without stopping anyone.
     pub(crate) async fn flush(&self) {
         let Some(linked) = &self.linked else {
             return;
