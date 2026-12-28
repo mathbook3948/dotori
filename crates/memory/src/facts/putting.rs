@@ -156,8 +156,8 @@ pub(crate) fn entity_id(
     }
     let found = tx
         .execute(
-            "MATCH (a:Alias {name: $name})-[:ALIAS_OF*1..]->(e:Entity {kind: $kind}) \
-             RETURN e.id, a.id LIMIT 1",
+            "MATCH (a:Alias {name: $name})-[:ALIAS_OF*1..]->(e:Entity) \
+             WHERE e.kind = $kind OR a.kind = $kind RETURN e.id, a.id LIMIT 1",
             &named,
         )
         .map_err(fail)?;
