@@ -55,7 +55,9 @@ use tokio::time;
 use crate::delegated::Delegated;
 use crate::fleet::Fleet;
 use crate::fleet::Place;
+use crate::judge;
 use crate::main_session::Linked;
+use crate::outbound::Outbound;
 
 /// The kind of message that carries a sub-session's result to the PC running the main session.
 pub(crate) const RETURNED: &str = "sub_session_returned";
@@ -585,6 +587,7 @@ pub(crate) struct HandedOff {
     handoff: Arc<Handoff>,
     inner: RwLock<Arc<dyn SubSessionRunner>>,
     fleet: Arc<Fleet>,
+    outbound: OnceLock<Arc<Outbound>>,
 }
 
 impl HandedOff {
@@ -597,7 +600,13 @@ impl HandedOff {
             handoff,
             inner: RwLock::new(inner),
             fleet,
+            outbound: OnceLock::new(),
         }
+    }
+
+    /// Lets `outbound` keep a job from starting.
+    pub(crate) fn checked_by(&self, outbound: Arc<Outbound>) {
+        let _ = self.outbound.set(outbound);
     }
 
     fn inner(&self) -> Arc<dyn SubSessionRunner> {
@@ -748,6 +757,14 @@ impl SubSessionRunner for HandedOff {
                     "cannot continue that job: either it is still running or its session cannot be resumed",
                 ),
             );
+            return Box::pin(std::future::pending());
+        }
+        if let Some(why) = self
+            .outbound
+            .get()
+            .and_then(|outbound| outbound.stops_job(&spec.id))
+        {
+            self.handoff.fail_quietly(spec, judge::stopped(&why));
             return Box::pin(std::future::pending());
         }
         self.handoff.delegated.handed(&spec);

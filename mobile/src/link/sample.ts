@@ -1258,6 +1258,10 @@ const CODE_HEAD = "`menu` 정리";
 const CODE_ROWS = [
   ["`price`", "값 `won`"],
   ["`soldOut`", "`true`면 숨겨요"],
+  [
+    "https://example.com/menus/spring/2026/saturday",
+    "`springMenuReservationNotice`",
+  ],
 ];
 
 export const SAMPLE_CODE_TEXT = [
