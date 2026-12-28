@@ -218,6 +218,35 @@ impl SqliteStore {
         })
         .await
     }
+
+    /// Whether the message `id` was heard on `channel` in `place`, on any PC.
+    pub async fn was_heard(
+        &self,
+        channel: &str,
+        place: &str,
+        id: &str,
+    ) -> Result<bool, RecordError> {
+        let (channel, place, id) = (channel.to_owned(), place.to_owned(), id.to_owned());
+        self.with(move |book, folder, _| {
+            for year in years(folder)?.into_iter().rev() {
+                let found = book
+                    .year(folder, year)?
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM records WHERE kind = 'heard' \
+                         AND channel = ?1 AND place = ?2 \
+                         AND json_extract(line, '$.entry.message.id') = ?3)",
+                        [&channel, &place, &id],
+                        |row| row.get(0),
+                    )
+                    .map_err(fail)?;
+                if found {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .await
+    }
 }
 
 impl Book {
