@@ -1,6 +1,8 @@
 //! Answering a waiting card in words: the owner says in a conversation what they decided, and
 //! the model passes that on as if they had pressed the card. It holds only right after the owner
-//! spoke, and only for a card they could see by then.
+//! spoke, and only for a card they could see by then. A card's call may hold text from outside
+//! that the model has read, so the judge, which reads the owner's words apart from it, must find
+//! the leave in them before the call is allowed.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,6 +10,7 @@ use std::sync::Arc;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_core::message::Audience;
 use dotori_core::tool::Told;
+use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::origin;
@@ -18,6 +21,8 @@ use serde_json::json;
 use super::OwnerTurn;
 use crate::confirm::Asking;
 use crate::confirm::WaitingCard;
+use crate::judge;
+use crate::judge::Judge;
 use crate::topics::Topics;
 
 pub(crate) const LIST: &str = "list_cards";
@@ -25,11 +30,13 @@ pub(crate) const ANSWER: &str = "answer_card";
 pub(crate) const TOOLS: [&str; 2] = [LIST, ANSWER];
 
 const INPUT_CHARS: usize = 600;
+const OTHERS_CHARS: usize = 300;
 
 /// The main session's tools for a card the owner answers in words.
 pub(crate) struct CardAnswers {
     pub(crate) asking: Arc<Asking>,
     pub(crate) topics: Arc<Topics>,
+    pub(crate) judge: Arc<Judge>,
     pub(crate) turn: Arc<OwnerTurn>,
     pub(crate) app: Arc<AppChannel>,
 }
@@ -77,9 +84,9 @@ impl CardAnswers {
         ]
     }
 
-    pub(crate) async fn run(&self, tool: &str, input: &Value) -> Result<Told, String> {
+    pub(crate) async fn run(&self, call: &ToolCall, input: &Value) -> Result<Told, Told> {
         if !origin().is_some_and(|asked| asked.audience == Some(Audience::Owner)) {
-            return Err(String::from(
+            return Err(Told::happened(
                 "cards are private to the owner and cannot be answered in a shared room",
             ));
         }
@@ -90,27 +97,31 @@ impl CardAnswers {
             .into_iter()
             .filter(|card| here.is_none() || card.topic == here)
             .collect();
-        match tool {
-            LIST => self.listed(cards).await.map(Told::happened),
-            ANSWER => self.answered(&cards, input),
-            _ => Err(format!("unknown card tool `{tool}`")),
+        match call.name.as_str() {
+            LIST => Ok(Told::happened(self.listed(cards).await?)),
+            ANSWER => self.answered(call, &cards, input).await,
+            tool => Err(Told::from(format!("unknown card tool `{tool}`"))),
         }
     }
 
-    async fn listed(&self, cards: Vec<WaitingCard>) -> Result<String, String> {
+    async fn names(&self) -> Result<HashMap<String, String>, String> {
         let topics = Arc::clone(&self.topics);
-        let names: HashMap<String, String> = tokio::task::spawn_blocking(move || topics.list())
+        Ok(tokio::task::spawn_blocking(move || topics.list())
             .await
             .map_err(|error| error.to_string())??
             .into_iter()
             .map(|topic| (topic.id, topic.name))
-            .collect();
+            .collect())
+    }
+
+    async fn listed(&self, cards: Vec<WaitingCard>) -> Result<String, String> {
+        let names = self.names().await?;
         let cards: Vec<Value> = cards
             .into_iter()
             .map(|card| {
                 json!({
                     "card": card.id.to_string(),
-                    "channel": card.topic.map(|id| names.get(&id).cloned().unwrap_or(id)),
+                    "channel": channel(&names, &card),
                     "tool": card.tool,
                     "input": card.input.chars().take(INPUT_CHARS).collect::<String>(),
                     "input_cut": card.input.chars().count() > INPUT_CHARS,
@@ -120,8 +131,14 @@ impl CardAnswers {
         Ok(json!({ "cards": cards }).to_string())
     }
 
-    fn answered(&self, cards: &[WaitingCard], input: &Value) -> Result<Told, String> {
-        let spoke_ms = self.turn.answers_cards()?;
+    async fn answered(
+        &self,
+        call: &ToolCall,
+        cards: &[WaitingCard],
+        input: &Value,
+    ) -> Result<Told, Told> {
+        let (message, said_ms) = self.turn.answers_cards()?;
+        let spoke_ms = self.app.arrived_ms(&message).unwrap_or(said_ms);
         let id: u64 = input
             .get("card")
             .and_then(Value::as_str)
@@ -136,15 +153,46 @@ impl CardAnswers {
             .find(|card| card.id == id)
             .ok_or("no such card waits here; the owner may have answered it already")?;
         if card.shown_ms > spoke_ms {
-            return Err(String::from(
+            return Err(Told::happened(
                 "this card came up after the owner's last message, so that message cannot be \
                  about it; the owner answers it on the card or in a new message",
             ));
+        }
+        if ok {
+            let names = self.names().await?;
+            let shown = |card: &WaitingCard, each: usize| {
+                let mut shown = judge::shown(&card.tool, &card.input, each);
+                shown["channel"] = json!(channel(&names, card));
+                shown
+            };
+            let others: Vec<Value> = cards
+                .iter()
+                .filter(|other| other.id != id)
+                .map(|other| shown(other, OTHERS_CHARS))
+                .collect();
+            self.judge
+                .owner_allows(&call.id, &shown(card, usize::MAX), &others)
+                .await
+                .map_err(|why| {
+                    Told::happened(format!(
+                        "The card was not answered, because the owner's words were not found to \
+                         allow it: {why}"
+                    ))
+                    .next(
+                        "Ask the owner in plain words whether they allow that call, or leave the \
+                         card for them to press.",
+                    )
+                })?;
         }
         self.app.decide(id, ok);
         Ok(Told::happened(json!({ "answered": true }).to_string())
             .next("What came of it arrives where the card was asked. Do not say the call is done."))
     }
+}
+
+fn channel(names: &HashMap<String, String>, card: &WaitingCard) -> Option<String> {
+    let id = card.topic.as_ref()?;
+    Some(names.get(id).unwrap_or(id).clone())
 }
 
 #[cfg(test)]

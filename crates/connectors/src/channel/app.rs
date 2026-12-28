@@ -148,6 +148,7 @@ const NAME_LONGEST: usize = 64;
 struct Named {
     taking: HashSet<String>,
     taken: VecDeque<String>,
+    arrived: VecDeque<(String, i64)>,
 }
 
 impl Named {
@@ -159,6 +160,16 @@ impl Named {
             self.taken.pop_front();
         }
         self.taken.push_back(id);
+    }
+
+    fn arrive(&mut self, id: &str) {
+        if self.arrived.iter().any(|(known, _)| known == id) {
+            return;
+        }
+        if self.arrived.len() == NAMES_KEPT {
+            self.arrived.pop_front();
+        }
+        self.arrived.push_back((id.to_owned(), now_ms()));
     }
 }
 
@@ -902,6 +913,14 @@ impl AppChannel {
         self.hub.incoming(id, content, at, pc, topic)
     }
 
+    /// When the owner's message `id` came to this PC, by this PC's clock, or `None` for one that
+    /// came before a start or long ago.
+    pub fn arrived_ms(&self, id: &str) -> Option<i64> {
+        let named = self.hub.named();
+        let (_, at) = named.arrived.iter().find(|(known, _)| known == id)?;
+        Some(*at)
+    }
+
     /// Shows what the owner said in a window on the PC `origin` as if said in a window here,
     /// unless the windows here already show that message.
     pub fn show_said(&self, incoming: &Incoming, origin: String) {
@@ -1002,6 +1021,7 @@ impl Hub {
     }
 
     fn publish_said(&self, incoming: &Incoming, origin: Option<String>) {
+        self.named().arrive(incoming.id.as_str());
         let event = owner_line(&incoming.content);
         if let Ok(line) = serde_json::to_string(&event) {
             self.note_event(&incoming.topic, &event, false);

@@ -255,12 +255,12 @@ impl OwnerTurn {
             })
     }
 
-    /// When the owner said the message being answered, with nothing come back since but the
-    /// list of cards.
-    pub(crate) fn answers_cards(&self) -> Result<i64, String> {
+    /// The id of the owner's message being answered and when they said it, with nothing come
+    /// back since but the list of cards.
+    pub(crate) fn answers_cards(&self) -> Result<(String, i64), String> {
         self.current()
             .filter(|turn| !turn.beyond_cards)
-            .map(|turn| turn.spoke.at_ms)
+            .map(|turn| (turn.spoke.message, turn.spoke.at_ms))
             .ok_or_else(|| {
                 String::from(
                     "a card is answered only right after the owner says so, before any other tool \
@@ -859,10 +859,10 @@ impl Toolbox for MainTools {
                 let input: Value = serde_json::from_str(&call.input)
                     .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
                 cards
-                    .run(&call.name, &input)
+                    .run(&call, &input)
                     .await
                     .map(ToolOutput::from)
-                    .map_err(ToolError::new)
+                    .map_err(ToolError::from)
             });
         }
         if !OWN_TOOLS.contains(&call.name.as_str()) {

@@ -446,7 +446,7 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
-    asking.judged_by(judge);
+    asking.judged_by(Arc::clone(&judge));
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -610,6 +610,7 @@ pub(crate) async fn serve(
         cards: Some(Arc::new(CardAnswers {
             asking: Arc::clone(&asking),
             topics: Arc::clone(&topics),
+            judge,
             turn,
             app: Arc::clone(&app),
         })),
