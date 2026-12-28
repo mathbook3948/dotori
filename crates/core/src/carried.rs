@@ -267,8 +267,8 @@ pub fn weight(entry: &Entry) -> usize {
                     .sum(),
             },
             Entry::ToolReturned { result, .. } => match result {
-                Ok(output) => chars(&output.text),
-                Err(error) => chars(&error.detail),
+                Ok(output) => chars(&output.text) + output.next.as_deref().map_or(0, chars),
+                Err(error) => chars(&error.detail) + error.next.as_deref().map_or(0, chars),
             },
             Entry::SubSessionReturned { outcome, .. } => match outcome {
                 SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => chars(text),

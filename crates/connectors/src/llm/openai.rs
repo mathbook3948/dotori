@@ -348,9 +348,9 @@ fn turn_items(turn: Turn) -> Vec<Value> {
                 match part {
                     Part::Result(outcome) => {
                         let output = if outcome.failed {
-                            format!("Error: {}", outcome.text)
+                            format!("Error: {}", outcome.shown())
                         } else {
-                            outcome.text
+                            outcome.shown().into_owned()
                         };
                         items.push(json!({
                             "type": "function_call_output",

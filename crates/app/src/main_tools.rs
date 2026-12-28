@@ -17,6 +17,7 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::message::Message;
 use dotori_core::message::Role;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
@@ -547,7 +548,7 @@ impl Toolbox for MainTools {
         }
         if OWNER_TURN_TOOLS.contains(&call.name.as_str()) {
             if let Err(detail) = self.turn.owners() {
-                return Box::pin(async { Err(ToolError { detail }) });
+                return Box::pin(async { Err(ToolError::new(detail)) });
             }
             return self.shared.run(call);
         }
@@ -561,42 +562,37 @@ impl Toolbox for MainTools {
             && let Some(rooms) = self.rooms.clone()
         {
             return Box::pin(async move {
-                let input: Value =
-                    serde_json::from_str(&call.input).map_err(|error| ToolError {
-                        detail: format!("the input is not JSON: {error}"),
-                    })?;
+                let input: Value = serde_json::from_str(&call.input)
+                    .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
                 rooms
                     .run(&call.name, &input)
                     .await
                     .map(ToolOutput::from)
-                    .map_err(|detail| ToolError { detail })
+                    .map_err(ToolError::new)
             });
         }
         if topics::TOOLS.contains(&call.name.as_str())
             && let Some(topic_tools) = self.topics.clone()
         {
             return Box::pin(async move {
-                let input: Value =
-                    serde_json::from_str(&call.input).map_err(|error| ToolError {
-                        detail: format!("the input is not JSON: {error}"),
-                    })?;
+                let input: Value = serde_json::from_str(&call.input)
+                    .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
                 topic_tools
                     .run(&call.name, &input)
                     .await
                     .map(ToolOutput::from)
-                    .map_err(|detail| ToolError { detail })
+                    .map_err(ToolError::new)
             });
         }
         if !OWN_TOOLS.contains(&call.name.as_str()) {
             return self.shared.run(call);
         }
         Box::pin(async move {
-            let input: Value = serde_json::from_str(&call.input).map_err(|error| ToolError {
-                detail: format!("the input is not JSON: {error}"),
-            })?;
+            let input: Value = serde_json::from_str(&call.input)
+                .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
             let done = match call.name.as_str() {
-                ADD_FACT => self.add_fact(&input).await,
-                EDIT_MEMORY => self.edit_memory(&input).await,
+                ADD_FACT => self.add_fact(&input).await.map(Told::happened),
+                EDIT_MEMORY => self.edit_memory(&input).await.map(Told::happened),
                 _ => {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
@@ -606,10 +602,11 @@ impl Toolbox for MainTools {
                     tokio::task::spawn_blocking(move || match call.name.as_str() {
                         EDIT_INSTRUCTIONS => turn
                             .spoke()
-                            .and_then(|_| instructions::edit_told(&settings, &input)),
-                        LIST_ROUTINES => Ok(routines.listed()),
+                            .and_then(|_| instructions::edit_told(&settings, &input))
+                            .map(Told::happened),
+                        LIST_ROUTINES => Ok(Told::happened(routines.listed())),
                         LIST_VAULT => Ok(sites.map_or_else(
-                            || String::from("The vault cannot be read here."),
+                            || Told::happened("The vault cannot be read here."),
                             |sites| sites.listed(),
                         )),
                         _ => turn.spoke().and_then(|_| {
@@ -621,7 +618,7 @@ impl Toolbox for MainTools {
                             if let Some(vault) = vault {
                                 grants::keep_only(&vault, &grants::in_use(&routines)?)?;
                             }
-                            Ok(removed)
+                            Ok(Told::happened(removed))
                         }),
                     })
                     .await
@@ -629,8 +626,7 @@ impl Toolbox for MainTools {
                     .and_then(|done| done)
                 }
             };
-            done.map(ToolOutput::from)
-                .map_err(|detail| ToolError { detail })
+            done.map(ToolOutput::from).map_err(ToolError::new)
         })
     }
 }

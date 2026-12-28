@@ -211,7 +211,7 @@ impl BasicTools {
         matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
     }
 
-    async fn call(&self, call: &ToolCall) -> Result<String, String> {
+    async fn call(&self, call: &ToolCall) -> Result<String, Told> {
         match call.name.as_str() {
             READ_FILE | WRITE_FILE | EDIT_FILE => {
                 let (tools, call) = (self.clone(), call.clone());
@@ -219,8 +219,8 @@ impl BasicTools {
                     .await
                     .map_err(|error| error.to_string())?
             }
-            RUN_SHELL => self.shell(parse(&call.input)?).await,
-            other => Err(format!("{other} is not a basic tool")),
+            RUN_SHELL => Ok(self.shell(parse(&call.input)?).await?),
+            other => Err(Told::from(format!("{other} is not a basic tool"))),
         }
     }
 
@@ -243,7 +243,7 @@ impl BasicTools {
         self.reach.held(opened, real, shown)
     }
 
-    fn file_call(&self, call: &ToolCall) -> Result<String, String> {
+    fn file_call(&self, call: &ToolCall) -> Result<String, Told> {
         match call.name.as_str() {
             READ_FILE => self.read(parse(&call.input)?),
             WRITE_FILE => self.write(parse(&call.input)?),
@@ -251,7 +251,7 @@ impl BasicTools {
         }
     }
 
-    fn contents(path: &Path, file: File) -> Result<Vec<u8>, String> {
+    fn contents(path: &Path, file: File) -> Result<Vec<u8>, Told> {
         let shown = path.display();
         let mut bytes = Vec::new();
         file.take(READ_BYTES + 1)
@@ -260,24 +260,23 @@ impl BasicTools {
         if bytes.len() as u64 > READ_BYTES {
             return Err(
                 Told::happened(format!("{shown} is too large to read or change this way"))
-                    .next("Read or change it with run_shell.")
-                    .text(),
+                    .next("Read or change it with run_shell."),
             );
         }
         Ok(bytes)
     }
 
-    fn unchanged(path: &Path, bytes: &[u8], version: &str) -> Result<(), String> {
+    fn unchanged(path: &Path, bytes: &[u8], version: &str) -> Result<(), Told> {
         if version_of(bytes) == version.trim() {
             return Ok(());
         }
-        Err(format!(
+        Err(Told::from(format!(
             "{} changed since that version, so it is left alone; read it again",
             path.display()
-        ))
+        )))
     }
 
-    fn read(&self, input: ReadInput) -> Result<String, String> {
+    fn read(&self, input: ReadInput) -> Result<String, Told> {
         let path = self.resolve(&input.path)?;
         let shown = path.display();
         let mut file = self.reach.open(&path)?;
@@ -288,18 +287,17 @@ impl BasicTools {
                     "{shown} is a {} document, not a text file",
                     format.name()
                 ))
-                .next(format!("Read it with {READ_DOCUMENT}."))
-                .text());
+                .next(format!("Read it with {READ_DOCUMENT}.")));
             }
             Kind::Other(what) => known = Some(what),
             Kind::Unknown => {}
         }
         let bytes = Self::contents(&path, file)?;
         if bytes.contains(&0) {
-            return Err(match known {
+            return Err(Told::from(match known {
                 Some(what) => format!("{shown} is {what}, not a text file"),
                 None => format!("{shown} is not a text file"),
-            });
+            }));
         }
         let text = String::from_utf8_lossy(&bytes);
         let start = input.offset.unwrap_or(1).max(1);
@@ -335,12 +333,12 @@ impl BasicTools {
         Ok(out)
     }
 
-    fn write(&self, input: WriteInput) -> Result<String, String> {
+    fn write(&self, input: WriteInput) -> Result<String, Told> {
         let (path, real) = self.file(&input.path)?;
         let there = match std::fs::metadata(&real) {
             Ok(_) => true,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(error) => return Err(format!("{}: {error}", path.display())),
+            Err(error) => return Err(Told::from(format!("{}: {error}", path.display()))),
         };
         match (there, &input.version) {
             (true, Some(version)) => {
@@ -348,17 +346,17 @@ impl BasicTools {
                 Self::unchanged(&path, &bytes, version)?;
             }
             (true, None) => {
-                return Err(format!(
+                return Err(Told::from(format!(
                     "{} already exists; read it and give its version to replace it",
                     path.display()
-                ));
+                )));
             }
             (false, Some(_)) => {
-                return Err(format!(
+                return Err(Told::from(format!(
                     "{} is gone since that version, so nothing is written; leave out `version` \
                      to make it anew",
                     path.display()
-                ));
+                )));
             }
             (false, None) => {}
         }
@@ -371,18 +369,17 @@ impl BasicTools {
         ))
     }
 
-    fn edit(&self, input: EditInput) -> Result<String, String> {
+    fn edit(&self, input: EditInput) -> Result<String, Told> {
         let (path, real) = self.file(&input.path)?;
         if input.old.is_empty() {
-            return Err(String::from(
-                "`old` is empty; use write_file for a new file",
-            ));
+            return Err(Told::happened("the text to replace is empty")
+                .next("Use write_file for a new file."));
         }
         let Some(version) = &input.version else {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "`version` is missing; read {} first and give the version it shows",
                 path.display()
-            ));
+            )));
         };
         let bytes = Self::contents(&path, self.reach.open(&path)?)?;
         Self::unchanged(&path, &bytes, version)?;
@@ -392,7 +389,6 @@ impl BasicTools {
                 path.display()
             ))
             .next("Change it with run_shell.")
-            .text()
         })?;
         let crlf = |text: &str| text.replace("\r\n", "\n").replace('\n', "\r\n");
         let (old, new) = if text.contains("\r\n") && !input.old.contains('\r') {
@@ -402,16 +398,16 @@ impl BasicTools {
         };
         let found = text.matches(&old).count();
         if found == 0 {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "`old` is not in {}; read it again and copy the text exactly",
                 path.display()
-            ));
+            )));
         }
         if found > 1 && !input.all {
-            return Err(format!(
+            return Err(Told::from(format!(
                 "`old` appears {found} times in {}; give more of the text around it, or set `all`",
                 path.display()
-            ));
+            )));
         }
         let changed = if input.all {
             text.replace(&old, &new)
@@ -562,7 +558,7 @@ impl Toolbox for WithBasic {
                 .call(&call)
                 .await
                 .map(ToolOutput::from)
-                .map_err(|detail| ToolError { detail })
+                .map_err(ToolError::from)
         })
     }
 }

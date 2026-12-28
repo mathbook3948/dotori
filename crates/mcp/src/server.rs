@@ -38,6 +38,7 @@ use tokio::time;
 
 use crate::Tab;
 use crate::Tool;
+use crate::call_marked;
 
 /// The path the server answers on for the main session. A run with a browser tab of its own,
 /// such as a sub-session, is given the path with its name after a slash.
@@ -471,7 +472,7 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let (text, failed) = match tool.call_in(tab, arguments).await {
+        let (text, failed) = match call_marked(tool.as_ref(), tab, arguments).await {
             Ok(text) => (text, false),
             Err(text) => (text, true),
         };

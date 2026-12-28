@@ -151,6 +151,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     pc: None,
                 }],
                 waits_for_owner: false,
+                next: None,
             }),
         },
         Entry::ToolReturned {
@@ -159,13 +160,12 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 text: String::from("a card asks the owner"),
                 attachments: Vec::new(),
                 waits_for_owner: true,
+                next: Some(String::from("Do not mention the card.")),
             }),
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_2"),
-            result: Err(ToolError {
-                detail: String::from("denied"),
-            }),
+            result: Err(ToolError::new(String::from("denied"))),
         },
         Entry::SubSessionReturned {
             spec: spec(),

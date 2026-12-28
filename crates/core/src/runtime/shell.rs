@@ -355,14 +355,13 @@ impl Shell {
                 self.tasks.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
-                        let result =
-                            match time::timeout(timeout, caught(|| toolbox.run(call))).await {
-                                Ok(Ok(result)) => result,
-                                Ok(Err(detail)) => Err(ToolError { detail }),
-                                Err(_) => Err(ToolError {
-                                    detail: format!("timed out after {timeout:?}"),
-                                }),
-                            };
+                        let result = match time::timeout(timeout, caught(|| toolbox.run(call)))
+                            .await
+                        {
+                            Ok(Ok(result)) => result,
+                            Ok(Err(detail)) => Err(ToolError::new(detail)),
+                            Err(_) => Err(ToolError::new(format!("timed out after {timeout:?}"))),
+                        };
                         let asked_owner = result
                             .as_ref()
                             .is_ok_and(|output| waits || output.waits_for_owner);

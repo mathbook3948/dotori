@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
+use dotori_core::tool::without_tag;
 use jiff::tz::TimeZone;
 use serde_json::value::RawValue;
 
@@ -45,6 +47,7 @@ const LEFT_OUT_AFTER_SUMMARY: &str = "<conversation_left_out>Some of the convers
                                       this summary is not shown either, to keep it short. \
                                       Search memory for it.</conversation_left_out>";
 
+const TOOL_OUTPUT: &str = "tool_output";
 const CLIPPED_AT: usize = 2000;
 const RETOLD_INTRO: &str = "This session starts in the middle of the conversation. Its earlier \
 turns follow, with each call you made and its result. Those calls are done: do not make them again.";
@@ -73,8 +76,25 @@ pub(crate) enum Part {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Outcome {
     pub(crate) id: String,
+    /// The tool that ran and gave this text, or `None` for words of dotori's own.
+    pub(crate) from: Option<String>,
     pub(crate) text: String,
     pub(crate) failed: bool,
+}
+
+impl Outcome {
+    /// The text the model reads. What a tool gave stands inside a tag it cannot close, so nothing
+    /// in it reads as something dotori or the owner said after it.
+    pub(crate) fn shown(&self) -> Cow<'_, str> {
+        match &self.from {
+            Some(from) => Cow::Owned(element(
+                TOOL_OUTPUT,
+                &[("from", from)],
+                &without_tag(&self.text, TOOL_OUTPUT),
+            )),
+            None => Cow::Borrowed(&self.text),
+        }
+    }
 }
 
 /// One reply. `raw` is the provider's own content when the reply came from that provider,
@@ -173,10 +193,17 @@ pub(crate) fn retold(turns: &[Turn]) -> Option<String> {
 /// A tool result as a note, for a model that does not hold the call it answers.
 pub(crate) fn result_note(outcome: &Outcome) -> String {
     let mut attributes = vec![("id", outcome.id.as_str())];
+    if let Some(from) = &outcome.from {
+        attributes.push(("from", from));
+    }
     if outcome.failed {
         attributes.push(("failed", "true"));
     }
     tagged("tool_result", &attributes, &outcome.text)
+}
+
+fn next_note(tool: &str, next: &str) -> String {
+    tagged("next", &[("after", tool)], next)
 }
 
 /// The main conversation as [`build`] writes it, with the summary asked for at its end, so the
@@ -257,6 +284,8 @@ struct Builder {
     turns: Vec<Turn>,
     expected: Vec<String>,
     results: HashMap<String, Outcome>,
+    names: HashMap<String, String>,
+    next: HashMap<String, String>,
     notes: Vec<Part>,
 }
 
@@ -268,10 +297,12 @@ impl Builder {
             }
             Entry::ToolReturned { call, result } => {
                 let id = call.as_str();
-                let (text, failed) = match result {
-                    Ok(output) => (output.text.clone(), false),
-                    Err(error) => (error.detail.clone(), true),
+                let (text, next, failed) = match result {
+                    Ok(output) => (output.text.clone(), &output.next, false),
+                    Err(error) => (error.detail.clone(), &error.next, true),
                 };
+                let from = self.names.get(id).cloned().unwrap_or_default();
+                let next = next.as_ref().map(|next| next_note(&from, next));
                 if self.expected.iter().any(|expected| expected == id)
                     && !self.results.contains_key(id)
                 {
@@ -279,13 +310,22 @@ impl Builder {
                         id.to_owned(),
                         Outcome {
                             id: id.to_owned(),
+                            from: Some(from),
                             text,
                             failed,
                         },
                     );
+                    if let Some(next) = next {
+                        self.next.insert(id.to_owned(), next);
+                    }
                 } else {
+                    let mut attributes = vec![("id", id)];
+                    if !from.is_empty() {
+                        attributes.push(("from", &from));
+                    }
                     self.notes
-                        .push(Part::Note(tagged("late_tool_result", &[("id", id)], &text)));
+                        .push(Part::Note(tagged("late_tool_result", &attributes, &text)));
+                    self.notes.extend(next.map(Part::Note));
                 }
             }
             Entry::Summarized { .. } => {}
@@ -360,6 +400,7 @@ impl Builder {
                 } => {
                     done.push(Outcome {
                         id: id.clone(),
+                        from: None,
                         text: String::from(SAID),
                         failed: false,
                     });
@@ -380,6 +421,7 @@ impl Builder {
                 Action::Delegate(spec) => {
                     done.push(Outcome {
                         id: id.clone(),
+                        from: None,
                         text: String::from(DELEGATED),
                         failed: false,
                     });
@@ -397,6 +439,11 @@ impl Builder {
             };
             calls.push(Use { id, name, input });
         }
+        self.names.extend(
+            calls
+                .iter()
+                .map(|call| (call.id.clone(), call.name.clone())),
+        );
         let mut expected: Vec<String> = calls.iter().map(|call| call.id.clone()).collect();
         let raw = match trace {
             Some(trace) => {
@@ -404,6 +451,7 @@ impl Builder {
                     expected.push(rejected.id.clone());
                     done.push(Outcome {
                         id: rejected.id,
+                        from: None,
                         text: rejected.detail,
                         failed: true,
                     });
@@ -428,18 +476,22 @@ impl Builder {
     }
 
     fn flush(&mut self) {
+        let mut next = Vec::new();
         let mut parts: Vec<Part> = self
             .expected
             .drain(..)
             .map(|id| {
+                next.extend(self.next.remove(&id).map(Part::Note));
                 let outcome = self.results.remove(&id);
                 Part::Result(outcome.unwrap_or(Outcome {
                     id,
+                    from: None,
                     text: String::from(LOST),
                     failed: true,
                 }))
             })
             .collect();
+        parts.append(&mut next);
         parts.append(&mut self.notes);
         if parts.is_empty() {
             return;

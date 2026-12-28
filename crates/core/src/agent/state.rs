@@ -148,9 +148,7 @@ impl AgentState {
             for call in tools {
                 ts.conversation.push(Entry::ToolReturned {
                     call,
-                    result: Err(ToolError {
-                        detail: stopped.clone(),
-                    }),
+                    result: Err(ToolError::new(stopped.clone())),
                 });
             }
             for spec in delegated {

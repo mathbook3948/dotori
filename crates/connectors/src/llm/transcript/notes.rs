@@ -7,6 +7,7 @@ use dotori_core::message::Quote;
 use dotori_core::message::Role;
 use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::tool::Told;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -17,14 +18,19 @@ use super::markup::body;
 use super::markup::clip;
 use super::markup::element;
 use super::markup::tagged;
+use super::next_note;
 
 pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
     match entry {
-        Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => tagged(
-            "decided_call",
-            &[("tool", message.address.place.as_str())],
-            message.content.as_str(),
-        ),
+        Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => {
+            let tool = message.address.place.as_str();
+            let (came, next) = Told::read(message.content.as_str()).into_parts();
+            let decided = tagged("decided_call", &[("tool", tool)], &came);
+            match next {
+                Some(next) => format!("{decided}\n{}", next_note(tool, &next)),
+                None => decided,
+            }
+        }
         Entry::Heard { thread, message } => {
             let role = match message.sender.role {
                 Role::Owner => "owner",

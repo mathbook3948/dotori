@@ -24,9 +24,10 @@ impl Toolbox for NoTools {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            Err(ToolError {
-                detail: format!("there is no tool named `{}`", call.name),
-            })
+            Err(ToolError::new(format!(
+                "there is no tool named `{}`",
+                call.name
+            )))
         })
     }
 }
