@@ -16,6 +16,7 @@ import {
   type VaultList,
   type VaultNote,
 } from "./link";
+import { withoutFact } from "./remembered";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   fakeAddConnector,
@@ -187,7 +188,7 @@ export function fakeLink(
     : SAMPLE_VAULT;
   let connectors: ConnectorList = initialConnectors(pc.bare);
   let memory: MemoryList = pc.bare
-    ? { ...SAMPLE_MEMORY, facts: [] }
+    ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
@@ -717,6 +718,7 @@ export function fakeLink(
         ...memory,
         query: found,
         facts,
+        parts: found === "" ? memory.parts : [],
         empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
       };
       return answer({ kind: "memory", list });
@@ -942,7 +944,7 @@ export function fakeLink(
         memory = {
           ...memory,
           facts: [
-            { id, text: taken.text, learned: taken.when },
+            { id, text: taken.text, learned: taken.when, subject: "" },
             ...memory.facts,
           ],
         };
@@ -950,10 +952,7 @@ export function fakeLink(
       return true;
     },
     forgetFact(id) {
-      memory = {
-        ...memory,
-        facts: memory.facts.filter((row) => row.id !== id),
-      };
+      memory = withoutFact(memory, id);
       return true;
     },
     toScreen(line) {

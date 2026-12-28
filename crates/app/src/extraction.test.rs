@@ -23,6 +23,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_memory::Area;
 use dotori_memory::MemoryConfig;
 
 use super::*;
@@ -972,12 +973,13 @@ async fn a_run_writes_older_facts_again_before_it_reads_records() {
     let asked = model.asked();
     assert_eq!(
         asked.len(),
-        5,
-        "rewording, the records, linking the fact, tidying it, then its one entity alone"
+        6,
+        "rewording, the records, sorting the fact, linking it, tidying it, then its one entity alone"
     );
-    assert_eq!(asked[2].tool.name.as_str(), relinking::TOOL);
-    assert_eq!(asked[3].tool.name.as_str(), tidy::TOOL);
-    assert_eq!(asked[4].tool.name.as_str(), tidy::ENTITY_TOOL);
+    assert_eq!(asked[2].tool.name.as_str(), sorting::TOOL);
+    assert_eq!(asked[3].tool.name.as_str(), relinking::TOOL);
+    assert_eq!(asked[4].tool.name.as_str(), tidy::TOOL);
+    assert_eq!(asked[5].tool.name.as_str(), tidy::ENTITY_TOOL);
     assert_ne!(asked[0].tool.name, TOOL);
     assert!(
         asked[0]
@@ -1655,4 +1657,62 @@ async fn facts_kept_before_are_linked_once_to_what_they_lack() {
     assert_eq!(linking.asked()[0].tool.name, relinking::TOOL);
     let mail = setup.facts("3층").await;
     assert_eq!(mail[0].about, ["누리상사"]);
+}
+
+#[tokio::test]
+async fn facts_are_sorted_once_into_the_parts_of_the_owners_life() {
+    let mut setup = Setup::new();
+    setup.owner("누리상사 다니고 등산 좋아해").await;
+    let extracted = Scripted::answering(json!([
+        { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"] },
+        { "text": "등산을 좋아한다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&extracted).batch().await.expect("read");
+    let sorting = Scripted::new(|request| {
+        let work = request
+            .input
+            .lines()
+            .position(|line| line.contains("누리상사"))
+            .expect("the fact is asked about");
+        Ok(json!({ "facts": [{ "fact": format!("f{work}"), "area": "work" }] }).to_string())
+    });
+    let extraction = setup.extraction(&sorting);
+
+    assert!(extraction.sort().await.expect("sorted"));
+    assert!(!extraction.sort().await.expect("none left"));
+
+    assert_eq!(sorting.asked().len(), 1);
+    let map = setup.memory.latest_map(10).expect("mapped");
+    for fact in map.facts {
+        let work = fact.text.contains("누리상사");
+        assert_eq!(fact.area, Some(if work { Area::Work } else { Area::Other }));
+    }
+}
+
+#[tokio::test]
+async fn sorting_that_keeps_failing_narrows_until_its_first_fact_goes_under_the_others() {
+    let mut setup = Setup::new();
+    setup.owner("누리상사 다니고 등산 좋아해").await;
+    let extracted = Scripted::answering(json!([
+        { "text": "누리상사에서 일한다", "scope": "life", "evidence": ["m1"] },
+        { "text": "등산을 좋아한다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&extracted).batch().await.expect("read");
+    let broken = Scripted::new(|_| Ok(String::from("no answer")));
+    let extraction = setup.extraction(&broken);
+
+    for _ in 0..TRIES_ALONE {
+        assert!(extraction.sort().await.is_err());
+    }
+    assert!(extraction.sort().await.expect("gave up on the first"));
+
+    let sorted: Vec<Area> = setup
+        .memory
+        .latest_map(10)
+        .expect("mapped")
+        .facts
+        .into_iter()
+        .filter_map(|fact| fact.area)
+        .collect();
+    assert_eq!(sorted, [Area::Other]);
 }

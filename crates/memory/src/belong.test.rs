@@ -286,9 +286,16 @@ async fn a_whole_with_no_fact_shown_is_on_the_map_with_its_part() {
     let (memory, _) = work().await;
     tied(&memory, part("플랫폼 2팀"), "해솔전자", true).await;
 
-    let map = memory
-        .map_around(&id_of(&memory, "플랫폼 2팀"), 5)
-        .expect("mapped");
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    memory
+        .add_fact(about(
+            "플랫폼 2팀 자리는 창가다",
+            &[named("organization", "플랫폼 2팀")],
+        ))
+        .await
+        .expect("added");
+
+    let map = memory.latest_map(1).expect("mapped");
 
     assert_eq!(map.facts.len(), 1);
     let mut names: Vec<&str> = map

@@ -2118,6 +2118,7 @@ impl Keeping for Shelf {
             id: String::from("f1"),
             text: String::from("Mina likes tea"),
             learned: String::from("2026-12-01"),
+            subject: String::new(),
         }];
         MemoryList {
             query: query.to_owned(),

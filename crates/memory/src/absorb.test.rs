@@ -578,13 +578,6 @@ async fn a_fact_whose_time_passed_reads_as_ended_before_it_is_swept() {
     assert_eq!(detail.fact.valid_to_ms, Some(9_000));
     assert!(detail.passed, "it can be kept already");
     assert!(memory.latest_map(10).expect("mapped").facts.is_empty());
-    assert!(
-        memory
-            .map_of(std::slice::from_ref(&plan))
-            .expect("mapped")
-            .facts
-            .is_empty()
-    );
     assert_eq!(memory.overview().expect("counted").live_facts, 0);
 
     assert!(memory.split_fact(&plan).expect("kept"));

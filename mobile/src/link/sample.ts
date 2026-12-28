@@ -13,10 +13,13 @@ import type {
   ConnectorList,
   ConnectorPreset,
   FactPage,
+  FactRow,
   Figure,
   FormAsk,
   Hinted,
   MemoryList,
+  MemoryPart,
+  MemorySection,
   RoutineList,
   Run,
   SettingsOption,
@@ -789,29 +792,100 @@ export const SAMPLE_SKILL: SkillPage = {
   ],
 };
 
+const SAMPLE_FACT_ROWS: readonly FactRow[] = [
+  {
+    id: "f5",
+    text: "민아는 따뜻한 보리차를 좋아한다",
+    learned: "오늘",
+    subject: "민아",
+  },
+  {
+    id: "f4",
+    text: "치과 예약은 금요일 오전 10시 30분",
+    learned: "오늘",
+    subject: "",
+  },
+  { id: "f3", text: "회사는 판교로 옮겼다", learned: "어제", subject: "회사" },
+  { id: "f0", text: "회사는 역삼에 있다", learned: "어제", subject: "회사" },
+  {
+    id: "f2",
+    text: "주말마다 한강에서 자전거를 탄다",
+    learned: "12월 17일",
+    subject: "",
+  },
+  {
+    id: "f1",
+    text: "고양이 이름은 호두",
+    learned: "12월 17일",
+    subject: "호두",
+  },
+];
+
+const SAMPLE_PARTS: readonly MemoryPart[] = [
+  {
+    id: "recent",
+    name: "최근",
+    about: "오늘 2개, 어제 2개",
+    count: null,
+    sections: [
+      sampleSection("day-0", "day", "오늘", ["f5", "f4"]),
+      sampleSection("day-1", "day", "어제", ["f3", "f0"]),
+      sampleSection("day-2", "day", "12월 17일", ["f2", "f1"]),
+    ],
+  },
+  {
+    id: "work",
+    name: "일",
+    about: "회사",
+    count: 2,
+    sections: [
+      {
+        ...sampleSection("e1", "organization", "회사", ["f3", "f0"]),
+        caption: "판교",
+      },
+    ],
+  },
+  {
+    id: "people",
+    name: "사람",
+    about: "",
+    count: 1,
+    sections: [sampleSection("rest", "rest", "", ["f5"])],
+  },
+  {
+    id: "life",
+    name: "생활",
+    about: "호두",
+    count: 3,
+    sections: [
+      sampleSection("e2", "thing", "호두", ["f1"]),
+      sampleSection("rest", "rest", "그 밖", ["f4", "f2"]),
+    ],
+  },
+];
+
+function sampleSection(
+  id: string,
+  kind: string,
+  name: string,
+  facts: readonly string[],
+): MemorySection {
+  const wanted = new Set(facts);
+  return {
+    id,
+    kind,
+    name,
+    caption: "",
+    facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map(
+      (row) => (kind === "day" ? row : { ...row, subject: "" }),
+    ),
+  };
+}
+
 export const SAMPLE_MEMORY: MemoryList = {
   query: "",
-  overview: "기록 9개에서 알게 된 기억 6개를 보관하고 있어요",
-  facts: [
-    {
-      id: "f5",
-      text: "민아는 따뜻한 보리차를 좋아한다",
-      learned: "2026-12-19",
-    },
-    {
-      id: "f4",
-      text: "치과 예약은 금요일 오전 10시 30분",
-      learned: "2026-12-19",
-    },
-    { id: "f3", text: "회사는 판교로 옮겼다", learned: "2026-12-19" },
-    { id: "f0", text: "회사는 역삼에 있다", learned: "2026-12-19" },
-    {
-      id: "f2",
-      text: "주말마다 한강에서 자전거를 탄다",
-      learned: "2026-12-19",
-    },
-    { id: "f1", text: "고양이 이름은 호두", learned: "2026-12-19" },
-  ],
+  facts: SAMPLE_FACT_ROWS,
+  parts: SAMPLE_PARTS,
   empty: { id: "empty", title: "아직 기억이 없어요", hint: "" },
   failed: null,
 };
@@ -828,19 +902,19 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
     {
       id: "f3",
       text: "회사는 판교로 옮겼다",
-      learned: "2026-12-19",
+      learned: "12월 19일",
       heard: [
         {
           id: "r3",
           text: "다음 달부터 판교 사무실로 출근해",
           channel: "telegram",
-          at: "2025-12-10 00:12",
+          at: "12월 10일 오전 12:12",
         },
         {
           id: "r4",
           text: "판교로 옮기고 나서 출근이 30분 줄었어",
           channel: null,
-          at: "2025-12-18 12:40",
+          at: "12월 18일 오후 12:40",
         },
       ],
       around: [
@@ -848,7 +922,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "0:f0",
           label: "이전 기억",
           text: "회사는 역삼에 있다",
-          when: "2025-03-02 ~ 2025-12-10",
+          when: "3월 2일 ~ 12월 10일",
           opens: "f0",
           undo: null,
         },
@@ -856,7 +930,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "1:f6",
           label: "합친 기억",
           text: "판교 사무실로 출근한다",
-          when: "2025-12-18",
+          when: "12월 18일",
           opens: null,
           undo: { fact: "f6", label: "분리" },
         },
@@ -868,13 +942,13 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
     {
       id: "f0",
       text: "회사는 역삼에 있다",
-      learned: "2026-12-19",
+      learned: "12월 19일",
       heard: [
         {
           id: "r0",
           text: "역삼역 앞 회사까지 걸어서 10분이야",
           channel: null,
-          at: "2025-12-09 23:30",
+          at: "12월 9일 오후 11:30",
         },
       ],
       around: [
@@ -882,7 +956,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "0:f3",
           label: "새 기억",
           text: "회사는 판교로 옮겼다",
-          when: "2025-12-10",
+          when: "12월 10일",
           opens: "f3",
           undo: null,
         },

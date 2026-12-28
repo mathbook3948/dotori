@@ -5,8 +5,6 @@ use crate::identity;
 pub(crate) struct Memory {
     /// The name of the page.
     pub(crate) title: &'static str,
-    /// What the memory part holds, naming the assistant.
-    pub(crate) about: fn() -> String,
     pub(crate) search: &'static str,
     /// The title of the part while it remembers nothing.
     pub(crate) empty: &'static str,
@@ -42,25 +40,23 @@ pub(crate) struct Memory {
     pub(crate) erase: &'static str,
     /// What the memory part says it holds, given its records and facts.
     pub(crate) overview: fn(u64, u64) -> String,
-    /// The names of the memory table's columns: the fact, and the day dotori learned it.
-    pub(crate) fact_column: &'static str,
-    pub(crate) learned_column: &'static str,
-    /// The tooltips of the buttons that show the memory as a list or as a map.
-    pub(crate) as_list: &'static str,
-    pub(crate) as_map: &'static str,
-    /// The owner, in the middle of the map.
-    pub(crate) me: &'static str,
-    /// Where the owner's PCs meet on the map.
-    pub(crate) pcs: &'static str,
-    /// The tooltip of the map's button that brings the whole graph into view.
-    pub(crate) fit: &'static str,
-    /// The tooltip of the button that closes a fact on the map.
-    pub(crate) close_fact: &'static str,
+    /// The page of the newest facts.
+    pub(crate) recent: &'static str,
+    /// The names of the parts of the owner's life.
+    pub(crate) work: &'static str,
+    pub(crate) projects: &'static str,
+    pub(crate) people: &'static str,
+    pub(crate) life: &'static str,
+    pub(crate) money: &'static str,
+    pub(crate) devices: &'static str,
+    /// What is in none of those parts, and the facts of a part that share no heading.
+    pub(crate) other: &'static str,
+    /// How many facts dotori learned on a day, given the day's name.
+    pub(crate) learned_on: fn(&str, usize) -> String,
 }
 
 pub(crate) const KOREAN: Memory = Memory {
     title: "기억",
-    about: || String::from("대화에서 알게 된 내용이에요"),
     search: "기억 검색",
     empty: "아직 기억이 없어요",
     empty_hint: "대화하면서 알게 된 내용을 여기에 모아 둘게요",
@@ -79,14 +75,15 @@ pub(crate) const KOREAN: Memory = Memory {
     members: "구성원",
     erase_title: "이 기억을 삭제할까요?",
     erase: "삭제",
-    fact_column: "기억",
-    learned_column: "알게 된 날",
-    as_list: "목록으로 보기",
-    as_map: "그래프로 보기",
-    me: "나",
-    pcs: "PC",
-    fit: "한눈에 보기",
-    close_fact: "닫기",
+    recent: "최근",
+    work: "일",
+    projects: "프로젝트",
+    people: "사람",
+    life: "생활",
+    money: "돈",
+    devices: "기기와 계정",
+    other: "그 밖",
+    learned_on: |day, facts| format!("{day} {facts}개"),
     overview: |records, facts| {
         if records == 0 {
             String::from("아직 읽은 기록이 없어요")
@@ -104,7 +101,6 @@ pub(crate) const KOREAN: Memory = Memory {
 
 pub(crate) const ENGLISH: Memory = Memory {
     title: "Memory",
-    about: || format!("What {} learned from your conversations.", identity::name()),
     search: "Search memory",
     empty: "Nothing remembered yet",
     empty_hint: "What I learn from our chats gathers here.",
@@ -123,14 +119,15 @@ pub(crate) const ENGLISH: Memory = Memory {
     members: "Members",
     erase_title: "Delete this memory?",
     erase: "Delete",
-    fact_column: "Memory",
-    learned_column: "Learned",
-    as_list: "Show as a list",
-    as_map: "Show as a graph",
-    me: "Me",
-    pcs: "PCs",
-    fit: "Fit to view",
-    close_fact: "Close",
+    recent: "Recent",
+    work: "Work",
+    projects: "Projects",
+    people: "People",
+    life: "Life",
+    money: "Money",
+    devices: "Devices",
+    other: "Other",
+    learned_on: |day, facts| format!("{day} {facts}"),
     overview: |records, facts| {
         if records == 0 {
             String::from("No records read yet.")

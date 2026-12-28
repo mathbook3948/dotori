@@ -107,15 +107,7 @@ async fn the_map_holds_facts_that_still_hold_with_what_they_name() {
         texts(&memory.latest_map(1).expect("mapped")),
         ["민지는 부산에 산다"]
     );
-
-    let around = memory.map_around(&minji_id, 10).expect("mapped");
-    assert_eq!(texts(&around), ["민지는 부산에 산다"]);
-
-    let of = memory
-        .map_of(&[coffee.clone(), seoul, busan])
-        .expect("mapped");
-    assert_eq!(texts(&of), ["커피는 아이스로 마신다", "민지는 부산에 산다"]);
-    assert_eq!(memory.map_of(&[]).expect("mapped"), MemoryMap::default());
+    assert_eq!(memory.latest_map(0).expect("mapped"), MemoryMap::default());
 }
 
 #[tokio::test]

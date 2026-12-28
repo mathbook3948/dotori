@@ -6,6 +6,7 @@
 mod absorb;
 mod alias;
 mod analyzer;
+mod area;
 mod belong;
 mod chunks;
 mod dictionary;
@@ -38,6 +39,7 @@ pub use absorb::Tidying;
 pub use alias::EntityCard;
 pub use alias::EntityTidying;
 use analyzer::Analyzer;
+pub use area::Area;
 pub use belong::Belonging;
 pub use belong::Called;
 pub use belong::GROUP;

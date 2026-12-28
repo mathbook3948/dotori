@@ -1,17 +1,18 @@
 //! The memory as a map: facts that still hold, the people, places and things they name, and
 //! which fact names which. A fact that names nothing is about the owner, who is never an
-//! entity, so the map leaves the owner to whoever draws it. An entity named the way the raw
-//! record names one of the owner's PCs is marked as a PC, so whoever draws it can gather them,
+//! entity. An entity named the way the raw record names one of the owner's PCs is marked as a PC,
 //! and each entity carries the groups it is in. What an entity or a group on the map is a part of
-//! is on the map too, whether or not a fact shown names it, so the two can be drawn tied.
+//! is on the map too, whether or not a fact on it names it, so the part can be read under it.
 
 use rhizodb::Parameters;
 
+use super::Area;
 use super::Memory;
 use super::belong;
 use super::belong::Tie;
 use super::graph;
 use super::graph::Graph;
+use super::graph::int;
 use super::graph::text;
 
 /// A fact on the map.
@@ -19,6 +20,9 @@ use super::graph::text;
 pub struct MapFact {
     pub id: String,
     pub text: String,
+    /// The part of the owner's life it is in, once it was sorted.
+    pub area: Option<Area>,
+    pub created_ms: i64,
 }
 
 /// A person, place or thing on the map.
@@ -78,50 +82,18 @@ pub struct MemoryMap {
 impl Memory {
     /// The `limit` facts learned most recently that still hold, newest first, on a map.
     pub fn latest_map(&self, limit: u64) -> Result<MemoryMap, String> {
-        self.map_from(
+        let mut state = self.lock();
+        let Some(graph) = self.caught_up(&mut state)? else {
+            return Ok(MemoryMap::default());
+        };
+        let ids = graph::ids(&graph.execute(
             concat!(
                 "MATCH (f:Fact) WHERE ",
                 graph::live!(),
                 " RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
             ),
-            Parameters::from([("count", graph::count_value(limit)), graph::now()]),
-        )
-    }
-
-    /// The `limit` newest facts that still hold and name the entity `id`, on a map.
-    pub fn map_around(&self, id: &str, limit: u64) -> Result<MemoryMap, String> {
-        self.map_from(
-            concat!(
-                "MATCH (f:Fact)-->(e:Entity {id: $id}) WHERE ",
-                graph::live!(),
-                " WITH DISTINCT f RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
-            ),
-            Parameters::from([
-                ("id", rhizodb::Value::from(id)),
-                ("count", graph::count_value(limit)),
-                graph::now(),
-            ]),
-        )
-    }
-
-    /// The facts numbered `ids` that still hold, in that order, on a map.
-    pub fn map_of(&self, ids: &[String]) -> Result<MemoryMap, String> {
-        self.map_from(
-            concat!(
-                "UNWIND $ids AS id MATCH (f:Fact {id: id}) WHERE ",
-                graph::live!(),
-                " RETURN f.id"
-            ),
-            Parameters::from([("ids", graph::strings(ids)), graph::now()]),
-        )
-    }
-
-    fn map_from(&self, query: &str, parameters: Parameters) -> Result<MemoryMap, String> {
-        let mut state = self.lock();
-        let Some(graph) = self.caught_up(&mut state)? else {
-            return Ok(MemoryMap::default());
-        };
-        let ids = graph::ids(&graph.execute(query, &parameters)?)?;
+            &Parameters::from([("count", graph::count_value(limit)), graph::now()]),
+        )?)?;
         if ids.is_empty() {
             return Ok(MemoryMap::default());
         }
@@ -132,7 +104,7 @@ impl Memory {
 fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
     let held = Parameters::from([("ids", graph::strings(ids))]);
     let found = graph.execute(
-        "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id, f.text",
+        "MATCH (f:Fact) WHERE f.id IN $ids RETURN f.id, f.text, f.area, f.created_ms",
         &held,
     )?;
     let mut facts: Vec<MapFact> = found
@@ -142,6 +114,8 @@ fn map(graph: &Graph, ids: &[String]) -> Result<MemoryMap, String> {
             Some(MapFact {
                 id: text(&row[0])?,
                 text: text(&row[1])?,
+                area: text(&row[2]).and_then(|name| Area::named(&name)),
+                created_ms: int(&row[3])?,
             })
         })
         .collect();
