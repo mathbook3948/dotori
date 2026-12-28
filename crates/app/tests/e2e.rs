@@ -1183,10 +1183,12 @@ async fn a_pc_that_starts_apart_does_not_run_a_routine_the_other_pc_ran_while_it
     assert_eq!(runs_by(&first), ran);
 }
 
-/// A command that writes a line to a file in `home` each time it runs, and then takes `seconds`.
+/// A command that writes a line to a file beside `home` each time it runs, and then takes
+/// `seconds`. Commands do not see `home` itself.
 #[cfg(unix)]
 fn counted(home: &Path, seconds: u32) -> (PathBuf, String) {
-    let ran = home.join("ran.txt");
+    let ran = home.with_extension("ran");
+    let _ = std::fs::remove_file(&ran);
     let command = format!("echo ran >> '{}'; sleep {seconds}", ran.display());
     (ran, command)
 }
