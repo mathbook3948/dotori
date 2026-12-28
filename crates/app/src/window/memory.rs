@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use dotori_memory::Area;
 use dotori_memory::FactDetail;
+use dotori_memory::Mark;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
 use gpui::App;
@@ -108,6 +109,7 @@ impl gpui::EventEmitter<SplitGroupName> for MemoryView {}
 pub(crate) struct MemoryView {
     memory: Arc<Memory>,
     can_forget: bool,
+    mark: Option<Mark>,
     book: Book,
     shown: Shown,
     found: Option<Vec<Noted>>,
@@ -190,8 +192,18 @@ impl MemoryView {
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
+                let Ok(memory) = view.update(cx, |view, _| {
+                    (view.in_front && !view.loading).then(|| Arc::clone(&view.memory))
+                }) else {
+                    return;
+                };
+                let Some(memory) = memory else {
+                    continue;
+                };
+                let mark = cx.background_spawn(async move { memory.mark().ok() }).await;
                 let keep = view.update(cx, |view, cx| {
-                    if view.in_front && !view.loading {
+                    let moved = mark.is_none() || view.mark != mark;
+                    if moved && view.in_front && !view.loading {
                         view.reload(cx);
                     }
                 });
@@ -204,6 +216,7 @@ impl MemoryView {
         let mut view = Self {
             memory,
             can_forget,
+            mark: None,
             book: Book::default(),
             shown: Area::named(part).map_or(Shown::Recent, Shown::Of),
             found: None,
@@ -257,6 +270,7 @@ impl MemoryView {
                     Err(error) => {
                         eprintln!("dotori: memory view: {error}");
                         view.failed = Some(SharedString::from(words().memory.failed));
+                        view.mark = None;
                         view.book = Book::default();
                         view.found = None;
                         view.aside = None;
@@ -270,7 +284,19 @@ impl MemoryView {
     }
 
     fn take(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
-        let Loaded { book, found, ended } = loaded;
+        let Loaded {
+            mark,
+            book,
+            found,
+            ended,
+        } = loaded;
+        let left = self.open.get().and_then(|open| {
+            let ids: Vec<&str> = self.listed().map(|fact| fact.id.as_str()).collect();
+            let at = ids.iter().position(|id| *id == open.id)?;
+            let after = at.checked_sub(1).map(|before| ids[before].to_owned());
+            Some((open.id.clone(), after))
+        });
+        self.mark = mark;
         self.loaded = true;
         self.book = book;
         self.found = found;
@@ -287,11 +313,13 @@ impl MemoryView {
             }
             Some(Wanted::Fact(id)) => self.open_wanted(id, ended, cx),
             None => {
-                if let Some(aside) = &mut self.aside {
-                    match ended {
-                        Some(fact) => aside.fact = fact,
-                        None => self.aside = None,
-                    }
+                let held = self.aside.take().map(|aside| (aside.fact.id, aside.after));
+                if let Some((id, after)) = held.or(left)
+                    && !self.lists(&id)
+                {
+                    self.aside = ended
+                        .or_else(|| self.book.fact(&id).cloned())
+                        .map(|fact| Aside { after, fact });
                 }
             }
         }
@@ -590,6 +618,7 @@ impl Render for MemoryView {
 }
 
 struct Loaded {
+    mark: Option<Mark>,
     book: Book,
     found: Option<Vec<Noted>>,
     ended: Option<Noted>,
@@ -597,6 +626,7 @@ struct Loaded {
 
 impl Loaded {
     fn read(memory: &Memory, query: &str, kept: Option<String>) -> Result<Self, String> {
+        let mark = memory.mark().ok();
         let map = memory.whole_map()?;
         let book = Book::of(&map);
         let found = if query.is_empty() {
@@ -611,7 +641,12 @@ impl Loaded {
                 .map(|detail| Noted::from(&detail.fact)),
             _ => None,
         };
-        Ok(Self { book, found, ended })
+        Ok(Self {
+            mark,
+            book,
+            found,
+            ended,
+        })
     }
 }
 

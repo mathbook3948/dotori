@@ -337,26 +337,97 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn refreshed(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
+    cx.run_until_parked();
+}
+
+fn sort_into(
+    home: &Home,
+    id: &str,
+    area: Area,
+    view: &Entity<MemoryView>,
+    cx: &mut VisualTestContext,
+) {
+    let elsewhere = Home {
+        root: home.root.join("elsewhere"),
+    };
+    view.update(cx, |view, cx| view.memory = shared(&elsewhere, cx));
+    cx.update(|_, cx| cx.default_global::<Shared>().0.clear());
+    let writer = Memory::new(MemoryConfig {
+        record: home.record(),
+        graph: home.graph(),
+        dictionaries: home.dictionaries(),
+        embedding: None,
+        follows: false,
+        read_only: false,
+    });
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(writer.sort_facts(vec![(id.to_owned(), area)]))
+        .expect("sorted");
+    drop(writer);
+    view.update(cx, |view, cx| view.memory = shared(home, cx));
+}
+
 #[gpui::test]
-fn the_screen_refreshes_while_shown_and_stops_when_hidden(cx: &mut TestAppContext) {
-    let (home, _id, root) = seeded("refresh");
+fn a_fact_sorted_while_it_is_read_stays_open_where_it_was(cx: &mut TestAppContext) {
+    let (home, _, root) = sorted("sorted-open");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.turn(Shown::Of(Area::Other), cx));
+    cx.run_until_parked();
+    let (before, id) = view.read_with(cx, |view, _| {
+        let mut listed = view.listed().map(|fact| fact.id.clone());
+        (
+            listed.next().expect("the first"),
+            listed.next().expect("the second"),
+        )
+    });
+    view.update(cx, |view, cx| view.choose(id.clone(), cx));
+    cx.run_until_parked();
+
+    sort_into(&home, &id, Area::People, &view, cx);
+    refreshed(cx);
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.shown, Shown::Of(Area::Other));
+        assert_eq!(view.book.area_of(&id), Some(Area::People));
+        assert_eq!(view.opened(), Some(id.as_str()));
+        let aside = view.aside.as_ref().expect("kept in its place");
+        assert_eq!(aside.after.as_deref(), Some(before.as_str()));
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_screen_reads_again_only_what_changed_while_it_is_shown(cx: &mut TestAppContext) {
+    let (home, id, root) = seeded("refresh");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, false, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     let before = view.read_with(cx, |view, _| view.load_seq);
 
-    cx.executor()
-        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
-    cx.run_until_parked();
+    refreshed(cx);
+    refreshed(cx);
+    let same = view.read_with(cx, |view, _| view.load_seq);
+    assert_eq!(same, before, "nothing changed, so nothing is read");
+
+    sort_into(&home, &id, Area::People, &view, cx);
+    refreshed(cx);
     let after = view.read_with(cx, |view, _| view.load_seq);
-    assert!(after > before, "the screen reads the graph again");
+    assert_eq!(after, before + 1, "the screen reads the graph again");
 
     view.update(cx, |view, cx| view.set_shown(false, cx));
+    sort_into(&home, &id, Area::Life, &view, cx);
     let hidden = view.read_with(cx, |view, _| view.load_seq);
-    cx.executor()
-        .advance_clock(REFRESH + std::time::Duration::from_millis(16));
-    cx.run_until_parked();
+    refreshed(cx);
     let still = view.read_with(cx, |view, _| view.load_seq);
     assert_eq!(still, hidden, "a hidden screen does not read");
     let _ = std::fs::remove_dir_all(&root);

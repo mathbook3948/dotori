@@ -171,6 +171,14 @@ impl Book {
         self.chapters.iter().find(|chapter| chapter.area == area)
     }
 
+    /// The fact `id`, if the book has it.
+    pub(crate) fn fact(&self, id: &str) -> Option<&Noted> {
+        self.chapters
+            .iter()
+            .flat_map(Chapter::facts)
+            .find(|fact| fact.id == id)
+    }
+
     /// The part of the owner's life the fact `id` is in, if the book has it.
     pub(crate) fn area_of(&self, id: &str) -> Option<Area> {
         self.chapters
