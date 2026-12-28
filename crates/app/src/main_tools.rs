@@ -424,9 +424,10 @@ fn edit_instructions_description(language: Language) -> String {
     format!(
         "Changes the owner's instructions when the owner asks for a lasting change in how you \
          answer or work, such as which channel a kind of work goes to, or to drop something they \
-         told you to keep. Give the exact part to change as `from` and what it becomes as `to`. Write `to` in {language}; keep a name or a phrase the \
-         owner asked for exactly as they gave it. Leave `to` empty to remove that part, with its line break when a whole \
-         line goes. Leave `from` empty to add `to` after what is already there.",
+         told you to keep. Give the exact part to change as `from` and what it becomes as `to`. \
+         Write `to` in {language}; keep a name or a phrase the owner asked for exactly as they \
+         gave it. Leave `to` empty to remove that part, with its line break when a whole line \
+         goes. Leave `from` empty to add `to` after what is already there.",
         language = language.english_name()
     )
 }

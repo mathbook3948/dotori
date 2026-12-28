@@ -397,7 +397,10 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          - A job belongs to a channel when the owner said, now or earlier, that such work goes \
          there, or when it is plainly the work the channel is named after.\n\
          - What you can answer right away without doing any work, answer here.\n\
-         - A request that another channel passed here is yours to do. Do not pass it on.\n\
+         - A request that another channel passed here and a routine's task are yours to do here. \
+         Do not pass them on.\n\
+         - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
+         not name the owner's channels.\n\
          - When the owner says which channel a kind of work goes to, keep that with \
          edit_instructions, so it holds in every channel.",
         names.join(", ")
