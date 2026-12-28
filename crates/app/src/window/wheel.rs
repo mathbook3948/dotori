@@ -23,16 +23,23 @@ use std::ops::Deref;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gpui::Along;
 use gpui::AnyElement;
 use gpui::App;
+use gpui::AvailableSpace;
+use gpui::Axis;
 use gpui::Bounds;
 use gpui::DispatchPhase;
 use gpui::Div;
+use gpui::Element;
 use gpui::ElementId;
 use gpui::EntityId;
+use gpui::GlobalElementId;
 use gpui::Hitbox;
 use gpui::HitboxBehavior;
+use gpui::InspectorElementId;
 use gpui::Interactivity;
+use gpui::LayoutId;
 use gpui::ListOffset;
 use gpui::ListState;
 use gpui::MouseButton;
@@ -45,6 +52,7 @@ use gpui::ScrollDelta;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
 use gpui::Stateful;
+use gpui::Style;
 use gpui::StyleRefinement;
 use gpui::Window;
 use gpui::canvas;
@@ -52,6 +60,7 @@ use gpui::div;
 use gpui::fill;
 use gpui::point;
 use gpui::prelude::*;
+use gpui::size;
 
 use crate::window::motion::WHEEL;
 use crate::window::motion::now;
@@ -66,13 +75,16 @@ const BAR_TRACK: f32 = 14.;
 pub(crate) const ROUNDING_SLACK: Pixels = px(1.);
 const SMALLEST_STEP: Pixels = px(1.);
 
-/// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the top
-/// down to minus the farthest it can go.
+/// Where a scrolled part is, in the terms of a scrolled box: the offset runs from zero at the start
+/// of its axis, its top or its left, to minus the farthest it can go.
 pub(crate) trait Scrolled: Clone + 'static {
+    /// The way the part scrolls.
+    const AXIS: Axis;
+
     fn offset(&self) -> Point<Pixels>;
     fn bounds(&self) -> Bounds<Pixels>;
 
-    /// Moves the part `by` toward its top, or away from it when negative, as far as the part
+    /// Moves the part `by` toward its start, or away from it when negative, as far as the part
     /// knows it reaches, and gives how far it moved.
     fn scroll_by(&self, by: Pixels) -> Pixels;
 
@@ -84,8 +96,12 @@ pub(crate) trait Scrolled: Clone + 'static {
     fn go_to(&self, at: f32);
 }
 
-fn reach(handle: &ScrollHandle) -> Pixels {
-    let farthest = ScrollHandle::max_offset(handle).height;
+/// A scrolled box that goes from side to side.
+#[derive(Clone)]
+pub(crate) struct Sideways(ScrollHandle);
+
+fn reach(handle: &ScrollHandle, axis: Axis) -> Pixels {
+    let farthest = handle.max_offset().along(axis);
     if farthest < ROUNDING_SLACK {
         px(0.)
     } else {
@@ -93,7 +109,32 @@ fn reach(handle: &ScrollHandle) -> Pixels {
     }
 }
 
+fn move_box(handle: &ScrollHandle, axis: Axis, by: Pixels) -> Pixels {
+    let before = handle.offset();
+    let after = before.apply_along(axis, |at| (at + by).clamp(-reach(handle, axis), px(0.)));
+    handle.set_offset(after);
+    after.along(axis) - before.along(axis)
+}
+
+fn box_span(handle: &ScrollHandle, axis: Axis) -> Option<(f32, f32)> {
+    let shown = handle.bounds().size.along(axis);
+    let whole = reach(handle, axis) + shown;
+    (whole > shown && shown > px(0.)).then(|| {
+        let start = -handle.offset().along(axis) / whole;
+        (start, shown / whole)
+    })
+}
+
+fn send_box(handle: &ScrollHandle, axis: Axis, at: f32) {
+    let shown = handle.bounds().size.along(axis);
+    let farthest = reach(handle, axis);
+    let to = ((farthest + shown) * at).clamp(px(0.), farthest);
+    handle.set_offset(handle.offset().apply_along(axis, |_| -to));
+}
+
 impl Scrolled for ScrollHandle {
+    const AXIS: Axis = Axis::Vertical;
+
     fn offset(&self) -> Point<Pixels> {
         ScrollHandle::offset(self)
     }
@@ -103,30 +144,45 @@ impl Scrolled for ScrollHandle {
     }
 
     fn scroll_by(&self, by: Pixels) -> Pixels {
-        let offset = ScrollHandle::offset(self);
-        let y = (offset.y + by).clamp(-reach(self), px(0.));
-        ScrollHandle::set_offset(self, point(offset.x, y));
-        y - offset.y
+        move_box(self, Self::AXIS, by)
     }
 
     fn span(&self) -> Option<(f32, f32)> {
-        let shown = ScrollHandle::bounds(self).size.height;
-        let whole = reach(self) + shown;
-        (whole > shown && shown > px(0.)).then(|| {
-            let start = -ScrollHandle::offset(self).y / whole;
-            (start, shown / whole)
-        })
+        box_span(self, Self::AXIS)
     }
 
     fn go_to(&self, at: f32) {
-        let shown = ScrollHandle::bounds(self).size.height;
-        let farthest = reach(self);
-        let y = ((farthest + shown) * at).clamp(px(0.), farthest);
-        ScrollHandle::set_offset(self, point(ScrollHandle::offset(self).x, -y));
+        send_box(self, Self::AXIS, at);
+    }
+}
+
+impl Scrolled for Sideways {
+    const AXIS: Axis = Axis::Horizontal;
+
+    fn offset(&self) -> Point<Pixels> {
+        self.0.offset()
+    }
+
+    fn bounds(&self) -> Bounds<Pixels> {
+        self.0.bounds()
+    }
+
+    fn scroll_by(&self, by: Pixels) -> Pixels {
+        move_box(&self.0, Self::AXIS, by)
+    }
+
+    fn span(&self) -> Option<(f32, f32)> {
+        box_span(&self.0, Self::AXIS)
+    }
+
+    fn go_to(&self, at: f32) {
+        send_box(&self.0, Self::AXIS, at);
     }
 }
 
 impl Scrolled for ListState {
+    const AXIS: Axis = Axis::Vertical;
+
     fn offset(&self) -> Point<Pixels> {
         self.scroll_px_offset_for_scrollbar()
     }
@@ -213,7 +269,7 @@ pub(crate) struct Wheel<S: Scrolled> {
     held: Rc<Cell<Option<Pixels>>>,
 }
 
-/// Where a part's bar runs: down the bounds the bar is laid out in, or down the right edge of
+/// Where a part's bar runs: along the bounds the bar is laid out in, or along the far edge of
 /// the part itself, for a bar that scrolls with the part's children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Track {
@@ -231,6 +287,22 @@ struct Bar {
 impl Wheel<ScrollHandle> {
     pub(crate) fn new() -> Self {
         Self::over(ScrollHandle::new())
+    }
+}
+
+impl Wheel<Sideways> {
+    pub(crate) fn sideways() -> Self {
+        Self::over(Sideways(ScrollHandle::new()))
+    }
+
+    /// The bar of a part whose children take `needs` across, for the place right under the part,
+    /// as wide as the part. It takes room of its own only where the children reach past the part,
+    /// so it never covers them and a part that fits has no gap under it.
+    pub(crate) fn bar_below(&self, needs: Pixels) -> Div {
+        div()
+            .relative()
+            .child(BarRoom { needs })
+            .child(self.bar(Track::Own))
     }
 }
 
@@ -266,34 +338,40 @@ impl<S: Scrolled> Wheel<S> {
         .absolute()
         .top_0()
         .right_0()
-        .map(|bar| match track {
-            Track::Own => bar.h_full().w(px(BAR_TRACK)),
-            Track::Part => bar.size_0(),
+        .map(|bar| match (track, S::AXIS) {
+            (Track::Own, Axis::Vertical) => bar.h_full().w(px(BAR_TRACK)),
+            (Track::Own, Axis::Horizontal) => bar.size_full(),
+            (Track::Part, _) => bar.size_0(),
         })
     }
 
     fn measure(&self, track: Track, bounds: Bounds<Pixels>, window: &mut Window) -> Option<Bar> {
+        let (along, across) = (S::AXIS, S::AXIS.invert());
         let track = match track {
             Track::Own => bounds,
             Track::Part => {
                 let part = self.scroll.bounds();
-                Bounds::new(
-                    point(part.right() - px(BAR_TRACK), part.top()),
-                    gpui::size(px(BAR_TRACK), part.size.height),
-                )
+                let far = part.bottom_right();
+                let near = part
+                    .origin
+                    .apply_along(across, |_| far.along(across) - px(BAR_TRACK));
+                Bounds::from_corners(near, far)
             }
         };
+        if track.is_empty() {
+            return None;
+        }
         let (start, shown) = self.scroll.span()?;
-        let inner = track.size.height - px(BAR_INSET * 2.);
+        let inner = track.size.along(along) - px(BAR_INSET * 2.);
         let length = (inner * shown).max(px(BAR_LEAST)).min(inner);
-        let top = track.top()
-            + px(BAR_INSET)
-            + (inner - length) * (start / (1. - shown).max(f32::EPSILON)).clamp(0., 1.);
+        let before = (inner - length) * (start / (1. - shown).max(f32::EPSILON)).clamp(0., 1.);
+        let side = track.bottom_right().along(across) - px(BAR_INSET + BAR_WIDTH);
+        let edge = track.origin.apply_along(across, |_| side);
         let thumb = Bounds::new(
-            point(track.right() - px(BAR_INSET + BAR_WIDTH), top),
-            gpui::size(px(BAR_WIDTH), length),
+            edge.apply_along(along, |at| at + px(BAR_INSET) + before),
+            size(px(BAR_WIDTH), px(BAR_WIDTH)).apply_along(along, |_| length),
         );
-        let reach = Bounds::from_corners(point(thumb.left(), track.top()), track.bottom_right());
+        let reach = Bounds::from_corners(edge, track.bottom_right());
         let hitbox = window.insert_hitbox(reach, HitboxBehavior::Normal);
         Some(Bar {
             track,
@@ -322,12 +400,12 @@ impl<S: Scrolled> Wheel<S> {
                 return;
             }
             let grab = if bar.thumb.contains(&event.position) {
-                event.position.y - bar.thumb.top()
+                (event.position - bar.thumb.origin).along(S::AXIS)
             } else {
-                bar.thumb.size.height / 2.
+                bar.thumb.size.along(S::AXIS) / 2.
             };
             wheel.held.set(Some(grab));
-            wheel.drag(bar, event.position.y);
+            wheel.drag(bar, event.position);
             cx.stop_propagation();
             cx.notify(view);
         });
@@ -341,7 +419,7 @@ impl<S: Scrolled> Wheel<S> {
             if event.pressed_button != Some(MouseButton::Left) {
                 wheel.held.set(None);
             } else {
-                wheel.drag(bar, event.position.y);
+                wheel.drag(bar, event.position);
             }
             cx.stop_propagation();
             cx.notify(view);
@@ -355,16 +433,17 @@ impl<S: Scrolled> Wheel<S> {
         });
     }
 
-    fn drag(&self, bar: &Bar, y: Pixels) {
+    fn drag(&self, bar: &Bar, to: Point<Pixels>) {
         let Some(grab) = self.held.get() else {
             return;
         };
-        let inner = bar.track.size.height - px(BAR_INSET * 2.);
-        let room = inner - bar.thumb.size.height;
+        let inner = bar.track.size.along(S::AXIS) - px(BAR_INSET * 2.);
+        let room = inner - bar.thumb.size.along(S::AXIS);
         let Some((_, shown)) = self.scroll.span() else {
             return;
         };
-        let moved = (y - grab - bar.track.top() - px(BAR_INSET)) / room.max(px(1.));
+        let into = (to - bar.track.origin).along(S::AXIS);
+        let moved = (into - grab - px(BAR_INSET)) / room.max(px(1.));
         self.stop();
         self.scroll.go_to(moved.clamp(0., 1.) * (1. - shown));
     }
@@ -401,7 +480,7 @@ impl<S: Scrolled> Wheel<S> {
                         return;
                     }
                     let before = wheel.scroll.offset();
-                    let notch = event.delta.pixel_delta(window.line_height()).y;
+                    let notch = event.delta.pixel_delta(window.line_height()).along(S::AXIS);
                     let wheel = wheel.clone();
                     window.defer(cx, move |_, cx| {
                         wheel.glide_back_from(before, notch, view, cx);
@@ -414,7 +493,7 @@ impl<S: Scrolled> Wheel<S> {
     }
 
     fn glide_back_from(&self, before: Point<Pixels>, notch: Pixels, view: EntityId, cx: &mut App) {
-        let moved = self.scroll.offset().y - before.y;
+        let moved = (self.scroll.offset() - before).along(S::AXIS);
         if moved == px(0.) {
             return;
         }
@@ -551,6 +630,86 @@ pub(crate) fn scroller(id: impl Into<ElementId>, wheel: &Wheel<ScrollHandle>) ->
             .track_scroll(&wheel.scroll)
             .child(wheel.watch()),
         bar: div().absolute().size_0().child(wheel.bar(Track::Part)),
+    }
+}
+
+/// A part that scrolls from side to side, gliding when a wheel turns sideways. A turn up or down
+/// goes to what the part is in. Its bar is [`Wheel::bar_below`].
+pub(crate) fn sideways(id: impl Into<ElementId>, wheel: &Wheel<Sideways>) -> Stateful<Div> {
+    let mut part = div()
+        .id(id)
+        .overflow_x_scroll()
+        .track_scroll(&wheel.scroll.0)
+        .child(wheel.watch());
+    part.style().restrict_scroll_to_axis = Some(true);
+    part
+}
+
+struct BarRoom {
+    needs: Pixels,
+}
+
+impl IntoElement for BarRoom {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for BarRoom {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let needs = self.needs;
+        let layout =
+            window.request_measured_layout(Style::default(), move |known, available, _, _| {
+                let room = known.width.or(match available.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
+                });
+                let past = room.is_some_and(|room| needs - room >= ROUNDING_SLACK);
+                size(px(0.), if past { px(BAR_TRACK) } else { px(0.) })
+            });
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Self::PrepaintState {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
     }
 }
 

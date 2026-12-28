@@ -2,6 +2,8 @@ use crate::agent::effect::Effect;
 use crate::agent::ids::SubSessionId;
 use crate::agent::state::AgentState;
 use crate::agent::state::Arrival;
+use crate::agent::state::Phase;
+use crate::agent::state::TopicState;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::sub_session::SubSessionOutcome;
@@ -58,7 +60,9 @@ pub(super) fn on_returned(
                 .is_some_and(|ts| unanswered(&ts.conversation, &spec, &outcome));
         if needs_answer {
             let mut effects = vec![Effect::Acknowledge(ack, true)];
-            effects.extend(absorb(state, &topic, Arrival::Joins));
+            if !being_answered(state.topic_mut(&topic)) {
+                effects.extend(absorb(state, &topic, Arrival::Joins));
+            }
             return effects;
         }
         return vec![Effect::Acknowledge(ack, false)];
@@ -79,6 +83,11 @@ pub(super) fn on_returned(
     let mut effects = vec![Effect::Acknowledge(ack, true)];
     effects.extend(absorb(state, &topic, Arrival::Joins));
     effects
+}
+
+fn being_answered(ts: &TopicState) -> bool {
+    matches!(ts.phase, Phase::Thinking { answered, .. } | Phase::Replied { answered, .. }
+        if answered == ts.conversation.len())
 }
 
 fn unanswered(conversation: &[Entry], spec: &SubSessionSpec, outcome: &SubSessionOutcome) -> bool {

@@ -134,7 +134,6 @@ pub(crate) struct Settings {
     pub(crate) base_url: &'static str,
     pub(crate) api_key: &'static str,
     pub(crate) effort: &'static str,
-    pub(crate) effort_hint: &'static str,
     pub(crate) efforts: EffortWords,
     pub(crate) context_window: &'static str,
     pub(crate) summary_context_window: &'static str,
@@ -469,7 +468,6 @@ pub(crate) const KOREAN: Settings = Settings {
     base_url: "API 주소",
     api_key: "API 키",
     effort: "추론 강도",
-    effort_hint: "높을수록 깊이 생각하지만 답변이 느려지고 비용이 늘어요",
     efforts: EffortWords {
         none: "없음",
         minimal: "최소",
@@ -809,7 +807,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     base_url: "API URL",
     api_key: "API key",
     effort: "Reasoning effort",
-    effort_hint: "Higher effort thinks deeper, but replies come slower and cost more.",
     efforts: EffortWords {
         none: "None",
         minimal: "Minimal",
