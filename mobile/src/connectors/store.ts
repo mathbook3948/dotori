@@ -1,3 +1,4 @@
+import { asksInOrder } from "../link/asks";
 import type {
   AddConnectorInput,
   ChangeConnectorInput,
@@ -12,11 +13,6 @@ export type Shelf = {
   readonly icons: ReadonlyMap<string, SiteIcon>;
   readonly opened: string | null;
   readonly saving: string | null;
-};
-
-type Pending = {
-  readonly item: string;
-  readonly onSaved: () => void;
 };
 
 export type ConnectorsStore = {
@@ -56,13 +52,19 @@ export function connectorsStore(link: Link): ConnectorsStore {
     opened: null,
     saving: null,
   };
-  let pending: Pending | null = null;
+  const asks = asksInOrder();
   let unhear: (() => void) | null = null;
 
   function change(next: Shelf) {
     shelf = next;
     for (const listener of listeners) {
       listener();
+    }
+  }
+
+  function ask() {
+    if (link.connectors()) {
+      asks.read();
     }
   }
 
@@ -89,32 +91,35 @@ export function connectorsStore(link: Link): ConnectorsStore {
       if (unhear === null) {
         unhear = link.open((event) => {
           if (event.kind === "connectors") {
-            const done =
-              pending !== null && event.list.note === null
-                ? pending.onSaved
-                : null;
-            pending = null;
+            const settled = asks.answered();
+            if (settled === null) {
+              const note = shelf.list?.note ?? null;
+              change({ ...shelf, list: { ...event.list, note } });
+              return;
+            }
             change({ ...shelf, list: event.list, saving: null });
-            done?.();
+            if (event.list.note === null) {
+              settled.onSaved?.();
+            }
           } else if (event.kind === "siteIcons") {
             change({
               ...shelf,
               icons: mergeIcons(shelf.icons, event.icons),
             });
           } else if (event.kind === "again") {
-            pending = null;
+            asks.clear();
             if (shelf.saving !== null) {
               change({ ...shelf, saving: null });
             }
-            link.connectors();
+            ask();
           }
         });
-        link.connectors();
+        ask();
       }
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
-          pending = null;
+          asks.clear();
           unhear?.();
           unhear = null;
         }
@@ -123,11 +128,11 @@ export function connectorsStore(link: Link): ConnectorsStore {
     snapshot: () => shelf,
     refresh() {
       if (unhear !== null) {
-        link.connectors();
+        ask();
       }
     },
     open(id) {
-      pending = null;
+      asks.leave();
       change({
         ...shelf,
         opened: id,
@@ -136,7 +141,7 @@ export function connectorsStore(link: Link): ConnectorsStore {
       });
     },
     openAdd() {
-      pending = null;
+      asks.leave();
       change({
         ...shelf,
         saving: null,
@@ -144,7 +149,7 @@ export function connectorsStore(link: Link): ConnectorsStore {
       });
     },
     cancelPending() {
-      pending = null;
+      asks.leave();
       if (shelf.saving !== null) {
         change({ ...shelf, saving: null });
       }
@@ -153,7 +158,7 @@ export function connectorsStore(link: Link): ConnectorsStore {
       if (!link.addConnector(input)) {
         return;
       }
-      pending = { item: ADD_ITEM, onSaved };
+      asks.change(onSaved);
       change({
         ...shelf,
         saving: ADD_ITEM,
@@ -164,7 +169,7 @@ export function connectorsStore(link: Link): ConnectorsStore {
       if (!link.changeConnector(input)) {
         return;
       }
-      pending = { item: id, onSaved };
+      asks.change(onSaved);
       change({
         ...shelf,
         saving: id,
@@ -175,14 +180,14 @@ export function connectorsStore(link: Link): ConnectorsStore {
       if (!link.removeConnector(name)) {
         return;
       }
-      pending = null;
+      asks.change(null);
       dropItem(id);
     },
     setScriptAsk(id, name, ask) {
       if (!link.setScriptConnectorAsk(name, ask)) {
         return;
       }
-      pending = null;
+      asks.change(null);
       change({
         ...shelf,
         saving: id,
@@ -193,7 +198,7 @@ export function connectorsStore(link: Link): ConnectorsStore {
       if (!link.removeScriptConnector(name)) {
         return;
       }
-      pending = null;
+      asks.change(null);
       dropItem(id);
     },
   };
