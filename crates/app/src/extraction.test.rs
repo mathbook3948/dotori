@@ -1166,7 +1166,11 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
                 .position(|request| request.tool.name.as_str() == TOOL),
         "records are read before facts are tidied"
     );
-    assert!(tidied[0].input.contains("<owner>아아 좋아해</owner>"));
+    assert!(
+        tidied[0]
+            .input
+            .contains("<owner time=\"2026-01-01 00:01\">아아 좋아해</owner>")
+    );
     let detail = setup
         .memory
         .fact_detail(&kept)
