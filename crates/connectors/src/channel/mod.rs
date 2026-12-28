@@ -14,5 +14,4 @@ mod written;
 /// from a tool, not the owner's words.
 pub const DECISION: &str = "decision";
 
-/// The internal channel that carries messages and replies between conversation topics.
-pub const TOPIC: &str = "topic";
+pub use dotori_core::message::TOPIC;

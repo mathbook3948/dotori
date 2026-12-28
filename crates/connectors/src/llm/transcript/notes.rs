@@ -3,8 +3,8 @@ use std::time::SystemTime;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::message::Audience;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Quote;
-use dotori_core::message::Role;
 use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::Told;
@@ -32,10 +32,7 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             }
         }
         Entry::Heard { thread, message } => {
-            let role = match message.sender.role {
-                Role::Owner => "owner",
-                Role::Other => "other",
-            };
+            let role = message.sender.role.name();
             let thread = thread.get().to_string();
             let time = message.at.and_then(|at| local_time(at, zone));
             let mut attributes = vec![("thread", thread.as_str())];
@@ -60,6 +57,9 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             let mut inner = body(&message.content);
             if let Some(quote) = message.content.quote() {
                 inner = format!("{}\n{inner}", replying_to(quote, zone));
+            }
+            for said in message.content.owner_said().iter().rev() {
+                inner = format!("{}\n{inner}", owner_said(said, zone));
             }
             element("message", &attributes, &inner)
         }
@@ -112,6 +112,12 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             String::new()
         }
     }
+}
+
+fn owner_said(said: &OwnerSaid, zone: &TimeZone) -> String {
+    let time = said.at.and_then(|at| local_time(at, zone));
+    let attributes: Vec<(&str, &str)> = time.iter().map(|time| ("time", time.as_str())).collect();
+    tagged("owner_said", &attributes, &said.text)
 }
 
 fn replying_to(quote: &Quote, zone: &TimeZone) -> String {

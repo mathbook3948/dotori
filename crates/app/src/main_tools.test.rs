@@ -2275,3 +2275,69 @@ async fn a_wait_starts_only_in_the_owners_turn_and_only_on_what_can_be_read() {
     assert!(tools.routines.find("답장").is_err());
     let _ = std::fs::remove_dir_all(folder);
 }
+
+fn passed_on(place: &str, text: &str, owner_said: Vec<OwnerSaid>) -> Entry {
+    let mut entry = said("t", Role::Dotori);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.address = Address {
+            channel: ChannelId::parse(topics::TOPIC).expect("valid"),
+            place: Place::new(place),
+        };
+        message.content = Content::parse(text)
+            .expect("non-empty")
+            .passing_on(owner_said);
+    }
+    entry
+}
+
+fn said_on(channel: &str, id: &str, role: Role) -> Entry {
+    let mut entry = said(id, role);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.address.channel = ChannelId::parse(channel).expect("valid");
+    }
+    entry
+}
+
+#[test]
+fn the_owners_own_words_go_along_with_what_is_passed_on() {
+    let ids = |conversation: &[Entry]| -> Vec<String> {
+        owner_said(conversation)
+            .iter()
+            .map(|said| said.message.as_str().to_owned())
+            .collect()
+    };
+
+    let talk = [
+        said("m1", Role::Owner),
+        said("m2", Role::Owner),
+        said("m3", Role::Other),
+        said_on(confirm::DECISION, "d", Role::Owner),
+        said("m4", Role::Owner),
+        said("m5", Role::Owner),
+        returned("c"),
+    ];
+    assert_eq!(ids(&talk), ["m2", "m4", "m5"]);
+
+    let words = owner_said(&talk);
+    let relayed = [
+        said("m9", Role::Owner),
+        passed_on("req:default:dev:1", "do it", words.clone()),
+    ];
+    assert_eq!(
+        owner_said(&relayed),
+        words,
+        "a request passed on again keeps the words it came with"
+    );
+
+    let answered = [
+        said("m9", Role::Owner),
+        passed_on("reply:dev", "done", Vec::new()),
+    ];
+    assert_eq!(ids(&answered), ["m9"]);
+
+    let routine = [
+        said("m9", Role::Owner),
+        said_on(routines::ROUTINE, "r", Role::Routine),
+    ];
+    assert!(ids(&routine).is_empty());
+}

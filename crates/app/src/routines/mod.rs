@@ -63,7 +63,7 @@ pub(crate) use state::hear;
 pub(crate) use state::share;
 
 /// The channel routines speak on.
-pub(crate) const ROUTINE: &str = "routine";
+pub(crate) const ROUTINE: &str = dotori_core::message::ROUTINE;
 pub(crate) const ADD: &str = "add_routine";
 pub(crate) const EDIT: &str = "edit_routine";
 pub(crate) const REMOVE: &str = "remove_routine";

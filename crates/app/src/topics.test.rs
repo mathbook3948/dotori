@@ -522,6 +522,13 @@ mod tools {
         let received = pushed_rx.recv().await.expect("delivered to dev");
         assert_eq!(received.topic.as_deref(), Some(dev.id.as_str()));
         assert_eq!(received.content.as_str(), "로그인 버그 고쳐줘");
+        let said: Vec<&str> = received
+            .content
+            .owner_said()
+            .iter()
+            .map(|said| said.text.as_str())
+            .collect();
+        assert_eq!(said, ["개발 쪽에 로그인 버그 고쳐줘"]);
         assert_eq!(hop_of(&received.id), Some(1));
         assert_eq!(
             TopicPlace::parse(received.place.as_str()),
@@ -544,6 +551,7 @@ mod tools {
         assert_eq!(returned.topic, None);
         assert_eq!(returned.content.as_str(), "로그인 버그 고쳤어요");
         assert_eq!(returned.sender_name, "topic:개발");
+        assert!(returned.content.owner_said().is_empty());
         assert_eq!(hop_of(&returned.id), Some(2));
         assert_eq!(
             TopicPlace::parse(returned.place.as_str()),

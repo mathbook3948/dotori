@@ -17,6 +17,7 @@ use dotori_core::message::Content;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Missed;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Quote;
 use dotori_core::message::Role;
@@ -93,6 +94,33 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 at: None,
                 host: Some(String::from("집")),
                 pc: Some(String::from("회사")),
+            },
+        },
+        Entry::Heard {
+            thread: ThreadRef::new(5),
+            message: Message {
+                id: ExternalMessageId::new("topic-1-h1"),
+                address: Address {
+                    channel: ChannelId::parse(crate::channel::TOPIC).expect("valid"),
+                    place: Place::new("req:default:dev:1"),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new("topic"),
+                    name: String::from("topic:dotori"),
+                    role: Role::Dotori,
+                },
+                content: Content::parse("로그인 버그 고치기")
+                    .expect("non-empty")
+                    .passing_on(vec![OwnerSaid {
+                        channel: ChannelId::parse("app").expect("valid"),
+                        message: ExternalMessageId::new("m0"),
+                        text: String::from("개발에 넘겨 줘"),
+                        at: Some(UNIX_EPOCH + Duration::from_millis(1_699_999_999_000)),
+                    }]),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
             },
         },
         Entry::Acted {
