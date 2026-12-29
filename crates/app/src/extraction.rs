@@ -47,6 +47,7 @@ use crate::fact_style;
 use crate::fact_style::KEPT_SCOPE;
 use crate::fact_style::SCOPES;
 use crate::fact_style::owner_unnamed;
+use crate::fact_style::reads_alone;
 use crate::fact_style::scope_meaning;
 use crate::greeting::GREETING;
 use crate::instructions::escape;
@@ -96,7 +97,9 @@ What to record
 - Skip what a known fact already says.
 
 How to write
-- One fact per item, as one short sentence that stands alone without the conversation. Name the people and places instead of he, she or there, and name the PC an <owner> line was typed on instead of this PC or this computer.
+- One fact per item, as one short sentence. ",
+    reads_alone!(),
+    " Name the people and places instead of he, she or there, and name the PC an <owner> line was typed on instead of this PC or this computer.
 - ",
     owner_unnamed!(),
     "
@@ -109,7 +112,7 @@ How to write
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
-- `about`: the ids of the entities the fact is about, as the conversation means it, also one the sentence leaves out, such as the trip a card is for. `mentions`: the ids of others it names.
+- `about`: the ids of the entities the fact is about, as the conversation means it, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, call `add_facts` with an empty list."
 );
 
