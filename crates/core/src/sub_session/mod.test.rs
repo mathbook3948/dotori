@@ -16,6 +16,7 @@ fn delegated(spec: SubSessionSpec) -> Entry {
         actions: vec![Action::Delegate(spec)],
         answered: 0,
         trace: None,
+        more: false,
     }
 }
 
@@ -24,6 +25,7 @@ fn returned(spec: SubSessionSpec) -> Entry {
         spec,
         outcome: SubSessionOutcome::Finished(String::from("done")),
         session: None,
+        files: ResultFiles::default(),
     }
 }
 

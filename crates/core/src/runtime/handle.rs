@@ -22,6 +22,7 @@ use crate::runtime::caught::caught;
 use crate::runtime::config::validate;
 use crate::runtime::shell::Acks;
 use crate::runtime::shell::Shell;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCallId;
@@ -166,12 +167,14 @@ impl Returns {
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
         session: Option<String>,
+        files: ResultFiles,
         record: bool,
     ) -> Delivered {
         self.hand_in(|ack| Event::SubSessionReturned {
             spec,
             outcome,
             session,
+            files,
             record,
             ack,
         })

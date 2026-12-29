@@ -40,7 +40,7 @@ use crate::words::words;
 
 impl ChatView {
     pub(super) fn at_bottom(&self) -> bool {
-        let end = self.scroll.max_offset().height;
+        let end = self.scroll.max_offset().y;
         -self.scroll.offset().y >= end - px(BOTTOM_SLACK)
     }
 
@@ -231,7 +231,7 @@ impl ChatView {
     }
 
     pub(super) fn below(&self) -> Pixels {
-        self.scroll.max_offset().height + self.scroll.offset().y
+        self.scroll.max_offset().y + self.scroll.offset().y
     }
 
     #[cfg(test)]

@@ -71,11 +71,64 @@ impl Model for Scripted {
             if let Some(before) = before {
                 before.await;
             }
-            let answer = (self.answer)(&request);
+            let answer = (self.answer)(&request).map(|answer| {
+                if request.tool.name.as_str() == TOOL {
+                    entered(&answer, request.input.matches("<owner id=").count())
+                } else {
+                    answer
+                }
+            });
             self.asked.lock().expect("unpoisoned").push(request);
             answer
         })
     }
+}
+
+fn entered(answer: &str, messages: usize) -> String {
+    let Ok(Value::Object(mut answer)) = serde_json::from_str(answer) else {
+        return answer.to_owned();
+    };
+    let Some(Value::Array(facts)) = answer.remove("facts") else {
+        return Value::Object(answer).to_string();
+    };
+    let mut entries: Vec<(String, Vec<Value>)> = (1..=messages)
+        .map(|n| (format!("m{n}"), Vec::new()))
+        .collect();
+    for mut fact in facts {
+        let first = fact["evidence"][0].as_str().unwrap_or_default().to_owned();
+        if fact.get("said").is_none() {
+            fact["said"] = json!("stated");
+        }
+        match entries.iter_mut().find(|(id, _)| *id == first) {
+            Some((_, facts)) => facts.push(fact),
+            None => entries.push((first, vec![fact])),
+        }
+    }
+    answer.insert(
+        String::from("messages"),
+        entries
+            .into_iter()
+            .map(|(id, facts)| json!({ "id": id, "facts": facts }))
+            .collect(),
+    );
+    Value::Object(answer).to_string()
+}
+
+fn decide(
+    answer: &str,
+    batch: &Batch,
+    known: &[FoundFact],
+    entities: &[EntityCard],
+    zone: &TimeZone,
+) -> Result<Vec<Extracted>, String> {
+    let shown = Shown {
+        batch,
+        known,
+        entities,
+        zone,
+        input: "",
+    };
+    Found::read(&entered(answer, batch.owners.len()), &shown).map(|found| found.settle(known.len()))
 }
 
 fn nothing(request: &TaskRequest) -> Value {
@@ -189,6 +242,7 @@ impl Setup {
             }],
             answered: 0,
             trace: None,
+            more: false,
         })
         .await;
     }
@@ -205,6 +259,7 @@ impl Setup {
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         })
         .await;
     }
@@ -270,7 +325,7 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
     assert!(asked.instructions.contains("Never record what only dotori"));
     assert!(
         asked.input.contains(
-            "<owner id=\"m1\" time=\"2026-01-01 00:01\">\n우리 엄마 생일은 5월 3일이야\n</owner>"
+            "<owner id=\"m1\" time=\"2026-01-01 Thu 00:01\">\n우리 엄마 생일은 5월 3일이야\n</owner>"
         ),
         "{}",
         asked.input
@@ -295,7 +350,7 @@ async fn the_owners_words_name_the_pc_they_were_typed_on() {
     let asked = &model.asked()[0];
     assert!(
         asked.input.contains(
-            "<owner id=\"m1\" time=\"2026-01-01 00:01\" pc=\"desktop-17qec5d\">\n이 PC는 회사 PC야\n</owner>"
+            "<owner id=\"m1\" time=\"2026-01-01 Thu 00:01\" pc=\"desktop-17qec5d\">\n이 PC는 회사 PC야\n</owner>"
         ),
         "{}",
         asked.input
@@ -525,6 +580,165 @@ fn a_failure_waits_twice_as_long_each_time_up_to_the_longest() {
     assert_eq!(timing.after(1), Duration::from_secs(15 * 60));
     assert_eq!(timing.after(2), Duration::from_secs(30 * 60));
     assert_eq!(timing.after(40), Duration::from_secs(8 * 60 * 60));
+}
+
+#[tokio::test]
+async fn a_message_the_answer_leaves_out_is_asked_about_again() {
+    let mut setup = Setup::new();
+    let first = setup.owner("나 누리상사 다녀").await;
+    let second = setup
+        .owner("다음 주에 여권 신청해야 하는데 날씨 어때?")
+        .await;
+    let model = Scripted::new(|request| {
+        let messages = if request.input.contains("<again>") {
+            json!([
+                { "id": "m1", "facts": [{ "text": "다시 적은 사실", "said": "stated", "scope": "life" }] },
+                { "id": "m2", "facts": [{ "text": "여권을 신청할 계획이다", "said": "stated", "scope": "life" }] }
+            ])
+        } else {
+            json!([{ "id": "m1", "facts": [{ "text": "누리상사에서 일한다", "said": "stated", "scope": "life" }] }])
+        };
+        Ok(json!({ "messages": messages }).to_string())
+    });
+
+    assert!(setup.extraction(&model).batch().await.expect("read"));
+
+    let asked = model.asked();
+    assert_eq!(asked.len(), 2);
+    assert!(
+        asked[1].input.ends_with(&format!(
+            "<found>\n<fact>누리상사에서 일한다</fact>\n</found>\n<again>\n<message id=\"m2\">{LEFT_OUT}</message>\n</again>"
+        )),
+        "{}",
+        asked[1].input
+    );
+    assert_eq!(setup.facts("누리상사").await[0].evidence, [first]);
+    assert_eq!(setup.facts("여권").await[0].evidence, [second]);
+    assert!(
+        setup
+            .facts("다시 적은 사실")
+            .await
+            .iter()
+            .all(|fact| fact.text != "다시 적은 사실"),
+        "a message that was answered is not read anew"
+    );
+    assert_eq!(setup.unread().await, 0);
+}
+
+#[tokio::test]
+async fn a_message_left_out_twice_or_a_second_answer_that_fails_keeps_the_first() {
+    for garbled in [false, true] {
+        let mut setup = Setup::new();
+        setup.owner("나 누리상사 다녀").await;
+        setup.owner("고마워").await;
+        let model = Scripted::new(move |request| {
+            if garbled && request.input.contains("<again>") {
+                return Ok(String::from("not json"));
+            }
+            Ok(json!({ "messages": [
+                { "id": "m1", "facts": [{ "text": "누리상사에서 일한다", "said": "stated", "scope": "life" }] }
+            ]})
+            .to_string())
+        });
+
+        assert!(setup.extraction(&model).batch().await.expect("read"));
+
+        assert_eq!(model.asked().len(), 2);
+        assert_eq!(setup.facts("누리상사").await.len(), 1);
+        assert_eq!(setup.unread().await, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_fact_with_letters_nothing_shown_has_or_too_long_is_written_again() {
+    let long = "가".repeat(MAX_LENGTH + 1);
+    for (wrong, why) in [("회의실은 三층에 있다", STRAY_LETTERS), (&long, TOO_LONG)] {
+        let mut setup = Setup::new();
+        setup.owner("회의실은 삼층이야").await;
+        let wrong = String::from(wrong);
+        let model = Scripted::new(move |request| {
+            let text = if request.input.contains("<again>") {
+                "회의실은 삼층에 있다"
+            } else {
+                &wrong
+            };
+            Ok(
+                json!({ "facts": [{ "text": text, "scope": "life", "evidence": ["m1"] }] })
+                    .to_string(),
+            )
+        });
+
+        assert!(setup.extraction(&model).batch().await.expect("read"));
+
+        assert!(model.asked()[1].input.contains(why));
+        let facts = setup.facts("회의실").await;
+        assert_eq!(
+            facts
+                .iter()
+                .map(|fact| fact.text.as_str())
+                .collect::<Vec<_>>(),
+            ["회의실은 삼층에 있다"]
+        );
+    }
+}
+
+#[test]
+fn letters_are_stray_only_when_nothing_shown_has_them() {
+    assert!(!has_stray_letters("Café 예약은 7시다 😀", ""));
+    assert!(has_stray_letters("東京에 간다", "도쿄 갈 거야"));
+    assert!(!has_stray_letters("東京에 간다", "東京 갈 거야"));
+}
+
+#[test]
+fn a_flood_of_facts_from_one_batch_is_cut() {
+    let facts: Vec<Value> = (0..MOST_KEPT + 5)
+        .map(|n| json!({ "text": format!("사실 {n}"), "scope": "life", "evidence": ["m1"] }))
+        .collect();
+    let answer = json!({ "facts": facts }).to_string();
+
+    let found = decide(&answer, &batch_of_one(), &[], &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), MOST_KEPT);
+}
+
+#[tokio::test]
+async fn a_provider_that_goes_away_before_the_second_answer_leaves_the_batch_unread() {
+    let mut setup = Setup::new();
+    setup.owner("나 누리상사 다녀").await;
+    setup.owner("다음 주에 여권 신청할 거야").await;
+    let model = Scripted::new(|request| {
+        if request.input.contains("<again>") {
+            return Err(ModelError {
+                failure: Failure::Unreachable,
+                ..ModelError::other("gone")
+            });
+        }
+        Ok(json!({ "messages": [{ "id": "m1", "facts": [] }] }).to_string())
+    });
+
+    assert!(setup.extraction(&model).batch().await.is_err());
+
+    assert_eq!(
+        setup.unread().await,
+        2,
+        "no message is counted as read unheard"
+    );
+}
+
+#[test]
+fn only_what_the_owner_stated_is_kept() {
+    let answer = json!({ "facts": [
+        { "text": "고양이를 키운다", "scope": "life", "evidence": ["m1"] },
+        { "text": "모임 사람은 넷이 전부다", "said": "asked", "scope": "life", "evidence": ["m1"] },
+        { "text": "이사를 갈 것 같다", "said": "unsure", "scope": "life", "evidence": ["m1"] },
+        { "text": "말한 방식이 없는 사실", "said": "", "scope": "life", "evidence": ["m1"] }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &[], &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].fact.text, "고양이를 키운다");
 }
 
 const LONG: Duration = Duration::from_secs(3600);
@@ -1182,7 +1396,7 @@ async fn tidying_takes_facts_that_say_the_same_into_one_once_every_record_is_rea
     assert!(
         tidied[0]
             .input
-            .contains("<owner time=\"2026-01-01 00:01\">아아 좋아해</owner>")
+            .contains("<owner time=\"2026-01-01 Thu 00:01\">아아 좋아해</owner>")
     );
     let detail = setup
         .memory

@@ -115,6 +115,11 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
             return true;
         }
     }
+    if reply
+        .is_some_and(|(index, ..)| matches!(conversation[index], Entry::Acted { more: true, .. }))
+    {
+        return true;
+    }
     reply.is_some_and(|(index, _, answered)| {
         conversation[answered.min(index)..index]
             .iter()

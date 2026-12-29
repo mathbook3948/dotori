@@ -55,14 +55,14 @@ impl ChatView {
         self.focus_composer = false;
         self.topic_instructions
             .update(cx, |field, cx| field.set_text(&before, cx));
-        window.focus(&self.topic_instructions.focus_handle(cx));
+        window.focus(&self.topic_instructions.focus_handle(cx), cx);
         self.topic_instructing = Some(Instructing { id, name, before });
         cx.notify();
     }
 
     fn stop_instructing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.topic_instructing = None;
-        window.focus(&self.input.focus_handle(cx));
+        window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -113,7 +113,7 @@ impl ChatView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, _, window, cx| {
-                    window.focus(&view.topic_instructions.focus_handle(cx));
+                    window.focus(&view.topic_instructions.focus_handle(cx), cx);
                     cx.stop_propagation();
                 }),
             )

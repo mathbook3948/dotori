@@ -6,6 +6,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -45,6 +46,7 @@ fn acted(actions: Vec<Action>) -> Entry {
         actions,
         answered: 1,
         trace: None,
+        more: false,
     }
 }
 
@@ -139,6 +141,7 @@ fn words_beside_a_job_handed_off_are_not_its_answer() {
             spec: job,
             outcome: SubSessionOutcome::Finished(String::from("결과")),
             session: None,
+            files: ResultFiles::default(),
         },
         acted(vec![]),
     ];
@@ -189,4 +192,21 @@ fn the_line_waits_until_the_channel_stops_working() {
     silent.acted(topic, &conversation, &[]);
     silent.called(topic, &[heard(0, TOPIC, PLACE), acted(vec![])]);
     assert_eq!(silent.over(&BTreeMap::new()).len(), 0);
+}
+
+#[test]
+fn a_reply_with_more_to_come_ends_nothing() {
+    let mut entries = vec![
+        heard(0, TOPIC, PLACE),
+        Entry::Acted {
+            actions: vec![says(1)],
+            answered: 1,
+            trace: None,
+            more: true,
+        },
+    ];
+    assert!(at(&entries).is_empty());
+
+    entries.push(acted(Vec::new()));
+    assert_eq!(at(&entries), [2]);
 }

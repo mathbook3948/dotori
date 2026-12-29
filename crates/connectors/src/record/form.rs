@@ -34,6 +34,7 @@ use serde::Serialize;
 
 use crate::attachment::AttachmentForm;
 use crate::attachment::MissedForm;
+use crate::attachment::ResultFilesForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
 #[derive(Serialize, Deserialize)]
@@ -55,6 +56,8 @@ enum EntryForm {
         actions: Vec<ActionForm>,
         answered: usize,
         trace: Option<TraceForm>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
     },
     ToolReturned {
         call: String,
@@ -74,6 +77,8 @@ enum EntryForm {
         session: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stopped: bool,
+        #[serde(default, skip_serializing_if = "ResultFilesForm::is_empty")]
+        files: ResultFilesForm,
     },
     Refused {
         action: ActionForm,
@@ -358,6 +363,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             actions,
             answered,
             trace,
+            more,
         } => EntryForm::Acted {
             actions: actions.iter().map(action_form).collect(),
             answered: *answered,
@@ -365,6 +371,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 provider: trace.provider.clone(),
                 data: trace.data.clone(),
             }),
+            more: *more,
         },
         Entry::ToolReturned { call, result } => EntryForm::ToolReturned {
             call: call.as_str().to_owned(),
@@ -386,6 +393,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             spec,
             outcome,
             session,
+            files,
         } => EntryForm::SubSessionReturned {
             spec: spec_form(spec),
             result: match outcome {
@@ -396,6 +404,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             },
             session: session.clone(),
             stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+            files: ResultFilesForm::of(files),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -644,6 +653,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             actions,
             answered,
             trace,
+            more,
         } => Entry::Acted {
             actions: actions.into_iter().map(action).collect::<Result<_, _>>()?,
             answered,
@@ -651,6 +661,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 provider: trace.provider,
                 data: trace.data,
             }),
+            more,
         },
         EntryForm::ToolReturned {
             call,
@@ -678,6 +689,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             session,
             stopped,
+            files,
         } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
@@ -686,6 +698,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
             session,
+            files: files.into_files(),
         },
         EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {

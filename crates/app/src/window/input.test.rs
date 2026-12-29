@@ -33,7 +33,7 @@ fn the_input_method_box_sits_at_the_caret_of_a_scrolled_field(cx: &mut TestAppCo
     });
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
     });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
@@ -75,12 +75,12 @@ fn a_field_without_the_focus_shows_its_start_instead_of_scrolling(cx: &mut TestA
 }
 
 fn focused_field(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut gpui::VisualTestContext) {
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(bindings(cx)));
     let (view, cx) = cx.add_window_view(|_, cx| Narrow {
         input: cx.new(|cx| TextInput::multiline("", cx)),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
-    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
     cx.run_until_parked();
     (input, cx)
 }
@@ -244,14 +244,14 @@ fn handed_to_input_method(
 
 #[gpui::test]
 fn the_eye_shows_a_typed_password_on_screen_only_until_it_is_taken(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(bindings(cx)));
     let (view, cx) = cx.add_window_view(|_, cx| Wide {
         input: cx.new(|cx| TextInput::masked("", cx)),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
     });
     cx.run_until_parked();
     assert!(
@@ -288,14 +288,14 @@ fn the_eye_shows_a_typed_password_on_screen_only_until_it_is_taken(cx: &mut Test
 
 #[gpui::test]
 fn a_shown_password_hides_again_once_emptied_or_left(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(bindings(cx)));
     let (view, cx) = cx.add_window_view(|_, cx| Wide {
         input: cx.new(|cx| TextInput::masked("", cx)),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
     });
     cx.run_until_parked();
     let reveal = |cx: &mut gpui::VisualTestContext| {
@@ -313,9 +313,9 @@ fn a_shown_password_hides_again_once_emptied_or_left(cx: &mut TestAppContext) {
 
     reveal(cx);
     assert_eq!(shown_text(&input, cx), "cd");
-    cx.update(|window, _| window.blur());
+    cx.update(|window, cx| window.blur(cx));
     cx.run_until_parked();
-    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
     cx.run_until_parked();
     assert_eq!(shown_text(&input, cx), "••", "leaving the field hid it");
 }
@@ -388,13 +388,13 @@ impl Render for Form {
 }
 
 fn every_key_does(keys: Keys, cases: &[(&str, &str, &str)], cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(bindings_for(keys)));
+    cx.update(|cx| cx.bind_keys(bindings_for(keys, cx)));
     let (view, cx) = cx.add_window_view(|_, cx| Form {
         input: cx.new(|cx| TextInput::multiline("", cx)),
         seen: Vec::new(),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
-    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
 
     for &(strokes, start, end) in cases {
         assert_eq!(
@@ -641,12 +641,12 @@ fn up_and_down_leave_from_the_row_the_caret_is_drawn_on(cx: &mut TestAppContext)
 fn a_password_moves_and_deletes_by_its_whole_text_and_is_never_kept_for_yanking(
     cx: &mut TestAppContext,
 ) {
-    cx.update(|cx| cx.bind_keys(bindings_for(Keys::Mac)));
+    cx.update(|cx| cx.bind_keys(bindings_for(Keys::Mac, cx)));
     let (view, cx) = cx.add_window_view(|_, cx| Wide {
         input: cx.new(|cx| TextInput::masked("", cx)),
     });
     let input = view.read_with(cx, |view, _| view.input.clone());
-    cx.update(|window, cx| window.focus(&input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
 
     assert_eq!(press(&input, cx, "pass wo|rd", "alt-left"), "|pass word");
     assert_eq!(press(&input, cx, "pass wo|rd", "alt-backspace"), "|rd");
@@ -777,15 +777,15 @@ fn a_password_field_takes_plain_keys_only_while_it_holds_the_focus(cx: &mut Test
     });
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&password.focus_handle(cx));
+        window.focus(&password.focus_handle(cx), cx);
     });
     assert_eq!(plain(cx), 1, "focused at once, before anything listened");
     cx.update(|window, _| window.refresh());
     assert_eq!(plain(cx), 1, "taken once however often it is drawn");
 
-    cx.update(|window, cx| window.focus(&name.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&name.focus_handle(cx), cx));
     assert_eq!(plain(cx), 0, "a plain field composes again");
-    cx.update(|window, cx| window.focus(&password.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&password.focus_handle(cx), cx));
     assert_eq!(plain(cx), 1);
 
     cx.deactivate_window();
@@ -798,8 +798,151 @@ fn a_password_field_takes_plain_keys_only_while_it_holds_the_focus(cx: &mut Test
         cx.notify();
     });
     assert_eq!(plain(cx), 0, "a closed card gives the keys back");
-    cx.update(|window, cx| window.focus(&password.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&password.focus_handle(cx), cx));
     assert_eq!(plain(cx), 0, "a field out of the window takes nothing");
+}
+
+thread_local! {
+    static FORGOTTEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[gpui::test]
+fn a_field_left_in_the_middle_of_a_syllable_keeps_it_and_answers_every_key_again(
+    cx: &mut TestAppContext,
+) {
+    FORGOTTEN.set(0);
+    cx.update(|cx| {
+        cx.bind_keys(bindings(cx));
+        cx.set_global(compose::Forgetting(|_| {
+            FORGOTTEN.set(FORGOTTEN.get() + 1);
+        }));
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| Fields {
+        password: Some(cx.new(|cx| TextInput::masked("", cx))),
+        name: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let (password, name) = view.read_with(cx, |view, _| {
+        (view.password.clone().expect("a field"), view.name.clone())
+    });
+    let focus = |field: &Entity<TextInput>, cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.focus(&field.focus_handle(cx), cx);
+        });
+        cx.run_until_parked();
+    };
+    let compose = |text: &str, cx: &mut gpui::VisualTestContext| {
+        name.update_in(cx, |input, window, cx| {
+            input.replace_and_mark_text_in_range(None, text, None, window, cx);
+        });
+    };
+    focus(&name, cx);
+    compose("새", cx);
+    focus(&password, cx);
+    assert_eq!(text(&name, cx), "새");
+    assert!(!name.read_with(cx, |input, _| input.composing()));
+    assert_eq!(FORGOTTEN.get(), 1, "the input method lets go of it too");
+
+    focus(&name, cx);
+    compose("로", cx);
+    assert_eq!(text(&name, cx), "새로", "the next syllable goes after it");
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(
+        text(&name, cx),
+        "새",
+        "a key after coming back works at once"
+    );
+
+    focus(&password, cx);
+    assert_eq!(FORGOTTEN.get(), 2, "nothing is left to let go of");
+}
+
+#[gpui::test]
+fn a_syllable_finished_only_after_the_owner_left_is_not_written_where_they_went(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = cx.add_window_view(|_, cx| Fields {
+        password: Some(cx.new(|cx| TextInput::new("", cx))),
+        name: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let (next, name) = view.read_with(cx, |view, _| {
+        (view.password.clone().expect("a field"), view.name.clone())
+    });
+    let writes = |finished: &str, cx: &mut gpui::VisualTestContext| {
+        next.update_in(cx, |input, window, cx| {
+            input.replace_text_in_range(None, finished, window, cx);
+        });
+    };
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&name.focus_handle(cx), cx);
+    });
+    cx.run_until_parked();
+    name.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "새", None, window, cx);
+    });
+    cx.update(|window, cx| window.focus(&next.focus_handle(cx), cx));
+    cx.run_until_parked();
+
+    writes("새", cx);
+    assert_eq!((text(&name, cx), text(&next, cx)), ("새".into(), "".into()));
+    writes("새", cx);
+    assert_eq!(
+        text(&next, cx),
+        "새",
+        "the same syllable typed there counts"
+    );
+}
+
+#[gpui::test]
+fn a_key_that_writes_the_letter_the_last_field_kept_is_not_lost(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        compose::install(cx);
+        cx.set_global(compose::Forgetting(|_| {}));
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| Fields {
+        password: Some(cx.new(|cx| TextInput::new("", cx))),
+        name: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let (next, name) = view.read_with(cx, |view, _| {
+        (view.password.clone().expect("a field"), view.name.clone())
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&name.focus_handle(cx), cx);
+    });
+    cx.run_until_parked();
+    name.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "n", None, window, cx);
+    });
+    cx.update(|window, cx| window.focus(&next.focus_handle(cx), cx));
+    cx.run_until_parked();
+
+    cx.simulate_input("n");
+    assert_eq!((text(&name, cx), text(&next, cx)), ("n".into(), "n".into()));
+}
+
+#[gpui::test]
+fn only_a_password_field_asks_for_no_input_method_yet_takes_the_keys(cx: &mut TestAppContext) {
+    for (masked, composes) in [(false, true), (true, false)] {
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let view = if masked {
+                TextInput::masked("", cx)
+            } else {
+                TextInput::new("", cx)
+            };
+            window.focus(&view.focus_handle(cx), cx);
+            view
+        });
+        cx.simulate_input("so1");
+
+        let accepts =
+            cx.update(|window, cx| view.update(cx, |view, cx| view.accepts_text_input(window, cx)));
+        assert_eq!(accepts, composes);
+        assert_eq!(view.read_with(cx, |view, _| view.text().to_owned()), "so1");
+    }
 }
 
 #[gpui::test]
@@ -811,7 +954,7 @@ fn dropping_a_focused_password_field_gives_the_keys_back(cx: &mut TestAppContext
     let input = view.read_with(cx, |view, _| view.input.clone());
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
     });
     assert_eq!(plain(cx), 1);
     drop(input);
@@ -832,7 +975,7 @@ fn a_password_field_takes_dead_keys_and_refuses_what_an_input_method_writes(
     let input = view.read_with(cx, |view, _| view.input.clone());
     cx.update(|window, cx| {
         window.activate_window();
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
     });
     cx.run_until_parked();
     cx.simulate_input("pw");

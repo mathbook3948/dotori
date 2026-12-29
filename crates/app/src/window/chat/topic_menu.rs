@@ -117,13 +117,13 @@ impl ChatView {
             return;
         }
         self.topic_menu = Some(menu);
-        window.focus(&self.menu_focus);
+        window.focus(&self.menu_focus, cx);
         cx.notify();
     }
 
     fn close_topic_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.topic_menu.take().is_some() {
-            window.focus(&self.drawer_focus);
+            window.focus(&self.drawer_focus, cx);
             cx.notify();
         }
     }
@@ -221,13 +221,13 @@ impl ChatView {
         self.topic_input.update(cx, |input, cx| {
             let _ = input.take(cx);
         });
-        window.focus(&self.topic_input.focus_handle(cx));
+        window.focus(&self.topic_input.focus_handle(cx), cx);
         cx.notify();
     }
 
     fn cancel_add_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reset_topic_adding(cx);
-        window.focus(&self.input.focus_handle(cx));
+        window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -254,7 +254,7 @@ impl ChatView {
             self.pending_reveal = None;
             self.pending_found = None;
             let _ = self.say.send(FromWindow::AddTopic { name });
-            window.focus(&self.input.focus_handle(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
             cx.notify();
         }
     }
@@ -283,7 +283,7 @@ impl ChatView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, _, window, cx| {
-                    window.focus(&view.topic_input.focus_handle(cx));
+                    window.focus(&view.topic_input.focus_handle(cx), cx);
                     cx.stop_propagation();
                 }),
             )
@@ -337,7 +337,7 @@ impl ChatView {
             SharedString::from(said.cancel),
             Rc::new(cx.listener(|view, _, window, cx| view.decline_remove_topic(window, cx))),
         ));
-        window.focus(&modal.focus_handle());
+        window.focus(&modal.focus_handle(), cx);
         self.topic_remove = Some(modal);
         cx.notify();
     }
@@ -347,13 +347,13 @@ impl ChatView {
         if matches!(self.link, LinkState::Connected) {
             let _ = self.say.send(FromWindow::RemoveTopic { id });
         }
-        window.focus(&self.input.focus_handle(cx));
+        window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
 
     fn decline_remove_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.topic_remove = None;
-        window.focus(&self.input.focus_handle(cx));
+        window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
 

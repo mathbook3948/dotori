@@ -3,6 +3,7 @@
 
 use dotori_link::window::FromWindow;
 use dotori_link::window::TopicInfo;
+use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
@@ -19,7 +20,6 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::window::line::line;
-use crate::window::motion::Animate;
 use crate::window::motion::FOLLOW;
 use crate::window::parts::typeface;
 use crate::window::surface::SurfaceExt;
@@ -168,7 +168,7 @@ impl ChatView {
             Some(was) if was != n => {
                 let from = (was as f32 - n as f32) * (ROW_HEIGHT + ROWS_GAP);
                 row.relative()
-                    .animate(
+                    .with_animation(
                         SharedString::from(format!("topic-room-{id}-{}", drag.turns)),
                         FOLLOW.animation(),
                         move |row, shown| row.top(px(from * (1. - shown))),

@@ -26,6 +26,8 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::message::Speaker;
 use dotori_core::record::Record;
+use dotori_core::sub_session::ResultFile;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Origin;
@@ -165,6 +167,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 provider: String::from("anthropic"),
                 data: String::from(r#"{"raw":[]}"#),
             }),
+            more: true,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_1"),
@@ -202,16 +205,29 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             spec: spec(),
             outcome: SubSessionOutcome::Finished(String::from("done")),
             session: Some(String::from("sess-next")),
+            files: ResultFiles {
+                kept: vec![ResultFile {
+                    name: String::from("screen.png"),
+                    size: 2048,
+                }],
+                missed: vec![Missed {
+                    name: String::from("build.zip"),
+                    size: Some(3 << 30),
+                    reason: String::from("a job gives back at most 1 GB of files"),
+                }],
+            },
         },
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Failed(String::from("broke")),
             session: None,
+            files: ResultFiles::default(),
         },
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Stopped(String::from("stopped")),
             session: None,
+            files: ResultFiles::default(),
         },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),

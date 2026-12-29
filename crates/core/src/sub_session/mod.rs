@@ -1,6 +1,7 @@
 use crate::BoxFuture;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::message::Missed;
 
 /// What the main session hands to a sub-session. The brief is the only context it gets.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -63,12 +64,30 @@ impl SubSessionOutcome {
     }
 }
 
-/// What a sub-session run returned: its outcome and, when the coding agent kept a session that can
-/// be resumed in the same folder later, that session's id.
+/// A file a sub-session left as part of its result. Every PC that has it keeps it under the same
+/// name in the folder of that run, so the name alone finds it on each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResultFile {
+    pub name: String,
+    pub size: u64,
+}
+
+/// The files a sub-session left as part of its result.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResultFiles {
+    pub kept: Vec<ResultFile>,
+    /// The ones that were not kept, or did not reach the PC that runs the main session.
+    pub missed: Vec<Missed>,
+}
+
+/// What a sub-session run returned: its outcome, the files it left as part of its result and,
+/// when the coding agent kept a session that can be resumed in the same folder later, that
+/// session's id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubSessionReply {
     pub outcome: SubSessionOutcome,
     pub session: Option<String>,
+    pub files: ResultFiles,
 }
 
 /// What the model reads for a sub-session that ended with the dotori it ran in.
@@ -80,6 +99,7 @@ impl From<SubSessionOutcome> for SubSessionReply {
         Self {
             outcome,
             session: None,
+            files: ResultFiles::default(),
         }
     }
 }

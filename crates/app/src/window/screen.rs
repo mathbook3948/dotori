@@ -209,7 +209,7 @@ impl ScreenView {
         }
         self.say(ScreenLine::Take.line(json!({})));
         self.mode = Mode::Waiting;
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -505,7 +505,7 @@ impl Render for ScreenView {
             && let Some((name, _)) = &self.login
         {
             self.focus_login = false;
-            window.focus(&name.focus_handle(cx));
+            window.focus(&name.focus_handle(cx), cx);
         }
         let picker = self.picker_card(&theme, cx);
         let login = self.login_card(&theme, cx);
@@ -587,11 +587,11 @@ impl Render for ScreenView {
                     .track_focus(&self.focus)
                     .when(owner, |screen| screen.cursor_pointer())
                     .on_key_down(cx.listener(Self::key))
-                    .on_scroll_wheel(cx.listener(Self::wheel))
+                    .on_scroll(cx.listener(Self::wheel))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |view, event: &MouseDownEvent, window, _| {
-                            window.focus(&focus);
+                        cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                            window.focus(&focus, cx);
                             view.mouse(
                                 "down",
                                 event.position,

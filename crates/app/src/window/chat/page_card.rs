@@ -25,6 +25,7 @@ use gpui::prelude::*;
 use super::ChatView;
 use super::Follow;
 use crate::window::browser;
+use crate::window::browser::Browser;
 use crate::window::focus::TabStopExt;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
@@ -39,7 +40,7 @@ use crate::words::words;
 
 impl ChatView {
     fn browser_open(&self, cx: &App) -> bool {
-        self.browser.is_some_and(|open| {
+        self.browser.window().is_some_and(|open| {
             cx.windows()
                 .iter()
                 .any(|window| window.window_id() == open.window_id())
@@ -47,12 +48,28 @@ impl ChatView {
     }
 
     fn open_browser(&mut self, take: bool, cx: &mut Context<Self>) {
-        self.browser = browser::show(self.browser, &self.screen, take, cx);
+        match &self.browser {
+            Browser::Open(open) if browser::raise(*open, &self.screen, take, cx) => {}
+            Browser::Opening { .. } if !take => {}
+            _ => {
+                let opening = browser::open(&self.screen, take, cx);
+                let until_open = cx.spawn(async move |view, cx| {
+                    let opened = opening.await;
+                    let _ = view.update(cx, |view, cx| {
+                        view.browser = opened.map_or(Browser::Closed, Browser::Open);
+                        view.screen_changed(cx);
+                    });
+                });
+                self.browser = Browser::Opening {
+                    _until_open: until_open,
+                };
+            }
+        }
         self.screen_changed(cx);
     }
 
     fn close_browser(&mut self, cx: &mut Context<Self>) {
-        if let Some(open) = self.browser.take() {
+        if let Browser::Open(open) = std::mem::take(&mut self.browser) {
             let _ = open.update(cx, |_, window, _| window.remove_window());
         }
         self.screen_changed(cx);
@@ -241,7 +258,7 @@ impl ChatView {
                             .bg(theme.surface)
                             .cursor_text()
                             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                window.focus(&target.focus_handle(cx));
+                                window.focus(&target.focus_handle(cx), cx);
                                 cx.stop_propagation();
                             })
                             .child(input),
@@ -260,7 +277,7 @@ impl ChatView {
                     .child(
                         field("login-name", words().chat.login_name, name).on_action(
                             move |_: &Submit, window, cx| {
-                                window.focus(&next.focus_handle(cx));
+                                window.focus(&next.focus_handle(cx), cx);
                             },
                         ),
                     )

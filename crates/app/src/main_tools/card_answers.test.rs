@@ -105,6 +105,7 @@ fn called(id: &str, tool: &'static str) -> [Entry; 2] {
             })],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: id,

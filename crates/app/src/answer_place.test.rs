@@ -6,6 +6,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -65,6 +66,7 @@ fn acted(actions: Vec<Action>) -> Entry {
         actions,
         answered: 1,
         trace: None,
+        more: false,
     }
 }
 
@@ -73,6 +75,7 @@ fn returned() -> Entry {
         spec: job(),
         outcome: SubSessionOutcome::Finished(String::from("result")),
         session: None,
+        files: ResultFiles::default(),
     }
 }
 
@@ -182,4 +185,21 @@ fn words_that_would_end_a_request_unanswered_answer_it_even_after_the_owner_spok
 
     assert_eq!(settled(&conversation, vec![says(1)]), [0]);
     assert_eq!(settled(&conversation, vec![says(0), says(1)]), [0, 1]);
+}
+
+#[test]
+fn the_rest_of_an_answer_goes_where_its_first_part_went() {
+    let goes_on = |thread| Entry::Acted {
+        actions: vec![says(thread)],
+        answered: 1,
+        trace: None,
+        more: true,
+    };
+    let mut conversation = vec![heard(0, TOPIC, REQUEST), heard(1, APP, "t1")];
+    assert_eq!(settled(&conversation, vec![says(1)]), [0]);
+
+    conversation.push(goes_on(0));
+    assert_eq!(settled(&conversation, vec![says(1)]), [0]);
+    conversation.push(goes_on(0));
+    assert_eq!(settled(&conversation, vec![says(1)]), [0]);
 }

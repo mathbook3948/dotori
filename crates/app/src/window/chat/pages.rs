@@ -200,7 +200,7 @@ impl ChatView {
             Some(drawer) => drawer.turn(true, now),
             None => self.drawer = Some(Fold::opening(now)),
         }
-        window.focus(&self.drawer_focus);
+        window.focus(&self.drawer_focus, cx);
         cx.notify();
     }
 

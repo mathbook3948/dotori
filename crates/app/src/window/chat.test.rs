@@ -64,8 +64,8 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
     let (shown, seen) = mpsc::unbounded_channel();
     let (send, browser) = mpsc::unbounded_channel();
     cx.update(|cx| {
-        cx.bind_keys(crate::window::input::bindings());
-        cx.bind_keys(bindings());
+        cx.bind_keys(crate::window::input::bindings(cx));
+        cx.bind_keys(bindings(cx));
         crate::window::focus::install(cx);
     });
     let (view, cx) = cx.add_window_view(|window, cx| {
@@ -93,7 +93,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
 fn type_and_send(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str) {
     cx.update(|window, cx| {
         let field = view.read(cx).input.focus_handle(cx);
-        window.focus(&field);
+        window.focus(&field, cx);
     });
     cx.simulate_input(text);
     cx.simulate_keystrokes("enter");
@@ -107,13 +107,13 @@ fn enter_in_a_field_outside_the_conversation_leaves_the_draft_unsent(cx: &mut Te
     cx.run_until_parked();
     cx.update(|window, cx| {
         let field = view.read(cx).input.focus_handle(cx);
-        window.focus(&field);
+        window.focus(&field, cx);
     });
     cx.simulate_input("half written");
 
     cx.update(|window, cx| {
         let outside = view.read(cx).keys.clone();
-        window.focus(&outside);
+        window.focus(&outside, cx);
         window.dispatch_action(Box::new(Submit), cx);
     });
     cx.run_until_parked();
@@ -1275,7 +1275,7 @@ fn a_selection_left_in_the_composer_does_not_stop_copying_the_conversation(
     cx.run_until_parked();
     cx.update(|window, cx| {
         let field = view.read(cx).input.focus_handle(cx);
-        window.focus(&field);
+        window.focus(&field, cx);
     });
     cx.simulate_input("메모");
     cx.simulate_keystrokes("secondary-a");
@@ -1903,11 +1903,12 @@ fn folding_from_its_end_leaves_what_follows_where_it_was(cx: &mut TestAppContext
     });
     settle(cx, crate::window::motion::EXPAND);
     view.update(cx, |view, cx| {
-        let list = view.scroll.list();
-        list.scroll_to_reveal_item(22);
+        view.follow = Follow::Off;
+        view.scroll.show_line(21, px(300.));
         cx.notify();
     });
     cx.run_until_parked();
+    settle(cx, crate::window::motion::EXPAND);
     let before = top_of(cx, "long-20-output-0");
 
     click(cx, "long-20-output-0");
@@ -2323,7 +2324,7 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert!(
-            view.scroll.max_offset().height > px(0.),
+            view.scroll.max_offset().y > px(0.),
             "longer than the window"
         );
         assert!(view.at_bottom());
@@ -2358,7 +2359,7 @@ fn dotori_starting_work_keeps_a_long_conversation_at_its_end(cx: &mut TestAppCon
 
     let settled = view.read_with(cx, |view, _| view.working_top());
     view.update(cx, |view, _| {
-        let end = view.scroll.max_offset().height;
+        let end = view.scroll.max_offset().y;
         view.scroll
             .list()
             .set_offset_from_scrollbar(point(px(0.), -(end + px(400.))));
@@ -2432,7 +2433,7 @@ fn scrolling_up_slightly_keeps_the_working_row_in_view_and_wheel_back_down_resto
         )
     });
 
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: center,
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(10.))),
         ..Default::default()
@@ -2445,7 +2446,7 @@ fn scrolling_up_slightly_keeps_the_working_row_in_view_and_wheel_back_down_resto
         assert!(nudged > at_end, "the row moved down with the conversation");
     });
 
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: center,
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(200.))),
         ..Default::default()
@@ -2460,7 +2461,7 @@ fn scrolling_up_slightly_keeps_the_working_row_in_view_and_wheel_back_down_resto
     });
 
     for _ in 0..8 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Lines(point(0., -3.)),
             ..Default::default()
@@ -2583,7 +2584,7 @@ fn working_started_while_on_settings_still_makes_room_on_returning_to_chat(
         .expect("sent");
     cx.run_until_parked();
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: center,
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(4.))),
         ..Default::default()
@@ -2778,7 +2779,7 @@ fn the_browser_asks_with_a_card_and_opens_in_a_window_of_its_own(cx: &mut TestAp
     );
 
     let browser = view
-        .read_with(cx, |view, _| view.browser)
+        .read_with(cx, |view, _| view.browser.window())
         .expect("a window");
     let _ = cx.update(|_, cx| browser.update(cx, |_, window, _| window.remove_window()));
     cx.run_until_parked();
@@ -2817,7 +2818,7 @@ fn closing_the_window_before_the_browser_is_the_owners_ends_the_ask(cx: &mut Tes
     );
 
     let browser = view
-        .read_with(cx, |view, _| view.browser)
+        .read_with(cx, |view, _| view.browser.window())
         .expect("a window");
     let _ = cx.update(|_, cx| browser.update(cx, |_, window, _| window.remove_window()));
     cx.run_until_parked();
@@ -2864,7 +2865,7 @@ fn done_in_the_chat_gives_the_browser_back_once(cx: &mut TestAppContext) {
 fn done_in_the_browser_window_gives_the_browser_back_once(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = hand_over(cx);
     let browser = view
-        .read_with(cx, |view, _| view.browser)
+        .read_with(cx, |view, _| view.browser.window())
         .expect("a window");
     let mut shown = VisualTestContext::from_window(browser.into(), cx);
     shown.run_until_parked();
@@ -2883,7 +2884,7 @@ fn the_owner_answers_a_pages_prompt_in_the_browser_window(cx: &mut TestAppContex
     let (view, cx, mut wired) = hand_over(cx);
     let _ = told_browser(&mut wired);
     let browser = view
-        .read_with(cx, |view, _| view.browser)
+        .read_with(cx, |view, _| view.browser.window())
         .expect("a window");
     let mut shown = VisualTestContext::from_window(browser.into(), cx);
     browser_state(
@@ -2908,7 +2909,7 @@ fn the_owner_refuses_a_pages_confirm_in_the_browser_window(cx: &mut TestAppConte
     let (view, cx, mut wired) = hand_over(cx);
     let _ = told_browser(&mut wired);
     let browser = view
-        .read_with(cx, |view, _| view.browser)
+        .read_with(cx, |view, _| view.browser.window())
         .expect("a window");
     let mut shown = VisualTestContext::from_window(browser.into(), cx);
     browser_state(
@@ -3074,7 +3075,7 @@ fn a_card_takes_the_keyboard_when_the_composer_is_empty(cx: &mut TestAppContext)
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
-    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx), cx));
 
     browser_state(&view, cx, &wired, fill_card());
 
@@ -3089,7 +3090,7 @@ fn a_card_that_shows_while_the_owner_writes_leaves_the_composer_to_them_and_is_p
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     cx.run_until_parked();
-    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx), cx));
     cx.simulate_input("내일 일정");
 
     browser_state(&view, cx, &wired, fill_card());
@@ -3348,7 +3349,7 @@ fn the_owner_fills_a_card_with_tab_space_and_enter_alone(cx: &mut TestAppContext
     );
 }
 
-fn press_key(cx: &mut VisualTestContext, key: &str) {
+fn press_key(cx: &mut VisualTestContext, key: &'static str) {
     cx.simulate_keystrokes(key);
     cx.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse(key).expect("a key"),
@@ -3588,7 +3589,7 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
     let (say, said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
     let (send, _browser) = mpsc::unbounded_channel();
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|cx| cx.bind_keys(crate::window::input::bindings(cx)));
     let (view, cx) = cx.add_window_view(|window, cx| {
         ChatView::new(
             Link {
@@ -3623,7 +3624,7 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
         updates,
         mut said,
     } = wired_at_home(cx, "enter");
-    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx), cx));
     cx.simulate_input("안녕");
     cx.run_until_parked();
 
@@ -3632,7 +3633,7 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
     click(cx, "section-model");
     cx.update(|window, cx| {
         let settings = view.read(cx).settings.clone().expect("the settings show");
-        window.focus(&settings.focus_handle(cx));
+        window.focus(&settings.focus_handle(cx), cx);
     });
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -4533,7 +4534,7 @@ fn lines_built_by_a_wheel_turn(view: &Entity<ChatView>, cx: &mut VisualTestConte
         (view.scroll.bounds().center(), view.selection.pens())
     });
     let offset = view.read_with(cx, |view, _| view.scroll.offset());
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: center,
         delta: gpui::ScrollDelta::Lines(point(0., 3.)),
         ..Default::default()
@@ -4569,7 +4570,7 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
     let (view, cx, _wired) = long_conversation(500, cx);
     let above_the_end = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| {
-            view.scroll.max_offset().height + view.scroll.offset().y
+            view.scroll.max_offset().y + view.scroll.offset().y
         })
     };
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
@@ -4577,7 +4578,7 @@ fn a_fast_wheel_up_a_long_conversation_goes_as_far_as_it_turned_and_never_back(
     let mut last = start;
     let mut back = Vec::new();
     for _ in 0..12 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Lines(point(0., 3.)),
             ..Default::default()
@@ -4628,7 +4629,7 @@ fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
             .expect("a table in sight");
         (cell.center(), view.scroll.offset())
     });
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Lines(point(0., 3.)),
         ..Default::default()
@@ -4790,7 +4791,7 @@ fn a_file_waiting_to_be_sent_can_be_taken_off(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
+    let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let dir = files_folder("sent");
     let kept = dir.join("kept.pdf");
@@ -4811,8 +4812,31 @@ fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&kept), Some(&true));
-        assert_eq!(view.sent_files.get(&gone), Some(&false));
+        assert_eq!(
+            view.sent_files.get(&kept),
+            Some(&files::Held::Here(kept.clone()))
+        );
+        assert_eq!(view.sent_files.get(&gone), Some(&files::Held::Sought));
+    });
+    let path = gone.to_string_lossy().into_owned();
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::SeekFile {
+            path: path.clone(),
+            whole: false
+        })
+    );
+    wired
+        .updates
+        .send(Update::Event(ToWindow::SoughtFile {
+            path,
+            at: None,
+            elsewhere: false,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&gone), Some(&files::Held::Gone));
     });
     assert!(cx.debug_bounds("sent-0-1").is_some());
 }
@@ -4836,7 +4860,10 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&report), Some(&true));
+        assert_eq!(
+            view.sent_files.get(&report),
+            Some(&files::Held::Here(report.clone()))
+        );
     });
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
@@ -4866,7 +4893,10 @@ fn a_file_a_channel_answered_with_opens_from_the_default_conversation(cx: &mut T
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&report), Some(&true));
+        assert_eq!(
+            view.sent_files.get(&report),
+            Some(&files::Held::Here(report.clone()))
+        );
     });
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
@@ -4877,6 +4907,62 @@ fn picture_file(dir: &std::path::Path, name: &str, width: u32, height: u32) -> s
         .save(&path)
         .expect("saved");
     path
+}
+
+#[gpui::test]
+fn a_picture_on_another_pc_shows_and_opens_large_once_it_came(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let there = String::from("C:\\Users\\me\\shot.png");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Reply {
+            text: String::from("찍었어요"),
+            files: vec![there.clone()],
+            at: 0,
+            before_card: false,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    let ask = |whole| {
+        Some(FromWindow::SeekFile {
+            path: there.clone(),
+            whole,
+        })
+    };
+    assert_eq!(wired.said.try_recv().ok(), ask(false));
+    let sought = |at: Option<String>, elsewhere| {
+        Update::Event(ToWindow::SoughtFile {
+            path: there.clone(),
+            at,
+            elsewhere,
+        })
+    };
+    wired.updates.send(sought(None, true)).expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "sent-0-0");
+    assert_eq!(wired.said.try_recv().ok(), ask(true));
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.sent_files.get(std::path::Path::new(&there)),
+            Some(&files::Held::Coming)
+        );
+    });
+
+    let shot = picture_file(&files_folder("came"), "shot.png", 160, 90);
+    wired
+        .updates
+        .send(sought(Some(shot.to_string_lossy().into_owned()), false))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "sent-0-0");
+    cx.run_until_parked();
+    assert_eq!(looked_at(&view, cx), Some(shot));
 }
 
 fn looked_at(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<std::path::PathBuf> {
@@ -5404,7 +5490,7 @@ fn the_round_button_shows_only_above_the_latest_line_and_takes_the_conversation_
 
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
     for _ in 0..6 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Lines(point(0., 3.)),
             ..Default::default()
@@ -5451,7 +5537,7 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
     };
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
     for _ in 0..6 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Lines(point(0., 3.)),
             ..Default::default()
@@ -5479,7 +5565,7 @@ fn the_round_button_fades_in_when_the_owner_scrolls_up_and_out_when_they_are_bac
         "it fades out from where it was: {going:?}"
     );
     let composer = view.read_with(cx, |view, cx| view.input.focus_handle(cx));
-    cx.update(|window, _| window.focus(&composer));
+    cx.update(|window, cx| window.focus(&composer, cx));
     cx.simulate_mouse_down(button, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(button, MouseButton::Left, Modifiers::none());
     assert!(
@@ -5577,7 +5663,7 @@ fn settle(cx: &mut VisualTestContext, motion: crate::window::motion::Motion) {
 fn wheel_up(view: &Entity<ChatView>, cx: &mut VisualTestContext, notches: usize) {
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
     for _ in 0..notches {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Lines(point(0., 3.)),
             ..Default::default()
@@ -5622,7 +5708,7 @@ fn a_finger_resting_on_the_trackpad_does_not_stop_the_way_down(cx: &mut TestAppC
     cx.run_until_parked();
     let center = view.read_with(cx, |view, _| view.scroll.bounds().center());
     for phase in [gpui::TouchPhase::Started, gpui::TouchPhase::Ended] {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: center,
             delta: gpui::ScrollDelta::Pixels(point(px(0.), px(0.))),
             touch_phase: phase,
@@ -5714,7 +5800,7 @@ fn a_quote_pressed_at_the_latest_line_glides_up_to_the_line_it_answers(cx: &mut 
     }
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
-        assert!(view.scroll.max_offset().height > px(0.));
+        assert!(view.scroll.max_offset().y > px(0.));
         assert!(view.at_bottom());
         assert!(
             view.scroll.bounds_for_item(1).is_some(),

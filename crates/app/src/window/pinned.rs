@@ -46,14 +46,6 @@ impl Styled for Pinned {
     }
 }
 
-impl IntoElement for Pinned {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Pinned {
     type RequestLayoutState = LayoutId;
     type PrepaintState = ();

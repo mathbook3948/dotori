@@ -1,8 +1,8 @@
 //! A stand-in for Claude Code that the demo registers as a sub-session provider, so a job handed
 //! to it shows its steps in the real windows without a real agent or model. It speaks Claude
 //! Code's stream-json on its standard input and output: for each message it reads, it calls a
-//! few made-up tools a couple of seconds apart and then gives a made-up result. It never runs
-//! what its tools name. Usage: as the provider's command, `<target>/debug/examples/demo_agent`.
+//! few made-up tools a couple of seconds apart, leaves a picture and a document in the folder
+//! `--add-dir` names, and then gives a made-up result. It never runs what its tools name. Usage: as the provider's command, `<target>/debug/examples/demo_agent`.
 
 use std::io::BufRead;
 use std::io::Write;
@@ -12,6 +12,9 @@ use serde_json::Value;
 use serde_json::json;
 
 const PAUSE: Duration = Duration::from_millis(2500);
+const PICTURE: &[u8] = include_bytes!("../../../.github/assets/chat.ko.png");
+const DOCUMENT: &str =
+    "# 이번 주 날씨\n\n- 월요일부터 수요일까지 맑아요.\n- 목요일 오후에 비가 와요.\n";
 
 fn said(out: &mut impl Write, message: &Value) {
     let _ = writeln!(out, "{message}");
@@ -62,6 +65,14 @@ fn main() {
             said(&mut out, &step);
         }
         std::thread::sleep(PAUSE);
+        for folder in std::env::args().filter_map(|argument| {
+            argument
+                .strip_prefix("--add-dir=")
+                .map(std::path::PathBuf::from)
+        }) {
+            let _ = std::fs::write(folder.join("날씨.png"), PICTURE);
+            let _ = std::fs::write(folder.join("날씨.md"), DOCUMENT);
+        }
         said(
             &mut out,
             &json!({

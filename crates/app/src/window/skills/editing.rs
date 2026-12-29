@@ -231,7 +231,7 @@ impl SkillsView {
             .w_full()
             .cursor_text()
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus);
+                window.focus(&focus, cx);
                 cx.stop_propagation();
             })
             .on_action(cx.listener(|view, _: &Submit, window, cx| {

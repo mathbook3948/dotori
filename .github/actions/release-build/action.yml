@@ -22,7 +22,7 @@ runs:
         install_args: rust
     - if: runner.os == 'Linux' && inputs.server == ''
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
+      run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev
     - name: Take the same Xcode on every kind of macOS runner, since macOS treats an app by the SDK it was built with
       if: runner.os == 'macOS'
       shell: bash

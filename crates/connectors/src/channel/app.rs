@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
@@ -272,6 +273,7 @@ struct Hub {
     reveals: Mutex<Reveals>,
     screen: Mutex<Option<ScreenDoor>>,
     keeping: Mutex<Option<Arc<dyn Keeping>>>,
+    seeking: OnceLock<Arc<dyn Seeking>>,
     phones: Mutex<HashMap<u64, Phone>>,
     staying: watch::Sender<HashSet<String>>,
     named: Mutex<Named>,
@@ -411,6 +413,7 @@ impl AppChannel {
                 reveals: Mutex::new(Reveals::default()),
                 screen: Mutex::new(None),
                 keeping: Mutex::new(None),
+                seeking: OnceLock::new(),
                 named: Mutex::new(Named::default()),
                 here: Mutex::new(None),
                 named_let_go: Notify::new(),
@@ -639,6 +642,12 @@ impl AppChannel {
             .keeping
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keeping);
+    }
+
+    /// Lets windows on this PC open the files of the conversation that are on another PC, as
+    /// `seeking` finds them.
+    pub fn seeking(&self, seeking: Arc<dyn Seeking>) {
+        let _ = self.hub.seeking.set(seeking);
     }
 
     /// Shapes every line this PC's windows are shown, live or earlier, as `shown` says, and
@@ -1783,6 +1792,7 @@ mod in_main;
 mod kept;
 mod screen;
 mod serving;
+mod sought;
 mod unread;
 
 pub use kept::AddConnector;
@@ -1790,6 +1800,8 @@ pub use kept::ChangeConnector;
 pub use kept::Keeping;
 pub use screen::ScreenDoor;
 pub use serving::LINE_LONGEST;
+pub use sought::Seeking;
+pub use sought::Sought;
 
 #[cfg(test)]
 #[path = "app.test.rs"]

@@ -52,6 +52,7 @@ use crate::runtime::fakes::incoming;
 use crate::runtime::fakes::next;
 use crate::runtime::fakes::ports;
 use crate::sub_session::CUT_OFF;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
@@ -102,6 +103,7 @@ fn say(thread: ThreadRef, text: &str) -> ModelReply {
         }],
         trace: None,
         unsent: None,
+        more: false,
     }
 }
 
@@ -110,6 +112,7 @@ fn silence() -> ModelReply {
         actions: Vec::new(),
         trace: None,
         unsent: None,
+        more: false,
     }
 }
 
@@ -156,6 +159,7 @@ fn tool_then_report(seen: mpsc::UnboundedSender<Result<ToolOutput, ToolError>>) 
             actions: vec![tool_call()],
             trace: None,
             unsent: None,
+            more: false,
         },
     })
 }
@@ -458,6 +462,7 @@ fn panicking_sub_session_is_reported_as_failed() {
                 })],
                 trace: None,
                 unsent: None,
+                more: false,
             },
         }));
         ports.sub_sessions = Arc::new(FnSubSessions(Box::new(|_| panic!("runner crashed"))));
@@ -647,6 +652,7 @@ fn shutdown_returns_while_a_model_call_and_a_sub_session_hang() {
                     })],
                     trace: None,
                     unsent: None,
+                    more: false,
                 })
             })
         });
@@ -752,6 +758,7 @@ fn a_card_shows_only_once_the_words_before_it_are_delivered() {
             ],
             trace: None,
             unsent: None,
+            more: false,
         }));
         ports.toolbox = Arc::new(AsksFirst(carded));
         let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
@@ -791,6 +798,7 @@ fn words_that_never_arrive_hold_up_only_the_card_right_after_them() {
                 actions,
                 trace: None,
                 unsent: None,
+                more: false,
             }
         }));
         ports.toolbox = Arc::new(AsksFirst(carded));
@@ -829,6 +837,7 @@ fn queued_reply_is_delivered_before_shutdown_returns() {
                 ],
                 trace: None,
                 unsent: None,
+                more: false,
             },
         }));
         ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
@@ -1165,6 +1174,7 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
                 actions: vec![tool_call(), Action::Delegate(research.clone())],
                 answered: 1,
                 trace: None,
+                more: false,
             }),
         ]);
         let (app, probe) = FakeChannel::new("app");
@@ -1223,6 +1233,7 @@ fn a_job_another_pc_started_is_left_open_and_the_calls_of_its_last_reply_are_tol
                 actions: vec![tool_call(), Action::Delegate(research)],
                 answered: 0,
                 trace: None,
+                more: false,
             }));
         let (app, probe) = FakeChannel::new("app");
         let (asked_tx, mut asked) = mpsc::unbounded_channel();
@@ -1336,6 +1347,7 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
                     })],
                     trace: None,
                     unsent: None,
+                    more: false,
                 }
             } else {
                 silence()
@@ -1392,11 +1404,13 @@ fn a_result_another_pc_recorded_does_not_close_work_started_here() {
                 actions: vec![Action::Delegate(research.clone())],
                 answered: 0,
                 trace: None,
+                more: false,
             }),
             record(Entry::SubSessionReturned {
                 spec: research,
                 outcome: SubSessionOutcome::Finished(String::from("theirs")),
                 session: None,
+                files: ResultFiles::default(),
             }),
         ]);
         let (app, probe) = FakeChannel::new("app");
@@ -1455,6 +1469,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
                     actions: vec![Action::Delegate(delegated.clone())],
                     trace: None,
                     unsent: None,
+                    more: false,
                 }
             } else {
                 silence()
@@ -1505,6 +1520,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
                     long.clone(),
                     SubSessionOutcome::Finished(String::from("done at last")),
                     None,
+                    ResultFiles::default(),
                     true
                 )
                 .await,
@@ -1549,6 +1565,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
                 actions: vec![Action::Delegate(research.clone())],
                 answered: 0,
                 trace: None,
+                more: false,
             }));
         let (app, _probe) = FakeChannel::new("app");
         let (asked_tx, mut asked) = mpsc::unbounded_channel();
@@ -1577,6 +1594,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
                     stray,
                     SubSessionOutcome::Finished(String::from("x")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
@@ -1588,6 +1606,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
                     research,
                     SubSessionOutcome::Finished(String::from("from the other PC")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
@@ -1630,11 +1649,13 @@ fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
                 actions: vec![Action::Delegate(research.clone())],
                 answered: 0,
                 trace: None,
+                more: false,
             }),
             record(Entry::SubSessionReturned {
                 spec: research.clone(),
                 outcome: outcome.clone(),
                 session: None,
+                files: ResultFiles::default(),
             }),
         ]);
         let (app, _probe) = FakeChannel::new("app");
@@ -1656,13 +1677,16 @@ fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
                     research.clone(),
                     SubSessionOutcome::Finished(String::from("another result")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
             Delivered::NotOpen
         );
         let request = next(&mut asked).await;
-        returns.deliver(research, outcome, None, false).await;
+        returns
+            .deliver(research, outcome, None, ResultFiles::default(), false)
+            .await;
         agent.shutdown().await;
         assert!(asked.try_recv().is_err(), "the model answers it once");
 
@@ -1921,6 +1945,7 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
                     }],
                     trace: None,
                     unsent: None,
+                    more: false,
                 }
             } else {
                 ModelReply {
@@ -1931,6 +1956,7 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
                     })],
                     trace: None,
                     unsent: None,
+                    more: false,
                 }
             };
             Box::pin(async move { Ok(reply) })

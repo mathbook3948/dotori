@@ -4,6 +4,7 @@ use crate::llm::Failure;
 use crate::llm::ModelTrace;
 use crate::message::Content;
 use crate::message::Message;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
@@ -57,10 +58,13 @@ pub enum Entry {
     /// What the model decided in one reply, recorded before any of it runs.
     /// `answered` is how many entries the model had read, so a connector can place the reply
     /// before the entries that arrived while it was thinking.
+    /// With `more` the model was not done, so it is called again to go on. Beside a tool call it
+    /// is false, as what the call returns decides that.
     Acted {
         actions: Vec<Action>,
         answered: usize,
         trace: Option<ModelTrace>,
+        more: bool,
     },
     ToolReturned {
         call: ToolCallId,
@@ -70,6 +74,7 @@ pub enum Entry {
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
         session: Option<String>,
+        files: ResultFiles,
     },
     /// An action core could not carry out, such as a reply to a thread it never heard from.
     Refused(Action),

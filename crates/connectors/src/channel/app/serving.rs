@@ -51,6 +51,7 @@ use super::TopicAction;
 use super::kept;
 use super::screen::Asked;
 use super::screen::Watch;
+use super::sought;
 use crate::channel::files::keep_carried;
 use crate::peer::hub::Window;
 
@@ -491,6 +492,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Fill { id, values }) => {
                     hub.fill((id, values));
+                    continue;
+                }
+                Some(FromWindow::SeekFile { path, whole }) => {
+                    if on_this_pc && let Some(seeking) = hub.seeking.get() {
+                        sought::answer(Arc::clone(seeking), path, whole, own_out.clone());
+                    }
                     continue;
                 }
                 Some(FromWindow::Watched { watched, topic }) => {

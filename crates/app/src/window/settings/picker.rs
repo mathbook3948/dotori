@@ -577,9 +577,9 @@ impl SettingsView {
         self.picker_scroll.scroll_to_item(self.highlight);
         if picker.searchable {
             self.search.update(cx, |input, cx| input.set_text("", cx));
-            window.focus(&self.search.focus_handle(cx));
+            window.focus(&self.search.focus_handle(cx), cx);
         } else {
-            window.focus(&self.picker_focus);
+            window.focus(&self.picker_focus, cx);
         }
         self.highlight_sought = self.search.read(cx).text().to_owned();
         cx.notify();
@@ -615,12 +615,12 @@ impl SettingsView {
             return;
         };
         self.pick(id, pick.value.clone(), cx);
-        window.blur();
+        window.blur(cx);
     }
 
     fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_picker = None;
-        window.blur();
+        window.blur(cx);
         cx.notify();
     }
 

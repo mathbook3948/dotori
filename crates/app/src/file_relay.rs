@@ -1,0 +1,465 @@
+//! The files that pass between the owner's PCs: what a sub-session on one PC left as part of its
+//! result, for the PC that runs the main session, and what was sent in the conversation from one
+//! PC, for the windows on another. The PC that wants a file asks for one piece of it at a time,
+//! so a large file never fills the line, and a line that drops and comes back goes on from the
+//! same piece. A PC gives only those two kinds of file, and never one its credentials or
+//! dotori's own folder holds.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::io::Seek;
+use std::io::SeekFrom;
+use std::io::Write;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use std::time::UNIX_EPOCH;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use dotori_connectors::attachment::modified_ms;
+use dotori_connectors::channel::app::Seeking;
+use dotori_connectors::channel::app::Sought;
+use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::record::sqlite::Past;
+use dotori_core::BoxFuture;
+use dotori_core::message::Missed;
+use dotori_core::sub_session::ResultFiles;
+use dotori_document::received;
+use dotori_document::received::Partial;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
+use sha2::Digest;
+use sha2::Sha256;
+use tokio::sync::oneshot;
+use tokio::task::JoinSet;
+use tokio::time;
+
+use crate::main_session::Linked;
+
+const ASK: &str = "file_ask";
+const PIECE: &str = "file_piece";
+const PIECE_MOST: u64 = 1 << 20;
+const ANSWER_WAIT: Duration = Duration::from_secs(15);
+const PROBE_WAIT: Duration = Duration::from_secs(5);
+const TRIES: usize = 4;
+const RETRY: Duration = Duration::from_secs(2);
+const RECORD_LAG: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
+const SET: usize = 16;
+const UNASKED_MOST: u64 = 32 << 20;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Wanted {
+    /// The file at this path, which was sent in the conversation from that PC.
+    Sent(String),
+    /// The file `name` that the sub-session run `run` left on that PC.
+    Result { run: String, name: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Head {
+    size: u64,
+    modified_ms: u64,
+}
+
+struct Piece {
+    head: Head,
+    bytes: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NotGiven {
+    /// That PC has no such file to give.
+    Gone,
+    /// That PC is not reached now or does not answer.
+    Silent,
+    /// The file is not what it was when the first piece of it came.
+    Changed,
+    /// It could not be kept here.
+    Unkept,
+}
+
+type Asked = (String, oneshot::Sender<Result<Piece, NotGiven>>);
+
+/// Where this PC keeps what files it gives and gets, and how its records name it.
+#[derive(Clone, Debug)]
+pub(crate) struct Places {
+    pub(crate) work: PathBuf,
+    pub(crate) record: PathBuf,
+    /// The name this PC's own records carry.
+    pub(crate) device: String,
+    /// What the owner calls this PC.
+    pub(crate) name: String,
+}
+
+/// Asks the other PCs for files and gives them the ones they may have.
+pub(crate) struct FileRelay {
+    places: Places,
+    linked: OnceLock<Linked>,
+    waiting: Mutex<HashMap<u64, Asked>>,
+    next: AtomicU64,
+    coming: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    given: Mutex<HashMap<String, PathBuf>>,
+}
+
+impl FileRelay {
+    pub(crate) fn new(places: Places) -> Arc<Self> {
+        Arc::new(Self {
+            places,
+            linked: OnceLock::new(),
+            waiting: Mutex::default(),
+            next: AtomicU64::new(1),
+            coming: Mutex::default(),
+            given: Mutex::default(),
+        })
+    }
+
+    /// Links the relay to the other PCs.
+    pub(crate) fn link(&self, linked: Linked) {
+        let _ = self.linked.set(linked);
+    }
+
+    /// Takes in a message about a file from another PC, and says whether it was one.
+    pub(crate) fn hear(self: &Arc<Self>, heard: &Heard) -> bool {
+        let message = &heard.message;
+        let kind = message.get("kind").and_then(Value::as_str);
+        if kind != Some(ASK) && kind != Some(PIECE) {
+            return false;
+        }
+        let Some(ask) = message.get("ask").and_then(Value::as_u64) else {
+            return true;
+        };
+        if kind == Some(PIECE) {
+            let mut waiting = self.waiting.lock().expect("unpoisoned");
+            if waiting
+                .get(&ask)
+                .is_some_and(|(pc, _)| *pc == heard.public_key)
+                && let Some((_, answer)) = waiting.remove(&ask)
+            {
+                let _ = answer.send(piece_of(message));
+            }
+            return true;
+        }
+        let wanted = message
+            .get("file")
+            .and_then(|file| Wanted::deserialize(file).ok());
+        let number = |name: &str| message.get(name).and_then(Value::as_u64).unwrap_or(0);
+        let (at, most) = (number("at"), number("most").min(PIECE_MOST));
+        let (relay, pc) = (Arc::clone(self), heard.public_key.clone());
+        tokio::task::spawn_blocking(move || {
+            let piece = wanted.and_then(|wanted| relay.give(&wanted, at, most));
+            let Some(linked) = relay.linked.get() else {
+                return;
+            };
+            let mut answer = json!({ "kind": PIECE, "ask": ask });
+            if let Some(piece) = piece {
+                answer["head"] = json!(piece.head);
+                answer["data"] = json!(BASE64.encode(piece.bytes));
+            }
+            linked.hub.send(&pc, answer);
+        });
+        true
+    }
+
+    /// Brings the files a sub-session run left on the PC `pc` here, and names each that did not
+    /// come with the reason.
+    pub(crate) async fn bring_results(
+        self: &Arc<Self>,
+        pc: &str,
+        run: &str,
+        files: ResultFiles,
+    ) -> ResultFiles {
+        let mut brought = ResultFiles {
+            kept: Vec::new(),
+            missed: files.missed,
+        };
+        let mut silent = false;
+        for file in files.kept {
+            let wanted = Wanted::Result {
+                run: run.to_owned(),
+                name: file.name.clone(),
+            };
+            let came = if silent {
+                Err(NotGiven::Silent)
+            } else {
+                self.bring(pc, &wanted, run, &file.name, None).await
+            };
+            match came {
+                Ok(_) => brought.kept.push(file),
+                Err(why) => {
+                    silent = why == NotGiven::Silent;
+                    brought.missed.push(Missed {
+                        name: file.name,
+                        size: Some(file.size),
+                        reason: String::from(match why {
+                            NotGiven::Gone => "the PC that made it no longer has it",
+                            NotGiven::Silent => "the PC that made it cannot be reached now",
+                            NotGiven::Changed => "it changed while it was fetched",
+                            NotGiven::Unkept => "it could not be saved here",
+                        }),
+                    });
+                }
+            }
+        }
+        brought
+    }
+
+    async fn bring(
+        self: &Arc<Self>,
+        pc: &str,
+        wanted: &Wanted,
+        set: &str,
+        name: &str,
+        most: Option<u64>,
+    ) -> Result<Option<PathBuf>, NotGiven> {
+        let to = received::path(&self.places.work, set, name).ok_or(NotGiven::Unkept)?;
+        let head = self.ask(pc, wanted, 0, 0).await?.head;
+        if is_kept(&to, head) {
+            received::used(&to);
+            return Ok(Some(to));
+        }
+        if most.is_some_and(|most| head.size > most) {
+            return Ok(None);
+        }
+        let turn = {
+            let mut coming = self.coming.lock().expect("unpoisoned");
+            coming.retain(|_, turn| Arc::strong_count(turn) > 1);
+            Arc::clone(coming.entry(format!("{set}/{name}")).or_default())
+        };
+        let _turn = turn.lock().await;
+        if is_kept(&to, head) {
+            return Ok(Some(to));
+        }
+        let (work, set, name) = (self.places.work.clone(), set.to_owned(), name.to_owned());
+        let mut partial = off(move || Partial::new(&work, &set, &name)).await?;
+        let mut at = 0;
+        while at < head.size {
+            let piece = self.ask(pc, wanted, at, PIECE_MOST).await?;
+            if piece.head != head || piece.bytes.is_empty() {
+                return Err(NotGiven::Changed);
+            }
+            at += piece.bytes.len() as u64;
+            partial = off(move || partial.write_all(&piece.bytes).map(|()| partial)).await?;
+        }
+        if at != head.size {
+            return Err(NotGiven::Changed);
+        }
+        let modified = UNIX_EPOCH + Duration::from_millis(head.modified_ms);
+        off(move || partial.finish(Some(modified))).await.map(Some)
+    }
+
+    async fn ask(&self, pc: &str, wanted: &Wanted, at: u64, most: u64) -> Result<Piece, NotGiven> {
+        for tried in 0..TRIES {
+            if tried > 0 {
+                time::sleep(RETRY).await;
+            }
+            match self.ask_once(pc, wanted, (at, most), ANSWER_WAIT).await {
+                Err(NotGiven::Silent) => {}
+                answered => return answered,
+            }
+        }
+        Err(NotGiven::Silent)
+    }
+
+    async fn ask_once(
+        &self,
+        pc: &str,
+        wanted: &Wanted,
+        (at, most): (u64, u64),
+        wait: Duration,
+    ) -> Result<Piece, NotGiven> {
+        let linked = self.linked.get().ok_or(NotGiven::Silent)?;
+        let ask = self.next.fetch_add(1, Ordering::Relaxed);
+        let (answer, answered) = oneshot::channel();
+        self.waiting
+            .lock()
+            .expect("unpoisoned")
+            .insert(ask, (pc.to_owned(), answer));
+        let sent = linked.hub.send(
+            pc,
+            json!({ "kind": ASK, "ask": ask, "file": wanted, "at": at, "most": most }),
+        );
+        let piece = if sent {
+            time::timeout(wait, answered).await.ok()
+        } else {
+            None
+        };
+        self.waiting.lock().expect("unpoisoned").remove(&ask);
+        piece.and_then(Result::ok).unwrap_or(Err(NotGiven::Silent))
+    }
+
+    fn give(&self, wanted: &Wanted, at: u64, most: u64) -> Option<Piece> {
+        let path = match wanted {
+            Wanted::Result { run, name } => received::path(&self.places.work, run, name)?,
+            Wanted::Sent(path) => self.sent_from_here(path)?,
+        };
+        let mut file = dotori_reach::installed().open(&path).ok()?;
+        let meta = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        let head = Head {
+            size: meta.len(),
+            modified_ms: modified_ms(&meta),
+        };
+        let mut bytes = Vec::new();
+        file.seek(SeekFrom::Start(at)).ok()?;
+        file.take(most).read_to_end(&mut bytes).ok()?;
+        if at == 0 && path.starts_with(self.places.work.join(received::RECEIVED)) {
+            received::used(&path);
+        }
+        Some(Piece { head, bytes })
+    }
+
+    fn sent_from_here(&self, path: &str) -> Option<PathBuf> {
+        if let Some(known) = self.given.lock().expect("unpoisoned").get(path) {
+            return Some(known.clone());
+        }
+        let place = Path::new(path);
+        if !place.is_absolute() {
+            return None;
+        }
+        let meta = place.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        let now = (meta.len(), modified_ms(&meta));
+        let sent = Past::open(&self.places.record)
+            .and_then(|past| past.sent_from(&self.places.device, &self.places.name, path, now))
+            .unwrap_or(false);
+        sent.then(|| {
+            self.given
+                .lock()
+                .expect("unpoisoned")
+                .insert(path.to_owned(), place.to_path_buf());
+            place.to_path_buf()
+        })
+    }
+
+    async fn who_has(
+        self: &Arc<Self>,
+        pcs: Vec<String>,
+        wanted: &Wanted,
+    ) -> Result<String, Vec<String>> {
+        let mut asked = JoinSet::new();
+        for pc in pcs {
+            let (relay, wanted) = (Arc::clone(self), wanted.clone());
+            asked.spawn(async move {
+                let answer = relay.ask_once(&pc, &wanted, (0, 0), PROBE_WAIT).await;
+                (pc, answer.map(|_| ()))
+            });
+        }
+        let mut without = Vec::new();
+        while let Some(answered) = asked.join_next().await {
+            match answered {
+                Ok((pc, Ok(()))) => return Ok(pc),
+                Ok((pc, Err(NotGiven::Gone))) => without.push(pc),
+                _ => {}
+            }
+        }
+        Err(without)
+    }
+
+    async fn find(self: Arc<Self>, path: String, whole: bool) -> Sought {
+        if Path::new(&path).is_file() {
+            return Sought::Here(path);
+        }
+        let Some(linked) = self.linked.get() else {
+            return Sought::Gone;
+        };
+        let wanted = Wanted::Sent(path.clone());
+        let mut has = None;
+        let mut pcs = linked.hub.linked().into_iter().map(|(pc, _)| pc).collect();
+        for wait in std::iter::once(Duration::ZERO).chain(RECORD_LAG) {
+            time::sleep(wait).await;
+            match self.who_has(pcs, &wanted).await {
+                Ok(pc) => {
+                    has = Some(pc);
+                    break;
+                }
+                Err(without) if without.is_empty() => break,
+                Err(without) => pcs = without,
+            }
+        }
+        let name = received::safe_name(name_in(&path));
+        let Some(pc) = has else {
+            let kept = linked
+                .hub
+                .approved()
+                .into_iter()
+                .filter_map(|pc| received::path(&self.places.work, &set_of(&pc, &path), &name))
+                .find(|kept| kept.is_file());
+            return kept.map_or(Sought::Gone, |kept| {
+                received::used(&kept);
+                Sought::Here(kept.to_string_lossy().into_owned())
+            });
+        };
+        let most = (!whole).then_some(UNASKED_MOST);
+        match self
+            .bring(&pc, &wanted, &set_of(&pc, &path), &name, most)
+            .await
+        {
+            Ok(Some(kept)) => Sought::Here(kept.to_string_lossy().into_owned()),
+            Ok(None) | Err(_) => Sought::Elsewhere,
+        }
+    }
+}
+
+impl Seeking for FileRelay {
+    fn seek(self: Arc<Self>, path: String, whole: bool) -> BoxFuture<'static, Sought> {
+        Box::pin(self.find(path, whole))
+    }
+}
+
+async fn off<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, NotGiven> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(NotGiven::Unkept)
+}
+
+fn is_kept(path: &Path, head: Head) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| {
+        meta.is_file() && meta.len() == head.size && modified_ms(&meta) == head.modified_ms
+    })
+}
+
+fn piece_of(message: &Value) -> Result<Piece, NotGiven> {
+    let head = message
+        .get("head")
+        .and_then(|head| Head::deserialize(head).ok());
+    let bytes = message
+        .get("data")
+        .and_then(Value::as_str)
+        .and_then(|data| BASE64.decode(data).ok());
+    match (head, bytes) {
+        (Some(head), Some(bytes)) => Ok(Piece { head, bytes }),
+        _ => Err(NotGiven::Gone),
+    }
+}
+
+/// The last part of `path`, which may be written as any system writes it.
+pub(crate) fn name_in(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn set_of(pc: &str, path: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(pc.as_bytes());
+    hash.update([0]);
+    hash.update(path.as_bytes());
+    dotori_link::hex(&hash.finalize()[..SET])
+}
+
+#[cfg(test)]
+#[path = "file_relay.test.rs"]
+mod tests;
