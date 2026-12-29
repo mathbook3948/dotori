@@ -6,7 +6,8 @@
 //! check's own tab it fills only when no pick is needed, and never asks. A call that would wait
 //! for the owner fails instead, and the model, which can ask, does it after the check returns.
 //! What a check sends by address goes only to the hosts its routine lists, and a check that reads
-//! this PC runs no code in the browser, since that code reaches any host.
+//! this PC runs no code in the browser, since that code reaches any host. For the same reason a
+//! check takes no picture of a page.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -23,6 +24,7 @@ use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::READ;
 use dotori_mcp::browser::RUN;
+use dotori_mcp::browser::SCREENSHOT;
 use dotori_mcp::browser::TOOLS as BROWSER_TOOLS;
 use dotori_mcp::routine::CheckAnswer;
 use dotori_mcp::routine::CheckFailure;
@@ -128,6 +130,7 @@ impl DaemonCheckToolbox {
                 (!MAIN_TOOLS.contains(&name.as_str()) || name == FILL_LOGIN)
                     && !ALWAYS.contains(&name.as_str())
                     && !COMMANDS.contains(&name.as_str())
+                    && name != SCREENSHOT
             })
             .collect();
         names.sort();

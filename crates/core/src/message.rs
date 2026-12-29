@@ -140,13 +140,15 @@ impl Content {
     }
 }
 
-/// An earlier message that new words answer: who said it, when, and how it began. Only its first
-/// [`Quote::KEPT`] characters are kept, enough to tell which message it was.
+/// An earlier message that new words answer: who said it, when, where, and its words. It is kept
+/// whole, since the conversation that answers it may not hold it, but for one longer than
+/// [`Quote::KEPT`] characters, which ends in an ellipsis there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
     by: Speaker,
     text: String,
     at: Option<SystemTime>,
+    said_in: Option<Address>,
 }
 
 /// Who said a quoted message.
@@ -158,7 +160,7 @@ pub enum Speaker {
 
 impl Quote {
     /// How many characters of the quoted words are kept.
-    pub const KEPT: usize = 300;
+    pub const KEPT: usize = 20_000;
 
     pub fn new(by: Speaker, text: &str, at: Option<SystemTime>) -> Self {
         let text = text.trim();
@@ -166,11 +168,31 @@ impl Quote {
             Some((end, _)) => format!("{}…", text[..end].trim_end()),
             None => text.to_owned(),
         };
-        Self { by, text, at }
+        Self {
+            by,
+            text,
+            at,
+            said_in: None,
+        }
+    }
+
+    /// The same quote of a message said at `address`, somewhere else than the conversation that
+    /// answers it.
+    #[must_use]
+    pub fn said_in(self, address: Option<Address>) -> Self {
+        Self {
+            said_in: address,
+            ..self
+        }
     }
 
     pub fn by(&self) -> Speaker {
         self.by
+    }
+
+    /// Where the message was said, or `None` for one of the conversation that answers it.
+    pub fn address(&self) -> Option<&Address> {
+        self.said_in.as_ref()
     }
 
     pub fn text(&self) -> &str {

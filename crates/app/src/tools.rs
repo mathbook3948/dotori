@@ -20,6 +20,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
+use dotori_mcp::browser::ScreenshotTool;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
@@ -152,6 +153,10 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     base.push(Arc::new(MemorySearch::new(daemon)));
     base.push(Arc::new(ReadSkill::new(home.skill_files())));
     base.push(Arc::new(DocumentTool::new(&home)?));
+    base.push(Arc::new(ScreenshotTool::new(
+        Arc::clone(&browser),
+        home.work(),
+    )));
     let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();

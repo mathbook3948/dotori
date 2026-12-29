@@ -817,7 +817,14 @@ export function sayLine(
     ...(carried.length === 0 ? {} : { carried }),
     ...(quote === null
       ? {}
-      : { quote: { by: QUOTING[quote.by], text: quote.text, at: quote.at } }),
+      : {
+          quote: {
+            by: QUOTING[quote.by],
+            text: quote.text,
+            at: quote.at,
+            ...(quote.saidIn === undefined ? {} : { said_in: quote.saidIn }),
+          },
+        }),
     ...(topic === null ? {} : { topic }),
   });
 }
