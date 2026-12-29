@@ -223,7 +223,7 @@ async fn each_tool_waits_for_a_card_and_saves_only_when_the_owner_allows_it() {
     let (id, _) = stack
         .ask(
             EDIT,
-            json!({ "name": "expense-report", "old": "Attach each receipt.", "new": "Attach each receipt as a PDF." }),
+            json!({ "name": "expense-report", "changes": [{ "old": "Attach each receipt.", "new": "Attach each receipt as a PDF." }] }),
         )
         .await;
     assert!(!saved(&stack, "expense-report").body.contains("as a PDF"));
@@ -393,7 +393,7 @@ async fn a_change_must_name_one_part_that_is_there_once() {
     let missing = stack
         .refused(
             EDIT,
-            json!({ "name": "pay", "old": "Step nine.", "new": "x" }),
+            json!({ "name": "pay", "changes": [{ "old": "Step nine.", "new": "x" }] }),
         )
         .await;
     assert!(
@@ -408,7 +408,7 @@ async fn a_change_must_name_one_part_that_is_there_once() {
     let twice = stack
         .refused(
             EDIT,
-            json!({ "name": "pay", "old": "Step two.", "new": "x" }),
+            json!({ "name": "pay", "changes": [{ "old": "Step two.", "new": "x" }] }),
         )
         .await;
     assert!(twice.contains("more than once"), "{twice}");
@@ -416,7 +416,7 @@ async fn a_change_must_name_one_part_that_is_there_once() {
     let (id, shown) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "old": "Step one.", "new": "First step." }),
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "First step." }] }),
         )
         .await;
     let card = asked::skill_card(EDIT, &shown).expect("a card");
@@ -445,7 +445,7 @@ async fn an_empty_old_appends_an_empty_new_deletes_and_another_file_can_be_made(
     let (id, _) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "old": "", "new": "Step three." }),
+            json!({ "name": "pay", "changes": [{ "old": "", "new": "Step three." }] }),
         )
         .await;
     stack.allow(id).await;
@@ -457,7 +457,7 @@ async fn an_empty_old_appends_an_empty_new_deletes_and_another_file_can_be_made(
     let (id, _) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "old": "\nStep two.", "new": "" }),
+            json!({ "name": "pay", "changes": [{ "old": "\nStep two.", "new": "" }] }),
         )
         .await;
     stack.allow(id).await;
@@ -466,7 +466,7 @@ async fn an_empty_old_appends_an_empty_new_deletes_and_another_file_can_be_made(
     let (id, shown) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "file": "references/login.md", "old": "", "new": "Use the vault." }),
+            json!({ "name": "pay", "changes": [{ "file": "references/login.md", "old": "", "new": "Use the vault." }] }),
         )
         .await;
     assert_eq!(
@@ -483,31 +483,37 @@ async fn an_empty_old_appends_an_empty_new_deletes_and_another_file_can_be_made(
     );
 
     let nothing = stack
-        .refused(EDIT, json!({ "name": "pay", "old": "", "new": "" }))
+        .refused(
+            EDIT,
+            json!({ "name": "pay", "changes": [{ "old": "", "new": "" }] }),
+        )
         .await;
     assert!(nothing.contains("give `old`"), "{nothing}");
     let absent = stack
         .refused(
             EDIT,
-            json!({ "name": "pay", "file": "references/none.md", "old": "x", "new": "y" }),
+            json!({ "name": "pay", "changes": [{ "file": "references/none.md", "old": "x", "new": "y" }] }),
         )
         .await;
     assert!(absent.contains("has no file"), "{absent}");
     let misplaced = stack
         .refused(
             EDIT,
-            json!({ "name": "pay", "file": "notes.md", "old": "", "new": "x" }),
+            json!({ "name": "pay", "changes": [{ "file": "notes.md", "old": "", "new": "x" }] }),
         )
         .await;
     assert!(misplaced.contains("has no file"), "{misplaced}");
     let unknown = stack
-        .refused(EDIT, json!({ "name": "nope", "old": "", "new": "x" }))
+        .refused(
+            EDIT,
+            json!({ "name": "nope", "changes": [{ "old": "", "new": "x" }] }),
+        )
         .await;
     assert!(unknown.contains("no skill named"), "{unknown}");
     let same = stack
         .refused(
             EDIT,
-            json!({ "name": "pay", "old": "Step one.", "new": "Step one." }),
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "Step one." }] }),
         )
         .await;
     assert!(same.contains("change nothing"), "{same}");
@@ -538,7 +544,10 @@ async fn an_edit_that_would_leave_something_that_is_not_a_skill_fails_at_once() 
         ),
     ] {
         let detail = stack
-            .refused(EDIT, json!({ "name": "pay", "old": old, "new": new }))
+            .refused(
+                EDIT,
+                json!({ "name": "pay", "changes": [{ "old": old, "new": new }] }),
+            )
             .await;
         assert!(detail.contains(said), "{old} -> {new}: {detail}");
     }
@@ -559,7 +568,7 @@ async fn a_skill_bound_to_a_site_can_be_changed_and_stays_bound() {
     let (id, shown) = stack
         .ask(
             EDIT,
-            json!({ "name": "shop-example-com", "old": "Click the cart.", "new": "Click the basket." }),
+            json!({ "name": "shop-example-com", "changes": [{ "old": "Click the cart.", "new": "Click the basket." }] }),
         )
         .await;
     assert_eq!(
@@ -577,7 +586,7 @@ async fn a_skill_bound_to_a_site_can_be_changed_and_stays_bound() {
     let moved = stack
         .refused(
             EDIT,
-            json!({ "name": "shop-example-com", "old": "https://shop.example.com", "new": "https://other.example.com" }),
+            json!({ "name": "shop-example-com", "changes": [{ "old": "https://shop.example.com", "new": "https://other.example.com" }] }),
         )
         .await;
     assert!(
@@ -598,7 +607,7 @@ async fn a_skill_that_changed_after_the_card_was_shown_is_not_saved_over() {
     let (id, _) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "old": "Step one.", "new": "Step 1." }),
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "Step 1." }] }),
         )
         .await;
     keep(
@@ -899,7 +908,7 @@ async fn a_secret_from_the_vault_is_refused_before_the_card_and_again_at_approva
     let (id, _) = stack
         .ask(
             EDIT,
-            json!({ "name": "pay", "old": "Step one.", "new": "Use tk-9999-8888-7777 now." }),
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "Use tk-9999-8888-7777 now." }] }),
         )
         .await;
     stack
@@ -962,4 +971,208 @@ async fn write_and_add_accept_names_that_start_with_site() {
     let (id, _) = stack.ask(FETCH, json!({ "url": address })).await;
     stack.allow(id).await;
     assert_eq!(saved(&stack, "site-shop").origin, None);
+}
+
+#[tokio::test]
+async fn edits_of_one_skill_that_waited_at_once_are_both_saved() {
+    let mut stack = stack();
+    keep(
+        &stack.folder,
+        "pay",
+        "SKILL.md",
+        &text("pay", "Pays bills.", "", "Step one.\nStep two."),
+    );
+    let (first, _) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "First step." }] }),
+        )
+        .await;
+    let (second, _) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "pay", "changes": [{ "old": "Step two.", "new": "Second step." }] }),
+        )
+        .await;
+
+    let one = stack.allow(first).await;
+    let other = stack.allow(second).await;
+
+    assert!(one.contains("Saved the skill pay"), "{one}");
+    assert!(other.contains("Saved the skill pay"), "{other}");
+    assert_eq!(saved(&stack, "pay").body, "First step.\nSecond step.");
+}
+
+#[tokio::test]
+async fn an_edit_of_a_part_another_edit_changed_meanwhile_saves_nothing() {
+    let mut stack = stack();
+    keep(
+        &stack.folder,
+        "pay",
+        "SKILL.md",
+        &text("pay", "Pays bills.", "", "Step one.\nStep two."),
+    );
+    let (first, _) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "pay", "changes": [{ "old": "Step one.", "new": "First step." }] }),
+        )
+        .await;
+    let (second, _) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "pay", "changes": [
+                { "old": "Step two.", "new": "Second step." },
+                { "old": "Step one.", "new": "Step 1." },
+            ] }),
+        )
+        .await;
+
+    stack.allow(first).await;
+    let other = stack.allow(second).await;
+
+    assert!(other.contains("not as it was"), "{other}");
+    assert!(
+        other.contains("First step."),
+        "the skill as it is now is told, to try again: {other}"
+    );
+    assert_eq!(
+        saved(&stack, "pay").body,
+        "First step.\nStep two.",
+        "the change that still fits is not saved without the other"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_does_not_follow_a_skill_that_was_bound_to_another_site_meanwhile() {
+    let mut stack = stack();
+    let bound = |site: &str| {
+        text(
+            "shop",
+            "How to buy at the shop.",
+            &format!("metadata:\n  dotori-origin: https://{site}.example.com\n"),
+            "Click the cart.",
+        )
+    };
+    keep(&stack.folder, "shop", "SKILL.md", &bound("shop"));
+    let (id, _) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "shop", "changes": [{ "old": "cart", "new": "basket" }] }),
+        )
+        .await;
+    keep(&stack.folder, "shop", "SKILL.md", &bound("other"));
+
+    let said = stack.allow(id).await;
+
+    assert!(said.contains("not as it was"), "{said}");
+    assert_eq!(saved(&stack, "shop").body, "Click the cart.");
+}
+
+#[tokio::test]
+async fn one_edit_changes_several_parts_on_one_card() {
+    let mut stack = stack();
+    keep(
+        &stack.folder,
+        "pay",
+        "SKILL.md",
+        &text("pay", "Pays bills.", "", "Step one.\nStep two."),
+    );
+
+    let (id, shown) = stack
+        .ask(
+            EDIT,
+            json!({ "name": "pay", "changes": [
+                { "old": "Step one.", "new": "First step." },
+                { "old": "First step.\nStep two.", "new": "Both steps." },
+                { "file": "references/login.md", "old": "", "new": "Use the vault." },
+                { "file": "references/login.md", "old": "", "new": "Then go on." },
+            ] }),
+        )
+        .await;
+    assert_eq!(
+        asked::skill_card(EDIT, &shown).expect("a card").files,
+        [asked::SkillFile {
+            path: String::from("references/login.md"),
+            shown: Some(Shown::Changed),
+        }],
+        "a file changed twice is named once"
+    );
+    stack.allow(id).await;
+
+    let skill = saved(&stack, "pay");
+    assert_eq!(skill.body, "Both steps.");
+    assert_eq!(
+        skill.file("references/login.md"),
+        Some("Use the vault.\nThen go on.")
+    );
+
+    let half = stack
+        .refused(
+            EDIT,
+            json!({ "name": "pay", "changes": [
+                { "old": "Both steps.", "new": "Every step." },
+                { "old": "Step nine.", "new": "x" },
+            ] }),
+        )
+        .await;
+    assert!(half.contains("change 2 of 2: No part of"), "{half}");
+    let none = stack
+        .refused(EDIT, json!({ "name": "pay", "changes": [] }))
+        .await;
+    assert!(none.contains("`changes` is required"), "{none}");
+}
+
+#[test]
+fn a_draft_of_one_edit_reads_as_an_older_dotori_wrote_it() {
+    let mut draft = json!({
+        "name": "pay",
+        "description": "Pays bills.",
+        "base": "abc",
+        "files": [],
+        "source": null,
+        "changes": [],
+        "skipped": [],
+        "edit": { "file": "SKILL.md", "old": "a", "new": "b" },
+        "origin": null,
+    });
+    let count = |written: &Value| {
+        let read: Draft = serde_json::from_value(written.clone()).expect("a draft");
+        assert_eq!(serde_json::to_value(&read).expect("json"), *written);
+        read.edits.len()
+    };
+    assert_eq!(count(&draft), 1);
+    draft["edit"] = Value::Null;
+    assert_eq!(count(&draft), 0);
+    draft["edit"] = json!([
+        { "file": "SKILL.md", "old": "a", "new": "b" },
+        { "file": "SKILL.md", "old": "c", "new": "d" },
+    ]);
+    assert_eq!(count(&draft), 2);
+}
+
+#[tokio::test]
+async fn an_edit_that_names_no_part_saves_nothing() {
+    let stack = stack();
+    let main = text("pay", "Pays bills.", "", "Step one.");
+    keep(&stack.folder, "pay", "SKILL.md", &main);
+    let draft = json!({
+        "name": "pay",
+        "description": "Pays bills.",
+        "base": null,
+        "files": [{ "path": "SKILL.md", "text": main }],
+        "source": null,
+        "changes": [],
+        "skipped": [],
+        "edit": null,
+        "origin": null,
+    });
+
+    let edit = tools(&stack.shelf)
+        .into_iter()
+        .find(|tool| tool.name() == EDIT)
+        .expect("the tool");
+    let error = edit.call(draft).await.expect_err("refused");
+
+    assert!(error.contains("names no part"), "{error}");
 }

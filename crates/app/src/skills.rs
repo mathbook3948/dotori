@@ -220,6 +220,23 @@ impl Skills {
         Ok(())
     }
 
+    /// Saves what `make` makes of the skill `name` as it is now, with nothing else changing it in
+    /// between. The other PCs hear of it as with [`Skills::keep`].
+    pub(crate) fn change(
+        &self,
+        name: &str,
+        now_ms: i64,
+        make: impl FnOnce(&Skill) -> Result<Skill, Refusal>,
+    ) -> Result<(), Refusal> {
+        self.with(|connection| -> Result<(), Refusal> {
+            let current = self.there(name)?.ok_or_else(|| gone(name))?;
+            install(&self.folder, &make(&current)?)?;
+            Ok(self.look(connection, now_ms).map(drop)?)
+        })?;
+        self.changed.notify_one();
+        Ok(())
+    }
+
     /// Removes the skill `name` as the owner allowed, when it is still the one `base` is the
     /// fingerprint of, and says so to the other PCs at once.
     pub(crate) fn drop_skill(&self, name: &str, base: &str, now_ms: i64) -> Result<(), Refusal> {
@@ -233,33 +250,42 @@ impl Skills {
     }
 
     fn stands(&self, name: &str, base: Option<&str>) -> Result<(), Refusal> {
-        let now = match skills::read(&self.folder, name) {
-            Ok(skill) => Some(skills::fingerprint(&skill.files)),
-            Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
-                return Err(Refusal::new(
-                    Trouble::Format,
-                    format!("the folder of `{name}` is there but is not a skill that can be read"),
-                ));
-            }
-            Err(_) => None,
-        };
+        let now = self
+            .there(name)?
+            .map(|skill| skills::fingerprint(&skill.files));
         if now.as_deref() == base {
             return Ok(());
         }
-        Err(Refusal::new(
-            Trouble::Changed,
-            match (base, now) {
-                (None, Some(_)) => format!(
+        Err(match (base, now) {
+            (None, Some(_)) => Refusal::new(
+                Trouble::Changed,
+                format!(
                     "there is already a skill named `{name}`, made since the owner was asked, so \
                      nothing was saved"
                 ),
-                (Some(_), Some(_)) => format!(
+            ),
+            (Some(_), Some(_)) => Refusal::new(
+                Trouble::Changed,
+                format!(
                     "the skill `{name}` is not as it was when the owner was shown it, so nothing \
                      was saved. Look at it again and ask again."
                 ),
-                (_, None) => format!("the skill `{name}` is gone, so nothing was changed."),
-            },
-        ))
+            ),
+            (_, None) => gone(name),
+        })
+    }
+
+    fn there(&self, name: &str) -> Result<Option<Skill>, Refusal> {
+        match skills::read(&self.folder, name) {
+            Ok(skill) => Ok(Some(skill)),
+            Err(_) if std::fs::symlink_metadata(self.folder.join(name)).is_ok() => {
+                Err(Refusal::new(
+                    Trouble::Format,
+                    format!("the folder of `{name}` is there but is not a skill that can be read"),
+                ))
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     /// Looks at the folder, keeps what changed in it, and gives every skill for the other PCs.
@@ -400,6 +426,13 @@ impl Skills {
             Ok(taken)
         })
     }
+}
+
+fn gone(name: &str) -> Refusal {
+    Refusal::new(
+        Trouble::Changed,
+        format!("the skill `{name}` is gone, so nothing was changed."),
+    )
 }
 
 fn after(before: Option<&Row>, now_ms: i64) -> i64 {

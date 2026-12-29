@@ -157,7 +157,7 @@ fn draft(files: &[(&str, &str)]) -> skill_tools::Draft {
         source: None,
         changes: Vec::new(),
         skipped: Vec::new(),
-        edit: None,
+        edits: Vec::new(),
         origin: None,
     }
 }
@@ -249,11 +249,11 @@ fn an_edit_card_names_the_skill_and_the_other_file_it_changes_and_a_removal_only
     speak(Language::English);
     let edit = |file: &str| {
         let mut edited = draft(&[("SKILL.md", MAIN_TEXT), ("references/login.md", "a")]);
-        edited.edit = Some(skill_tools::Edit {
+        edited.edits = vec![skill_tools::Edit {
             file: String::from(file),
             old: String::from("Open the portal."),
             new: String::from("Open the new portal."),
-        });
+        }];
         asked_fields(
             "edit_skill",
             &serde_json::to_string(&edited).expect("json"),
