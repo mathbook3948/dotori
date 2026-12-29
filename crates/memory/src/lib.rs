@@ -9,6 +9,7 @@ mod analyzer;
 mod area;
 mod belong;
 mod chunks;
+mod cues;
 mod dictionary;
 mod embedding;
 mod eval;
@@ -49,6 +50,7 @@ pub use belong::Held;
 pub use belong::Member;
 pub use belong::NoBelonging;
 pub use belong::Thing;
+pub use cues::CUES;
 use embedding::Embedder;
 pub use embedding::Embedding;
 pub use embedding::EmbeddingConfig;
@@ -99,6 +101,7 @@ const MAX_LIMIT: u64 = 50;
 const SHOWN: usize = 400;
 const CANDIDATES: u64 = 50;
 const EMBED_BATCH: i64 = 64;
+const CUE_BATCH: i64 = 8;
 const NO_WORDS: &str = "the query has no words to search for";
 const NOT_WRITER: &str =
     "this PC does not write the memory graph now; the PC that runs the main session does";
@@ -422,25 +425,26 @@ impl Memory {
     async fn fill_once(self: &Arc<Self>) -> Result<bool, String> {
         let embedder = self.embedder();
         let model = embedder.as_ref().map(|embedder| embedder.name());
+        let tells_near = embedder.as_ref().is_some_and(|it| it.near().is_some());
         let memory = Arc::clone(self);
         let wanted = model.clone();
-        let (records, facts, last) = tokio::task::spawn_blocking(move || {
+        let (records, facts, cued, last) = tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
             let follows = !memory.writes(&state.part);
             if let Err(error) = memory.redo(&mut state) {
                 eprintln!("dotori: memory waits to write what another graph lost: {error}");
             }
             let Some(graph) = memory.caught_up(&mut state)? else {
-                return Ok((Vec::new(), Vec::new(), None));
+                return Ok((Vec::new(), Vec::new(), Vec::new(), None));
             };
             let Some(model) = wanted else {
-                return Ok((Vec::new(), Vec::new(), None));
+                return Ok((Vec::new(), Vec::new(), Vec::new(), None));
             };
             if follows {
                 if graph.any_vector(&model)? {
                     memory.ready_for(&model);
                 }
-                return Ok((Vec::new(), Vec::new(), None));
+                return Ok((Vec::new(), Vec::new(), Vec::new(), None));
             }
             graph.use_model(&model)?;
             graph.use_chunking()?;
@@ -449,14 +453,19 @@ impl Memory {
             }
             let facts = graph.facts_waiting_for_vectors(&model, EMBED_BATCH)?;
             let (records, last) = graph.waiting_for_vectors(&model, EMBED_BATCH)?;
-            Ok::<_, String>((records, facts, last))
+            let cued = if tells_near {
+                graph.cues_waiting_for_vectors(&model, CUE_BATCH)?
+            } else {
+                Vec::new()
+            };
+            Ok::<_, String>((records, facts, cued, last))
         })
         .await
         .map_err(|error| error.to_string())??;
         let (Some(embedder), Some(model)) = (embedder, model) else {
             return Ok(false);
         };
-        if last.is_none() && facts.is_empty() {
+        if last.is_none() && facts.is_empty() && cued.is_empty() {
             return Ok(false);
         }
         embedder.prepare().await?;
@@ -469,6 +478,14 @@ impl Memory {
             embedding.embed(&texts, Use::Record).await
         })
         .await?;
+        let mut made_cues = Vec::new();
+        for cued in cued {
+            let mut vectors = embedding
+                .embed(std::slice::from_ref(&cued.text), Use::Record)
+                .await?;
+            vectors.extend(embedding.embed(&cued.cues, Use::Cue).await?);
+            made_cues.push((cued, vectors));
+        }
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let state = memory.lock();
@@ -483,6 +500,9 @@ impl Memory {
             }
             let tried: Vec<String> = facts.into_iter().map(|(id, _)| id).collect();
             graph.store_fact_vectors(&model, &made_facts, &tried)?;
+            for (cued, vectors) in &made_cues {
+                graph.store_cue_vectors(&model, cued, vectors)?;
+            }
             if !made_records.is_empty() || !made_facts.is_empty() {
                 memory.ready_for(&model);
             }

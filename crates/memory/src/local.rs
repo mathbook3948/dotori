@@ -91,6 +91,7 @@ const KOREAN: Model = Model {
         alone: 0.44,
         worded: 0.35,
         led: 0.49,
+        cued: 0.43,
     },
 };
 
@@ -120,6 +121,7 @@ const ENGLISH: Model = Model {
         alone: 0.57,
         worded: 0.54,
         led: 0.57,
+        cued: 0.60,
     },
 };
 
@@ -249,7 +251,7 @@ impl Local {
         wanted: Use,
     ) -> Result<Vec<Vec<f32>>, Refused> {
         let prefix = match wanted {
-            Use::Query => self.model.query,
+            Use::Query | Use::Cue => self.model.query,
             Use::Record => self.model.record,
         };
         let texts: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();

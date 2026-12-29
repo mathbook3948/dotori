@@ -18,6 +18,8 @@ const ATTACHED: u64 = 5;
 struct Told {
     id: String,
     text: String,
+    #[serde(default)]
+    cues: Vec<String>,
     replaced_by: Option<String>,
 }
 
@@ -50,6 +52,12 @@ impl Set {
                     (case.said.as_str(), Use::Query),
                 ]
             }))
+            .chain(
+                self.facts
+                    .iter()
+                    .flat_map(|fact| &fact.cues)
+                    .map(|cue| (cue.as_str(), Use::Cue)),
+            )
             .collect()
     }
 }
@@ -152,7 +160,7 @@ struct Score {
     unasked: f64,
 }
 
-async fn score(language: &str, near: Option<Near>) -> Score {
+async fn score(language: &str, near: Option<Near>, cued: bool) -> Score {
     let set = set(language);
     let config = config();
     record(&config, &[("heard", Some("주인"), Some("말"))]);
@@ -180,6 +188,10 @@ async fn score(language: &str, near: Option<Near>) -> Score {
         }
         .expect("added");
         named.insert(id, fact.id.clone());
+    }
+
+    if cued {
+        cue(&memory, &set, &named, &vectors(language, &set)).await;
     }
 
     let (mut found, mut asked, mut unrelated, mut unasked, mut quiet) = (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -240,14 +252,48 @@ async fn score(language: &str, near: Option<Near>) -> Score {
     }
 }
 
+async fn cue(
+    memory: &Arc<Memory>,
+    set: &Set,
+    named: &HashMap<String, String>,
+    vectors: &HashMap<String, Vec<f32>>,
+) {
+    let ids: Vec<String> = named.keys().cloned().collect();
+    let cues = memory
+        .facts(&ids)
+        .expect("read")
+        .into_iter()
+        .map(|fact| {
+            let told = set.facts.iter().find(|told| told.id == named[&fact.id]);
+            (fact, told.expect("a fact").cues.clone())
+        })
+        .collect();
+    memory.keep_cues(cues).await.expect("kept");
+    let model = memory.embedder().expect("a model").name();
+    let state = memory.lock();
+    let graph = state.graph.as_ref().expect("a graph");
+    for cued in graph
+        .cues_waiting_for_vectors(&model, i64::MAX)
+        .expect("read")
+    {
+        let made: Vec<Vec<f32>> = std::iter::once(&cued.text)
+            .chain(&cued.cues)
+            .map(|text| vectors[text].clone())
+            .collect();
+        graph
+            .store_cue_vectors(&model, &cued, &made)
+            .expect("stored");
+    }
+}
+
 fn near(model: LocalModel) -> Option<Near> {
     Some(Local::new(model, Path::new("m")).near())
 }
 
 #[tokio::test]
 async fn a_fact_far_from_a_korean_message_is_left_out_and_few_that_matter_are_lost() {
-    let every = score("ko", None).await;
-    let near = score("ko", near(LocalModel::Korean)).await;
+    let every = score("ko", None, false).await;
+    let near = score("ko", near(LocalModel::Korean), false).await;
 
     assert!(every.unasked > 4.5, "{every:?}");
     assert!(near.unasked < 0.6, "{near:?}");
@@ -258,8 +304,8 @@ async fn a_fact_far_from_a_korean_message_is_left_out_and_few_that_matter_are_lo
 
 #[tokio::test]
 async fn short_follow_ups_in_a_small_korean_memory_get_few_facts_and_lose_none_that_matter() {
-    let every = score("tone", None).await;
-    let near = score("tone", near(LocalModel::Korean)).await;
+    let every = score("tone", None, false).await;
+    let near = score("tone", near(LocalModel::Korean), false).await;
 
     assert!(near.unasked < 0.6, "{near:?}");
     assert!(near.unrelated < every.unrelated / 3.0, "{near:?} {every:?}");
@@ -268,8 +314,8 @@ async fn short_follow_ups_in_a_small_korean_memory_get_few_facts_and_lose_none_t
 
 #[tokio::test]
 async fn a_fact_far_from_an_english_message_is_left_out_and_few_that_matter_are_lost() {
-    let every = score("en", None).await;
-    let near = score("en", near(LocalModel::English)).await;
+    let every = score("en", None, false).await;
+    let near = score("en", near(LocalModel::English), false).await;
 
     assert!(every.unasked > 4.5, "{every:?}");
     assert!(near.unasked < 0.6, "{near:?}");
@@ -279,12 +325,48 @@ async fn a_fact_far_from_an_english_message_is_left_out_and_few_that_matter_are_
 }
 
 #[tokio::test]
+async fn cues_find_more_of_the_facts_a_korean_message_shares_no_words_with() {
+    let near = near(LocalModel::Korean);
+    let without = score("life", near, false).await;
+    let cued = score("life", near, true).await;
+
+    assert!(cued.found > without.found + 0.08, "{cued:?} {without:?}");
+    assert!(
+        cued.unrelated < without.unrelated + 0.05,
+        "{cued:?} {without:?}"
+    );
+}
+
+#[tokio::test]
+async fn cues_lose_nothing_for_short_follow_ups_in_a_small_korean_memory() {
+    let near = near(LocalModel::Korean);
+    let without = score("tone", near, false).await;
+    let cued = score("tone", near, true).await;
+
+    assert!(cued.found >= without.found, "{cued:?} {without:?}");
+    assert!(
+        cued.unrelated < without.unrelated + 0.05,
+        "{cued:?} {without:?}"
+    );
+}
+
+#[tokio::test]
+async fn cues_keep_far_facts_out_of_an_english_message_too() {
+    let every = score("en", None, false).await;
+    let cued = score("en", near(LocalModel::English), true).await;
+
+    assert!(cued.found > 0.75, "{cued:?}");
+    assert!(cued.unrelated < every.unrelated / 2.5, "{cued:?} {every:?}");
+}
+
+#[tokio::test]
 #[ignore = "downloads both embedding models, about 76 MB, from Hugging Face, and writes the fixtures"]
 async fn the_models_on_this_pc_make_the_vectors_again() {
     let models = std::env::temp_dir().join("dotori-models-test");
     for (language, model) in [
         ("ko", LocalModel::Korean),
         ("tone", LocalModel::Korean),
+        ("life", LocalModel::Korean),
         ("en", LocalModel::English),
     ] {
         let set = set(language);

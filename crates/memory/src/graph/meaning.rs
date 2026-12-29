@@ -114,6 +114,8 @@ impl Graph {
              SET r.vector = NULL, r.model = NULL, r.vector_n = NULL RETURN count(r)",
             "MATCH (f:Fact) WHERE f.model IS NOT NULL AND f.model <> $model WITH f LIMIT $count \
              SET f.vector = NULL, f.model = NULL RETURN count(f)",
+            "MATCH (f:Fact) WHERE f.cue_model IS NOT NULL AND f.cue_model <> $model WITH f \
+             LIMIT $count SET f.cue_vectors = NULL, f.cue_model = NULL RETURN count(f)",
             "MATCH (c:Chunk) WHERE c.model <> $model WITH c LIMIT $count \
              DETACH DELETE c RETURN count(*)",
         ] {
