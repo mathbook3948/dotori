@@ -738,6 +738,136 @@ async fn a_browser_that_ends_as_it_starts_says_why_and_keeps_what_it_said() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+async fn pictured(browser: &Arc<Browser>, work: &Path, arguments: Value) -> (String, Vec<u8>) {
+    let tool = ScreenshotTool::new(Arc::clone(browser), work.to_owned());
+    let told = crate::Tool::call(&tool, arguments)
+        .await
+        .expect("a picture");
+    let (_, saved) = told.split_once(" is saved at ").expect("a place");
+    let end = saved.find(".png").expect("a PNG file") + 4;
+    let png = std::fs::read(&saved[..end]).expect("the picture");
+    (told, png)
+}
+
+fn png_size(png: &[u8]) -> (u32, u32) {
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("four bytes"));
+    (side(16), side(20))
+}
+
+fn page_to_picture(name: &str, html: &str) -> (PathBuf, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("dotori-picture-{name}-{}", std::process::id()));
+    let work = folder.join("work");
+    std::fs::create_dir_all(&work).expect("a folder");
+    let path = folder.join("page.html");
+    std::fs::write(&path, html).expect("a page");
+    std::fs::write(folder.join("side.css"), "h1 { width: 123px }").expect("a style");
+    (folder, path)
+}
+
+const TALL: &str = "<!doctype html><meta name=viewport content='width=device-width'>\
+<link rel=stylesheet href=side.css><body style='margin:0'><h1>Prototype</h1>\
+<div style='height:3000px'></div><p id=end>end</p><script>\
+alert('hi');\
+onload = () => document.title = innerWidth + ' ' + document.querySelector('h1').offsetWidth;\
+new IntersectionObserver((seen) => { if (seen[0].isIntersecting) document.title += ' end'; }).observe(end);\
+</script>";
+
+async fn a_file_is_pictured_on_both_screens(browser: Arc<Browser>, name: &str) {
+    let (folder, path) = page_to_picture(name, TALL);
+    let work = folder.join("work");
+
+    let (told, png) = pictured(&browser, &work, json!({ "path": path })).await;
+    assert!(told.contains("\"1280 123\""), "{told}");
+    assert_eq!(png_size(&png), (2560, 1600));
+
+    let phone = json!({ "path": path, "screen": "phone", "full_page": true });
+    let (told, png) = pictured(&browser, &work, phone).await;
+    assert!(told.contains("\"390 123 end\""), "{told}");
+    let (width, height) = png_size(&png);
+    assert_eq!(width, 780);
+    assert!(height > 6000, "{height}");
+    assert!(
+        browser.running.lock().await.is_none(),
+        "the shared browser never started"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_page_in_a_file_is_pictured_apart_from_the_shared_browser() {
+    a_file_is_pictured_on_both_screens(browser(), "file").await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "starts Google Chrome; CI runs it after the other tests"]
+async fn a_page_in_a_file_is_pictured_on_windows_with_google_chrome() {
+    let base = std::env::temp_dir().join(format!("dotori-picture-win-{}", std::process::id()));
+    let browser = Browser::new(config_in(&base, Some(windows_chrome())));
+    a_file_is_pictured_on_both_screens(browser, "windows").await;
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_page_from_a_server_on_this_pc_is_pictured_and_opens_no_file() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
+    let (folder, path) = page_to_picture("server", "<h1>a file</h1>");
+    let file = reqwest::Url::from_file_path(&path).expect("an address");
+    let page = format!(
+        "<!doctype html><script type=module>\
+        const answer = await (await fetch('/data')).text();\
+        const frame = document.createElement('iframe'); frame.src = '{file}';\
+        document.body.append(frame);\
+        const near = await fetch('http://192.168.0.1/', {{ mode: 'no-cors' }}).then(() => 'near', () => 'kept in');\
+        document.title = answer + ', ' + near;</script><body>"
+    );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    let serving = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let page = page.clone();
+            tokio::spawn(async move {
+                let mut head = vec![0; 8192];
+                let read = stream.read(&mut head).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&head[..read]).into_owned();
+                let (status, body) = if head.starts_with("GET /data") {
+                    ("200 OK", String::from("from the server"))
+                } else if head.starts_with("GET /gone") {
+                    ("404 Not Found", String::from("gone"))
+                } else {
+                    ("200 OK", page)
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    let browser = browser();
+    let work = folder.join("work");
+
+    let address = format!("http://localhost:{port}/");
+    let (told, _) = pictured(&browser, &work, json!({ "url": address })).await;
+    assert!(told.contains("\"from the server, kept in\""), "{told}");
+    assert!(told.ends_with(".png."), "{told}");
+
+    let (told, _) = pictured(&browser, &work, json!({ "url": format!("{address}gone") })).await;
+    assert!(told.contains("the error 404"), "{told}");
+
+    serving.abort();
+    let tool = ScreenshotTool::new(Arc::clone(&browser), work);
+    let refused = crate::Tool::call(&tool, json!({ "url": address })).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[cfg(windows)]
 fn windows_chrome() -> PathBuf {
     std::env::var_os("DOTORI_TEST_CHROME")

@@ -55,6 +55,8 @@ pub use install::INSTALL_CHROME;
 pub(crate) use install::Kind;
 pub use install::automatic;
 pub use install::needs_chrome;
+pub use screenshot::SCREENSHOT;
+pub use screenshot::ScreenshotTool;
 pub use tool::BrowserTool;
 
 const START_WAIT: Duration = Duration::from_secs(20);
@@ -706,6 +708,7 @@ mod launch;
 mod owner;
 pub(crate) mod page;
 mod profile;
+mod screenshot;
 mod tabs;
 mod tool;
 
