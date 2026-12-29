@@ -93,6 +93,7 @@ function screenLink() {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    arrangeTopics: () => false,
     close() {},
   };
   function send(event: LinkEvent) {

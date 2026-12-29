@@ -642,6 +642,7 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
       kind: "topics",
       list: topicsOf(said),
       defaultUnread: field(said, "default_unread") === true,
+      arranges: field(said, "arranges") === true,
     };
   }
   if (field(said, "kind") === "topic") {
@@ -851,6 +852,10 @@ export function addTopicLine(name: string): string {
 
 export function removeTopicLine(id: string): string {
   return JSON.stringify({ kind: "remove_topic", id });
+}
+
+export function arrangeTopicsLine(ids: readonly string[]): string {
+  return JSON.stringify({ kind: "arrange_topics", ids });
 }
 
 function topicsOf(said: object): readonly TopicInfo[] {
@@ -1909,6 +1914,9 @@ export function rustLink(
     },
     removeTopic(id) {
       return line.say(removeTopicLine(id));
+    },
+    arrangeTopics(ids) {
+      return line.say(arrangeTopicsLine(ids));
     },
     close() {
       receivers.clear();

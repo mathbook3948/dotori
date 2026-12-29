@@ -1,3 +1,4 @@
+import { inOrder } from "../arranging/order";
 import type { Back } from "../menu/store";
 import {
   CARRIED_MOST,
@@ -260,6 +261,7 @@ export type Chat = {
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
+  readonly arranges: boolean;
 };
 
 export function activeTopicName(
@@ -310,6 +312,7 @@ export type ChatStore = {
   readonly arrived: (id: string) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
+  readonly arrangeTopics: (ids: readonly string[]) => void;
 };
 
 export const UNHEARD = "0";
@@ -338,6 +341,7 @@ const EMPTY: Chat = {
   clock: 0,
   topic: null,
   topics: [],
+  arranges: false,
   defaultUnread: false,
 };
 
@@ -688,12 +692,14 @@ export function chatStore(
         opened: chat.opened,
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
+        arranges: chat.arranges,
       });
     } else if (event.kind === "topics") {
       change({
         ...chat,
         topics: event.list,
         defaultUnread: event.defaultUnread,
+        arranges: event.arranges === true,
       });
     } else if (event.kind === "topic") {
       change({ ...chat, topic: event.topic });
@@ -988,6 +994,11 @@ export function chatStore(
         return;
       }
       link.removeTopic(id);
+    },
+    arrangeTopics(ids) {
+      if (chat.arranges && link.arrangeTopics(ids)) {
+        change({ ...chat, topics: inOrder(chat.topics, ids) });
+      }
     },
     detach(id) {
       change({

@@ -55,6 +55,7 @@ import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
 import {
   FULL_PULL,
+  dragRow,
   drawnAs,
   hold,
   holdThenPull,
@@ -1503,6 +1504,38 @@ test("the places list does not scroll even after adding channels", async () => {
   }));
   expect(compact.scrollHeight).toBeGreaterThan(compact.clientHeight);
   expect(await inView(page, page.getByTestId("place-settings"))).toBe(true);
+}, 15_000);
+
+async function rowOrder(page: Page): Promise<string[]> {
+  const rows = ["work", "trip"].map(async (id) => ({
+    id,
+    y: (await settledBox(page.getByTestId(`topic-row-${id}`))).y,
+  }));
+  const placed = await Promise.all(rows);
+  return placed.toSorted((a, b) => a.y - b.y).map((row) => row.id);
+}
+
+test("a channel held and dragged stays where it is let go, and a pull left still shuts the panel", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?channels=5&places=1", {
+    scheme: "light",
+    scale: 1,
+  });
+  await page.getByTestId("topic-row-trip").waitFor();
+  expect(await rowOrder(page)).toEqual(["work", "trip"]);
+
+  await dragRow(page, "topic-row-work", 200, false);
+  expect(await rowOrder(page)).toEqual(["trip", "work"]);
+  await page.mouse.up();
+  await Bun.sleep(400);
+  expect(await rowOrder(page)).toEqual(["trip", "work"]);
+  expect(await page.getByTestId("places").count()).toBe(1);
+
+  const row = await settledBox(page.getByTestId("topic-row-trip"));
+  await slide(page, { x: row.x + row.width / 2, y: row.y + 10 }, -200);
+  await page.getByTestId("places").waitFor({ state: "detached" });
 }, 15_000);
 
 test("a routine opened from far down its page is brought into view", async () => {
