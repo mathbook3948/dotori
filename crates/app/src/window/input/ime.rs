@@ -72,7 +72,6 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!("LOG writes {new_text:?} marked {:?} masked {}", self.marked_range, self.masked);
         let late = compose::came_late(new_text, cx);
         if self.locked || self.refuses(new_text) || (late && self.marked_range.is_none()) {
             return;
@@ -101,7 +100,6 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        eprintln!("LOG marks {new_text:?} marked {:?} masked {}", self.marked_range, self.masked);
         compose::came_late(new_text, cx);
         if self.locked {
             return;
