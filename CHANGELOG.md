@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.14
+
+- Answer every channel's cards from the default conversation, by pressing them or in words. What a channel answers to work you passed on from there shows there too, under the channel's name.
+- A card that waits for you and a reply that was cut off go on after dotori restarts or the conversation moves to another PC, instead of being lost.
+- Words you say while the conversation moves between PCs are answered, also when a disk is slow, and a PC that quits hands over its whole record first.
+- Stop a job you handed to a coding agent with the button on its card on PC or phone, or by telling dotori.
+- Turn on auto-login for several accounts of one site. Each account keeps its own switch.
+- Tell dotori to let you know when something happens, such as a reply arriving. It keeps looking, tells you once it happened, and stops by itself.
+- A one-time routine missed while your PCs were off runs late and says when it was set for, instead of disappearing.
+- The memory page sorts facts by topic, such as work, people and money, and replaces the graph. dotori finishes a memory change from one request, can join two names of one thing, and ends an outdated fact learned the same day.
+- dotori keeps text from web pages, command output and connectors apart from your own words. Once it has read such text, the background model checks what would send something out, without asking you.
+- The automatic approval sees the question your answer belongs to, so a short "yes" is judged by what you agreed to.
+- dotori hands longer work to coding agents by default, knows your channels, and passes a job to the channel you keep for it.
+- Longer replies and every card take the whole width of the conversation, and a table wider than its reply shows a scroll bar.
+- Type a model name for OpenAI and OpenAI-compatible servers, also when the server lists none.
+- dotori speaks more warmly and plainly, puts your instructions on tone first, and goes by the name you gave it.
+- The acorn in the app icon, the tray and the chat is now one character with the same eyes.
+- A PC that joins just as its first run begins no longer stays on the first-run screen.
+- On the phone, the last conversation shows at once when the app opens, also with no PC in reach, and channels switch without flicker. Inline code is drawn as even boxes, and a changed setting no longer jumps back to its old value.
+- PCs on 0.1.13 stay linked.
+
 ## 0.1.13
 
 - Set reasoning effort for OpenAI and OpenAI-compatible models in PC and phone settings, synced across linked PCs.
