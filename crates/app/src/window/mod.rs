@@ -3,6 +3,7 @@ mod attach;
 mod browser;
 mod chat;
 mod chrome;
+mod compose;
 mod event_loop;
 mod feed;
 mod figure;
@@ -201,6 +202,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         cx.bind_keys(chat::bindings(cx));
         focus::install(cx);
         password::install(cx);
+        compose::install(cx);
         cx.bind_keys([
             KeyBinding::load("secondary-q", Box::new(Quit), None, false, None, cx)
                 .expect("a key spelled right"),

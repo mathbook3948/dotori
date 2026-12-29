@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        gpui: [new]
+        gpui: [new, old]
     name: ${{ matrix.gpui }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -39,7 +39,7 @@ jobs:
           s=$SECONDS
           cargo build --release -p dotori --locked
           echo "RESULT release build $((SECONDS-s)) s"
-          ls -l target/release/dotori target/release/dotori.exe 2>/dev/null | awk '{print "RESULT binary", $5, $9}'
+          ls -l target/release/dotori* | awk '{print "RESULT binary", $5, $9}'
       - name: Start on Windows
         if: runner.os == 'Windows'
         shell: pwsh
