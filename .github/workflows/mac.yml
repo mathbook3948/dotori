@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "false"
@@ -39,6 +40,24 @@ jobs:
     runs-on: ${{ inputs.label }}
     timeout-minutes: 90
     steps:
+      - &wanted
+        name: End this run when its race is already over, since GitHub can refuse to cancel a run and start it long after
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED_BY: ${{ inputs.asked_by }}
+        run: |
+          actions="repos/$GITHUB_REPOSITORY/actions"
+          asker=$(gh api "$actions/runs/${ASKED_BY%-*}" --jq '"\(.run_attempt) \(.status == "completed")"') || asker=unknown
+          answered=$(gh api "$actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=100" \
+            --jq "[.workflow_runs[] | select((.display_title | endswith(\" for $ASKED_BY\")) and (.conclusion == \"success\" or .conclusion == \"failure\"))] | length") || answered=0
+          echo "asked by $ASKED_BY, now at attempt and over: $asker, runs that already did the work: $answered"
+          if [ "$asker" = unknown ] || { [ "$asker" = "${ASKED_BY##*-} false" ] && [ "$answered" -eq 0 ]; }; then
+            exit 0
+          fi
+          gh api -X POST "$actions/runs/$GITHUB_RUN_ID/cancel"
+          sleep 120
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -68,6 +87,7 @@ jobs:
     env:
       MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
+      - *wanted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

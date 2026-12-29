@@ -8,7 +8,8 @@
 //! kept run's result counts, so nothing passes unless a runner did the work and passed.
 //!
 //! GitHub refuses to cancel some runs that still wait and starts them later all the same, so a
-//! refused run is cancelled again until it ends.
+//! refused run is cancelled again while the kept one works, and a run that starts after that ends
+//! itself in its first step.
 
 use std::time::Duration;
 
