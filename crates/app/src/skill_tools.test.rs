@@ -1150,3 +1150,29 @@ fn a_draft_of_one_edit_reads_as_an_older_dotori_wrote_it() {
     ]);
     assert_eq!(count(&draft), 2);
 }
+
+#[tokio::test]
+async fn an_edit_that_names_no_part_saves_nothing() {
+    let stack = stack();
+    let main = text("pay", "Pays bills.", "", "Step one.");
+    keep(&stack.folder, "pay", "SKILL.md", &main);
+    let draft = json!({
+        "name": "pay",
+        "description": "Pays bills.",
+        "base": null,
+        "files": [{ "path": "SKILL.md", "text": main }],
+        "source": null,
+        "changes": [],
+        "skipped": [],
+        "edit": null,
+        "origin": null,
+    });
+
+    let edit = tools(&stack.shelf)
+        .into_iter()
+        .find(|tool| tool.name() == EDIT)
+        .expect("the tool");
+    let error = edit.call(draft).await.expect_err("refused");
+
+    assert!(error.contains("names no part"), "{error}");
+}

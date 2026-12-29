@@ -40,6 +40,7 @@ use crate::skill_import;
 use crate::skill_import::Fetched;
 use crate::skill_import::Source;
 use crate::skill_secrets;
+use crate::skill_secrets::Secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
 
@@ -247,6 +248,28 @@ fn change(name: &str, files: &mut Vec<Entry>, edit: &Edit) -> Result<(), String>
     Ok(())
 }
 
+fn edited(before: &Skill, edits: &[Edit], secrets: &Secrets) -> Result<Skill, String> {
+    if edits.is_empty() {
+        return Err(String::from("this edit names no part to change"));
+    }
+    let mut files = before.files.clone();
+    for (n, edit) in edits.iter().enumerate() {
+        change(&before.name, &mut files, edit).map_err(|why| match edits.len() {
+            1 => why,
+            all => format!("change {} of {all}: {why}", n + 1),
+        })?;
+    }
+    let after = skills::parse(&before.name, files)?;
+    skill_secrets::check_against(secrets, &after.files)?;
+    if after.origin != before.origin {
+        return Err(String::from(
+            "a skill's `dotori-origin` is the site its page was opened on, so it cannot be \
+             added, changed or taken out here",
+        ));
+    }
+    Ok(after)
+}
+
 /// What the skills folder and the vault say, which a draft is made from and checked against.
 pub(crate) struct Shelf {
     pub(crate) skills: Arc<Skills>,
@@ -311,31 +334,15 @@ impl Shelf {
         let name = field(input, "name")?.trim();
         let edits = edits_in(input)?;
         let before = self.there(name)?;
-        let after = self.edited(&before, &edits)?;
+        let secrets = skill_secrets::read(&self.vault)?;
+        let after = edited(&before, &edits, &secrets)?;
         let mut draft = Self::drafted(&after, Some(skills::fingerprint(&before.files)));
         draft.edits = edits;
         Ok(draft)
     }
 
-    fn edited(&self, before: &Skill, edits: &[Edit]) -> Result<Skill, String> {
-        let mut files = before.files.clone();
-        for (n, edit) in edits.iter().enumerate() {
-            change(&before.name, &mut files, edit).map_err(|why| match edits.len() {
-                1 => why,
-                all => format!("change {} of {all}: {why}", n + 1),
-            })?;
-        }
-        let after = self.ready(&before.name, files)?;
-        if after.origin != before.origin {
-            return Err(String::from(
-                "a skill's `dotori-origin` is the site its page was opened on, so it cannot be \
-                 added, changed or taken out here",
-            ));
-        }
-        Ok(after)
-    }
-
     fn save_edit(&self, draft: &Draft, now_ms: i64) -> Result<(), Refusal> {
+        let secrets = skill_secrets::read(&self.vault)?;
         self.skills.change(&draft.name, now_ms, |current| {
             let moved = |why: &str| {
                 Refusal::new(
@@ -350,7 +357,7 @@ impl Shelf {
             if current.origin != draft.origin {
                 return Err(moved("it is bound to another site now"));
             }
-            self.edited(current, &draft.edits).map_err(|why| {
+            edited(current, &draft.edits, &secrets).map_err(|why| {
                 if draft.base.as_deref() == Some(&skills::fingerprint(&current.files)) {
                     Refusal::from(why)
                 } else {
