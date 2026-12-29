@@ -42,11 +42,11 @@ use crate::window::parts::copy_button;
 use crate::window::parts::lock;
 use crate::window::parts::outcome;
 use crate::window::parts::prose;
-use crate::window::parts::prose_in;
 use crate::window::reply;
 use crate::window::rich::REPLY_PAD;
 use crate::window::rich::is_one_line;
 use crate::window::rich::rich;
+use crate::window::rich::typed;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -82,14 +82,14 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
 enum Writer {
     /// dotori, which writes its light Markdown wherever its words go.
     Dotori,
-    /// The owner or someone in a channel, whose words show as typed.
+    /// The owner or someone in a channel, whose words show as typed, on the owner's fill.
     Person,
 }
 
 fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     match writer {
         Writer::Dotori => rich(text, theme, pen),
-        Writer::Person => prose_in(text, Some(pen)),
+        Writer::Person => typed(text, theme, pen),
     }
 }
 
@@ -436,7 +436,7 @@ impl ChatView {
             ToWindow::Ask {
                 id, tool, input, ..
             } => (
-                self.ask_card(theme, (*id, tool, input), &pen, cx)
+                self.ask_card(theme, n, (*id, tool, input), &pen, cx)
                     .into_element(),
                 Some(Hover {
                     copy: match self.decided.get(id) {

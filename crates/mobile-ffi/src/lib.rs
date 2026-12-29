@@ -222,6 +222,20 @@ pub fn blocks(text: String) -> String {
     Value::Array(markdown::blocks(&text).iter().map(block).collect()).to_string()
 }
 
+/// The lines of a message a person typed as JSON blocks, every mark as typed and only its
+/// addresses links, read by the same rules a chat window on a PC draws it by.
+#[uniffi::export]
+pub fn typed(text: String) -> String {
+    let lines = markdown::typed(&text);
+    Value::Array(
+        lines
+            .iter()
+            .map(|line| json!({ "kind": "line", "words": words(line) }))
+            .collect(),
+    )
+    .to_string()
+}
+
 fn block(block: &Block) -> Value {
     match block {
         Block::Gap => json!({ "kind": "gap" }),
@@ -270,6 +284,7 @@ fn words(words: &[Word]) -> Value {
                                 "italic": run.italic,
                                 "strike": run.strike,
                                 "code": run.code,
+                                "link": run.link,
                             })
                         })
                         .collect(),

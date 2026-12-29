@@ -3,6 +3,7 @@ import { SPACE_EM } from "../font";
 import { placed, typography } from "../theme";
 import type { Part, Unit, Written } from "./drawn";
 import type { Sheet } from "./look";
+import { openPage } from "./openPage";
 import { Pieces } from "./Pieces";
 
 type UnitsWritten = Extract<Written, { readonly kind: "units" }>;
@@ -19,6 +20,54 @@ const BOXES = {
   cellEnd: "unitsCellEnd",
 } as const satisfies Record<UnitsLook, keyof Sheet>;
 
+type Code = Extract<Part, { readonly kind: "code" }>;
+
+function CodeText({
+  part: { text, link },
+  styles,
+}: {
+  readonly part: Code;
+  readonly styles: Sheet;
+}) {
+  if (link === null) {
+    return <Text style={styles.inlineCodeText}>{text}</Text>;
+  }
+  return (
+    <Text
+      testID="link"
+      accessibilityRole="link"
+      onPress={() => openPage(link)}
+      style={[styles.inlineCodeText, styles.link, styles.linkColor]}
+    >
+      {text}
+    </Text>
+  );
+}
+
+function CodePart({
+  part,
+  longest,
+  styles,
+}: {
+  readonly part: Code;
+  readonly longest: boolean;
+  readonly styles: Sheet;
+}) {
+  return (
+    <View
+      testID="inline-code"
+      style={[
+        styles.inlineCode,
+        part.opens ? styles.inlineCodeOpens : null,
+        part.closes ? styles.inlineCodeCloses : null,
+        longest ? styles.unitLongest : null,
+      ]}
+    >
+      <CodeText part={part} styles={styles} />
+    </View>
+  );
+}
+
 function UnitPart({
   part,
   longest,
@@ -31,19 +80,7 @@ function UnitPart({
   readonly styles: Sheet;
 }) {
   if (part.kind === "code") {
-    return (
-      <View
-        testID="inline-code"
-        style={[
-          styles.inlineCode,
-          part.opens ? styles.inlineCodeOpens : null,
-          part.closes ? styles.inlineCodeCloses : null,
-          longest ? styles.unitLongest : null,
-        ]}
-      >
-        <Text style={styles.inlineCodeText}>{part.text}</Text>
-      </View>
-    );
+    return <CodePart part={part} longest={longest} styles={styles} />;
   }
   return (
     <Text

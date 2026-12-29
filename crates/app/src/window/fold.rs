@@ -138,6 +138,20 @@ impl<T> Folding<T> {
         });
     }
 
+    /// Drops the part under `key` at once, without folding.
+    pub(crate) fn shut(&mut self, key: &str) {
+        self.parts.retain(|part| part.key != key);
+    }
+
+    /// Whether any part is on its way open or shut.
+    pub(crate) fn moving(&self, cx: &App) -> bool {
+        let now = now(cx);
+        self.parts
+            .iter()
+            .filter_map(|part| part.fold)
+            .any(|fold| fold.moving(now))
+    }
+
     /// Drops every part at once, without folding.
     pub(crate) fn clear(&mut self) {
         self.parts.clear();

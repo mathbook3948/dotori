@@ -26,6 +26,10 @@ import {
   SAMPLE_JOB_TOLD,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
+  SAMPLE_LINK_ADDRESS,
+  SAMPLE_LINK_ASK,
+  SAMPLE_LINK_CODE,
+  SAMPLE_LINK_PAGE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -41,6 +45,8 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   SAMPLE_SENT,
+  SAMPLE_LONG_ASK,
+  SAMPLE_LONG_SAID,
   SAMPLE_SHELL_ASK,
   SAMPLE_SHELL_SAID,
   SAMPLE_THINK,
@@ -610,6 +616,51 @@ test("an allowed command shows what it printed on its card", async () => {
   await saying(page, SAMPLE_SHELL_SAID).waitFor();
   expect(await read(page.getByTestId("came-output"))).toContain("244G");
   expect(await read(page.getByTestId("came"))).toContain("결과");
+  expect(await page.getByTestId("long-open").count()).toBe(0);
+});
+
+test("a long command shows whole until it is answered, then its first rows", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_LONG_ASK);
+  await page.getByTestId("send").click();
+  const card = page.getByTestId("ask");
+  await page.getByTestId("allow").waitFor();
+  expect(await read(card)).toContain("이 작업을 실행할까요?");
+  expect(await read(card)).toContain("count --sum");
+  expect(await page.getByTestId("long-open").count()).toBe(0);
+
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_LONG_SAID).waitFor();
+  expect(await read(card)).toContain("명령 실행");
+  expect(await read(card)).not.toContain("이 작업을 실행할까요?");
+  expect(await read(card)).not.toContain("count --sum");
+  expect(await page.getByTestId("long-open").count()).toBe(2);
+});
+
+test("a long result opens whole on its own page and leaves the chat where it was", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_LONG_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_LONG_SAID).waitFor();
+  const output = page.getByTestId("came-output");
+  expect(await read(output)).toContain("walnut-0008");
+  expect(await read(output)).not.toContain("walnut-0009");
+  const button = output.getByTestId("long-open");
+  await button.scrollIntoViewIfNeeded();
+  const before = await output.boundingBox();
+
+  await button.click();
+  const list = page.getByTestId("long-list");
+  await list.getByText("walnut-0009").waitFor();
+  expect(await list.locator("*").count()).toBeLessThan(40);
+  await list.hover();
+  await page.mouse.wheel(0, 2000);
+  await list.getByText("walnut-0121").waitFor();
+  expect(await output.boundingBox()).toEqual(before);
+  await page.getByTestId("long-close").click();
+  await page.getByTestId("long-sheet").waitFor({ state: "detached" });
+  expect(await output.boundingBox()).toEqual(before);
 });
 
 test("a declined call says so on its card and runs nothing", async () => {
@@ -2088,3 +2139,34 @@ test("the topic add, default checkmark, and remove icons line up on the right ed
   expect(Math.abs(center(mark) - center(add))).toBeLessThanOrEqual(0.5);
   expect(Math.abs(center(remove) - center(add))).toBeLessThanOrEqual(0.5);
 }, 15_000);
+
+async function pagesOpened(page: Page): Promise<readonly string[]> {
+  const pages: string[] = [];
+  await page.route("https://example.com/**", (route) => {
+    pages.push(route.request().url());
+    return route.fulfill({ status: 204 });
+  });
+  return pages;
+}
+
+test("a link in a message opens its page on a tap, and holding it only opens the menu", async () => {
+  const page = await opened("light");
+  const pages = await pagesOpened(page);
+  await say(page, SAMPLE_LINK_ASK);
+  const links = page.getByTestId("said").last().getByTestId("link");
+  await links.first().waitFor();
+  await links.first().click();
+  await expect.poll(() => pages).toEqual([SAMPLE_LINK_PAGE]);
+  await links.last().click();
+  await expect.poll(() => pages).toEqual([SAMPLE_LINK_PAGE, SAMPLE_LINK_CODE]);
+
+  await links.first().hover();
+  await page.mouse.down();
+  await page.getByTestId("line-menu").waitFor();
+  await page.mouse.up();
+  await page.getByTestId("scrim").click({ position: { x: 5, y: 5 } });
+  await page.getByTestId("line-menu").waitFor({ state: "detached" });
+  await say(page, `${SAMPLE_LINK_ADDRESS} 여기야`);
+  await page.getByTestId("link").getByText(SAMPLE_LINK_ADDRESS).last().click();
+  await expect.poll(() => pages.slice(2)).toEqual([SAMPLE_LINK_ADDRESS]);
+});

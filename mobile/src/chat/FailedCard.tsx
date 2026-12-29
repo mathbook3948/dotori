@@ -7,6 +7,8 @@ import type { Failure } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { keptTogether } from "./keep";
+import { firstRows } from "./long";
+import { LongText } from "./LongText";
 import { ICON, type Sheet } from "./look";
 import { moving } from "./motion";
 import type { Failed } from "./store";
@@ -103,11 +105,37 @@ export function FailedCard({
         )}
       </View>
       {open ? (
-        <Text testID="failed-detail" selectable style={styles.failedDetail}>
-          {card.detail}
-        </Text>
+        <View testID="failed-detail" style={styles.failedDetail}>
+          <Detail text={card.detail} styles={styles} scheme={scheme} />
+        </View>
       ) : null}
     </Animated.View>
+  );
+}
+
+function Detail({
+  text,
+  styles,
+  scheme,
+}: {
+  readonly text: string;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const shown = firstRows(text);
+  return shown === null ? (
+    <Text selectable style={styles.outputText}>
+      {text}
+    </Text>
+  ) : (
+    <LongText
+      title={words.details}
+      text={text}
+      shown={shown}
+      look="outputText"
+      styles={styles}
+      scheme={scheme}
+    />
   );
 }
 

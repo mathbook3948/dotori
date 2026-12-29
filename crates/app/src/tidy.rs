@@ -23,6 +23,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::extraction::moment;
+use crate::fact_style::KEPT_SCOPE;
+use crate::fact_style::SCOPES;
+use crate::fact_style::scope_meaning;
 use crate::instructions::escape;
 
 pub(crate) const TOOL: &str = "list_tidying";
@@ -34,7 +37,7 @@ pub(crate) const GROUP_TOOL: &str = "list_same_groups";
 pub(crate) const GROUP_ROUND: i64 = 1;
 /// The round of tidying facts. It counts up whenever tidying starts to find something it did
 /// not before, so every fact is compared once more.
-pub(crate) const ROUND: i64 = 4;
+pub(crate) const ROUND: i64 = 5;
 /// How many facts near the one compared are shown with it.
 pub(crate) const NEIGHBORS: u64 = 6;
 const MOST_ABSORBED: usize = 3;
@@ -43,10 +46,11 @@ const MOST_SAID: usize = 2;
 const MOST_GROUPS: usize = 3;
 const GROUP_LENGTH: usize = 40;
 
-pub(crate) const INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the owner's \
+pub(crate) const INSTRUCTIONS: &str = concat!(
+    "You keep the long-term memory of dotori, the owner's \
 personal assistant. Some facts in memory say the same thing twice, some no longer hold because \
-a newer fact changed them, and some hold only until a set day. Find them among the facts below \
-and call `list_tidying` once.
+a newer fact changed them, some hold only until a set day, and some are not worth keeping. Find \
+them among the facts below and call `list_tidying` once.
 
 Input
 - <facts> are facts in memory that are near each other, each with its id, when it became true \
@@ -84,13 +88,20 @@ How to answer
 and `same` are the others in the set.
 - `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
 `newer` is the fact that changed it. The newer fact became true later, or at the same time from \
-words the owner said later.
+words the owner said later. `rest` is what the older fact says that still holds and the newer \
+one does not say, such as whose coworker someone is when the newer one only gives their full \
+name, or empty when there is none. An older fact with a `rest` stays.
 - `passes`: only f1, the fact being compared, can pass. If it does, give one item with `fact` \
 as f1 and `last_day` as the last day it holds, as YYYY-MM-DD. Work out a day said in relative \
 words from the day the fact became true.
+- `scope`: what f1 is for: ",
+    scope_meaning!(),
+    ". Only `life` facts stay. When you are unsure, \
+it is `life`.
 - Put each fact in one set at most, and end each older fact once. A newer fact may change \
 more than one.
-- When there is nothing to merge, change or pass, call `list_tidying` with empty lists.";
+- When there is nothing to merge, change or pass, leave those lists empty."
+);
 
 pub(crate) const ENTITY_INSTRUCTIONS: &str = "You keep the long-term memory of dotori, the \
 owner's personal assistant. Memory names people, organizations, places and things. Some may be \
@@ -252,9 +263,10 @@ pub(crate) fn spec() -> ToolSpec {
             "type": "object",
             "properties": {
                 "older": { "type": "string", "description": "The id of the fact that no longer holds." },
-                "newer": { "type": "string", "description": "The id of the fact that changed it." }
+                "newer": { "type": "string", "description": "The id of the fact that changed it." },
+                "rest": { "type": "string", "description": "What of the older fact still holds and the newer one does not say, or empty." }
             },
-            "required": ["older", "newer"]
+            "required": ["older", "newer", "rest"]
         }
     });
     schema["properties"]["passes"] = json!({
@@ -268,10 +280,14 @@ pub(crate) fn spec() -> ToolSpec {
             "required": ["fact", "last_day"]
         }
     });
-    schema["required"] = json!(["merges", "changes", "passes"]);
+    schema["properties"]["scope"] = json!({
+        "enum": SCOPES,
+        "description": "What f1, the fact being compared, is for."
+    });
+    schema["required"] = json!(["merges", "changes", "passes", "scope"]);
     tool_spec(
         TOOL,
-        "Lists the sets of facts that say the same thing, the facts a newer one changed, and the facts that hold only until a set day, or none.",
+        "Lists the sets of facts that say the same thing, the facts a newer one changed, and the facts that hold only until a set day, or none, and says what the fact compared is for.",
         &schema,
     )
 }
@@ -338,6 +354,8 @@ struct Answer {
     #[serde(default)]
     passes: Vec<Pass>,
     #[serde(default)]
+    scope: String,
+    #[serde(default)]
     groups: Vec<Belongs>,
 }
 
@@ -363,6 +381,8 @@ struct Change {
     older: String,
     #[serde(default)]
     newer: String,
+    #[serde(default)]
+    rest: String,
 }
 
 #[derive(Deserialize)]
@@ -377,14 +397,16 @@ struct Pass {
 /// whole set is dropped when two of its facts were split apart by the owner, counting what each
 /// absorbed, or when two of them are about different people, places or things. A change is
 /// dropped for the same reasons, though facts in [`Shown::crossed`] may change each other, when
-/// its newer fact is not the later one, and when a fact it names is merged or ends in another
+/// its newer fact is not the later one, when the older fact says something that still holds and
+/// the newer one does not say, and when a fact it names is merged or ends in another
 /// change. The later fact became true later, or at
 /// the same time from words the owner said later. A newer fact may end several. Only the
 /// first fact shown, the one compared, may pass: each fact gets its own turn, so a crowd of
 /// plans shown together never holds any of them back. It passes at the start of the day after
 /// its last day in `zone`, unless it is merged or ended here or its last day does not read or
-/// comes before the day it became true. An answer that would merge or change too many of the
-/// facts shown does nothing; a pass ends nothing at once and is not counted.
+/// comes before the day it became true. It lapses instead when its scope is one memory does not
+/// keep; an answer without a scope keeps it. An answer that would merge or change too many of the
+/// facts shown does nothing; a pass or a lapse is of one fact and is not counted.
 pub(crate) fn decide(
     answer: &str,
     shown: &[Shown],
@@ -402,7 +424,8 @@ pub(crate) fn decide(
         else {
             continue;
         };
-        if id(older) == id(newer)
+        if !change.rest.trim().is_empty()
+            || id(older) == id(newer)
             || used.contains(id(older).as_str())
             || used.contains(id(newer).as_str())
             || newers.contains(id(older).as_str())
@@ -420,9 +443,16 @@ pub(crate) fn decide(
     if too_many(ended, shown.len()) {
         return Ok(Tidying::default());
     }
-    let passes: Vec<(String, i64)> = shown
+    let compared = shown
         .first()
-        .filter(|compared| !used.contains(id(compared).as_str()))
+        .filter(|compared| !used.contains(id(compared).as_str()));
+    let lapses: Vec<String> = compared
+        .filter(|_| SCOPES.contains(&answer.scope.trim()) && answer.scope.trim() != KEPT_SCOPE)
+        .map(|compared| id(compared).clone())
+        .into_iter()
+        .collect();
+    let passes: Vec<(String, i64)> = compared
+        .filter(|_| lapses.is_empty())
         .and_then(|compared| {
             answer
                 .passes
@@ -440,6 +470,7 @@ pub(crate) fn decide(
         merges,
         changes,
         passes,
+        lapses,
     })
 }
 

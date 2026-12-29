@@ -6,6 +6,8 @@ const ALIGNS: ReadonlyMap<unknown, Align> = new Map([
   ["end", "end"],
 ]);
 
+const PAGE = /^https?:\/\//u;
+
 function field(said: object, name: string): unknown {
   return name in said ? Reflect.get(said, name) : null;
 }
@@ -25,6 +27,7 @@ function runOf(run: unknown): Run | null {
     return null;
   }
   const text = field(run, "text");
+  const link = field(run, "link");
   if (typeof text !== "string") {
     return null;
   }
@@ -34,6 +37,7 @@ function runOf(run: unknown): Run | null {
     italic: field(run, "italic") === true,
     strike: field(run, "strike") === true,
     code: field(run, "code") === true,
+    link: typeof link === "string" && PAGE.test(link) ? link : null,
   };
 }
 
@@ -112,6 +116,7 @@ export function plainBlocks(text: string): Block[] {
                     italic: false,
                     strike: false,
                     code: false,
+                    link: null,
                   },
                 ],
           ),

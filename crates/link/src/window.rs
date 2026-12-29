@@ -830,12 +830,15 @@ pub enum Spot {
     End,
 }
 
-/// A card that asks the owner before a tool runs, worded as a chat room shows it: its title, the
+/// A card that asks the owner before a tool runs, worded as a chat room shows it: its title while
+/// it asks and once it no longer does, empty from a PC that does not say, the
 /// rows of what the call would do, whether a value was cut short, and whether the owner answers
 /// it on the card.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskFace {
     pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub settled: String,
     pub rows: Vec<AskRow>,
     #[serde(default)]
     pub cut: bool,

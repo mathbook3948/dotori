@@ -7,6 +7,8 @@ import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
+import { typedOf } from "./drawn";
+import { Pieces } from "./Pieces";
 import { openingOf } from "./quote";
 import { Rich } from "./Rich";
 import { Snug } from "./Snug";
@@ -35,7 +37,13 @@ function Words({
 }) {
   return (
     <Snug said={line.text} styles={styles} testID="said">
-      <Text>{keptTogether(line.text)}</Text>
+      <Text>
+        <Pieces
+          pieces={typedOf(line.text, line.blocks)}
+          owner
+          styles={styles}
+        />
+      </Text>
     </Snug>
   );
 }

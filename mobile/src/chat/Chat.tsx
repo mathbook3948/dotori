@@ -29,6 +29,7 @@ import { Composer } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
+import { LongSheet } from "./LongSheet";
 import { Places, useSiding, type Siding } from "./Places";
 import {
   EXPAND_MS,
@@ -52,6 +53,7 @@ import {
   type Item,
   type Looked,
   type Point,
+  type Unfolded,
 } from "./store";
 import { connection } from "../pc";
 import { liftSplash } from "../splash";
@@ -287,6 +289,7 @@ function ChatJumps({
 function ChatOverlays({
   siding,
   openedJob,
+  unfolded,
   jobs,
   stoppingJobs,
   clock,
@@ -304,6 +307,7 @@ function ChatOverlays({
 }: {
   readonly siding: Siding;
   readonly openedJob: Job | undefined;
+  readonly unfolded: Unfolded | null;
   readonly jobs: ReadonlyMap<string, JobNow>;
   readonly stoppingJobs: ReadonlySet<string>;
   readonly clock: number;
@@ -341,6 +345,9 @@ function ChatOverlays({
           styles={styles}
           scheme={scheme}
         />
+      )}
+      {unfolded === null ? null : (
+        <LongSheet unfolded={unfolded} styles={styles} scheme={scheme} />
       )}
       {looked === null ? null : (
         <PictureView
@@ -396,6 +403,7 @@ export function Chat() {
     jobs,
     stoppingJobs,
     opened,
+    unfolded,
     clock,
     topic,
     topics,
@@ -559,6 +567,7 @@ export function Chat() {
       <ChatOverlays
         siding={siding}
         openedJob={openedJob}
+        unfolded={unfolded}
         jobs={jobs}
         stoppingJobs={stoppingJobs}
         clock={clock}

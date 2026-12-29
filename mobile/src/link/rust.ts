@@ -175,6 +175,7 @@ function askOf(said: object): Ask | null {
     return null;
   }
   const title = field(face, "title");
+  const settled = field(face, "settled");
   const rows = field(face, "rows");
   if (typeof title !== "string" || !Array.isArray(rows)) {
     return null;
@@ -186,6 +187,7 @@ function askOf(said: object): Ask | null {
   return {
     id,
     title,
+    settled: typeof settled === "string" ? settled : title,
     rows: read.filter((row) => row !== null),
     cut: field(face, "cut") === true,
     answerable: field(face, "answerable") !== false,
@@ -223,11 +225,13 @@ function cameOf(face: unknown, read: Read): Came | null {
     return null;
   }
   const body = field(face, "body");
+  const said = typeof body === "string" ? body.trim() : "";
   const outputs = field(face, "outputs");
   const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
   const came: Came = {
     note: noteOf(field(face, "note")),
-    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
+    said,
+    body: said === "" ? [] : read(said),
     outputs: told.filter((output) => output !== null),
   };
   const empty =
@@ -348,7 +352,10 @@ const CARDS: ReadonlySet<unknown> = new Set([
   "ran",
 ]);
 
-export type Read = (text: string) => readonly Block[];
+export type Read = (
+  text: string,
+  speaker?: Line["speaker"],
+) => readonly Block[];
 
 const DECISION = "decision";
 const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
@@ -437,7 +444,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     },
     text: told,
     files: filesOf(field(said, "files")),
-    blocks: read(told),
+    blocks: read(told, who === "dotori" ? "assistant" : "owner"),
     at: time(field(said, "at")),
     quote: null,
   };
@@ -463,7 +470,7 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     origin: null,
     text,
     files: filesOf(field(said, "files")),
-    blocks: read(text),
+    blocks: read(text, speaker),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
@@ -1946,6 +1953,7 @@ export type RustCalls = {
     addresses: string[],
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
+  readonly typed: (text: string) => string;
   readonly newSeal: () => string;
   readonly sealWords: (
     seal: string,
@@ -1987,7 +1995,8 @@ export function rustPairing(
 ): Pairing {
   let made: Promise<Device> | null = null;
   let shelf = NO_SHELF;
-  const read: Read = (text) => blocksOf(calls.blocks(text));
+  const read: Read = (text, speaker) =>
+    blocksOf(speaker === "owner" ? calls.typed(text) : calls.blocks(text));
 
   async function sealFor(name: string): Promise<string> {
     const written = sealOf(await vault.read(name));
