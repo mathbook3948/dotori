@@ -174,12 +174,8 @@ impl Window {
     }
 
     pub async fn reply(&mut self, expected: &str) {
-        self.reply_among(&[expected]).await;
-    }
-
-    pub async fn reply_among(&mut self, expected: &[&str]) {
-        self.until(&format!("a reply of {expected:?}"), |event| match event {
-            ToWindow::Reply { text, .. } if expected.contains(&text.as_str()) => Some(()),
+        self.until(&format!("the reply {expected:?}"), |event| match event {
+            ToWindow::Reply { text, .. } if text == expected => Some(()),
             _ => None,
         })
         .await;

@@ -30,6 +30,7 @@ use support::home::chosen_now;
 use support::home::home;
 use support::home::instructions;
 use support::home::keep;
+use support::home::kept;
 use support::home::part;
 #[cfg(unix)]
 use support::home::record_held;
@@ -1229,56 +1230,129 @@ async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_
     assert_eq!(times(&ran), 1);
 }
 
+/// Two PCs, after the main session moved from the first to the later one while the first ran a
+/// command that goes on until `ends` is there.
+#[cfg(unix)]
+struct CutOff {
+    first: Running,
+    window: Window,
+    later: Running,
+    there: Window,
+    /// The model the first PC had. Without one it let the main session go, as a PC does that
+    /// joined others and has not taken a model yet.
+    model: String,
+    ran: PathBuf,
+    ends: PathBuf,
+}
+
+#[cfg(unix)]
+impl CutOff {
+    async fn by_a_move(name: &str) -> Self {
+        let first = home(&format!("{name}-first"));
+        let ran = first.with_extension("ran");
+        let ends = first.with_extension("ends");
+        for left in [&ran, &ends] {
+            let _ = std::fs::remove_file(left);
+        }
+        let model = model::start(Script {
+            command: format!(
+                "echo ran >> '{}'; until [ -e '{}' ]; do sleep 0.1; done",
+                ran.display(),
+                ends.display()
+            ),
+            purpose: String::from("확인 문구를 써요"),
+            think: Duration::from_millis(50),
+            ..Script::default()
+        })
+        .await;
+        settings(&first, model);
+        add_part(&first, "peers", &serde_json::json!({}));
+        chosen_now(&first);
+        let first = Running {
+            daemon: daemon(&first),
+            home: first,
+        };
+        let mut window = Window::open(&first.home).await;
+        window.greeted().await;
+        let later = home(&format!("{name}-later"));
+        let later = Running {
+            daemon: daemon(&later),
+            home: later,
+        };
+        takes_settings_from(&first.home, &later.home).await;
+        until("the PCs settle on the first", || {
+            holds_main(&first.home) && !holds_main(&later.home)
+        })
+        .await;
+        let mut there = Window::open(&later.home).await;
+        ready(&mut there).await;
+        window.say("확인 명령 실행해 줘").await;
+        until("the command starts", || times(&ran) == 1).await;
+        until("the call is on both PCs", || {
+            recorded(&later.home)
+                .iter()
+                .any(|line| line.contains("run_shell"))
+        })
+        .await;
+
+        let model = part(&first.home, "model").expect("a model");
+        keep(&first.home, "first_run", "joined");
+        add_part(
+            &first.home,
+            "model",
+            &serde_json::json!({ "provider": "anthropic", "model": "no-key-in-e2e" }),
+        );
+        there.reply(model::UNKNOWN).await;
+        Self {
+            first,
+            window,
+            later,
+            there,
+            model,
+            ran,
+            ends,
+        }
+    }
+
+    fn command_ends(&self) {
+        std::fs::write(&self.ends, "").expect("written");
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_command_ended() {
-    let first = home("cut-off-first");
-    let (ran, command) = counted(&first, 10);
-    let model = model::start(Script {
-        command,
-        purpose: String::from("확인 문구를 써요"),
-        think: Duration::from_millis(50),
-        ..Script::default()
-    })
-    .await;
-    settings(&first, model);
-    add_part(&first, "peers", &serde_json::json!({}));
-    chosen_now(&first);
-    let running = Running {
-        daemon: daemon(&first),
-        home: first.clone(),
-    };
-    let mut window = Window::open(&first).await;
-    window.greeted().await;
-    let later = home("cut-off-later");
-    let _later_running = Running {
-        daemon: daemon(&later),
-        home: later.clone(),
-    };
-    takes_settings_from(&first, &later).await;
-    until("the PCs settle on the first", || {
-        holds_main(&first) && !holds_main(&later)
-    })
-    .await;
-    let mut there = Window::open(&later).await;
-    ready(&mut there).await;
+    let mut cut = CutOff::by_a_move("cut-off").await;
 
-    window.say("확인 명령 실행해 줘").await;
-    until("the command starts", || times(&ran) == 1).await;
-    until("the call is on both PCs", || {
-        recorded(&later)
+    cut.command_ends();
+
+    cut.there.reply(model::CAME_LATE).await;
+    assert!(holds_main(&cut.later.home));
+    assert_eq!(times(&cut.ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_takes_the_main_session_back_tells_how_the_command_it_cut_off_ended() {
+    let mut cut = CutOff::by_a_move("cut-off-back").await;
+    until("the first PC has what the other said", || {
+        recorded(&cut.first.home)
             .iter()
-            .any(|line| line.contains("run_shell"))
+            .any(|line| line.contains(model::UNKNOWN))
     })
     .await;
-    signal(&running, "-STOP");
+    let model = serde_json::from_str(&cut.model).expect("a model");
+    add_part(&cut.first.home, "model", &model);
+    until("the first PC has its model again", || {
+        kept(&cut.first.home, "first_run").as_deref() == Some("done")
+    })
+    .await;
+    cut.later.daemon.kill().await.expect("killed");
 
-    there.reply(model::UNKNOWN).await;
-    signal(&running, "-CONT");
-    // The first PC may take the main session back before the result is copied, and then it tells
-    // the owner itself how its command ended.
-    there.reply_among(&[model::CAME_LATE, model::RAN]).await;
-    assert_eq!(times(&ran), 1);
+    cut.command_ends();
+
+    cut.window.reply(model::CAME_LATE).await;
+    assert_eq!(times(&cut.ran), 1);
 }
 
 #[cfg(unix)]

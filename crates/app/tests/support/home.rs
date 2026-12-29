@@ -146,7 +146,7 @@ pub fn routines_named(home: &Path, name: &str) -> i64 {
     i64::try_from(count).unwrap_or(i64::MAX)
 }
 
-fn kept(home: &Path, key: &str) -> Option<String> {
+pub fn kept(home: &Path, key: &str) -> Option<String> {
     let store = home.join("pc.sqlite3");
     if !store.exists() {
         return None;
