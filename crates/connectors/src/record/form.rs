@@ -56,6 +56,8 @@ enum EntryForm {
         actions: Vec<ActionForm>,
         answered: usize,
         trace: Option<TraceForm>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
     },
     ToolReturned {
         call: String,
@@ -361,6 +363,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             actions,
             answered,
             trace,
+            more,
         } => EntryForm::Acted {
             actions: actions.iter().map(action_form).collect(),
             answered: *answered,
@@ -368,6 +371,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 provider: trace.provider.clone(),
                 data: trace.data.clone(),
             }),
+            more: *more,
         },
         Entry::ToolReturned { call, result } => EntryForm::ToolReturned {
             call: call.as_str().to_owned(),
@@ -649,6 +653,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             actions,
             answered,
             trace,
+            more,
         } => Entry::Acted {
             actions: actions.into_iter().map(action).collect::<Result<_, _>>()?,
             answered,
@@ -656,6 +661,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 provider: trace.provider,
                 data: trace.data,
             }),
+            more,
         },
         EntryForm::ToolReturned {
             call,

@@ -19,7 +19,8 @@ use crate::topics::TopicPlace;
 /// Points what `actions`, a channel's reply to `conversation`, says to its own window at the
 /// request it works on. Words beside a call only tell what comes next, so they stay. Once the
 /// owner spoke in the channel, their window is a place to answer too, so only words that would end
-/// the request without an answer are moved. The channel's window shows those as well.
+/// the request without an answer are moved, with all that goes on from them. The
+/// channel's window shows those as well.
 pub(crate) fn settle(conversation: &[Entry], actions: &mut [Action]) {
     let addresses: HashMap<ThreadRef, &Address> = conversation
         .iter()
@@ -91,6 +92,11 @@ fn working_on(conversation: &[Entry]) -> Option<ThreadRef> {
 }
 
 fn left_open(conversation: &[Entry], actions: &[Action]) -> Option<ThreadRef> {
+    let first = conversation
+        .iter()
+        .rposition(|entry| !matches!(entry, Entry::Acted { more: true, .. }))
+        .map_or(0, |last| last + 1);
+    let conversation = &conversation[..first];
     let address = silent_ends::left(conversation, actions).pop()?;
     conversation.iter().rev().find_map(|entry| match entry {
         Entry::Heard { thread, message } if message.address == address => Some(*thread),

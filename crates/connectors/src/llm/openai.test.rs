@@ -26,7 +26,7 @@ use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::mock;
 
-const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
+const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -168,6 +168,7 @@ fn a_reply_is_replayed_as_it_came_and_answered_by_call_outputs() {
             actions: reply.actions,
             answered: 1,
             trace: reply.trace,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("call_2"),
@@ -207,6 +208,7 @@ fn a_reply_from_another_provider_is_written_as_function_calls() {
             }],
             answered: 1,
             trace: None,
+            more: false,
         },
     ];
 
@@ -234,6 +236,7 @@ fn a_failed_tool_says_so_in_its_output() {
             })],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("c"),
@@ -473,6 +476,7 @@ fn said_back(answered: usize) -> Entry {
         }],
         answered,
         trace: None,
+        more: false,
     }
 }
 

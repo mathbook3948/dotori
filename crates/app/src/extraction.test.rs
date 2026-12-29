@@ -242,6 +242,7 @@ impl Setup {
             }],
             answered: 0,
             trace: None,
+            more: false,
         })
         .await;
     }

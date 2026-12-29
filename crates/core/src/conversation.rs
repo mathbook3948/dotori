@@ -58,10 +58,13 @@ pub enum Entry {
     /// What the model decided in one reply, recorded before any of it runs.
     /// `answered` is how many entries the model had read, so a connector can place the reply
     /// before the entries that arrived while it was thinking.
+    /// With `more` the model was not done, so it is called again to go on. Beside a tool call it
+    /// is false, as what the call returns decides that.
     Acted {
         actions: Vec<Action>,
         answered: usize,
         trace: Option<ModelTrace>,
+        more: bool,
     },
     ToolReturned {
         call: ToolCallId,

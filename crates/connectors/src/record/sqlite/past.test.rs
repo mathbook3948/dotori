@@ -29,6 +29,7 @@ fn said(second: u64, text: &str) -> Record {
             }],
             answered: 0,
             trace: None,
+            more: false,
         },
         topic: None,
     }

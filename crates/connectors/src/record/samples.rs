@@ -167,6 +167,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 provider: String::from("anthropic"),
                 data: String::from(r#"{"raw":[]}"#),
             }),
+            more: true,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_1"),

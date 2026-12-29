@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use crate::agent::cut::HELD_AT_STOP;
 use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::called;
 use crate::agent::cut::still_unknown;
 use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
@@ -52,6 +53,8 @@ use crate::tool::ToolError;
 use crate::tool::ToolOutput;
 
 use crate::agent::state::TopicState;
+
+const MOST_TIMES_GOING_ON: usize = 8;
 
 /// The whole agent behavior as a pure transition. No I/O, no clock, no tasks.
 /// A stale or duplicate result matches no id and is ignored.
@@ -308,10 +311,15 @@ fn run_reply(
             spec.topic = topic.clone();
         }
     }
+    let calls = reply.actions.iter().any(|action| called(action).is_some());
+    let more = reply.more
+        && !calls
+        && !went_on_enough_since_it_heard(&state.topic_mut(topic).conversation);
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
         trace: reply.trace,
+        more,
     });
     let (mut effects, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
     if !waiting.is_empty() {
@@ -322,7 +330,10 @@ fn run_reply(
             went: true,
             asked: false,
         };
-    } else if after == AfterReply::CallAgain || held_back(&state.topic_mut(topic).conversation) {
+    } else if after == AfterReply::CallAgain
+        || more
+        || held_back(&state.topic_mut(topic).conversation)
+    {
         effects.extend(call_model(state, topic));
     } else if let Some(text) = reply
         .unsent
@@ -342,6 +353,21 @@ fn run_reply(
         effects.extend(summarize(state, topic, Reason::Full));
     }
     effects
+}
+
+fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .take_while(|entry| {
+            !matches!(
+                entry,
+                Entry::Heard { .. } | Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. }
+            )
+        })
+        .filter(|entry| matches!(entry, Entry::Acted { more: true, .. }))
+        .count()
+        >= MOST_TIMES_GOING_ON
 }
 
 fn worth_asking(conversation: &[Entry], text: &str) -> bool {

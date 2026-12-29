@@ -50,6 +50,7 @@ fn pass(conversation: &mut Vec<Entry>, to: &str) {
         })],
         answered: conversation.len(),
         trace: None,
+        more: false,
     });
     conversation.push(Entry::ToolReturned {
         call: id,
