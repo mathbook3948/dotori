@@ -28,6 +28,8 @@ pub struct OldFact {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reworded {
     pub id: String,
+    /// The text it was written from. A fact that no longer reads so stays as it is.
+    pub was: String,
     pub text: String,
     /// The names among what it is about or mentions that it should no longer be linked to.
     pub unlinked: Vec<String>,
@@ -77,7 +79,22 @@ impl Memory {
             let mut state = memory.lock();
             let (graph, analyzer) = memory.writer(&mut state)?;
             let mut tx = graph.begin_write()?;
-            for Reworded { id, text, unlinked } in &reworded {
+            for Reworded {
+                id,
+                was,
+                text,
+                unlinked,
+            } in &reworded
+            {
+                let still = tx
+                    .execute(
+                        "MATCH (f:Fact {id: $id, text: $was}) RETURN f.id",
+                        &Parameters::from([("id", id.as_str()), ("was", was.as_str())]),
+                    )
+                    .map_err(fail)?;
+                if still.rows().is_empty() {
+                    continue;
+                }
                 let words = analyzer.terms(text).join(" ");
                 tx.execute(
                     "MATCH (f:Fact {id: $id}) \

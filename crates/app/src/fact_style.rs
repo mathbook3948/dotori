@@ -18,6 +18,8 @@ use crate::main_tools::MAX_LENGTH;
 /// older fact again.
 pub(crate) const STYLE: i64 = 2;
 const OWNER_UNNAMED: i64 = 1;
+const LEADS: [&str; 8] = ["in", "at", "on", "for", "of", "to", "from", "the"];
+const PARTICLE: usize = 2;
 
 macro_rules! owner_unnamed {
     () => {
@@ -155,7 +157,8 @@ struct Item {
 
 /// The facts the model wrote again. An item that names no fact shown, has no text or loses a
 /// number is dropped, and its fact stays as it is. So does a fact that already left the owner
-/// unnamed, unless the new text names something it is linked to that the old one did not.
+/// unnamed, unless the new text is the old one, word for word, with only names it is linked to
+/// put in, each with at most a short particle after it or a word such as "for the" before it.
 pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's reworded facts do not read: {error}"))?;
@@ -176,7 +179,7 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
             continue;
         }
         if !keeps_numbers(&old.fact.text, &text)
-            || (old.style >= OWNER_UNNAMED && !adds_name(old, &text))
+            || (old.style >= OWNER_UNNAMED && !only_adds_names(old, &text))
         {
             continue;
         }
@@ -188,6 +191,7 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
             .collect();
         reworded.entry(old.fact.id.clone()).or_insert(Reworded {
             id: old.fact.id.clone(),
+            was: old.fact.text.clone(),
             text,
             unlinked,
         });
@@ -208,14 +212,28 @@ fn keeps_numbers(old: &str, new: &str) -> bool {
     numbers(old).iter().all(|number| kept.contains(number))
 }
 
-fn adds_name(old: &OldFact, new: &str) -> bool {
-    let (before, after) = (old.fact.text.to_lowercase(), new.to_lowercase());
-    old.fact
-        .about
-        .iter()
-        .chain(&old.mentions)
-        .map(|name| name.to_lowercase())
-        .any(|name| after.contains(&name) && !before.contains(&name))
+fn only_adds_names(old: &OldFact, new: &str) -> bool {
+    let mut kept = old.fact.text.split_whitespace().peekable();
+    let mut added: Vec<Vec<&str>> = vec![Vec::new()];
+    for word in new.split_whitespace() {
+        if kept.next_if_eq(&word).is_some() {
+            added.push(Vec::new());
+        } else if let Some(run) = added.last_mut() {
+            run.push(word);
+        }
+    }
+    added.retain(|run| !run.is_empty());
+    kept.next().is_none()
+        && !added.is_empty()
+        && added.iter().all(|run| {
+            let lead = run.iter().take_while(|word| LEADS.contains(word)).count();
+            let run = run[lead..].join(" ");
+            old.fact.about.iter().chain(&old.mentions).any(|name| {
+                run.strip_prefix(name.as_str()).is_some_and(|after| {
+                    after.chars().count() <= PARTICLE && !after.contains(char::is_whitespace)
+                })
+            })
+        })
 }
 
 #[cfg(test)]

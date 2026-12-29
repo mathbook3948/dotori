@@ -47,6 +47,7 @@ fn only_facts_shown_are_reworded_and_only_names_they_link_unlinked() {
         decide(&answer.to_string(), &shown).expect("read"),
         [Reworded {
             id: String::from("a"),
+            was: String::from("주인의 강아지는 보리다"),
             text: String::from("강아지는 보리다"),
             unlinked: vec![String::from("주인"), String::from("민지")],
         }]
@@ -75,7 +76,36 @@ fn a_fact_that_left_the_owner_unnamed_changes_only_to_gain_a_name_it_is_linked_t
             .len()
     };
 
-    assert_eq!(reworded("가을 사진전에 인물 부문으로 작품 3점을 낸다"), 1);
-    assert_eq!(reworded("인물 부문에 작품 3점을 출품한다"), 0);
-    assert_eq!(reworded("가을 사진전에 인물 부문으로 작품을 낸다"), 0);
+    for taken in [
+        "가을 사진전에 인물 부문으로 작품 3점을 낸다",
+        "인물 부문으로 가을 사진전 작품 3점을 낸다",
+    ] {
+        assert_eq!(reworded(taken), 1, "{taken}");
+    }
+    for dropped in [
+        "인물 부문으로 작품 3점을 낸다",
+        "인물 부문에 작품 3점을 출품한다",
+        "가을 사진전에 인물 부문으로 작품을 낸다",
+        "가을 사진전에 인물 부문으로 작품 3점을 안 낸다",
+        "가을 사진전에 풍경 부문으로 작품 3점을 낸다",
+        "가을 사진전이 아닌 인물 부문으로 작품 3점을 낸다",
+        "봄 사진전에 인물 부문으로 작품 3점을 낸다",
+    ] {
+        assert_eq!(reworded(dropped), 0, "{dropped}");
+    }
+}
+
+#[test]
+fn an_english_fact_may_gain_a_name_with_the_words_that_lead_to_it() {
+    let mut entry = old("a", &["Autumn Show"]);
+    entry.style = OWNER_UNNAMED;
+    entry.fact.text = String::from("Enters 3 works in the portrait category");
+    let taken = |text: &str| only_adds_names(&entry, text);
+
+    assert!(taken(
+        "Enters 3 works in the portrait category of the Autumn Show"
+    ));
+    assert!(!taken(
+        "Enters 3 works in the portrait category not the Autumn Show"
+    ));
 }
