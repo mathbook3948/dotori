@@ -1009,6 +1009,7 @@ mod linked {
                 pc: runs_main.linked.own.clone(),
                 spec: job,
                 went: false,
+                refused: None,
             },
         );
 
@@ -1129,6 +1130,7 @@ mod linked {
                 pc: b.linked.own.clone(),
                 spec: job.clone(),
                 went: true,
+                refused: None,
             },
         );
 
@@ -1276,6 +1278,113 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_job_refused_while_its_pc_did_not_know_who_runs_the_main_session_still_starts() {
+        let (mut a, b) = pair("unsure-a", "unsure-b").await;
+        b.lost.lock().expect("unpoisoned").push(OFFER);
+        let job = SubSessionSpec {
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("unsure")
+        };
+        drop(started(&a.runner, job.clone()));
+        until("the first offer goes unanswered", || {
+            b.lost.lock().expect("unpoisoned").is_empty()
+        })
+        .await;
+        let ask = {
+            let asked = a.runner.handoff.asked.lock().expect("unpoisoned");
+            *asked.keys().next().expect("an ask")
+        };
+
+        b.linked.hub.send(
+            &a.linked.own,
+            json!({ "kind": REFUSED, "ask": ask, "why": "not yet", FOR_NOW: true }),
+        );
+        let (spec, outcome, _) = time::timeout(Duration::from_secs(20), a.returned.recv())
+            .await
+            .expect("the result comes back in time")
+            .expect("a result");
+
+        assert_eq!(spec, job);
+        assert_eq!(
+            outcome,
+            SubSessionOutcome::Finished(String::from("unsure on work"))
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn an_offer_from_a_pc_not_known_to_run_the_main_session_is_refused_only_for_now() {
+        let (a, b) = pair("not-yet-a", "not-yet-b").await;
+        b.runner
+            .handoff
+            .offer(a.linked.own.clone(), spec("not-yet"), true);
+        let refused = || {
+            let asked = b.runner.handoff.asked.lock().expect("unpoisoned");
+            asked.values().any(|asked| asked.refused.is_some())
+        };
+
+        until("a refuses it", refused).await;
+
+        assert!(b.runner.handoff.running().is_empty(), "the job is open");
+        b.runner.handoff.quit();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_alone_noticed_a_new_link_learns_the_others_providers_again() {
+        let (a, b) = pair("again-a", "again-b").await;
+        a.fleet.forget_others();
+        assert!(matches!(a.fleet.place(Some(WORK)), Place::Nowhere(_)));
+
+        a.fleet.hear(&Heard {
+            line: 0,
+            public_key: b.linked.own.clone(),
+            device: String::from("again-b"),
+            message: json!({ "kind": "linked" }),
+        });
+
+        until("a knows b's providers", || {
+            a.fleet.place(Some(WORK)) == Place::There(b.linked.own.clone())
+        })
+        .await;
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_named_while_its_pc_links_again_is_still_offered_to_it() {
+        let (a, b) = pair("relink-a", "relink-b").await;
+        a.linked.hub.hang_up_all();
+        until("the two lose each other", || {
+            a.linked.hub.linked().is_empty()
+        })
+        .await;
+
+        for provider in [Some(WORK), None] {
+            assert_eq!(
+                a.fleet.place(provider),
+                Place::There(b.linked.own.clone()),
+                "{provider:?}"
+            );
+        }
+        a.keep
+            .edit_book(&mut |book| book.remove(&b.linked.own))
+            .expect("saved");
+        time::timeout(Duration::from_secs(20), async {
+            while !matches!(a.fleet.place(Some(WORK)), Place::Nowhere(_)) {
+                time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the PC taken away is no place for a job");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
     async fn stopping_a_pending_offer_withdraws_it_and_returns_stopped() {
         let (a, b) = pair("withdraw-a", "withdraw-b").await;
         let job = SubSessionSpec {
@@ -1290,6 +1399,7 @@ mod linked {
                 pc: b.linked.own.clone(),
                 spec: job.clone(),
                 went: false,
+                refused: None,
             },
         );
         b.runner

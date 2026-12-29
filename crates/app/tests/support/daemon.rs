@@ -229,8 +229,20 @@ impl Window {
 }
 
 pub fn daemon(home: &Path) -> Child {
+    daemon_renewing(home, "500")
+}
+
+/// Starts a daemon whose main session stays where it is unless a PC is silent for 8 s, so a busy
+/// machine that holds a PC up for a moment does not move it.
+#[cfg(unix)]
+pub fn steady_daemon(home: &Path) -> Child {
+    daemon_renewing(home, "2000")
+}
+
+fn daemon_renewing(home: &Path, every_ms: &str) -> Child {
     let mut daemon = program(home);
     daemon
+        .env("DOTORI_LEASE_RENEW_MS", every_ms)
         .env("DOTORI_TEST_WITHOUT_TRAY", "1")
         .env("DOTORI_TEST_WITHOUT_KEYCHAIN", "1");
     logged(daemon, home)

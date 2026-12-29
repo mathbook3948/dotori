@@ -6,7 +6,8 @@
 //! it is ready, or why not; this PC says go, and only then does that PC start it. Any of these
 //! words may be lost with the line that carried it, so this PC says its word again until that PC
 //! answers it, and that PC answers a word it hears again as it did the first time, starting the
-//! job once. Each side gives up after a wait on its own clock: this PC records the job failed
+//! job once. That PC may also not know yet which PC runs the main session, as while the PCs link
+//! again, so its refusal for that reason is final only once the offer has had its wait. Each side gives up after a wait on its own clock: this PC records the job failed
 //! when no answer to the offer comes, and that PC records it dropped when no go comes. So a job
 //! this PC failed never starts there, and a job that never starts never stays open. That PC waits
 //! for the go longer than this PC waits for the ready, so a go sent just before this PC would
@@ -91,6 +92,7 @@ const WORDS: [&str; 8] = [
     STOP,
     STOP_ANSWERED,
 ];
+const FOR_NOW: &str = "for_now";
 const SAY_AGAIN: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
@@ -135,6 +137,7 @@ struct Asked {
     pc: String,
     spec: SubSessionSpec,
     went: bool,
+    refused: Option<String>,
 }
 
 struct Offered {
@@ -330,8 +333,8 @@ impl Handoff {
                 .find(|(_, asked)| !asked.went && asked.spec.card_id() == job)
                 .map(|(ask, _)| *ask)
         };
-        if let Some(spec) = ask.and_then(|ask| self.withdraw(ask)) {
-            self.start(spec, Arc::new(Ended(stopped)));
+        if let Some(asked) = ask.and_then(|ask| self.withdraw(ask)) {
+            self.start(asked.spec, Arc::new(Ended(stopped)));
             return LocalStop::Stopping;
         }
         let offered = {
@@ -627,6 +630,7 @@ impl Handoff {
                 pc: key,
                 spec,
                 went: false,
+                refused: None,
             },
         );
         let sent = self.say(ask);
@@ -637,14 +641,14 @@ impl Handoff {
             } else if sent {
                 time::sleep(READY_WAIT).await;
             }
-            if let Some(spec) = handoff.withdraw(ask) {
-                handoff.fail(
-                    spec,
+            if let Some(asked) = handoff.withdraw(ask) {
+                let why = asked.refused.unwrap_or_else(|| {
                     format!(
                         "{name} did not answer, so the job never started and is not running. Hand \
                          it out again as a new job if it is still needed."
-                    ),
-                );
+                    )
+                });
+                handoff.fail(asked.spec, why);
             }
         });
     }
@@ -710,7 +714,7 @@ impl Handoff {
         true
     }
 
-    fn withdraw(&self, ask: u64) -> Option<SubSessionSpec> {
+    fn withdraw(&self, ask: u64) -> Option<Asked> {
         let withdrawn = {
             let mut asked = self.asked.lock().expect("unpoisoned");
             if asked.get(&ask).is_none_or(|asked| asked.went) {
@@ -723,7 +727,14 @@ impl Handoff {
                 .hub
                 .send(&withdrawn.pc, json!({ "kind": WITHDRAWN, "ask": ask }));
         }
-        Some(withdrawn.spec)
+        Some(withdrawn)
+    }
+
+    fn refused_for_now(&self, key: &str, ask: u64, why: String) {
+        let mut asked = self.asked.lock().expect("unpoisoned");
+        if let Some(asked) = asked.get_mut(&ask).filter(|asked| asked.pc == key) {
+            asked.refused = Some(why);
+        }
     }
 
     fn take_asked(&self, key: &str, ask: u64) -> Option<SubSessionSpec> {
@@ -888,13 +899,12 @@ impl HandedOff {
                 handoff.go(&heard.public_key, ask, answers_again);
             }
             Some(REFUSED) => {
-                if let Some(spec) = handoff.take_asked(&heard.public_key, ask) {
-                    let why = heard
-                        .message
-                        .get("why")
-                        .and_then(Value::as_str)
-                        .unwrap_or("refused");
-                    handoff.fail(spec, format!("{} refused: {why}", heard.device));
+                let why = heard.message.get("why").and_then(Value::as_str);
+                let why = format!("{} refused: {}", heard.device, why.unwrap_or("refused"));
+                if heard.message.get(FOR_NOW).and_then(Value::as_bool) == Some(true) {
+                    handoff.refused_for_now(&heard.public_key, ask, why);
+                } else if let Some(spec) = handoff.take_asked(&heard.public_key, ask) {
+                    handoff.fail(spec, why);
                 }
             }
             Some(TAKEN) => {
@@ -934,7 +944,8 @@ impl HandedOff {
             linked.hub.send(from, json!({ "kind": kind, "ask": ask }));
             return;
         }
-        let why = if linked.main_pc().as_ref() != Some(from) {
+        let not_main = linked.main_pc().as_ref() != Some(from);
+        let why = if not_main {
             Some("only the PC that runs the main session may hand out jobs")
         } else if self.fleet.place(spec.provider.as_deref()) != Place::Here {
             Some("that provider is not one of this PC's")
@@ -942,9 +953,10 @@ impl HandedOff {
             None
         };
         if let Some(why) = why {
-            linked
-                .hub
-                .send(from, json!({ "kind": REFUSED, "ask": ask, "why": why }));
+            linked.hub.send(
+                from,
+                json!({ "kind": REFUSED, "ask": ask, "why": why, FOR_NOW: not_main }),
+            );
             return;
         }
         handoff

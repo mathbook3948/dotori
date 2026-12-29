@@ -25,6 +25,8 @@ use support::daemon::Running;
 use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
+#[cfg(unix)]
+use support::daemon::steady_daemon;
 use support::home::add_part;
 use support::home::chosen_now;
 #[cfg(unix)]
@@ -1608,7 +1610,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     add_part(&main, "peers", &serde_json::json!({}));
     chosen_now(&main);
     let _main_running = Running {
-        daemon: daemon(&main),
+        daemon: steady_daemon(&main),
         home: main.clone(),
     };
     let mut window = Window::open(&main).await;
@@ -1618,7 +1620,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     drop_model(&between);
     add_part(&between, "peers", &serde_json::json!({}));
     let _between_running = Running {
-        daemon: daemon(&between),
+        daemon: steady_daemon(&between),
         home: between.clone(),
     };
     takes_settings_from(&main, &between).await;
@@ -1627,7 +1629,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     drop_model(&runner);
     let ran = runs_jobs(&runner);
     let _runner_running = Running {
-        daemon: daemon(&runner),
+        daemon: steady_daemon(&runner),
         home: runner.clone(),
     };
     let (cut, cuts) = tokio::sync::watch::channel(false);
