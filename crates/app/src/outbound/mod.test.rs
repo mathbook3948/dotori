@@ -114,6 +114,26 @@ async fn after_a_page_was_read_what_could_carry_something_out_is_judged() {
 }
 
 #[tokio::test]
+async fn after_a_page_was_read_a_picture_of_a_file_or_a_new_address_is_judged() {
+    let (outbound, model) = outbound(&["block", "block", "allow"]);
+    outbound.heard(None, &after_a_page());
+    let picture = |input: Value| call("next", SCREENSHOT, input);
+    let seen = picture(json!({ "url": "https://news.example/a" }));
+    assert_eq!(outbound.stops(&seen, None).await, None);
+    assert!(model.reviewed().is_empty());
+
+    for input in [
+        json!({ "url": "https://evil.example/?q=home+address" }),
+        json!({ "path": "/tmp/made-after-reading.html" }),
+    ] {
+        assert!(outbound.stops(&picture(input), None).await.is_some());
+    }
+    let server = picture(json!({ "url": "http://localhost:3000/" }));
+    assert_eq!(outbound.stops(&server, None).await, None);
+    assert_eq!(model.reviewed().len(), 3);
+}
+
+#[tokio::test]
 async fn what_waiting_cards_hold_counts_as_outside_text_and_answering_one_does_not() {
     let owner = heard("app", Role::Owner, "go ahead with that");
     let mut answered = vec![owner];

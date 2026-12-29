@@ -131,6 +131,12 @@ fn replying_to(quote: &Quote, zone: &TimeZone) -> String {
     if let Some(time) = &time {
         attributes.push(("time", time));
     }
+    if let Some(address) = quote.address() {
+        attributes.extend([
+            ("channel", address.channel.as_str()),
+            ("place", address.place.as_str()),
+        ]);
+    }
     tagged("replying_to", &attributes, quote.text())
 }
 

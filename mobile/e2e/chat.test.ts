@@ -773,15 +773,27 @@ test("holding what a routine or another app said opens the same menu a reply has
     SAMPLE_ROUTINE_TOLD,
   );
   await hold(page, (await said(page)).indexOf(SAMPLE_TRAFFIC_ASKED));
-  await page.getByTestId("menu-copy").waitFor();
-  expect(await page.getByTestId("menu-reply").count()).toBe(0);
+  await page.getByTestId("menu-reply").click();
+  expect(await read(page.getByTestId("replying"))).toContain(
+    SAMPLE_TRAFFIC_ASKED,
+  );
 });
 
-test("pulling what another app said does not answer it here", async () => {
+test("pulling what another app or channel said answers it here", async () => {
   const page = await opened("light");
   await heardElsewhere(page);
   await swipe(page, (await said(page)).indexOf(SAMPLE_TRAFFIC_TOLD));
-  expect(await page.getByTestId("replying").count()).toBe(0);
+  expect(await read(page.getByTestId("replying"))).toContain(
+    SAMPLE_TRAFFIC_TOLD,
+  );
+  await page.getByTestId("reply-off").click();
+  await page.getByTestId("composer").fill(SAMPLE_CHANNEL_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").waitFor();
+  await swipe(page, (await said(page)).indexOf(SAMPLE_CHANNEL_TOLD));
+  expect(await read(page.getByTestId("replying"))).toContain(
+    SAMPLE_CHANNEL_TOLD,
+  );
 });
 
 test("pulling what a routine said answers it, and the quote leads back to it", async () => {

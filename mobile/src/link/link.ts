@@ -5,6 +5,7 @@ export type Quote = {
   readonly by: Speaker;
   readonly text: string;
   readonly at: number;
+  readonly saidIn?: { readonly channel: string; readonly place: string };
 };
 
 export type Run = {

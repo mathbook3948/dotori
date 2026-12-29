@@ -36,6 +36,7 @@ use dotori_core::tool::Toolbox;
 use dotori_core::tool::topic as current_topic;
 use dotori_mcp::browser::READ;
 use dotori_mcp::browser::RUN;
+use dotori_mcp::browser::SCREENSHOT;
 use serde_json::Value;
 use serde_json::json;
 
@@ -260,6 +261,9 @@ impl Carried {
             topics::SAY => !self.outside_since_owner,
             FETCH_URL | READ => {
                 !self.outside || text("url").is_none_or(|address| self.seen.frees(address))
+            }
+            SCREENSHOT => {
+                !self.outside || text("url").is_some_and(|address| self.seen.frees(address))
             }
             RUN => {
                 !self.outside

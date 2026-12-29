@@ -8,8 +8,10 @@ use crate::message::Address;
 use crate::message::Content;
 use crate::message::Message;
 use crate::message::Place;
+use crate::message::Quote;
 use crate::message::Role;
 use crate::message::Sender;
+use crate::message::Speaker;
 use crate::tool::ToolCallId;
 use crate::tool::ToolOutput;
 
@@ -220,6 +222,17 @@ fn a_message_heard_again_after_the_summary_does_not_move_its_start() {
 #[test]
 fn a_summary_weighs_nothing() {
     assert_eq!(weight(&summary("m", &"가".repeat(1_000))), 0);
+}
+
+#[test]
+fn a_message_weighs_what_it_quotes_too() {
+    let plain = heard("later");
+    let mut quoting = plain.clone();
+    if let Entry::Heard { message, .. } = &mut quoting {
+        let quote = Quote::new(Speaker::Assistant, &"가".repeat(1_000), None);
+        message.content = message.content.clone().quoting(Some(quote));
+    }
+    assert_eq!(weight(&quoting), weight(&plain) + 1_000);
 }
 
 fn kept_id(plan: &Plan) -> &str {
