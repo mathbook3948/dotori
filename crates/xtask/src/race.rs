@@ -6,6 +6,9 @@
 //! takes and cancels the others while they still wait. They are runs of their own, and not jobs of
 //! the asking run, because a run with one cancelled job counts as cancelled as a whole. Only the
 //! kept run's result counts, so nothing passes unless a runner did the work and passed.
+//!
+//! GitHub refuses to cancel some runs that still wait and starts them later all the same, so a
+//! refused run is cancelled again until it ends.
 
 use std::time::Duration;
 
@@ -21,6 +24,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 const LOOK_AT_WORK_EVERY: Duration = Duration::from_secs(60);
 const UNANSWERED_LOOKS: u32 = 20;
 const START_TRIES: u32 = 4;
+const STOP_TRIES: u32 = 6;
+const STOP_AGAIN_AFTER: Duration = Duration::from_secs(10);
 const GIVES_UP_AFTER: Duration = Duration::from_hours(4);
 
 /// What the runs are started with.
@@ -105,11 +110,19 @@ fn dispatch(github: &mut impl GitHub, race: &Race, label: &str) -> Result<Ticket
     })
 }
 
-fn cancel(github: &mut impl GitHub, repo: &str, run: u64) {
-    let path = format!("repos/{repo}/actions/runs/{run}/cancel");
-    if let Err(error) = github.send("POST", &path, &json!({})) {
-        println!("run {run} was not cancelled: {error}");
+fn cancel(github: &mut impl GitHub, repo: &str, run: u64) -> bool {
+    let path = format!("repos/{repo}/actions/runs/{run}");
+    let Err(error) = github.send("POST", &format!("{path}/cancel"), &json!({})) else {
+        return true;
+    };
+    if github
+        .get(&path)
+        .is_ok_and(|run| run["status"] == "completed")
+    {
+        return true;
     }
+    println!("run {run} was not cancelled: {error}");
+    false
 }
 
 fn runs(github: &mut impl GitHub, repo: &str) -> Result<Vec<Value>, String> {
@@ -193,6 +206,7 @@ pub fn race(
         .map(|label| start(github, race, label, &mut pause))
         .collect::<Result<Vec<_>, _>>()?;
     let mut kept = false;
+    let mut late = Vec::new();
     let mut unanswered = 0;
     let mut waited = Duration::ZERO;
     loop {
@@ -205,6 +219,7 @@ pub fn race(
         let rest = if kept { LOOK_AT_WORK_EVERY } else { LOOK_EVERY };
         pause(rest);
         waited += rest;
+        late.retain(|run| !cancel(github, &race.repo, *run));
         let seen = match standings(github, &race.repo, &tickets) {
             Ok(seen) => seen,
             Err(error) => {
@@ -227,9 +242,8 @@ pub fn race(
         {
             let ticket = tickets.swap_remove(first);
             println!("{} came first: run {}", ticket.label, ticket.run);
-            for late in &tickets {
-                cancel(github, &race.repo, late.run);
-            }
+            late = tickets.iter().map(|ticket| ticket.run).collect();
+            late.retain(|run| !cancel(github, &race.repo, *run));
             tickets = vec![ticket];
             kept = true;
             if seen[first] == Standing::Working {
@@ -270,19 +284,35 @@ fn finish(ticket: &Ticket, standing: Standing) -> Finish {
 }
 
 /// Cancels every unfinished run that `asked_by` started.
-pub fn stop(github: &mut impl GitHub, repo: &str, asked_by: &str) -> Result<(), String> {
-    for run in runs(github, repo)? {
-        let ours = run["display_title"]
-            .as_str()
-            .is_some_and(|title| title.split(' ').any(|word| word == asked_by));
-        if ours
-            && run["status"] != "completed"
-            && let Some(id) = run["id"].as_u64()
-        {
-            cancel(github, repo, id);
+pub fn stop(
+    github: &mut impl GitHub,
+    repo: &str,
+    asked_by: &str,
+    mut pause: impl FnMut(Duration),
+) -> Result<(), String> {
+    let mut left: Vec<u64> = runs(github, repo)?
+        .iter()
+        .filter(|run| {
+            run["status"] != "completed"
+                && run["display_title"]
+                    .as_str()
+                    .is_some_and(|title| title.split(' ').any(|word| word == asked_by))
+        })
+        .filter_map(|run| run["id"].as_u64())
+        .collect();
+    for _ in 1..STOP_TRIES {
+        left.retain(|run| !cancel(github, repo, *run));
+        if left.is_empty() {
+            return Ok(());
         }
+        pause(STOP_AGAIN_AFTER);
     }
-    Ok(())
+    left.retain(|run| !cancel(github, repo, *run));
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("GitHub did not cancel {left:?}"))
+    }
 }
 
 fn variable(name: &str) -> Result<String, String> {
@@ -328,7 +358,12 @@ pub fn run(labels: &[String]) -> Result<Vec<String>, Box<dyn std::error::Error>>
 
 /// `xtask race-stop`: cancels the runs a race of this run left behind.
 pub fn stop_run() -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    stop(&mut Gh, &variable("GITHUB_REPOSITORY")?, &asked_by()?)?;
+    stop(
+        &mut Gh,
+        &variable("GITHUB_REPOSITORY")?,
+        &asked_by()?,
+        std::thread::sleep,
+    )?;
     Ok(Vec::new())
 }
 

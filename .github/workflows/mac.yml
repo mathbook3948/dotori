@@ -34,7 +34,7 @@ env:
 
 jobs:
   check:
-    name: ${{ inputs.work }} raced on ${{ inputs.label }}
+    name: check (raced)
     if: inputs.work == 'check'
     runs-on: ${{ inputs.label }}
     timeout-minutes: 90
@@ -61,7 +61,7 @@ jobs:
           windows_chrome: ${{ fromJSON(inputs.scope).windows_chrome }}
 
   ios:
-    name: ${{ inputs.work }} raced on ${{ inputs.label }}
+    name: ios (raced)
     if: inputs.work == 'ios'
     runs-on: ${{ inputs.label }}
     timeout-minutes: 60
