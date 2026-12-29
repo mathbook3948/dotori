@@ -85,6 +85,9 @@ pub struct ModelReply {
     pub trace: Option<ModelTrace>,
     /// The text the model wrote when it called no tool, which reached no one.
     pub unsent: Option<String>,
+    /// The model is not done and is to be called again: it said so beside its
+    /// words, or one of its calls was turned down.
+    pub more: bool,
 }
 
 /// What a connector needs to replay a reply exactly, such as the provider's raw content with

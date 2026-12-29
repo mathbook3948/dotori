@@ -47,6 +47,7 @@ fn said(answered: usize) -> Entry {
         }],
         answered,
         trace: None,
+        more: false,
     }
 }
 
