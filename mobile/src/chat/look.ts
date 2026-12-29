@@ -1463,6 +1463,11 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.lg,
       backgroundColor: palette.bubble,
     },
+    topicOver: { zIndex: 1 },
+    topicRowLifted: {
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 1),
+    },
     topicRowMain: {
       flex: 1,
       flexDirection: "row",

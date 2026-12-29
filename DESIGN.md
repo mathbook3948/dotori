@@ -482,6 +482,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Every part that scrolls glides with `motion.wheel` to where a turn of the mouse wheel sends it, and a turn that comes while it glides adds to where it is going. A trackpad moves it with the fingers, with no motion of its own.
 - Every part that scrolls shows a thin `muted` bar while it holds more than fits, and dragging the bar moves the part.
 - A sheet on the phone comes up from the bottom edge by its whole height with `motion.sheet` and goes down the same way. While a finger drags it, it stays under the finger, and what dims and blurs the screen behind follows how far up it is.
+- A row the owner drags to another place floats over the list with the shadow of a card and a fill that stands out from the list, under the pointer or the finger, and the rows it passes make room with `motion.follow`. On the phone a held row lifts first, so a list still scrolls and a panel still slides under a quick finger.
 - A link to another place scrolls there with `motion.glide`, so the owner sees where it leads instead of landing there at once.
 - Nothing bounces, overshoots or spins without a label, apart from dotori's character. Apart from `motion.working`, `motion.idle`, `motion.busy`, `motion.settle`, `motion.greet`, `motion.sheet`, `motion.step` and `motion.glide`, nothing takes longer than `motion.message-enter`.
 - A click anywhere but a field takes the focus away from the field.

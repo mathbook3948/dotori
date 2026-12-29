@@ -408,6 +408,7 @@ export function connectionStore(
       recall,
       addTopic: (name) => current?.addTopic(name) ?? false,
       removeTopic: (id) => current?.removeTopic(id) ?? false,
+      arrangeTopics: (ids) => current?.arrangeTopics(ids) ?? false,
       close() {
         receivers.clear();
       },

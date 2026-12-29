@@ -1,3 +1,4 @@
+import { inOrder } from "../arranging/order";
 import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
 import {
@@ -408,6 +409,15 @@ export function fakeLink(
     }
   }
 
+  function tellTopics() {
+    tell({
+      kind: "topics",
+      list: topics,
+      defaultUnread: false,
+      arranges: true,
+    });
+  }
+
   function showTopic(next: string | null) {
     topic = next;
     const said =
@@ -630,7 +640,7 @@ export function fakeLink(
       setTimeout(() => {
         told.delete(null);
         if (topics.length > 0) {
-          tell({ kind: "topics", list: topics, defaultUnread: false });
+          tellTopics();
         }
         for (const said of sampleBacklog(pc.backlog)) {
           broadcast(said.speaker, said.text, plainBlocks(said.text), null);
@@ -1153,7 +1163,7 @@ export function fakeLink(
         { id, name: trimmed, preview: null, lastAt: null, unread: false },
       ];
       setTimeout(() => {
-        tell({ kind: "topics", list: topics, defaultUnread: false });
+        tellTopics();
         showTopic(id);
       }, REPLY_DELAY_MS);
       return true;
@@ -1161,11 +1171,16 @@ export function fakeLink(
     removeTopic(id) {
       topics = topics.filter((item) => item.id !== id);
       setTimeout(() => {
-        tell({ kind: "topics", list: topics, defaultUnread: false });
+        tellTopics();
         if (topic === id) {
           showTopic(null);
         }
       }, REPLY_DELAY_MS);
+      return true;
+    },
+    arrangeTopics(ids) {
+      topics = inOrder(topics, ids);
+      setTimeout(tellTopics, REPLY_DELAY_MS);
       return true;
     },
     splitFact(id) {

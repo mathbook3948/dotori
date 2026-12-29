@@ -3195,12 +3195,50 @@ async fn words_name_this_pc_when_typed_on_it_and_no_pc_when_typed_on_a_phone() {
 }
 
 #[tokio::test]
+async fn topics_the_owner_placed_keep_their_order_when_one_speaks() {
+    let (channel, address, _inbox) = start().await;
+    let topic = |id: &str, created_ms: i64, place: Option<i64>| TopicMeta {
+        id: String::from(id),
+        name: String::from(id),
+        created_ms,
+        place,
+    };
+    channel.set_topics(vec![topic("old", 100, None), topic("new", 200, None)]);
+    let mut window = Window::open(&address).await;
+    let mut shown = async || match window.next().await {
+        Some(ToWindow::Topics { list, arranges, .. }) => {
+            assert!(arranges);
+            list.into_iter().map(|topic| topic.id).collect::<Vec<_>>()
+        }
+        other => panic!("expected the topics, got {other:?}"),
+    };
+    assert_eq!(shown().await, ["new", "old"]);
+
+    channel.set_topics(vec![
+        topic("made since", 50, None),
+        topic("old", 100, Some(1)),
+        topic("new", 200, Some(0)),
+    ]);
+    assert_eq!(shown().await, ["made since", "new", "old"]);
+
+    channel
+        .deliver(
+            place_of_topic(Some("old")),
+            Content::parse("끝냈어요").expect("words"),
+        )
+        .await
+        .expect("delivered");
+    assert_eq!(shown().await, ["made since", "new", "old"]);
+}
+
+#[tokio::test]
 async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
     let (channel, address, mut inbox) = start().await;
     channel.set_topics(vec![TopicMeta {
         id: String::from("t1"),
         name: String::from("여행"),
         created_ms: 100,
+        place: None,
     }]);
     let mut window = Window::open(&address).await;
     say_watched(&mut window, true).await;
@@ -3210,6 +3248,7 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
     let Some(ToWindow::Topics {
         list,
         default_unread,
+        ..
     }) = window.next().await
     else {
         panic!("expected initial topics list");
@@ -3230,6 +3269,7 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
     let Some(ToWindow::Topics {
         list,
         default_unread,
+        ..
     }) = window.next().await
     else {
         panic!("expected unread topic update");
@@ -3417,6 +3457,7 @@ fn travel() -> TopicMeta {
         id: String::from("t1"),
         name: String::from("여행"),
         created_ms: 100,
+        place: None,
     }
 }
 

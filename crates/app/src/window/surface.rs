@@ -70,6 +70,12 @@ pub(crate) trait SurfaceExt: Styled + Sized {
         self.shadow(soft(theme, 1.))
     }
 
+    /// A row the owner drags, floating over the list it came from: a fill that stands out from
+    /// the list, with the shadow of a card.
+    fn dragged(self, theme: &Theme) -> Self {
+        self.bg(theme.bubble).shadow(soft(theme, 1.))
+    }
+
     /// The main button: the text color filled in, with the canvas color for its words.
     fn main_button(self, theme: &Theme) -> Self {
         self.bg(theme.text).text_color(theme.canvas)

@@ -49,6 +49,7 @@ function recordingLink() {
   const openedTopics: (string | null)[] = [];
   const addedTopics: string[] = [];
   const removedTopics: string[] = [];
+  const arrangedTopics: (readonly string[])[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
   const link: Link = {
@@ -128,6 +129,10 @@ function recordingLink() {
       removedTopics.push(id);
       return true;
     },
+    arrangeTopics(ids) {
+      arrangedTopics.push(ids);
+      return true;
+    },
     close() {
       receiver = null;
     },
@@ -146,6 +151,7 @@ function recordingLink() {
     openedTopics,
     addedTopics,
     removedTopics,
+    arrangedTopics,
     opened: () => opened,
     isOpen: () => receiver !== null,
     send: (event: LinkEvent) => receiver?.(event),
@@ -266,6 +272,7 @@ test("a reply that the link refuses stays in the composer", () => {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    arrangeTopics: () => false,
     close: () => {},
   });
   store.reply(line("1", "owner", "hi"));
@@ -1212,6 +1219,28 @@ test("topics switch, carry the active topic on say and retry, and track unread o
 
   store.removeTopic("work");
   expect(fake.removedTopics).toEqual(["work"]);
+
+  store.arrangeTopics(["life", "work"]);
+  expect(fake.arrangedTopics).toEqual([]);
+  fake.send({
+    kind: "topics",
+    list: ["new", "work", "life"].map((id) => ({
+      id,
+      name: id,
+      preview: null,
+      lastAt: null,
+      unread: false,
+    })),
+    defaultUnread: false,
+    arranges: true,
+  });
+  store.arrangeTopics(["life", "work"]);
+  expect(fake.arrangedTopics).toEqual([["life", "work"]]);
+  expect(store.snapshot().topics.map((topic) => topic.id)).toEqual([
+    "new",
+    "life",
+    "work",
+  ]);
 
   store.reply(line("1", "assistant", "업무 대화"));
   fake.send({

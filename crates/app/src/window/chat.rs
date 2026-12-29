@@ -124,6 +124,7 @@ use header::cover;
 use header::head;
 use jiff::civil::Date;
 use page_card::CardKey;
+use topic_drag::TopicDrag;
 
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 36.;
@@ -245,6 +246,7 @@ pub(crate) struct ChatView {
     topic_add_focus: FocusHandle,
     topic_input: Entity<TextInput>,
     hovered_topic: Option<String>,
+    topic_drag: Option<TopicDrag>,
     topic_remove: Option<Modal>,
     pending_reveal: Option<(Option<String>, Spot)>,
     pending_found: Option<(Option<String>, crate::past::Said, crate::query::Query)>,
@@ -971,6 +973,7 @@ mod line_menu;
 mod page_card;
 mod pages;
 mod tool_lines;
+mod topic_drag;
 mod topic_menu;
 mod transcript;
 mod watch;

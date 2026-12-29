@@ -127,3 +127,24 @@ export async function hold(page: Page, n: number): Promise<void> {
   await page.waitForTimeout(HOLD_MS);
   await page.mouse.up();
 }
+
+export async function dragRow(
+  page: Page,
+  id: string,
+  distance: number,
+  drop = true,
+): Promise<void> {
+  const box = await page.getByTestId(id).boundingBox();
+  if (box === null) {
+    throw new Error(`${id} is not drawn`);
+  }
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(HOLD_MS);
+  await page.mouse.move(x, y + distance, { steps: STEPS });
+  if (drop) {
+    await page.mouse.up();
+  }
+}

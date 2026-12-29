@@ -30,6 +30,7 @@ import {
   RETRY,
   addTopicLine,
   openTopicLine,
+  arrangeTopicsLine,
   removeTopicLine,
   retryLine,
   stopJobLine,
@@ -1970,6 +1971,7 @@ test("topic events and commands match the PC wire format", () => {
           { id: "", name: "empty" },
         ],
         default_unread: true,
+        arranges: true,
       }),
       "1",
       read,
@@ -1987,6 +1989,13 @@ test("topic events and commands match the PC wire format", () => {
       { id: "life", name: "생활", preview: null, lastAt: 0, unread: false },
     ],
     defaultUnread: true,
+    arranges: true,
+  });
+  expect(heardEvent('{"kind":"topics","list":[]}', "1", read)).toEqual({
+    kind: "topics",
+    list: [],
+    defaultUnread: false,
+    arranges: false,
   });
 
   expect(heardEvent('{"kind":"topic","topic":"work"}', "2", read)).toEqual({
@@ -2012,6 +2021,10 @@ test("topic events and commands match the PC wire format", () => {
   expect(JSON.parse(removeTopicLine("work"))).toEqual({
     kind: "remove_topic",
     id: "work",
+  });
+  expect(JSON.parse(arrangeTopicsLine(["life", "work"]))).toEqual({
+    kind: "arrange_topics",
+    ids: ["life", "work"],
   });
   expect(JSON.parse(sayLine("hello", null, [], "m1", "work"))).toEqual({
     kind: "say",

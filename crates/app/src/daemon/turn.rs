@@ -35,6 +35,8 @@ use crate::main_session::Linked;
 use crate::main_session::Route;
 use crate::outbound::Checked;
 use crate::outbound::Outbound;
+use crate::own_work::Counted;
+use crate::own_work::OwnWork;
 use crate::room_cards::RoomCards;
 use crate::routines::KnownRuns;
 use crate::routines::OtherPcs;
@@ -68,6 +70,7 @@ pub(super) struct Turn {
     pub(super) handoff: Arc<Handoff>,
     pub(super) linked: Option<Linked>,
     pub(super) outbound: Arc<Outbound>,
+    pub(super) own_work: Arc<OwnWork>,
 }
 
 impl Turn {
@@ -135,17 +138,20 @@ impl Turn {
             channels,
             model: Arc::clone(&self.model),
             toolbox: Arc::new(FencedTools {
-                tools: Arc::new(Checked {
-                    outbound: Arc::clone(&self.outbound),
-                    rest: Arc::new(Listing {
-                        fleet: Arc::clone(&self.fleet),
-                        rest: Arc::new(JobStops {
-                            handoff: Arc::clone(&self.handoff),
+                tools: Arc::new(Counted {
+                    own_work: Arc::clone(&self.own_work),
+                    rest: Arc::new(Checked {
+                        outbound: Arc::clone(&self.outbound),
+                        rest: Arc::new(Listing {
                             fleet: Arc::clone(&self.fleet),
-                            rest: Arc::new(WithDesktop {
-                                desktops: Arc::clone(&self.desktops),
-                                asking: Arc::clone(&self.asking),
-                                rest: Arc::clone(&self.toolbox),
+                            rest: Arc::new(JobStops {
+                                handoff: Arc::clone(&self.handoff),
+                                fleet: Arc::clone(&self.fleet),
+                                rest: Arc::new(WithDesktop {
+                                    desktops: Arc::clone(&self.desktops),
+                                    asking: Arc::clone(&self.asking),
+                                    rest: Arc::clone(&self.toolbox),
+                                }),
                             }),
                         }),
                     }),
