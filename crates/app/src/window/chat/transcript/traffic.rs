@@ -18,6 +18,7 @@ use crate::routines::ROUTINE;
 use crate::topics;
 use crate::topics::TOPIC;
 use crate::topics::TopicPlace;
+use crate::window::attach::Size;
 use crate::window::hug::Edge;
 use crate::window::hug::hug;
 use crate::window::icons::BUBBLE_ICON;
@@ -187,7 +188,7 @@ impl ChatView {
                     false => (Edge::Start, 1.),
                 };
                 traffic.child(
-                    self.sent_chips(theme, n, files, edge, cx)
+                    self.sent_chips(theme, n, files, Size::Small, edge, cx)
                         .max_w(relative(most)),
                 )
             });

@@ -21,6 +21,7 @@ use crate::browser_route::BrowserRoute;
 use crate::confirm;
 use crate::delegated::Delegated;
 use crate::desktop::Desktops;
+use crate::file_relay::FileRelay;
 use crate::fleet::Fleet;
 use crate::forms;
 use crate::handoff;
@@ -105,6 +106,7 @@ pub(super) struct Hearers {
     pub(super) replication: Option<Arc<Replication>>,
     pub(super) browser: Arc<BrowserRoute>,
     pub(super) screen: Arc<ScreenRelay>,
+    pub(super) files: Arc<FileRelay>,
     pub(super) store: PcStore,
     pub(super) seats: Arc<Seats>,
     pub(super) routines: Arc<Routines>,
@@ -147,9 +149,9 @@ impl Hearers {
                 let _ = self.fills.send((filled, true));
                 continue;
             }
-            if let Some((spec, outcome, session)) = handoff::heard(&heard.message) {
+            if let Some((spec, reply)) = handoff::heard(&heard.message) {
                 let handoff = Arc::clone(&self.handoff);
-                tokio::spawn(async move { handoff.show(spec, outcome, session).await });
+                tokio::spawn(async move { handoff.show(spec, reply).await });
                 continue;
             }
             self.settings_copies.hear(&self.linked, &heard);
@@ -161,7 +163,7 @@ impl Hearers {
             {
                 continue;
             }
-            if self.browser.hear(&heard) || self.screen.hear(&heard) {
+            if self.browser.hear(&heard) || self.screen.hear(&heard) || self.files.hear(&heard) {
                 continue;
             }
             if logins::hear(&self.linked, &self.store, &heard) {

@@ -72,17 +72,33 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
         session: Some(String::from("sess-1")),
         ..spec("build")
     };
+    let files = ResultFiles {
+        kept: vec![dotori_core::sub_session::ResultFile {
+            name: String::from("화면.png"),
+            size: 7,
+        }],
+        missed: Vec::new(),
+    };
     let sent = message(
         &resumed,
         &SubSessionOutcome::Failed(String::from("no disk")),
         Some("sess-2"),
+        &files,
     );
 
-    let (heard_spec, heard_outcome, heard_session) = heard(&sent).expect("a result");
+    let (
+        heard_spec,
+        SubSessionReply {
+            outcome: heard_outcome,
+            session: heard_session,
+            files: heard_files,
+        },
+    ) = heard(&sent).expect("a result");
 
     assert_eq!(heard_spec, resumed);
     assert!(matches!(heard_outcome, SubSessionOutcome::Failed(text) if text == "no disk"));
     assert_eq!(heard_session.as_deref(), Some("sess-2"));
+    assert_eq!(heard_files, files);
     assert!(heard(&json!({ "kind": "linked" })).is_none());
 }
 
@@ -590,6 +606,7 @@ mod linked {
                 SubSessionReply {
                     outcome: SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)),
                     session: Some(format!("sess-{}", self.0)),
+                    files: ResultFiles::default(),
                 }
             })
         }
@@ -599,7 +616,7 @@ mod linked {
         linked: Linked,
         fleet: Arc<Fleet>,
         runner: Arc<HandedOff>,
-        returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionOutcome, Option<String>)>,
+        returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionReply)>,
         app: Arc<dotori_connectors::channel::app::AppChannel>,
         mute: Arc<AtomicBool>,
         folder: PathBuf,
@@ -742,7 +759,12 @@ mod linked {
         };
 
         drop(started(&a.runner, job.clone()));
-        let (spec, outcome, session) = time::timeout(Duration::from_secs(30), a.returned.recv())
+        let (
+            spec,
+            SubSessionReply {
+                outcome, session, ..
+            },
+        ) = time::timeout(Duration::from_secs(30), a.returned.recv())
             .await
             .expect("the result comes back in time")
             .expect("a result");
@@ -788,10 +810,11 @@ mod linked {
         })
         .await;
         let stopping = a.runner.handoff.stop("job-far").await;
-        let (spec, outcome, _) = time::timeout(Duration::from_secs(30), a.returned.recv())
-            .await
-            .expect("the result comes back in time")
-            .expect("a result");
+        let (spec, SubSessionReply { outcome, .. }) =
+            time::timeout(Duration::from_secs(30), a.returned.recv())
+                .await
+                .expect("the result comes back in time")
+                .expect("a result");
 
         assert_eq!(stopping, Ok(Stopping::There));
         assert_eq!(spec, job);
@@ -930,10 +953,11 @@ mod linked {
             .insert((a.linked.own.clone(), 11), job.clone());
 
         let stopping = a.runner.handoff.stop("job-prego").await;
-        let (spec, outcome, _) = time::timeout(Duration::from_secs(10), a.returned.recv())
-            .await
-            .expect("stopped result")
-            .expect("a result");
+        let (spec, SubSessionReply { outcome, .. }) =
+            time::timeout(Duration::from_secs(10), a.returned.recv())
+                .await
+                .expect("stopped result")
+                .expect("a result");
 
         assert_eq!(stopping, Ok(Stopping::There));
         assert_eq!(spec, job);
@@ -1033,10 +1057,11 @@ mod linked {
         a.runner.handoff.remote.lock().expect("unpoisoned").clear();
         assert_eq!(a.runner.handoff.stop("job-win").await, Ok(Stopping::There));
 
-        let (spec, outcome, _) = time::timeout(Duration::from_secs(10), a.returned.recv())
-            .await
-            .expect("stopped result")
-            .expect("a result");
+        let (spec, SubSessionReply { outcome, .. }) =
+            time::timeout(Duration::from_secs(10), a.returned.recv())
+                .await
+                .expect("stopped result")
+                .expect("a result");
         assert_eq!(spec, job);
         assert!(
             matches!(outcome, SubSessionOutcome::Stopped(_)),

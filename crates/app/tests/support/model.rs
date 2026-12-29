@@ -347,7 +347,18 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return to_owner(CAME_LATE);
             }
             if text.contains("<sub_session ") {
-                return to_owner(HANDED_BACK);
+                let files: Vec<&str> = text
+                    .split("<file path=\"")
+                    .skip(1)
+                    .filter_map(|rest| rest.split('"').next())
+                    .collect();
+                return match owner {
+                    Some(thread) if !files.is_empty() => call(
+                        "say",
+                        json!({ "thread": thread, "text": HANDED_BACK, "files": files }),
+                    ),
+                    _ => to_owner(HANDED_BACK),
+                };
             }
             if text.contains("<decided_call") {
                 if text.contains("gave the secret") {

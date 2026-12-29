@@ -176,6 +176,7 @@ async fn a_card_the_owner_decided_goes_on_with_the_count_and_new_words_or_a_job_
         spec: SubSessionSpec::default(),
         outcome: SubSessionOutcome::Failed(String::from("it did not answer")),
         session: None,
+        files: dotori_core::sub_session::ResultFiles::default(),
     });
     assert_eq!(counts(failed, pages(2)).await, at(&[]));
 }

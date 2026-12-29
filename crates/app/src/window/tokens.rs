@@ -59,6 +59,10 @@ pub(crate) const FIELD_TALL: f32 = 160.;
 pub(crate) const ATTACHMENT: f32 = 56.;
 /// `size.attachment-file`: the width of a file the owner sends, its name cut to fit.
 pub(crate) const ATTACHMENT_FILE: f32 = 200.;
+/// `size.attachment-sent`: the height of a picture the assistant sends.
+pub(crate) const ATTACHMENT_SENT: f32 = 200.;
+/// `size.attachment-sent-wide`: the widest such a picture shows, its sides cut past that.
+pub(crate) const ATTACHMENT_SENT_WIDE: f32 = 360.;
 /// `size.qr`: the side of a link code drawn as a QR code.
 pub(crate) const QR: f32 = 200.;
 /// `size.qr-beside`: the least width of what stands beside a QR code; narrower, it goes under

@@ -52,6 +52,7 @@ use crate::runtime::fakes::incoming;
 use crate::runtime::fakes::next;
 use crate::runtime::fakes::ports;
 use crate::sub_session::CUT_OFF;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
@@ -1397,6 +1398,7 @@ fn a_result_another_pc_recorded_does_not_close_work_started_here() {
                 spec: research,
                 outcome: SubSessionOutcome::Finished(String::from("theirs")),
                 session: None,
+                files: ResultFiles::default(),
             }),
         ]);
         let (app, probe) = FakeChannel::new("app");
@@ -1505,6 +1507,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
                     long.clone(),
                     SubSessionOutcome::Finished(String::from("done at last")),
                     None,
+                    ResultFiles::default(),
                     true
                 )
                 .await,
@@ -1577,6 +1580,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
                     stray,
                     SubSessionOutcome::Finished(String::from("x")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
@@ -1588,6 +1592,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
                     research,
                     SubSessionOutcome::Finished(String::from("from the other PC")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
@@ -1635,6 +1640,7 @@ fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
                 spec: research.clone(),
                 outcome: outcome.clone(),
                 session: None,
+                files: ResultFiles::default(),
             }),
         ]);
         let (app, _probe) = FakeChannel::new("app");
@@ -1656,13 +1662,16 @@ fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
                     research.clone(),
                     SubSessionOutcome::Finished(String::from("another result")),
                     None,
+                    ResultFiles::default(),
                     false
                 )
                 .await,
             Delivered::NotOpen
         );
         let request = next(&mut asked).await;
-        returns.deliver(research, outcome, None, false).await;
+        returns
+            .deliver(research, outcome, None, ResultFiles::default(), false)
+            .await;
         agent.shutdown().await;
         assert!(asked.try_recv().is_err(), "the model answers it once");
 

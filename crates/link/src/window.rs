@@ -118,6 +118,14 @@ pub enum FromWindow {
         id: u64,
         values: Option<BTreeMap<String, Secret<String>>>,
     },
+    /// Asks for the file a line names at `path`, which is not at that place on this PC, as
+    /// [`ToWindow::SoughtFile`]. It is brought here from the PC that sent it when `whole` is set
+    /// or it is small, and otherwise only looked for.
+    SeekFile {
+        path: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        whole: bool,
+    },
     /// Whether the owner can see the conversation in this window now: it is in front and shows
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
@@ -974,6 +982,15 @@ pub enum ToWindow {
     /// Where this PC kept the files this window carried over with one message, for those the
     /// window gave an id. Only that window gets it.
     Kept { files: Vec<KeptFile> },
+    /// What came of asking for the file `path`: where it is on this PC now, or whether another PC
+    /// has it. Only the window that asked gets it.
+    SoughtFile {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elsewhere: bool,
+    },
     /// This PC took the message a window named `id`. Only that window gets it.
     Taken { id: String },
     /// What dotori answered in the app, and the paths of the files it sent with it.

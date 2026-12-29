@@ -42,6 +42,7 @@ mod door;
 mod episode;
 mod extraction;
 mod fact_style;
+mod file_relay;
 mod first_run;
 mod fleet;
 mod forget;

@@ -441,6 +441,7 @@ fn returned(seconds: u64, spec: &SubSessionSpec, outcome: SubSessionOutcome) -> 
             spec: spec.clone(),
             outcome,
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         },
         topic: None,
     }

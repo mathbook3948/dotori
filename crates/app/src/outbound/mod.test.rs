@@ -177,6 +177,7 @@ async fn what_another_channel_a_routine_or_a_job_said_counts_as_outside() {
             spec: a_job(),
             outcome: SubSessionOutcome::Finished(String::from("done")),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         },
     ] {
         let (outbound, _) = outbound(&["block", "block"]);
@@ -249,6 +250,7 @@ async fn an_address_that_went_through_a_file_a_command_or_a_job_is_still_judged(
         spec: a_job(),
         outcome: SubSessionOutcome::Finished(String::from(address)),
         session: None,
+        files: dotori_core::sub_session::ResultFiles::default(),
     };
     for came_back in [
         returned("read_file", json!({ "path": "notes.txt" }), address).to_vec(),

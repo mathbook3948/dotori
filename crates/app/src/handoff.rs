@@ -23,6 +23,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use dotori_connectors::attachment::ResultFilesForm;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_core::BoxFuture;
@@ -32,6 +33,7 @@ use dotori_core::record::RecordStore;
 use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Returns;
 use dotori_core::sub_session::CUT_OFF;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::STOP_JOB;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
@@ -54,6 +56,7 @@ use tokio::time;
 
 use crate::confirm::Asking;
 use crate::delegated::Delegated;
+use crate::file_relay::FileRelay;
 use crate::fleet::Fleet;
 use crate::fleet::Place;
 use crate::judge;
@@ -125,6 +128,7 @@ pub(crate) struct Handoff {
     remote: Mutex<HashMap<String, String>>,
     stops: Mutex<HashMap<u64, mpsc::UnboundedSender<StopAnswer>>>,
     delegated: Arc<Delegated>,
+    files: OnceLock<Arc<FileRelay>>,
 }
 
 impl Handoff {
@@ -139,6 +143,11 @@ impl Handoff {
     /// Lets results go to the other PCs once they are linked, recording them in `records` first.
     pub(crate) fn link(&self, linked: Linked, records: Arc<dyn RecordStore>) {
         let _ = self.peers.set((linked, records));
+    }
+
+    /// Lets the files other PCs' jobs left come here through `files`.
+    pub(crate) fn bring_files_with(&self, files: Arc<FileRelay>) {
+        let _ = self.files.set(files);
     }
 
     /// Sets the agent that takes results now, or none while this PC does not run the main session.
@@ -315,8 +324,11 @@ impl Handoff {
         &self,
         id: u64,
         spec: SubSessionSpec,
-        outcome: SubSessionOutcome,
-        session: Option<String>,
+        SubSessionReply {
+            outcome,
+            session,
+            files,
+        }: SubSessionReply,
         notify_card: bool,
     ) {
         if notify_card {
@@ -329,7 +341,13 @@ impl Handoff {
             }
             if let Some(returns) = self.current() {
                 match returns
-                    .deliver(spec.clone(), outcome.clone(), session.clone(), !recorded)
+                    .deliver(
+                        spec.clone(),
+                        outcome.clone(),
+                        session.clone(),
+                        files.clone(),
+                        !recorded,
+                    )
                     .await
                 {
                     Delivered::Taken | Delivered::NotOpen => {
@@ -347,6 +365,7 @@ impl Handoff {
                         spec: spec.clone(),
                         outcome: outcome.clone(),
                         session: session.clone(),
+                        files: files.clone(),
                     };
                     let at = SystemTime::now();
                     if records
@@ -363,7 +382,7 @@ impl Handoff {
                     && main != linked.own
                     && linked
                         .hub
-                        .send(&main, message(&spec, &outcome, session.as_deref()))
+                        .send(&main, message(&spec, &outcome, session.as_deref(), &files))
                 {
                     return;
                 }
@@ -377,8 +396,11 @@ impl Handoff {
     pub(crate) async fn show(
         &self,
         spec: SubSessionSpec,
-        outcome: SubSessionOutcome,
-        session: Option<String>,
+        SubSessionReply {
+            outcome,
+            session,
+            files,
+        }: SubSessionReply,
     ) {
         self.remote
             .lock()
@@ -387,10 +409,20 @@ impl Handoff {
         if spec.job.is_none() || spec.session.is_some() {
             self.delegated.settled(&spec, &outcome);
         }
+        let mut brought: Option<ResultFiles> = None;
         for _ in 0..FORWARD_TRIES {
-            if let Some(returns) = self.current() {
+            if self.current().is_some() && brought.is_none() {
+                brought = Some(self.bring(&spec, files.clone()).await);
+            }
+            if let (Some(returns), Some(files)) = (self.current(), &brought) {
                 match returns
-                    .deliver(spec.clone(), outcome.clone(), session.clone(), false)
+                    .deliver(
+                        spec.clone(),
+                        outcome.clone(),
+                        session.clone(),
+                        files.clone(),
+                        false,
+                    )
                     .await
                 {
                     Delivered::Taken | Delivered::NotOpen => return,
@@ -401,12 +433,24 @@ impl Handoff {
                 && main != linked.own
                 && linked
                     .hub
-                    .send(&main, message(&spec, &outcome, session.as_deref()))
+                    .send(&main, message(&spec, &outcome, session.as_deref(), &files))
             {
                 return;
             }
             time::sleep(RETRY).await;
         }
+    }
+
+    async fn bring(&self, spec: &SubSessionSpec, files: ResultFiles) -> ResultFiles {
+        let (Some(relay), Some((linked, _)), Some(pc)) =
+            (self.files.get(), self.peers.get(), spec.pc.as_deref())
+        else {
+            return files;
+        };
+        if files.kept.is_empty() || pc == linked.own {
+            return files;
+        }
+        relay.bring_results(pc, &spec.id, files).await
     }
 
     /// Shows the agent here what other PCs recorded without telling it: a call the PC that ran the
@@ -428,14 +472,22 @@ impl Handoff {
                     spec,
                     outcome: SubSessionOutcome::Failed(why),
                     session,
+                    files,
                 } if why == CUT_OFF => {
                     if self
                         .peers
                         .get()
                         .is_some_and(|(linked, _)| linked.runs_main())
                     {
-                        self.show(spec, SubSessionOutcome::Failed(why), session)
-                            .await;
+                        self.show(
+                            spec,
+                            SubSessionReply {
+                                outcome: SubSessionOutcome::Failed(why),
+                                session,
+                                files,
+                            },
+                        )
+                        .await;
                     }
                     continue;
                 }
@@ -480,6 +532,7 @@ impl Handoff {
                         spec,
                         outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                         session: None,
+                        files: ResultFiles::default(),
                     },
                     topic,
                 }
@@ -502,7 +555,7 @@ impl Handoff {
         let mut held = self.running.lock().expect("unpoisoned");
         let outcome = SubSessionOutcome::Failed(why);
         let task = tokio::spawn(async move {
-            handoff.settle(id, spec, outcome, None, false).await;
+            handoff.settle(id, spec, outcome.into(), false).await;
         });
         held.push(Run {
             id,
@@ -577,9 +630,7 @@ impl Handoff {
                 }
             });
             handoff.delegated.ended(&spec, &reply.outcome);
-            handoff
-                .settle(id, spec, reply.outcome, reply.session, true)
-                .await;
+            handoff.settle(id, spec, reply, true).await;
         });
         held.push(Run {
             id,
@@ -912,6 +963,7 @@ pub(crate) fn message(
     spec: &SubSessionSpec,
     outcome: &SubSessionOutcome,
     session: Option<&str>,
+    files: &ResultFiles,
 ) -> Value {
     let mut message = spec_json(spec);
     message["kind"] = json!(RETURNED);
@@ -923,13 +975,15 @@ pub(crate) fn message(
     if let Some(session) = session {
         message["returned_session"] = json!(session);
     }
+    let files = ResultFilesForm::of(files);
+    if !files.is_empty() {
+        message["files"] = json!(files);
+    }
     message
 }
 
 /// The result a message from another PC carries, if it is one.
-pub(crate) fn heard(
-    message: &Value,
-) -> Option<(SubSessionSpec, SubSessionOutcome, Option<String>)> {
+pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionReply)> {
     if message.get("kind").and_then(Value::as_str) != Some(RETURNED) {
         return None;
     }
@@ -946,7 +1000,19 @@ pub(crate) fn heard(
         .get("returned_session")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    Some((spec, outcome, session))
+    let files = message
+        .get("files")
+        .and_then(|files| ResultFilesForm::deserialize(files).ok())
+        .unwrap_or_default()
+        .into_files();
+    Some((
+        spec,
+        SubSessionReply {
+            outcome,
+            session,
+            files,
+        },
+    ))
 }
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ use crate::message::Role;
 use crate::message::Sender;
 use crate::message::TOPIC;
 use crate::sub_session::CUT_OFF;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
@@ -84,7 +85,8 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             sub_session,
             outcome,
             session,
-        } => on_sub_session_done(state, sub_session, outcome, session),
+            files,
+        } => on_sub_session_done(state, sub_session, outcome, session, files),
         Event::DeliveryDone {
             topic,
             thread,
@@ -110,9 +112,10 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             spec,
             outcome,
             session,
+            files,
             record,
             ack,
-        } => on_returned(state, spec, outcome, session, record, ack),
+        } => on_returned(state, spec, outcome, session, files, record, ack),
         Event::ReturnedLate {
             topic,
             call,
@@ -668,6 +671,7 @@ fn stop(state: &mut AgentState) -> Effect {
                 spec,
                 outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                 session: None,
+                files: ResultFiles::default(),
             });
         }
     }

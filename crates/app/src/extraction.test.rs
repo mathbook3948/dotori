@@ -205,6 +205,7 @@ impl Setup {
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         })
         .await;
     }

@@ -6,6 +6,7 @@ use crate::agent::state::Phase;
 use crate::agent::state::TopicState;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 
@@ -16,6 +17,7 @@ pub(super) fn on_sub_session_done(
     sub_session: SubSessionId,
     outcome: SubSessionOutcome,
     session: Option<String>,
+    files: ResultFiles,
 ) -> Vec<Effect> {
     let Some(topic) = state.subs.remove(&sub_session) else {
         return Vec::new();
@@ -30,6 +32,7 @@ pub(super) fn on_sub_session_done(
             spec,
             outcome,
             session,
+            files,
         });
     absorb(state, &topic, Arrival::Joins)
 }
@@ -39,6 +42,7 @@ pub(super) fn on_returned(
     spec: SubSessionSpec,
     outcome: SubSessionOutcome,
     session: Option<String>,
+    files: ResultFiles,
     record: bool,
     ack: u64,
 ) -> Vec<Effect> {
@@ -76,6 +80,7 @@ pub(super) fn on_returned(
         spec,
         outcome,
         session,
+        files,
     });
     if !record {
         ts.flushed = ts.conversation.len();

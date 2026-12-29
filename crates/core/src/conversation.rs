@@ -4,6 +4,7 @@ use crate::llm::Failure;
 use crate::llm::ModelTrace;
 use crate::message::Content;
 use crate::message::Message;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
@@ -70,6 +71,7 @@ pub enum Entry {
         spec: SubSessionSpec,
         outcome: SubSessionOutcome,
         session: Option<String>,
+        files: ResultFiles,
     },
     /// An action core could not carry out, such as a reply to a thread it never heard from.
     Refused(Action),

@@ -336,6 +336,8 @@ size:
   field-tall: 160px
   attachment: 56px
   attachment-file: 200px
+  attachment-sent: 200px
+  attachment-sent-wide: 360px
   qr: 200px
   qr-beside: 280px
 motion:
