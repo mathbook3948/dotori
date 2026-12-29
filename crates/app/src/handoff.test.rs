@@ -604,10 +604,7 @@ mod linked {
     }
 
     fn waiting(job: &SubSessionSpec) -> Offered {
-        Offered {
-            spec: job.clone(),
-            waiting: true,
-        }
+        Offered::new(job.clone())
     }
 
     struct Counted(Arc<AtomicU64>);
@@ -627,6 +624,7 @@ mod linked {
         app: Arc<dotori_connectors::channel::app::AppChannel>,
         mute: Arc<AtomicBool>,
         lost: Arc<Mutex<Vec<&'static str>>>,
+        keep: Arc<dyn dotori_connectors::peer::hub::Keep>,
         folder: PathBuf,
     }
 
@@ -652,6 +650,7 @@ mod linked {
         own: Vec<Listed>,
         runs: &'static str,
     ) -> Pc {
+        let keep = Arc::clone(&config.keep);
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let key = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), key.clone(), wanted);
@@ -715,6 +714,7 @@ mod linked {
             app,
             mute,
             lost,
+            keep,
             folder,
         }
     }
@@ -891,6 +891,50 @@ mod linked {
         }
 
         assert_eq!(a.runner.handoff.running(), [job]);
+        assert!(
+            a.runner
+                .handoff
+                .asked
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+        a.runner.handoff.quit();
+        a.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_pc_was_taken_away_before_it_took_the_go_ends() {
+        let (a, b) = pair("away-a", "away-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-away"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("away")
+        };
+        b.lost.lock().expect("unpoisoned").extend([GO; 20]);
+        drop(started(&a.runner, job.clone()));
+        until("a says go", || {
+            let asked = a.runner.handoff.asked.lock().expect("unpoisoned");
+            asked.values().any(|asked| asked.went)
+        })
+        .await;
+        assert!(a.runner.handoff.running().is_empty(), "it is still open");
+
+        a.keep
+            .edit_book(&mut |book| book.remove(&b.linked.own))
+            .expect("saved");
+        time::timeout(Duration::from_secs(20), async {
+            while a.runner.handoff.running().is_empty() {
+                time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the job ends in time");
+        assert_eq!(a.runner.handoff.running(), [job]);
+
         assert!(
             a.runner
                 .handoff
