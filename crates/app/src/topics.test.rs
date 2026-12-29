@@ -650,7 +650,7 @@ mod tools {
         assert_eq!(returned.content.as_str(), "로그인 버그 고쳤어요");
         assert_eq!(returned.sender_name, "topic:개발");
         assert!(returned.content.owner_said().is_empty());
-        assert_eq!(hop_of(&returned.id), Some(2));
+        assert_eq!(hop_of(&returned.id), Some(0));
         assert_eq!(
             TopicPlace::parse(returned.place.as_str()),
             Some(TopicPlace::Reply {
@@ -667,13 +667,53 @@ mod tools {
             .expect("reply thread does not bounce");
         assert!(pushed_rx.try_recv().is_err());
 
+        let mut talk = vec![heard("m0", "개발 쪽에 로그인 버그 고쳐줘")];
+        let mut answer = returned;
+        for round in 0..3 * MAX_TOPIC_HOPS {
+            talk.push(Entry::Heard {
+                thread: ThreadRef::new(1),
+                message: Message {
+                    id: answer.id.clone(),
+                    address: Address {
+                        channel: ChannelId::parse(TOPIC).expect("topic"),
+                        place: answer.place.clone(),
+                    },
+                    sender: Sender {
+                        id: ExternalUserId::new(TOPIC),
+                        name: answer.sender_name.clone(),
+                        role: Role::Dotori,
+                    },
+                    content: answer.content.clone(),
+                    audience: Some(Audience::Owner),
+                    at: None,
+                    host: None,
+                    pc: None,
+                },
+            });
+            turn.heard(None, &talk);
+            asked_from(
+                owner_origin(),
+                tools.run(SAY, &json!({ "topic": "개발", "message": "다음 것" })),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("round {round}: {error}"));
+            let next = pushed_rx.recv().await.expect("delivered to dev");
+            assert_eq!(hop_of(&next.id), Some(1));
+            assert_eq!(next.content.owner_said().len(), 1, "round {round}");
+            channel
+                .deliver(next.place, Content::parse("했어요").expect("content"))
+                .await
+                .expect("reply forwarded");
+            answer = pushed_rx.recv().await.expect("reply returned to default");
+        }
+
         let relayed_entry = Entry::Heard {
             thread: ThreadRef::new(1),
             message: Message {
                 id: topic_message_id(MAX_TOPIC_HOPS),
                 address: Address {
                     channel: ChannelId::parse(TOPIC).expect("topic"),
-                    place: returned.place.clone(),
+                    place: answer.place.clone(),
                 },
                 sender: Sender {
                     id: ExternalUserId::new(TOPIC),

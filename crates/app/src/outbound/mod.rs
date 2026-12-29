@@ -2,8 +2,9 @@
 //! the word of something it only read. While nothing from outside is in the conversation all of
 //! it runs. Afterwards rules settle what they can: an address a page or a person gave whole, that
 //! site's front page, a search and a page script that only reads run at once. The judge settles
-//! the rest. The owner is never asked here: a stopped act goes back to the assistant with the
-//! reason.
+//! the rest. It is also what keeps two topics from talking to each other without end, so after
+//! many words passed on with nobody else speaking, none goes out unjudged. The owner is never
+//! asked here: a stopped act goes back to the assistant with the reason.
 
 mod script;
 mod seen;
@@ -49,11 +50,13 @@ use seen::Seen;
 pub(crate) const FETCH_URL: &str = "fetch_url";
 const DELEGATE: &str = "delegate";
 const SEND_FILES: &str = "send_files";
+const UNJUDGED_PASSES: usize = 20;
 
 #[derive(Default)]
 struct Carried {
     outside: bool,
     outside_since_owner: bool,
+    passed_on: usize,
     seen: Seen,
     shared: HashMap<ThreadRef, Room>,
 }
@@ -145,7 +148,13 @@ impl Outbound {
         if self.carries(&topic, |held| held.lets(call)).unwrap_or(true) {
             return None;
         }
-        self.judge.review(&topic, call, described).await
+        let must_be_judged = call.name == topics::SAY
+            && self.carries(&topic, |held| held.passed_on >= UNJUDGED_PASSES) == Some(true);
+        if must_be_judged {
+            self.judge.review_or_stop(&topic, call, described).await
+        } else {
+            self.judge.review(&topic, call, described).await
+        }
     }
 
     /// Why the job `id` does not start, or `None` when it does.
@@ -188,6 +197,7 @@ impl Carried {
                         match action {
                             Action::UseTool(call) => {
                                 carried.seen.wrote(&call.input);
+                                carried.passed_on += usize::from(call.name == topics::SAY);
                                 if [FETCH_URL, READ].contains(&call.name.as_str()) {
                                     pages.insert(&call.id);
                                 }
@@ -203,6 +213,9 @@ impl Carried {
                 Entry::Heard { thread, message } => {
                     if main_tools::is_decision(message) {
                         continue;
+                    }
+                    if message.address.channel.as_str() != topics::TOPIC {
+                        carried.passed_on = 0;
                     }
                     let owner = message.sender.role == Role::Owner;
                     carried.outside |= !owner;

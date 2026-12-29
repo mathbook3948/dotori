@@ -285,3 +285,33 @@ async fn an_address_that_went_through_a_file_a_command_or_a_job_is_still_judged(
         assert_eq!(model.reviewed().len(), 1);
     }
 }
+
+fn passed_on(times: usize) -> Vec<Entry> {
+    let mut conversation = vec![heard("app", Role::Owner, "have dev do these one by one")];
+    for _ in 0..times {
+        conversation.extend(returned(topics::SAY, json!({ "topic": "dev" }), "{}"));
+        conversation.push(heard(topics::TOPIC, Role::Dotori, "done"));
+    }
+    conversation
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_passed_on_many_times_go_out_only_when_the_judge_lets_them() {
+    let (reached, model) = outbound(&["allow", "block"]);
+    reached.heard(None, &passed_on(2 * UNJUDGED_PASSES));
+    assert_eq!(reached.stops(&to_topic(), None).await, None);
+    assert!(reached.stops(&to_topic(), None).await.is_some());
+    assert_eq!(model.reviewed().len(), 2);
+
+    let (unreached, _) = outbound(&[]);
+    unreached.heard(None, &passed_on(UNJUDGED_PASSES - 1));
+    assert_eq!(unreached.stops(&to_topic(), None).await, None);
+    let mut many = passed_on(UNJUDGED_PASSES);
+    unreached.heard(None, &many);
+    assert!(unreached.stops(&to_topic(), None).await.is_some());
+
+    many.push(heard("app", Role::Owner, "go on"));
+    many.extend(returned(FETCH_URL, json!({}), PAGE));
+    unreached.heard(None, &many);
+    assert_eq!(unreached.stops(&to_topic(), None).await, None);
+}

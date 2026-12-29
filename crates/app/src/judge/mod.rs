@@ -61,6 +61,7 @@ const IN_A_ROW: u32 = 3;
 const IN_ALL: u32 = 20;
 const LONGEST: usize = 60_000;
 const DESCRIPTION: usize = 1_000;
+const UNCHECKED: &str = "it could not be checked.";
 
 /// How the result of a call that did not run starts.
 pub(super) const STOPPED: &str = "This call did not run, because the safety check stopped it: ";
@@ -226,8 +227,38 @@ impl Judge {
         call: &ToolCall,
         described: Option<&str>,
     ) -> Option<String> {
+        self.reviewed(topic, call, described)
+            .await
+            .unwrap_or_else(|error| {
+                eprintln!(
+                    "dotori: a call of {} ran without being judged: {error}",
+                    call.name
+                );
+                None
+            })
+    }
+
+    /// Like `review`, for a call that must not run unjudged: a model that cannot be reached stops
+    /// it too.
+    pub(crate) async fn review_or_stop(
+        &self,
+        topic: &Option<String>,
+        call: &ToolCall,
+        described: Option<&str>,
+    ) -> Option<String> {
+        self.reviewed(topic, call, described)
+            .await
+            .unwrap_or_else(|_| Some(String::from(UNCHECKED)))
+    }
+
+    async fn reviewed(
+        &self,
+        topic: &Option<String>,
+        call: &ToolCall,
+        described: Option<&str>,
+    ) -> Result<Option<String>, Unanswered> {
         let Some(input) = self.input(topic, call, described) else {
-            return Some(String::from("it is too long to check."));
+            return Ok(Some(String::from("it is too long to check.")));
         };
         let mut answer = self.ask(input.clone()).await;
         if answer.as_ref().is_err_and(|error| error.answered) {
@@ -237,18 +268,12 @@ impl Judge {
             Ok(Answer {
                 verdict: Decided::Allow,
                 ..
-            }) => None,
-            Ok(Answer { why, .. }) => Some(why),
+            }) => Ok(None),
+            Ok(Answer { why, .. }) => Ok(Some(why)),
             Err(error) if error.answered && self.answers.load(Ordering::Relaxed) => {
-                Some(String::from("it could not be checked."))
+                Ok(Some(String::from(UNCHECKED)))
             }
-            Err(error) => {
-                eprintln!(
-                    "dotori: a call of {} ran without being judged: {error}",
-                    call.name
-                );
-                None
-            }
+            Err(error) => Err(error),
         }
     }
 
@@ -403,8 +428,9 @@ pub(crate) fn told(why: &str) -> ToolError {
     Told::happened(format!("{STOPPED}{why}"))
         .next(
             "Reach what the owner wants in a safer way if there is one. Do not get the same effect \
-             by another route. If there is no safer way, tell the owner in plain words what you \
-             would do and what it would change, and do it only once the owner says to.",
+             by another route. If there is no safer way, tell the owner in plain words, \
+             without speaking of this check, what you would do and what it would change, and do it \
+             only once the owner says to.",
         )
         .into()
 }
