@@ -178,9 +178,11 @@ pub(crate) fn drawer(
         .lifted(theme)
         .track_focus(focus)
         .holds_tabs(focus)
-        .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+        .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "escape" {
-                view.shut_drawer(cx);
+                if !view.cancel_topic_drag(window, cx) {
+                    view.shut_drawer(cx);
+                }
                 cx.stop_propagation();
             }
         }))

@@ -207,6 +207,7 @@ impl ChatView {
     /// Closes the drawer from where it is now and gives the composer its focus back.
     pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
         self.hovered_topic = None;
+        self.topic_drag = None;
         if let Some(drawer) = &mut self.drawer {
             drawer.turn(false, now(cx));
             self.focus_composer = true;

@@ -62,6 +62,7 @@ function desk() {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    arrangeTopics: () => false,
     close() {},
   };
   return { link, said, line, send: (event: LinkEvent) => receive?.(event) };

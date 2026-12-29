@@ -145,15 +145,113 @@ fn lww_merge_syncs_additions_and_removals() {
     let b = Topics::new(scratch());
 
     let added = a.add("투자", 100).expect("added");
-    assert!(b.take(a.all().expect("all")).expect("took"));
+    assert!(b.take(a.shared().expect("shared")).expect("took"));
     assert_eq!(b.list().expect("listed").len(), 1);
     assert_eq!(b.list().expect("listed")[0].name, "투자");
 
     assert!(a.remove(&added.id, 200).expect("removed"));
-    assert!(b.take(a.all().expect("all")).expect("took"));
+    assert!(b.take(a.shared().expect("shared")).expect("took"));
     assert!(b.list().expect("listed").is_empty());
 
-    assert!(!b.take(a.all().expect("all")).expect("idempotent"));
+    assert!(!b.take(a.shared().expect("shared")).expect("idempotent"));
+}
+
+fn shown(topics: &Topics) -> Vec<String> {
+    topics
+        .list()
+        .expect("listed")
+        .into_iter()
+        .map(|topic| topic.name)
+        .collect()
+}
+
+#[test]
+fn an_arranged_order_outlives_a_restart_and_a_new_topic_shows_above_it() {
+    let path = scratch();
+    let topics = Topics::new(path.clone());
+    let a = topics.add("a", 100).expect("added").id;
+    let b = topics.add("b", 200).expect("added").id;
+    let c = topics.add("c", 300).expect("added").id;
+    assert_eq!(shown(&topics), ["c", "b", "a"]);
+
+    let order = [a.clone(), String::from("unknown"), c, a, b];
+    assert!(topics.arrange(&order, 400).expect("arranged"));
+    assert!(!topics.arrange(&order, 500).expect("the same order"));
+    drop(topics);
+
+    let topics = Topics::new(path);
+    assert_eq!(shown(&topics), ["a", "c", "b"]);
+    topics.add("d", 600).expect("added");
+    assert_eq!(shown(&topics), ["d", "a", "c", "b"]);
+}
+
+#[test]
+fn two_pcs_that_arranged_apart_settle_on_the_later_order_whole() {
+    let (one, two) = (Topics::new(scratch()), Topics::new(scratch()));
+    let ids: Vec<String> = ["a", "b", "c"]
+        .into_iter()
+        .map(|name| one.add(name, 100).expect("added").id)
+        .collect();
+    let [a, b, c] = [&ids[0], &ids[1], &ids[2]].map(Clone::clone);
+    two.take(one.shared().expect("shared")).expect("took");
+
+    one.arrange(&[c.clone(), a.clone(), b.clone()], 300)
+        .expect("arranged");
+    two.arrange(&[b.clone(), a.clone(), c.clone()], 200)
+        .expect("arranged");
+    let (from_one, from_two) = (one.shared().expect("shared"), two.shared().expect("shared"));
+    assert!(!one.take(from_two).expect("took"));
+    assert!(two.take(from_one).expect("took"));
+    assert_eq!(shown(&one), ["c", "a", "b"]);
+    assert_eq!(shown(&two), shown(&one));
+
+    one.arrange(&[a.clone(), b.clone(), c.clone()], 900)
+        .expect("arranged");
+    two.arrange(&[b, c, a], 900).expect("arranged");
+    let (from_one, from_two) = (one.shared().expect("shared"), two.shared().expect("shared"));
+    let moved = [
+        one.take(from_two).expect("took"),
+        two.take(from_one).expect("took"),
+    ];
+    assert_eq!(moved.iter().filter(|moved| **moved).count(), 1);
+    assert_eq!(shown(&two), shown(&one));
+}
+
+#[test]
+fn an_order_made_with_a_slow_clock_still_replaces_the_one_before_it() {
+    let topics = Topics::new(scratch());
+    let a = topics.add("a", 100).expect("added").id;
+    let b = topics.add("b", 200).expect("added").id;
+    topics
+        .arrange(&[a.clone(), b.clone()], 900)
+        .expect("arranged");
+    topics.arrange(&[b, a], 300).expect("arranged");
+
+    let order = topics.shared().expect("shared").order.expect("an order");
+    assert_eq!(order.changed_ms, 901);
+}
+
+#[test]
+fn a_pc_with_an_older_dotori_shares_topics_and_leaves_the_order_alone() {
+    let topics = Topics::new(scratch());
+    let a = topics.add("a", 100).expect("added").id;
+    let b = topics.add("b", 200).expect("added").id;
+    topics.arrange(&[a, b], 300).expect("arranged");
+
+    let told = topics.shared().expect("shared").told();
+    let as_older: Vec<TopicCopy> =
+        serde_json::from_value(told["topics"].clone()).expect("the rows an older dotori reads");
+    assert_eq!(as_older.len(), 2);
+
+    let from_older = json!({ "kind": PEER_KIND, "topics": [
+        { "id": "c", "name": "c", "created_ms": 400, "changed_ms": 400, "removed": false }
+    ] });
+    assert!(
+        topics
+            .take(Shared::heard(&from_older).expect("heard"))
+            .expect("took")
+    );
+    assert_eq!(shown(&topics), ["c", "a", "b"]);
 }
 
 #[test]

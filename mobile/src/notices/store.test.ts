@@ -67,6 +67,7 @@ function testLink() {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    arrangeTopics: () => false,
     close() {},
   };
   return {

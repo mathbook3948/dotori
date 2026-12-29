@@ -38,11 +38,13 @@ import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
 import { words } from "../words";
-import { ICON, ICON_SMALL, type Sheet } from "./look";
+import { ICON, type Sheet } from "./look";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE, landsOpen, slidTo } from "./slide";
 import { Glass } from "./Glass";
 import { MAX_TOPIC_NAME } from "./store";
+import { TopicItem } from "./TopicItem";
+import { TopicRows } from "./TopicRows";
 import { chat } from ".";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
@@ -145,6 +147,7 @@ export function Places({
   connected,
   topic,
   topics,
+  arranges,
   defaultUnread,
 }: {
   readonly styles: Sheet;
@@ -154,6 +157,7 @@ export function Places({
   readonly connected: boolean;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
+  readonly arranges: boolean;
   readonly defaultUnread: boolean;
 }) {
   const router = useRouter();
@@ -264,6 +268,7 @@ export function Places({
                       defaultTitle={look.name}
                       topic={topic}
                       topics={topics}
+                      arranges={arranges}
                       defaultUnread={defaultUnread}
                       onAdd={() => setAdding(connected)}
                       onSelect={selectTopic}
@@ -378,6 +383,7 @@ function TopicsSection({
   defaultTitle,
   topic,
   topics,
+  arranges,
   defaultUnread,
   onAdd,
   onSelect,
@@ -389,6 +395,7 @@ function TopicsSection({
   readonly defaultTitle: string;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
+  readonly arranges: boolean;
   readonly defaultUnread: boolean;
   readonly onAdd: () => void;
   readonly onSelect: (target: string | null) => void;
@@ -428,24 +435,16 @@ function TopicsSection({
         scheme={scheme}
         onSelect={() => onSelect(null)}
       />
-      {topics.map((item) => (
-        <TopicItem
-          key={item.id}
-          testID={`topic-row-${item.id}`}
-          removeTestID={`topic-remove-${item.id}`}
-          title={item.name}
-          active={topic === item.id}
-          unread={item.unread}
-          connected={connected}
-          styles={styles}
-          scheme={scheme}
-          onSelect={() => onSelect(item.id)}
-          onRemove={() => {
-            tick();
-            onRemove(item);
-          }}
-        />
-      ))}
+      <TopicRows
+        topic={topic}
+        topics={topics}
+        connected={connected}
+        arranges={arranges}
+        styles={styles}
+        scheme={scheme}
+        onSelect={onSelect}
+        onRemove={onRemove}
+      />
       <View style={styles.topicDivider} />
     </View>
   );
@@ -532,101 +531,5 @@ function AddTopicSheet({
         </Pressable>
       </View>
     </ModalSheet>
-  );
-}
-
-function TopicMark({
-  testID,
-  active,
-  unread,
-  slotted,
-  styles,
-  scheme,
-}: {
-  readonly testID: string;
-  readonly active: boolean;
-  readonly unread: boolean;
-  readonly slotted: boolean;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-}) {
-  if (!active && !unread) {
-    return null;
-  }
-  const palette = palettes[scheme];
-  return (
-    <View testID={testID} style={slotted ? styles.topicRowMark : undefined}>
-      {active ? (
-        <Ionicons name="checkmark" size={ICON_SMALL} color={palette.primary} />
-      ) : (
-        <View style={styles.topicRowDot} />
-      )}
-    </View>
-  );
-}
-
-function TopicItem({
-  testID,
-  removeTestID,
-  title,
-  active,
-  unread,
-  connected,
-  styles,
-  scheme,
-  onSelect,
-  onRemove,
-}: {
-  readonly testID: string;
-  readonly removeTestID?: string;
-  readonly title: string;
-  readonly active: boolean;
-  readonly unread: boolean;
-  readonly connected: boolean;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-  readonly onSelect: () => void;
-  readonly onRemove?: () => void;
-}) {
-  const palette = palettes[scheme];
-  const showUnread = !active && unread;
-  return (
-    <View style={active ? styles.topicRowActive : styles.topicRow}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityState={{ selected: active }}
-        onPress={onSelect}
-        style={styles.topicRowMain}
-      >
-        <Text style={styles.topicRowText} numberOfLines={1}>
-          {title}
-        </Text>
-        <TopicMark
-          testID={`${testID}-mark`}
-          active={active}
-          unread={showUnread}
-          slotted={onRemove === undefined}
-          styles={styles}
-          scheme={scheme}
-        />
-      </Pressable>
-      {onRemove === undefined ? null : (
-        <Pressable
-          testID={removeTestID}
-          accessibilityRole="button"
-          accessibilityLabel={words.removeTopic}
-          disabled={!connected}
-          onPress={onRemove}
-          style={styles.topicRemoveButton}
-        >
-          <Ionicons
-            name="trash-outline"
-            size={ICON_SMALL}
-            color={connected ? palette.muted : palette.line}
-          />
-        </Pressable>
-      )}
-    </View>
   );
 }

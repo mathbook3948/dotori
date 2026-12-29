@@ -509,6 +509,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     hub.topic_action(TopicAction::Remove { id });
                     continue;
                 }
+                Some(FromWindow::ArrangeTopics { ids }) => {
+                    hub.topic_action(TopicAction::Arrange { ids });
+                    continue;
+                }
                 Some(FromWindow::Notices { stays, push }) => {
                     if let Some(phone) = &phone {
                         hub.notices(window, phone.clone(), stays, push, own_out.clone());
