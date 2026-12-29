@@ -227,10 +227,7 @@ function cameOf(face: unknown, read: Read): Came | null {
   const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
   const came: Came = {
     note: noteOf(field(face, "note")),
-    body:
-      typeof body === "string" && body.trim() !== ""
-        ? read(body, "assistant")
-        : [],
+    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
     outputs: told.filter((output) => output !== null),
   };
   const empty =
@@ -351,7 +348,10 @@ const CARDS: ReadonlySet<unknown> = new Set([
   "ran",
 ]);
 
-export type Read = (text: string, speaker: Line["speaker"]) => readonly Block[];
+export type Read = (
+  text: string,
+  speaker?: Line["speaker"],
+) => readonly Block[];
 
 const DECISION = "decision";
 const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
@@ -1689,7 +1689,7 @@ function skillPageOf(said: unknown, read: Read): SkillPage | null {
     name,
     description: wordOf(said, "description"),
     site: wordOrNull(said, "site"),
-    body: read(text, "assistant"),
+    body: read(text),
     text,
     base,
     files: listed(said, "files").map((file, n, all) => ({
