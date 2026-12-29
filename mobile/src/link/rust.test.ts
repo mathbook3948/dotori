@@ -33,6 +33,7 @@ import {
   arrangeTopicsLine,
   removeTopicLine,
   retryLine,
+  readFileLine,
   stopJobLine,
   rustLink,
   rustPairing,
@@ -2293,4 +2294,12 @@ test("an ask the PC failed to answer names the page it was for, and one it does 
   });
   expect(heard({ page: "settings", part: "nope" })).toBeNull();
   expect(heard({ page: "later" })).toBeNull();
+});
+
+test("a file is read by its place on the PC, a piece at a time", () => {
+  expect(JSON.parse(readFileLine("C:\\a\\b.png", 3))).toEqual({
+    kind: "read_file",
+    path: "C:\\a\\b.png",
+    at: 3,
+  });
 });

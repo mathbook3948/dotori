@@ -708,6 +708,14 @@ export type LinkEvent =
       readonly kind: "kept";
       readonly files: readonly { readonly id: string; readonly path: string }[];
     }
+  | {
+      readonly kind: "piece";
+      readonly path: string;
+      readonly at: number;
+      readonly size: number;
+      readonly modified: number;
+      readonly data: string | null;
+    }
   | { readonly kind: "closed" };
 
 export type Link = {
@@ -722,6 +730,7 @@ export type Link = {
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: (topic?: string | null) => boolean;
   readonly stopJob: (id: string) => boolean;
+  readonly readFile: (path: string, at: number) => boolean;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,

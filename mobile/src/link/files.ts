@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
+import { clearPlace } from "../sent/place";
 import type { Drawer } from "./shelf";
 
 const FOLDER = "conversations";
@@ -33,4 +34,5 @@ export const fileDrawer: Drawer = {
       file.writeSync(words);
     }, undefined),
   forget: (name) => tried(() => new File(folder(), name).delete(), undefined),
+  clear: clearPlace,
 };

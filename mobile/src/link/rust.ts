@@ -707,6 +707,17 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
   if (field(said, "kind") === "taken") {
     return { kind: "taken", id: wordOf(said, "id") };
   }
+  if (field(said, "kind") === "file_piece") {
+    const data = field(said, "data");
+    return {
+      kind: "piece",
+      path: wordOf(said, "path"),
+      at: countOf(field(said, "at")),
+      size: countOf(field(said, "size")),
+      modified: countOf(field(said, "modified_ms")),
+      data: typeof data === "string" ? data : null,
+    };
+  }
   if (field(said, "kind") === "kept") {
     const files: unknown = field(said, "files");
     return Array.isArray(files)
@@ -840,6 +851,10 @@ export const RETRY = JSON.stringify({ kind: "retry" });
 
 export function retryLine(topic: string | null = null): string {
   return topic === null ? RETRY : JSON.stringify({ kind: "retry", topic });
+}
+
+export function readFileLine(path: string, at: number): string {
+  return JSON.stringify({ kind: "read_file", path, at });
 }
 
 export function stopJobLine(id: string): string {
@@ -1813,6 +1828,9 @@ export function rustLink(
     stopJob(id) {
       return line.say(stopJobLine(id));
     },
+    readFile(path, at) {
+      return line.say(readFileLine(path, at));
+    },
     answerForm(id, values) {
       return line.say(fillLine(id, values));
     },
@@ -2030,6 +2048,7 @@ export function rustPairing(
     for (const name of files.names()) {
       files.forget(name);
     }
+    files.clear?.();
     shelf = NO_SHELF;
     await vault.forget(SHELF);
   }

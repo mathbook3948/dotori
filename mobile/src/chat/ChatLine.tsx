@@ -1,23 +1,15 @@
-import { Ionicons } from "@expo/vector-icons";
 import {
   useRef,
   useSyncExternalStore,
   type ComponentRef,
   type Ref,
 } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
-import type {
-  From,
-  Line,
-  Quote,
-  Room,
-  SentFile,
-  TopicInfo,
-} from "../link/link";
+import type { From, Line, Quote, Room, TopicInfo } from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
 import { OriginHead, TopicHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
@@ -26,15 +18,14 @@ import { lift } from "../feel";
 import { persona } from "../persona";
 import { words } from "../words";
 import Animated from "react-native-reanimated";
-import { ICON, type Sheet } from "./look";
+import type { Sheet } from "./look";
 import { moving } from "./motion";
 import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { HOLD_MS, STAY_STILL } from "./pull";
-import { seenAmong } from "./pictures";
+import { SentFiles } from "./SentChip";
 import { isOneLine } from "./drawn";
 import { quotable } from "./quote";
-import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
 import { chat } from ".";
 
@@ -123,18 +114,13 @@ function LineContent({
         />
       )}
       {line.files.length === 0 ? null : (
-        <View style={styles.sentFiles}>
-          {line.files.map((file) => (
-            <SentChip
-              key={file.id}
-              file={file}
-              picture={pictures.get(file.id) ?? null}
-              onLook={() => chat.look(seenAmong(line.files, pictures), file.id)}
-              styles={styles}
-              scheme={scheme}
-            />
-          ))}
-        </View>
+        <SentFiles
+          files={line.files}
+          speaker={line.speaker}
+          pictures={pictures}
+          styles={styles}
+          scheme={scheme}
+        />
       )}
       <View
         ref={ref}
@@ -241,47 +227,5 @@ export function ChatLine({
         </GestureDetector>
       </Pulled>
     </>
-  );
-}
-
-function SentChip({
-  file,
-  picture,
-  styles,
-  scheme,
-  onLook,
-}: {
-  readonly file: SentFile;
-  readonly picture: string | null;
-  readonly onLook: () => void;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-}) {
-  if (picture !== null) {
-    return (
-      <Pressable
-        testID="sent-picture"
-        accessibilityRole="imagebutton"
-        accessibilityLabel={file.name}
-        onPress={onLook}
-      >
-        <Image source={{ uri: picture }} style={styles.sentPicture} />
-      </Pressable>
-    );
-  }
-  return (
-    <View testID="sent-file" style={styles.sentFile}>
-      <Ionicons
-        name={isImage(file.name) ? "image-outline" : "document-outline"}
-        size={ICON}
-        color={palettes[scheme].muted}
-      />
-      <View style={styles.sentFileSaid}>
-        <Text numberOfLines={1} style={styles.sentFileName}>
-          {file.name}
-        </Text>
-        <Text style={styles.sentFileKind}>{kindOf(file.name)}</Text>
-      </View>
-    </View>
   );
 }

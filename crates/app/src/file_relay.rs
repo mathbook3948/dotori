@@ -23,6 +23,7 @@ use std::time::UNIX_EPOCH;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use dotori_connectors::attachment::modified_ms;
+use dotori_connectors::channel::app::FilePiece;
 use dotori_connectors::channel::app::Seeking;
 use dotori_connectors::channel::app::Sought;
 use dotori_connectors::peer::hub::Heard;
@@ -47,6 +48,7 @@ use crate::main_session::Linked;
 const ASK: &str = "file_ask";
 const PIECE: &str = "file_piece";
 const PIECE_MOST: u64 = 1 << 20;
+const READ_MOST: u64 = 510 << 10;
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
 const PROBE_WAIT: Duration = Duration::from_secs(5);
 const TRIES: usize = 4;
@@ -112,6 +114,7 @@ pub(crate) struct FileRelay {
     next: AtomicU64,
     coming: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     given: Mutex<HashMap<String, PathBuf>>,
+    holders: Mutex<HashMap<String, String>>,
 }
 
 impl FileRelay {
@@ -123,6 +126,7 @@ impl FileRelay {
             next: AtomicU64::new(1),
             coming: Mutex::default(),
             given: Mutex::default(),
+            holders: Mutex::default(),
         })
     }
 
@@ -305,7 +309,11 @@ impl FileRelay {
             Wanted::Result { run, name } => received::path(&self.places.work, run, name)?,
             Wanted::Sent(path) => self.sent_from_here(path)?,
         };
-        let mut file = dotori_reach::installed().open(&path).ok()?;
+        self.piece_at(&path, at, most)
+    }
+
+    fn piece_at(&self, path: &Path, at: u64, most: u64) -> Option<Piece> {
+        let mut file = dotori_reach::installed().open(path).ok()?;
         let meta = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
         let head = Head {
             size: meta.len(),
@@ -315,7 +323,7 @@ impl FileRelay {
         file.seek(SeekFrom::Start(at)).ok()?;
         file.take(most).read_to_end(&mut bytes).ok()?;
         if at == 0 && path.starts_with(self.places.work.join(received::RECEIVED)) {
-            received::used(&path);
+            received::used(path);
         }
         Some(Piece { head, bytes })
     }
@@ -389,13 +397,7 @@ impl FileRelay {
         }
         let name = received::safe_name(name_in(&path));
         let Some(pc) = has else {
-            let kept = linked
-                .hub
-                .approved()
-                .into_iter()
-                .filter_map(|pc| received::path(&self.places.work, &set_of(&pc, &path), &name))
-                .find(|kept| kept.is_file());
-            return kept.map_or(Sought::Gone, |kept| {
+            return self.brought(linked, &path).map_or(Sought::Gone, |kept| {
                 received::used(&kept);
                 Sought::Here(kept.to_string_lossy().into_owned())
             });
@@ -411,7 +413,64 @@ impl FileRelay {
     }
 }
 
+impl FileRelay {
+    fn brought(&self, linked: &Linked, path: &str) -> Option<PathBuf> {
+        let name = received::safe_name(name_in(path));
+        linked
+            .hub
+            .approved()
+            .into_iter()
+            .filter_map(|pc| received::path(&self.places.work, &set_of(&pc, path), &name))
+            .find(|kept| kept.is_file())
+    }
+
+    async fn read_sent(self: Arc<Self>, path: String, at: u64) -> Option<Piece> {
+        let wanted = Wanted::Sent(path.clone());
+        let holder = self.holders.lock().expect("unpoisoned").get(&path).cloned();
+        if at > 0
+            && let Some(pc) = holder
+        {
+            return self.ask(&pc, &wanted, at, READ_MOST).await.ok();
+        }
+        let mut pcs = self.linked.get().map_or_else(Vec::new, |linked| {
+            linked.hub.linked().into_iter().map(|(pc, _)| pc).collect()
+        });
+        for wait in std::iter::once(Duration::ZERO).chain(RECORD_LAG) {
+            time::sleep(wait).await;
+            let (relay, own) = (Arc::clone(&self), wanted.clone());
+            let given = tokio::task::spawn_blocking(move || relay.give(&own, at, READ_MOST)).await;
+            if let Ok(Some(piece)) = given {
+                return Some(piece);
+            }
+            match self.who_has(pcs, &wanted).await {
+                Ok(pc) => {
+                    let piece = self.ask(&pc, &wanted, at, READ_MOST).await.ok()?;
+                    self.holders.lock().expect("unpoisoned").insert(path, pc);
+                    return Some(piece);
+                }
+                Err(without) if without.is_empty() && !Path::new(&path).is_file() => break,
+                Err(without) => pcs = without,
+            }
+        }
+        let kept = self.brought(self.linked.get()?, &path)?;
+        tokio::task::spawn_blocking(move || self.piece_at(&kept, at, READ_MOST))
+            .await
+            .ok()
+            .flatten()
+    }
+}
+
 impl Seeking for FileRelay {
+    fn read(self: Arc<Self>, path: String, at: u64) -> BoxFuture<'static, Option<FilePiece>> {
+        Box::pin(async move {
+            self.read_sent(path, at).await.map(|piece| FilePiece {
+                size: piece.head.size,
+                modified_ms: piece.head.modified_ms,
+                bytes: piece.bytes,
+            })
+        })
+    }
+
     fn seek(self: Arc<Self>, path: String, whole: bool) -> BoxFuture<'static, Sought> {
         Box::pin(self.find(path, whole))
     }

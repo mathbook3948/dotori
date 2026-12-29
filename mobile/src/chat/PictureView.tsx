@@ -1,4 +1,10 @@
-import { useRef, useState, type ComponentRef, type RefObject } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+  type RefObject,
+} from "react";
 import { Image, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
@@ -24,8 +30,11 @@ import {
   type View as Shown,
 } from "../browser/touch";
 import { Veil } from "../page/Veil";
+import { sent } from "../sent";
+import { SAVES, save, share } from "../sent/hand";
 import { motion, type Scheme } from "../theme";
 import { words } from "../words";
+import { SHARE_ICON } from "./acts";
 import { GlassButton } from "./GlassButton";
 import type { Sheet } from "./look";
 import { moving } from "./motion";
@@ -104,6 +113,7 @@ export function PictureView({
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const picture = looked.pictures[looked.at];
+  const { uris } = useSyncExternalStore(sent.subscribe, sent.snapshot);
   const track = useRef<PictureTrack>({
     view: WHOLE,
     pinching: false,
@@ -240,6 +250,28 @@ export function PictureView({
         pointerEvents="box-none"
       >
         <View style={styles.pictureClose}>
+          {uris.has(picture.id) ? (
+            <>
+              {SAVES ? (
+                <GlassButton
+                  testID="picture-save"
+                  label={words.saveFile}
+                  icon="download-outline"
+                  scheme={scheme}
+                  onPress={() => void save(picture.uri)}
+                  behind={behind}
+                />
+              ) : null}
+              <GlassButton
+                testID="picture-share"
+                label={words.share}
+                icon={SHARE_ICON}
+                scheme={scheme}
+                onPress={() => void share(picture.uri)}
+                behind={behind}
+              />
+            </>
+          ) : null}
           <GlassButton
             testID="picture-close"
             label={words.close}

@@ -385,6 +385,7 @@ impl ChatView {
             | ToWindow::Kept { .. }
             | ToWindow::Taken { .. }
             | ToWindow::SoughtFile { .. }
+            | ToWindow::FilePiece { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::VaultListed { .. }
             | ToWindow::ConnectorsListed { .. }

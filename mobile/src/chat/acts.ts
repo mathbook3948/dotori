@@ -17,7 +17,7 @@ export type Act = {
   readonly act: () => void;
 };
 
-const SHARE_ICON: Icon =
+export const SHARE_ICON: Icon =
   Platform.OS === "android" ? "share-social-outline" : "share-outline";
 
 export function actsOn(line: Line, onQuote: (quote: Quote) => void): Act[] {

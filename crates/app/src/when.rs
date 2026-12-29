@@ -59,6 +59,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Working { .. }
         | ToWindow::JobNow { .. }
         | ToWindow::SoughtFile { .. }
+        | ToWindow::FilePiece { .. }
         | ToWindow::JobStopFailed { .. }
         | ToWindow::Decided { .. }
         | ToWindow::Lapsed { .. }

@@ -30,6 +30,8 @@ import {
   SAMPLE_LINK_ASK,
   SAMPLE_LINK_CODE,
   SAMPLE_LINK_PAGE,
+  SAMPLE_FILES,
+  SAMPLE_FILES_ASK,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -735,6 +737,24 @@ test("a picture opens over the chat before and after it is sent, and closes agai
   await page.getByTestId("picture").waitFor();
   await page.getByTestId("picture-close").click();
   expect(await page.getByTestId("picture-view").count()).toBe(0);
+});
+
+test("a picture the assistant sends shows at once and opens, and a file beside it can be saved and shared", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_FILES_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("sent-picture").click();
+  expect(await page.getByTestId("picture").getAttribute("aria-label")).toBe(
+    SAMPLE_FILES[0] ?? "",
+  );
+  expect(await page.getByTestId("picture-save").count()).toBe(1);
+  expect(await page.getByTestId("picture-share").count()).toBe(1);
+  await page.getByTestId("picture-close").click();
+  expect(await read(page.getByTestId("sent-file"))).toContain(
+    SAMPLE_FILES[1] ?? "",
+  );
+  expect(await page.getByTestId("sent-save").count()).toBe(1);
+  expect(await page.getByTestId("sent-share").count()).toBe(1);
 });
 
 test("a picked file can be taken off before sending", async () => {

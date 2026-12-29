@@ -375,9 +375,18 @@ function sheet(scheme: Scheme) {
     sentFiles: {
       flexDirection: "row",
       flexWrap: "wrap",
-      justifyContent: "flex-end",
       gap: spacing.sm,
+      marginBottom: spacing.xs,
     },
+    sentFilesOwner: { justifyContent: "flex-end" },
+    sentRoom: { maxWidth: "100%" },
+    sentLarge: {
+      maxWidth: "100%",
+      borderRadius: rounded.lg,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.4),
+    },
+    sentComing: { backgroundColor: palette.bubble },
     sentPicture: {
       width: size.picture,
       height: size.picture,
@@ -392,6 +401,19 @@ function sheet(scheme: Scheme) {
       paddingHorizontal: spacing.md,
       borderRadius: rounded.lg,
       backgroundColor: palette.bubble,
+    },
+    sentFileOpen: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexShrink: 1,
+      height: "100%",
+      gap: spacing.sm,
+    },
+    sentHand: {
+      width: MENU_ROW,
+      height: MENU_ROW,
+      alignItems: "center",
+      justifyContent: "center",
     },
     sentFileSaid: { flexShrink: 1 },
     sentFileName: { color: palette.text, ...typography.small },
@@ -482,6 +504,8 @@ function sheet(scheme: Scheme) {
     pictureStage: { ...StyleSheet.absoluteFill, transformOrigin: "0 0" },
     pictureWhole: { width: "100%", height: "100%" },
     pictureClose: {
+      flexDirection: "row",
+      gap: spacing.sm,
       alignSelf: "flex-end",
       marginRight: spacing.lg,
       marginTop: spacing.sm,
