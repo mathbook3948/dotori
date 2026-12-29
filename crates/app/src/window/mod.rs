@@ -3,6 +3,7 @@ mod attach;
 mod browser;
 mod chat;
 mod chrome;
+mod compose;
 mod event_loop;
 mod feed;
 mod figure;
@@ -202,6 +203,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         cx.bind_keys(chat::bindings());
         focus::install(cx);
         password::install(cx);
+        compose::install(cx);
         cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
         cx.set_global(Windows::new(home, app_icon::show_on, Dial::DAEMON));
         if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {

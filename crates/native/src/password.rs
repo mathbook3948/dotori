@@ -66,11 +66,11 @@ impl Drop for PasswordTyping {
 
 #[cfg(target_os = "windows")]
 #[derive(Debug)]
-struct Window(windows::Win32::Foundation::HWND);
+pub(crate) struct Window(windows::Win32::Foundation::HWND);
 
 #[cfg(target_os = "windows")]
 impl Window {
-    fn of(handle: RawWindowHandle) -> Result<Option<Self>, String> {
+    pub(crate) fn of(handle: RawWindowHandle) -> Result<Option<Self>, String> {
         let RawWindowHandle::Win32(handle) = handle else {
             return Err(String::from("not a Win32 window"));
         };
@@ -92,15 +92,32 @@ impl Window {
         // SAFETY: the call takes no pointers and fails harmlessly for a window that is gone.
         let _ = unsafe { ImmAssociateContextEx(self.0, HIMC::default(), flags) };
     }
+
+    pub(crate) fn forget_composition(&self) {
+        use windows::Win32::UI::Input::Ime::CPS_CANCEL;
+        use windows::Win32::UI::Input::Ime::ImmGetContext;
+        use windows::Win32::UI::Input::Ime::ImmNotifyIME;
+        use windows::Win32::UI::Input::Ime::ImmReleaseContext;
+        use windows::Win32::UI::Input::Ime::NI_COMPOSITIONSTR;
+        // ast-grep-ignore
+        // SAFETY: the calls take no pointers and fail harmlessly for a window that is gone or has no input method, and the context is given back.
+        unsafe {
+            let context = ImmGetContext(self.0);
+            if !context.is_invalid() {
+                let _ = ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(self.0, context);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
 #[derive(Debug)]
-struct Window(objc2::rc::Retained<objc2_app_kit::NSView>);
+pub(crate) struct Window(objc2::rc::Retained<objc2_app_kit::NSView>);
 
 #[cfg(target_os = "macos")]
 impl Window {
-    fn of(handle: RawWindowHandle) -> Result<Option<Self>, String> {
+    pub(crate) fn of(handle: RawWindowHandle) -> Result<Option<Self>, String> {
         let RawWindowHandle::AppKit(handle) = handle else {
             return Err(String::from("not an AppKit view"));
         };
@@ -149,15 +166,21 @@ impl Window {
             unsafe { DisableSecureEventInput() };
         }
     }
+
+    pub(crate) fn forget_composition(&self) {
+        if let Some(context) = self.0.inputContext() {
+            context.discardMarkedText();
+        }
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 #[derive(Debug)]
-enum Window {}
+pub(crate) enum Window {}
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 impl Window {
-    fn of(_: RawWindowHandle) -> Result<Option<Self>, String> {
+    pub(crate) fn of(_: RawWindowHandle) -> Result<Option<Self>, String> {
         Ok(None)
     }
 
@@ -166,6 +189,10 @@ impl Window {
     }
 
     fn plain_keys(&self, _: bool) {
+        match *self {}
+    }
+
+    pub(crate) fn forget_composition(&self) {
         match *self {}
     }
 }

@@ -6,6 +6,7 @@
 
 pub mod desktop;
 mod group;
+mod input_method;
 pub mod notice;
 mod password;
 #[cfg(target_os = "windows")]
@@ -14,6 +15,8 @@ mod programs;
 
 pub use group::Group;
 pub use group::spawn_grouped;
+pub use input_method::forget_composition;
+pub use input_method::hand_keys_to_input_method;
 pub use programs::find_program;
 pub use programs::read_search_path_soon;
 pub use programs::search_folders;

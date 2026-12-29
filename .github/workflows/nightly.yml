@@ -85,6 +85,39 @@ jobs:
           path: target/ubrn-cli/kept
           key: ${{ steps.generator.outputs.cache-primary-key }}
 
+  korean-windows:
+    name: korean input (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust cargo-nextest
+      - name: Build the dependencies without debug info too, as the check workflow does, so its cache fits
+        shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - name: Install the Korean input method, which takes Windows about ten minutes, while the tests build
+        shell: pwsh
+        run: |
+          $korean = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
+          cargo nextest run -p dotori --profile window --locked --run-ignored only -E 'test(/^window::input::typed_tests::/)' --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Wait-Job $korean | Receive-Job
+          Set-WinUserLanguageList ko-KR -Force
+      - name: Type Korean and English into a real text field, one test at a time since they share the keyboard
+        shell: pwsh
+        run: cargo nextest run -p dotori --profile window --locked --run-ignored only -E 'test(/^window::input::typed_tests::/)' --test-threads 1
+
   ios:
     name: ios (shots)
     runs-on: macos-latest
@@ -158,11 +191,11 @@ jobs:
 
   report:
     name: Open an issue while nightly fails, and close it once nightly passes again
-    needs: [mobile-windows, android-windows, ios]
+    needs: [mobile-windows, android-windows, korean-windows, ios]
     if: >-
       always() && github.event_name == 'schedule'
-      && ((needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.ios.result == 'failure')
-      || (needs.mobile-windows.result == 'success' && needs.android-windows.result == 'success' && needs.ios.result == 'success'))
+      && ((needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.korean-windows.result == 'failure' || needs.ios.result == 'failure')
+      || (needs.mobile-windows.result == 'success' && needs.android-windows.result == 'success' && needs.korean-windows.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -172,7 +205,7 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ (needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.ios.result == 'failure') && 'failure' || 'success' }}
+          RESULT: ${{ (needs.mobile-windows.result == 'failure' || needs.android-windows.result == 'failure' || needs.korean-windows.result == 'failure' || needs.ios.result == 'failure') && 'failure' || 'success' }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TITLE: The nightly workflow fails on main
         run: |
