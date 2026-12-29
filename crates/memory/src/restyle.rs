@@ -16,6 +16,8 @@ use super::graph::fail;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldFact {
     pub fact: FoundFact,
+    /// The way it is written, as the caller counts them.
+    pub style: i64,
     /// The names of what it mentions.
     pub mentions: Vec<String>,
     /// The texts of the records it rests on.
@@ -128,6 +130,15 @@ impl Graph {
                     &Parameters::from([("id", fact.id.as_str())]),
                 )?)?;
                 mentions.sort();
+                let style = self
+                    .execute(
+                        "MATCH (f:Fact {id: $id}) RETURN coalesce(f.style, 0)",
+                        &Parameters::from([("id", fact.id.as_str())]),
+                    )?
+                    .rows()
+                    .first()
+                    .and_then(|row| graph::int(&row[0]))
+                    .unwrap_or_default();
                 let said = self
                     .hits(&fact.evidence)?
                     .into_iter()
@@ -135,6 +146,7 @@ impl Graph {
                     .collect();
                 Ok(OldFact {
                     fact,
+                    style,
                     mentions,
                     said,
                 })

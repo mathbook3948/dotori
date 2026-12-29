@@ -5,6 +5,7 @@ use super::*;
 
 fn old(id: &str, about: &[&str]) -> OldFact {
     OldFact {
+        style: 0,
         mentions: vec![String::from("민지")],
         fact: FoundFact {
             id: id.to_owned(),
@@ -60,4 +61,21 @@ fn an_answer_that_does_not_read_is_a_failure() {
 #[test]
 fn the_prompt_leaves_the_owner_unnamed() {
     assert!(INSTRUCTIONS.contains(owner_unnamed!()));
+}
+
+#[test]
+fn a_fact_that_left_the_owner_unnamed_changes_only_to_gain_a_name_it_is_linked_to() {
+    let mut entry = old("a", &["가을 사진전"]);
+    entry.style = OWNER_UNNAMED;
+    entry.fact.text = String::from("인물 부문으로 작품 3점을 낸다");
+    let reworded = |text: &str| {
+        let answer = json!({ "facts": [{ "id": "f1", "text": text }] });
+        decide(&answer.to_string(), std::slice::from_ref(&entry))
+            .expect("read")
+            .len()
+    };
+
+    assert_eq!(reworded("가을 사진전에 인물 부문으로 작품 3점을 낸다"), 1);
+    assert_eq!(reworded("인물 부문에 작품 3점을 출품한다"), 0);
+    assert_eq!(reworded("가을 사진전에 인물 부문으로 작품을 낸다"), 0);
 }

@@ -16,7 +16,8 @@ use crate::main_tools::MAX_LENGTH;
 
 /// The way facts are written now. Raise it when the way changes, and extraction writes every
 /// older fact again.
-pub(crate) const STYLE: i64 = 1;
+pub(crate) const STYLE: i64 = 2;
+const OWNER_UNNAMED: i64 = 1;
 
 macro_rules! owner_unnamed {
     () => {
@@ -27,6 +28,15 @@ macro_rules! owner_unnamed {
     };
 }
 pub(crate) use owner_unnamed;
+
+macro_rules! reads_alone {
+    () => {
+        "A fact reads alone, without the conversation or any other fact: its sentence names the \
+         person, place, thing or work it is about, such as which contest an entry is for or which \
+         shop a rule holds in."
+    };
+}
+pub(crate) use reads_alone;
 
 /// The scope of a fact memory keeps, among [`SCOPES`].
 pub(crate) const KEPT_SCOPE: &str = "life";
@@ -65,10 +75,14 @@ The way
 - ",
     owner_unnamed!(),
     "
+- ",
+    reads_alone!(),
+    "
 
 How to write
-- Keep the fact's language, meaning, dates and every other word as they are. Change only how \
-     it names the owner.
+- Keep the fact's language, meaning, dates, numbers and every other word as they are. Change \
+     only how it names the owner, and add only a name it lacks, taken from its about and \
+     mentions lists.
 - `unlinked`: the names in the fact's about and mentions lists that are the owner.
 - Leave out a fact that already follows the way."
 );
@@ -139,8 +153,9 @@ struct Item {
     unlinked: Vec<String>,
 }
 
-/// The facts the model wrote again. An item that names no fact shown or has no text is
-/// dropped, and its fact stays as it is.
+/// The facts the model wrote again. An item that names no fact shown, has no text or loses a
+/// number is dropped, and its fact stays as it is. So does a fact that already left the owner
+/// unnamed, unless the new text names something it is linked to that the old one did not.
 pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's reworded facts do not read: {error}"))?;
@@ -160,6 +175,11 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
         if text.is_empty() || text.chars().count() > MAX_LENGTH {
             continue;
         }
+        if !keeps_numbers(&old.fact.text, &text)
+            || (old.style >= OWNER_UNNAMED && !adds_name(old, &text))
+        {
+            continue;
+        }
         let unlinked = item
             .unlinked
             .iter()
@@ -175,6 +195,27 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
     let mut reworded: Vec<Reworded> = reworded.into_values().collect();
     reworded.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(reworded)
+}
+
+fn keeps_numbers(old: &str, new: &str) -> bool {
+    let numbers = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_ascii_digit())
+            .filter(|number| !number.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let kept = numbers(new);
+    numbers(old).iter().all(|number| kept.contains(number))
+}
+
+fn adds_name(old: &OldFact, new: &str) -> bool {
+    let (before, after) = (old.fact.text.to_lowercase(), new.to_lowercase());
+    old.fact
+        .about
+        .iter()
+        .chain(&old.mentions)
+        .map(|name| name.to_lowercase())
+        .any(|name| after.contains(&name) && !before.contains(&name))
 }
 
 #[cfg(test)]

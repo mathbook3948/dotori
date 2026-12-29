@@ -1025,12 +1025,12 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     let mut setup = Setup::new();
     let said = setup.owner("내 강아지 이름은 보리야").await;
     let mut ids = Vec::new();
-    for n in 0..4 {
+    for name in ["보리", "콩이", "두부", "호두"] {
         ids.push(
             setup
                 .memory
                 .add_fact(NewFact {
-                    text: format!("주인의 강아지 {n}"),
+                    text: format!("주인의 강아지 {name}"),
                     valid_from_ms: 0,
                     source: FactSource::Told,
                     about: Vec::new(),
@@ -1044,7 +1044,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     }
     ids.sort();
     let model = Scripted::new(|request| {
-        Ok(if request.input.contains("주인의 강아지 0") {
+        Ok(if request.input.contains("주인의 강아지 보리") {
             String::from("not json")
         } else {
             let shown = request.input.matches("<fact id=").count();
@@ -1056,7 +1056,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     });
     let extraction = setup.extraction(&model);
     let first = setup.memory.facts(&ids[..1]).expect("read")[0].text.clone();
-    assert_eq!(first, "주인의 강아지 0");
+    assert_eq!(first, "주인의 강아지 보리");
 
     for _ in 0..4 {
         assert!(extraction.reword().await.is_err());
@@ -1078,7 +1078,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
         .into_iter()
         .map(|fact| fact.text)
         .collect();
-    assert_eq!(texts, ["주인의 강아지 0", "강아지", "강아지", "강아지"]);
+    assert_eq!(texts, ["주인의 강아지 보리", "강아지", "강아지", "강아지"]);
     assert!(!extraction.reword().await.expect("done"));
 }
 
