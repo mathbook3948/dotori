@@ -15,6 +15,7 @@ use rhizodb::Value;
 use rhizodb::WriteTransaction;
 
 use super::analyzer::Analyzer;
+use super::cues;
 use super::raw::RawRecord;
 pub(crate) use erasing::erase_facts;
 pub(crate) use erasing::erase_orphans;
@@ -44,7 +45,11 @@ pub(crate) const CACHE_BYTES: usize = 16 << 20;
 pub(crate) const RETAINED_BYTES: u64 = 256 << 20;
 const SUMMARY: &str = "summarized";
 const REWORD_BATCH: i64 = 500;
-const KEYWORD_INDEXES: [(&str, &str); 2] = [("record_words", "Record"), ("fact_words", "Fact")];
+const KEYWORD_INDEXES: [(&str, &str, &str); 3] = [
+    ("record_words", "Record", "words"),
+    ("fact_words", "Fact", "words"),
+    ("cued_words", "Fact", "cued_words"),
+];
 const CHUNKING: i64 = 1;
 const PROPERTY_INDEXES: [(&str, &str, &str); 11] = [
     ("record_id", "Record", "id"),
@@ -201,8 +206,8 @@ impl Graph {
             }
             meta.dimension
         };
-        for (name, label) in KEYWORD_INDEXES {
-            tx.create_keyword_index(name, IndexTarget::Label(label), &["words"])
+        for (name, label, property) in KEYWORD_INDEXES {
+            tx.create_keyword_index(name, IndexTarget::Label(label), &[property])
                 .map_err(fail)?;
         }
         for (name, label, property) in PROPERTY_INDEXES {
@@ -334,7 +339,10 @@ impl Graph {
         if self.meta()?.analyzer.as_deref() == Some(analyzer.name()) {
             return Ok(());
         }
-        let facts = self.execute("MATCH (f:Fact) RETURN f.id, f.text", &Parameters::new())?;
+        let facts = self.execute(
+            "MATCH (f:Fact) RETURN f.id, f.text, f.cues",
+            &Parameters::new(),
+        )?;
         for chunk in facts.rows().chunks(REWORD_BATCH as usize) {
             let rows: Vec<Value> = chunk
                 .iter()
@@ -343,11 +351,16 @@ impl Graph {
                     map([
                         ("id", row[0].clone()),
                         ("words", Value::from(analyzer.terms(&text).join(" "))),
+                        (
+                            "cued",
+                            cues::cued_words(analyzer, &text, &cues::texts(&row[2])),
+                        ),
                     ])
                 })
                 .collect();
             self.execute(
-                "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) SET f.words = row.words",
+                "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) \
+                 SET f.words = row.words, f.cued_words = row.cued",
                 &Parameters::from([("rows", Value::List(rows))]),
             )?;
         }

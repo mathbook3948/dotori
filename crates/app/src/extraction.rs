@@ -1,8 +1,9 @@
 //! Automatic extraction: on the PC that runs the main session, the records memory has not read
 //! yet become facts the owner stated, in the background and apart from the conversation. It
 //! runs when the main session stores a summary and when it has been quiet for a while. Once every
-//! record is read, it sorts the facts into the parts of the owner's life and tidies them. Before
-//! them, it gives each routine without a description one.
+//! record is read, it writes the messages each fact may be needed for, sorts the facts into the
+//! parts of the owner's life and tidies them. Before them, it gives each routine without a
+//! description one.
 
 use std::collections::BTreeMap;
 use std::collections::HashSet;
@@ -226,6 +227,7 @@ pub(crate) struct Extraction {
     relink_narrowed: Mutex<Option<Narrowed>>,
     relinked: AtomicBool,
     sort_narrowed: Mutex<Option<Narrowed>>,
+    foresee_narrowed: Mutex<Option<Narrowed>>,
     tidy_failed: Mutex<Option<(String, u32)>>,
     undescribed: Mutex<HashSet<String>>,
 }
@@ -345,6 +347,7 @@ impl Extraction {
             relink_narrowed: Mutex::default(),
             relinked: AtomicBool::new(false),
             sort_narrowed: Mutex::default(),
+            foresee_narrowed: Mutex::default(),
             tidy_failed: Mutex::default(),
             undescribed: Mutex::default(),
         }
@@ -370,6 +373,7 @@ impl Extraction {
         if self.describe_routine().await?
             || self.reword().await?
             || self.batch().await?
+            || self.foresee().await?
             || self.sort().await?
             || self.relink().await?
             || self.tidy().await?
@@ -1043,6 +1047,7 @@ fn stamped(at_ms: i64, zone: &TimeZone, format: &str) -> String {
 }
 
 mod describing;
+mod foreseeing;
 mod relinking;
 mod sorting;
 mod tidying;

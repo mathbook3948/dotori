@@ -24,6 +24,8 @@ use dotori_core::message::Sender;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_memory::Area;
+use dotori_memory::Embedding;
+use dotori_memory::LocalModel;
 use dotori_memory::MemoryConfig;
 
 use super::*;
@@ -2238,4 +2240,59 @@ async fn sorting_that_keeps_failing_narrows_until_its_first_fact_goes_under_the_
         .filter_map(|fact| fact.area)
         .collect();
     assert_eq!(sorted, [Area::Other]);
+}
+
+impl Setup {
+    async fn with_two_facts_and_a_local_model() -> Self {
+        let mut setup = Self::new();
+        setup.owner("춘천 살고 우유 못 마셔").await;
+        let extracted = Scripted::answering(json!([
+            { "text": "춘천에 산다", "scope": "life", "evidence": ["m1"] },
+            { "text": "우유를 못 마신다", "scope": "life", "evidence": ["m1"] }
+        ]));
+        setup.extraction(&extracted).batch().await.expect("read");
+        let no_folder = setup.folder.join("no-folder");
+        std::fs::write(&no_folder, "").expect("written");
+        setup.memory.use_embedding(Some(Embedding::Local {
+            model: LocalModel::Korean,
+            models: no_folder.join("models"),
+        }));
+        setup
+    }
+}
+
+#[tokio::test]
+async fn each_fact_gets_its_messages_once_and_one_left_out_gets_them_next() {
+    let setup = Setup::with_two_facts_and_a_local_model().await;
+    let model = Scripted::new(|_| {
+        Ok(
+            json!({ "facts": [{ "fact": "f1", "messages": ["하나", "둘", "셋", "넷", "다섯"] }] })
+                .to_string(),
+        )
+    });
+    let extraction = setup.extraction(&model);
+
+    assert!(extraction.foresee().await.expect("the first"));
+    assert!(extraction.foresee().await.expect("the other"));
+    assert!(!extraction.foresee().await.expect("none left"));
+
+    let asked = model.asked();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[0].input.contains("춘천") && asked[0].input.contains("우유"));
+    assert!(!asked[1].input.contains("f2"));
+}
+
+#[tokio::test]
+async fn foreseeing_that_keeps_failing_narrows_until_its_first_fact_goes_without() {
+    let setup = Setup::with_two_facts_and_a_local_model().await;
+    let broken = Scripted::new(|_| Ok(String::from("no answer")));
+    let extraction = setup.extraction(&broken);
+
+    for _ in 0..TRIES_ALONE {
+        assert!(extraction.foresee().await.is_err());
+    }
+    assert!(extraction.foresee().await.expect("gave up on the first"));
+
+    let left = setup.memory.facts_without_cues(10).await.expect("read");
+    assert_eq!(left.len(), 1);
 }

@@ -24,6 +24,9 @@ pub enum Embedding {
 pub(crate) enum Use {
     Query,
     Record,
+    /// Words the owner may say, kept to be compared with a query. They are worded as one, and
+    /// wait for the queries as records do.
+    Cue,
 }
 
 /// How near in meaning a fact must be to a message to be attached to it, as the cosine
@@ -31,12 +34,14 @@ pub(crate) enum Use {
 /// itself when its words find the fact too, and `led` for the message with what leads to it,
 /// which finds the facts a short follow-up means but strays more. Each model spreads its
 /// similarities its own way, so all are measured for each model with the cases under
-/// `fixtures/attach`, and measured again when a model changes.
+/// `fixtures/attach`, and measured again when a model changes. `cued` is for a fact with cues, by
+/// the one number [`super::graph::Graph::cued_facts`] gives.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Near {
     pub(crate) alone: f64,
     pub(crate) worded: f64,
     pub(crate) led: f64,
+    pub(crate) cued: f64,
 }
 
 /// An embedding API in the OpenAI `/embeddings` shape. Turning it on sends recorded text there.

@@ -63,7 +63,8 @@ impl Memory {
     }
 
     /// Writes the facts `reworded` again and counts every fact in `read` as written in the way
-    /// `style`, in one write. A reworded fact waits for a new vector.
+    /// `style`, in one write. A reworded fact waits for a new vector
+    /// and new cues.
     pub async fn reword_facts(
         self: &Arc<Self>,
         style: i64,
@@ -98,7 +99,8 @@ impl Memory {
                 let words = analyzer.terms(text).join(" ");
                 tx.execute(
                     "MATCH (f:Fact {id: $id}) \
-                     SET f.text = $text, f.words = $words, f.vector = NULL, f.model = NULL",
+                     SET f.text = $text, f.words = $words, f.vector = NULL, f.model = NULL, \
+                     f.cues = NULL, f.cued_words = NULL, f.cue_vectors = NULL, f.cue_model = NULL",
                     &Parameters::from([
                         ("id", Value::from(id.as_str())),
                         ("text", Value::from(text.as_str())),

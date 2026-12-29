@@ -347,7 +347,8 @@ impl Memory {
     /// Finds at most `limit` facts that have not ended and are near enough in meaning to be
     /// attached to the message `said`, nearest first. `query` is the message with what leads to
     /// it. Where it is measured how near the embedding model puts a fact that matters, a fact is
-    /// looked for by the message itself and by `query`, and one farther than that is left out.
+    /// looked for by the message itself and by `query`, among its cues too once it has them, and
+    /// one farther than that is left out.
     /// Elsewhere the facts nearest to `query` are all near enough. A fact whose time passed
     /// counts as ended before [`Self::end_passed_facts`] ends it. Finds none until the vectors of
     /// the embedding are ready.
@@ -398,6 +399,7 @@ impl Memory {
             None => by_led,
             Some(near) => {
                 let terms = analyzer.terms(said);
+                let cued = graph.cued_facts(meanings, &terms)?;
                 let mut worded = if terms.is_empty() {
                     Vec::new()
                 } else {
@@ -419,6 +421,8 @@ impl Memory {
                     let kept = nearest.entry(id).or_insert(score);
                     *kept = kept.max(score);
                 }
+                nearest.retain(|id, _| !cued.contains_key(id));
+                nearest.extend(cued.into_iter().filter(|(_, score)| *score >= near.cued));
                 nearest.into_iter().collect()
             }
         };
