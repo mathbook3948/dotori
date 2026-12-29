@@ -11,6 +11,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
@@ -193,13 +194,22 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
         heard(0, "second"),
         heard(0, "third"),
     ];
-    let attached = [Attached {
-        message: MessageRef {
-            channel: ChannelId::parse("app").expect("valid"),
-            id: ExternalMessageId::new("second"),
+    let second = MessageRef {
+        channel: ChannelId::parse("app").expect("valid"),
+        id: ExternalMessageId::new("second"),
+    };
+    let attached = [
+        Attached {
+            message: second.clone(),
+            text: String::from("Related memory (not the owner's words):\n- <b>"),
+            kind: Added::Memory,
         },
-        text: String::from("Related memory (not the owner's words):\n- <b>"),
-    }];
+        Attached {
+            message: second,
+            text: String::from("The owner has already read this."),
+            kind: Added::Next,
+        },
+    ];
 
     let turns = build(
         &conversation,
@@ -212,13 +222,14 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
 
     assert_eq!(notes(&turns[0]).len(), 1);
     let last = notes(&turns[2]);
-    assert_eq!(last.len(), 3);
+    assert_eq!(last.len(), 4);
     assert!(last[0].contains("second"));
     assert_eq!(
         last[1],
         "<attached>\nRelated memory (not the owner's words):\n- &lt;b&gt;\n</attached>"
     );
-    assert!(last[2].contains("third"));
+    assert_eq!(last[2], "<next>\nThe owner has already read this.\n</next>");
+    assert!(last[3].contains("third"));
 }
 
 #[test]
@@ -505,6 +516,37 @@ fn a_message_that_answers_an_earlier_one_quotes_it_first() {
          내일 9시에 &lt;회의&gt;가 있어요\n\
          </replying_to>\n\
          그거 30분 늦춰 줘\n\
+         </message>"
+    );
+}
+
+#[test]
+fn a_quote_of_another_channel_says_where_it_was_said() {
+    let mut answering = heard(1, "그거 미뤄 줘");
+    if let Entry::Heard { message, .. } = &mut answering {
+        let quote = Quote::new(Speaker::Assistant, "회의는 3시예요", None).said_in(Some(Address {
+            channel: ChannelId::parse("slack").expect("valid"),
+            place: Place::new("C1/2.3"),
+        }));
+        message.content = message.content.clone().quoting(Some(quote));
+    }
+
+    let turns = build(
+        &[answering],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(
+        notes(&turns[0])[0],
+        "<message thread=\"1\" channel=\"app\" place=\"main\" from=\"Me\" role=\"owner\">\n\
+         <replying_to from=\"you\" channel=\"slack\" place=\"C1/2.3\">\n\
+         회의는 3시예요\n\
+         </replying_to>\n\
+         그거 미뤄 줘\n\
          </message>"
     );
 }

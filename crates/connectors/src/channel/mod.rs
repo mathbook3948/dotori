@@ -30,4 +30,5 @@ pub fn told_about(message: &ExternalMessageId) -> Option<(u64, Option<ToolCallId
     Some((card.parse().ok()?, call))
 }
 
+pub use dotori_core::message::ANSWERED;
 pub use dotori_core::message::TOPIC;

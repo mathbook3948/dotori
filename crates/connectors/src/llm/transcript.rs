@@ -9,6 +9,7 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
@@ -153,14 +154,16 @@ pub(crate) fn build(
         }
         builder.add(index, entry, provider, zone);
         builder.files(index, entry, files, &shown);
-        if let Entry::Heard { message, .. } = entry
-            && let Some(added) = attached.iter().find(|added| {
+        if let Entry::Heard { message, .. } = entry {
+            let added = attached.iter().filter(|added| {
                 added.message.channel == message.address.channel && added.message.id == message.id
-            })
-        {
-            builder
-                .notes
-                .push(Part::Note(tagged("attached", &[], &added.text)));
+            });
+            builder.notes.extend(added.map(|added| {
+                Part::Note(match added.kind {
+                    Added::Memory => tagged("attached", &[], &added.text),
+                    Added::Next => tagged("next", &[], &added.text),
+                })
+            }));
         }
     }
     builder.finish()

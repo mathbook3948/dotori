@@ -7,6 +7,7 @@ import { persona } from "../persona";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
+import { openingOf } from "./quote";
 import { Rich } from "./Rich";
 import { Snug } from "./Snug";
 
@@ -90,7 +91,7 @@ export function QuoteText({
           numberOfLines={2}
           lineBreakStrategyIOS="hangul-word"
         >
-          {keptTogether(quote.text)}
+          {keptTogether(openingOf(quote))}
         </Text>
       </View>
     </>

@@ -88,6 +88,12 @@ runs:
       if: runner.os == 'Linux' && inputs.server == 'true'
       shell: bash
       run: mise run server
+    - name: Take pictures of pages with the runner's Google Chrome, whose own rules keep a page's WebSockets from this PC
+      if: runner.os == 'Linux' && (contains(inputs.packages, '--workspace') || contains(format('{0} ', inputs.packages), '-p dotori-mcp '))
+      shell: bash
+      env:
+        DOTORI_TEST_CHROME: /usr/bin/google-chrome
+      run: cargo nextest run -p dotori-mcp --locked --run-ignored only -E "test(/on_linux_with_google_chrome/)"
     - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
       if: runner.os == 'Windows' && inputs.windows_chrome == 'true'
       shell: pwsh
