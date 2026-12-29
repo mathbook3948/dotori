@@ -8,7 +8,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 const RETRY: Duration = Duration::from_millis(10);
-const CHECK: Duration = Duration::from_millis(200);
 
 /// Held for as long as the process that took it runs, so a second process cannot share what it
 /// guards.
@@ -28,17 +27,17 @@ impl Exclusive {
         }
     }
 
-    /// Takes the lock like `try_take`, trying again until `within` passes. A check with `held`
-    /// holds a shared lock for a moment, so one refusal does not mean another process keeps it,
-    /// and the tries go on at least as long as such a check can last.
+    /// Takes the lock like `try_take`, waiting up to `within` for a process that holds it to let
+    /// go. A check with `held` holds a shared lock while it looks, for as long as the system keeps
+    /// it from running on, so a refusal counts only when a process holds the lock for itself.
     pub(crate) fn try_take_within(path: &Path, within: Duration) -> Result<Option<Self>, String> {
-        let until = Instant::now() + within.max(CHECK);
+        let until = Instant::now() + within;
         let mut wait = Duration::ZERO;
         loop {
             if let Some(lock) = Self::try_take(path)? {
                 return Ok(Some(lock));
             }
-            if Instant::now() >= until {
+            if Instant::now() >= until && Self::held(path)? {
                 return Ok(None);
             }
             if wait.is_zero() {
@@ -52,8 +51,8 @@ impl Exclusive {
     }
 
     /// Whether a process holds the lock right now. The check itself holds a shared lock while it
-    /// looks, so concurrent checks do not mistake each other for a holder and stay far shorter
-    /// than the time `try_take_within` keeps trying for.
+    /// looks, so concurrent checks do not mistake each other for a holder, and `try_take_within`
+    /// can tell them from one.
     pub(crate) fn held(path: &Path) -> Result<bool, String> {
         let file = match File::open(path) {
             Ok(file) => file,
