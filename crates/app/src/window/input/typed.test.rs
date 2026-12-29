@@ -106,6 +106,7 @@ fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
     let read = Rc::new(RefCell::new(String::new()));
     let kept = Rc::clone(&read);
     gpui_platform::application().run(move |cx| {
+        dotori_native::log_messages();
         cx.bind_keys(bindings(cx));
         crate::window::password::install(cx);
         crate::window::compose::install(cx);
@@ -116,6 +117,7 @@ fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
             let clock = cx.background_executor().clone();
             clock.timer(Duration::from_secs(1)).await;
             for step in steps {
+                eprintln!("LOG step");
                 match step {
                     Step::Press(keys) => press(keys, &clock).await,
                     Step::Click(field) => {
@@ -137,6 +139,7 @@ fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
                 clock.timer(Duration::from_millis(300)).await;
             }
             let _ = page.update(cx, |page, _, cx| {
+                for field in &page.fields { eprintln!("LOG RESULT {:?}", field.read(cx).text()); }
                 *kept.borrow_mut() = page.fields[read_field].read(cx).text().to_owned();
             });
             cx.update(|cx| cx.quit());
