@@ -499,6 +499,7 @@ impl Shell {
                                 sub_session,
                                 outcome: reply.outcome,
                                 session: reply.session,
+                                files: reply.files,
                             })
                             .await;
                     }),

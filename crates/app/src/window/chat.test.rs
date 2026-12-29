@@ -4790,7 +4790,7 @@ fn a_file_waiting_to_be_sent_can_be_taken_off(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
-    let (view, cx, wired) = open(cx);
+    let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
     let dir = files_folder("sent");
     let kept = dir.join("kept.pdf");
@@ -4811,8 +4811,31 @@ fn a_sent_file_that_is_gone_is_told_apart(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&kept), Some(&true));
-        assert_eq!(view.sent_files.get(&gone), Some(&false));
+        assert_eq!(
+            view.sent_files.get(&kept),
+            Some(&files::Held::Here(kept.clone()))
+        );
+        assert_eq!(view.sent_files.get(&gone), Some(&files::Held::Sought));
+    });
+    let path = gone.to_string_lossy().into_owned();
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::SeekFile {
+            path: path.clone(),
+            whole: false
+        })
+    );
+    wired
+        .updates
+        .send(Update::Event(ToWindow::SoughtFile {
+            path,
+            at: None,
+            elsewhere: false,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&gone), Some(&files::Held::Gone));
     });
     assert!(cx.debug_bounds("sent-0-1").is_some());
 }
@@ -4836,7 +4859,10 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&report), Some(&true));
+        assert_eq!(
+            view.sent_files.get(&report),
+            Some(&files::Held::Here(report.clone()))
+        );
     });
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
@@ -4866,7 +4892,10 @@ fn a_file_a_channel_answered_with_opens_from_the_default_conversation(cx: &mut T
     cx.run_until_parked();
 
     view.read_with(cx, |view, _| {
-        assert_eq!(view.sent_files.get(&report), Some(&true));
+        assert_eq!(
+            view.sent_files.get(&report),
+            Some(&files::Held::Here(report.clone()))
+        );
     });
     assert!(cx.debug_bounds("sent-0-0").is_some());
 }
@@ -4877,6 +4906,62 @@ fn picture_file(dir: &std::path::Path, name: &str, width: u32, height: u32) -> s
         .save(&path)
         .expect("saved");
     path
+}
+
+#[gpui::test]
+fn a_picture_on_another_pc_shows_and_opens_large_once_it_came(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let there = String::from("C:\\Users\\me\\shot.png");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Reply {
+            text: String::from("찍었어요"),
+            files: vec![there.clone()],
+            at: 0,
+            before_card: false,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    let ask = |whole| {
+        Some(FromWindow::SeekFile {
+            path: there.clone(),
+            whole,
+        })
+    };
+    assert_eq!(wired.said.try_recv().ok(), ask(false));
+    let sought = |at: Option<String>, elsewhere| {
+        Update::Event(ToWindow::SoughtFile {
+            path: there.clone(),
+            at,
+            elsewhere,
+        })
+    };
+    wired.updates.send(sought(None, true)).expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "sent-0-0");
+    assert_eq!(wired.said.try_recv().ok(), ask(true));
+    view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.sent_files.get(std::path::Path::new(&there)),
+            Some(&files::Held::Coming)
+        );
+    });
+
+    let shot = picture_file(&files_folder("came"), "shot.png", 160, 90);
+    wired
+        .updates
+        .send(sought(Some(shot.to_string_lossy().into_owned()), false))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "sent-0-0");
+    cx.run_until_parked();
+    assert_eq!(looked_at(&view, cx), Some(shot));
 }
 
 fn looked_at(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<std::path::PathBuf> {

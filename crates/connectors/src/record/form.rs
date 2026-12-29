@@ -34,6 +34,7 @@ use serde::Serialize;
 
 use crate::attachment::AttachmentForm;
 use crate::attachment::MissedForm;
+use crate::attachment::ResultFilesForm;
 
 /// One record as a line of the file. Field names are the file format, so they never change.
 #[derive(Serialize, Deserialize)]
@@ -76,6 +77,8 @@ enum EntryForm {
         session: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stopped: bool,
+        #[serde(default, skip_serializing_if = "ResultFilesForm::is_empty")]
+        files: ResultFilesForm,
     },
     Refused {
         action: ActionForm,
@@ -395,6 +398,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             spec,
             outcome,
             session,
+            files,
         } => EntryForm::SubSessionReturned {
             spec: spec_form(spec),
             result: match outcome {
@@ -405,6 +409,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             },
             session: session.clone(),
             stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+            files: ResultFilesForm::of(files),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -694,6 +699,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             session,
             stopped,
+            files,
         } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
@@ -702,6 +708,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
             session,
+            files: files.into_files(),
         },
         EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {

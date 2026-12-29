@@ -28,6 +28,7 @@ use gpui::relative;
 use crate::routines;
 use crate::routines::ROUTINE;
 use crate::when::Mark;
+use crate::window::attach::Size;
 use crate::window::feed::Item;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
@@ -383,6 +384,7 @@ impl ChatView {
             | ToWindow::UsageShown { .. }
             | ToWindow::Kept { .. }
             | ToWindow::Taken { .. }
+            | ToWindow::SoughtFile { .. }
             | ToWindow::SettingsShown { .. }
             | ToWindow::VaultListed { .. }
             | ToWindow::ConnectorsListed { .. }
@@ -468,7 +470,7 @@ impl ChatView {
                     })
                     .when(!files.is_empty(), |line| {
                         line.child(
-                            self.sent_chips(theme, n, files, Edge::End, cx)
+                            self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)
                                 .max_w(relative(0.8)),
                         )
                     })
@@ -508,7 +510,7 @@ impl ChatView {
                     })
                     .when(!files.is_empty(), |line| {
                         line.child(
-                            self.sent_chips(theme, n, files, Edge::Start, cx)
+                            self.sent_chips(theme, n, files, Size::Large, Edge::Start, cx)
                                 .max_w_full(),
                         )
                     }),

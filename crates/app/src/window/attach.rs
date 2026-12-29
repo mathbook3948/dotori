@@ -1,6 +1,7 @@
 //! Files the owner sends with a message: the ones waiting in the composer, and the ones on a
 //! message already sent.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,14 +24,18 @@ use gpui::prelude::*;
 use gpui::svg;
 use image::ImageDecoder;
 
+use crate::file_relay::name_in;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::FILE_ICON;
 use crate::window::line::line;
 use crate::window::parts::tip;
+use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::ATTACHMENT;
 use crate::window::tokens::ATTACHMENT_FILE;
+use crate::window::tokens::ATTACHMENT_SENT;
+use crate::window::tokens::ATTACHMENT_SENT_WIDE;
 use crate::words::words;
 use gpui::px;
 
@@ -47,12 +52,22 @@ const FILE_MARK: f32 = 18.;
 pub(crate) type TakeOff = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// How a file shows: as the picture itself, small, once it is ready, as a file named by its
-/// name, or as a file that is no longer where it was.
+/// name, as one on its way from another PC, or as a file that is no longer where it was.
 #[derive(Clone, Debug)]
 pub(crate) enum Shown {
     Picture(Option<Arc<RenderImage>>),
     File,
+    Coming,
     Gone,
+}
+
+/// How large a picture shows in the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Size {
+    /// A small square, for a file the owner picked and knows.
+    Small,
+    /// Large enough to see what is on it, for a file the assistant sends.
+    Large,
 }
 
 /// What the window has of a picture's thumbnail.
@@ -61,6 +76,29 @@ pub(crate) enum Thumb {
     Loading,
     Ready(Arc<RenderImage>),
     Unreadable,
+}
+
+/// The thumbnails the window has, by the path of the picture.
+#[derive(Debug, Default)]
+pub(crate) struct Thumbs {
+    small: HashMap<PathBuf, Thumb>,
+    large: HashMap<PathBuf, Thumb>,
+}
+
+impl Thumbs {
+    pub(crate) fn of(&self, size: Size) -> &HashMap<PathBuf, Thumb> {
+        match size {
+            Size::Small => &self.small,
+            Size::Large => &self.large,
+        }
+    }
+
+    pub(crate) fn of_mut(&mut self, size: Size) -> &mut HashMap<PathBuf, Thumb> {
+        match size {
+            Size::Small => &mut self.small,
+            Size::Large => &mut self.large,
+        }
+    }
 }
 
 impl Thumb {
@@ -115,23 +153,54 @@ fn drawn(picture: image::DynamicImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
-/// The middle square of the picture at `path`, scaled to its chip at three pixels a point so it
-/// stays sharp on any display. It reads and decodes the file, so it runs off the drawing thread.
-pub(crate) fn thumbnail(path: &Path) -> Option<Arc<RenderImage>> {
+/// The picture at `path` as it shows at `size`, whose sides [`sides`] gives, scaled so it stays
+/// sharp on any display. What does not fit is cut off evenly. It reads and decodes the file, so it runs off the drawing thread.
+pub(crate) fn thumbnail(path: &Path, size: Size) -> Option<Arc<RenderImage>> {
     let picture = decoded(path)?;
-    let side = picture.width().min(picture.height());
-    let square = picture.crop_imm(
-        (picture.width() - side) / 2,
-        (picture.height() - side) / 2,
-        side,
-        side,
+    if picture.width() == 0 || picture.height() == 0 {
+        return None;
+    }
+    let (width, height) = sides(picture.width() as f32 / picture.height() as f32, size);
+    let sharp = match size {
+        Size::Small => 3.,
+        Size::Large => 2.,
+    };
+    let ratio = width / height;
+    let wide = (picture.height() as f32 * ratio).round() as u32;
+    let tall = (picture.width() as f32 / ratio).round() as u32;
+    let (wide, tall) = (
+        wide.clamp(1, picture.width()),
+        tall.clamp(1, picture.height()),
     );
-    let pixels = (ATTACHMENT * 3.) as u32;
-    Some(drawn(square.resize_exact(
-        pixels,
-        pixels,
+    let whole = picture.crop_imm(
+        (picture.width() - wide) / 2,
+        (picture.height() - tall) / 2,
+        wide,
+        tall,
+    );
+    Some(drawn(whole.resize_exact(
+        (width * sharp) as u32,
+        (height * sharp) as u32,
         image::imageops::FilterType::Triangle,
     )))
+}
+
+fn sides(ratio: f32, size: Size) -> (f32, f32) {
+    match size {
+        Size::Small => (ATTACHMENT, ATTACHMENT),
+        Size::Large => (
+            (ATTACHMENT_SENT * ratio).clamp(ATTACHMENT, ATTACHMENT_SENT_WIDE),
+            ATTACHMENT_SENT,
+        ),
+    }
+}
+
+fn frame(thumb: Option<&RenderImage>, size: Size) -> (f32, f32) {
+    let ratio = thumb.map_or(1., |thumb| {
+        let pixels = thumb.size(0);
+        pixels.width.0 as f32 / pixels.height.0 as f32
+    });
+    sides(ratio, size)
 }
 
 /// The whole picture at `path`, for looking at it large, no side longer than [`WHOLE_MOST`]
@@ -181,23 +250,31 @@ pub(crate) fn chip(
     id: ElementId,
     path: &Path,
     shown: Shown,
+    size: Size,
     theme: &Theme,
     take_off: Option<TakeOff>,
 ) -> Stateful<Div> {
     let group = SharedString::from(format!("chip-{id}"));
     let body: AnyElement = match shown {
-        Shown::Picture(thumb) => div()
-            .size(px(ATTACHMENT))
-            .rounded_md()
-            .bg(theme.bubble)
-            .children(thumb.map(|thumb| {
-                img(ImageSource::Render(thumb))
-                    .size_full()
-                    .rounded_md()
-                    .object_fit(ObjectFit::Fill)
-            }))
-            .into_any_element(),
-        Shown::File | Shown::Gone => {
+        Shown::Picture(thumb) => {
+            let (width, height) = frame(thumb.as_deref(), size);
+            div()
+                .w(px(width))
+                .h(px(height))
+                .rounded_md()
+                .map(|frame| match size {
+                    Size::Small => frame.bg(theme.bubble),
+                    Size::Large => frame.raised(theme),
+                })
+                .children(thumb.map(|thumb| {
+                    img(ImageSource::Render(thumb))
+                        .size_full()
+                        .rounded_md()
+                        .object_fit(ObjectFit::Fill)
+                }))
+                .into_any_element()
+        }
+        Shown::File | Shown::Coming | Shown::Gone => {
             file_card(path, shown, theme, take_off.is_some()).into_any_element()
         }
     };
@@ -248,12 +325,10 @@ pub(crate) fn chip(
 }
 
 fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -> Div {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let name = name_in(&path.to_string_lossy()).to_owned();
     let kind = match shown {
         Shown::Gone => SharedString::new_static(words().chat.file_gone),
+        Shown::Coming => SharedString::new_static(words().chat.file_coming),
         _ => SharedString::from(
             path.extension()
                 .map(|extension| extension.to_string_lossy().to_uppercase())

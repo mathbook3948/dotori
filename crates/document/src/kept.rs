@@ -121,11 +121,15 @@ pub fn stem(name: &str, fallback: &str) -> String {
         .chars()
         .take(NAME)
         .collect();
-    if kept.is_empty() || RESERVED.contains(&kept.to_ascii_uppercase().as_str()) {
+    if kept.is_empty() || reserved(&kept) {
         fallback.to_owned()
     } else {
         kept
     }
+}
+
+pub(crate) fn reserved(name: &str) -> bool {
+    RESERVED.contains(&name.to_ascii_uppercase().as_str())
 }
 
 /// `name` split into a [`stem`] and an extension of up to ten ASCII letters and digits, made

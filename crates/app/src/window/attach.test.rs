@@ -17,7 +17,7 @@ fn a_picture_is_told_by_its_name() {
 }
 
 #[test]
-fn a_thumbnail_is_the_middle_square_at_three_pixels_a_point() {
+fn a_small_thumbnail_is_the_middle_square_and_a_large_one_keeps_the_shape() {
     let dir = std::env::temp_dir().join(format!("dotori-thumb-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let wide = dir.join("wide.png");
@@ -28,15 +28,27 @@ fn a_thumbnail_is_the_middle_square_at_three_pixels_a_point() {
         }
     }
     picture.save(&wide).expect("saved");
-    let thumb = thumbnail(&wide).expect("a thumbnail");
+    let thumb = thumbnail(&wide, Size::Small).expect("a thumbnail");
     let size = thumb.size(0);
     assert_eq!((size.width.0, size.height.0), (168, 168));
     let bgra = thumb.as_bytes(0).expect("pixels");
     assert_eq!(&bgra[..4], [0, 0, 255, 255], "red, written blue first");
 
+    let thumb = thumbnail(&wide, Size::Large).expect("a thumbnail");
+    let size = thumb.size(0);
+    assert_eq!((size.width.0, size.height.0), (720, 400), "its sides cut");
+
     let fake = dir.join("fake.png");
     std::fs::write(&fake, b"not a picture").expect("written");
-    assert!(thumbnail(&fake).is_none());
+    assert!(thumbnail(&fake, Size::Small).is_none());
+}
+
+#[test]
+fn a_large_picture_keeps_its_shape_within_the_widest_and_narrowest() {
+    assert_eq!(sides(1., Size::Large), (200., 200.));
+    assert_eq!(sides(0.5, Size::Large), (100., 200.), "a phone screen");
+    assert_eq!(sides(10., Size::Large), (360., 200.));
+    assert_eq!(sides(0.1, Size::Large), (56., 200.));
 }
 
 #[test]
@@ -79,7 +91,7 @@ fn a_picture_its_camera_held_sideways_is_shown_upright() {
 
     let size = whole.size(0);
     assert_eq!((size.width.0, size.height.0), (100, 300));
-    assert!(thumbnail(&photo).is_some());
+    assert!(thumbnail(&photo, Size::Small).is_some());
 }
 
 #[test]
@@ -110,5 +122,5 @@ fn a_picture_that_would_take_more_memory_than_allowed_is_not_decoded() {
     assert!(std::fs::metadata(&huge).expect("there").len() < MOST_ON_DISK);
 
     assert!(whole(&huge).is_none());
-    assert!(thumbnail(&huge).is_none());
+    assert!(thumbnail(&huge, Size::Small).is_none());
 }

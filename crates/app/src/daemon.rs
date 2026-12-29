@@ -67,6 +67,8 @@ use crate::extraction::Activity;
 use crate::extraction::Extraction;
 use crate::extraction::Timing;
 use crate::extraction::Watched;
+use crate::file_relay::FileRelay;
+use crate::file_relay::Places;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::fleet::Fleet;
@@ -148,6 +150,7 @@ use crate::vault;
 use crate::vault::Vault;
 use crate::worded::drawer::Keeper as Drawer;
 use dotori_connectors::channel::app::ScreenDoor;
+use dotori_connectors::channel::app::Seeking;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::routine::Web;
 
@@ -694,6 +697,13 @@ pub(crate) async fn serve(
         activity: Arc::clone(&activity),
     });
     recall.keep_in(Arc::clone(&records));
+    let files = FileRelay::new(Places {
+        work: home.work(),
+        record: home.record(),
+        device: store.device()?,
+        name: here.clone(),
+    });
+    app.seeking(Arc::clone(&files) as Arc<dyn Seeking>);
     let screen = ScreenRelay::new(
         shared
             .clone()
@@ -795,6 +805,8 @@ pub(crate) async fn serve(
             eprintln!("dotori: the jobs this PC ran before it stopped stay open: {error}");
         }
         browser.link(linked.clone(), runs_job(Arc::clone(&records)));
+        files.link(linked.clone());
+        handoff.bring_files_with(Arc::clone(&files));
         handoff.link(linked.clone(), Arc::clone(&records));
         delegated.link(linked.clone());
         fleet.set_bound_logins(logins::bound_logins_of(&home));
@@ -915,6 +927,7 @@ pub(crate) async fn serve(
                 replication,
                 browser,
                 screen: Arc::clone(&screen),
+                files: Arc::clone(&files),
                 store: store.clone(),
                 seats,
                 routines: Arc::clone(&routines),

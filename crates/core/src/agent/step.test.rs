@@ -173,6 +173,7 @@ impl Harness {
             sub_session,
             outcome: SubSessionOutcome::Finished(String::from("booked")),
             session: None,
+            files: ResultFiles::default(),
         });
     }
 
@@ -1962,6 +1963,7 @@ fn sub_session_outcome_joins_the_next_call() {
         sub_session,
         outcome: SubSessionOutcome::Finished(String::from("booked")),
         session: None,
+        files: ResultFiles::default(),
     });
 
     assert!(h.cancelled().is_empty());
@@ -3055,6 +3057,7 @@ fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
         sub_session: spawned.1,
         outcome: SubSessionOutcome::Finished(String::from("fixed")),
         session: Some(String::from("s1")),
+        files: ResultFiles::default(),
     });
     assert!(
         h.effects.iter().any(|effect| matches!(

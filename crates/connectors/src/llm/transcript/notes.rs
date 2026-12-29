@@ -17,6 +17,7 @@ use super::UNSENT;
 use super::markup::body;
 use super::markup::clip;
 use super::markup::element;
+use super::markup::result;
 use super::markup::tagged;
 use super::next_note;
 
@@ -67,6 +68,7 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             spec,
             outcome,
             session,
+            files,
         } => {
             let (status, text) = sub_session_result(outcome);
             let mut attributes = vec![("title", spec.title.as_str()), ("status", status)];
@@ -74,7 +76,7 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             if session.is_some() && !job.is_empty() {
                 attributes.push(("job", job));
             }
-            tagged("sub_session", &attributes, text)
+            element("sub_session", &attributes, &result(text, &spec.id, files))
         }
         Entry::Refused(Action::Say {
             thread, content, ..

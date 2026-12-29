@@ -15,6 +15,7 @@ use crate::link::Link;
 use crate::link::Update;
 use crate::screen_link::ScreenLink;
 use crate::window::Title;
+use crate::window::attach;
 use crate::window::feed::Feed;
 use crate::window::fold::Folding;
 use crate::window::head::Head;
@@ -159,7 +160,8 @@ impl ChatView {
             drafts: Vec::new(),
             sent_files: HashMap::new(),
             looked_at: 0,
-            thumbs: HashMap::new(),
+            sent_sizes: HashSet::new(),
+            thumbs: attach::Thumbs::default(),
             spots: HashMap::new(),
             spots_looked: 0,
             home: None,
@@ -310,6 +312,11 @@ impl ChatView {
                     self.open_found_in_current_topic(picked, query, cx);
                 }
             }
+            ToWindow::SoughtFile {
+                path,
+                at,
+                elsewhere,
+            } => self.sought(path, at, elsewhere, cx),
             ToWindow::Reveal { at, topic } => self.reveal(at, topic, cx),
             ToWindow::Working { busy } => self.busy = busy,
             ToWindow::Topics {
