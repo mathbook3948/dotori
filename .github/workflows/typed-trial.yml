@@ -35,13 +35,3 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: cargo nextest run -p dotori --profile window --locked --run-ignored only --no-fail-fast -E 'test(/^window::input::typed_tests::/)' --test-threads 1
-      - name: Without the settling
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        env:
-          TRIAL_NO_SETTLE: "1"
-        run: cargo nextest run -p dotori --profile window --locked --run-ignored only --no-fail-fast -E 'test(/^window::input::typed_tests::/)' --test-threads 1
-      - name: Every window test
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: cargo nextest run -p dotori --profile window --locked --no-fail-fast

@@ -66,6 +66,10 @@ async fn press(keys: &[u8], clock: &BackgroundExecutor) {
 }
 
 fn typed(steps: &'static [Step<'static>]) -> String {
+    typed_into(0, steps)
+}
+
+fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
     let read = Rc::new(RefCell::new(String::new()));
     let kept = Rc::clone(&read);
     gpui_platform::application().run(move |cx| {
@@ -94,7 +98,7 @@ fn typed(steps: &'static [Step<'static>]) -> String {
                 clock.timer(Duration::from_millis(300)).await;
             }
             let _ = page.update(cx, |page, _, cx| {
-                *kept.borrow_mut() = page.fields[0].read(cx).text().to_owned();
+                *kept.borrow_mut() = page.fields[read_field].read(cx).text().to_owned();
             });
             cx.update(|cx| cx.quit());
         })
@@ -149,6 +153,29 @@ fn a_syllable_left_for_another_window_stays_once() {
     let text = typed(&[
         Step::Press(b"\x15TO"),
         Step::OpenWindow,
+        Step::GoTo(0),
+        Step::Press(b"FH "),
+    ]);
+    assert_eq!(text, "새로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_password_takes_plain_letters_while_korean_is_on() {
+    let text = typed_into(
+        1,
+        &[Step::Press(b"\x15TO"), Step::GoTo(1), Step::Press(b"TO1A")],
+    );
+    assert_eq!(text, "to1a");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn korean_goes_on_after_a_password_was_typed() {
+    let text = typed(&[
+        Step::Press(b"\x15TO"),
+        Step::GoTo(1),
+        Step::Press(b"TO1A"),
         Step::GoTo(0),
         Step::Press(b"FH "),
     ]);
