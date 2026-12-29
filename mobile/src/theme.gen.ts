@@ -361,6 +361,8 @@ export const tokens = {
     "field-tall": 160,
     attachment: 56,
     "attachment-file": 200,
+    "attachment-sent": 200,
+    "attachment-sent-wide": 360,
     qr: 200,
     "qr-beside": 280,
   },
