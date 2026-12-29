@@ -30,6 +30,8 @@ pub struct Tidying {
     pub changes: Vec<(String, String)>,
     /// The facts that hold only until a set time, each with that time.
     pub passes: Vec<(String, i64)>,
+    /// The facts not worth keeping, which end now unless the owner asked to remember them.
+    pub lapses: Vec<String>,
 }
 
 impl Memory {
@@ -115,12 +117,13 @@ impl Memory {
     }
 
     /// Has each fact kept in `tidying` absorb the facts listed with it, ends each older fact for
-    /// the newer one that changed it, gives the facts that pass the time they hold until, and
-    /// marks every fact in `tidied` as compared in the tidying round `round`, all in one write.
-    /// Every fact merged or changed must still hold, and an older fact must not have become true
-    /// after the newer one. A newer fact may end more than one. A fact the owner kept, or one that
-    /// would pass before it became true, gets no end. [`Self::end_passed_facts`] ends a fact once
-    /// its time passes.
+    /// the newer one that changed it, gives the facts that pass the time they hold until, ends
+    /// those that lapse, and marks every fact in `tidied` as compared in the tidying round
+    /// `round`, all in one write. Every fact merged or changed must still hold, and an older fact
+    /// must not have become true after the newer one. A newer fact may end more than one. A fact
+    /// the owner kept, or one that would pass before it became true, gets no end. Neither does one
+    /// that lapses when the owner asked to remember it or a fact it absorbed.
+    /// [`Self::end_passed_facts`] ends a fact once its time passes.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
@@ -152,6 +155,17 @@ impl Memory {
                 )
                 .map_err(fail)?;
             }
+            tx.execute(
+                "MATCH (f:Fact) WHERE f.id IN $ids AND f.valid_to_ms IS NULL \
+                 AND f.lasting IS NULL AND f.valid_from_ms < $at \
+                 AND NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact {source: 'told'}) } \
+                 SET f.ends_ms = $at, f.valid_to_ms = $at",
+                &Parameters::from([
+                    ("ids", graph::strings(&tidying.lapses)),
+                    ("at", Value::from(at)),
+                ]),
+            )
+            .map_err(fail)?;
             tx.execute(
                 "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = $round",
                 &Parameters::from([

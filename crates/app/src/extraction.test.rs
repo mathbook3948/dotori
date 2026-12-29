@@ -1480,6 +1480,42 @@ async fn a_plan_tidying_dated_ends_once_its_day_passed() {
 }
 
 #[tokio::test]
+async fn tidying_ends_a_fact_kept_before_that_is_only_about_one_piece_of_work() {
+    let mut setup = Setup::new();
+    let said = setup.owner("로고 후보 세 개는 접고 다시 찾자").await;
+    let done = setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("로고 후보 세 개는 접었다"),
+            valid_from_ms: 1_000,
+            source: FactSource::Extracted,
+            about: Vec::new(),
+            mentions: Vec::new(),
+            evidence: vec![said],
+            style: fact_style::STYLE,
+        })
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            json!({ "merges": [], "changes": [], "passes": [], "scope": "task" }).to_string()
+        } else {
+            nothing(request).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let ended = setup
+        .memory
+        .fact_detail(&done)
+        .expect("read")
+        .expect("there");
+    assert!(ended.passed && ended.fact.valid_to_ms.is_some());
+}
+
+#[tokio::test]
 async fn tidying_joins_one_person_known_under_two_names_and_puts_it_in_a_group() {
     let mut setup = Setup::new();
     let said = setup

@@ -106,6 +106,7 @@ fn a_newer_fact_ends_the_older_one_it_changed() {
             merges: Vec::new(),
             changes: vec![pair("id3", "id1")],
             passes: Vec::new(),
+            lapses: Vec::new(),
         }
     );
 }
@@ -138,8 +139,22 @@ fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() 
             merges: vec![(String::from("id1"), vec![String::from("id2")])],
             changes: vec![pair("id6", "id3")],
             passes: Vec::new(),
+            lapses: Vec::new(),
         }
     );
+}
+
+#[test]
+fn an_older_fact_that_still_says_something_else_stays() {
+    let changes = |rest: &str| {
+        let answer =
+            format!(r#"{{"changes": [{{"older": "f1", "newer": "f3", "rest": "{rest}"}}]}}"#);
+        decide(&answer, &dated(6), &[], &TimeZone::UTC)
+            .expect("read")
+            .changes
+    };
+    assert_eq!(changes("같은 팀 동료다"), []);
+    assert_eq!(changes(" "), [pair("id3", "id1")]);
 }
 
 #[test]
@@ -325,6 +340,26 @@ fn only_the_fact_compared_passes_however_many_plans_are_shown_with_it() {
         passes.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
         ["id1"]
     );
+}
+
+#[test]
+fn only_the_fact_compared_lapses_and_only_when_its_scope_is_not_kept() {
+    let lapses = |answer: &str| {
+        decide(answer, &dated(6), &[], &TimeZone::UTC)
+            .expect("read")
+            .lapses
+    };
+    for scope in ["task", "dotori"] {
+        assert_eq!(lapses(&format!(r#"{{"scope": "{scope}"}}"#)), ["id1"]);
+    }
+    for kept in [
+        r#"{"scope": "life"}"#,
+        r#"{"scope": "someday"}"#,
+        r#"{"merges": []}"#,
+        r#"{"merges": [{"keep": "f3", "same": ["f1"]}], "scope": "task"}"#,
+    ] {
+        assert!(lapses(kept).is_empty(), "{kept}");
+    }
 }
 
 fn group_cards(n: usize) -> Vec<GroupCard> {

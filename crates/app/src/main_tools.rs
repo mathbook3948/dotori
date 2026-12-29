@@ -717,7 +717,8 @@ fn add_fact_description(language: Language) -> String {
             "Keeps a fact the owner just told you, such as a birthday, a preference, or who \
              someone is. Use it right away when the owner asks you to remember something. Write \
              the fact in {language} as one sentence that reads alone, and name who or what else \
-             it is about. ",
+             it is about. Keep one thing in each fact, and call it again for another, so each can \
+             change on its own. ",
             owner_unnamed!(),
             " A rule for how you should answer is an instruction, not a fact."
         ),

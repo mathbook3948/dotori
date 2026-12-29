@@ -28,6 +28,24 @@ macro_rules! owner_unnamed {
 }
 pub(crate) use owner_unnamed;
 
+/// The scope of a fact memory keeps, among [`SCOPES`].
+pub(crate) const KEPT_SCOPE: &str = "life";
+/// What a fact may be for. Extraction keeps only those of [`KEPT_SCOPE`], and tidying ends the
+/// others it finds among the facts extraction kept before.
+pub(crate) const SCOPES: [&str; 3] = [KEPT_SCOPE, "task", "dotori"];
+
+macro_rules! scope_meaning {
+    () => {
+        "`life` for what still tells something about the owner or their life once the work talked \
+         about is over, and for plans they have for a day; `task` for what matters only to one \
+         piece of work, as it goes on or as its history, such as which mails to clear now, what \
+         was done, tried, fixed or decided against along the way, or a count from that day; \
+         `dotori` for how dotori should talk or work, such as its tone, what to call the owner, \
+         or when and where to send a briefing, which instructions and routines keep"
+    };
+}
+pub(crate) use scope_meaning;
+
 pub(crate) const TOOL: &str = "edit_facts";
 pub(crate) const AT_ONCE: u64 = 20;
 const SAID_LENGTH: usize = 300;
