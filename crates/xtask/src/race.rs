@@ -12,7 +12,8 @@
 //! itself in its first step.
 //!
 //! GitHub ends a run before it writes down why, so a run that ended without a runner and without a
-//! reason is looked at again. It counts as failed only when a job that had a runner failed.
+//! reason is looked at again, and its label is asked for again when no reason comes. It counts as
+//! failed only when a job that began its work failed.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use serde_json::json;
 
 use crate::publish::Gh;
 use crate::publish::GitHub;
+use crate::requeue::noted;
 use crate::requeue::starved;
 
 const WORKFLOW: &str = "mac.yml";
@@ -33,6 +35,7 @@ const STOP_TRIES: u32 = 6;
 const STOP_AGAIN_AFTER: Duration = Duration::from_secs(10);
 const GIVES_UP_AFTER: Duration = Duration::from_hours(4);
 const UNEXPLAINED_LOOKS: u32 = 5;
+const SOMEONE_CANCELLED_IT: &str = "was canceled by";
 
 /// How a race that ended for want of a runner says so, which `xtask requeue` reads.
 pub const NO_RUNNER_CAME: &str = "no runner came for any label";
@@ -164,25 +167,45 @@ fn standing(github: &mut impl GitHub, repo: &str, run: &Value) -> Result<Standin
             Standing::Waiting
         });
     }
-    let ended_as = |conclusions: &[&str]| {
-        jobs.iter().filter(on_a_runner).any(|job| {
-            job["conclusion"]
-                .as_str()
-                .is_some_and(|ended| conclusions.contains(&ended))
+    let began: Vec<&Value> = jobs
+        .iter()
+        .filter(|job| {
+            on_a_runner(job)
+                || job["steps"]
+                    .as_array()
+                    .is_some_and(|steps| !steps.is_empty())
         })
-    };
-    if ended_as(&["failure", "timed_out"]) {
+        .collect();
+    let ended_as = |conclusion: &str| began.iter().any(|job| job["conclusion"] == conclusion);
+    if ended_as("failure") || ended_as("timed_out") {
         return Ok(Standing::Failed);
     }
-    if ended_as(&["cancelled"]) {
+    if run["conclusion"] == "success" {
+        let worked = jobs
+            .iter()
+            .filter(on_a_runner)
+            .any(|job| job["conclusion"] == "success");
+        return Ok(if worked {
+            Standing::Passed
+        } else {
+            Standing::Failed
+        });
+    }
+    if began.iter().any(|job| job["conclusion"].is_null()) {
+        return Ok(Standing::Working);
+    }
+    if ended_as("cancelled") {
         return Ok(Standing::Cancelled);
     }
-    if run["conclusion"] == "success" && ended_as(&["success"]) {
-        return Ok(Standing::Passed);
+    if !began.is_empty() {
+        return Ok(Standing::Failed);
     }
     for job in jobs {
         if starved(github, repo, job)? {
             return Ok(Standing::Starved);
+        }
+        if job["conclusion"] == "cancelled" && noted(github, repo, job, SOMEONE_CANCELLED_IT)? {
+            return Ok(Standing::Cancelled);
         }
     }
     Ok(Standing::Unexplained)
@@ -232,7 +255,7 @@ pub fn race(
         pause(rest);
         waited += rest;
         late.retain(|run| !cancel(github, &race.repo, *run));
-        let seen = match standings(github, &race.repo, &tickets) {
+        let mut seen = match standings(github, &race.repo, &tickets) {
             Ok(seen) => seen,
             Err(error) => {
                 unanswered += 1;
@@ -244,23 +267,14 @@ pub fn race(
             }
         };
         unanswered = 0;
-        let answered = seen.iter().any(|standing| {
-            matches!(
-                standing,
-                Standing::Working | Standing::Passed | Standing::Failed
-            )
-        });
-        for (ticket, standing) in tickets.iter_mut().zip(&seen) {
+        for (ticket, standing) in tickets.iter_mut().zip(&mut seen) {
             if *standing != Standing::Unexplained {
                 ticket.unexplained = 0;
                 continue;
             }
             ticket.unexplained += 1;
-            if ticket.unexplained >= UNEXPLAINED_LOOKS && !answered {
-                return Err(format!(
-                    "run {} ended without a runner, and GitHub does not say that none came",
-                    ticket.run
-                ));
+            if ticket.unexplained >= UNEXPLAINED_LOOKS {
+                *standing = Standing::Starved;
             }
         }
         if !kept

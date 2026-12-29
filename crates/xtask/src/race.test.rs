@@ -50,7 +50,7 @@ impl GitHub for Fake {
                         "unmanned" | "works" => ("in_progress", Value::Null),
                         "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
-                        "starves as failed" | "unexplained" => ("completed", json!("failure")),
+                        "starves as failed" | "unexplained" | "fails unnamed" | "unwritten" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
                     json!({"id": run, "status": status, "conclusion": conclusion, "display_title": if run == 4 { "build on x for 5-1" } else { "check on x for 5-1" }})
@@ -75,7 +75,8 @@ impl GitHub for Fake {
         }
         if path.ends_with("/jobs") {
             let (conclusion, runner) = match self.shown(run) {
-                "works" => (Value::Null, 7),
+                "works" | "unwritten" => (Value::Null, 7),
+                "fails unnamed" => (json!("failure"), 0),
                 "unmanned" => (Value::Null, 0),
                 "skipped" => (json!("skipped"), 0),
                 "starves" | "starves as failed" | "dropped" | "unexplained" => {
@@ -83,14 +84,21 @@ impl GitHub for Fake {
                 }
                 ended => (json!(ended), 7),
             };
+            let steps = if self.shown(run) == "fails unnamed" {
+                json!([{"name": "Set up job"}])
+            } else {
+                json!([])
+            };
             return Ok(
-                json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner}]}),
+                json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner, "steps": steps}]}),
             );
         }
         Ok(if self.shown(run).starts_with("starves") {
             json!([{"message": NO_RUNNER}])
+        } else if self.shown(run) == "unexplained" {
+            json!([])
         } else {
-            json!([{"message": "The operation was canceled."}])
+            json!([{"message": "The run was canceled by @someone."}])
         })
     }
 
@@ -214,20 +222,35 @@ fn a_run_that_ended_before_github_wrote_down_why_does_not_end_the_race() {
 }
 
 #[test]
-fn a_run_github_never_explains_ends_the_race_without_passing() {
-    let mut github = Fake::new(&[(1, &["unexplained"]), (2, &["waits"])]);
+fn a_run_github_never_explains_is_asked_for_again_while_the_others_wait() {
+    let mut github = Fake::new(&[
+        (1, &["unexplained"]),
+        (2, &["waits"]),
+        (
+            3,
+            &[
+                "waits", "waits", "waits", "waits", "waits", "works", "success",
+            ],
+        ),
+    ]);
 
-    assert!(ran(&mut github).is_err_and(|error| error.contains("does not say that none came")));
+    assert_eq!(ran(&mut github), finished("one", 3, true));
+    assert_eq!(github.started, ["one", "two", "one"]);
+    assert_eq!(github.cancelled, [2]);
 }
 
 #[test]
-fn a_runner_that_comes_at_the_last_look_wins_over_an_unexplained_run() {
-    let mut github = Fake::new(&[
-        (1, &["unexplained"]),
-        (2, &["waits", "waits", "waits", "waits", "works", "success"]),
-    ]);
+fn a_run_whose_steps_began_is_judged_by_them_though_no_runner_is_named() {
+    let mut failed = Fake::new(&[(1, &["fails unnamed"]), (2, &["waits"])]);
 
-    assert_eq!(ran(&mut github), finished("two", 2, true));
+    assert_eq!(ran(&mut failed), finished("one", 1, false));
+}
+
+#[test]
+fn a_run_whose_job_is_still_being_written_down_is_looked_at_again() {
+    let mut github = Fake::new(&[(1, &["works", "unwritten", "failure"]), (2, &["waits"])]);
+
+    assert_eq!(ran(&mut github), finished("one", 1, false));
 }
 
 #[test]
@@ -265,7 +288,7 @@ fn a_run_in_progress_without_a_runner_is_not_kept() {
 fn a_run_that_skipped_its_work_does_not_pass() {
     let mut github = Fake::new(&[(1, &["skipped"]), (2, &["waits"])]);
 
-    assert!(ran(&mut github).is_err());
+    assert_eq!(ran(&mut github), finished("one", 1, false));
 }
 
 #[test]

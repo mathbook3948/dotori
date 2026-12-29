@@ -42,10 +42,12 @@ impl Fake {
         self.job("cancelled", None)
     }
 
-    fn lost_race(mut self) -> Self {
+    fn lost_race(mut self, name: &str) -> Self {
         let id = self.jobs.len() as u64 + 1;
         self.lost_race.push(id);
-        self.job("failure", Some(3))
+        let mut run = self.job("failure", Some(3));
+        run.jobs[id as usize - 1]["name"] = json!(name);
+        run
     }
 }
 
@@ -135,8 +137,12 @@ fn a_real_failure_is_not_started_again_even_beside_a_starved_job() {
 
 #[test]
 fn a_race_no_runner_came_to_is_started_again_but_not_beside_a_real_failure() {
-    let mut alone = Fake::starved_at(SOON).job("success", Some(3)).lost_race();
-    let mut beside = Fake::starved_at(SOON).lost_race().job("failure", Some(3));
+    let mut alone = Fake::starved_at(SOON)
+        .job("success", Some(3))
+        .lost_race(RACING_JOBS[0]);
+    let mut beside = Fake::starved_at(SOON)
+        .lost_race(RACING_JOBS[0])
+        .job("failure", Some(3));
 
     assert_eq!(requeue(&mut alone, REPO, RUN), Ok(Outcome::Requeued));
     assert_eq!(
@@ -144,6 +150,16 @@ fn a_race_no_runner_came_to_is_started_again_but_not_beside_a_real_failure() {
         Ok(Outcome::SomethingElseFailed)
     );
     assert_eq!(beside.started_again, 0);
+}
+
+#[test]
+fn a_job_that_does_not_race_is_not_started_again_for_printing_the_races_note() {
+    let mut github = Fake::starved_at(SOON).lost_race("check (ubuntu-latest)");
+
+    assert_eq!(
+        requeue(&mut github, REPO, RUN),
+        Ok(Outcome::SomethingElseFailed)
+    );
 }
 
 #[test]
