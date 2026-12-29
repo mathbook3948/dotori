@@ -13,12 +13,16 @@
 //! run, and a fork's branch cannot be told from here. A job that waits on another run asks the same
 //! question through `xtask starved`, so it keeps waiting for exactly the runs that are started
 //! again.
+//!
+//! A job that asks for several runners through `xtask race` has a runner of its own, so it fails
+//! when none of them came and says so in a note. Such a job counts as one no runner took.
 
 use serde_json::Value;
 use serde_json::json;
 
 use crate::publish::Gh;
 use crate::publish::GitHub;
+use crate::race::NO_RUNNER_CAME;
 
 const NO_RUNNER_TOOK_IT: &str = "was not acquired by Runner";
 const GIVES_UP_AFTER_HOURS: u64 = 12;
@@ -68,6 +72,14 @@ pub fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool
     if job["conclusion"] != "cancelled" || job["runner_id"].as_u64().is_some_and(|id| id != 0) {
         return Ok(false);
     }
+    noted(github, repo, job, NO_RUNNER_TOOK_IT)
+}
+
+fn lost_its_race(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool, String> {
+    Ok(job["conclusion"] == "failure" && noted(github, repo, job, NO_RUNNER_CAME)?)
+}
+
+fn noted(github: &mut impl GitHub, repo: &str, job: &Value, reason: &str) -> Result<bool, String> {
     let id = job["id"]
         .as_u64()
         .ok_or_else(|| format!("a job has no id: {job}"))?;
@@ -78,7 +90,7 @@ pub fn starved(github: &mut impl GitHub, repo: &str, job: &Value) -> Result<bool
     Ok(notes.iter().any(|note| {
         note["message"]
             .as_str()
-            .is_some_and(|message| message.contains(NO_RUNNER_TOOK_IT))
+            .is_some_and(|message| message.contains(reason))
     }))
 }
 
@@ -101,7 +113,7 @@ pub fn judge(github: &mut impl GitHub, repo: &str, run: u64) -> Result<Outcome, 
         if job["name"] == GATE_JOB && job["conclusion"] == "failure" {
             continue;
         }
-        if !starved(github, repo, job)? {
+        if !starved(github, repo, job)? && !lost_its_race(github, repo, job)? {
             return Ok(Outcome::SomethingElseFailed);
         }
         last_starved = last_starved.max(Some(moment(&job["completed_at"])?));

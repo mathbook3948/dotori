@@ -50,7 +50,7 @@ impl GitHub for Fake {
                         "unmanned" | "works" => ("in_progress", Value::Null),
                         "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
-                        "starves as failed" => ("completed", json!("failure")),
+                        "starves as failed" | "unexplained" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
                     json!({"id": run, "status": status, "conclusion": conclusion, "display_title": if run == 4 { "build on x for 5-1" } else { "check on x for 5-1" }})
@@ -78,7 +78,9 @@ impl GitHub for Fake {
                 "works" => (Value::Null, 7),
                 "unmanned" => (Value::Null, 0),
                 "skipped" => (json!("skipped"), 0),
-                "starves" | "starves as failed" | "dropped" => (json!("cancelled"), 0),
+                "starves" | "starves as failed" | "dropped" | "unexplained" => {
+                    (json!("cancelled"), 0)
+                }
                 ended => (json!(ended), 7),
             };
             return Ok(
@@ -200,6 +202,35 @@ fn a_run_that_failed_only_for_want_of_a_runner_is_asked_again() {
 }
 
 #[test]
+fn a_run_that_ended_before_github_wrote_down_why_does_not_end_the_race() {
+    let mut github = Fake::new(&[
+        (1, &["waits", "works", "success"]),
+        (2, &["unexplained", "starves as failed"]),
+        (3, &["waits"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("one", 1, true));
+    assert_eq!(github.cancelled, [2]);
+}
+
+#[test]
+fn a_run_github_never_explains_ends_the_race_without_passing() {
+    let mut github = Fake::new(&[(1, &["unexplained"]), (2, &["waits"])]);
+
+    assert!(ran(&mut github).is_err_and(|error| error.contains("does not say that none came")));
+}
+
+#[test]
+fn a_runner_that_comes_at_the_last_look_wins_over_an_unexplained_run() {
+    let mut github = Fake::new(&[
+        (1, &["unexplained"]),
+        (2, &["waits", "waits", "waits", "waits", "works", "success"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("two", 2, true));
+}
+
+#[test]
 fn nothing_passes_when_a_person_cancels_a_run() {
     let mut waiting = Fake::new(&[(1, &["waits", "dropped"]), (2, &["waits"])]);
     let mut working = Fake::new(&[(1, &["works", "dropped"]), (2, &["waits"])]);
@@ -234,7 +265,7 @@ fn a_run_in_progress_without_a_runner_is_not_kept() {
 fn a_run_that_skipped_its_work_does_not_pass() {
     let mut github = Fake::new(&[(1, &["skipped"]), (2, &["waits"])]);
 
-    assert_eq!(ran(&mut github), finished("one", 1, false));
+    assert!(ran(&mut github).is_err());
 }
 
 #[test]
@@ -254,7 +285,7 @@ fn a_race_no_runner_joins_ends() {
 
     assert_eq!(
         ran(&mut github),
-        Err("no runner came in 4 hours".to_owned())
+        Err(format!("{NO_RUNNER_CAME} in 4 hours"))
     );
 }
 
