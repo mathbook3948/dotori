@@ -854,7 +854,7 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
         assert!(
             grew < 3.0 * LONGER as f64,
             "a line {LONGER} times as long took {grew:.1} times as long: {}",
-            &short.chars().take(30).collect::<String>()
+            short.chars().take(30).collect::<String>()
         );
     }
 }
