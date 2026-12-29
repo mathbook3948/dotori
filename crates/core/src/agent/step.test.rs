@@ -3498,3 +3498,33 @@ fn a_model_that_asked_the_owner_waits_for_the_answer_even_with_more_to_say() {
 
     assert!(h.model_calls().is_empty());
 }
+
+#[test]
+fn a_model_that_never_says_it_is_done_is_stopped_until_it_hears_something() {
+    let mut h = Harness::new();
+    for text in ["hello", "still there?"] {
+        h.owner_says(text);
+        let thread = h.thread_of(text);
+        let mut replies = 0;
+        while !h.model_calls().is_empty() {
+            h.model_says_there_is_more(vec![say(thread, "and")]);
+            replies += 1;
+            assert!(replies < 50, "it goes on for ever");
+        }
+        assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
+    }
+    assert!(h.restarted().model_calls().is_empty(), "nothing is owed");
+}
+
+#[test]
+fn a_model_whose_calls_are_always_turned_down_is_stopped() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    let mut replies = 0;
+    while !h.model_calls().is_empty() {
+        h.model_says_there_is_more(Vec::new());
+        replies += 1;
+        assert!(replies < 50, "it goes on for ever");
+    }
+    assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
+}

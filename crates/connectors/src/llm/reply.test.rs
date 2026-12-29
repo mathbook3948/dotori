@@ -278,9 +278,14 @@ fn the_last_say_tells_whether_more_is_to_come() {
 
 #[test]
 fn a_model_whose_call_was_turned_down_is_called_again_to_make_it_right() {
+    assert!(decide(vec![call("a", SAY, r#"{"text":"hi","done":true}"#)]).more);
+}
+
+#[test]
+fn words_from_a_model_that_leaves_done_out_go_out_and_end_its_turn() {
     let decided = decide(vec![call("a", SAY, r#"{"thread":1,"text":"hi"}"#)]);
 
-    assert!(decided.actions.is_empty());
-    assert!(decided.rejected[0].detail.contains("done"));
-    assert!(decided.more);
+    assert_eq!(decided.actions.len(), 1);
+    assert!(decided.rejected.is_empty());
+    assert!(!decided.more);
 }

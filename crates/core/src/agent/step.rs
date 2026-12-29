@@ -53,6 +53,8 @@ use crate::tool::ToolOutput;
 
 use crate::agent::state::TopicState;
 
+const MOST_TIMES_GOING_ON: usize = 8;
+
 /// The whole agent behavior as a pure transition. No I/O, no clock, no tasks.
 /// A stale or duplicate result matches no id and is ignored.
 pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
@@ -307,7 +309,9 @@ fn run_reply(
         }
     }
     let calls = reply.actions.iter().any(|action| called(action).is_some());
-    let more = reply.more && !calls;
+    let more = reply.more
+        && !calls
+        && !went_on_enough_since_it_heard(&state.topic_mut(topic).conversation);
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
@@ -346,6 +350,21 @@ fn run_reply(
         effects.extend(summarize(state, topic, Reason::Full));
     }
     effects
+}
+
+fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
+    conversation
+        .iter()
+        .rev()
+        .take_while(|entry| {
+            !matches!(
+                entry,
+                Entry::Heard { .. } | Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. }
+            )
+        })
+        .filter(|entry| matches!(entry, Entry::Acted { more: true, .. }))
+        .count()
+        >= MOST_TIMES_GOING_ON
 }
 
 fn worth_asking(conversation: &[Entry], text: &str) -> bool {

@@ -61,7 +61,7 @@ struct SayInput {
     files: Vec<String>,
     #[serde(default)]
     privately: bool,
-    done: bool,
+    done: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -106,7 +106,7 @@ fn action_of(call: &Use) -> Result<Asked, String> {
     let action = match call.name.as_str() {
         SAY => {
             let input: SayInput = parse(&call.input)?;
-            more = Some(!input.done);
+            more = Some(input.done == Some(false));
             if input.files.len() > MAX_FILES {
                 return Err(format!("send at most {MAX_FILES} files at once"));
             }
