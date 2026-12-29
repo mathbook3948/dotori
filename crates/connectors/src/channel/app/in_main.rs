@@ -78,6 +78,19 @@ fn from(topic: &TopicMeta, line: ToWindow) -> ToWindow {
     }
 }
 
+/// Whether the card `event` brings the words `before` it into the default conversation, which did
+/// not show them on their own.
+pub(super) fn brings(before: &ToWindow, event: &ToWindow) -> bool {
+    matches!(event, ToWindow::Ask { .. } | ToWindow::Form { .. })
+        && matches!(
+            before,
+            ToWindow::Reply {
+                before_card: false,
+                ..
+            }
+        )
+}
+
 /// The lines the default conversation shows once `topic` shows `event` after `before`, the line
 /// it showed last.
 pub(super) fn lines(
@@ -89,12 +102,8 @@ pub(super) fn lines(
     if matches!(before, Some(ToWindow::ModelFailed { .. })) && *event != ToWindow::Retried {
         lines.push(from(topic, ToWindow::Retried));
     }
-    if matches!(event, ToWindow::Ask { .. } | ToWindow::Form { .. })
-        && let Some(
-            words @ ToWindow::Reply {
-                before_card: false, ..
-            },
-        ) = before
+    if let Some(words) = before
+        && brings(words, event)
     {
         lines.push(from(topic, words.clone()));
     }

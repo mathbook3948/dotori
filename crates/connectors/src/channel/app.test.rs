@@ -3623,7 +3623,7 @@ async fn a_failed_topic_that_goes_on_takes_its_failure_out_of_the_default_conver
 }
 
 #[tokio::test]
-async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
+async fn a_card_leaves_a_dot_on_the_default_conversation_only_and_none_once_seen() {
     let (channel, address, _inbox) = start().await;
     channel.set_topics(vec![travel()]);
     let mut window = Window::open(&address).await;
@@ -3631,24 +3631,63 @@ async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
     let mut watched = channel.watched();
     becomes(&mut watched, true).await;
     channel.hub.publish(Some(String::from("t1")), &asks(7, 1));
-    assert!(
-        !channel
-            .hub
-            .topics_state()
-            .unread
-            .contains(&Some(String::from("t1")))
-    );
+    assert_eq!(dots(&channel), (false, false));
 
     say_watched(&mut window, false).await;
     becomes(&mut watched, false).await;
     channel.hub.publish(Some(String::from("t1")), &asks(8, 2));
-    assert!(
-        channel
-            .hub
-            .topics_state()
-            .unread
-            .contains(&Some(String::from("t1")))
+    assert_eq!(dots(&channel), (true, false));
+
+    say_watched(&mut window, true).await;
+    becomes(&mut watched, true).await;
+    assert_eq!(dots(&channel), (false, false));
+}
+
+fn dots(channel: &AppChannel) -> (bool, bool) {
+    let state = channel.hub.topics_state();
+    (state.unread.dots(None), state.unread.dots(Some("t1")))
+}
+
+#[tokio::test]
+async fn words_only_a_topic_shows_leave_a_dot_there_until_a_card_brings_them_along() {
+    let (channel, _address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let topic = Some(String::from("t1"));
+    channel
+        .hub
+        .publish(topic.clone(), &says("항공권을 봤어요", 1, false));
+    assert_eq!(dots(&channel), (false, true));
+
+    channel.hub.publish(topic.clone(), &asks(7, 2));
+    assert_eq!(dots(&channel), (true, false));
+
+    channel
+        .hub
+        .publish(topic.clone(), &says("호텔도 봤어요", 3, false));
+    channel
+        .hub
+        .publish(topic.clone(), &says("이 호텔로 할까요?", 4, false));
+    channel.hub.publish(topic, &asks(8, 5));
+    assert_eq!(
+        dots(&channel),
+        (true, true),
+        "the first words show nowhere else"
     );
+}
+
+#[tokio::test]
+async fn an_answer_seen_in_its_topic_leaves_no_dot_on_the_default_conversation() {
+    let (channel, _address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    channel.hub.publish(
+        Some(String::from("t1")),
+        &answers_the_default("비행기를 예약했어요", 1),
+    );
+    assert_eq!(dots(&channel), (true, false));
+
+    channel.hub.watch(1, true, Some(String::from("t1")));
+
+    assert_eq!(dots(&channel), (false, false));
 }
 
 fn answers_the_default(text: &str, at: i64) -> ToWindow {
@@ -3696,7 +3735,5 @@ async fn an_answer_nobody_saw_leaves_its_dot_on_the_default_conversation() {
         &answers_the_default("비행기를 예약했어요", 1),
     );
 
-    let state = channel.hub.topics_state();
-    assert!(state.unread.contains(&None));
-    assert!(!state.unread.contains(&Some(String::from("t1"))));
+    assert_eq!(dots(&channel), (true, false));
 }
