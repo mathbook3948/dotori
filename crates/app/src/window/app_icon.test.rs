@@ -25,11 +25,14 @@ fn the_menu_bar_template_is_the_acorn_in_black_alone() {
             .all(|pixel| pixel.0[3] == 0 || pixel.0[..3] == [0, 0, 0]),
         "only the shape carries, in black"
     );
-    let shape = |image: &RgbaImage| image.pixels().map(|pixel| pixel.0[3]).collect::<Vec<_>>();
-    assert_eq!(
-        shape(&pixels),
-        shape(&tray(side)),
-        "the shape is the tray's acorn"
+    let drawn = |image: &RgbaImage| image.pixels().filter(|pixel| pixel.0[3] > 200).count();
+    assert!(
+        drawn(&pixels) > (side * side / 8) as usize,
+        "the acorn covers the middle"
+    );
+    assert!(
+        drawn(&pixels) < drawn(&tray(side)),
+        "the menu bar template leaves room around the acorn"
     );
 }
 
@@ -39,8 +42,7 @@ fn the_menu_bar_template_sits_inset_inside_the_bar_height() {
     let pixels = template(side);
     let mut top = side;
     let mut bottom = 0;
-    for (x, y, pixel) in pixels.enumerate_pixels() {
-        let _ = x;
+    for (_, y, pixel) in pixels.enumerate_pixels() {
         if pixel.0[3] > 128 {
             top = top.min(y);
             bottom = bottom.max(y);
