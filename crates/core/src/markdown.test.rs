@@ -808,7 +808,7 @@ fn a_host_with_letters_that_pass_for_latin_ones_is_no_link() {
 
 #[test]
 fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
-    const TIMES: usize = 20_000;
+    const TIMES: usize = 100_000;
     let started = std::time::Instant::now();
     for (head, again) in [
         ("https://a.b/", ")"),
@@ -821,6 +821,11 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
     ] {
         words(&format!("{head}{}", again.repeat(TIMES)));
     }
+    words(&format!(
+        "{}://{}",
+        "[".repeat(TIMES),
+        "](https://a.b)".repeat(TIMES)
+    ));
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
 
