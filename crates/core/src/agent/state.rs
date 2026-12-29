@@ -26,6 +26,7 @@ use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::runtime::Wiring;
 use crate::sub_session::CUT_OFF;
+use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::sub_session::open_here;
@@ -148,6 +149,7 @@ impl AgentState {
                     spec,
                     outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                     session: None,
+                    files: ResultFiles::default(),
                 });
             }
             state.topics.insert(topic, ts);

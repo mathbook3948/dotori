@@ -1,9 +1,11 @@
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
+use dotori_core::message::Content;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use rusqlite::Connection;
@@ -292,6 +294,49 @@ impl Past {
         Ok(None)
     }
 
+    /// Whether the file at `path` went with something the owner or dotori said from the PC whose
+    /// records name it `device` and that the owner calls `name`. Two PCs can have one name, so a
+    /// file told apart by it alone must also still have the size and the time it was sent with,
+    /// which `now` gives as it is on this PC.
+    pub fn sent_from(
+        &self,
+        device: &str,
+        name: &str,
+        path: &str,
+        now: (u64, u64),
+    ) -> Result<bool, RecordError> {
+        let written = serde_json::to_string(path).map_err(fail)?;
+        for year in self.years.iter().rev() {
+            let mut query = year
+                .prepare_cached(
+                    "SELECT line, device FROM records \
+                     WHERE kind IN ('heard', 'acted') AND instr(line, ?1) > 0",
+                )
+                .map_err(fail)?;
+            let mut rows = query.query([&written]).map_err(fail)?;
+            while let Some(row) = rows.next().map_err(fail)? {
+                let line = row.get_ref(0).map_err(fail)?.as_str().map_err(fail)?;
+                let here = row.get_ref(1).map_err(fail)?.as_str().map_err(fail)? == device;
+                let Ok(record) = parse(line) else {
+                    continue;
+                };
+                let sent = sent_files(&record.entry)
+                    .into_iter()
+                    .flat_map(Content::attachments)
+                    .any(|file| {
+                        file.path == path
+                            && file.pc.as_deref().map_or(here, |pc| {
+                                pc == name && (file.size, file.modified_ms) == now
+                            })
+                    });
+                if sent {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// What dotori said in `said` that never reached its channel, as the thread and the words.
     pub fn undelivered(&self, said: &Numbered) -> Result<Vec<(ThreadRef, String)>, RecordError> {
         let until = said
@@ -328,6 +373,20 @@ impl Past {
             }
         }
         Ok(found)
+    }
+}
+
+fn sent_files(entry: &Entry) -> Vec<&Content> {
+    match entry {
+        Entry::Heard { message, .. } => vec![&message.content],
+        Entry::Acted { actions, .. } => actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Say { content, .. } => Some(content),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

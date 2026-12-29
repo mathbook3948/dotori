@@ -16,7 +16,6 @@ use gpui::Element;
 use gpui::ElementId;
 use gpui::GlobalElementId;
 use gpui::InspectorElementId;
-use gpui::IntoElement;
 use gpui::LayoutId;
 use gpui::Pixels;
 use gpui::Refineable;
@@ -98,14 +97,6 @@ impl ParentElement for Spaced {
     }
 }
 
-impl IntoElement for Spaced {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Spaced {
     type RequestLayoutState = (Option<LayoutId>, <Div as Element>::RequestLayoutState);
     type PrepaintState = (gpui::Bounds<Pixels>, <Div as Element>::PrepaintState);
@@ -126,7 +117,7 @@ impl Element for Spaced {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         if let Some(apply) = self.apply {
-            let own = self.div.style().text.clone().unwrap_or_default();
+            let own = self.div.style().text.clone();
             let width = width(window, &own);
             apply(self.div.style(), width);
         }

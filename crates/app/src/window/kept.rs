@@ -492,9 +492,9 @@ impl Render for KeptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.ask {
             Some(ask) if !ask.focus_handle().contains_focused(window, cx) => {
-                window.focus(&ask.focus_handle())
+                window.focus(&ask.focus_handle(), cx)
             }
-            None if !self.focus.contains_focused(window, cx) => window.focus(&self.focus),
+            None if !self.focus.contains_focused(window, cx) => window.focus(&self.focus, cx),
             _ => {}
         }
         let theme = Theme::of(window);
@@ -537,7 +537,7 @@ impl Render for KeptView {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|view, _, window, _| window.focus(&view.focus)),
+                cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
             )
             .children(nav)
             .child(

@@ -223,7 +223,8 @@ pub(crate) fn work_env(agent: CodingAgent) -> Vec<(&'static str, OsString)> {
     }
 }
 
-/// The arguments that start `agent` to work on a job with `system` added to its instructions.
+/// The arguments that start `agent` to work on a job with `system` added to its instructions and
+/// `outbox` as one more folder it may write in.
 pub(crate) fn work_arguments(
     agent: CodingAgent,
     system: &str,
@@ -231,6 +232,7 @@ pub(crate) fn work_arguments(
     model: Option<&str>,
     resume: Option<&str>,
     skip_permissions: bool,
+    outbox: &Path,
 ) -> Vec<String> {
     let mut arguments: Vec<String> = Vec::new();
     match agent {
@@ -263,6 +265,7 @@ pub(crate) fn work_arguments(
                 ]
                 .map(String::from),
             );
+            arguments.push(format!("--add-dir={}", outbox.display()));
             if let Some(session) = resume {
                 arguments.push(format!("--resume={session}"));
             }
@@ -302,6 +305,7 @@ pub(crate) fn work_arguments(
                 "auto_edit"
             };
             arguments.extend(["--acp", "--approval-mode", approval].map(String::from));
+            arguments.push(format!("--include-directories={}", outbox.display()));
             if let Some(model) = model {
                 arguments.push(String::from("--model"));
                 arguments.push(model.to_owned());

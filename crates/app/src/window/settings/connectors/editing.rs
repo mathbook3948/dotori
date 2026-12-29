@@ -45,7 +45,7 @@ impl SettingsView {
         self.connector_picking = true;
         self.connector_search
             .update(cx, |input, cx| input.set_text("", cx));
-        window.focus(&self.connector_search.focus_handle(cx));
+        window.focus(&self.connector_search.focus_handle(cx), cx);
         cx.notify();
     }
 

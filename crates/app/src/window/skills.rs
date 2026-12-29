@@ -532,7 +532,7 @@ impl Render for SkillsView {
             && std::mem::take(&mut detail.focus_edit)
             && let Some(edit) = &detail.edit
         {
-            window.focus(&edit.field.focus_handle(cx));
+            window.focus(&edit.field.focus_handle(cx), cx);
             cx.notify();
         }
         let failed = self.failed.clone().map(|failed| {

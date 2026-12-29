@@ -10,6 +10,8 @@ use gpui::UTF16Selection;
 use gpui::Window;
 use gpui::point;
 
+use crate::window::compose;
+
 use super::Change;
 use super::DOT;
 use super::Held;
@@ -70,7 +72,8 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.locked || self.refuses(new_text) {
+        let late = compose::came_late(new_text, cx);
+        if self.locked || self.refuses(new_text) || (late && self.marked_range.is_none()) {
             return;
         }
         let range = range_utf16
@@ -97,6 +100,7 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        compose::came_late(new_text, cx);
         if self.locked {
             return;
         }
@@ -131,6 +135,10 @@ impl EntityInputHandler for TextInput {
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
 
         cx.notify();
+    }
+
+    fn accepts_text_input(&self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
+        !self.masked
     }
 
     fn bounds_for_range(

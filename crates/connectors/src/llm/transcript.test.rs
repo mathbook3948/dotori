@@ -1178,6 +1178,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
             },
             outcome: SubSessionOutcome::Finished(String::from("All good.")),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         },
         summarized("move it to 3pm & tell Mina", "old"),
     ];
@@ -1243,6 +1244,7 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
             },
             outcome: SubSessionOutcome::Failed(long.clone()),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         },
     ];
 
@@ -1711,6 +1713,7 @@ fn delegate_returns_its_job_id_and_a_stopped_job_marks_status_stopped() {
             spec,
             outcome: SubSessionOutcome::Stopped(String::from("Stopped on request.")),
             session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
         },
     ];
 
@@ -1752,6 +1755,41 @@ fn delegate_returns_its_job_id_and_a_stopped_job_marks_status_stopped() {
             && !stopped_note.contains("job="),
         "{stopped_note}"
     );
+}
+
+#[test]
+fn files_a_sub_session_left_are_named_by_where_this_pc_keeps_them() {
+    let work = crate::attachment::test_work();
+    let entry = Entry::SubSessionReturned {
+        spec: SubSessionSpec {
+            id: String::from("job-1"),
+            title: String::from("Prototype"),
+            ..SubSessionSpec::default()
+        },
+        outcome: SubSessionOutcome::Finished(String::from("Built it.")),
+        session: None,
+        files: dotori_core::sub_session::ResultFiles {
+            kept: vec![dotori_core::sub_session::ResultFile {
+                name: String::from("shot.png"),
+                size: 9,
+            }],
+            missed: vec![dotori_core::message::Missed {
+                name: String::from("app.zip"),
+                size: None,
+                reason: String::from("too large"),
+            }],
+        },
+    };
+
+    let shown = notes::note(&entry, &TimeZone::UTC);
+
+    let path = work.join("received").join("job-1").join("shot.png");
+    assert!(
+        shown.contains(&format!("<file path=\"{}\" bytes=\"9\"/>", path.display())),
+        "{shown}"
+    );
+    assert!(shown.contains("<file_not_received name=\"app.zip\" reason=\"too large\"/>"));
+    assert!(shown.contains("The owner has not seen these files."));
 }
 
 #[test]

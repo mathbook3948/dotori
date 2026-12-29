@@ -78,7 +78,7 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 
 fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selector: &'static str) {
     view.update(cx, |view, _| {
-        let end = view.scroll.max_offset().height;
+        let end = view.scroll.max_offset().y;
         view.scroll.set_offset(gpui::point(px(0.), -end));
     });
     cx.update(|window, _| window.refresh());
@@ -105,13 +105,13 @@ fn type_and_leave(
     cx.update(|window, cx| {
         window.activate_window();
         let input = field(view.read(cx), cx);
-        window.focus(&input.focus_handle(cx));
+        window.focus(&input.focus_handle(cx), cx);
         input.update(cx, |input, cx| input.set_text(text, cx));
         window.refresh();
     });
     cx.run_until_parked();
-    cx.update(|window, _| {
-        window.blur();
+    cx.update(|window, cx| {
+        window.blur(cx);
         window.refresh();
     });
     cx.run_until_parked();
@@ -1636,7 +1636,7 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
     click(cx, "next");
     assert!(view.read_with(cx, |view, _| view.checking()));
     view.update_in(cx, |view, window, cx| {
-        window.focus(&view.api_key.focus_handle(cx))
+        window.focus(&view.api_key.focus_handle(cx), cx)
     });
     cx.simulate_input("-typed");
     assert_eq!(
@@ -2823,8 +2823,8 @@ fn a_model_the_server_does_not_list_is_typed_beside_the_ones_it_does(cx: &mut Te
         cx.simulate_input("-tuned");
         click(cx, "summary-model-picker-text");
         cx.simulate_input("tiny");
-        cx.update(|window, _| {
-            window.blur();
+        cx.update(|window, cx| {
+            window.blur(cx);
             window.refresh();
         });
         cx.run_until_parked();
@@ -3161,7 +3161,7 @@ fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut 
 fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("zone-keys", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|cx| cx.bind_keys(crate::window::input::bindings(cx)));
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
     cx.run_until_parked();
@@ -3200,7 +3200,7 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
 fn enter_after_a_search_picks_the_first_time_zone_found(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("zone-first", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
-    cx.update(|cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|cx| cx.bind_keys(crate::window::input::bindings(cx)));
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
     cx.run_until_parked();
@@ -5016,14 +5016,14 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
-        assert_eq!(max.height, px(0.), "scroll at {width}");
+        assert_eq!(max.y, px(0.), "scroll at {width}");
     }
     click(cx, "connector-kind-program");
     for width in [880., 720.] {
         cx.simulate_resize(gpui::size(px(width), px(640.)));
         cx.run_until_parked();
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
-        assert_eq!(max.height, px(0.), "program scroll at {width}");
+        assert_eq!(max.y, px(0.), "program scroll at {width}");
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -5523,8 +5523,8 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
     cx.simulate_input("둘째 줄");
 
     assert!(instructions_of(&home).is_empty(), "saved on leaving only");
-    cx.update(|window, _| {
-        window.blur();
+    cx.update(|window, cx| {
+        window.blur(cx);
         window.refresh();
     });
     cx.run_until_parked();

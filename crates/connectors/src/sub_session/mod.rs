@@ -14,6 +14,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use crate::agent::PermissionAsk;
 
 pub mod cli;
+mod results;
 
 static MADE: AtomicU64 = AtomicU64::new(0);
 

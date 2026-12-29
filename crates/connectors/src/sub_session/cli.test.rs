@@ -522,3 +522,53 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn files_put_in_the_folder_the_brief_names_come_back_from_a_job_without_a_folder() {
+    let folder = std::env::temp_dir().join(format!("dotori-cli-files-{}", std::process::id()));
+    let work = folder.join("dotori").join("work");
+    std::fs::create_dir_all(&work).expect("made");
+    let script = folder.join("fake");
+    dotori_testing::program(
+        &script,
+        "#!/bin/sh\nread first\nat=$(printf '%s' \"$first\" | grep -o '/[^ \\\\\"]*dotori-results-[0-9-]*')\nprintf shot > \"$at/shot.png\"\nprintf left > left.txt\nprintf '{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\\n'\ncat >/dev/null\n",
+    );
+    let runner = CliRunner {
+        agent: CodingAgent::ClaudeCode,
+        program: script,
+        model: None,
+        account: None,
+        private: Private {
+            folder: folder.join("dotori"),
+            open: work.clone(),
+        },
+        sandbox: None,
+        mcp: None,
+        silence: Duration::from_secs(10),
+        hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
+        skip_permissions: false,
+    };
+
+    let reply = runner
+        .run(SubSessionSpec {
+            id: String::from("job-1"),
+            title: String::from("t"),
+            brief: String::from("b"),
+            ..SubSessionSpec::default()
+        })
+        .await;
+
+    let names: Vec<&str> = reply
+        .files
+        .kept
+        .iter()
+        .map(|file| file.name.as_str())
+        .collect();
+    assert_eq!(names, ["shot.png"], "{reply:?}");
+    let kept = dotori_document::received::path(&work, "job-1", "shot.png").expect("a place");
+    assert_eq!(std::fs::read(kept).expect("read"), b"shot");
+    let _ = std::fs::remove_dir_all(&folder);
+}

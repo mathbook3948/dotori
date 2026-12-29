@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
@@ -275,10 +276,12 @@ impl Job<'_> {
             Ok(text) => SubSessionReply {
                 outcome: SubSessionOutcome::Finished(text),
                 session: id(),
+                files: ResultFiles::default(),
             },
             Err(ended) => SubSessionReply {
                 session: matches!(ended, Ended::Stuck).then(id).flatten(),
                 outcome: SubSessionOutcome::Failed(self.why(ended)),
+                files: ResultFiles::default(),
             },
         }
     }

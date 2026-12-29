@@ -50,7 +50,7 @@ impl GitHub for Fake {
                         "unmanned" | "works" => ("in_progress", Value::Null),
                         "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
-                        "starves as failed" => ("completed", json!("failure")),
+                        "starves as failed" | "unexplained" | "fails unnamed" | "unwritten" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
                     json!({"id": run, "status": status, "conclusion": conclusion, "display_title": if run == 4 { "build on x for 5-1" } else { "check on x for 5-1" }})
@@ -75,20 +75,30 @@ impl GitHub for Fake {
         }
         if path.ends_with("/jobs") {
             let (conclusion, runner) = match self.shown(run) {
-                "works" => (Value::Null, 7),
+                "works" | "unwritten" => (Value::Null, 7),
+                "fails unnamed" => (json!("failure"), 0),
                 "unmanned" => (Value::Null, 0),
                 "skipped" => (json!("skipped"), 0),
-                "starves" | "starves as failed" | "dropped" => (json!("cancelled"), 0),
+                "starves" | "starves as failed" | "dropped" | "unexplained" => {
+                    (json!("cancelled"), 0)
+                }
                 ended => (json!(ended), 7),
             };
+            let steps = if self.shown(run) == "fails unnamed" {
+                json!([{"name": "Set up job"}])
+            } else {
+                json!([])
+            };
             return Ok(
-                json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner}]}),
+                json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner, "steps": steps}]}),
             );
         }
         Ok(if self.shown(run).starts_with("starves") {
             json!([{"message": NO_RUNNER}])
+        } else if self.shown(run) == "unexplained" {
+            json!([])
         } else {
-            json!([{"message": "The operation was canceled."}])
+            json!([{"message": "The run was canceled by @someone."}])
         })
     }
 
@@ -200,6 +210,50 @@ fn a_run_that_failed_only_for_want_of_a_runner_is_asked_again() {
 }
 
 #[test]
+fn a_run_that_ended_before_github_wrote_down_why_does_not_end_the_race() {
+    let mut github = Fake::new(&[
+        (1, &["waits", "works", "success"]),
+        (2, &["unexplained", "starves as failed"]),
+        (3, &["waits"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("one", 1, true));
+    assert_eq!(github.cancelled, [2]);
+}
+
+#[test]
+fn a_run_github_never_explains_is_asked_for_again_while_the_others_wait() {
+    let mut github = Fake::new(&[
+        (1, &["unexplained"]),
+        (2, &["waits"]),
+        (
+            3,
+            &[
+                "waits", "waits", "waits", "waits", "waits", "works", "success",
+            ],
+        ),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("one", 3, true));
+    assert_eq!(github.started, ["one", "two", "one"]);
+    assert_eq!(github.cancelled, [2]);
+}
+
+#[test]
+fn a_run_whose_steps_began_is_judged_by_them_though_no_runner_is_named() {
+    let mut failed = Fake::new(&[(1, &["fails unnamed"]), (2, &["waits"])]);
+
+    assert_eq!(ran(&mut failed), finished("one", 1, false));
+}
+
+#[test]
+fn a_run_whose_job_is_still_being_written_down_is_looked_at_again() {
+    let mut github = Fake::new(&[(1, &["works", "unwritten", "failure"]), (2, &["waits"])]);
+
+    assert_eq!(ran(&mut github), finished("one", 1, false));
+}
+
+#[test]
 fn nothing_passes_when_a_person_cancels_a_run() {
     let mut waiting = Fake::new(&[(1, &["waits", "dropped"]), (2, &["waits"])]);
     let mut working = Fake::new(&[(1, &["works", "dropped"]), (2, &["waits"])]);
@@ -254,7 +308,7 @@ fn a_race_no_runner_joins_ends() {
 
     assert_eq!(
         ran(&mut github),
-        Err("no runner came in 4 hours".to_owned())
+        Err(format!("{NO_RUNNER_CAME} in 4 hours"))
     );
 }
 

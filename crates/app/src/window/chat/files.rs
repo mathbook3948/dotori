@@ -1,9 +1,11 @@
 //! The files the owner sends from the chat window: picking or pasting them into the composer,
 //! taking one off, and the chips and thumbnails shown for them on a sent message.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
+use dotori_link::window::FromWindow;
 use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -16,6 +18,7 @@ use gpui::prelude::*;
 use super::ChatView;
 use crate::home::Home;
 use crate::window::attach;
+use crate::window::attach::Size;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
 use crate::window::pick;
@@ -25,6 +28,34 @@ use crate::window::picture::PictureView;
 use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::theme::Theme;
+
+/// Where a file on a sent message is, as far as this window knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Held {
+    /// On this PC, at this path.
+    Here(PathBuf),
+    /// Not at its place on this PC, and the daemon looks for it.
+    Sought,
+    /// The owner asked for it, and it is on its way from another PC.
+    Coming,
+    /// On another PC.
+    Elsewhere,
+    Gone,
+}
+
+fn files_in(lines: &[ToWindow]) -> Vec<(PathBuf, Size)> {
+    lines
+        .iter()
+        .filter_map(|line| match line.itself() {
+            ToWindow::Reply { files, .. } => Some((files, Size::Large)),
+            ToWindow::Owner { files, .. } | ToWindow::Traffic { files, .. } => {
+                Some((files, Size::Small))
+            }
+            _ => None,
+        })
+        .flat_map(|(files, size)| files.iter().map(move |file| (PathBuf::from(file), size)))
+        .collect()
+}
 
 impl ChatView {
     pub(super) fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -91,36 +122,26 @@ impl ChatView {
     pub(super) fn look_at_sent(&mut self, cx: &mut Context<Self>) {
         let from = self.looked_at.min(self.lines.len());
         self.looked_at = self.lines.len();
-        let unseen = self.unseen_files(&self.lines[from..]);
-        self.look_for(unseen, cx);
+        let named = files_in(&self.lines[from..]);
+        self.look_for(named, cx);
     }
 
     pub(super) fn look_at_files(&mut self, lines: &[ToWindow], cx: &mut Context<Self>) {
-        let unseen = self.unseen_files(lines);
-        self.look_for(unseen, cx);
+        self.look_for(files_in(lines), cx);
     }
 
-    fn unseen_files(&self, lines: &[ToWindow]) -> Vec<PathBuf> {
-        lines
-            .iter()
-            .filter_map(|line| match line.itself() {
-                ToWindow::Owner { files, .. }
-                | ToWindow::Reply { files, .. }
-                | ToWindow::Traffic { files, .. } => Some(files),
-                _ => None,
-            })
-            .flatten()
-            .map(PathBuf::from)
-            .filter(|path| !self.sent_files.contains_key(path))
-            .collect()
-    }
-
-    fn look_for(&mut self, unseen: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn look_for(&mut self, named: Vec<(PathBuf, Size)>, cx: &mut Context<Self>) {
+        let mut unseen = Vec::new();
+        for (path, size) in named {
+            if !self.sent_files.contains_key(&path) {
+                self.sent_files
+                    .insert(path.clone(), Held::Here(path.clone()));
+                unseen.push(path.clone());
+            }
+            self.sent_sizes.insert((path, size));
+        }
         if unseen.is_empty() {
             return;
-        }
-        for path in &unseen {
-            self.sent_files.insert(path.clone(), true);
         }
         cx.spawn(async move |view, cx| {
             let there = cx
@@ -135,35 +156,80 @@ impl ChatView {
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
-                view.sent_files.extend(there);
+                for (path, there) in there {
+                    if !there {
+                        view.seek(path, false);
+                    }
+                }
                 cx.notify();
             });
         })
         .detach();
     }
 
+    fn seek(&mut self, path: PathBuf, whole: bool) {
+        let asked = self.say.send(FromWindow::SeekFile {
+            path: path.to_string_lossy().into_owned(),
+            whole,
+        });
+        let held = match (asked, whole) {
+            (Err(_), _) => Held::Gone,
+            (Ok(()), true) => Held::Coming,
+            (Ok(()), false) => Held::Sought,
+        };
+        self.sent_files.insert(path, held);
+    }
+
+    pub(super) fn sought(
+        &mut self,
+        path: String,
+        at: Option<String>,
+        elsewhere: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let path = PathBuf::from(path);
+        let held = match at {
+            Some(at) => Held::Here(PathBuf::from(at)),
+            None if elsewhere => Held::Elsewhere,
+            None => Held::Gone,
+        };
+        let asked = self.sent_files.insert(path, held.clone());
+        if let (Some(Held::Coming), Held::Here(at)) = (asked, held)
+            && !attach::is_picture(&at)
+        {
+            cx.open_with_system(&at);
+        }
+        cx.notify();
+    }
+
     pub(super) fn load_thumbs(&mut self, cx: &mut Context<Self>) {
-        let wanted: Vec<PathBuf> = self
+        let sent = self.sent_sizes.iter().filter_map(|(path, size)| {
+            let Some(Held::Here(at)) = self.sent_files.get(path) else {
+                return None;
+            };
+            Some((at, *size))
+        });
+        let wanted: HashSet<(PathBuf, Size)> = self
             .drafts
             .iter()
-            .chain(
-                self.sent_files
-                    .iter()
-                    .filter(|(_, there)| **there)
-                    .map(|(path, _)| path),
-            )
-            .filter(|path| attach::is_picture(path) && !self.thumbs.contains_key(*path))
-            .cloned()
+            .map(|path| (path, Size::Small))
+            .chain(sent)
+            .filter(|(path, size)| {
+                attach::is_picture(path) && !self.thumbs.of(*size).contains_key(*path)
+            })
+            .map(|(path, size)| (path.clone(), size))
             .collect();
-        for path in wanted {
-            self.thumbs.insert(path.clone(), attach::Thumb::Loading);
+        for (path, size) in wanted {
+            self.thumbs
+                .of_mut(size)
+                .insert(path.clone(), attach::Thumb::Loading);
             cx.spawn(async move |view, cx| {
                 let read = path.clone();
                 let thumb = cx
-                    .background_spawn(async move { attach::thumbnail(&read) })
+                    .background_spawn(async move { attach::thumbnail(&read, size) })
                     .await;
                 let _ = view.update(cx, |view, cx| {
-                    view.thumbs.insert(
+                    view.thumbs.of_mut(size).insert(
                         path,
                         thumb.map_or(attach::Thumb::Unreadable, attach::Thumb::Ready),
                     );
@@ -174,9 +240,9 @@ impl ChatView {
         }
     }
 
-    pub(super) fn shown(&self, path: &Path) -> attach::Shown {
+    pub(super) fn shown(&self, path: &Path, size: Size) -> attach::Shown {
         if attach::is_picture(path) {
-            attach::Thumb::shown(self.thumbs.get(path))
+            attach::Thumb::shown(self.thumbs.of(size).get(path))
         } else {
             attach::Shown::File
         }
@@ -193,7 +259,11 @@ impl ChatView {
     ) {
         let pictures: Vec<PathBuf> = beside
             .into_iter()
-            .filter(|path| matches!(self.shown(path), attach::Shown::Picture(_)))
+            .filter(|path| {
+                [Size::Small, Size::Large]
+                    .into_iter()
+                    .all(|size| matches!(self.shown(path, size), attach::Shown::Picture(_)))
+            })
             .map(Path::to_path_buf)
             .collect();
         let Some(at) = pictures.iter().position(|path| path == picture) else {
@@ -217,6 +287,7 @@ impl ChatView {
         theme: &Theme,
         n: usize,
         files: &[String],
+        size: Size,
         edge: Edge,
         cx: &mut Context<Self>,
     ) -> Spaced {
@@ -225,15 +296,30 @@ impl ChatView {
             .gap_2()
             .children(files.iter().enumerate().map(|(at, file)| {
                 let path = PathBuf::from(file);
-                let there = self.sent_files.get(&path).copied().unwrap_or(true);
-                let shown = if there {
-                    self.shown(&path)
-                } else {
-                    attach::Shown::Gone
+                let held = self.sent_files.get(&path);
+                let here = match held {
+                    Some(Held::Here(here)) => Some(here.clone()),
+                    None => Some(path.clone()),
+                    Some(_) => None,
                 };
-                let picture = matches!(shown, attach::Shown::Picture(_));
+                let shown = match (&here, held) {
+                    (Some(here), _) => self.shown(here, size),
+                    (None, Some(Held::Sought)) if attach::is_picture(&path) => {
+                        attach::Shown::Picture(None)
+                    }
+                    (None, Some(Held::Coming)) => attach::Shown::Coming,
+                    (None, Some(Held::Gone)) => attach::Shown::Gone,
+                    (None, _) => attach::Shown::File,
+                };
+                let picture = here.is_some() && matches!(shown, attach::Shown::Picture(_));
                 let beside: Vec<PathBuf> = if picture {
-                    files.iter().map(PathBuf::from).collect()
+                    files
+                        .iter()
+                        .map(|file| match self.sent_files.get(Path::new(file)) {
+                            Some(Held::Here(here)) => here.clone(),
+                            _ => PathBuf::from(file),
+                        })
+                        .collect()
                 } else {
                     Vec::new()
                 };
@@ -241,24 +327,28 @@ impl ChatView {
                     ElementId::from(SharedString::from(format!("sent-{n}-{at}"))),
                     &path,
                     shown,
+                    size,
                     theme,
                     None,
                 )
-                .when(there, |chip| {
+                .when(!matches!(held, Some(Held::Sought | Held::Coming)), |chip| {
                     chip.cursor_pointer()
                         .in_tab_order(theme)
-                        .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
-                            if picture {
-                                view.look_at(
-                                    &path,
+                        .on_click(cx.listener(
+                            move |view, _: &ClickEvent, window, cx| match &here {
+                                Some(here) if picture => view.look_at(
+                                    here,
                                     beside.iter().map(PathBuf::as_path),
                                     window,
                                     cx,
-                                );
-                            } else {
-                                cx.open_with_system(&path);
-                            }
-                        }))
+                                ),
+                                Some(here) => cx.open_with_system(here),
+                                None => {
+                                    view.seek(path.clone(), true);
+                                    cx.notify();
+                                }
+                            },
+                        ))
                 })
             }))
     }

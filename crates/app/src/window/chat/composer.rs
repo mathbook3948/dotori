@@ -153,7 +153,7 @@ impl ChatView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, _, window, cx| {
-                            window.focus(&focus);
+                            window.focus(&focus, cx);
                             cx.stop_propagation();
                             if view.selection.clear() {
                                 cx.notify();
@@ -184,13 +184,14 @@ impl ChatView {
                             self.drafts.iter().enumerate().map(|(at, path)| {
                                 let taken = path.clone();
                                 let view = cx.entity().downgrade();
-                                let shown = self.shown(path);
+                                let shown = self.shown(path, attach::Size::Small);
                                 let picture = matches!(shown, attach::Shown::Picture(_));
                                 let looked = path.clone();
                                 attach::chip(
                                     ElementId::from(SharedString::from(format!("draft-{at}"))),
                                     path,
                                     shown,
+                                    attach::Size::Small,
                                     theme,
                                     Some(Box::new(move |_, _, cx| {
                                         let _ =

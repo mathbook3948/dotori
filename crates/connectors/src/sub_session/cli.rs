@@ -1,6 +1,7 @@
 //! The runners that hand a sub-session to a coding agent's command line, connected to dotori's
 //! MCP server.
 
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,13 +17,16 @@ use dotori_reach::Private;
 
 use super::Approver;
 use super::SUB_SESSION_SYSTEM;
+use super::results::Outbox;
 use super::working_folder;
 use crate::agent::Asker;
 use crate::agent::CodingAgent;
 use crate::agent::Job;
+use crate::agent::McpAddress;
 use crate::agent::McpServer;
 use crate::agent::Opening;
 use crate::agent::PermissionAsk;
+use crate::agent::Protocol;
 use crate::agent::launch::Launch;
 use crate::agent::launch::protocol_model;
 use crate::agent::launch::work_arguments;
@@ -98,20 +102,43 @@ impl CliRunner {
             None => None,
         };
         let folder = folder.path();
-        let brief = if spec.session.is_some() {
+        let outbox =
+            Outbox::new().map_err(|error| format!("cannot make a folder for files: {error}"))?;
+        let mut reply = self
+            .talk(spec, folder, address.as_ref(), protocol, &outbox)
+            .await
+            .unwrap_or_else(|error| SubSessionOutcome::Failed(error).into());
+        let (work, run) = (self.private.open.clone(), spec.id.clone());
+        reply.files = tokio::task::spawn_blocking(move || outbox.collect(&work, &run))
+            .await
+            .unwrap_or_default();
+        Ok(reply)
+    }
+
+    async fn talk(
+        &self,
+        spec: &SubSessionSpec,
+        folder: &Path,
+        address: Option<&McpAddress>,
+        protocol: Protocol,
+        outbox: &Outbox,
+    ) -> Result<SubSessionReply, String> {
+        let mut brief = if spec.session.is_some() {
             spec.brief.clone()
         } else {
             format!("# {}\n\n{}", spec.title, spec.brief)
         };
+        brief.push_str(&outbox.told());
         let model = self.model.as_deref();
         let resume = spec.session.as_deref();
         let arguments = work_arguments(
             self.agent,
             SUB_SESSION_SYSTEM,
-            address.as_ref(),
+            address,
             model,
             resume,
             self.skip_permissions,
+            outbox.path(),
         );
         let mut running = Launch {
             agent: self.agent,
@@ -120,7 +147,7 @@ impl CliRunner {
             account: self.account.as_deref(),
             sandbox: self.sandbox.as_deref(),
             hidden_env: &self.hidden_env,
-            mcp: address.as_ref(),
+            mcp: address,
             arguments,
             env: work_env(self.agent),
         }
@@ -140,9 +167,9 @@ impl CliRunner {
             opening: Opening {
                 agent: self.agent,
                 folder,
-                mcp: address.as_ref(),
+                mcp: address,
                 model: protocol_model(self.agent, model),
-                system: (protocol != crate::agent::Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
+                system: (protocol != Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
                 only: None,
                 resume,
                 auto_mode: true,

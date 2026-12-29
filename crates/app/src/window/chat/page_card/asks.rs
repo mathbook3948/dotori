@@ -95,7 +95,7 @@ pub(in crate::window::chat) fn card_field(
                 .bg(theme.canvas)
                 .cursor_text()
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    window.focus(&focus);
+                    window.focus(&focus, cx);
                     cx.stop_propagation();
                 })
                 .child(input),
@@ -175,7 +175,7 @@ impl ChatView {
                 if self.focus_card {
                     self.focus_card = false;
                     if let Some((_, _, first)) = fields.first() {
-                        window.focus(&first.focus_handle(cx));
+                        window.focus(&first.focus_handle(cx), cx);
                     }
                 }
                 let submit_at = submit.0;
@@ -204,7 +204,7 @@ impl ChatView {
                         )
                         .on_action(move |_: &Submit, window, cx| {
                             match &next {
-                                Some(next) => window.focus(&next.focus_handle(cx)),
+                                Some(next) => window.focus(&next.focus_handle(cx), cx),
                                 None => press(cx),
                             }
                         })

@@ -3,6 +3,7 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Action;
+use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::record::RecordStore;
 
@@ -123,4 +124,57 @@ async fn topic_recent_returns_only_records_of_that_topic() {
         .expect("older");
     assert_eq!(older.records.len(), 1);
     assert_eq!(older.records[0].id, topic1_rows.records[0].id);
+}
+
+#[tokio::test]
+async fn only_a_file_sent_from_this_pc_counts_as_sent_from_it() {
+    let folder = scratch("sent-from");
+    let with = |path: &str, pc: Option<&str>| {
+        let mut record = said(JAN_1_2026, "here");
+        if let Entry::Acted { actions, .. } = &mut record.entry
+            && let Action::Say { content, .. } = &mut actions[0]
+        {
+            *content = Content::with_attachments(
+                format!("see {path}"),
+                vec![Attachment {
+                    path: path.to_owned(),
+                    size: 1,
+                    modified_ms: 1,
+                    image: None,
+                    pc: pc.map(str::to_owned),
+                }],
+            )
+            .expect("content");
+        }
+        record
+    };
+    let mut only_named = said(JAN_1_2026, "/a/named.txt");
+    only_named.topic = None;
+    SqliteStore::new(folder.clone(), "pc-1")
+        .append(vec![
+            with("/a/그림 1.png", None),
+            with("/a/theirs.png", Some("Laptop")),
+            only_named,
+        ])
+        .await
+        .expect("kept");
+    let past = Past::open(&folder).expect("opened");
+    let sent = |device: &str, name: &str, path: &str| {
+        past.sent_from(device, name, path, (1, 1)).expect("read")
+    };
+
+    assert!(sent("pc-1", "Desk", "/a/그림 1.png"));
+    assert!(
+        !sent("pc-2", "Laptop", "/a/그림 1.png"),
+        "another PC sent it"
+    );
+    assert!(sent("pc-2", "Laptop", "/a/theirs.png"));
+    assert!(!sent("pc-1", "Desk", "/a/theirs.png"));
+    assert!(
+        !past
+            .sent_from("pc-3", "Laptop", "/a/theirs.png", (2, 1))
+            .expect("read"),
+        "another PC of the same name has another file there"
+    );
+    assert!(!sent("pc-1", "Desk", "/a/named.txt"), "words are no file");
 }

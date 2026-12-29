@@ -9,6 +9,9 @@ use std::time::UNIX_EPOCH;
 use dotori_core::message::Attachment;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Missed;
+use dotori_core::sub_session::ResultFile;
+use dotori_core::sub_session::ResultFiles;
+use dotori_document::received;
 use dotori_reach::Reach;
 use serde::Deserialize;
 use serde::Serialize;
@@ -26,6 +29,12 @@ pub fn attachments_in(folder: PathBuf) {
 
 pub(crate) fn attachments_folder() -> Option<&'static Path> {
     PASTED.get().map(PathBuf::as_path)
+}
+
+/// Where this PC keeps the file `name` that the sub-session run `run` left as part of its result.
+pub(crate) fn result_file(run: &str, name: &str) -> Option<PathBuf> {
+    let work = attachments_folder()?.parent()?;
+    received::path(work, run, name)
 }
 
 /// The work folder of this test process, whose attachments folder every test shares, since a
@@ -177,6 +186,60 @@ impl MissedForm {
             name: self.name,
             size: self.size,
             reason: self.reason,
+        }
+    }
+}
+
+/// The files a sub-session left as part of its result, as the record and the PCs pass them. Field
+/// names are the file format.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultFilesForm {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept: Vec<ResultFileForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    missed: Vec<MissedForm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ResultFileForm {
+    name: String,
+    size: u64,
+}
+
+impl ResultFilesForm {
+    pub fn is_empty(&self) -> bool {
+        self.kept.is_empty() && self.missed.is_empty()
+    }
+
+    pub fn of(files: &ResultFiles) -> Self {
+        Self {
+            kept: files
+                .kept
+                .iter()
+                .map(|file| ResultFileForm {
+                    name: file.name.clone(),
+                    size: file.size,
+                })
+                .collect(),
+            missed: files.missed.iter().map(MissedForm::of).collect(),
+        }
+    }
+
+    pub fn into_files(self) -> ResultFiles {
+        ResultFiles {
+            kept: self
+                .kept
+                .into_iter()
+                .map(|file| ResultFile {
+                    name: file.name,
+                    size: file.size,
+                })
+                .collect(),
+            missed: self
+                .missed
+                .into_iter()
+                .map(MissedForm::into_missed)
+                .collect(),
         }
     }
 }

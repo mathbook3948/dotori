@@ -4,7 +4,7 @@ use dotori_link::window::FromWindow;
 use gpui::Entity;
 use gpui::Modifiers;
 use gpui::ScrollDelta;
-use gpui::ScrollWheelEvent;
+use gpui::ScrollEvent;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::point;
@@ -39,8 +39,8 @@ fn open(
     let (_, seen) = mpsc::unbounded_channel();
     let (send, _) = mpsc::unbounded_channel();
     cx.update(|cx| {
-        cx.bind_keys(crate::window::input::bindings());
-        cx.bind_keys(super::super::bindings());
+        cx.bind_keys(crate::window::input::bindings(cx));
+        cx.bind_keys(super::super::bindings(cx));
         crate::window::focus::install(cx);
     });
     let home = Home::closed(root).expect("home");
@@ -103,7 +103,7 @@ fn talk(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, W
         .send(Update::Event(ToWindow::Live { at: 0 }))
         .expect("sent");
     frames(cx);
-    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx)));
+    cx.update(|window, cx| window.focus(&view.read(cx).input.focus_handle(cx), cx));
     (view, cx, wired)
 }
 
@@ -146,10 +146,10 @@ fn top_of(view: &Entity<ChatView>, cx: &mut VisualTestContext, text: &str) -> gp
 }
 
 fn turn(cx: &mut VisualTestContext, lines: f32) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(900.), px(300.)),
         delta: ScrollDelta::Lines(point(0., lines)),
-        ..ScrollWheelEvent::default()
+        ..ScrollEvent::default()
     });
     frames(cx);
 }
