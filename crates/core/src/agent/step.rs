@@ -322,7 +322,7 @@ fn run_reply(
             went: true,
             asked: false,
         };
-    } else if after == AfterReply::CallAgain {
+    } else if after == AfterReply::CallAgain || held_back(&state.topic_mut(topic).conversation) {
         effects.extend(call_model(state, topic));
     } else if let Some(text) = reply
         .unsent
@@ -836,8 +836,23 @@ fn say(state: &mut AgentState, topic: &Option<String>, words: Words, effects: &m
         privately,
         before_card,
     } = words;
+    let app = state.wiring.app.clone();
     match destination(state, topic, thread, privately) {
-        Some(to) if to.channel == state.wiring.app || to.channel.as_str() == TOPIC => {
+        Some(to)
+            if topic.is_none()
+                && !before_card
+                && retells(&state.topic_mut(topic).conversation, &app, &to, &content) =>
+        {
+            state
+                .topic_mut(topic)
+                .conversation
+                .push(Entry::DeliveryFailed {
+                    thread,
+                    text: content.as_str().to_owned(),
+                    detail: String::from(RETOLD),
+                })
+        }
+        Some(to) if to.channel == app || to.channel.as_str() == TOPIC => {
             effects.push(Effect::Deliver {
                 topic: topic.clone(),
                 thread,
@@ -953,12 +968,16 @@ fn call(state: &mut AgentState, topic: &Option<String>, gather: Option<GatherId>
 
 mod deliveries;
 mod left;
+mod retold;
 mod sub_sessions;
 
 use deliveries::Delivered;
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;
 use left::on_taken_over;
+use retold::RETOLD;
+use retold::held_back;
+use retold::retells;
 use sub_sessions::on_returned;
 use sub_sessions::on_sub_session_done;
 

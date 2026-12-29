@@ -580,6 +580,7 @@ async fn stopping_a_settling_local_job_returns_ended_and_resumed_job_stops_by_ca
 }
 
 mod linked {
+    use std::num::NonZeroUsize;
     use std::path::PathBuf;
 
     use dotori_connectors::peer::hub::Hub;
@@ -588,6 +589,13 @@ mod linked {
     use dotori_connectors::peer::lease::Keeper;
     use dotori_connectors::peer::now;
     use dotori_connectors::record::sqlite::SqliteStore;
+    use dotori_core::llm::Model;
+    use dotori_core::llm::ModelError;
+    use dotori_core::llm::ModelReply;
+    use dotori_core::llm::ModelRequest;
+    use dotori_core::runtime::Agent;
+    use dotori_core::runtime::AgentConfig;
+    use dotori_core::runtime::Ports;
     use dotori_link::Code;
     use dotori_link::Identity;
     use dotori_link::wire::Hello;
@@ -612,6 +620,19 @@ mod linked {
         }
     }
 
+    fn waiting(job: &SubSessionSpec) -> Offered {
+        Offered::new(job.clone())
+    }
+
+    struct Counted(Arc<AtomicU64>);
+
+    impl SubSessionRunner for Counted {
+        fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { SubSessionOutcome::Finished(spec.title).into() })
+        }
+    }
+
     struct Pc {
         linked: Linked,
         fleet: Arc<Fleet>,
@@ -619,6 +640,8 @@ mod linked {
         returned: mpsc::UnboundedReceiver<(SubSessionSpec, SubSessionReply)>,
         app: Arc<dotori_connectors::channel::app::AppChannel>,
         mute: Arc<AtomicBool>,
+        lost: Arc<Mutex<Vec<&'static str>>>,
+        keep: Arc<dyn dotori_connectors::peer::hub::Keep>,
         folder: PathBuf,
     }
 
@@ -644,6 +667,7 @@ mod linked {
         own: Vec<Listed>,
         runs: &'static str,
     ) -> Pc {
+        let keep = Arc::clone(&config.keep);
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let key = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), key.clone(), wanted);
@@ -654,6 +678,7 @@ mod linked {
         };
         let (delegated, app) = served();
         let mute = Arc::new(AtomicBool::new(false));
+        let lost: Arc<Mutex<Vec<&'static str>>> = Arc::default();
         delegated.link(linked.clone());
         let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
         let fleet = Arc::new(Fleet::default());
@@ -674,10 +699,19 @@ mod linked {
             let fleet = Arc::clone(&fleet);
             let runner = Arc::clone(&runner);
             let mute = Arc::clone(&mute);
+            let lost = Arc::clone(&lost);
             tokio::spawn(async move {
                 while let Some(heard) = heard.recv().await {
                     if mute.load(Ordering::SeqCst) {
                         continue;
+                    }
+                    let kind = heard.message["kind"].as_str().unwrap_or_default();
+                    {
+                        let mut lost = lost.lock().expect("unpoisoned");
+                        if let Some(at) = lost.iter().position(|lost| *lost == kind) {
+                            lost.remove(at);
+                            continue;
+                        }
                     }
                     linked.keeper.hear(&heard);
                     if delegated.hear(&heard) || fleet.hear(&heard) || runner.hear(&heard) {
@@ -696,6 +730,8 @@ mod linked {
             returned,
             app,
             mute,
+            lost,
+            keep,
             folder,
         }
     }
@@ -784,6 +820,392 @@ mod linked {
             )),
             "the PC that ran it recorded the result"
         );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    async fn handed_while_words_are_lost(
+        name: &str,
+        lost_here: &[&'static str],
+        lost_there: &[&'static str],
+    ) {
+        let (mut a, b) = pair(&format!("{name}-a"), &format!("{name}-b")).await;
+        let runs = Arc::new(AtomicU64::new(0));
+        b.runner.swap(Arc::new(Counted(Arc::clone(&runs))));
+        a.lost.lock().expect("unpoisoned").extend(lost_here);
+        b.lost.lock().expect("unpoisoned").extend(lost_there);
+        let job = SubSessionSpec {
+            id: String::from("job-lost"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("lost")
+        };
+
+        drop(started(&a.runner, job.clone()));
+        let (spec, SubSessionReply { outcome, .. }) =
+            time::timeout(Duration::from_secs(30), a.returned.recv())
+                .await
+                .expect("the result comes back in time")
+                .expect("a result");
+        time::timeout(Duration::from_secs(20), async {
+            while !a
+                .runner
+                .handoff
+                .asked
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+            {
+                time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("a hears that b took the job");
+
+        assert_eq!(spec, job);
+        assert_eq!(outcome, SubSessionOutcome::Finished(String::from("lost")));
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "it ran once");
+        assert!(a.lost.lock().expect("unpoisoned").is_empty());
+        assert!(b.lost.lock().expect("unpoisoned").is_empty());
+        assert!(a.returned.try_recv().is_err(), "it ended once");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_offer_is_lost_runs_once() {
+        handed_while_words_are_lost("no-offer", &[], &[OFFER]).await;
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_ready_is_lost_runs_once() {
+        handed_while_words_are_lost("no-ready", &[READY], &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_go_is_lost_runs_once() {
+        handed_while_words_are_lost("no-go", &[], &[GO]).await;
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_pc_was_not_heard_to_take_it_runs_once() {
+        handed_while_words_are_lost("no-taken", &[TAKEN], &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_job_no_answer_comes_for_fails_as_never_started() {
+        let (a, b) = pair("silent-a", "silent-b").await;
+        b.mute.store(true, Ordering::SeqCst);
+        let job = SubSessionSpec {
+            id: String::from("job-silent"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("silent")
+        };
+
+        drop(started(&a.runner, job.clone()));
+        until("a offers the job", || {
+            a.runner.handoff.still_runs("job-silent")
+        })
+        .await;
+        time::pause();
+        while a.runner.handoff.running().is_empty() {
+            time::sleep(Duration::from_millis(100)).await;
+        }
+
+        assert_eq!(a.runner.handoff.running(), [job]);
+        assert!(
+            a.runner
+                .handoff
+                .asked
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+        a.runner.handoff.quit();
+        a.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_whose_pc_was_taken_away_before_it_took_the_go_ends() {
+        let (a, b) = pair("away-a", "away-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-away"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("away")
+        };
+        b.lost.lock().expect("unpoisoned").extend([GO; 20]);
+        drop(started(&a.runner, job.clone()));
+        until("a says go", || {
+            let asked = a.runner.handoff.asked.lock().expect("unpoisoned");
+            asked.values().any(|asked| asked.went)
+        })
+        .await;
+        assert!(a.runner.handoff.running().is_empty(), "it is still open");
+
+        a.keep
+            .edit_book(&mut |book| book.remove(&b.linked.own))
+            .expect("saved");
+        time::timeout(Duration::from_secs(20), async {
+            while a.runner.handoff.running().is_empty() {
+                time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the job ends in time");
+        assert_eq!(a.runner.handoff.running(), [job]);
+
+        assert!(
+            a.runner
+                .handoff
+                .asked
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        );
+        a.runner.handoff.quit();
+        a.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_taken_back_never_starts_when_its_ready_comes_late() {
+        let (a, b) = pair("late-a", "late-b").await;
+        let runs = Arc::new(AtomicU64::new(0));
+        b.runner.swap(Arc::new(Counted(Arc::clone(&runs))));
+        a.lost.lock().expect("unpoisoned").push(READY);
+        drop(started(
+            &a.runner,
+            SubSessionSpec {
+                id: String::from("job-late"),
+                provider: Some(String::from(WORK)),
+                pc: Some(b.linked.own.clone()),
+                ..spec("late")
+            },
+        ));
+        until("the ready is lost", || {
+            a.lost.lock().expect("unpoisoned").is_empty()
+        })
+        .await;
+        let ask = {
+            let asked = a.runner.handoff.asked.lock().expect("unpoisoned");
+            *asked.keys().next().expect("an ask")
+        };
+
+        assert!(a.runner.handoff.withdraw(ask).is_some());
+        b.linked
+            .hub
+            .send(&a.linked.own, json!({ "kind": READY, "ask": ask }));
+        until("b hears it was taken back", || {
+            b.runner.handoff.waits(&a.linked.own, ask) == Some(false)
+        })
+        .await;
+        time::sleep(Duration::from_millis(300)).await;
+
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "it never started");
+        assert!(b.runner.handoff.running().is_empty(), "b records nothing");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn an_offer_said_again_after_the_main_session_went_elsewhere_is_still_taken() {
+        let (runs_main, offered_before) = pair("moved-a", "moved-b").await;
+        let runs = Arc::new(AtomicU64::new(0));
+        let runner = &runs_main.runner;
+        runner.swap(Arc::new(Counted(Arc::clone(&runs))));
+        let job = spec("moved");
+        runner
+            .handoff
+            .offered
+            .lock()
+            .expect("unpoisoned")
+            .insert((offered_before.linked.own.clone(), 7), waiting(&job));
+        let offers = &offered_before.runner.handoff;
+        offers.asked.lock().expect("unpoisoned").insert(
+            7,
+            Asked {
+                pc: runs_main.linked.own.clone(),
+                spec: job,
+                went: false,
+                refused: None,
+            },
+        );
+
+        offers.say(7);
+        until("the job starts", || runs.load(Ordering::SeqCst) == 1).await;
+        until("the PC that offered it hears so", || {
+            offers.asked.lock().expect("unpoisoned").is_empty()
+        })
+        .await;
+
+        assert!(offers.running().is_empty(), "it was not refused");
+        runner.handoff.quit();
+        runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&runs_main.folder);
+        let _ = std::fs::remove_dir_all(&offered_before.folder);
+    }
+
+    struct Reads(mpsc::UnboundedSender<SubSessionOutcome>);
+
+    impl Model for Reads {
+        fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+            for entry in request.conversation {
+                if let Entry::SubSessionReturned { outcome, .. } = entry {
+                    let _ = self.0.send(outcome);
+                }
+            }
+            Box::pin(async {
+                Ok(ModelReply {
+                    actions: Vec::new(),
+                    trace: None,
+                    unsent: None,
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_result_whose_message_was_lost_reaches_the_agent_from_the_record() {
+        let (a, b) = pair("record-a", "record-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-record"),
+            pc: Some(b.linked.own.clone()),
+            ..spec("record")
+        };
+        let records = Arc::new(SqliteStore::new(a.folder.join("agent"), "pc"));
+        let at = SystemTime::now();
+        let handed = Entry::Acted {
+            actions: vec![Action::Delegate(job.clone())],
+            answered: 0,
+            trace: None,
+        };
+        let entry = |entry| Record {
+            at,
+            entry,
+            topic: None,
+        };
+        records.append(vec![entry(handed)]).await.expect("kept");
+        let (read_tx, mut read) = mpsc::unbounded_channel();
+        let config = AgentConfig {
+            queue_capacity: NonZeroUsize::new(8).expect("non-zero"),
+            seen_capacity: NonZeroUsize::new(8).expect("non-zero"),
+            tool_timeout: Duration::from_secs(5),
+            gather_for: Duration::ZERO,
+        };
+        let ports = Ports {
+            app: Arc::clone(&a.app) as _,
+            channels: Vec::new(),
+            model: Arc::new(Reads(read_tx)),
+            toolbox: Arc::new(Nothing),
+            sub_sessions: Arc::clone(&a.runner) as _,
+            records,
+        };
+        let agent = Agent::spawn_continuing(config, ports, Vec::new(), None)
+            .await
+            .expect("an agent");
+        a.runner.handoff.serve(Some(agent.returns()));
+
+        let done = SubSessionOutcome::Finished(String::from("done"));
+        let returned = Entry::SubSessionReturned {
+            spec: job,
+            outcome: done.clone(),
+            session: None,
+            files: ResultFiles::default(),
+        };
+        let asking = Arc::new(Asking::new(
+            crate::settings::Asked::default(),
+            Arc::new(Nothing),
+            Arc::clone(&a.app),
+            crate::room_cards::RoomCards::new(Arc::clone(&a.app)).0,
+        ));
+        let (arrive, arrivals) = mpsc::unbounded_channel();
+        arrive.send(entry(returned.clone())).expect("arrives");
+        arrive.send(entry(returned)).expect("arrives twice");
+        drop(arrive);
+        a.runner.handoff.show_late(arrivals, &asking).await;
+
+        let heard = time::timeout(Duration::from_secs(10), read.recv())
+            .await
+            .expect("the agent reads it in time");
+        assert_eq!(heard, Some(done));
+        agent.shutdown().await;
+        assert!(read.try_recv().is_err(), "it is read once");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_started_again_before_the_go_says_so_and_the_job_fails() {
+        let (a, b) = pair("again-a", "again-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-again"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("again")
+        };
+        a.runner.handoff.asked.lock().expect("unpoisoned").insert(
+            5,
+            Asked {
+                pc: b.linked.own.clone(),
+                spec: job.clone(),
+                went: true,
+                refused: None,
+            },
+        );
+
+        a.runner.handoff.say(5);
+        until("a fails the job", || {
+            a.runner.handoff.running() == [job.clone()]
+        })
+        .await;
+
+        assert!(b.runner.handoff.running().is_empty(), "b starts nothing");
+        a.runner.handoff.quit();
+        a.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_pc_of_an_older_dotori_is_told_each_word_once() {
+        let (a, b) = pair("older-a", "older-b").await;
+        a.fleet.hear(&Heard {
+            line: 0,
+            public_key: b.linked.own.clone(),
+            device: String::from("older"),
+            message: json!({
+                "kind": "providers",
+                "providers": [{ "id": WORK, "label": "Work", "kind": "claude-code" }],
+            }),
+        });
+        b.lost.lock().expect("unpoisoned").push(OFFER);
+
+        drop(started(
+            &a.runner,
+            SubSessionSpec {
+                provider: Some(String::from(WORK)),
+                pc: Some(b.linked.own.clone()),
+                ..spec("older")
+            },
+        ));
+        time::sleep(SAY_AGAIN * 2).await;
+
+        assert!(b.lost.lock().expect("unpoisoned").is_empty());
+        assert!(
+            b.runner
+                .handoff
+                .offered
+                .lock()
+                .expect("unpoisoned")
+                .is_empty(),
+            "the offer is not said again"
+        );
+        a.runner.handoff.quit();
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }
@@ -881,6 +1303,114 @@ mod linked {
     }
 
     #[tokio::test]
+    async fn a_job_refused_while_its_pc_did_not_know_who_runs_the_main_session_still_starts() {
+        let (mut a, b) = pair("unsure-a", "unsure-b").await;
+        b.lost.lock().expect("unpoisoned").push(OFFER);
+        let job = SubSessionSpec {
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            ..spec("unsure")
+        };
+        drop(started(&a.runner, job.clone()));
+        until("the first offer goes unanswered", || {
+            b.lost.lock().expect("unpoisoned").is_empty()
+        })
+        .await;
+        let ask = {
+            let asked = a.runner.handoff.asked.lock().expect("unpoisoned");
+            *asked.keys().next().expect("an ask")
+        };
+
+        b.linked.hub.send(
+            &a.linked.own,
+            json!({ "kind": REFUSED, "ask": ask, "why": "not yet", FOR_NOW: true }),
+        );
+        let (spec, SubSessionReply { outcome, .. }) =
+            time::timeout(Duration::from_secs(20), a.returned.recv())
+                .await
+                .expect("the result comes back in time")
+                .expect("a result");
+
+        assert_eq!(spec, job);
+        assert_eq!(
+            outcome,
+            SubSessionOutcome::Finished(String::from("unsure on work"))
+        );
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn an_offer_from_a_pc_not_known_to_run_the_main_session_is_refused_only_for_now() {
+        let (a, b) = pair("not-yet-a", "not-yet-b").await;
+        b.runner
+            .handoff
+            .offer(a.linked.own.clone(), spec("not-yet"), true);
+        let refused = || {
+            let asked = b.runner.handoff.asked.lock().expect("unpoisoned");
+            asked.values().any(|asked| asked.refused.is_some())
+        };
+
+        until("a refuses it", refused).await;
+
+        assert!(b.runner.handoff.running().is_empty(), "the job is open");
+        b.runner.handoff.quit();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_alone_noticed_a_new_link_learns_the_others_providers_again() {
+        let (a, b) = pair("again-a", "again-b").await;
+        a.fleet.forget_others();
+        assert!(matches!(a.fleet.place(Some(WORK)), Place::Nowhere(_)));
+
+        a.fleet.hear(&Heard {
+            line: 0,
+            public_key: b.linked.own.clone(),
+            device: String::from("again-b"),
+            message: json!({ "kind": "linked" }),
+        });
+
+        until("a knows b's providers", || {
+            a.fleet.place(Some(WORK)) == Place::There(b.linked.own.clone())
+        })
+        .await;
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
+    async fn a_job_named_while_its_pc_links_again_is_still_offered_to_it() {
+        let (a, b) = pair("relink-a", "relink-b").await;
+        a.linked.hub.hang_up_all();
+        until("the two lose each other", || {
+            a.linked.hub.linked().is_empty()
+        })
+        .await;
+
+        for provider in [Some(WORK), None] {
+            assert_eq!(
+                a.fleet.place(provider),
+                Place::There(b.linked.own.clone()),
+                "{provider:?}"
+            );
+        }
+        a.keep
+            .edit_book(&mut |book| book.remove(&b.linked.own))
+            .expect("saved");
+        time::timeout(Duration::from_secs(20), async {
+            while !matches!(a.fleet.place(Some(WORK)), Place::Nowhere(_)) {
+                time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the PC taken away is no place for a job");
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
+    #[tokio::test]
     async fn stopping_a_pending_offer_withdraws_it_and_returns_stopped() {
         let (a, b) = pair("withdraw-a", "withdraw-b").await;
         let job = SubSessionSpec {
@@ -889,18 +1419,21 @@ mod linked {
             pc: Some(b.linked.own.clone()),
             ..spec("asked")
         };
-        a.runner
-            .handoff
-            .asked
-            .lock()
-            .expect("unpoisoned")
-            .insert(7, (b.linked.own.clone(), job.clone()));
+        a.runner.handoff.asked.lock().expect("unpoisoned").insert(
+            7,
+            Asked {
+                pc: b.linked.own.clone(),
+                spec: job.clone(),
+                went: false,
+                refused: None,
+            },
+        );
         b.runner
             .handoff
             .offered
             .lock()
             .expect("unpoisoned")
-            .insert((a.linked.own.clone(), 7), job.clone());
+            .insert((a.linked.own.clone(), 7), waiting(&job));
 
         let stopping = a.runner.handoff.stop("job-asked").await;
 
@@ -914,12 +1447,7 @@ mod linked {
         })
         .await;
         until("b withdraws the offer", || {
-            b.runner
-                .handoff
-                .offered
-                .lock()
-                .expect("unpoisoned")
-                .is_empty()
+            b.runner.handoff.waits(&a.linked.own, 7) == Some(false)
         })
         .await;
         a.runner.handoff.quit();
@@ -950,7 +1478,7 @@ mod linked {
             .offered
             .lock()
             .expect("unpoisoned")
-            .insert((a.linked.own.clone(), 11), job.clone());
+            .insert((a.linked.own.clone(), 11), waiting(&job));
 
         let stopping = a.runner.handoff.stop("job-prego").await;
         let (spec, SubSessionReply { outcome, .. }) =
@@ -966,14 +1494,7 @@ mod linked {
             "{outcome:?}"
         );
         assert!(!dropped.load(Ordering::SeqCst), "the runner never started");
-        assert!(
-            b.runner
-                .handoff
-                .offered
-                .lock()
-                .expect("unpoisoned")
-                .is_empty()
-        );
+        assert_eq!(b.runner.handoff.waits(&a.linked.own, 11), Some(false));
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }

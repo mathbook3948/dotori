@@ -11,6 +11,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
@@ -190,13 +191,22 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
         heard(0, "second"),
         heard(0, "third"),
     ];
-    let attached = [Attached {
-        message: MessageRef {
-            channel: ChannelId::parse("app").expect("valid"),
-            id: ExternalMessageId::new("second"),
+    let second = MessageRef {
+        channel: ChannelId::parse("app").expect("valid"),
+        id: ExternalMessageId::new("second"),
+    };
+    let attached = [
+        Attached {
+            message: second.clone(),
+            text: String::from("Related memory (not the owner's words):\n- <b>"),
+            kind: Added::Memory,
         },
-        text: String::from("Related memory (not the owner's words):\n- <b>"),
-    }];
+        Attached {
+            message: second,
+            text: String::from("The owner has already read this."),
+            kind: Added::Next,
+        },
+    ];
 
     let turns = build(
         &conversation,
@@ -209,13 +219,14 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
 
     assert_eq!(notes(&turns[0]).len(), 1);
     let last = notes(&turns[2]);
-    assert_eq!(last.len(), 3);
+    assert_eq!(last.len(), 4);
     assert!(last[0].contains("second"));
     assert_eq!(
         last[1],
         "<attached>\nRelated memory (not the owner's words):\n- &lt;b&gt;\n</attached>"
     );
-    assert!(last[2].contains("third"));
+    assert_eq!(last[2], "<next>\nThe owner has already read this.\n</next>");
+    assert!(last[3].contains("third"));
 }
 
 #[test]
@@ -469,6 +480,37 @@ fn a_message_that_answers_an_earlier_one_quotes_it_first() {
          내일 9시에 &lt;회의&gt;가 있어요\n\
          </replying_to>\n\
          그거 30분 늦춰 줘\n\
+         </message>"
+    );
+}
+
+#[test]
+fn a_quote_of_another_channel_says_where_it_was_said() {
+    let mut answering = heard(1, "그거 미뤄 줘");
+    if let Entry::Heard { message, .. } = &mut answering {
+        let quote = Quote::new(Speaker::Assistant, "회의는 3시예요", None).said_in(Some(Address {
+            channel: ChannelId::parse("slack").expect("valid"),
+            place: Place::new("C1/2.3"),
+        }));
+        message.content = message.content.clone().quoting(Some(quote));
+    }
+
+    let turns = build(
+        &[answering],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(
+        notes(&turns[0])[0],
+        "<message thread=\"1\" channel=\"app\" place=\"main\" from=\"Me\" role=\"owner\">\n\
+         <replying_to from=\"you\" channel=\"slack\" place=\"C1/2.3\">\n\
+         회의는 3시예요\n\
+         </replying_to>\n\
+         그거 미뤄 줘\n\
          </message>"
     );
 }
@@ -1708,4 +1750,47 @@ fn files_a_sub_session_left_are_named_by_where_this_pc_keeps_them() {
     );
     assert!(shown.contains("<file_not_received name=\"app.zip\" reason=\"too large\"/>"));
     assert!(shown.contains("The owner has not seen these files."));
+}
+
+#[test]
+fn a_job_that_cannot_be_continued_never_reads_as_started() {
+    let conversation = vec![
+        heard(1, "go on"),
+        acted(
+            1,
+            vec![Action::Delegate(SubSessionSpec {
+                id: String::from("run-2"),
+                job: Some(String::from("job-42")),
+                brief: String::from("Go on."),
+                ..SubSessionSpec::default()
+            })],
+            None,
+        ),
+    ];
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let outcome = turns
+        .iter()
+        .find_map(|turn| match turn {
+            Turn::User(parts) => parts.iter().find_map(|part| match part {
+                Part::Result(outcome) => Some(outcome),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("delegate tool result");
+    assert!(outcome.failed);
+    assert!(
+        outcome.text.starts_with("Nothing started"),
+        "{}",
+        outcome.text
+    );
 }

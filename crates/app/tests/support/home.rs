@@ -235,6 +235,15 @@ pub fn part(home: &Path, name: &str) -> Option<String> {
         .ok()
 }
 
+/// Takes the model out of the settings at `home`, so its PC waits to take one from another.
+#[cfg(unix)]
+pub fn drop_model(home: &Path) {
+    rusqlite::Connection::open(home.join("data").join("settings.sqlite3"))
+        .expect("settings")
+        .execute("DELETE FROM parts WHERE name = 'model'", [])
+        .expect("dropped");
+}
+
 pub fn add_part(home: &Path, name: &str, value: &Value) {
     let store =
         rusqlite::Connection::open(home.join("data").join("settings.sqlite3")).expect("settings");

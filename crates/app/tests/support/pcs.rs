@@ -82,11 +82,20 @@ pub async fn invite_from(first: &Path) -> dotori_link::Code {
 /// Joins the PC at `first` from the PC at `later`, as the greeting's link does: `first` hands
 /// out a code, and `later` takes it and keeps `first` among its PCs.
 pub async fn join_from(first: &Path, later: &Path) {
+    let address = format!("127.0.0.1:{}", peer_port(first));
+    join_through(&address, first, later).await;
+}
+
+/// Joins as [`join_from`] does, with `later` reaching `first` at `address`.
+pub async fn join_through(address: &str, first: &Path, later: &Path) {
     use dotori_connectors::peer::hub::KeptInMemory;
     use dotori_connectors::peer::hub::join;
     use dotori_link::wire::Hello;
 
-    let code = invite_from(first).await;
+    let code = dotori_link::Code {
+        addresses: vec![address.to_owned()],
+        ..invite_from(first).await
+    };
     let joining = identity(later).await;
     let hello = Hello {
         device: until_kept(later, "device").await,
@@ -108,7 +117,7 @@ pub async fn join_from(first: &Path, later: &Path) {
                 peer.public_key,
                 peer.device,
                 peer.name,
-                peer.address,
+                address,
                 i64::try_from(peer.since * 1000).expect("a time")
             ],
         )
@@ -132,6 +141,12 @@ pub async fn ready(window: &mut Window) {
 
 pub async fn takes_settings_from(first: &Path, later: &Path) {
     join_from(first, later).await;
+    settings_came(later).await;
+}
+
+/// Waits until the PC at `later`, which joined another, has that PC's model, and ends its first
+/// run.
+pub async fn settings_came(later: &Path) {
     time::timeout(WAIT, async {
         while !part(later, "model").is_some_and(|model| model.contains("fake")) {
             time::sleep(Duration::from_millis(200)).await;
@@ -140,4 +155,56 @@ pub async fn takes_settings_from(first: &Path, later: &Path) {
     .await
     .expect("the model comes over in time");
     keep(later, "first_run", "done");
+}
+
+/// Passes bytes between whoever connects and `to` until `cut` turns true. Then the PC at `to`
+/// loses its lines, and the PC that dialed keeps an open one that nothing answers, as when a
+/// network goes away without telling both ends.
+#[cfg(unix)]
+pub async fn one_sided_proxy(to: String, cut: tokio::sync::watch::Receiver<bool>) -> String {
+    use tokio::net::TcpStream;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            let Ok(mut there) = TcpStream::connect(&to).await else {
+                continue;
+            };
+            let mut cut = cut.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut there) => return,
+                    _ = cut.wait_for(|cut| *cut) => {}
+                }
+                drop(there);
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+    address
+}
+
+/// Whether the PC at `home` reaches the one with `key` now, and if so, whether by a line of its
+/// own and not through another PC.
+#[cfg(unix)]
+pub fn reaches_directly(home: &Path, key: &str) -> Option<bool> {
+    let store = rusqlite::Connection::open(home.join("pc.sqlite3")).expect("the PC's store");
+    store.busy_timeout(WAIT).expect("waits");
+    let count = |query: &str, key: &str| {
+        store
+            .query_row(query, [key], |row| row.get::<_, i64>(0))
+            .expect("counted")
+    };
+    let linked = count(
+        "SELECT count(*) FROM links WHERE key = ?1 AND state = 'linked'",
+        key,
+    );
+    let through = count(
+        "SELECT count(*) FROM kept WHERE key = ?1",
+        &format!("via:{key}"),
+    );
+    (linked == 1).then_some(through == 0)
 }

@@ -9,6 +9,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Added;
 use dotori_core::llm::Branch;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
@@ -853,6 +854,24 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     );
     model.complete(ask()).await.expect("answered");
     assert_eq!(told(), Some(in_default));
+    let mut answered = ask();
+    answered
+        .conversation
+        .push(passed_on("reply:dev", "done", Vec::new()));
+    model.complete(answered).await.expect("answered");
+    let noted: Vec<Added> = seen
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .clone()
+        .expect("asked")
+        .attached
+        .iter()
+        .filter(|added| added.message.channel.as_str() == topics::TOPIC)
+        .map(|added| added.kind)
+        .collect();
+    assert!(noted.contains(&Added::Next), "{noted:?}");
+    model.complete(ask()).await.expect("answered");
     let replied = seen.0.lock().expect("unpoisoned").clone().expect("asked");
 
     model

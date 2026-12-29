@@ -13,6 +13,7 @@ use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
 
+use crate::answers;
 use crate::desktop::Heed;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
@@ -35,8 +36,9 @@ fn joined(parts: [Option<String>; 3]) -> Option<String> {
 }
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
-/// instructions and topics after the system prompt, attaches related memory to each message, reads
-/// routines in the owner's time zone, and tells extraction when it works.
+/// instructions and topics after the system prompt, attaches related memory to each message, says
+/// of each topic's answer whether the owner has read it, reads routines in the owner's time zone,
+/// and tells extraction when it works.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
@@ -67,6 +69,10 @@ impl MainModel {
             .recall
             .attach(request.topic.as_deref(), &request.conversation, &zone)
             .await;
+        request.attached.extend(answers::notes(
+            request.topic.as_deref(),
+            &request.conversation,
+        ));
         request
     }
 }

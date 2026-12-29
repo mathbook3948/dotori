@@ -1697,7 +1697,7 @@ fn marks_unread(event: &ToWindow) -> bool {
             who,
             ..
         } if channel == super::TOPIC => {
-            who == "dotori" && (place.starts_with("reply:") || in_main::answers(event))
+            who == "dotori" && (place.starts_with(super::ANSWERED) || in_main::answers(event))
         }
         ToWindow::Traffic { .. } => true,
         _ => false,
@@ -1712,7 +1712,7 @@ fn preview_of(event: &ToWindow) -> Option<(String, i64)> {
             place,
             who,
             ..
-        } if channel == super::TOPIC && place.starts_with("reply:") && who != "dotori" => {
+        } if channel == super::TOPIC && place.starts_with(super::ANSWERED) && who != "dotori" => {
             return None;
         }
         ToWindow::Traffic { text, at, .. } => (text.as_str(), *at),

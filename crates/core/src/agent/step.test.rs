@@ -3203,3 +3203,203 @@ fn a_reply_taken_over_answers_the_same_messages_when_one_before_it_was_heard_her
         "the reply answers the second message, not the third: {conversation:?}"
     );
 }
+
+const ANSWER: &str = "I compared three rooms in Jeju. Sea House is 82,000 won a night, forty \
+                      minutes by bus from the airport, with breakfast. Hill Stay is 115,000 won, \
+                      with free parking and the widest room. Stone Wall is 64,000 won, the \
+                      cheapest, and its bathroom is shared.";
+const RETELLING: &str = "Sea House is 82,000 won a night, forty minutes by bus from the airport. \
+                         Hill Stay is 115,000 won, with free parking. Stone Wall is 64,000 won, \
+                         the cheapest. I like Sea House best.";
+const ADDED: &str = "I would take Sea House, since you are not renting a car. Shall I book it?";
+
+fn topic_answers(h: &mut Harness, text: &str) -> ThreadRef {
+    let incoming = h.incoming("reply:trips", "topic", text);
+    h.feed(Event::Received {
+        channel: ChannelId::parse(TOPIC).expect("valid"),
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    h.gather_fires();
+    h.thread_of(text)
+}
+
+fn asked_and_answered() -> (Harness, ThreadRef, ThreadRef) {
+    let mut h = Harness::new();
+    h.owner_says("find a room in Jeju");
+    let main = h.thread_of("find a room in Jeju");
+    h.model_answers(vec![say(main, "I passed it to the trips channel.")]);
+    let answer = topic_answers(&mut h, ANSWER);
+    h.effects.clear();
+    (h, main, answer)
+}
+
+fn retold(h: &Harness) -> usize {
+    why_not_delivered(&h.state.topic(&None).expect("default").conversation)
+        .iter()
+        .filter(|why| **why == retold::RETOLD)
+        .count()
+}
+
+#[test]
+fn a_retelling_of_a_topics_answer_is_held_back_and_only_what_is_new_goes_out() {
+    for to_the_answer in [false, true] {
+        let (mut h, main, answer) = asked_and_answered();
+        let thread = if to_the_answer { answer } else { main };
+
+        h.model_answers(vec![say(thread, RETELLING)]);
+
+        assert!(h.deliveries().is_empty());
+        assert_eq!(retold(&h), 1);
+        assert!(h.state.topic(&None).expect("default").working());
+
+        h.model_answers(vec![say(main, ADDED)]);
+
+        assert_eq!(texts(&h.deliveries()), [ADDED]);
+        assert!(!h.state.topic(&None).expect("default").working());
+    }
+}
+
+#[test]
+fn a_turn_with_nothing_to_add_to_an_answer_ends_quietly() {
+    let (mut h, main, _) = asked_and_answered();
+
+    h.model_answers(vec![say(main, RETELLING)]);
+    h.model_answers(Vec::new());
+
+    assert!(h.deliveries().is_empty());
+    assert!(!h.state.topic(&None).expect("default").working());
+}
+
+#[test]
+fn a_retelling_the_model_stands_by_goes_out() {
+    let (mut h, main, _) = asked_and_answered();
+
+    h.model_answers(vec![say(main, RETELLING)]);
+    h.model_answers(vec![say(main, RETELLING)]);
+
+    assert_eq!(texts(&h.deliveries()), [RETELLING]);
+    assert_eq!(retold(&h), 1);
+}
+
+#[test]
+fn an_answer_that_comes_after_a_held_back_retelling_is_not_told_again_either() {
+    let (mut h, main, _) = asked_and_answered();
+    h.model_answers(vec![say(main, RETELLING)]);
+    h.model_answers(vec![say(main, ADDED)]);
+    h.effects.clear();
+    let more = "Sea House has two rooms left for the third week of May, and it takes no pets.";
+    topic_answers(&mut h, more);
+
+    h.model_answers(vec![say(main, more)]);
+
+    assert!(h.deliveries().is_empty());
+    assert_eq!(retold(&h), 2);
+}
+
+#[test]
+fn a_retelling_beside_a_call_is_held_back_and_the_call_still_runs() {
+    let (mut h, main, _) = asked_and_answered();
+
+    h.model_answers(vec![say(main, RETELLING), use_tool("t1")]);
+    assert!(h.deliveries().is_empty());
+    assert_eq!(retold(&h), 1);
+    h.tool_returns(Ok(String::from("done")));
+
+    h.model_answers(vec![say(main, ADDED)]);
+    assert_eq!(texts(&h.deliveries()), [ADDED]);
+}
+
+#[test]
+fn an_answer_goes_whole_to_the_messenger_the_owner_asked_from() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack_alone("D-owner", "find a room in Jeju");
+    let slack = h.thread_of("find a room in Jeju");
+    h.model_answers(vec![say(slack, "I passed it to the trips channel.")]);
+    topic_answers(&mut h, ANSWER);
+    h.effects.clear();
+
+    h.model_answers(vec![say(slack, ANSWER)]);
+
+    assert_eq!(texts(&h.deliveries()), [ANSWER]);
+    assert_eq!(retold(&h), 0);
+}
+
+#[test]
+fn an_answer_the_owner_asks_about_again_is_told_again() {
+    let (mut h, main, _) = asked_and_answered();
+    h.model_answers(Vec::new());
+    h.owner_says("tell me the three rooms again");
+
+    h.model_answers(vec![say(main, RETELLING)]);
+
+    assert_eq!(texts(&h.deliveries()), [RETELLING]);
+}
+
+#[test]
+fn a_retelling_that_comes_with_a_file_goes_out() {
+    let (mut h, main, _) = asked_and_answered();
+    let map = Attachment {
+        path: String::from("/home/me/map.png"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: main,
+        content: Content::with_attachments(RETELLING, vec![map]).expect("said"),
+        privately: false,
+    }]);
+
+    assert_eq!(texts(&h.deliveries()), [RETELLING]);
+}
+
+#[test]
+fn a_short_korean_retelling_is_held_back_and_a_view_on_it_is_not() {
+    let answer = "제주 숙소 세 곳을 비교했어요.\n\
+                  - 바다민박: 1박 82,000원, 공항에서 버스로 40분이에요. 조식이 나와요.\n\
+                  - 오름스테이: 1박 115,000원, 주차가 무료고 방이 가장 넓어요.\n\
+                  - 돌담집: 1박 64,000원으로 가장 싸지만 욕실을 같이 써요.";
+    for (text, held) in [
+        (
+            "바다민박은 1박 82,000원이고 공항에서 버스로 40분이에요. 오름스테이는 1박 115,000원에 \
+             주차가 무료고 방이 가장 넓어요. 돌담집은 64,000원으로 가장 싸지만 욕실을 같이 써요.",
+            true,
+        ),
+        (
+            "저는 바다민박이 좋아 보여요. 차를 안 빌리신다고 했으니까요. 정해 주시면 예약할게요.",
+            false,
+        ),
+    ] {
+        let mut h = Harness::new();
+        h.owner_says("제주 숙소 찾아 줘");
+        let main = h.thread_of("제주 숙소 찾아 줘");
+        h.model_answers(Vec::new());
+        topic_answers(&mut h, answer);
+        h.effects.clear();
+
+        h.model_answers(vec![say(main, text)]);
+
+        assert_eq!(h.deliveries().is_empty(), held, "{text}");
+    }
+}
+
+#[test]
+fn a_short_line_that_repeats_an_answer_goes_out() {
+    let mut h = Harness::new();
+    h.owner_says("book Sea House");
+    let main = h.thread_of("book Sea House");
+    h.model_answers(Vec::new());
+    topic_answers(&mut h, "Sea House is booked. The number is AB12345678.");
+    h.effects.clear();
+
+    h.model_answers(vec![say(main, "Booked. The number is AB12345678.")]);
+
+    assert_eq!(
+        texts(&h.deliveries()),
+        ["Booked. The number is AB12345678."]
+    );
+}

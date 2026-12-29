@@ -30,6 +30,16 @@ pub struct ModelRequest {
 pub struct Attached {
     pub message: MessageRef,
     pub text: String,
+    pub kind: Added,
+}
+
+/// What words the app adds to a heard message are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Added {
+    /// What the app looked up for it, such as related memory.
+    Memory,
+    /// How the model goes on from it, in dotori's own words.
+    Next,
 }
 
 /// What a model is asked to summarize: the summary so far and what came after it.

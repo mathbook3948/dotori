@@ -15,6 +15,7 @@ use reqwest::Url;
 pub const ATTACHMENTS_FOLDER: &str = kept::ATTACHMENTS;
 const PASTED: &str = "pasted";
 const WINDOW: &str = "window";
+const PAGE: &str = "page";
 const FALLBACK: &str = "document";
 
 /// The folder in `work` that takes what the browser's pages download, the same one that keeps the
@@ -41,6 +42,13 @@ pub fn pasted(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, Stri
 /// `work`, under the same rules as [`save`].
 pub fn window_picture(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, String> {
     keep(work, ATTACHMENTS_FOLDER, WINDOW, extension, body)
+        .map_err(|error| format!("could not save the picture: {error}"))
+}
+
+/// Saves a picture of a page, `body` written as `extension`, in the attachments folder of
+/// `work`, under the same rules as [`save`].
+pub(crate) fn page_picture(work: &Path, extension: &str, body: &[u8]) -> Result<PathBuf, String> {
+    keep(work, ATTACHMENTS_FOLDER, PAGE, extension, body)
         .map_err(|error| format!("could not save the picture: {error}"))
 }
 

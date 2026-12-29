@@ -262,6 +262,7 @@ pub(crate) fn text_of(line: &ToWindow) -> Option<&str> {
             (!(crate::topics::is_reply_place(place) && who != "dotori")).then_some(text.as_str())
         }
         ToWindow::Traffic { text, .. } => Some(text),
+        ToWindow::From { line, .. } => text_of(line),
         _ => None,
     }
 }

@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use dotori_link::window::ToWindow;
 
 use super::TopicMeta;
+use crate::channel::ANSWERED;
 use crate::channel::PASSED_FROM_DEFAULT;
 use crate::channel::TOPIC;
 
@@ -47,7 +48,7 @@ pub(super) fn retells(event: &ToWindow) -> bool {
     matches!(
         event,
         ToWindow::Traffic { channel, place, who, .. }
-            if channel == TOPIC && place.starts_with("reply:") && who == "dotori"
+            if channel == TOPIC && place.starts_with(ANSWERED) && who == "dotori"
     )
 }
 

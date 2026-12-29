@@ -261,6 +261,10 @@ pub fn weight(entry: &Entry) -> usize {
                         .iter()
                         .map(|said| chars(&said.text))
                         .sum::<usize>()
+                    + message
+                        .content
+                        .quote()
+                        .map_or(0, |quote| chars(quote.text()))
             }
             Entry::Acted { actions, trace, .. } => match trace {
                 Some(trace) => chars(&trace.data),

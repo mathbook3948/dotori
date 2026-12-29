@@ -74,34 +74,35 @@ impl Routes {
 
     /// Each PC reached from `own`, which has a line to each of `lines`, with the line that leads
     /// to it by the fewest PCs between. Two PCs count as linked only once both said so, so a PC
-    /// that went away stops counting as soon as the PCs it had lines to say they lost it.
+    /// that went away stops counting as soon as the PCs it had lines to say they lost it. A line
+    /// whose PC last said it has none to `own` is likely dead without this PC knowing, or so new
+    /// that its PC has yet to say so. It leads only where no other line does.
     pub(crate) fn reached(&self, own: &str, lines: &BTreeSet<String>) -> BTreeMap<String, String> {
-        let has = |pc: &str, other: &str| {
-            if pc == own {
-                lines.contains(other)
-            } else {
-                self.links(pc, other)
-            }
-        };
+        let (denied, held): (Vec<&String>, Vec<&String>) = lines
+            .iter()
+            .filter(|line| *line != own)
+            .partition(|line| self.said.contains_key(*line) && !self.links(line, own));
         let mut reached: BTreeMap<String, String> = BTreeMap::new();
-        let mut next: VecDeque<String> = VecDeque::new();
-        for line in lines {
-            if line != own {
-                reached.insert(line.clone(), line.clone());
-                next.push_back(line.clone());
-            }
-        }
-        while let Some(pc) = next.pop_front() {
-            let by = reached[&pc].clone();
-            let Some(said) = self.said.get(&pc) else {
-                continue;
-            };
-            for other in &said.linked {
-                if other == own || reached.contains_key(other) || !has(other, &pc) {
-                    continue;
+        for lines in [held, denied] {
+            let mut next: VecDeque<String> = VecDeque::new();
+            for line in lines {
+                if !reached.contains_key(line) {
+                    reached.insert(line.clone(), line.clone());
+                    next.push_back(line.clone());
                 }
-                reached.insert(other.clone(), by.clone());
-                next.push_back(other.clone());
+            }
+            while let Some(pc) = next.pop_front() {
+                let by = reached[&pc].clone();
+                let Some(said) = self.said.get(&pc) else {
+                    continue;
+                };
+                for other in &said.linked {
+                    if other == own || reached.contains_key(other) || !self.links(other, &pc) {
+                        continue;
+                    }
+                    reached.insert(other.clone(), by.clone());
+                    next.push_back(other.clone());
+                }
             }
         }
         reached

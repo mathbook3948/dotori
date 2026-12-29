@@ -25,7 +25,6 @@ use crate::file_relay::FileRelay;
 use crate::fleet::Fleet;
 use crate::forms;
 use crate::handoff;
-use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::logins;
 use crate::main_session;
@@ -95,7 +94,6 @@ pub(super) struct Hearers {
     pub(super) app: Arc<AppChannel>,
     pub(super) fleet: Arc<Fleet>,
     pub(super) desktops: Arc<Desktops>,
-    pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) permits: Arc<Permits>,
     pub(super) decisions: mpsc::UnboundedSender<(Decision, bool)>,
     pub(super) fills: mpsc::UnboundedSender<(Filled, bool)>,
@@ -136,7 +134,6 @@ impl Hearers {
             if self.delegated.hear(&heard)
                 || self.fleet.hear(&heard)
                 || self.desktops.hear(&heard)
-                || self.sub_sessions.hear(&heard)
                 || self.permits.hear(&heard)
             {
                 continue;
