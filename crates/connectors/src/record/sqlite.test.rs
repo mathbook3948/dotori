@@ -2,6 +2,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::conversation::AskedCard;
+use dotori_core::conversation::CardStep;
 use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
@@ -11,8 +13,11 @@ use dotori_core::llm::Failure;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Sender;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
 
 use super::*;
@@ -978,6 +983,39 @@ async fn a_heard_message_is_found_by_its_channel_and_id() {
     assert_eq!(store.heard("app", "m3").await.expect("looked"), None);
 }
 
+#[tokio::test]
+async fn a_message_not_kept_yet_is_waited_for_until_it_is_made_here_or_copied_in() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let waiting = |id: &'static str| {
+        let store = store.clone();
+        tokio::spawn(async move { store.once_heard("app", id).await })
+    };
+    let (made, copied) = (waiting("m1"), waiting("m2"));
+    tokio::task::yield_now().await;
+
+    store
+        .append(vec![said_on("app", "m1")])
+        .await
+        .expect("appended");
+    assert_eq!(
+        Some(made.await.expect("joined").expect("kept")),
+        store.heard("app", "m1").await.expect("looked")
+    );
+    assert!(!copied.is_finished(), "another message does not end it");
+
+    let other = SqliteStore::new(scratch(), "pc-2");
+    other
+        .append(vec![said_on("app", "m2")])
+        .await
+        .expect("appended");
+    let copies = other.after("pc-2", "", 10, 1 << 20).await.expect("listed");
+    store.copy_in(copies).await.expect("copied");
+    assert_eq!(
+        Some(copied.await.expect("joined").expect("kept")),
+        store.heard("app", "m2").await.expect("looked")
+    );
+}
+
 #[test]
 fn a_failure_from_before_it_had_a_cause_is_read_as_another_error() {
     let old = r#"{"at_ms":1,"entry":{"kind":"model_failed","detail":"overloaded"}}"#;
@@ -1032,6 +1070,27 @@ async fn the_last_message_heard_in_a_place_is_found() {
     );
 }
 
+#[tokio::test]
+async fn a_message_heard_in_a_place_is_known_by_its_id() {
+    let store = SqliteStore::new(scratch(), "pc-1");
+    let mut run = heard_in("routine", "가격", "first");
+    if let Entry::Heard { message, .. } = &mut run.entry {
+        message.id = ExternalMessageId::new("routine-가격-1");
+    }
+    store.append(vec![run]).await.expect("appended");
+
+    for (place, id, heard) in [
+        ("가격", "routine-가격-1", true),
+        ("가격", "routine-가격-2", false),
+        ("아침", "routine-가격-1", false),
+    ] {
+        assert_eq!(
+            store.was_heard("routine", place, id).await.expect("looked"),
+            heard
+        );
+    }
+}
+
 #[test]
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/record/sqlite");
@@ -1075,4 +1134,138 @@ fn a_file_moved_from_format_1_lets_only_unread_rows_get_columns() {
             .execute("UPDATE records SET kind = 'heard' WHERE id = 'b'", [])
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_message_that_carries_what_the_owner_said_is_forgotten_with_it() {
+    let store = SqliteStore::new(scratch(), "here");
+    let mut original = heard_in("app", "main", "card 1234");
+    if let Entry::Heard { message, .. } = &mut original.entry {
+        message.id = ExternalMessageId::new("app-1");
+    }
+    let passed_on = |id: &str, from: &str, message: &str| {
+        let mut passed = heard_in(crate::channel::TOPIC, "req:default:dev:1", "use the card");
+        if let Entry::Heard { message: held, .. } = &mut passed.entry {
+            held.id = ExternalMessageId::new(id);
+            held.content = held.content.clone().passing_on(vec![OwnerSaid {
+                channel: ChannelId::parse(from).expect("valid"),
+                message: ExternalMessageId::new(message),
+                text: String::from("card 1234"),
+                at: None,
+            }]);
+        }
+        passed
+    };
+    store
+        .append(vec![
+            original,
+            passed_on("topic-1", "app", "app-1"),
+            passed_on("topic-2", "slack", "app-1"),
+            passed_on("topic-3", "app", "app-2"),
+        ])
+        .await
+        .expect("appended");
+    let ids: Vec<String> = store
+        .after("here", "", 10, 1 << 20)
+        .await
+        .expect("after")
+        .iter()
+        .map(|line| line.id.clone())
+        .collect();
+
+    let carrying = store.carrying(vec![ids[0].clone()]).await.expect("found");
+    let found: Vec<&str> = carrying.iter().map(|record| record.id.as_str()).collect();
+    assert_eq!(found, [ids[1].as_str()]);
+}
+
+fn card_step(step: CardStep) -> Record {
+    Record {
+        at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026 + 5),
+        entry: Entry::Card(step),
+        topic: None,
+    }
+}
+
+fn asked_card(card: u64, call: &str, input: &str) -> Record {
+    card_step(CardStep::Asked(AskedCard {
+        card,
+        call: ToolCall {
+            id: ToolCallId::new(call),
+            name: String::from("mail__send"),
+            input: input.to_owned(),
+        },
+        by: String::from("tools"),
+        with: None,
+        to: None,
+        origin: None,
+        pc: None,
+    }))
+}
+
+#[tokio::test]
+async fn forgetting_a_call_forgets_every_step_of_its_card_and_no_other() {
+    let store = SqliteStore::new(scratch(), "here");
+    let acted = Record {
+        at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026),
+        entry: Entry::Acted {
+            actions: vec![Action::UseTool(ToolCall {
+                id: ToolCallId::new("toolu_1"),
+                name: String::from("mail__send"),
+                input: String::from("the secret plan"),
+            })],
+            answered: 0,
+            trace: None,
+        },
+        topic: None,
+    };
+    store
+        .append(vec![
+            acted,
+            asked_card(1, "toolu_1", "the secret plan"),
+            card_step(CardStep::Done {
+                card: 1,
+                text: String::from("sent the secret plan"),
+            }),
+            asked_card(2, "toolu_2", "lunch"),
+        ])
+        .await
+        .expect("appended");
+    let made = store.after("here", "", 100, 1 << 20).await.expect("after");
+
+    let forgot = store
+        .forget(vec![made[0].id.clone()], Vec::new())
+        .await
+        .expect("forgot");
+
+    assert_eq!(forgot.list.len(), 3);
+    let left: Vec<Entry> = store
+        .load()
+        .await
+        .expect("loaded")
+        .into_iter()
+        .map(|record| record.entry)
+        .collect();
+    assert_eq!(left, [asked_card(2, "toolu_2", "lunch").entry]);
+    assert_eq!(store.cards().await.expect("cards").len(), 1);
+}
+
+#[tokio::test]
+async fn forgetting_a_record_forgets_the_card_that_asked_to_erase_it() {
+    let store = SqliteStore::new(scratch(), "here");
+    store
+        .append(vec![failed_at(JAN_1_2026, "secret")])
+        .await
+        .expect("appended");
+    let id = store.after("here", "", 100, 1 << 20).await.expect("after")[0]
+        .id
+        .clone();
+    let input = format!(r#"{{"records":["{id}"]}}"#);
+    store
+        .append(vec![asked_card(1, "toolu_1", &input)])
+        .await
+        .expect("appended");
+
+    store.forget(vec![id], Vec::new()).await.expect("forgot");
+
+    assert!(store.load().await.expect("loaded").is_empty());
 }

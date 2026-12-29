@@ -1,0 +1,109 @@
+name: check
+description: Everything the check workflow runs on one system, for the packages the change reaches
+
+inputs:
+  full:
+    description: Whether to check the whole workspace
+    required: true
+  rust:
+    description: Whether any Rust changed
+    required: true
+  packages:
+    description: The cargo arguments that name the packages to check
+    required: true
+  doc_packages:
+    description: The cargo arguments that name the packages with doc tests
+    required: true
+  window:
+    description: Whether to run the window tests
+    required: true
+  server:
+    description: Whether to lint the build without a desktop
+    required: true
+  mac_bundle:
+    description: Whether to start the Mac app bundle
+    required: true
+  windows_chrome:
+    description: Whether to start Google Chrome on Windows
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      with:
+        cache_save: ${{ github.ref == 'refs/heads/main' && inputs.full == 'true' }}
+        version: 2026.12.10
+        install_args: rust ast-grep cargo-deny cargo-nextest
+    - name: Build the dependencies without debug info too, which no step here reads and which doubles what the cache holds
+      shell: bash
+      run: |
+        mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+        printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.full == 'true' }}
+        cache-on-failure: true
+    - if: runner.os == 'Linux' && inputs.rust != 'false'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev bubblewrap dbus
+    - if: runner.os == 'Linux' && inputs.rust != 'false'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - if: inputs.full == 'true'
+      shell: bash
+      run: mise run check
+    - name: Run format, clippy, tests, guards, and licenses for the affected workspace packages
+      if: inputs.rust == 'true' && inputs.full != 'true'
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        DOC_PACKAGES: ${{ inputs.doc_packages }}
+        WINDOW: ${{ inputs.window }}
+      run: |
+        set -euo pipefail
+        read -r -a pkg_args <<< "$PACKAGES"
+        cargo fmt --all --check
+        cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
+        cargo nextest run "${pkg_args[@]}" --locked
+        if [ -n "$DOC_PACKAGES" ]; then
+          read -r -a doc_args <<< "$DOC_PACKAGES"
+          cargo test "${doc_args[@]}" --doc --locked
+        fi
+        mise run guards
+        if [ "$WINDOW" = true ]; then
+          cargo nextest run -p dotori --profile window --locked
+        fi
+        cargo deny check licenses sources
+    - name: Start dotori from the Mac app bundle, using the binary check already built, where macOS reads what no test sets
+      if: runner.os == 'macOS' && inputs.mac_bundle == 'true'
+      shell: bash
+      run: |
+        [ -x target/debug/dotori ] || { echo "check did not leave target/debug/dotori"; exit 1; }
+        mkdir carried
+        cp LICENSE-MIT LICENSE-APACHE carried/
+        .github/scripts/mac-image.sh v0.0.0 target/debug
+        .github/scripts/mac-starts.sh dotori-v0.0.0-macos-arm64.dmg
+    - name: Lint the build for a server without a desktop, which only Linux has
+      if: runner.os == 'Linux' && inputs.server == 'true'
+      shell: bash
+      run: mise run server
+    - name: Start Google Chrome on Windows after the other tests, since its start slows every program started beside it
+      if: runner.os == 'Windows' && inputs.windows_chrome == 'true'
+      shell: pwsh
+      run: cargo nextest run -p dotori-mcp --locked --run-ignored only -E "test(/on_windows_with_google_chrome/)"
+    - name: List every Chrome process still running after the tests
+      if: ${{ !cancelled() && runner.os == 'Windows' && inputs.windows_chrome == 'true' }}
+      shell: pwsh
+      run: |
+        $left = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'")
+        "chrome.exe processes: $($left.Count)"
+        $left | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
+    - name: Only docs, agent notes, guards or the phone app changed, so run the guards alone
+      if: inputs.rust == 'false'
+      shell: bash
+      run: mise run guards
+    - name: Mark every cached package as used, so a partial cache match next time keeps it
+      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.full == 'true' }}
+      shell: bash
+      run: find target/debug/build -mindepth 1 -maxdepth 1 -type d -exec touch {} +

@@ -4,6 +4,7 @@ use dotori_link::window::ToWindow;
 use gpui::Div;
 use gpui::FontWeight;
 use gpui::SharedString;
+use gpui::Svg;
 use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
@@ -36,6 +37,7 @@ use super::super::tool_lines::decided_row;
 use super::Writer;
 use super::channel_name;
 use super::owner_bubble;
+use super::reply_bubble;
 use super::said_at;
 use super::written;
 
@@ -43,13 +45,47 @@ const CHANNEL_ICON: f32 = 12.;
 
 const ROOM_SKELETON: f32 = 120.;
 
+fn head_line(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .h(px(18.))
+        .text_xs()
+        .text_color(theme.muted)
+}
+
+fn logo(theme: &Theme, icon: &'static str) -> Svg {
+    svg()
+        .path(icon)
+        .flex_none()
+        .size(px(CHANNEL_ICON))
+        .text_color(theme.muted)
+}
+
+/// Which topic the lines under it come from.
+pub(super) fn topic_head(theme: &Theme, name: &str) -> Div {
+    head_line(theme)
+        .debug_selector(|| String::from("topic-head"))
+        .max_w_full()
+        .child(logo(theme, BUBBLE_ICON))
+        .child(
+            div()
+                .min_w_0()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(line(name.to_owned())),
+        )
+}
+
 impl ChatView {
     pub(super) fn traffic(
         &self,
         theme: &Theme,
         n: usize,
         (channel, place, who, text): (&str, &str, &str, &str),
+        files: &[String],
         pen: &Pen,
+        cx: &mut Context<Self>,
     ) -> (Div, Option<Hover>) {
         if channel == DECISION {
             return decided_row(theme, (place, text), pen);
@@ -61,20 +97,8 @@ impl ChatView {
         let tagged = routine.then(|| routines::delivery(text)).flatten();
         let text = tagged.map_or(text, |(_, rest)| rest);
         let said = !text.trim().is_empty();
-        let logo = |icon: &'static str| {
-            svg()
-                .path(icon)
-                .flex_none()
-                .size(px(CHANNEL_ICON))
-                .text_color(theme.muted)
-        };
-        let mut head = div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .h(px(18.))
-            .text_xs()
-            .text_color(theme.muted);
+        let logo = |icon: &'static str| logo(theme, icon);
+        let mut head = head_line(theme);
         if routine {
             head = head.child(logo(CLOCK_ICON)).child(
                 div()
@@ -96,19 +120,17 @@ impl ChatView {
             }
         } else if topic {
             let peer = self.topic_peer_name(n, place, who);
-            head = head.max_w_full().child(logo(BUBBLE_ICON));
             if topic_reply {
-                head = head.child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(SharedString::from(peer)),
-                );
+                head = topic_head(theme, &peer);
             } else {
-                head = head.child(line(if mine {
-                    (words().chat.sent_from)(&peer)
-                } else {
-                    (words().chat.sent_to)(&peer)
-                }));
+                head = head
+                    .max_w_full()
+                    .child(logo(BUBBLE_ICON))
+                    .child(line(if mine {
+                        (words().chat.sent_from)(&peer)
+                    } else {
+                        (words().chat.sent_to)(&peer)
+                    }));
             }
         } else {
             head = head.max_w_full().children(channel_icon(channel).map(logo));
@@ -135,11 +157,12 @@ impl ChatView {
                 Edge::End,
                 owner_bubble(theme, text, pen),
             )
+            .max_w(relative(0.8))
+            .into_any_element()
         } else {
-            hug(
+            reply_bubble(
                 ("traffic", n),
                 text,
-                Edge::Start,
                 div()
                     .flex()
                     .flex_col()
@@ -150,20 +173,23 @@ impl ChatView {
                     .card(theme)
                     .child(written(text, Writer::Dotori, theme, pen)),
             )
-        }
-        .max_w(relative(0.8));
+        };
         let body = div()
             .flex()
             .flex_col()
             .gap_1()
             .when(mine, |traffic| traffic.items_end())
             .child(head)
-            .when(said, |traffic| {
-                if mine {
-                    traffic.child(bubble)
-                } else {
-                    traffic.child(div().flex().child(bubble))
-                }
+            .when(said, |traffic| traffic.child(bubble))
+            .when(!files.is_empty(), |traffic| {
+                let (edge, most) = match mine {
+                    true => (Edge::End, 0.8),
+                    false => (Edge::Start, 1.),
+                };
+                traffic.child(
+                    self.sent_chips(theme, n, files, edge, cx)
+                        .max_w(relative(most)),
+                )
             });
         let hover = Hover {
             copy: Some(text.to_owned()),

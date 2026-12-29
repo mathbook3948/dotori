@@ -134,7 +134,6 @@ pub(crate) struct Settings {
     pub(crate) base_url: &'static str,
     pub(crate) api_key: &'static str,
     pub(crate) effort: &'static str,
-    pub(crate) effort_hint: &'static str,
     pub(crate) efforts: EffortWords,
     pub(crate) context_window: &'static str,
     pub(crate) summary_context_window: &'static str,
@@ -455,7 +454,7 @@ pub(crate) const KOREAN: Settings = Settings {
     account_missing: "설치돼 있지 않아요",
     account_failed: "확인하지 못했어요",
     model: "모델",
-    choose_model: "모델을 선택해 주세요",
+    choose_model: "모델을 선택하거나 입력해 주세요",
     default_pick: "기본",
     no_match: "일치하는 항목이 없어요",
     search: "검색",
@@ -469,7 +468,6 @@ pub(crate) const KOREAN: Settings = Settings {
     base_url: "API 주소",
     api_key: "API 키",
     effort: "추론 강도",
-    effort_hint: "높을수록 깊이 생각하지만 답변이 느려지고 비용이 늘어요",
     efforts: EffortWords {
         none: "없음",
         minimal: "최소",
@@ -585,7 +583,7 @@ pub(crate) const KOREAN: Settings = Settings {
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 입력하고 모델을 선택해 주세요",
     key_address_not_https: "이 PC가 아닌 주소는 https://로 시작해야 해요",
-    openai_needs_model: "모델을 선택해 주세요",
+    openai_needs_model: "모델을 선택하거나 입력해 주세요",
     search_title: "임베딩 모델",
     search_about: || {
         format!(
@@ -795,7 +793,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     account_missing: "Not installed",
     account_failed: "Couldn't check the sign-in",
     model: "Model",
-    choose_model: "Choose a model",
+    choose_model: "Choose or type a model",
     default_pick: "Default",
     no_match: "No matches",
     search: "Search",
@@ -809,7 +807,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     base_url: "API URL",
     api_key: "API key",
     effort: "Reasoning effort",
-    effort_hint: "Higher effort thinks deeper, but replies come slower and cost more.",
     efforts: EffortWords {
         none: "None",
         minimal: "Minimal",
@@ -928,7 +925,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
     key_address_not_https: "An address off this PC starts with https://.",
-    openai_needs_model: "Choose a model.",
+    openai_needs_model: "Choose or type a model.",
     search_title: "Embedding model",
     search_about: || {
         format!(

@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::AgentState;
 use crate::agent::Event;
+use crate::agent::Left;
 use crate::agent::heard_once;
 use crate::conversation::Entry;
 use crate::record::RecordError;
@@ -23,6 +24,9 @@ use crate::runtime::shell::Acks;
 use crate::runtime::shell::Shell;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::ToolCallId;
+use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 
 static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 
@@ -30,7 +34,7 @@ static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug)]
 pub struct Agent {
     tx: mpsc::Sender<Event>,
-    done: JoinHandle<()>,
+    done: JoinHandle<Vec<Left>>,
     acks: Acks,
 }
 
@@ -63,8 +67,15 @@ impl Agent {
                 .collect(),
             config.seen_capacity,
         );
-        let mut state =
-            AgentState::resume(wiring, config.seen_capacity, marked, running, pc.as_deref());
+        let mut state = AgentState::resume(
+            wiring,
+            config.seen_capacity,
+            marked,
+            running,
+            pc.as_deref(),
+            ports.toolbox.as_ref(),
+        );
+        let owed = state.owed(ports.toolbox.as_ref());
         let (tx, rx) = mpsc::channel(config.queue_capacity.get());
         let acks = Acks::default();
         let shell = Shell::start(
@@ -81,7 +92,7 @@ impl Agent {
                 ts.flushed = ts.conversation.len();
             }
         }
-        let _ = tx.send(Event::Resumed).await;
+        let _ = tx.send(Event::Resumed { owed }).await;
         let done = tokio::spawn(shell.run(state));
         Ok(Self { tx, done, acks })
     }
@@ -95,8 +106,16 @@ impl Agent {
 
     /// Stops like `shutdown`, for when the main session moves to another PC: sub-sessions still
     /// running are not recorded as stopped, since whoever runs them passes their results on.
-    pub async fn hand_off(self) {
-        self.stop(true).await;
+    /// Gives the turns the model did not have its say in, for the agent on the PC that runs the
+    /// main session next to go on with.
+    #[must_use]
+    pub async fn hand_off(self) -> Vec<Left> {
+        self.stop(true).await
+    }
+
+    /// Where turns come in that an agent on another PC left unfinished.
+    pub fn takeovers(&self) -> Takeovers {
+        Takeovers(self.returns())
     }
 
     /// Where results of sub-sessions this agent did not start itself come in, such as one
@@ -122,17 +141,17 @@ impl Agent {
         }
     }
 
-    async fn stop(mut self, handing_off: bool) {
+    async fn stop(mut self, handing_off: bool) -> Vec<Left> {
         let _ = self.tx.send(Event::Shutdown { handing_off }).await;
-        if let Err(error) = (&mut self.done).await
-            && error.is_panic()
-        {
-            panic::resume_unwind(error.into_panic());
+        match (&mut self.done).await {
+            Ok(left) => left,
+            Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
+            Err(_) => Vec::new(),
         }
     }
 }
 
-/// Takes results of sub-sessions into a running agent, which records them and goes on.
+/// Takes results of work that runs outside the agent into a running agent, which records them and goes on.
 #[derive(Clone, Debug)]
 pub struct Returns {
     tx: mpsc::Sender<Event>,
@@ -149,24 +168,41 @@ impl Returns {
         session: Option<String>,
         record: bool,
     ) -> Delivered {
+        self.hand_in(|ack| Event::SubSessionReturned {
+            spec,
+            outcome,
+            session,
+            record,
+            ack,
+        })
+        .await
+    }
+
+    /// Gives the agent what came of a tool call that the PC which ran the main session before
+    /// finished and recorded only after the main session moved here.
+    pub async fn deliver_late(
+        &self,
+        topic: Option<String>,
+        call: ToolCallId,
+        result: Result<ToolOutput, ToolError>,
+    ) -> Delivered {
+        self.hand_in(|ack| Event::ReturnedLate {
+            topic,
+            call,
+            result,
+            ack,
+        })
+        .await
+    }
+
+    async fn hand_in(&self, event: impl FnOnce(u64) -> Event) -> Delivered {
         let (waiting, taken) = oneshot::channel();
         let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
         self.acks
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(ack, waiting);
-        if self
-            .tx
-            .send(Event::SubSessionReturned {
-                spec,
-                outcome,
-                session,
-                record,
-                ack,
-            })
-            .await
-            .is_err()
-        {
+        if self.tx.send(event(ack)).await.is_err() {
             self.acks
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -178,6 +214,17 @@ impl Returns {
             Ok(false) => Delivered::NotOpen,
             Err(_) => Delivered::Gone,
         }
+    }
+}
+
+/// Takes turns that an agent on another PC left unfinished into a running agent, which goes on
+/// with them.
+#[derive(Clone, Debug)]
+pub struct Takeovers(Returns);
+
+impl Takeovers {
+    pub async fn take(&self, left: Left) -> Delivered {
+        self.0.hand_in(|ack| Event::TakenOver { left, ack }).await
     }
 }
 
@@ -211,7 +258,7 @@ impl Retries {
 pub enum Delivered {
     /// The agent recorded it, or showed it when it was recorded already, and goes on.
     Taken,
-    /// No delegation of that sub-session is open, so it was not taken.
+    /// Nothing waits for that result, so it was not taken.
     NotOpen,
     /// The agent is gone or stopping, so another may take it later.
     Gone,

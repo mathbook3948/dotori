@@ -4,6 +4,7 @@ severity: error
 message: "A checkout step sets `persist-credentials: false`, so later steps cannot read the token."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping
   has:
@@ -26,6 +27,7 @@ severity: error
 message: "A job that calls publish.yml passes `secrets: inherit`, so the publish job gets the signing key of the `release` environment."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping
   has:
@@ -48,6 +50,7 @@ severity: error
 message: "Check each direct `needs.<job>.result` explicitly; `needs.*.result` includes transitive jobs such as skipped pull-request-only gates."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping_pair
   has:
@@ -60,6 +63,7 @@ severity: error
 message: "A workflow `if:` that checks `result == 'failure'` must call `always()` or `failure()`, otherwise GitHub Actions prepends `success()` and skips the job on failure."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping_pair
   all:
@@ -80,6 +84,7 @@ severity: error
 message: "Every workflow job with `runs-on` sets `timeout-minutes`."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping
   has:
@@ -100,6 +105,7 @@ severity: error
 message: "Pin workflow actions to a full 40-character lowercase commit SHA."
 files:
   - .github/workflows/*.yml
+  - .github/actions/**/*.yml
 rule:
   kind: block_mapping_pair
   all:

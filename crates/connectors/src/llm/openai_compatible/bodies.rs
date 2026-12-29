@@ -180,9 +180,9 @@ fn turn_messages(turn: Turn) -> Vec<Value> {
                 match part {
                     Part::Result(outcome) => {
                         let content = if outcome.failed {
-                            format!("Error: {}", outcome.text)
+                            format!("Error: {}", outcome.shown())
                         } else {
-                            outcome.text
+                            outcome.shown().into_owned()
                         };
                         messages.push(json!({
                             "role": "tool",

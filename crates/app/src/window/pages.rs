@@ -38,6 +38,8 @@ pub(crate) const PANE_GAP: f32 = 20.;
 /// How far a page's first part sits below its name.
 pub(crate) const PANE_TOP: f32 = 20.;
 
+const BESIDE: f32 = 180.;
+
 /// The row that returns to the conversation. The caller says what a click does.
 pub(crate) fn back_to_chat(theme: &Theme) -> Stateful<Div> {
     div()
@@ -60,6 +62,39 @@ pub(crate) fn back_to_chat(theme: &Theme) -> Stateful<Div> {
                 .text_color(theme.muted),
         )
         .child(words().chat.back)
+}
+
+/// A row of a list of sections at the left of a page: `icon`, `label`, filled in when it
+/// is the `chosen` one. The caller says what a click does.
+pub(crate) fn nav_item(
+    theme: &Theme,
+    id: &'static str,
+    icon: &'static str,
+    label: impl IntoElement,
+    chosen: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .h(px(38.))
+        .px_3()
+        .rounded_md()
+        .cursor_pointer()
+        .when(chosen, |item| {
+            item.bg(theme.bubble).font_weight(FontWeight::SEMIBOLD)
+        })
+        .when(!chosen, |item| item.hover(|item| item.bg(theme.bubble)))
+        .child(
+            svg()
+                .path(icon)
+                .flex_none()
+                .size(px(17.))
+                .text_color(if chosen { theme.text } else { theme.muted }),
+        )
+        .child(label)
 }
 
 /// One `small` `muted` line that says what a page is for, under its name.
@@ -145,6 +180,22 @@ impl SearchField {
     ) -> Self {
         Self(self.0.on_action(listener))
     }
+}
+
+/// The field and `action`, such as a close button, on one line at the right of a page's name.
+pub(crate) fn beside(search: SearchField, action: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .debug_selector(|| "page-search".to_owned())
+                .w(px(BESIDE))
+                .child(search.0),
+        )
+        .child(action)
 }
 
 /// Whether every word of `query` shows up in one of `texts`, letter case aside, so "coupang

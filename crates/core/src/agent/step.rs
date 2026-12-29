@@ -2,7 +2,12 @@ use std::collections::HashMap;
 use std::mem;
 use std::time::SystemTime;
 
+use crate::agent::cut::HELD_AT_STOP;
+use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::still_unknown;
+use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
+use crate::agent::event::Beside;
 use crate::agent::event::Event;
 use crate::agent::ids::CallId;
 use crate::agent::ids::GatherId;
@@ -25,6 +30,7 @@ use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::llm::Branch;
+use crate::llm::Failure;
 use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::llm::ModelRequest;
@@ -35,6 +41,8 @@ use crate::message::Incoming;
 use crate::message::Message;
 use crate::message::Role;
 use crate::message::Sender;
+use crate::message::TOPIC;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::Origin;
@@ -57,11 +65,11 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         Event::ModelDone {
             call,
             result,
-            holds_words,
-        } => on_model_done(state, call, result, holds_words),
+            beside,
+        } => on_model_done(state, call, result, beside),
         Event::Gathered(gather) => on_gathered(state, gather),
         Event::Retry { topic } => on_retry(state, &topic),
-        Event::Resumed => on_resumed(state),
+        Event::Resumed { owed } => on_resumed(state, owed),
         Event::Quiet { topic } => on_quiet(state, &topic),
         Event::SummaryDone { summary, result } => {
             on_summary_done(state, summary, result);
@@ -82,8 +90,21 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             thread,
             place,
             text,
+            files,
+            before_card,
             result,
-        } => on_delivery_done(state, topic, thread, place, text, result),
+        } => on_delivery_done(
+            state,
+            topic,
+            Delivered {
+                thread,
+                place,
+                text,
+                files,
+                before_card,
+            },
+            result,
+        ),
         Event::ChannelEnded { channel, result } => on_channel_ended(state, channel, result),
         Event::SubSessionReturned {
             spec,
@@ -92,6 +113,13 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             record,
             ack,
         } => on_returned(state, spec, outcome, session, record, ack),
+        Event::ReturnedLate {
+            topic,
+            call,
+            result,
+            ack,
+        } => on_returned_late(state, &topic, call, result, ack),
+        Event::TakenOver { left, ack } => on_taken_over(state, left, ack),
         Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;
@@ -129,8 +157,11 @@ fn on_received(
             address: address.clone(),
             who: incoming.sender_name.clone(),
             text: incoming.content.as_str().to_owned(),
+            files: incoming.content.traffic_files(&address.channel),
+            before_card: false,
         }));
     }
+    let role = Role::on(&address.channel);
     ts.conversation.push(Entry::Heard {
         thread,
         message: Message {
@@ -139,7 +170,7 @@ fn on_received(
             sender: Sender {
                 id: incoming.sender_id,
                 name: incoming.sender_name,
-                role: Role::Owner,
+                role,
             },
             content: incoming.content,
             audience: Some(incoming.audience),
@@ -208,7 +239,7 @@ fn on_model_done(
     state: &mut AgentState,
     call: CallId,
     result: Result<ModelReply, ModelError>,
-    holds_words: bool,
+    beside: Beside,
 ) -> Vec<Effect> {
     let Some(topic) = state.calls.remove(&call) else {
         return Vec::new();
@@ -223,10 +254,7 @@ fn on_model_done(
         }) if *current == call => (*after, *answered, *reminded, *gather),
         _ => return Vec::new(),
     };
-    let reply = Reply {
-        result,
-        holds_words,
-    };
+    let reply = Reply { result, beside };
     let Some(gather) = gather else {
         return run_reply(state, &topic, reply, after, answered, reminded);
     };
@@ -248,10 +276,7 @@ fn run_reply(
     answered: usize,
     reminded: bool,
 ) -> Vec<Effect> {
-    let Reply {
-        result,
-        holds_words,
-    } = reply;
+    let Reply { result, beside } = reply;
     let mut reply = match result {
         Ok(reply) => reply,
         Err(error) => {
@@ -285,8 +310,7 @@ fn run_reply(
         answered,
         trace: reply.trace,
     });
-    let (mut effects, waiting, held) =
-        run_actions(state, topic, reply.actions, answered, holds_words);
+    let (mut effects, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
     if !waiting.is_empty() {
         state.topic_mut(topic).phase = Phase::UsingTools {
             waiting,
@@ -349,30 +373,32 @@ fn on_retry(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
     .collect()
 }
 
-fn on_resumed(state: &mut AgentState) -> Vec<Effect> {
-    let owed_topics: Vec<Option<String>> = state
-        .topics
-        .iter()
-        .filter(|&(_, ts)| matches!(ts.phase, Phase::Idle) && owed(&ts.conversation))
-        .map(|(topic, _)| topic.clone())
-        .collect();
+fn on_resumed(state: &mut AgentState, owed: Vec<Option<String>>) -> Vec<Effect> {
     let mut effects = Vec::new();
-    for topic in owed_topics {
-        effects.extend(call_model(state, &topic));
+    for topic in owed {
+        let ts = state.topic_mut(&topic);
+        if !matches!(ts.phase, Phase::Idle) {
+            continue;
+        }
+        if !stops_dotori(&ts.conversation) {
+            effects.extend(call_model(state, &topic));
+            continue;
+        }
+        let failure = Failure::Unfinished;
+        let detail = String::from(STOPS_DOTORI);
+        ts.conversation.push(Entry::ModelFailed {
+            failure,
+            detail: detail.clone(),
+        });
+        let origin = origin(&ts.conversation);
+        effects.push(Effect::Failed {
+            topic,
+            failure,
+            detail,
+            origin,
+        });
     }
     effects
-}
-
-fn owed(conversation: &[Entry]) -> bool {
-    conversation
-        .iter()
-        .rev()
-        .find_map(|entry| match entry {
-            Entry::Heard { .. } => Some(true),
-            Entry::Acted { .. } | Entry::ModelFailed { .. } | Entry::Unsent { .. } => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
 }
 
 fn retryable(conversation: &[Entry]) -> bool {
@@ -561,11 +587,31 @@ fn on_tool_done(
     effects
 }
 
+fn on_returned_late(
+    state: &mut AgentState,
+    topic: &Option<String>,
+    call: ToolCallId,
+    result: Result<ToolOutput, ToolError>,
+    ack: u64,
+) -> Vec<Effect> {
+    if !state
+        .topic(topic)
+        .is_some_and(|ts| still_unknown(&ts.conversation, &call))
+    {
+        return vec![Effect::Acknowledge(ack, false)];
+    }
+    let ts = state.topic_mut(topic);
+    ts.conversation.push(Entry::ToolReturned { call, result });
+    ts.flushed = ts.conversation.len();
+    let mut effects = vec![Effect::Acknowledge(ack, true)];
+    effects.extend(absorb(state, topic, Arrival::Joins));
+    effects
+}
+
 const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \
                       not be true";
 const ASKED: &str = "held back until the calls beside it were done, and one waits for the \
                      owner's answer on a card, so it may not be true yet";
-const STOPPED: &str = "held back until the calls beside it were done, and dotori stopped first";
 
 fn settle(
     state: &mut AgentState,
@@ -584,7 +630,15 @@ fn settle(
             continue;
         };
         match went {
-            Ok(()) => say(state, topic, thread, content, privately, &mut effects),
+            Ok(()) => {
+                let words = Words {
+                    thread,
+                    content,
+                    privately,
+                    before_card: false,
+                };
+                say(state, topic, words, &mut effects);
+            }
             Err(detail) => state
                 .topic_mut(topic)
                 .conversation
@@ -612,9 +666,7 @@ fn stop(state: &mut AgentState) -> Effect {
         for (_, spec) in stopped {
             ts.conversation.push(Entry::SubSessionReturned {
                 spec,
-                outcome: SubSessionOutcome::Failed(String::from(
-                    "stopped: the main session stopped running on this PC",
-                )),
+                outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                 session: None,
             });
         }
@@ -638,7 +690,7 @@ fn on_shutdown(state: &mut AgentState) -> Vec<Effect> {
                 HashMap::new()
             }
             Phase::UsingTools { waiting, held, .. } => {
-                settle(state, &topic, held, Err(STOPPED));
+                settle(state, &topic, held, Err(HELD_AT_STOP));
                 waiting
             }
             stopping @ Phase::Stopping { .. } => {
@@ -711,20 +763,31 @@ fn run_actions(
     topic: &Option<String>,
     actions: Vec<Action>,
     answered: usize,
-    hold: bool,
+    beside: Beside,
 ) -> (Vec<Effect>, HashMap<ToolRunId, ToolCallId>, Vec<Action>) {
     let origin = origin(&state.topic_mut(topic).conversation[..answered]);
     let mut effects = Vec::new();
     let mut waiting = HashMap::new();
     let mut held = Vec::new();
-    for action in actions {
+    for (n, action) in actions.into_iter().enumerate() {
         match action {
-            said @ Action::Say { .. } if hold => held.push(said),
+            said @ Action::Say { .. } if beside.holds_from.is_some_and(|from| n >= from) => {
+                held.push(said);
+            }
             Action::Say {
                 thread,
                 content,
                 privately,
-            } => say(state, topic, thread, content, privately, &mut effects),
+            } => {
+                let before_card = beside.card_at.is_some_and(|card| n < card);
+                let words = Words {
+                    thread,
+                    content,
+                    privately,
+                    before_card,
+                };
+                say(state, topic, words, &mut effects);
+            }
             Action::UseTool(call) => {
                 let run = state.ids.next_tool_run();
                 state.tools.insert(run, topic.clone());
@@ -755,21 +818,30 @@ fn run_actions(
     (effects, waiting, held)
 }
 
-fn say(
-    state: &mut AgentState,
-    topic: &Option<String>,
+struct Words {
     thread: ThreadRef,
     content: Content,
     privately: bool,
-    effects: &mut Vec<Effect>,
-) {
+    before_card: bool,
+}
+
+fn say(state: &mut AgentState, topic: &Option<String>, words: Words, effects: &mut Vec<Effect>) {
+    let Words {
+        thread,
+        content,
+        privately,
+        before_card,
+    } = words;
     match destination(state, topic, thread, privately) {
-        Some(to) if to.channel == state.wiring.app => effects.push(Effect::Deliver {
-            topic: topic.clone(),
-            thread,
-            to,
-            content,
-        }),
+        Some(to) if to.channel == state.wiring.app || to.channel.as_str() == TOPIC => {
+            effects.push(Effect::Deliver {
+                topic: topic.clone(),
+                thread,
+                to,
+                content,
+                before_card,
+            })
+        }
         Some(to) => {
             let (text, files) = content.split();
             effects.extend(
@@ -780,6 +852,7 @@ fn say(
                         thread,
                         to: to.clone(),
                         content,
+                        before_card,
                     }),
             );
         }
@@ -875,10 +948,13 @@ fn call(state: &mut AgentState, topic: &Option<String>, gather: Option<GatherId>
 }
 
 mod deliveries;
+mod left;
 mod sub_sessions;
 
+use deliveries::Delivered;
 use deliveries::on_channel_ended;
 use deliveries::on_delivery_done;
+use left::on_taken_over;
 use sub_sessions::on_returned;
 use sub_sessions::on_sub_session_done;
 

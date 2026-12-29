@@ -114,6 +114,7 @@ async fn first_line(
         };
         match opened {
             Ok(line) => return Ok((line, address)),
+            Err(Refused::Removed) => return Err(Refused::Removed),
             Err(_) if matches!(failed, Refused::OtherVersion { .. }) => {}
             Err(refused) => failed = refused,
         }

@@ -11,24 +11,24 @@ use tokio::time;
 use tokio::time::Instant;
 
 use crate::agent::AgentState;
+use crate::agent::Beside;
 use crate::agent::CallId;
 use crate::agent::Effect;
 use crate::agent::Event;
 use crate::agent::GatherId;
+use crate::agent::Left;
 use crate::agent::SummaryId;
 use crate::agent::step;
 use crate::channel::AppWindow;
 use crate::channel::Channel;
 use crate::channel::ChannelError;
 use crate::channel::Traffic;
-use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 use crate::id::ChannelId;
 use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelRequest;
-use crate::message::Address;
 use crate::message::Content;
 use crate::message::Place;
 use crate::record::Record;
@@ -45,6 +45,8 @@ use crate::tool::in_topic;
 
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+const WORDS_GO_FIRST: Duration = Duration::from_secs(5);
+const NOT_STORED: &str = "it did not run, because dotori could not write to its record first";
 const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 
 /// The only impure part of the agent. Receives events, runs `step`, and executes the effects.
@@ -52,10 +54,10 @@ const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 pub(crate) struct Shell {
     rx: mpsc::Receiver<Event>,
     tx: mpsc::Sender<Event>,
-    shows: mpsc::UnboundedSender<Traffic>,
+    shows: mpsc::UnboundedSender<ToShow>,
     app: Arc<dyn AppWindow>,
     working: HashMap<Option<String>, bool>,
-    records: mpsc::UnboundedSender<Record>,
+    records: mpsc::UnboundedSender<ToKeep>,
     outboxes: HashMap<ChannelId, mpsc::UnboundedSender<Delivery>>,
     model: Arc<dyn Model>,
     toolbox: Arc<dyn Toolbox>,
@@ -66,10 +68,30 @@ pub(crate) struct Shell {
     gathering: HashMap<Option<String>, (GatherId, Instant)>,
     tasks: JoinSet<()>,
     senders: JoinSet<()>,
+    keepers: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
     summaries: HashMap<SummaryId, AbortHandle>,
     sent: HashMap<Option<String>, Instant>,
     quiet: HashMap<Option<String>, AbortHandle>,
+    before_cards: HashMap<Option<String>, BeforeCards>,
+}
+
+struct BeforeCards {
+    undelivered: usize,
+    calls: Vec<oneshot::Sender<()>>,
+    cards_wait_until: Instant,
+}
+
+enum ToShow {
+    Traffic(Traffic),
+    /// Lets these calls go on once everything before is shown.
+    Reached(Vec<oneshot::Sender<()>>),
+}
+
+enum ToKeep {
+    Record(Box<Record>),
+    /// Says that every record sent before is stored.
+    Stored(oneshot::Sender<()>),
 }
 
 /// Who waits to hear whether a result handed in from outside was taken, by the number its event
@@ -82,6 +104,7 @@ pub(crate) struct Delivery {
     thread: ThreadRef,
     place: Place,
     content: Content,
+    before_card: bool,
 }
 
 impl Shell {
@@ -96,9 +119,10 @@ impl Shell {
     ) -> Self {
         let mut tasks = JoinSet::new();
         let mut senders = JoinSet::new();
-        let shows = spawn_show_worker(&mut senders, Arc::clone(&ports.app));
+        let mut keepers = JoinSet::new();
+        let shows = spawn_show_worker(&mut keepers, Arc::clone(&ports.app));
         let window = Arc::clone(&ports.app);
-        let records = spawn_record_writer(&mut senders, ports.records);
+        let records = spawn_record_writer(&mut keepers, ports.records);
         let app: Arc<dyn Channel> = ports.app;
         let mut outboxes = HashMap::new();
         for channel in std::iter::once(app).chain(ports.channels) {
@@ -128,15 +152,26 @@ impl Shell {
             gathering: HashMap::new(),
             tasks,
             senders,
+            keepers,
             model_calls: HashMap::new(),
             summaries: HashMap::new(),
             sent: HashMap::new(),
             quiet: HashMap::new(),
+            before_cards: HashMap::new(),
         }
     }
 
-    pub(crate) async fn run(mut self, mut state: AgentState) {
+    /// Runs until told to stop, and gives the turns that stopped before the model had its say.
+    pub(crate) async fn run(mut self, mut state: AgentState) -> Vec<Left> {
         'events: while let Some(event) = self.rx.recv().await {
+            let before_card = match &event {
+                Event::DeliveryDone {
+                    topic,
+                    before_card: true,
+                    ..
+                } => Some(topic.clone()),
+                _ => None,
+            };
             match &event {
                 Event::ModelDone { call, .. } => {
                     self.model_calls.remove(call);
@@ -152,11 +187,8 @@ impl Shell {
             }
             state.room = self.model.room();
             let effects = step(&mut state, event);
-            for (topic, ts) in &mut state.topics {
-                if ts.flushed < ts.conversation.len() {
-                    self.record(topic, &ts.conversation[ts.flushed..]);
-                    ts.flushed = ts.conversation.len();
-                }
+            self.record_new(&mut state);
+            for (topic, ts) in &state.topics {
                 let busy = ts.working();
                 self.tell_working(topic, busy);
                 self.wait_for_quiet(topic, busy);
@@ -167,9 +199,12 @@ impl Shell {
                 }
                 self.execute(effect);
             }
+            if let Some(topic) = before_card {
+                self.went_before_card(&topic);
+            }
             while self.tasks.try_join_next().is_some() {}
         }
-        self.stop().await;
+        self.stop(state).await
     }
 
     fn tell_working(&mut self, topic: &Option<String>, busy: bool) {
@@ -207,7 +242,7 @@ impl Shell {
         self.quiet.insert(topic.clone(), handle);
     }
 
-    async fn stop(mut self) {
+    async fn stop(mut self, mut state: AgentState) -> Vec<Left> {
         let busy_topics: Vec<Option<String>> = self
             .working
             .iter()
@@ -217,30 +252,77 @@ impl Shell {
         for topic in busy_topics {
             self.tell_working(&topic, false);
         }
-        self.rx.close();
-        self.acks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
-        drop(self.outboxes);
-        drop(self.shows);
-        drop(self.records);
+        self.outboxes.clear();
         let _ = time::timeout(self.tool_timeout, async {
-            while self.senders.join_next().await.is_some() {}
+            loop {
+                tokio::select! {
+                    sent = self.senders.join_next() => if sent.is_none() { break },
+                    Some(event) = self.rx.recv() => self.take_last(&mut state, event),
+                }
+            }
         })
         .await;
         self.senders.shutdown().await;
         self.tasks.shutdown().await;
+        self.rx.close();
+        while let Some(event) = self.rx.recv().await {
+            self.take_last(&mut state, event);
+        }
+        self.acks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+        self.record_new(&mut state);
+        drop(self.shows);
+        drop(self.records);
+        let _ = time::timeout(self.tool_timeout, async {
+            while self.keepers.join_next().await.is_some() {}
+        })
+        .await;
+        self.keepers.shutdown().await;
+        state.left(self.toolbox.as_ref())
+    }
+
+    fn take_last(&self, state: &mut AgentState, event: Event) {
+        if !matches!(event, Event::Received { .. } | Event::DeliveryDone { .. }) {
+            return;
+        }
+        for effect in step(state, event) {
+            if let Effect::Show(traffic) = effect {
+                let _ = self.shows.send(ToShow::Traffic(traffic));
+            }
+        }
+    }
+
+    fn record_new(&self, state: &mut AgentState) {
+        for (topic, ts) in &mut state.topics {
+            if ts.flushed < ts.conversation.len() {
+                self.record(topic, &ts.conversation[ts.flushed..]);
+                ts.flushed = ts.conversation.len();
+            }
+        }
     }
 
     pub(crate) fn record(&self, topic: &Option<String>, entries: &[Entry]) {
         let at = SystemTime::now();
         for entry in entries {
-            let _ = self.records.send(Record {
+            let _ = self.records.send(ToKeep::Record(Box::new(Record {
                 at,
                 topic: topic.clone(),
                 entry: entry.clone(),
-            });
+            })));
+        }
+    }
+
+    fn stored(&self) -> impl Future<Output = Result<(), &'static str>> + use<> {
+        let (tell, told) = oneshot::channel();
+        let _ = self.records.send(ToKeep::Stored(tell));
+        let timeout = self.tool_timeout;
+        async move {
+            match time::timeout(timeout, told).await {
+                Ok(Ok(())) => Ok(()),
+                _ => Err(NOT_STORED),
+            }
         }
     }
 
@@ -251,9 +333,19 @@ impl Shell {
                 thread,
                 to,
                 content,
-            } => self.deliver(topic, thread, to, content),
+                before_card,
+            } => self.deliver(
+                to.channel,
+                Delivery {
+                    topic,
+                    thread,
+                    place: to.place,
+                    content,
+                    before_card,
+                },
+            ),
             Effect::Show(traffic) => {
-                let _ = self.shows.send(traffic);
+                let _ = self.shows.send(ToShow::Traffic(traffic));
             }
             Effect::CallModel {
                 topic,
@@ -291,16 +383,15 @@ impl Shell {
                     })
                     .await
                     .unwrap_or_else(|detail| Err(ModelError::other(detail)));
-                    let holds_words = result.as_ref().is_ok_and(|reply| {
-                        reply.actions.iter().any(|action| {
-                            matches!(action, Action::UseTool(call) if toolbox.holds_words(call))
-                        })
-                    });
+                    let beside = result
+                        .as_ref()
+                        .map(|reply| Beside::of(&reply.actions, toolbox.as_ref()))
+                        .unwrap_or_default();
                     let _ = tx
                         .send(Event::ModelDone {
                             call,
                             result,
-                            holds_words,
+                            beside,
                         })
                         .await;
                 });
@@ -352,17 +443,26 @@ impl Shell {
                 let tx = self.tx.clone();
                 let timeout = self.tool_timeout;
                 let waits = self.toolbox.waits_for_owner(&call);
+                let words = waits.then(|| self.words_before_card(&topic)).flatten();
+                let stored = self.stored();
                 self.tasks.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
-                        let result =
-                            match time::timeout(timeout, caught(|| toolbox.run(call))).await {
-                                Ok(Ok(result)) => result,
-                                Ok(Err(detail)) => Err(ToolError { detail }),
-                                Err(_) => Err(ToolError {
-                                    detail: format!("timed out after {timeout:?}"),
-                                }),
-                            };
+                        if let Some((until, went)) = words {
+                            let _ = time::timeout_at(until, went).await;
+                        }
+                        let result = match stored.await {
+                            Err(why) => Err(ToolError::new(String::from(why))),
+                            Ok(()) => {
+                                match time::timeout(timeout, caught(|| toolbox.run(call))).await {
+                                    Ok(Ok(result)) => result,
+                                    Ok(Err(detail)) => Err(ToolError::new(detail)),
+                                    Err(_) => {
+                                        Err(ToolError::new(format!("timed out after {timeout:?}")))
+                                    }
+                                }
+                            }
+                        };
                         let asked_owner = result
                             .as_ref()
                             .is_ok_and(|output| waits || output.waits_for_owner);
@@ -384,12 +484,16 @@ impl Shell {
             } => {
                 let runner = Arc::clone(&self.sub_sessions);
                 let tx = self.tx.clone();
+                let stored = self.stored();
                 self.tasks.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
-                        let reply = caught(|| runner.run(spec))
-                            .await
-                            .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into());
+                        let reply = match stored.await {
+                            Err(why) => SubSessionOutcome::Failed(String::from(why)).into(),
+                            Ok(()) => caught(|| runner.run(spec))
+                                .await
+                                .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into()),
+                        };
                         let _ = tx
                             .send(Event::SubSessionDone {
                                 sub_session,
@@ -421,15 +525,57 @@ impl Shell {
         }
     }
 
-    fn deliver(&mut self, topic: Option<String>, thread: ThreadRef, to: Address, content: Content) {
-        let delivery = Delivery {
-            topic,
-            thread,
-            place: to.place,
-            content,
+    fn deliver(&mut self, to: ChannelId, delivery: Delivery) {
+        let Some(outbox) = self.outboxes.get(&to) else {
+            return;
         };
-        if let Some(outbox) = self.outboxes.get(&to.channel) {
-            let _ = outbox.send(delivery);
+        let topic = delivery.before_card.then(|| delivery.topic.clone());
+        if outbox.send(delivery).is_err() {
+            return;
+        }
+        if let Some(topic) = topic {
+            self.forget_overdue_words(&topic);
+            let until = Instant::now() + WORDS_GO_FIRST;
+            let words = self.before_cards.entry(topic).or_insert(BeforeCards {
+                undelivered: 0,
+                calls: Vec::new(),
+                cards_wait_until: until,
+            });
+            words.undelivered += 1;
+            words.cards_wait_until = until;
+        }
+    }
+
+    fn words_before_card(
+        &mut self,
+        topic: &Option<String>,
+    ) -> Option<(Instant, oneshot::Receiver<()>)> {
+        self.forget_overdue_words(topic);
+        let words = self.before_cards.get_mut(topic)?;
+        let (went, wait) = oneshot::channel();
+        words.calls.push(went);
+        Some((words.cards_wait_until, wait))
+    }
+
+    fn forget_overdue_words(&mut self, topic: &Option<String>) {
+        if self
+            .before_cards
+            .get(topic)
+            .is_some_and(|words| words.cards_wait_until <= Instant::now())
+        {
+            self.before_cards.remove(topic);
+        }
+    }
+
+    fn went_before_card(&mut self, topic: &Option<String>) {
+        let Some(words) = self.before_cards.get_mut(topic) else {
+            return;
+        };
+        words.undelivered = words.undelivered.saturating_sub(1);
+        if words.undelivered == 0
+            && let Some(words) = self.before_cards.remove(topic)
+        {
+            let _ = self.shows.send(ToShow::Reached(words.calls));
         }
     }
 }
@@ -463,15 +609,23 @@ fn spawn_outbox(
     let (outbox, mut deliveries) = mpsc::unbounded_channel::<Delivery>();
     tasks.spawn(async move {
         while let Some(delivery) = deliveries.recv().await {
-            let result =
-                caught(|| channel.deliver(delivery.place.clone(), delivery.content.clone()))
-                    .await
-                    .unwrap_or_else(|detail| Err(ChannelError { detail }));
+            let result = caught(|| {
+                let (place, content) = (delivery.place.clone(), delivery.content.clone());
+                if delivery.before_card {
+                    channel.deliver_before_card(place, content)
+                } else {
+                    channel.deliver(place, content)
+                }
+            })
+            .await
+            .unwrap_or_else(|detail| Err(ChannelError { detail }));
             let event = Event::DeliveryDone {
                 topic: delivery.topic,
                 thread: delivery.thread,
                 place: delivery.place,
                 text: delivery.content.as_str().to_owned(),
+                files: delivery.content.traffic_files(channel.id()),
+                before_card: delivery.before_card,
                 result,
             };
             let _ = tx.send(event).await;
@@ -483,11 +637,20 @@ fn spawn_outbox(
 fn spawn_show_worker(
     tasks: &mut JoinSet<()>,
     app: Arc<dyn AppWindow>,
-) -> mpsc::UnboundedSender<Traffic> {
-    let (shows, mut traffic) = mpsc::unbounded_channel::<Traffic>();
+) -> mpsc::UnboundedSender<ToShow> {
+    let (shows, mut to_show) = mpsc::unbounded_channel::<ToShow>();
     tasks.spawn(async move {
-        while let Some(item) = traffic.recv().await {
-            let _ = caught(|| app.show(item)).await;
+        while let Some(item) = to_show.recv().await {
+            match item {
+                ToShow::Traffic(traffic) => {
+                    let _ = caught(|| app.show(traffic)).await;
+                }
+                ToShow::Reached(calls) => {
+                    for call in calls {
+                        let _ = call.send(());
+                    }
+                }
+            }
         }
     });
     shows
@@ -496,24 +659,32 @@ fn spawn_show_worker(
 fn spawn_record_writer(
     senders: &mut JoinSet<()>,
     store: Arc<dyn RecordStore>,
-) -> mpsc::UnboundedSender<Record> {
-    let (records, mut incoming) = mpsc::unbounded_channel::<Record>();
+) -> mpsc::UnboundedSender<ToKeep> {
+    let (records, mut incoming) = mpsc::unbounded_channel::<ToKeep>();
     senders.spawn(async move {
         let mut pending = Vec::new();
+        let mut waiting = Vec::new();
         let mut backoff = RETRY_FIRST;
+        let mut next = None;
         loop {
-            if pending.is_empty() {
-                match incoming.recv().await {
-                    Some(record) => pending.push(record),
-                    None => return,
+            if pending.is_empty() && next.is_none() {
+                next = incoming.recv().await;
+                if next.is_none() {
+                    return;
                 }
             }
-            while let Ok(record) = incoming.try_recv() {
-                pending.push(record);
+            while let Some(item) = next.take().or_else(|| incoming.try_recv().ok()) {
+                match item {
+                    ToKeep::Record(record) => pending.push(*record),
+                    ToKeep::Stored(tell) => waiting.push(tell),
+                }
             }
             let batch = pending.clone();
-            if let Ok(Ok(())) = caught(|| store.append(batch)).await {
+            if batch.is_empty() || matches!(caught(|| store.append(batch)).await, Ok(Ok(()))) {
                 pending.clear();
+                for tell in waiting.drain(..) {
+                    let _ = tell.send(());
+                }
                 backoff = RETRY_FIRST;
             } else {
                 time::sleep(backoff).await;

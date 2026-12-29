@@ -228,7 +228,7 @@ test("a language the PC changes to while the settings are open redraws them in p
   await page.getByText("이름", { exact: true }).first().waitFor({
     state: "detached",
   });
-  expect(await page.getByText("Name", { exact: true }).count()).toBe(1);
+  await page.getByText("Name", { exact: true }).waitFor();
   expect(await page.getByTestId("settings").count()).toBe(1);
 });
 
@@ -269,12 +269,35 @@ test("another provider takes its own model and offers its own effort choices", a
   await page.getByTestId("setting-provider").click();
   await page.getByTestId("choice-openai").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
-  await showing(page, "setting-chat_model", "모델을 선택해 주세요");
+  const chat = page.getByTestId("setting-chat_model");
+  await page.getByTestId("choose-chat_model").waitFor();
+  expect(await chat.getAttribute("placeholder")).toBe(
+    "모델을 선택하거나 입력해 주세요",
+  );
   await showing(page, "setting-effort", "서버 기본값");
   await page.getByTestId("setting-effort").click();
   await page.getByTestId("choice-none").click();
   await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
   await showing(page, "setting-effort", "없음");
+}, 15_000);
+
+test("a model the server does not list is typed, and one it lists is still picked", async () => {
+  const page = await opened("");
+  await went(page, {
+    name: "model",
+    steps: ["menu", "place-settings", "settings-model"],
+  });
+  await page.getByTestId("setting-provider").click();
+  await page.getByTestId("choice-openai_compatible").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
+  const chat = page.getByTestId("setting-chat_model");
+  await chat.fill("my-model");
+  await page.getByTestId("choose-chat_model").click();
+  await page.getByTestId("choice-sheet").waitFor();
+  expect(await chat.inputValue()).toBe("my-model");
+  await page.getByTestId("choice-gpt-6.2-mini").click();
+  await page.getByTestId("choice-sheet").waitFor({ state: "detached" });
+  expect(await chat.inputValue()).toBe("gpt-6.2-mini");
 }, 15_000);
 
 test("a row that has run behind the page head still takes a press", async () => {

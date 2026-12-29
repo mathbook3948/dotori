@@ -5,15 +5,18 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Failure;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
+use dotori_link::window::JobEnd;
 
 use super::*;
 use crate::confirm::waiting;
@@ -90,6 +93,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 files: Vec::new(),
                 text: String::from("안녕하세요"),
                 at: 11_000,
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -97,6 +101,8 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("Alice"),
                 text: String::from("회의 언제야?"),
                 at: 20_000,
+                files: Vec::new(),
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -104,6 +110,8 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("3시예요"),
                 at: 21_000,
+                files: Vec::new(),
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from("slack"),
@@ -111,6 +119,8 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 who: String::from("dotori"),
                 text: String::from("주인님께만"),
                 at: 21_000,
+                files: Vec::new(),
+                before_card: false,
             },
         ]
     );
@@ -276,6 +286,7 @@ fn a_card_comes_back_by_its_mark_whatever_the_model_was_told() {
                 text: String::from("words the model is no longer told"),
                 attachments: Vec::new(),
                 waits_for_owner: true,
+                next: None,
             }),
         },
         ..returned
@@ -344,6 +355,8 @@ fn a_decision_no_card_was_shown_for_stays_a_line_of_its_own() {
             who: String::from(DECISION),
             text: String::from(lapsed),
             at: 13_000,
+            files: Vec::new(),
+            before_card: false,
         }]
     );
 }
@@ -404,6 +417,7 @@ fn a_file_dotori_sent_here_comes_back_with_its_words() {
             files: vec![String::from("/home/me/report.pdf")],
             text: String::from("여기요"),
             at: 11_000,
+            before_card: false,
         }]
     );
 }
@@ -471,6 +485,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 ended: Some(JobEnd {
                     at: 70_000,
                     finished: true,
+                    stopped: false,
                 }),
             },
             ToWindow::Job {
@@ -488,6 +503,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 ended: Some(JobEnd {
                     at: 80_000,
                     finished: false,
+                    stopped: false,
                 }),
             },
         ]
@@ -562,6 +578,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
             ended: Some(JobEnd {
                 at: 40_000,
                 finished: true,
+                stopped: false,
             }),
         }]
     );
@@ -597,6 +614,29 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
             ended: Some(JobEnd {
                 at: 20_000,
                 finished: true,
+                stopped: false,
+            }),
+        }]
+    );
+    let halted = lines(&[
+        handed(10, &first),
+        returned(
+            25,
+            &first,
+            SubSessionOutcome::Stopped(String::from("Stopped on request.")),
+        ),
+    ]);
+    assert_eq!(
+        halted,
+        vec![ToWindow::Job {
+            id: String::from("job-a"),
+            title: String::from("Weather"),
+            brief: String::from("Check Saturday."),
+            at: 10_000,
+            ended: Some(JobEnd {
+                at: 25_000,
+                finished: false,
+                stopped: true,
             }),
         }]
     );
@@ -633,5 +673,160 @@ fn a_call_made_again_while_its_card_waited_comes_back_as_that_one_card() {
                 face: Some(ran_face("mail__send", SENT)),
             },
         ]
+    );
+}
+
+#[test]
+fn only_the_words_said_ahead_of_a_card_come_back_marked() {
+    let content = |text: &str| Content::parse(text.to_owned()).expect("words");
+    let say = |text: &str| Action::Say {
+        thread: ThreadRef::new(0),
+        content: content(text),
+        privately: false,
+    };
+    let mut records = vec![heard(10, 0, "app", "main", "owner", "메일 보내 줘")];
+    records.extend(called(11, "a", "mail__send"));
+    let Entry::Acted { actions, .. } = &mut records[1].entry else {
+        panic!("the call");
+    };
+    actions.insert(0, say("받는 사람을 확인했어요"));
+    actions.push(say("보낸 뒤 알려 드릴게요"));
+
+    let marked: Vec<(String, bool)> = lines(&records)
+        .into_iter()
+        .filter_map(|line| match line {
+            ToWindow::Reply {
+                text, before_card, ..
+            } => Some((text, before_card)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            (String::from("받는 사람을 확인했어요"), true),
+            (String::from("보낸 뒤 알려 드릴게요"), false),
+        ]
+    );
+}
+
+#[test]
+fn a_request_a_channel_ended_without_a_word_reads_back_as_ended() {
+    let records = [
+        heard(
+            10,
+            0,
+            "topic",
+            "req:default:t1:1",
+            "topic:유노",
+            "배포해 줘",
+        ),
+        said(11, &[]),
+    ];
+    let shown = lines(&records);
+    assert_eq!(shown.len(), 2);
+    assert!(matches!(
+        &shown[1],
+        ToWindow::Traffic { place, who, at: 11_000, .. }
+            if place == "req:default:t1:1" && who == "dotori"
+    ));
+}
+
+#[test]
+fn a_file_a_channel_answered_with_reads_back_with_its_path() {
+    let place = "req:default:t1:1";
+    let mut answered = said(11, &[]);
+    if let Entry::Acted { actions, .. } = &mut answered.entry {
+        actions.push(Action::Say {
+            thread: ThreadRef::new(0),
+            content: Content::with_attachments(
+                "",
+                vec![Attachment {
+                    path: String::from("/home/me/report.pdf"),
+                    size: 10,
+                    modified_ms: 1,
+                    image: None,
+                    pc: None,
+                }],
+            )
+            .expect("a file"),
+            privately: false,
+        });
+    }
+    let shown = lines(&[
+        heard(10, 0, "topic", place, "topic:유노", "보고서 줘"),
+        answered,
+    ]);
+    assert_eq!(shown.len(), 2);
+    assert!(matches!(
+        &shown[1],
+        ToWindow::Traffic { files, .. } if *files == ["/home/me/report.pdf"]
+    ));
+}
+
+fn kept(seconds: u64, step: CardStep) -> Record {
+    Record {
+        at: at(seconds),
+        entry: Entry::Card(step),
+        topic: None,
+    }
+}
+
+fn kept_card(seconds: u64, card: u64, call: &str, tool: &str) -> Vec<Record> {
+    let [acted, returned] = called(seconds, call, tool);
+    let asked = AskedCard {
+        card,
+        call: ToolCall {
+            id: ToolCallId::new(call),
+            name: tool.to_owned(),
+            input: format!(r#"{{"to":"{call}"}}"#),
+        },
+        by: String::from("tools"),
+        with: None,
+        to: None,
+        origin: None,
+        pc: None,
+    };
+    vec![acted, kept(seconds, CardStep::Asked(asked)), returned]
+}
+
+#[test]
+fn a_card_the_record_keeps_comes_back_waiting_under_its_id() {
+    let records = kept_card(10, 70, "a", "mail__send");
+
+    assert_eq!(lines(&records), [ask(70, "a", "mail__send", 10)]);
+}
+
+#[test]
+fn a_kept_card_comes_back_decided_as_soon_as_it_was_answered() {
+    let mut records = kept_card(10, 70, "a", "mail__send");
+    let answered = CardStep::Answered {
+        card: 70,
+        ok: true,
+        app_wide: false,
+    };
+    records.push(kept(11, answered));
+
+    let decided = ToWindow::Decided { id: 70, ok: true };
+    assert_eq!(
+        lines(&records),
+        [ask(70, "a", "mail__send", 10), decided.clone()]
+    );
+
+    records.push(decision(12, "decision-70-a", "mail__send", SENT));
+    let shown = lines(&records);
+    assert_eq!(shown.iter().filter(|line| **line == decided).count(), 1);
+    assert!(matches!(shown.last(), Some(ToWindow::Ran { id: 70, .. })));
+}
+
+#[test]
+fn a_kept_card_that_closed_comes_back_lapsed() {
+    let mut records = kept_card(10, 70, "a", "mail__send");
+    let closed = format!("{CLOSED}, and it did not run.");
+    records.push(decision(11, "decision-70-a", "mail__send", &closed));
+
+    assert_eq!(
+        lines(&records),
+        [ask(70, "a", "mail__send", 10), ToWindow::Lapsed { id: 70 }]
     );
 }

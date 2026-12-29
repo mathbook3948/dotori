@@ -6,7 +6,12 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use super::*;
+use crate::BoxFuture;
+use crate::agent::CUT_OFF_CALL;
+use crate::agent::Left;
+use crate::agent::MOVED;
 use crate::agent::heard_once;
+use crate::agent::state::MessageKey;
 use crate::carried::Room;
 use crate::channel::ChannelError;
 use crate::id::ExternalMessageId;
@@ -17,8 +22,11 @@ use crate::message::Audience;
 use crate::message::Content;
 use crate::message::Place;
 use crate::runtime::Wiring;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
+use crate::tool::ToolSpec;
+use crate::tool::Toolbox;
 
 struct Harness {
     state: AgentState,
@@ -56,10 +64,23 @@ impl Harness {
                 heard_once(marked, capacity),
                 Vec::new(),
                 None,
+                &Cards,
             ),
             effects: Vec::new(),
             sent: 0,
         }
+    }
+
+    fn restarted(&self) -> Self {
+        let conversation = &self.state.topic(&None).expect("default").conversation;
+        let mut next = Self::resumed(conversation.iter().cloned().map(|e| (e, true)).collect());
+        next.goes_on();
+        next
+    }
+
+    fn goes_on(&mut self) {
+        let owed = self.state.owed(&Cards);
+        self.feed(Event::Resumed { owed });
     }
 
     fn owner_says(&mut self, text: &str) {
@@ -206,6 +227,16 @@ impl Harness {
     }
 
     fn model_answers_holding_words(&mut self, actions: Vec<Action>) {
+        self.model_answers_beside(
+            actions,
+            Beside {
+                holds_from: Some(0),
+                card_at: None,
+            },
+        );
+    }
+
+    fn model_answers_beside(&mut self, actions: Vec<Action>, beside: Beside) {
         let call = self.call_in_flight();
         self.feed(Event::ModelDone {
             call,
@@ -214,7 +245,7 @@ impl Harness {
                 trace: None,
                 unsent: None,
             }),
-            holds_words: true,
+            beside,
         });
     }
 
@@ -222,7 +253,7 @@ impl Harness {
         self.feed(Event::ModelDone {
             call,
             result,
-            holds_words: false,
+            beside: Beside::default(),
         });
     }
 
@@ -412,6 +443,47 @@ fn acted(entry: &Entry) -> bool {
 
 fn texts<'a>(deliveries: &[(&Address, &'a str)]) -> Vec<&'a str> {
     deliveries.iter().map(|(_, text)| *text).collect()
+}
+
+struct Cards;
+
+impl Toolbox for Cards {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn waits_for_owner(&self, call: &ToolCall) -> bool {
+        ["ask_owner", "keep_on_card"].contains(&call.name.as_str())
+    }
+
+    fn holds_words(&self, call: &ToolCall) -> bool {
+        ["keep_fact", "keep_on_card"].contains(&call.name.as_str())
+    }
+}
+
+fn use_named(id: &str, name: &str) -> Action {
+    Action::UseTool(ToolCall {
+        id: ToolCallId::new(id),
+        name: name.to_owned(),
+        input: String::from("{}"),
+    })
+}
+
+fn errors(conversation: &[Entry]) -> Vec<(&str, &str)> {
+    conversation
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::ToolReturned {
+                call,
+                result: Err(error),
+            } => Some((call.as_str(), error.detail.as_str())),
+            _ => None,
+        })
+        .collect()
 }
 
 fn use_tool(id: &str) -> Action {
@@ -1150,6 +1222,8 @@ fn delivery_failure_is_recorded_without_calling_the_model() {
         thread,
         place: Place::new("main"),
         text: String::from("hi"),
+        files: Vec::new(),
+        before_card: false,
         result: Err(ChannelError {
             detail: String::from("window closed"),
         }),
@@ -1251,9 +1325,7 @@ fn held_words_beside_a_failed_call_are_not_sent_and_the_model_hears_why() {
     let thread = h.thread_of("remember my birthday");
     h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
 
-    h.tool_returns(Err(ToolError {
-        detail: String::from("not kept"),
-    }));
+    h.tool_returns(Err(ToolError::new(String::from("not kept"))));
 
     assert!(h.deliveries().is_empty());
     assert_eq!(not_delivered(h.the_model_call()), vec!["Kept it"]);
@@ -1281,6 +1353,52 @@ fn held_words_beside_a_call_that_only_asked_the_owner_are_not_sent() {
     assert_eq!(
         why_not_delivered(&h.state.topic(&None).expect("default").conversation),
         vec![ASKED]
+    );
+}
+
+#[test]
+fn words_before_a_card_go_out_ahead_of_it_and_those_after_it_are_held() {
+    let mut h = Harness::new();
+    h.owner_says("tidy the old notes");
+    let thread = h.thread_of("tidy the old notes");
+    h.model_answers_beside(
+        vec![
+            say(
+                thread,
+                "Three notes are out of date, so I ask before erasing them",
+            ),
+            use_tool("t1"),
+            say(thread, "Erased them"),
+        ],
+        Beside {
+            holds_from: Some(1),
+            card_at: Some(1),
+        },
+    );
+
+    let order: Vec<&str> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver {
+                before_card: true, ..
+            } => Some("words"),
+            Effect::RunTool { .. } => Some("call"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, vec!["words", "call"]);
+    assert_eq!(h.deliveries().len(), 1);
+    h.tool_asks_the_owner();
+
+    assert!(h.deliveries().is_empty());
+    assert!(
+        h.model_calls().is_empty(),
+        "the owner answers the card first"
+    );
+    assert_eq!(
+        not_delivered(&h.state.topic(&None).expect("default").conversation),
+        vec!["Erased them"]
     );
 }
 
@@ -1362,7 +1480,7 @@ fn what_was_heard_and_never_answered_is_answered_at_the_next_start() {
         .collect();
 
     let mut next = Harness::resumed(marked);
-    next.feed(Event::Resumed);
+    next.goes_on();
 
     let calls = next.model_calls();
     assert_eq!(calls.len(), 1);
@@ -1385,9 +1503,250 @@ fn a_start_after_the_last_word_was_answered_calls_no_model() {
         .collect();
 
     let mut next = Harness::resumed(marked);
-    next.feed(Event::Resumed);
+    next.goes_on();
 
     assert!(next.model_calls().is_empty());
+}
+
+#[test]
+fn a_turn_cut_off_while_a_tool_ran_goes_on_and_is_told_the_outcome_is_unknown() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1"), use_tool("t2")]);
+    let run = h.running_tool();
+    h.feed(Event::ToolDone {
+        run,
+        result: Ok(ToolOutput::from("sent")),
+        asked_owner: false,
+    });
+
+    let next = h.restarted();
+
+    let told = next.the_model_call();
+    assert_eq!(tool_results(told).len(), 2);
+    assert_eq!(errors(told).len(), 1);
+    assert_eq!(errors(told)[0].1, CUT_OFF_CALL);
+    assert!(
+        next.effects
+            .iter()
+            .all(|effect| !matches!(effect, Effect::RunTool { .. })),
+        "a call is never made again without the model"
+    );
+}
+
+#[test]
+fn a_turn_cut_off_after_its_tools_returned_goes_on_with_what_they_said() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1")]);
+    h.shut_down();
+    h.tool_returns(Ok(String::from("sent")));
+
+    let next = h.restarted();
+
+    assert_eq!(tool_results(next.the_model_call()), vec!["t1"]);
+    assert!(errors(next.the_model_call()).is_empty());
+}
+
+#[test]
+fn a_turn_cut_off_on_another_pc_goes_on_here() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1")]);
+    let conversation = &h.state.topic(&None).expect("default").conversation;
+
+    let mut next = Harness::resumed(conversation.iter().cloned().map(|e| (e, false)).collect());
+    next.goes_on();
+
+    assert_eq!(errors(next.the_model_call()), vec![("t1", CUT_OFF_CALL)]);
+}
+
+#[test]
+fn what_the_pc_that_ran_a_cut_off_call_says_later_reaches_the_model_once() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1")]);
+    let mut next = h.restarted();
+    next.model_answers(Vec::new());
+    let late = || Event::ReturnedLate {
+        topic: None,
+        call: ToolCallId::new("t1"),
+        result: Ok(ToolOutput::from("sent")),
+        ack: 1,
+    };
+
+    next.feed(late());
+
+    let told = next.the_model_call();
+    assert_eq!(tool_results(told), vec!["t1", "t1"]);
+    assert_eq!(errors(told).len(), 1);
+    let ts = next.state.topic(&None).expect("default");
+    assert_eq!(
+        ts.flushed,
+        ts.conversation.len(),
+        "the other PC recorded it"
+    );
+
+    next.feed(late());
+
+    assert!(next.model_calls().is_empty());
+    assert!(matches!(
+        next.effects.as_slice(),
+        [Effect::Acknowledge(1, false)]
+    ));
+}
+
+#[test]
+fn a_turn_that_only_asked_the_owner_does_not_go_on_by_itself() {
+    let mut h = Harness::new();
+    h.owner_says("buy it");
+    h.model_answers(vec![use_named("t1", "ask_owner")]);
+    h.tool_asks_the_owner();
+
+    let next = h.restarted();
+
+    assert!(next.model_calls().is_empty());
+}
+
+#[test]
+fn a_turn_that_asked_the_owner_and_read_something_goes_on() {
+    let mut h = Harness::new();
+    h.owner_says("buy it");
+    h.model_answers(vec![use_named("t1", "ask_owner"), use_tool("t2")]);
+    h.shut_down();
+    h.tool_returns(Ok(String::from("one")));
+    h.tool_returns(Ok(String::from("two")));
+
+    assert_eq!(h.restarted().model_calls().len(), 1);
+}
+
+#[test]
+fn a_job_cut_off_with_dotori_is_told_to_the_model() {
+    let mut h = Harness::new();
+    h.delegated();
+    h.shut_down();
+
+    let next = h.restarted();
+
+    assert!(next.the_model_call().iter().any(|entry| matches!(
+        entry,
+        Entry::SubSessionReturned { outcome: SubSessionOutcome::Failed(why), .. } if why == CUT_OFF
+    )));
+}
+
+#[test]
+fn a_job_that_came_back_during_the_last_model_call_is_still_answered_after_a_restart() {
+    let mut h = Harness::new();
+    let job = h.delegated();
+    h.owner_says("any news?");
+    h.sub_session_finishes(job);
+    h.model_answers(vec![use_named("t1", "ask_owner")]);
+    h.shut_down();
+    h.tool_asks_the_owner();
+
+    assert_eq!(h.restarted().model_calls().len(), 1);
+}
+
+#[test]
+fn a_reminder_cut_off_by_a_restart_goes_out_again() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_writes_text_only();
+
+    assert_eq!(h.restarted().model_calls().len(), 1);
+}
+
+#[test]
+fn a_turn_the_model_failed_waits_for_the_owner_after_a_restart() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    h.model_answers(vec![use_tool("t1")]);
+    h.tool_returns(Ok(String::from("notes")));
+    let call = h.call_in_flight();
+    h.answer(call, Err(ModelError::other("no route")));
+
+    assert!(h.restarted().model_calls().is_empty());
+}
+
+#[test]
+fn a_turn_an_older_dotori_closed_does_not_come_back() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1")]);
+    h.tool_returns(Err(ToolError::new(String::from("stopped by a restart"))));
+
+    assert!(h.restarted().model_calls().is_empty());
+}
+
+#[test]
+fn words_held_beside_a_cut_off_call_are_told_as_not_sent() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    h.model_answers_holding_words(vec![say(thread, "Kept it"), use_named("t1", "keep_fact")]);
+
+    let next = h.restarted();
+
+    assert_eq!(not_delivered(next.the_model_call()), vec!["Kept it"]);
+    h.shut_down();
+    assert_eq!(
+        not_delivered(h.restarted().the_model_call()),
+        vec!["Kept it"],
+        "told once also when dotori said so as it stopped"
+    );
+}
+
+#[test]
+fn words_that_went_out_before_a_cut_off_card_are_not_told_as_unsent() {
+    let mut h = Harness::new();
+    h.owner_says("remember my birthday");
+    let thread = h.thread_of("remember my birthday");
+    let actions = vec![
+        say(thread, "May I keep it?"),
+        use_named("t1", "keep_on_card"),
+        say(thread, "Kept it"),
+    ];
+    let beside = Beside::of(&actions, &Cards);
+    h.model_answers_beside(actions, beside);
+
+    assert_eq!(
+        not_delivered(h.restarted().the_model_call()),
+        vec!["Kept it"]
+    );
+}
+
+#[test]
+fn words_that_went_out_beside_a_cut_off_call_are_not_told_as_unsent() {
+    let mut h = Harness::new();
+    h.owner_says("find my flight");
+    let thread = h.thread_of("find my flight");
+    h.model_answers(vec![say(thread, "Looking"), use_tool("t1")]);
+
+    assert!(not_delivered(h.restarted().the_model_call()).is_empty());
+}
+
+#[test]
+fn a_turn_whose_calls_keep_stopping_dotori_is_left_to_the_owner() {
+    let mut h = Harness::new();
+    h.owner_says("open the big file");
+    h.model_answers(vec![use_tool("t1")]);
+    for n in 2..=3 {
+        h = h.restarted();
+        assert_eq!(h.model_calls().len(), 1);
+        h.model_answers(vec![use_tool(&format!("t{n}"))]);
+    }
+
+    h = h.restarted();
+
+    assert!(h.model_calls().is_empty());
+    assert!(
+        h.effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Failed { .. }))
+    );
+    assert!(h.restarted().model_calls().is_empty());
+    h.feed(Event::Retry { topic: None });
+    assert_eq!(h.model_calls().len(), 1, "the owner can still ask again");
 }
 
 #[test]
@@ -1408,7 +1767,7 @@ fn a_message_two_pcs_heard_apart_is_not_answered_again_at_the_next_start() {
     marked.push(elsewhere);
 
     let mut next = Harness::resumed(marked);
-    next.feed(Event::Resumed);
+    next.goes_on();
 
     assert!(next.model_calls().is_empty());
     assert_eq!(
@@ -1481,6 +1840,8 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: general,
         place: Place::new("general"),
         text: String::from("sure"),
+        files: Vec::new(),
+        before_card: false,
         result: Ok(()),
     });
 
@@ -1495,6 +1856,8 @@ fn app_window_shows_traffic_of_other_channels() {
         thread: owner,
         place: Place::new("main"),
         text: String::from("hi"),
+        files: Vec::new(),
+        before_card: false,
         result: Ok(()),
     });
     assert!(h.shown().is_empty());
@@ -1641,6 +2004,8 @@ fn a_private_reply_shows_on_the_app_where_it_went() {
         thread: general,
         place: Place::new("D-owner"),
         text: String::from("dentist at 3"),
+        files: Vec::new(),
+        before_card: false,
         result: Ok(()),
     });
 
@@ -2438,6 +2803,8 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        files: Vec::new(),
+        before_card: false,
         result: Ok(()),
     });
     assert!(h.shown().is_empty(), "files alone show no line of text");
@@ -2447,6 +2814,8 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         thread: me,
         place: Place::new("me"),
         text: String::new(),
+        files: Vec::new(),
+        before_card: false,
         result: Err(ChannelError {
             detail: String::from("not sent: report.pdf (too large); any other file was sent"),
         }),
@@ -2456,6 +2825,57 @@ fn files_go_after_the_text_as_a_delivery_of_their_own() {
         Some(Entry::DeliveryFailed { text, detail, .. })
             if text.is_empty() && detail.starts_with("not sent: report.pdf")
     ));
+}
+
+#[test]
+fn a_topics_answer_goes_whole_and_shows_its_files() {
+    let mut h = Harness::new();
+    let incoming = h.incoming("req:default:t1:1", "me", "send me the report");
+    let topic = ChannelId::parse(TOPIC).expect("valid");
+    h.feed(Event::Received {
+        channel: topic,
+        incoming,
+        at: SystemTime::UNIX_EPOCH,
+        host: None,
+    });
+    h.gather_fires();
+    let asked = h.thread_of("send me the report");
+    let report = Attachment {
+        path: String::from("/home/me/report.pdf"),
+        size: 10,
+        modified_ms: 1,
+        image: None,
+        pc: None,
+    };
+
+    h.model_answers(vec![Action::Say {
+        thread: asked,
+        content: Content::with_attachments("here it is", vec![report]).expect("said"),
+        privately: false,
+    }]);
+
+    let delivered: Vec<usize> = h
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Deliver { content, .. } => Some(content.attachments().len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delivered, [1]);
+
+    h.feed(Event::DeliveryDone {
+        topic: None,
+        thread: asked,
+        place: Place::new("req:default:t1:1"),
+        text: String::new(),
+        files: vec![String::from("/home/me/report.pdf")],
+        before_card: false,
+        result: Ok(()),
+    });
+    let shown = h.shown();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].files, ["/home/me/report.pdf"]);
 }
 
 #[test]
@@ -2589,5 +3009,194 @@ fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
             Phase::Thinking { call, .. } if call == default_call
         ),
         "default topic stays untouched while dev topic handles its sub-session"
+    );
+}
+
+fn left_by(mut h: Harness) -> Left {
+    h.feed(Event::Shutdown { handing_off: true });
+    let mut left = h.state.left(&Cards);
+    assert_eq!(left.len(), 1, "one turn left: {left:?}");
+    left.remove(0)
+}
+
+fn on_another_pc() -> Harness {
+    let mut h = Harness::new();
+    h.sent = 100;
+    h
+}
+
+#[test]
+fn a_message_nobody_answered_is_answered_by_the_agent_that_takes_over_and_only_once() {
+    let mut here = Harness::new();
+    here.owner_says_on_slack("general", "earlier");
+    let thread = here.thread_of("earlier");
+    here.model_answers(vec![say(thread, "done")]);
+    here.owner_says("hello");
+    let left = left_by(here);
+    let mut there = on_another_pc();
+    there.owner_says("hi there");
+    there.model_answers(Vec::new());
+
+    there.feed(Event::TakenOver {
+        left: left.clone(),
+        ack: 1,
+    });
+    there.gather_fires();
+
+    assert_eq!(heard(there.the_model_call()), ["hi there", "hello"]);
+    let thread = there.thread_of("hello");
+    there.model_answers(vec![say(thread, "hi")]);
+    assert_eq!(texts(&there.deliveries()), ["hi"]);
+    assert_eq!(there.deliveries()[0].0.channel, app());
+    there.feed(Event::TakenOver { left, ack: 2 });
+    assert!(there.model_calls().is_empty(), "it was answered already");
+}
+
+#[test]
+fn a_turn_that_made_a_call_goes_on_from_its_result_on_a_pc_that_heard_none_of_it() {
+    let mut here = Harness::new();
+    here.owner_says_on_slack("general", "read the notes");
+    let thread = here.thread_of("read the notes");
+    here.model_answers(vec![say(thread, "reading"), use_tool("t1")]);
+    here.tool_returns(Ok(String::from("the notes")));
+    let left = left_by(here);
+    let mut there = on_another_pc();
+    there.owner_says("hi there");
+    there.model_answers(Vec::new());
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+
+    let conversation = there.the_model_call();
+    assert_eq!(heard(conversation), ["hi there", "read the notes"]);
+    assert_eq!(tool_results(conversation), ["t1"]);
+    let there_thread = there.thread_of("read the notes");
+    let replied = conversation
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Acted {
+                actions, answered, ..
+            } if !actions.is_empty() => Some((actions[0].clone(), *answered)),
+            _ => None,
+        })
+        .expect("the reply came along");
+    assert_eq!(replied, (say(there_thread, "reading"), 3));
+}
+
+#[test]
+fn a_turn_loaded_from_the_record_takes_only_the_message_it_lacks() {
+    let mut here = Harness::new();
+    here.owner_says("read the notes");
+    here.model_answers(vec![use_tool("t1")]);
+    let loaded = here
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    here.owner_types("and the list");
+    here.tool_returns(Ok(String::from("the notes")));
+    let left = left_by(here);
+    let mut there = Harness::resumed(loaded.into_iter().map(|entry| (entry, false)).collect());
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+    there.gather_fires();
+
+    let conversation = there.the_model_call();
+    assert_eq!(heard(conversation), ["read the notes", "and the list"]);
+    assert_eq!(
+        tool_results(conversation),
+        ["t1"],
+        "one result for the call"
+    );
+}
+
+#[test]
+fn words_that_did_not_go_out_because_the_main_session_moved_are_for_the_next_agent_to_say() {
+    let mut here = Harness::new();
+    here.owner_says("hello");
+    let thread = here.thread_of("hello");
+    here.model_answers(vec![say(thread, "hi")]);
+    let loaded = here
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    here.feed(Event::Shutdown { handing_off: true });
+    here.feed(Event::DeliveryDone {
+        topic: None,
+        thread,
+        place: Place::new("main"),
+        text: String::from("hi"),
+        files: Vec::new(),
+        before_card: false,
+        result: Err(ChannelError {
+            detail: String::from(MOVED),
+        }),
+    });
+    let left = left_by(here);
+
+    for known in [Vec::new(), loaded] {
+        let mut there = Harness::resumed(known.into_iter().map(|entry| (entry, false)).collect());
+        there.feed(Event::TakenOver {
+            left: left.clone(),
+            ack: 1,
+        });
+        there.gather_fires();
+
+        assert!(
+            there
+                .the_model_call()
+                .iter()
+                .any(|entry| matches!(entry, Entry::DeliveryFailed { text, .. } if text == "hi"))
+        );
+    }
+}
+
+#[test]
+fn a_turn_that_ended_is_not_left() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    let thread = h.thread_of("hello");
+    h.model_answers(vec![say(thread, "hi")]);
+
+    h.feed(Event::Shutdown { handing_off: true });
+
+    assert_eq!(h.state.left(&Cards), []);
+}
+
+#[test]
+fn a_reply_taken_over_answers_the_same_messages_when_one_before_it_was_heard_here_already() {
+    let mut here = Harness::new();
+    here.owner_types("first");
+    here.owner_says("second");
+    let mut left = left_by(here);
+    let thread = ThreadRef::new(0);
+    left.entries.push(Entry::Acted {
+        actions: vec![say(thread, "hi"), use_tool("t1")],
+        answered: 2,
+        trace: None,
+    });
+    let mut late = left.entries[1].clone();
+    if let Entry::Heard { message, .. } = &mut late {
+        message.id = ExternalMessageId::new("late");
+        message.content = Content::parse("third").expect("non-empty");
+    }
+    left.entries.insert(2, late);
+    let mut there = on_another_pc();
+    if let Entry::Heard { message, .. } = &left.entries[0] {
+        assert!(there.state.seen.first_time(MessageKey {
+            channel: message.address.channel.clone(),
+            message: message.id.clone(),
+        }));
+    }
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+
+    let conversation = &there.state.topic(&None).expect("default").conversation;
+    assert_eq!(heard(conversation), ["second", "third"]);
+    assert!(
+        matches!(conversation[2], Entry::Acted { answered: 1, .. }),
+        "the reply answers the second message, not the third: {conversation:?}"
     );
 }

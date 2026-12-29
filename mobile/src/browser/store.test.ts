@@ -46,6 +46,7 @@ function screenLink() {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen() {
       said.push("watch");
@@ -88,6 +89,7 @@ function screenLink() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,

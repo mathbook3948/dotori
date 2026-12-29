@@ -148,7 +148,9 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
     .expect("kept");
 
     let listed = sites(&accounts.vault).expect("listed");
-    let told = VaultListing::new(Arc::clone(&accounts.vault)).listed();
+    let told = VaultListing::new(Arc::clone(&accounts.vault))
+        .listed()
+        .text();
 
     let shown: Vec<(&str, Option<&str>)> = listed
         .iter()
@@ -191,7 +193,7 @@ fn unlinking_one_of_two_accounts_leaves_the_other_on_every_linked_pc() {
         2
     );
     let told = VaultListing::new(Arc::clone(&there.vault));
-    assert!(told.listed().contains("minji.example@mail.com"));
+    assert!(told.listed().text().contains("minji.example@mail.com"));
 
     std::thread::sleep(std::time::Duration::from_millis(5));
     let first = sites(&here.vault)
@@ -209,7 +211,7 @@ fn unlinking_one_of_two_accounts_leaves_the_other_on_every_linked_pc() {
         plain(there.find("https://www.coupang.com").expect("read")),
         vec![second()]
     );
-    let now = told.listed();
+    let now = told.listed().text();
     assert!(
         !now.contains("minji.example") && now.contains("family"),
         "{now}"

@@ -32,6 +32,7 @@ fn reply(at: i64) -> ToWindow {
         files: Vec::new(),
         text: String::from("hello"),
         at,
+        before_card: false,
     }
 }
 
@@ -106,6 +107,8 @@ fn lines_without_a_time_show_none() {
         who: String::from("Alice"),
         text: String::from("ping"),
         at,
+        files: Vec::new(),
+        before_card: false,
     };
     let lines = [
         elsewhere(at(2026, 11, 23, 9, 0, 0)),

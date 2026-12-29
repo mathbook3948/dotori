@@ -22,7 +22,6 @@ export type ScrollTrack = {
   recorded: number;
   reseated: number;
   aimed: boolean;
-  topic: string | null;
 };
 
 export type ScrollPort = {
@@ -30,7 +29,7 @@ export type ScrollPort = {
   readonly scrollToIndex: (index: number) => void;
   readonly showLatest: (far: boolean) => void;
   readonly setAway: (far: boolean) => void;
-  readonly setOnScreen: (shown: boolean) => void;
+  readonly arrived: () => void;
   readonly setTop: (id: string | null) => void;
 };
 
@@ -56,8 +55,18 @@ export function createTrack(): ScrollTrack {
     recorded: 0,
     reseated: 0,
     aimed: false,
-    topic: null,
   };
+}
+
+export function topAfter(
+  items: readonly Item[],
+  top: string | null,
+): string | null {
+  const at = items.findIndex((item) => item.id === top);
+  const near = at >= 0 && items.length - at <= SHOWN_FIRST + SHOWN_MORE;
+  return near
+    ? top
+    : (items[Math.max(0, items.length - SHOWN_FIRST)]?.id ?? null);
 }
 
 export function sliceItems(
@@ -194,7 +203,7 @@ function trySettle(
     if (top === null) {
       port.setTop(shownItems[0]?.id ?? null);
     }
-    port.setOnScreen(true);
+    port.arrived();
   }
 }
 
@@ -208,25 +217,9 @@ export function handleContentSize(
   over: number,
   under: number,
   top: string | null,
-  topic: string | null = null,
 ): void {
   const before = track.contentHeight;
   track.contentHeight = height;
-  if (track.topic !== topic) {
-    track.topic = topic;
-    track.following = true;
-    track.steered = false;
-    track.owed = false;
-    track.mayCoast = false;
-    track.settled = false;
-    track.loading = false;
-    track.seeking = null;
-    if (track.aimed) {
-      track.aimed = false;
-      port.showLatest(false);
-    }
-    port.setAway(false);
-  }
   const mark = `${shownItems.at(-1)?.id ?? ""}|${String(thinking)}`;
   const caught = record !== track.recorded;
   track.recorded = record;
@@ -236,8 +229,10 @@ export function handleContentSize(
   if (shownItems.length === 0) {
     track.settled = false;
     track.offset = Number.POSITIVE_INFINITY;
-    port.setOnScreen(thinking && over > 0 && under > 0);
     port.setTop(null);
+    if (over > 0 && under > 0) {
+      port.arrived();
+    }
     return;
   }
   const loaded = track.loading;
@@ -288,6 +283,27 @@ export function jumpToLatest(track: ScrollTrack, port: ScrollPort): void {
   scrollEnd(track, port, true);
 }
 
+export function jumpToItem(
+  track: ScrollTrack,
+  port: ScrollPort,
+  items: readonly Item[],
+  shownItems: readonly Item[],
+  from: number,
+  id: string,
+): void {
+  const index = items.findIndex((item) => item.id === id);
+  if (index < 0) {
+    return;
+  }
+  track.following = false;
+  track.seeking = id;
+  if (index < from) {
+    port.setTop(items[Math.max(0, index - SHOWN_MORE)]?.id ?? null);
+  } else {
+    seekNow(track, port, shownItems);
+  }
+}
+
 export function jumpToQuoted(
   track: ScrollTrack,
   port: ScrollPort,
@@ -299,15 +315,8 @@ export function jumpToQuoted(
   onSeek: (id: string) => void,
 ): void {
   const target = quotedLine(lines, quote);
-  const index = items.findIndex((item) => item.id === target?.id);
-  if (target !== null && target !== undefined && index >= 0) {
-    track.following = false;
+  if (target !== undefined && items.some((item) => item.id === target.id)) {
     onSeek(target.id);
-    track.seeking = target.id;
-    if (index < from) {
-      port.setTop(items[Math.max(0, index - SHOWN_MORE)]?.id ?? null);
-    } else {
-      seekNow(track, port, shownItems);
-    }
+    jumpToItem(track, port, items, shownItems, from, target.id);
   }
 }

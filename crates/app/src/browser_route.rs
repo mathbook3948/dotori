@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::BoxFuture;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -152,11 +153,9 @@ impl BrowserRoute {
         match self.browser_pc(&call.name) {
             Where::Here => self.here(call).await,
             Where::Elsewhere(linked, pc) => self.elsewhere(linked, &pc, call, Caller::Main).await,
-            Where::Nowhere => Err(ToolError {
-                detail: String::from(
-                    "no PC holds the browser right now; try again in a few seconds",
-                ),
-            }),
+            Where::Nowhere => Err(ToolError::new(String::from(
+                "no PC holds the browser right now; try again in a few seconds",
+            ))),
         }
     }
 
@@ -186,8 +185,8 @@ impl BrowserRoute {
             Where::Elsewhere(linked, pc) => self
                 .elsewhere(linked, &pc, call, Caller::SubSession(browse.tab))
                 .await
-                .map(|output| output.text)
-                .map_err(|error| error.detail),
+                .map(|output| Told::from(output).text())
+                .map_err(|error| Told::from(error).text()),
             Where::Nowhere => Err(String::from(
                 "no PC holds the browser right now; try again in a few seconds",
             )),
@@ -199,9 +198,10 @@ impl BrowserRoute {
     /// alone, which never asks the owner there.
     pub(crate) async fn in_tab(&self, tab: Tab, call: ToolCall) -> Result<ToolOutput, ToolError> {
         if !a_run_tab_has(&call.name, &tab) {
-            return Err(ToolError {
-                detail: format!("`{}` is not a tool a run's tab has", call.name),
-            });
+            return Err(ToolError::new(format!(
+                "`{}` is not a tool a run's tab has",
+                call.name
+            )));
         }
         match (self.browser_pc(&call.name), tab) {
             (Where::Here, Tab::Run(name)) => self.here_in(name, call).await,
@@ -209,11 +209,9 @@ impl BrowserRoute {
             (Where::Elsewhere(linked, pc), tab) => {
                 self.elsewhere(linked, &pc, call, Caller::Run(tab)).await
             }
-            (Where::Nowhere, _) => Err(ToolError {
-                detail: String::from(
-                    "no PC holds the browser right now; try again in a few seconds",
-                ),
-            }),
+            (Where::Nowhere, _) => Err(ToolError::new(String::from(
+                "no PC holds the browser right now; try again in a few seconds",
+            ))),
         }
     }
 
@@ -278,7 +276,7 @@ impl BrowserRoute {
                 TAB: tab,
             }),
         );
-        let failed = |detail: String| ToolError { detail };
+        let failed = ToolError::new;
         if !sent {
             self.waiting.lock().expect("unpoisoned").remove(&id);
             return Err(failed(format!(
@@ -304,7 +302,9 @@ impl BrowserRoute {
             answer = time::timeout(wait, rx) => match answer {
                 Ok(Ok(result)) => {
                     abandoned.answered = true;
-                    result.map(ToolOutput::from).map_err(failed)
+                    result
+                        .map(|text| Told::read(&text).into())
+                        .map_err(|text| Told::read(&text).into())
                 }
                 Ok(Err(_)) => Err(failed(String::from("the browser's PC stopped answering"))),
                 Err(_) => Err(failed(String::from("the browser's PC did not answer in time"))),
@@ -434,14 +434,15 @@ impl BrowserRoute {
             let ran = if sub_session || tab.is_some() {
                 match tab.and_then(|tab| peer_tab(&heard.public_key, &tab)) {
                     Some(tab) => self.here_in(tab, call).await,
-                    None => Err(ToolError {
-                        detail: String::from("the call named no tab a run may have"),
-                    }),
+                    None => Err(ToolError::new(String::from(
+                        "the call named no tab a run may have",
+                    ))),
                 }
             } else {
                 self.here(call).await
             };
-            ran.map(|output| output.text).map_err(|error| error.detail)
+            ran.map(|output| Told::from(output).text())
+                .map_err(|error| Told::from(error).text())
         };
         let reply = match result {
             Ok(result) => json!({ "kind": "tool_result", "id": id, "result": result }),
@@ -476,9 +477,10 @@ impl Toolbox for BrowserRoute {
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if MAIN_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
-                Err(ToolError {
-                    detail: format!("`{}` is not one of these tools", call.name),
-                })
+                Err(ToolError::new(format!(
+                    "`{}` is not one of these tools",
+                    call.name
+                )))
             });
         }
         Box::pin(self.routed(call))
@@ -497,9 +499,10 @@ impl Toolbox for OwnerRoute {
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if !MAIN_TOOLS.contains(&call.name.as_str()) {
             return Box::pin(async move {
-                Err(ToolError {
-                    detail: format!("`{}` is not one of these tools", call.name),
-                })
+                Err(ToolError::new(format!(
+                    "`{}` is not one of these tools",
+                    call.name
+                )))
             });
         }
         Box::pin(self.route.routed(call))

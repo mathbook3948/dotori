@@ -53,6 +53,9 @@ pub(crate) enum Mode {
     /// The trial before the routine is saved: a call that changes something does not run, and the
     /// trial ends there as passing.
     Try,
+    /// One read a routine repeats while it waits for something: it runs only when it changes
+    /// nothing, and what it gives goes to no other tool, so its hosts are not listed.
+    Watch,
 }
 
 /// Where a check finds the tools its routine lists.
@@ -252,6 +255,14 @@ impl OneRun {
         }
     }
 
+    fn repeats(&self, call: &ToolCall) -> bool {
+        match call.name.as_str() {
+            FETCH_URL | READ => serde_json::from_str::<Value>(&call.input)
+                .is_ok_and(|input| input.get("url").is_some_and(Value::is_string)),
+            _ => self.only_reads(call),
+        }
+    }
+
     async fn dispatch(&self, call: ToolCall) -> Result<ToolOutput, CheckFailure> {
         let failed = CheckFailure::Failed;
         if call.name == desktop::ACT_ON_DESKTOP {
@@ -298,7 +309,17 @@ impl OneRun {
                 "`{name}` is not a tool this PC has for a check right now"
             )));
         }
-        self.reaches(&call).await.map_err(CheckFailure::Failed)?;
+        if self.mode == Mode::Watch {
+            if !self.repeats(&call) {
+                return Err(CheckFailure::Failed(format!(
+                    "a routine can only repeat a call that reads and needs nobody's OK, such as \
+                     {FETCH_URL} or {READ} with a `url`, or a connector's read tool; `{name}` with \
+                     this input is not one"
+                )));
+            }
+        } else {
+            self.reaches(&call).await.map_err(CheckFailure::Failed)?;
+        }
         if self.waits(&call) {
             return Err(waits_for_owner(name));
         }

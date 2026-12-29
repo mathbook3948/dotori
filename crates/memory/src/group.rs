@@ -411,6 +411,7 @@ fn group_card(graph: &Graph, id: &str) -> Result<Option<GroupCard>, String> {
 
 mod joining;
 
+pub(crate) use joining::join;
 pub(crate) use joining::keep_groups_apart;
 
 #[cfg(test)]

@@ -55,7 +55,10 @@ export type Line = {
   readonly blocks: readonly Block[];
   readonly at: number;
   readonly quote: Quote | null;
+  readonly from?: From;
 };
+
+export type From = { readonly topic: string; readonly name: string };
 
 export type SentFile = { readonly id: string; readonly name: string };
 
@@ -258,12 +261,29 @@ export type FactRow = {
   readonly id: string;
   readonly text: string;
   readonly learned: string;
+  readonly subject: string;
+};
+
+export type MemorySection = {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly caption: string;
+  readonly facts: readonly FactRow[];
+};
+
+export type MemoryPart = {
+  readonly id: string;
+  readonly name: string;
+  readonly about: string;
+  readonly count: number | null;
+  readonly sections: readonly MemorySection[];
 };
 
 export type MemoryList = {
   readonly query: string;
-  readonly overview: string;
   readonly facts: readonly FactRow[];
+  readonly parts: readonly MemoryPart[];
   readonly empty: Hinted;
   readonly failed: string | null;
 };
@@ -324,6 +344,7 @@ export type SettingsValue =
       readonly chosen: string;
       readonly options: readonly SettingsOption[];
       readonly blank: string;
+      readonly longest: number | null;
     }
   | { readonly kind: "secret"; readonly set: boolean }
   | { readonly kind: "shown"; readonly text: string }
@@ -540,7 +561,11 @@ export type Seat = {
   readonly pusher: Pusher;
 };
 
-export type JobEnd = { readonly at: number; readonly finished: boolean };
+export type JobEnd = {
+  readonly at: number;
+  readonly finished: boolean;
+  readonly stopped?: boolean;
+};
 
 export type Job = {
   readonly id: string;
@@ -581,7 +606,17 @@ export type TopicInfo = {
   readonly unread: boolean;
 };
 
+export type AskedPage =
+  | { readonly page: "settings"; readonly part: SettingsPart }
+  | { readonly page: "vault" }
+  | { readonly page: "connectors" };
+
 export type LinkEvent =
+  | {
+      readonly kind: "from";
+      readonly from: From;
+      readonly event: LinkEvent;
+    }
   | { readonly kind: "line"; readonly line: Line }
   | { readonly kind: "ask"; readonly ask: Ask }
   | { readonly kind: "decided"; readonly id: number; readonly ok: boolean }
@@ -597,6 +632,7 @@ export type LinkEvent =
   | { readonly kind: "form"; readonly form: FormAsk }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "jobNow"; readonly now: JobNow }
+  | { readonly kind: "jobStopFailed"; readonly id: string }
   | { readonly kind: "screen"; readonly said: ScreenSaid }
   | { readonly kind: "screenDown" }
   | { readonly kind: "glance"; readonly glance: Glance }
@@ -630,6 +666,7 @@ export type LinkEvent =
   | { readonly kind: "settings"; readonly page: SettingsPage }
   | { readonly kind: "vault"; readonly list: VaultList }
   | { readonly kind: "connectors"; readonly list: ConnectorList }
+  | { readonly kind: "unanswered"; readonly page: AskedPage }
   | { readonly kind: "persona"; readonly persona: Persona }
   | {
       readonly kind: "named";
@@ -657,6 +694,8 @@ export type LinkEvent =
       readonly gone: readonly string[];
     }
   | { readonly kind: "again" }
+  | { readonly kind: "recalling" }
+  | { readonly kind: "recalled" }
   | { readonly kind: "live"; readonly at: number | null }
   | { readonly kind: "working"; readonly busy: boolean }
   | { readonly kind: "taken"; readonly id: string }
@@ -677,6 +716,7 @@ export type Link = {
   ) => boolean;
   readonly decide: (id: number, ok: boolean) => boolean;
   readonly retry: (topic?: string | null) => boolean;
+  readonly stopJob: (id: string) => boolean;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,
@@ -729,6 +769,7 @@ export type Link = {
   readonly watched: (watched: boolean, topic?: string | null) => boolean;
   readonly notices: (stays: boolean, push: Seat | null) => boolean;
   readonly openTopic: (topic: string | null) => boolean;
+  readonly recall: (topic: string | null) => boolean;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => boolean;
   readonly close: () => void;

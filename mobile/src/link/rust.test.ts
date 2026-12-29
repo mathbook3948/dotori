@@ -32,6 +32,7 @@ import {
   openTopicLine,
   removeTopicLine,
   retryLine,
+  stopJobLine,
   rustLink,
   rustPairing,
   sayLine,
@@ -49,7 +50,8 @@ import {
   removeScriptConnectorLine,
   type RustCalls,
 } from "./rust";
-import { DEVICE, memoryVault, PC, type Vault } from "./vault";
+import { memoryDrawer } from "./shelf";
+import { DEVICE, memoryVault, PC, SHELF, type Vault } from "./vault";
 
 const read = plainBlocks;
 
@@ -198,7 +200,13 @@ test("a line keeps its id when the PC sends its record again over the same link"
   await Bun.sleep(5);
   expect(
     heard.flatMap((event) => (event.kind === "line" ? [event.line.id] : [])),
-  ).toEqual(["1", "2", "1", "2", "3"]);
+  ).toEqual([
+    "0-assistant",
+    "0-assistant-2",
+    "0-assistant",
+    "0-assistant-2",
+    "0-assistant-3",
+  ]);
 });
 
 const PAIR = `${"1".repeat(64)}:${"2".repeat(64)}`;
@@ -234,6 +242,12 @@ function stubCalls(fail: unknown = null) {
       sealed += 1;
       return `${String(sealed).repeat(43)}=`;
     },
+    sealWords: (seal, place, words) =>
+      `${seal}${place}${btoa(encodeURIComponent(words))}`,
+    openWords: (seal, place, sealed) =>
+      sealed.startsWith(`${seal}${place}`)
+        ? decodeURIComponent(atob(sealed.slice(seal.length + place.length)))
+        : undefined,
   };
   return { calls, made: () => made, sealed: () => sealed };
 }
@@ -241,7 +255,7 @@ function stubCalls(fail: unknown = null) {
 test("each join makes a new key, and the phone opens with the one it joined with", async () => {
   const stub = stubCalls();
   const vault = memoryVault();
-  const pairing = rustPairing(stub.calls, vault, "Phone");
+  const pairing = rustPairing(stub.calls, vault, memoryDrawer(), "Phone");
   const joined = await pairing.join("dotori://x#y");
   expect(joined).toEqual({
     kind: "joined",
@@ -253,14 +267,21 @@ test("each join makes a new key, and the phone opens with the one it joined with
   ).toBe("opened");
   expect(stub.made()).toBe(1);
 
-  const again = await rustPairing(stub.calls, vault, "Phone").join("c");
+  const again = await rustPairing(
+    stub.calls,
+    vault,
+    memoryDrawer(),
+    "Phone",
+  ).join("c");
   expect(again.kind === "joined" && again.pc.key).toBe("pc-of-phone-2");
   expect(JSON.parse((await vault.read(DEVICE)) ?? "{}").device).toBe("phone-2");
 });
 
 test("a join that fails keeps the key the phone had", async () => {
   const vault = memoryVault();
-  await rustPairing(stubCalls().calls, vault, "Phone").join("c");
+  await rustPairing(stubCalls().calls, vault, memoryDrawer(), "Phone").join(
+    "c",
+  );
   const kept = await vault.read(DEVICE);
   const refusing = stubCalls({ tag: "Refused" }).calls;
   await rustPairing(
@@ -269,6 +290,7 @@ test("a join that fails keeps the key the phone had", async () => {
       newDevice: (name) => ({ key: PAIR, device: "phone-other", name }),
     },
     vault,
+    memoryDrawer(),
     "Phone",
   ).join("c");
   expect(await vault.read(DEVICE)).toBe(kept);
@@ -281,7 +303,12 @@ test("join failures are named by the link's error tag", async () => {
     ["Refused", "refused"],
     ["Failed", "failed"],
   ] as const) {
-    const pairing = rustPairing(stubCalls({ tag }).calls, memoryVault(), "P");
+    const pairing = rustPairing(
+      stubCalls({ tag }).calls,
+      memoryVault(),
+      memoryDrawer(),
+      "P",
+    );
     expect(await pairing.join("c")).toEqual({ kind: "failed", why });
   }
   expect(failureOf(new Error("x"))).toBe("failed");
@@ -289,20 +316,26 @@ test("join failures are named by the link's error tag", async () => {
 
 test("the kept PC lives in the vault", async () => {
   const vault = memoryVault();
-  const pairing = rustPairing(stubCalls().calls, vault, "Phone");
+  const pairing = rustPairing(
+    stubCalls().calls,
+    vault,
+    memoryDrawer(),
+    "Phone",
+  );
   expect(await pairing.kept()).toEqual([]);
   await pairing.join("c");
   const pc = { key: "a".repeat(64), name: "Desk", addresses: ["a"] };
   await pairing.keep([pc]);
-  expect(await rustPairing(stubCalls().calls, vault, "Phone").kept()).toEqual([
-    pc,
-  ]);
+  expect(
+    await rustPairing(stubCalls().calls, vault, memoryDrawer(), "Phone").kept(),
+  ).toEqual([pc]);
 });
 
 test("a PC that cannot be opened says why", async () => {
   const pairing = rustPairing(
     stubCalls({ tag: "OtherVersion" }).calls,
     memoryVault(),
+    memoryDrawer(),
     "Phone",
   );
   expect(
@@ -327,7 +360,12 @@ test("a vault that failed once is tried again", async () => {
       return kept.write(name, value);
     },
   };
-  const pairing = rustPairing(stubCalls().calls, vault, "Phone");
+  const pairing = rustPairing(
+    stubCalls().calls,
+    vault,
+    memoryDrawer(),
+    "Phone",
+  );
   expect(await pairing.join("c")).toEqual({ kind: "failed", why: "failed" });
   expect((await pairing.join("c")).kind).toBe("joined");
 });
@@ -340,7 +378,7 @@ test("a kept device that cannot be read starts the phone over", async () => {
     JSON.stringify({ key: "a".repeat(64), name: "D", address: "a" }),
   );
   const stub = stubCalls();
-  const pairing = rustPairing(stub.calls, vault, "Phone");
+  const pairing = rustPairing(stub.calls, vault, memoryDrawer(), "Phone");
   expect(await pairing.kept()).toEqual([]);
   expect(await vault.read(PC)).toBeNull();
   expect(await vault.read(DEVICE)).toBeNull();
@@ -1446,7 +1484,27 @@ test("the memory page and an opened fact read as the PC words them", () => {
     list: {
       query: "tea",
       overview: "o",
-      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }, {}],
+      facts: [
+        { id: "f1", text: "likes tea", learned: "Today", subject: "Mina" },
+        {},
+      ],
+      parts: [
+        {
+          id: "people",
+          name: "People",
+          about: "Mina",
+          count: 1,
+          sections: [
+            {
+              id: "e1",
+              kind: "person",
+              name: "Mina",
+              facts: [{ id: "f1", text: "likes tea", learned: "Today" }],
+            },
+          ],
+        },
+        { id: "recent", name: "Recent", sections: [] },
+      ],
       empty: { title: "t", hint: "" },
     },
   };
@@ -1454,8 +1512,29 @@ test("the memory page and an opened fact read as the PC words them", () => {
     kind: "memory",
     list: {
       query: "tea",
-      overview: "o",
-      facts: [{ id: "f1", text: "likes tea", learned: "2026-12-19" }],
+      facts: [
+        { id: "f1", text: "likes tea", learned: "Today", subject: "Mina" },
+      ],
+      parts: [
+        {
+          id: "people",
+          name: "People",
+          about: "Mina",
+          count: 1,
+          sections: [
+            {
+              id: "e1",
+              kind: "person",
+              name: "Mina",
+              caption: "",
+              facts: [
+                { id: "f1", text: "likes tea", learned: "Today", subject: "" },
+              ],
+            },
+          ],
+        },
+        { id: "recent", name: "Recent", about: "", count: null, sections: [] },
+      ],
       empty: { id: "empty", title: "t", hint: "" },
       failed: null,
     },
@@ -1624,7 +1703,7 @@ test("the usage page reads as the PC words it", () => {
 test("the seal is made once and kept until the phone starts over", async () => {
   const stub = stubCalls();
   const vault = memoryVault();
-  const pairing = rustPairing(stub.calls, vault, "Phone");
+  const pairing = rustPairing(stub.calls, vault, memoryDrawer(), "Phone");
   const first = await pairing.seal();
   expect(await pairing.seal()).toBe(first);
   expect(stub.sealed()).toBe(1);
@@ -1654,6 +1733,7 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
             chosen: "en",
             options: [{ id: "en", label: "English" }],
             blank: "Pick one",
+            longest: 200,
           },
         },
         { id: "later", label: "Later", value: { kind: "dial", text: "?" } },
@@ -1704,6 +1784,7 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
             chosen: "en",
             options: [{ id: "en", label: "English" }],
             blank: "Pick one",
+            longest: 200,
           },
         },
         {
@@ -1799,9 +1880,38 @@ test("a handed job reads as its card, and how it goes as its news", () => {
         { id: "4", at: 30, said: "Wrote notes.md" },
       ],
       count: 5,
-      ended: { at: 40, finished: true },
+      ended: { at: 40, finished: true, stopped: false },
     },
   });
+  expect(
+    heardEvent(
+      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[],"count":0,"ended":{"at":45,"finished":false,"stopped":true}}}',
+      "5",
+      read,
+    ),
+  ).toEqual({
+    kind: "jobNow",
+    now: {
+      id: "j1",
+      started: 10,
+      steps: [],
+      count: 0,
+      ended: { at: 45, finished: false, stopped: true },
+    },
+  });
+  expect(JSON.parse(stopJobLine("j1"))).toEqual({
+    kind: "stop_job",
+    id: "j1",
+  });
+  expect(heardEvent('{"kind":"job_stop_failed","id":"j1"}', "6", read)).toEqual(
+    {
+      kind: "jobStopFailed",
+      id: "j1",
+    },
+  );
+  expect(
+    heardEvent('{"kind":"job_stop_failed","id":""}', "7", read),
+  ).toBeNull();
   expect(
     heardEvent('{"kind":"job","id":"","title":"x"}', "3", read),
   ).toBeNull();
@@ -1965,4 +2075,187 @@ test("topic events and commands match the PC wire format", () => {
       failed: null,
     },
   });
+});
+
+test("a channel's line keeps the channel it is from, and only lines and cards come that way", () => {
+  const from = (line: object) =>
+    heardEvent(
+      JSON.stringify({ kind: "from", topic: "t1", name: "업무", line }),
+      "1",
+      read,
+    );
+  expect(from({ kind: "decided", id: 7, ok: true })).toEqual({
+    kind: "from",
+    from: { topic: "t1", name: "업무" },
+    event: { kind: "decided", id: 7, ok: true },
+  });
+  expect(from({ kind: "reply", text: "hi", files: [], at: 3 })).toMatchObject({
+    kind: "from",
+    event: { kind: "line", line: { text: "hi", speaker: "assistant" } },
+  });
+  expect(
+    from({
+      kind: "traffic",
+      channel: "topic",
+      place: "req:default:t1:1",
+      who: "dotori",
+      text: "올렸어요",
+      at: 4,
+    }),
+  ).toMatchObject({
+    kind: "from",
+    event: { kind: "line", line: { text: "올렸어요", speaker: "assistant" } },
+  });
+  expect(
+    from({
+      kind: "traffic",
+      channel: "topic",
+      place: "req:default:t1:1",
+      who: "dotori",
+      text: "",
+      files: ["/home/me/report.pdf"],
+      at: 5,
+    }),
+  ).toMatchObject({
+    kind: "from",
+    event: {
+      kind: "line",
+      line: { files: [{ id: "/home/me/report.pdf", name: "report.pdf" }] },
+    },
+  });
+  expect(from({ kind: "working", busy: true })).toBeNull();
+  expect(
+    from({ kind: "from", topic: "t2", name: "집", line: { kind: "retried" } }),
+  ).toBeNull();
+});
+
+const HER_PC = { key: "a".repeat(64), name: "Desk", addresses: ["a"] };
+
+function talkingPc(lines: readonly string[]) {
+  const stub = stubCalls();
+  let left = lines;
+  const calls: RustCalls = {
+    ...stub.calls,
+    open: () =>
+      Promise.resolve({
+        say: () => true,
+        next() {
+          const [first, ...rest] = left;
+          left = rest;
+          return Promise.resolve(first);
+        },
+        close: () => {},
+        address: () => "a",
+      }),
+  };
+  return calls;
+}
+
+async function talked(lines: readonly string[]) {
+  const vault = memoryVault();
+  const files = memoryDrawer();
+  const pairing = rustPairing(talkingPc(lines), vault, files, "Phone");
+  await pairing.join("c");
+  await pairing.keep([HER_PC]);
+  const opened = await pairing.open(HER_PC);
+  const heard: LinkEvent[] = [];
+  if (opened.kind === "opened") {
+    opened.link.open((event) => heard.push(event));
+  }
+  await Bun.sleep(5);
+  return { vault, files, heard };
+}
+
+const SAID_ONCE = [
+  '{"kind":"persona","persona":{"name":"밤이","kind":"acorn","texture":"plain","body":"a","top":"b"}}',
+  '{"kind":"owner","text":"치과 예약했어?","at":5}',
+  '{"kind":"working","busy":true}',
+  '{"kind":"live","at":9}',
+];
+
+test("a phone that starts again recalls the conversation with the ids the PC's record will have", async () => {
+  const { vault, files, heard } = await talked(SAID_ONCE);
+  const again = rustPairing(stubCalls().calls, vault, files, "Phone");
+  expect(again.recall()).toBeNull();
+  expect(await again.kept()).toEqual([HER_PC]);
+  const recalled = again.recall() ?? [];
+  expect(recalled.map((event) => event.kind)).toEqual([
+    "recalling",
+    "persona",
+    "line",
+    "recalled",
+  ]);
+  expect(recalled.filter((event) => event.kind === "line")).toEqual(
+    heard.filter((event) => event.kind === "line"),
+  );
+});
+
+test("what the phone keeps is sealed, and joining a PC anew leaves none of it", async () => {
+  const { vault, files } = await talked(SAID_ONCE);
+  const written = files.names().map((name) => files.read(name) ?? "");
+  expect(written.length).toBeGreaterThan(0);
+  expect(written.filter((words) => words.includes("치과"))).toEqual([]);
+  const seal = await vault.read(SHELF);
+
+  const { calls } = stubCalls();
+  calls.newSeal();
+  const pairing = rustPairing(calls, vault, files, "Phone");
+  await pairing.join("c");
+  expect(files.names()).toEqual([]);
+  expect(await vault.read(SHELF)).not.toBe(seal);
+  expect(pairing.recall()).toBeNull();
+});
+
+test("a PC that says the owner took the phone away is told apart from one that is not reached", async () => {
+  const { vault, files } = await talked(SAID_ONCE);
+  async function opened(tag: string) {
+    const { calls } = stubCalls();
+    const pairing = rustPairing(
+      { ...calls, open: () => Promise.reject({ tag }) },
+      vault,
+      files,
+      "Phone",
+    );
+    await pairing.kept();
+    return { pairing, opened: await pairing.open(HER_PC) };
+  }
+  expect((await opened("Refused")).opened).toEqual({
+    kind: "failed",
+    why: "refused",
+  });
+  const removed = await opened("Removed");
+  expect(removed.opened).toEqual({ kind: "removed" });
+  expect(removed.pairing.recall()).not.toBeNull();
+  await removed.pairing.forget();
+  expect(removed.pairing.recall()).toBeNull();
+  expect(files.names()).toEqual([]);
+});
+
+test("a kept conversation that cannot be read leaves the phone to start without one", async () => {
+  const { vault, files } = await talked(SAID_ONCE);
+  for (const name of files.names()) {
+    files.write(name, "torn");
+  }
+  const pairing = rustPairing(stubCalls().calls, vault, files, "Phone");
+  expect(await pairing.kept()).toEqual([HER_PC]);
+  expect(pairing.recall()).toBeNull();
+});
+
+test("an ask the PC failed to answer names the page it was for, and one it does not know is passed over", () => {
+  const heard = (page: object) =>
+    heardEvent(JSON.stringify({ kind: "unanswered", ...page }), "1", read);
+  expect(heard({ page: "settings", part: "general" })).toEqual({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(heard({ page: "vault" })).toEqual({
+    kind: "unanswered",
+    page: { page: "vault" },
+  });
+  expect(heard({ page: "connectors" })).toEqual({
+    kind: "unanswered",
+    page: { page: "connectors" },
+  });
+  expect(heard({ page: "settings", part: "nope" })).toBeNull();
+  expect(heard({ page: "later" })).toBeNull();
 });

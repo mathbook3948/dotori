@@ -1,82 +1,91 @@
 import { Text, View } from "react-native";
 import type { Block } from "../link/link";
+import { placed } from "../theme";
 import type { Sheet } from "./look";
-import { drawnOf, type Drawn, type DrawnCell, type Piece } from "./drawn";
-import { Snug, type Look } from "./Snug";
-
-function Pieces({
-  pieces,
-  styles,
-}: {
-  readonly pieces: readonly Piece[];
-  readonly styles: Sheet;
-}) {
-  return pieces.map((piece) => (
-    <Text
-      key={piece.id}
-      style={
-        piece.kind === "code"
-          ? styles.inlineCode
-          : [
-              piece.bold ? styles.bold : null,
-              piece.italic ? styles.italic : null,
-              piece.strike ? styles.strike : null,
-            ]
-      }
-    >
-      {piece.text}
-    </Text>
-  ));
-}
+import { drawnOf, type Drawn, type DrawnCell, type Written } from "./drawn";
+import { Pieces } from "./Pieces";
+import { Units } from "./Units";
 
 function Cell({
   cell,
+  alone,
   styles,
 }: {
   readonly cell: DrawnCell;
+  readonly alone: boolean;
   readonly styles: Sheet;
 }) {
+  const { align, share, written } = cell;
+  if (written.kind === "units") {
+    return (
+      <Units
+        written={written}
+        look={
+          align === "center"
+            ? "cellCenter"
+            : align === "end"
+              ? "cellEnd"
+              : "cell"
+        }
+        share={share}
+        alone={alone}
+        styles={styles}
+      />
+    );
+  }
   return (
     <Text
       lineBreakStrategyIOS="hangul-word"
-      style={
-        cell.align === "center"
+      style={[
+        align === "center"
           ? styles.cellCenter
-          : cell.align === "end"
+          : align === "end"
             ? styles.cellEnd
-            : styles.cell
-      }
+            : styles.cell,
+        placed({ flexGrow: share }),
+      ]}
     >
-      <Pieces pieces={cell.pieces} styles={styles} />
+      <Pieces pieces={written.pieces} styles={styles} />
     </Text>
   );
 }
 
-function textOf(pieces: readonly Piece[]): string {
-  return pieces.map((piece) => piece.text).join("");
-}
+const TEXTS = {
+  line: "lineText",
+  heading: "heading",
+  item: "itemText",
+} as const satisfies Record<string, keyof Sheet>;
 
 function Wrapped({
-  pieces,
+  written,
   look,
+  alone,
   styles,
 }: {
-  readonly pieces: readonly Piece[];
-  readonly look: Look;
+  readonly written: Written;
+  readonly look: keyof typeof TEXTS;
+  readonly alone: boolean;
   readonly styles: Sheet;
 }) {
+  if (written.kind === "units") {
+    return (
+      <Units written={written} look={look} alone={alone} styles={styles} />
+    );
+  }
   return (
-    <Snug said={textOf(pieces)} look={look} styles={styles}>
-      <Pieces pieces={pieces} styles={styles} />
-    </Snug>
+    <Text lineBreakStrategyIOS="hangul-word" style={styles[TEXTS[look]]}>
+      <Pieces pieces={written.pieces} styles={styles} />
+    </Text>
   );
 }
 
 function DrawnBlock({
   block,
+  alone,
   styles,
 }: {
   readonly block: Drawn;
+  readonly alone: boolean;
   readonly styles: Sheet;
 }) {
   switch (block.kind) {
@@ -85,7 +94,12 @@ function DrawnBlock({
     case "line":
     case "heading":
       return (
-        <Wrapped pieces={block.pieces} look={block.kind} styles={styles} />
+        <Wrapped
+          written={block.written}
+          look={block.kind}
+          alone={alone}
+          styles={styles}
+        />
       );
     case "item":
       return (
@@ -99,7 +113,12 @@ function DrawnBlock({
           }
         >
           <Text style={styles.mark}>{block.mark}</Text>
-          <Wrapped pieces={block.pieces} look="item" styles={styles} />
+          <Wrapped
+            written={block.written}
+            look="item"
+            alone={alone}
+            styles={styles}
+          />
         </View>
       );
     case "code":
@@ -117,7 +136,7 @@ function DrawnBlock({
               style={row.head ? styles.tableRow : styles.tableRowUnder}
             >
               {row.cells.map((cell) => (
-                <Cell key={cell.id} cell={cell} styles={styles} />
+                <Cell key={cell.id} cell={cell} alone={alone} styles={styles} />
               ))}
             </View>
           ))}
@@ -128,15 +147,22 @@ function DrawnBlock({
 
 export function Rich({
   blocks,
+  alone,
   styles,
 }: {
   readonly blocks: readonly Block[];
+  readonly alone: boolean;
   readonly styles: Sheet;
 }) {
   return (
     <View testID="said" style={styles.rich}>
       {drawnOf(blocks).map((block) => (
-        <DrawnBlock key={block.id} block={block} styles={styles} />
+        <DrawnBlock
+          key={block.id}
+          block={block}
+          alone={alone}
+          styles={styles}
+        />
       ))}
     </View>
   );

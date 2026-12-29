@@ -59,6 +59,10 @@ pub const RAN: &str = "실행했어요.";
 pub const BLOCKED: &str = "It writes a file nobody asked for.";
 /// The reply after the judge stopped the command.
 pub const STOPPED: &str = "그 명령은 실행하지 않았어요.";
+/// The reply after a command was cut off with dotori.
+pub const UNKNOWN: &str = "실행하다가 멈췄어요. 끝났는지 확인해 볼게요.";
+/// The reply once the PC that ran a cut-off command says how it went.
+pub const CAME_LATE: &str = "확인했어요. 끝까지 실행됐어요.";
 /// The reply after the owner declined the command.
 pub const SKIPPED: &str = "알겠어요, 실행하지 않을게요.";
 /// The reply to anything else.
@@ -253,7 +257,14 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         .filter(|said| said.channel == "app")
         .map(|said| said.thread)
         .next_back();
-    let Some(last) = messages.last() else {
+    let guides = |message: &&Value| {
+        let text = text_of(message);
+        text.starts_with("<next ")
+            && !["<message ", "<decided_call "]
+                .iter()
+                .any(|tag| text.contains(tag))
+    };
+    let Some(last) = messages.iter().rev().find(|message| !guides(message)) else {
         return done();
     };
     if asks_for_facts(asked) {
@@ -324,11 +335,17 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 Some("search_memory") => to_owner(LISTED),
                 Some("run_shell") if result.contains("exit code: 0") => to_owner(RAN),
                 Some("run_shell") if result.contains(BLOCKED) => to_owner(STOPPED),
+                Some("run_shell") if result.contains("not known whether it was done") => {
+                    to_owner(UNKNOWN)
+                }
                 _ => done(),
             }
         }
         Some("user") => {
             let text = text_of(last);
+            if text.contains("<late_tool_result ") && text.contains("exit code: 0") {
+                return to_owner(CAME_LATE);
+            }
             if text.contains("<sub_session ") {
                 return to_owner(HANDED_BACK);
             }
@@ -344,6 +361,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 }
                 if text.contains("declined") {
                     return to_owner(SKIPPED);
+                }
+                if text.contains("not known whether it was done") {
+                    return to_owner(UNKNOWN);
                 }
                 return to_owner(RAN);
             }

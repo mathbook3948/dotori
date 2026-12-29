@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
+use dotori_connectors::channel::app::Filled;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Heard;
 use dotori_memory::Memory;
@@ -18,7 +19,6 @@ use crate::delegated::Delegated;
 use crate::desktop::Desktops;
 use crate::fleet::Fleet;
 use crate::forms;
-use crate::forms::Forms;
 use crate::handoff;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
@@ -56,7 +56,7 @@ pub(super) struct Hearers {
     pub(super) sub_sessions: Arc<HandedOff>,
     pub(super) permits: Arc<Permits>,
     pub(super) decisions: mpsc::UnboundedSender<(Decision, bool)>,
-    pub(super) forms: Arc<Forms>,
+    pub(super) fills: mpsc::UnboundedSender<(Filled, bool)>,
     pub(super) handoff: Arc<Handoff>,
     pub(super) delegated: Arc<Delegated>,
     pub(super) settings_copies: Arc<SettingsCopies>,
@@ -79,7 +79,6 @@ impl Hearers {
     /// Hands each message to the first part that takes it, and the rest to the main session.
     pub(super) async fn hear(self, mut heard: mpsc::UnboundedReceiver<Heard>) {
         while let Some(heard) = heard.recv().await {
-            self.linked.keeper.hear(&heard);
             main_session::hear_link(&self.linked, &self.app, &heard);
             if self.delegated.hear(&heard)
                 || self.fleet.hear(&heard)
@@ -94,9 +93,7 @@ impl Hearers {
                 continue;
             }
             if let Some(filled) = forms::heard(&heard) {
-                if self.linked.runs_main() {
-                    self.forms.fill(filled);
-                }
+                let _ = self.fills.send((filled, true));
                 continue;
             }
             if let Some((spec, outcome, session)) = handoff::heard(&heard.message) {

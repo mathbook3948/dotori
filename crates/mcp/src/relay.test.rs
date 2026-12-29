@@ -688,6 +688,22 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
+const STARTS_LATE: &str = r#"
+# Reads nothing until the probe and the handshake after it both wait in the input.
+import sys
+class Late:
+    def __init__(self, stdin):
+        self.stdin = stdin
+        self.held = [stdin.readline(), stdin.readline()]
+    def reconfigure(self, **_):
+        pass
+    def readline(self):
+        return (self.held.pop(0) if self.held else self.stdin.readline()).decode("utf-8")
+    def __iter__(self):
+        return iter(self.readline, "")
+sys.stdin = Late(sys.stdin.buffer)
+"#;
+
 fn command(name: &str, python: String, script: &str) -> RelayConfig {
     RelayConfig {
         name: name.to_owned(),
@@ -729,7 +745,7 @@ async fn a_stateless_server_that_starts_slower_than_the_probe_wait_is_still_aske
     let Some(python) = python() else {
         return;
     };
-    let slow = format!("import time\ntime.sleep(6){MODERN_FAKE}");
+    let slow = format!("{STARTS_LATE}{MODERN_FAKE}");
 
     let (tools, failed) = relay(vec![command("docs", python, &slow)]).await;
 
@@ -746,7 +762,7 @@ async fn an_older_server_that_starts_slower_than_the_probe_wait_turns_the_probe_
     let Some(python) = python() else {
         return;
     };
-    let slow = format!("import time\ntime.sleep(6)\n{PINGS_FIRST}");
+    let slow = format!("{STARTS_LATE}{PINGS_FIRST}");
 
     let (tools, failed) = relay(vec![command("old", python, &slow)]).await;
 

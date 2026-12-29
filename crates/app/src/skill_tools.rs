@@ -459,6 +459,10 @@ impl Tool for SkillTool {
         }
     }
 
+    fn marks_next(&self) -> bool {
+        true
+    }
+
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(async move {
             let draft: Draft = serde_json::from_value(arguments)
@@ -522,7 +526,7 @@ impl Toolbox for Drafted {
             return self.inner.run(call);
         }
         Box::pin(async move {
-            let failed = |detail: String| ToolError { detail };
+            let failed = ToolError::new;
             let input: Value = serde_json::from_str(&call.input)
                 .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
             let draft = self.draft(&call.name, input).await.map_err(failed)?;

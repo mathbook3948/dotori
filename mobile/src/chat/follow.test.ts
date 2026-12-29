@@ -12,6 +12,7 @@ import {
   jumpToQuoted,
   loadOlder,
   sliceItems,
+  topAfter,
   type ScrollPort,
 } from "./follow";
 
@@ -31,7 +32,7 @@ function lineOf(id: string, at: number, text = id): Line {
 function itemsOf(count: number): Item[] {
   return Array.from({ length: count }, (_, index) => {
     const id = `l${String(index + 1)}`;
-    return { kind: "line", id, line: lineOf(id, index + 1) };
+    return { kind: "line", id, head: null, line: lineOf(id, index + 1) };
   });
 }
 
@@ -40,17 +41,17 @@ function spyPort() {
   const indexed: number[] = [];
   const latest: boolean[] = [];
   const away: boolean[] = [];
-  const screen: boolean[] = [];
+  const arrivals: true[] = [];
   const tops: (string | null)[] = [];
   const port: ScrollPort = {
     scrollToOffset: (offset, animated) => offsets.push({ offset, animated }),
     scrollToIndex: (index) => indexed.push(index),
     showLatest: (far) => latest.push(far),
     setAway: (far) => away.push(far),
-    setOnScreen: (shown) => screen.push(shown),
+    arrived: () => arrivals.push(true),
     setTop: (id) => tops.push(id),
   };
-  return { port, offsets, indexed, latest, away, screen, tops };
+  return { port, offsets, indexed, latest, away, arrivals, tops };
 }
 
 test("initial layout and content size settle at the end and reveal the list", () => {
@@ -62,7 +63,7 @@ test("initial layout and content size settle at the end and reveal the list", ()
   handleContentSize(track, spy.port, 900, items, false, 1, 60, 80, null);
 
   expect(track.settled).toBe(true);
-  expect(spy.screen).toEqual([true]);
+  expect(spy.arrivals).toHaveLength(1);
   expect(spy.tops).toEqual(["l1"]);
   expect(spy.offsets.at(-1)).toEqual({ offset: 400, animated: false });
 });
@@ -151,54 +152,20 @@ test("loadOlder expands the visible window and jumpToQuoted seeks into it", () =
   expect(track.following).toBe(false);
 });
 
-test("thinking shows on an empty conversation before the first line arrives", () => {
+test("an empty conversation has arrived once the bars over and under it are measured", () => {
   const track = createTrack();
   const spy = spyPort();
-
-  handleContentSize(track, spy.port, 80, [], true, 0, 0, 0, null);
-  expect(spy.screen.at(-1)).toBe(false);
-
-  handleResize(track, spy.port, 500, [], 60, 80, null);
-  handleContentSize(track, spy.port, 200, [], true, 0, 60, 80, null);
-  expect(spy.screen.at(-1)).toBe(true);
-
+  handleResize(track, spy.port, 500, [], 0, 0, null);
+  handleContentSize(track, spy.port, 0, [], false, 0, 0, 0, null);
+  expect(spy.arrivals).toEqual([]);
   handleContentSize(track, spy.port, 140, [], false, 0, 60, 80, null);
-  expect(spy.screen.at(-1)).toBe(false);
+  expect(spy.arrivals).toHaveLength(1);
 });
 
-test("switching topics while scrolled up resets follow and latest indicator", () => {
-  const track = createTrack();
-  const spy = spyPort();
-  const items = itemsOf(4);
-
-  handleResize(track, spy.port, 400, items, 60, 80, null);
-  handleContentSize(track, spy.port, 1200, items, false, 1, 60, 80, null, null);
-  track.steered = true;
-  handleScroll(
-    track,
-    spy.port,
-    { offsetY: 100, contentHeight: 1200, viewHeight: 400 },
-    1,
-  );
-  expect(track.following).toBe(false);
-  expect(track.aimed).toBe(true);
-  expect(spy.away.at(-1)).toBe(true);
-
-  const other = itemsOf(2);
-  handleContentSize(
-    track,
-    spy.port,
-    300,
-    other,
-    false,
-    2,
-    60,
-    80,
-    null,
-    "work",
-  );
-  expect(track.following).toBe(true);
-  expect(track.aimed).toBe(false);
-  expect(spy.latest.at(-1)).toBe(false);
-  expect(spy.away.at(-1)).toBe(false);
+test("what comes below a shown conversation keeps its window, and a long absence starts it at the end", () => {
+  const items = itemsOf(300);
+  expect(topAfter(items, null)).toBe("l241");
+  expect(topAfter(items, "l200")).toBe("l200");
+  expect(topAfter(items, "l100")).toBe("l241");
+  expect(topAfter(items, "gone")).toBe("l241");
 });

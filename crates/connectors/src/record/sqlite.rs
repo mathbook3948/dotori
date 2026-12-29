@@ -15,11 +15,11 @@ use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use dotori_core::record::RecordStore;
-use dotori_core::sub_session::SubSessionOutcome;
 use rusqlite::Connection;
 use rusqlite::OpenFlags;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::record::form::Line;
@@ -33,6 +33,7 @@ pub use past::Numbered;
 pub use past::Past;
 pub use past::Stretch;
 
+mod cards;
 mod copies;
 mod forgetting;
 mod past;
@@ -101,6 +102,7 @@ pub struct SqliteStore {
     folder: Arc<PathBuf>,
     device: Arc<str>,
     book: Arc<Mutex<Book>>,
+    grown: Arc<watch::Sender<()>>,
 }
 
 #[derive(Debug, Default)]
@@ -116,6 +118,7 @@ impl SqliteStore {
             folder: Arc::new(folder.into()),
             device: device.into(),
             book: Arc::new(Mutex::new(Book::default())),
+            grown: Arc::new(watch::Sender::new(())),
         }
     }
 
@@ -191,6 +194,19 @@ impl SqliteStore {
         .await
     }
 
+    /// Like [`Self::heard`], but waits until the message is kept. The main session writes its
+    /// record beside its work, so a tool can run before the message that asked for it is kept.
+    pub async fn once_heard(&self, channel: &str, message: &str) -> Result<String, RecordError> {
+        let mut grown = self.grown.subscribe();
+        loop {
+            grown.borrow_and_update();
+            if let Some(found) = self.heard(channel, message).await? {
+                return Ok(found);
+            }
+            grown.changed().await.map_err(fail)?;
+        }
+    }
+
     /// The text of the newest message heard on `channel` in `place`, if one is kept.
     pub async fn last_heard(
         &self,
@@ -215,6 +231,35 @@ impl SqliteStore {
                 }
             }
             Ok(None)
+        })
+        .await
+    }
+
+    /// Whether the message `id` was heard on `channel` in `place`, on any PC.
+    pub async fn was_heard(
+        &self,
+        channel: &str,
+        place: &str,
+        id: &str,
+    ) -> Result<bool, RecordError> {
+        let (channel, place, id) = (channel.to_owned(), place.to_owned(), id.to_owned());
+        self.with(move |book, folder, _| {
+            for year in years(folder)?.into_iter().rev() {
+                let found = book
+                    .year(folder, year)?
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM records WHERE kind = 'heard' \
+                         AND channel = ?1 AND place = ?2 \
+                         AND json_extract(line, '$.entry.message.id') = ?3)",
+                        [&channel, &place, &id],
+                        |row| row.get(0),
+                    )
+                    .map_err(fail)?;
+                if found {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         })
         .await
     }
@@ -372,6 +417,7 @@ impl RecordStore for SqliteStore {
     }
 
     fn append(&self, records: Vec<Record>) -> BoxFuture<'_, Result<(), RecordError>> {
+        let grown = Arc::clone(&self.grown);
         self.with(move |book, folder, device| {
             let Some(first) = records.first() else {
                 return Ok(());
@@ -398,7 +444,9 @@ impl RecordStore for SqliteStore {
                     &text,
                 )?;
             }
-            batch.commit().map_err(fail)
+            batch.commit().map_err(fail)?;
+            grown.send_replace(());
+            Ok(())
         })
     }
 }
@@ -522,7 +570,7 @@ impl Columns {
                 sender_id: Some(message.sender.id.as_str().to_owned()),
                 sender_name: Some(message.sender.name.clone()),
                 role: Some(match message.sender.role {
-                    Role::Owner => "owner",
+                    Role::Owner | Role::Dotori | Role::Routine => "owner",
                     Role::Other => "other",
                 }),
                 text: Some(message.content.as_str().to_owned()),
@@ -549,11 +597,7 @@ impl Columns {
             },
             Entry::SubSessionReturned { spec, outcome, .. } => Self {
                 kind: Cow::Borrowed("sub_task_returned"),
-                text: Some(match outcome {
-                    SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => {
-                        format!("{}\n{text}", spec.title)
-                    }
-                }),
+                text: Some(format!("{}\n{}", spec.title, outcome.text())),
                 ..Self::default()
             },
             Entry::Refused(_) => Self {
@@ -579,6 +623,10 @@ impl Columns {
             },
             Entry::Summarized { .. } => Self {
                 kind: Cow::Borrowed("summarized"),
+                ..Self::default()
+            },
+            Entry::Card(_) => Self {
+                kind: Cow::Borrowed("card"),
                 ..Self::default()
             },
         }

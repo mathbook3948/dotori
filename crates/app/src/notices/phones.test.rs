@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::Keep;
+use dotori_link::seal;
 use dotori_secret::Secret;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
@@ -40,7 +41,7 @@ impl Drop for Scratch {
 fn seat(pusher: Pusher) -> Seat {
     Seat {
         address: Secret::from("ExponentPushToken[phone]"),
-        seal: notice::new_seal().expect("seal"),
+        seal: seal::new_seal().expect("seal"),
         pusher,
     }
 }

@@ -144,6 +144,7 @@ pub(crate) struct Chat {
     pub(crate) find_failed: &'static str,
     /// The name of the round button that takes the conversation down to its latest line.
     pub(crate) to_latest: &'static str,
+    pub(crate) waiting_cards: fn(usize) -> String,
     /// The button on a file waiting to be sent that takes it off.
     pub(crate) take_off: &'static str,
     /// The item of a line's menu that answers that line.
@@ -290,6 +291,8 @@ pub(crate) struct Chat {
     pub(crate) remove_topic_title: &'static str,
     /// The confirm button label when deleting a topic.
     pub(crate) remove_topic_confirm: &'static str,
+    /// What stands where a channel's answer would be, when its work ended without one.
+    pub(crate) ended_without_words: &'static str,
     /// The heading of the drawer's routines that run next.
     pub(crate) side_routines: &'static str,
     /// The heading of the drawer's newest remembered facts.
@@ -347,7 +350,10 @@ pub(crate) struct Chat {
     pub(crate) job_waiting: &'static str,
     pub(crate) job_started: &'static str,
     pub(crate) job_finished: &'static str,
+    pub(crate) job_stopped: &'static str,
+    pub(crate) job_stopping: &'static str,
     pub(crate) job_failed: &'static str,
+    pub(crate) job_stop: &'static str,
     /// The heads of all a job's steps, with how many there were, and of the brief it was handed.
     pub(crate) job_steps: &'static str,
     pub(crate) job_count: fn(u32) -> String,
@@ -493,6 +499,7 @@ pub(crate) const KOREAN: Chat = Chat {
     find_none: "일치하는 대화가 없어요",
     find_failed: "지난 대화를 불러오지 못했어요",
     to_latest: "맨 아래로 이동",
+    waiting_cards: |count| format!("기다리는 카드 {count}"),
     take_off: "제거",
     reply: "답글",
     reply_off: "답글 취소",
@@ -636,6 +643,7 @@ pub(crate) const KOREAN: Chat = Chat {
     create_topic: "만들기",
     remove_topic_title: "이 채널을 삭제할까요?",
     remove_topic_confirm: "삭제",
+    ended_without_words: "따로 남긴 말 없이 일이 끝났어요",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
     side_skills: "최근 스킬",
@@ -697,7 +705,10 @@ pub(crate) const KOREAN: Chat = Chat {
     job_waiting: "작업을 맡기고 있어요",
     job_started: "작업을 시작했어요",
     job_finished: "완료했어요",
+    job_stopped: "중지했어요",
+    job_stopping: "중지하고 있어요",
     job_failed: "완료하지 못했어요",
+    job_stop: "중지",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
     job_brief: "프롬프트",
@@ -832,6 +843,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     find_none: "No matches",
     find_failed: "Couldn't load past messages.",
     to_latest: "Scroll to bottom",
+    waiting_cards: |count| match count {
+        1 => String::from("1 card waiting"),
+        count => format!("{count} cards waiting"),
+    },
     take_off: "Remove",
     reply: "Reply",
     reply_off: "Cancel reply",
@@ -996,6 +1011,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     create_topic: "Add",
     remove_topic_title: "Delete this channel?",
     remove_topic_confirm: "Delete",
+    ended_without_words: "The work ended without a message",
     side_routines: "Upcoming routines",
     side_remembered: "Recent memories",
     side_skills: "Recent skills",
@@ -1053,7 +1069,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     job_waiting: "Handing off the job",
     job_started: "Started",
     job_finished: "Done",
+    job_stopped: "Stopped",
+    job_stopping: "Stopping",
     job_failed: "Couldn't finish",
+    job_stop: "Stop",
     job_steps: "Steps",
     job_count: |count| {
         if count == 1 {

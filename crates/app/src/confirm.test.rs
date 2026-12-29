@@ -492,12 +492,16 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
 
     asked.input = String::from(r#"{"what":"secret","name":"x","hosts":["a.com"]}"#);
     assert_eq!(
-        waits.run(asked).await.expect("shown"),
+        waits.run(asked.clone()).await.expect("shown"),
         ToolOutput::from(form_shown())
     );
     let ToWindow::Form { id, .. } = shown(&published.recv().await.expect("shown").line) else {
         panic!("a form card");
     };
+    assert_eq!(
+        waits.run(asked.clone()).await.expect("waits"),
+        ToolOutput::from(form_waits())
+    );
     forms.fill((id, None));
     let outcome = time::timeout(Duration::from_secs(5), heard.recv())
         .await
@@ -509,6 +513,10 @@ async fn a_form_card_is_shown_at_once_and_what_came_of_it_arrives_on_the_decisio
         outcome.text.contains("put the card off"),
         "{}",
         outcome.text
+    );
+    assert_eq!(
+        waits.run(asked).await.expect("shown again"),
+        ToolOutput::from(form_shown())
     );
 }
 
@@ -526,7 +534,7 @@ async fn a_calls_status_says_whether_it_waits_and_what_came_of_it() {
     assert_eq!(asking.status(id), Status::Decided(true));
     assert_eq!(asking.status(id + 1), Status::Lapsed);
     asking.run(call("mail__send")).await.expect("waits");
-    asking.lapse_waiting();
+    asking.let_go();
     assert_eq!(asking.status(id + 1), Status::Lapsed);
 }
 
@@ -611,7 +619,7 @@ fn a_call_the_record_kept_before_outputs_were_marked_still_waited() {
          not call it again.",
     );
 
-    assert!(waited(&ToolOutput::from(unmarked)));
+    assert!(waited(&ToolOutput::from(unmarked.text())));
     assert!(waited(&waiting()));
     assert!(
         !waited(&ToolOutput::from(waiting().text)),
@@ -664,6 +672,7 @@ async fn a_command_card_shows_only_what_the_command_does() {
                 input: String::from(r#"{"command":"ls","purpose":"list","seconds":30}"#),
             },
             Arc::clone(&counting) as Arc<dyn Toolbox>,
+            By::Tools,
         )
         .await
         .expect("waits");

@@ -23,6 +23,7 @@ function testLink() {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen: () => false,
     nextFrame: () => false,
@@ -62,6 +63,7 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.address ?? "none"}`);
       return true;
     },
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,

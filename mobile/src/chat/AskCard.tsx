@@ -24,7 +24,10 @@ export function AskCard({
   return (
     <Animated.View
       testID="ask"
-      style={[open ? styles.askOpen : styles.ask, moving.entering]}
+      style={[
+        open ? styles.askOpen : styles.ask,
+        card.fresh ? moving.entering : null,
+      ]}
     >
       <Text style={styles.askTitle}>{keptTogether(ask.title)}</Text>
       {ask.rows.map((row) => (

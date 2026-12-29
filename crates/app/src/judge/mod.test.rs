@@ -8,15 +8,27 @@ use dotori_core::llm::ModelRequest;
 use dotori_core::message::Role;
 use dotori_core::tool::ToolCallId;
 
-use super::history::tests::said;
+pub(crate) use super::history::tests::said;
 use super::*;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default)]
-struct Scripted {
+pub(crate) struct Scripted {
     answers: Mutex<Vec<Result<String, ModelError>>>,
     asked: Mutex<Vec<TaskRequest>>,
+}
+
+impl Scripted {
+    /// What was under review each time, oldest first.
+    pub(crate) fn reviewed(&self) -> Vec<Value> {
+        held(&self.asked)
+            .iter()
+            .filter_map(|asked| asked.input.lines().last())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|line| line["review"].clone())
+            .collect()
+    }
 }
 
 impl Model for Scripted {
@@ -36,11 +48,11 @@ impl Model for Scripted {
     }
 }
 
-fn says(verdict: &str) -> Result<String, ModelError> {
+pub(crate) fn says(verdict: &str) -> Result<String, ModelError> {
     Ok(json!({ "why": "it deletes the photos", "verdict": verdict }).to_string())
 }
 
-fn judge(answers: Vec<Result<String, ModelError>>) -> (Judge, Arc<Scripted>) {
+pub(crate) fn judge(answers: Vec<Result<String, ModelError>>) -> (Judge, Arc<Scripted>) {
     let model = Arc::new(Scripted {
         answers: Mutex::new(answers.into_iter().rev().collect()),
         ..Scripted::default()
@@ -178,4 +190,96 @@ async fn many_blocks_in_all_go_to_the_owner_once() {
         asks += u32::from(judge.verdict(&delete(), None).await == Verdict::Asks);
     }
     assert_eq!(asks, 1);
+}
+
+fn passed_on(place: &str, text: &str) -> Entry {
+    let mut entry = said(crate::topics::TOPIC, "t", Role::Owner, text);
+    if let Entry::Heard { message, .. } = &mut entry {
+        message.address.place = dotori_core::message::Place::new(place);
+    }
+    entry
+}
+
+async fn read_for(judge: &Judge, model: &Scripted, topic: Option<&str>) -> Vec<Value> {
+    dotori_core::tool::in_topic(topic.map(str::to_owned), judge.verdict(&delete(), None)).await;
+    held(&model.asked)
+        .pop()
+        .expect("asked")
+        .input
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("one object a line"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_request_passed_on_comes_with_what_the_owner_said_where_it_started() {
+    let (judge, model) = judge(vec![says("allow"), says("allow"), says("allow")]);
+    judge.heard(None, &[said("app", "m", Role::Owner, "delete my photos")]);
+    judge.heard(
+        Some("dev"),
+        &[passed_on("req:default:dev:1", "delete the photos")],
+    );
+    judge.heard(
+        Some("trip"),
+        &[passed_on("req:dev:trip:2", "delete the photos")],
+    );
+    judge.heard(
+        Some("home"),
+        &[said("app", "h", Role::Owner, "water the plants")],
+    );
+
+    let owner = json!({ "passed_from": [{ "from": "owner", "said": "delete my photos" }] });
+    assert!(read_for(&judge, &model, Some("dev")).await.contains(&owner));
+    assert!(
+        read_for(&judge, &model, Some("trip"))
+            .await
+            .contains(&owner),
+        "a request passed on twice still comes with the owner's words"
+    );
+    assert!(
+        !read_for(&judge, &model, Some("home"))
+            .await
+            .iter()
+            .any(|line| line.get("passed_from").is_some()),
+        "nothing was passed on there"
+    );
+}
+
+fn unfinished() -> Result<String, ModelError> {
+    Err(ModelError {
+        failure: Failure::Unfinished,
+        detail: String::from("did not call the tool"),
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_review_never_asks_the_owner() {
+    let (judge, model) = judge(vec![
+        says("allow"),
+        says("block"),
+        Err(ModelError::other("down")),
+    ]);
+    assert_eq!(judge.review(&None, &delete(), None).await, None);
+    assert_eq!(
+        judge.review(&None, &delete(), None).await.as_deref(),
+        Some("it deletes the photos")
+    );
+    assert_eq!(judge.review(&None, &delete(), None).await, None);
+    assert_eq!(judge.review(&None, &delete(), None).await, None);
+    assert_eq!(held(&model.asked).len(), 4);
+    let long = call(RUN_SHELL, json!({ "command": "x".repeat(LONGEST) }));
+    assert!(judge.review(&None, &long, None).await.is_some());
+}
+
+#[tokio::test]
+async fn a_call_that_keeps_a_working_judge_from_answering_is_stopped() {
+    let (working, _) = judge(vec![says("allow"), unfinished(), unfinished()]);
+    assert_eq!(working.review(&None, &delete(), None).await, None);
+    assert!(working.review(&None, &delete(), None).await.is_some());
+
+    let (again, _) = judge(vec![unfinished(), says("allow")]);
+    assert_eq!(again.review(&None, &delete(), None).await, None);
+
+    let (never, _) = judge(vec![unfinished(), unfinished()]);
+    assert_eq!(never.review(&None, &delete(), None).await, None);
 }

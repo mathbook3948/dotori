@@ -15,7 +15,7 @@ export function quotable(line: Line): boolean {
     line.origin === null ||
     line.origin.channel === ROUTINE ||
     (line.origin.channel === TOPIC && line.speaker === "assistant");
-  return here && saidOf(line) !== "";
+  return here && line.from === undefined && saidOf(line) !== "";
 }
 
 export function quoteOf(line: Line): Quote {

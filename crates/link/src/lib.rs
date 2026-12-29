@@ -12,6 +12,7 @@ pub mod notice;
 pub mod quote;
 pub mod room;
 pub mod screen;
+pub mod seal;
 pub mod window;
 pub mod wire;
 

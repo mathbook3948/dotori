@@ -25,26 +25,25 @@ type Shown = Arc<Mutex<HashMap<String, u32>>>;
 pub(super) struct Bus {
     connection: Connection,
     proxy: Proxy<'static>,
-    app_name: String,
     shown: Shown,
     markup: bool,
 }
 
 impl Bus {
-    pub(super) fn new(_: &str, app_name: &str, clicked: Clicked) -> Result<Self, String> {
+    pub(super) fn new(_: &str, clicked: Clicked) -> Result<Self, String> {
         let connection = Connection::session().map_err(|error| error.to_string())?;
-        Self::over(connection, app_name, clicked)
+        Self::over(connection, clicked)
     }
 
     #[cfg(test)]
-    pub(super) fn at(address: &str, app_name: &str, clicked: Clicked) -> Result<Self, String> {
+    pub(super) fn at(address: &str, clicked: Clicked) -> Result<Self, String> {
         let connection = zbus::blocking::connection::Builder::address(address)
             .and_then(zbus::blocking::connection::Builder::build)
             .map_err(|error| error.to_string())?;
-        Self::over(connection, app_name, clicked)
+        Self::over(connection, clicked)
     }
 
-    fn over(connection: Connection, app_name: &str, clicked: Clicked) -> Result<Self, String> {
+    fn over(connection: Connection, clicked: Clicked) -> Result<Self, String> {
         let proxy =
             Proxy::new(&connection, SERVICE, PATH, SERVICE).map_err(|error| error.to_string())?;
         proxy
@@ -65,13 +64,18 @@ impl Bus {
         Ok(Self {
             connection,
             proxy,
-            app_name: app_name.to_owned(),
             shown,
             markup,
         })
     }
 
-    pub(super) fn show(&self, tag: &str, title: &str, body: &str) -> Result<(), String> {
+    pub(super) fn show(
+        &self,
+        app_name: &str,
+        tag: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<(), String> {
         let replaces = lock(&self.shown).get(tag).copied().unwrap_or(0);
         let body = if self.markup {
             escaped(body)
@@ -87,7 +91,7 @@ impl Bus {
             .call(
                 "Notify",
                 &(
-                    self.app_name.as_str(),
+                    app_name,
                     replaces,
                     ICON,
                     title,

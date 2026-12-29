@@ -111,6 +111,8 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
     },
+    /// The owner asks to stop a sub-session job from its card.
+    StopJob { id: String },
     /// What the owner typed on the form card `id`, by field, or `None` when they put it off.
     Fill {
         id: u64,
@@ -367,11 +369,15 @@ pub enum SettingsValue {
         digits: bool,
     },
     /// One of `options`, by id. `blank` stands in for the choice while none of them is chosen.
+    /// With a `longest`, the owner may also type a value of at most that many characters that is
+    /// none of the options.
     Choice {
         chosen: String,
         options: Vec<SettingsOption>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         blank: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        longest: Option<u32>,
     },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
     Secret { set: bool },
@@ -630,25 +636,57 @@ pub struct SkillFile {
 }
 
 /// The memory page worded by this PC: what it holds, the newest facts or those `query` finds,
-/// what the page says when none are listed, and why it could not be read.
+/// what the page says when none are listed, and why it could not be read. Without a `query`,
+/// `parts` holds every fact arranged to be read, and is empty from a PC that does not arrange them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryList {
     #[serde(default)]
     pub query: String,
     pub overview: String,
     pub facts: Vec<FactRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<MemoryPart>,
     pub empty: Hinted,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
 }
 
-/// One fact on the memory page: the id that names it back, its words, and the day it was
-/// learned.
+/// A part of the memory page that opens on its own: the newest facts by day, with the id
+/// `recent`, or one part of the owner's life, with the id the part has in memory. `about` says
+/// in a few words what is in it, and `count` how many facts, unless it is the newest ones.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryPart {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    pub sections: Vec<MemorySection>,
+}
+
+/// Facts under one heading, or under none when `name` is empty. `kind` says what the heading
+/// names: `person`, `organization`, `place`, `thing`, `pc`, `group`, `day`, or `rest` for the
+/// facts that share no heading. `caption` is what it is a part of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySection {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    pub facts: Vec<FactRow>,
+}
+
+/// One fact on the memory page: the id that names it back, its words, the day it was learned,
+/// and the name of what it is about where no heading says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FactRow {
     pub id: String,
     pub text: String,
     pub learned: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
 }
 
 /// One fact opened: its words, the day it was learned, the words it rests on, and the facts
@@ -863,11 +901,14 @@ pub struct RanOutput {
     pub text: String,
 }
 
-/// How a job dotori handed to a sub-session ended: when, and whether it finished.
+/// How a job dotori handed to a sub-session ended: when, whether it finished, and whether it was
+/// stopped on request before it finished.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobEnd {
     pub at: i64,
     pub finished: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 /// How a job dotori handed to a sub-session goes now, as the PC that runs it tells it.
@@ -896,6 +937,16 @@ pub struct JobStep {
 
 fn answerable() -> bool {
     true
+}
+
+impl ToWindow {
+    /// The line itself, whether it is this conversation's own or shown here of another topic.
+    pub fn itself(&self) -> &Self {
+        match self {
+            Self::From { line, .. } => line,
+            line => line,
+        }
+    }
 }
 
 /// What the daemon sends to every window, one JSON object per line.
@@ -929,6 +980,8 @@ pub enum ToWindow {
         files: Vec<String>,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before_card: bool,
     },
     /// What the chat app calls the place of the lines of `channel` at `place` now, or `None`
     /// when it cannot tell. Sent once a place is looked up and again when its name changes, and
@@ -939,14 +992,28 @@ pub enum ToWindow {
         place: String,
         room: Option<RoomName>,
     },
-    /// A message or reply on another channel, such as Slack.
+    /// A message or reply on another channel, such as Slack. Only what dotori passes between
+    /// topics tells its `files`, by path.
     Traffic {
         channel: String,
         place: String,
         who: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
         #[serde(default)]
         at: i64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before_card: bool,
+    },
+    /// A line of the topic `topic`, called `name`, that the default conversation shows too, so
+    /// the owner can answer that topic's cards there. Its card has the id it has in the topic, so
+    /// one answer settles both. Each PC makes these for its own windows, and never keeps them or
+    /// passes them on.
+    From {
+        topic: String,
+        name: String,
+        line: Box<ToWindow>,
     },
     /// dotori wants to call a tool that acts toward other people, and waits for the owner.
     /// `face` is the card already worded, for a window that cannot word it from `tool` and
@@ -976,6 +1043,9 @@ pub enum ToWindow {
     /// How the job `now.id` goes now. Never kept in the conversation: a window that connects
     /// hears the latest of each job this PC knows, and then each change.
     JobNow { now: JobNow },
+    /// A stop request from a job card could not be delivered, so windows clear their stopping
+    /// state and show the stop button again. Never kept in the conversation.
+    JobStopFailed { id: String },
     /// The owner allowed or declined what dotori asked about.
     Decided { id: u64, ok: bool },
     /// What dotori asked about no longer waits, so the owner's answer came too late.
@@ -1131,12 +1201,29 @@ pub enum ToWindow {
     /// The connectors page, worded by this PC, for the window on another device that asked or
     /// changed a connector.
     ConnectorsListed { list: ConnectorList },
+    /// This PC failed to answer the oldest ask of `page` still without an answer, so the window
+    /// on another device that asked stops waiting for it. Whether a change it asked for took is
+    /// not known. A window that does not know this line passes it over.
+    Unanswered {
+        #[serde(flatten)]
+        page: AskedPage,
+    },
     /// The assistant as this PC names and draws it, sent as a window joins and again when the
     /// owner changes it.
     Persona { persona: Persona },
     /// dotori is quitting, so the window closes now instead of waiting to reconnect. The last
     /// line a window hears, never kept in the conversation.
     Quitting,
+}
+
+/// A page whose asks are answered in the order they came, one answer each, so a window on another
+/// device knows which of its asks an answer is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "page", rename_all = "snake_case")]
+pub enum AskedPage {
+    Settings { part: SettingsPart },
+    Vault,
+    Connectors,
 }
 
 /// The vault page worded by this PC: its caption, each named secret and linked site account, what

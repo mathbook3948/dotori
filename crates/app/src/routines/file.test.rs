@@ -168,3 +168,46 @@ fn a_list_of_tools_that_is_too_long_or_names_no_tool_is_refused() {
     );
     assert!(with_tools(json!("read_desktop")).is_err());
 }
+
+#[test]
+fn a_routine_waits_with_one_repeated_read_and_nothing_else() {
+    let meta = json!({
+        "name": "답장",
+        "schedule": { "every_minutes": 30 },
+        "task": "답장 오면 알려 줘",
+        "watch": {
+            "tool": "read_page",
+            "input": { "url": "https://mail.example.com/t/1" },
+            "waits_for": "a new mail from Kim",
+        },
+    });
+    let read = Meta::parse(&meta).expect("a routine");
+    let file = write(&read, None);
+    let parsed = parse(&file).expect("read back");
+    assert_eq!(parsed.meta, read);
+    assert!(parsed.checks, "it looks before it wakes the model");
+
+    let with = |key: &str, value: Value| {
+        let mut other = meta.clone();
+        other[key] = value;
+        Meta::parse(&other)
+    };
+    for (key, value) in [
+        ("tools", json!(["read_page"])),
+        ("hosts", json!(["mail.example.com"])),
+        ("schedule", json!({ "date": "2099-01-01", "at": "08:00" })),
+        ("watch", json!({ "tool": "read_page", "input": {} })),
+        (
+            "watch",
+            json!({ "tool": "read_page", "input": "x", "waits_for": "a" }),
+        ),
+        (
+            "watch",
+            json!({ "tool": "a b", "input": {}, "waits_for": "a" }),
+        ),
+    ] {
+        assert!(with(key, value.clone()).is_err(), "{key}: {value}");
+    }
+    let both = write(&read, Some("async function check() {}"));
+    assert!(parse(&both).expect_err("refused").contains("not both"));
+}

@@ -2,9 +2,11 @@
 //! and taking in copies from the others.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
@@ -27,6 +29,16 @@ pub struct Copied {
     pub id: String,
     pub device: String,
     pub line: String,
+}
+
+impl Copied {
+    /// The record this holds, or none when this dotori cannot read it.
+    pub fn record(&self) -> Option<Record> {
+        serde_json::from_str::<Line>(&self.line)
+            .ok()?
+            .into_record()
+            .ok()
+    }
 }
 
 impl SqliteStore {
@@ -116,6 +128,7 @@ impl SqliteStore {
     /// Stores records another PC made, keeping their numbers. Records already here are passed
     /// over. Says how many were new.
     pub async fn copy_in(&self, copies: Vec<Copied>) -> Result<usize, RecordError> {
+        let grown = Arc::clone(&self.grown);
         self.with(move |book, folder, _| {
             let mut parsed = Vec::with_capacity(copies.len());
             for copied in &copies {
@@ -183,6 +196,7 @@ impl SqliteStore {
                     }
                 }
                 batch.commit().map_err(fail)?;
+                grown.send_replace(());
             }
             for (year, id) in refused {
                 book.year(folder, year)?

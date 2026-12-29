@@ -281,6 +281,7 @@ pub(crate) fn ports(app: Arc<FakeChannel>, channels: Vec<Arc<dyn Channel>>) -> P
 pub(crate) struct MemoryStore {
     pub(crate) records: Mutex<Vec<Record>>,
     pub(crate) failing_appends: AtomicUsize,
+    pub(crate) append_delay: Duration,
     pub(crate) failing_load: bool,
     pub(crate) elsewhere: Vec<usize>,
 }
@@ -319,10 +320,13 @@ impl RecordStore for MemoryStore {
                 left.checked_sub(1)
             })
             .is_ok();
-        if !refused {
-            self.records.lock().expect("unpoisoned").extend(records);
-        }
         Box::pin(async move {
+            if !self.append_delay.is_zero() {
+                time::sleep(self.append_delay).await;
+            }
+            if !refused {
+                self.records.lock().expect("unpoisoned").extend(records);
+            }
             if refused {
                 Err(RecordError {
                     detail: String::from("disk full"),

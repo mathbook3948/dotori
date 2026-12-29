@@ -12,6 +12,7 @@ use dotori_link::quote::SpeakerForm;
 use dotori_link::window::JobEnd;
 use dotori_link::window::Spot;
 use gpui::Modifiers;
+use gpui::MouseButton;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 use gpui::point;
@@ -412,6 +413,8 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `todoist`."),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -421,7 +424,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_is_no_wider_than_the_column(cx: &mut TestAppContext) {
     use dotori_link::form::Closed;
 
     let (_view, cx, wired) = open(cx);
@@ -442,7 +445,7 @@ fn what_came_of_a_form_card_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
         wired.updates.send(Update::Event(update)).expect("sent");
     }
     cx.run_until_parked();
-    no_wider_than_a_reply(cx);
+    no_wider_than_the_column(cx);
 }
 
 #[gpui::test]
@@ -477,7 +480,7 @@ fn what_was_typed_in_a_form_card_stays_when_the_daemon_sends_everything_again(
 }
 
 #[gpui::test]
-fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
+fn what_came_of_a_form_card_read_back_is_no_wider_than_the_column(cx: &mut TestAppContext) {
     use dotori_link::form::Came;
     use dotori_link::form::Closed;
 
@@ -496,14 +499,16 @@ fn what_came_of_a_form_card_read_back_is_no_wider_than_a_reply(cx: &mut TestAppC
             who: String::from("dotori"),
             text: came.told("The owner gave the secret `openai`."),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
-    no_wider_than_a_reply(cx);
+    no_wider_than_the_column(cx);
 }
 
 #[gpui::test]
-fn a_login_the_owner_turned_down_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
+fn a_login_the_owner_turned_down_is_no_wider_than_the_column(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Declined {
@@ -513,7 +518,7 @@ fn a_login_the_owner_turned_down_is_no_wider_than_a_reply(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_login_card_put_off_is_no_wider_than_a_reply(cx: &mut TestAppContext) {
+fn a_login_card_put_off_is_no_wider_than_the_column(cx: &mut TestAppContext) {
     a_login_card_came_to(
         cx,
         dotori_mcp::card::Shown::Closed {
@@ -540,6 +545,8 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("dotori"),
             text: serde_json::to_string(&closed).expect("written"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         reply("The card closed."),
         Update::Event(ToWindow::Traffic {
@@ -552,6 +559,8 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
                  stderr (0 characters):\n",
             ),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         Update::Event(ToWindow::Traffic {
             channel: String::from("slack"),
@@ -559,6 +568,8 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             who: String::from("someone"),
             text: String::from("hi"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         failed(Failure::Other, "later"),
         owner("again"),
@@ -596,10 +607,12 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
             who: String::from("dotori"),
             text: serde_json::to_string(&shown).expect("written"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
-    no_wider_than_a_reply(cx);
+    no_wider_than_the_column(cx);
 }
 
 fn openai_token() -> dotori_link::form::Form {
@@ -611,13 +624,12 @@ fn openai_token() -> dotori_link::form::Form {
     }
 }
 
-fn no_wider_than_a_reply(cx: &mut VisualTestContext) {
+fn no_wider_than_the_column(cx: &mut VisualTestContext) {
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
     let outcome = cx.debug_bounds("outcome").expect("the result is drawn");
     assert!(
-        outcome.size.width > px(40.)
-            && outcome.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
-        "{outcome:?} holds its mark and words and takes no more of the column than a reply, \
+        outcome.size.width > px(40.) && outcome.size.width <= composer.size.width,
+        "{outcome:?} holds its mark and words and takes no more than the column, \
          {composer:?}"
     );
 }
@@ -706,6 +718,7 @@ fn reply(text: &str) -> Update {
         files: Vec::new(),
         text: text.to_owned(),
         at: 0,
+        before_card: false,
     })
 }
 
@@ -994,6 +1007,8 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             who: String::from("Yuno"),
             text: String::from("ran pwd"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         Update::Event(ToWindow::Working { busy: true }),
     ] {
@@ -1038,6 +1053,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             ended: Some(dotori_link::window::JobEnd {
                 at: 3,
                 finished: true,
+                stopped: false,
             }),
         }))
         .expect("sent");
@@ -1474,6 +1490,7 @@ fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) 
             files: Vec::new(),
             text: String::from("반가워요."),
             at,
+            before_card: false,
         }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -1599,6 +1616,8 @@ Enter the new date: (yy-mm-dd)";
                 shown.chars().count()
             ),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -1647,6 +1666,8 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             who: String::from("결과"),
             text,
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         },
     ] {
         wired.updates.send(Update::Event(event)).expect("sent");
@@ -1844,11 +1865,10 @@ fn every_kind_of_card_takes_the_same_width_whatever_it_holds(cx: &mut TestAppCon
     cx.run_until_parked();
 
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
-    let said = composer.size.width * crate::window::parts::SAID;
     let first = cx.debug_bounds("ask-1").expect("the erase card is drawn");
     assert!(
-        first.size.width <= said + px(1.) && first.size.width > said * 0.95,
-        "a card holding a short line takes all of a reply's share, {said:?}: {first:?}"
+        first.size.width <= composer.size.width && first.size.width > composer.size.width * 0.95,
+        "a card holding a short line takes the whole column, {composer:?}: {first:?}"
     );
     for card in ["ask-2", "form-card-3", "outcome"] {
         let drawn = cx.debug_bounds(card).expect("the card is drawn");
@@ -3501,6 +3521,8 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             who: String::from("민수"),
             text: String::from("hi"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         Update::Event(ToWindow::Ask {
             id: 1,
@@ -3614,6 +3636,8 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         })
     };
     for update in [
@@ -4082,8 +4106,8 @@ fn a_skill_card_says_what_the_skill_is_for_and_leaves_its_instructions_out(
     let composer = cx.debug_bounds("composer").expect("the composer is drawn");
     let ask = cx.debug_bounds("ask-4").expect("the card is drawn");
     assert!(
-        ask.size.width <= composer.size.width * crate::window::parts::SAID + px(1.),
-        "the card is no wider than a reply: {ask:?} {composer:?}"
+        ask.size.width <= composer.size.width,
+        "the card is no wider than the column: {ask:?} {composer:?}"
     );
     for inside in ["skill-4", "allow-4", "decline-4"] {
         let part = cx.debug_bounds(inside).expect("drawn");
@@ -4330,6 +4354,41 @@ fn a_wheel_turn_over_a_table_scrolls_the_conversation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_table_wider_than_its_reply_moves_with_the_bar_under_it(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    let row = |word: &str| format!("|{}끝{word}|", format!("{}|", word.repeat(20)).repeat(12));
+    let table = [row("가"), "|-".repeat(13), row("나"), row("다")].join("\n");
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(reply(&table)).expect("sent");
+    cx.run_until_parked();
+    next_frame(cx);
+    let last_cell = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            let cell = view.selection.bounds_of("끝다").expect("the last cell");
+            (cell, view.scroll.bounds())
+        })
+    };
+    let (cell, chat) = last_cell(cx);
+    assert!(
+        cell.left() > chat.right(),
+        "the last column is out of sight"
+    );
+
+    let bar = cell.bottom() + px(7.);
+    let left = MouseButton::Left;
+    cx.simulate_mouse_down(point(chat.center().x, bar), left, Modifiers::none());
+    cx.simulate_mouse_move(point(chat.right(), bar), left, Modifiers::none());
+    cx.simulate_mouse_up(point(chat.right(), bar), left, Modifiers::none());
+    next_frame(cx);
+
+    let (cell, chat) = last_cell(cx);
+    assert!(
+        cell.right() < chat.right(),
+        "the bar brings the last column in sight: {cell:?}"
+    );
+}
+
+#[gpui::test]
 fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppContext) {
     let (view, cx, _wired) = long_conversation(3, cx);
     let day = 86_400_000;
@@ -4341,6 +4400,7 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
                     text: format!("다시 {n}"),
                     files: Vec::new(),
                     at: n * day,
+                    before_card: false,
                 }),
                 cx,
             );
@@ -4480,6 +4540,37 @@ fn a_file_dotori_sends_shows_as_a_chip_under_its_words(cx: &mut TestAppContext) 
             text: String::from("정리했어요"),
             files: vec![report.to_string_lossy().into_owned()],
             at: 0,
+            before_card: false,
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.sent_files.get(&report), Some(&true));
+    });
+    assert!(cx.debug_bounds("sent-0-0").is_some());
+}
+
+#[gpui::test]
+fn a_file_a_channel_answered_with_opens_from_the_default_conversation(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let report = files_folder("answered").join("report.pdf");
+    std::fs::write(&report, b"%PDF").expect("written");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::From {
+            topic: String::from("t1"),
+            name: String::from("개발"),
+            line: Box::new(ToWindow::Traffic {
+                channel: String::from(crate::topics::TOPIC),
+                place: String::from("req:default:t1:1"),
+                who: String::from("dotori"),
+                text: String::new(),
+                files: vec![report.to_string_lossy().into_owned()],
+                at: 1,
+                before_card: false,
+            }),
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4694,6 +4785,8 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
             who: String::from("Yuno"),
             text: String::from("이 메시지 보여?"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -4758,6 +4851,8 @@ fn dotoris_words_sent_to_another_channel_are_drawn_from_their_markdown(cx: &mut 
             who: String::from(who),
             text: String::from(text),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         })
     };
     for update in [
@@ -4862,6 +4957,8 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
             who: String::from("dotori"),
             text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
         Update::Event(ToWindow::Live { at: 0 }),
     ] {
@@ -4900,6 +4997,8 @@ fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppCo
             who: String::from("민아"),
             text: String::from("안녕"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -5530,6 +5629,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                 ended: Some(JobEnd {
                     at: 200,
                     finished: true,
+                    stopped: false,
                 }),
             },
         }))
@@ -5600,6 +5700,157 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
             chat.going("job-1", None),
             job_card::Going::Running(now) if now.started == 270
         ));
+    });
+}
+
+#[gpui::test]
+async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_stopped(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 120,
+                steps: Vec::new(),
+                count: 0,
+                ended: None,
+            },
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let height = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("job-card-job-1")
+            .expect("the card is drawn")
+            .size
+            .height
+    };
+    let running = height(cx);
+    click(cx, "job-stop-job-1");
+    assert_eq!(height(cx), running, "stopping keeps the card's height");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::StopJob {
+            id: String::from("job-1"),
+        })
+    );
+    assert!(wired.said.try_recv().is_err(), "only one StopJob is sent");
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(chat.jobs_stopping.contains("job-1"));
+        assert!(!chat.jobs_open.opens("job-1"), "stop does not toggle fold");
+    });
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobStopFailed {
+            id: String::from("job-1"),
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(
+            !chat.jobs_stopping.contains("job-1"),
+            "failed stop clears waiting state"
+        );
+    });
+
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    click(cx, "job-stop-job-1");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::StopJob {
+            id: String::from("job-1"),
+        })
+    );
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::JobNow {
+            now: JobNow {
+                id: String::from("job-1"),
+                started: 120,
+                steps: Vec::new(),
+                count: 0,
+                ended: Some(JobEnd {
+                    at: 180,
+                    finished: false,
+                    stopped: true,
+                }),
+            },
+        }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(!chat.jobs_stopping.contains("job-1"));
+        assert!(matches!(
+            chat.going("job-1", None),
+            job_card::Going::Ended(_, end) if end.stopped && !end.finished
+        ));
+    });
+    assert_eq!(height(cx), running, "a stopped job keeps the card's height");
+}
+
+#[gpui::test]
+async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Down(String::from("offline")))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click(cx, "job-stop-job-1");
+    assert!(
+        wired.said.try_recv().is_err(),
+        "no StopJob is queued while disconnected"
+    );
+    cx.read(|cx| {
+        let chat = view.read(cx);
+        assert!(!chat.jobs_stopping.contains("job-1"));
     });
 }
 
@@ -6089,6 +6340,8 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:도토리"),
             text: String::from("로그인 버그 고쳐줘"),
             at: 2,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     wired
@@ -6099,6 +6352,8 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("topic:개발"),
             text: String::from("숨겨질 내부 릴레이"),
             at: 3,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     wired
@@ -6109,6 +6364,8 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             who: String::from("dotori"),
             text: String::from("개발 쪽에서 고쳤대요"),
             at: 4,
+            files: Vec::new(),
+            before_card: false,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -6213,4 +6470,186 @@ fn a_routine_card_shows_owner_tool_labels_instead_of_internal_names(cx: &mut Tes
     assert!(tool_label.is_some());
     assert!(raw_tool.is_none());
     assert!(cx.debug_bounds("allow-42").is_some());
+}
+
+fn from_topic(topic: &str, line: ToWindow) -> Update {
+    Update::Event(ToWindow::From {
+        topic: topic.to_owned(),
+        name: String::from("가계부 앱 개발"),
+        line: Box::new(line),
+    })
+}
+
+fn event(update: Update) -> ToWindow {
+    match update {
+        Update::Event(event) => event,
+        _ => panic!("a line"),
+    }
+}
+
+fn words_before(text: &str) -> ToWindow {
+    ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at: 0,
+        before_card: true,
+    }
+}
+
+fn runs_ls(id: u64) -> ToWindow {
+    ToWindow::Ask {
+        id,
+        tool: String::from("run_shell"),
+        input: String::from(r#"{"command":"ls"}"#),
+        at: 0,
+        face: None,
+    }
+}
+
+#[gpui::test]
+fn a_channels_words_and_card_stand_under_its_name_once_and_the_card_is_answered_there(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("안녕"),
+        from_topic("t1", words_before("시험이 통과해서 파일을 볼게요")),
+        from_topic("t1", runs_ls(7)),
+        Update::Event(ToWindow::Live { at: 0 }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    let words = cx.debug_bounds("line-1").expect("the words");
+    let head = cx.debug_bounds("topic-head").expect("the channel's name");
+    let card = cx.debug_bounds("allow-7").expect("the card");
+    assert!(head.origin.y >= words.origin.y && head.bottom() < card.origin.y);
+    assert!(words.bottom() <= card.origin.y, "the words come first");
+    assert!(
+        head.bottom() < words.bottom(),
+        "the name is over the words, and not again over the card"
+    );
+
+    click(cx, "allow-7");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Decide {
+            id: 7,
+            ok: true,
+            app_wide: false
+        })
+    );
+    wired
+        .updates
+        .send(from_topic("t1", ToWindow::Decided { id: 7, ok: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.decided.get(&7), Some(&Some(true)));
+    });
+}
+
+#[gpui::test]
+fn a_channels_card_leaves_the_default_conversations_own_work_alone(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        Update::Event(ToWindow::Live { at: 0 }),
+        Update::Event(ToWindow::Working { busy: true }),
+        from_topic("t1", runs_ls(7)),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.shows_working(), "the channel waits, not this one");
+    });
+
+    wired
+        .updates
+        .send(failed(Failure::Busy, "x"))
+        .expect("sent");
+    wired
+        .updates
+        .send(from_topic("t1", runs_ls(8)))
+        .expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(
+            view.failure_card().is_some(),
+            "a channel's card does not fold what failed here"
+        );
+    });
+}
+
+#[gpui::test]
+fn a_channels_failure_is_tried_again_in_that_channel(cx: &mut TestAppContext) {
+    let (_, cx, mut wired) = open(cx);
+    for update in [
+        Update::Connected,
+        from_topic("t1", event(failed(Failure::Busy, "x"))),
+        Update::Event(ToWindow::Live { at: 0 }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    click(cx, "failure-retry");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::Retry {
+            topic: Some(String::from("t1"))
+        })
+    );
+
+    wired
+        .updates
+        .send(from_topic("t1", ToWindow::Retried))
+        .expect("sent");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("failure-line").is_some());
+}
+
+#[gpui::test]
+fn a_waiting_card_out_of_sight_is_counted_and_pressing_the_count_goes_to_it(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for line in [words_before("시험이 통과했어요"), runs_ls(7)] {
+        wired.updates.send(from_topic("t1", line)).expect("sent");
+    }
+    for n in 0..20 {
+        for update in [
+            owner(&format!("질문 {n}")),
+            reply(&format!("답 {n}\n\n둘째 줄\n\n셋째 줄")),
+        ] {
+            wired.updates.send(update).expect("sent");
+        }
+    }
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    next_frame(cx);
+
+    click(cx, "to-waiting");
+    for _ in 0..20 {
+        next_frame(cx);
+    }
+    let card = cx.debug_bounds("allow-7").expect("the card is drawn");
+    let shown = view.read_with(cx, |view, _| view.scroll.bounds());
+    assert!(
+        shown.contains(&card.center()),
+        "the card is in sight now: {card:?} in {shown:?}"
+    );
+    let words = cx.debug_bounds("line-0").expect("the words are drawn");
+    assert!(shown.contains(&words.center()), "with the words before it");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.waiting_cards().count()),
+        1
+    );
 }

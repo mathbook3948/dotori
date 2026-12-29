@@ -211,7 +211,7 @@ colors:
   logo:
     light:
       cap: "#5B3A1E"
-      nut: "#C98A4B"
+      nut: "#B67839"
       tile: "#F7F3EE"
     dark:
       cap: "#8B5A2B"
@@ -433,17 +433,15 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 - Every part draws at its own size on every screen. How large words read is the display scale the owner set in the system, so a wide screen gives the windows more room, never larger words. The room goes to keeping what belongs together side by side, centered, so nothing is left pinned to a far edge.
 - What is read stays at a readable width however wide the window is.
-- A window's top strip carries its buttons and no title or status. What a window button takes presses on reaches past what it draws, with no gap to the next button, and up to the window's edges wherever those don't resize the window, so a press thrown into the corner of a window that fills the screen still lands.
+- A window's top strip carries its buttons and no title or status.
 - A page's head, its name, what it is for and the search field of its list, stays at the top, and only what is under it scrolls, so the owner can change the search at any point in a long list.
 - The conversation column is always centered in the window. What the chat window holds besides the conversation opens over it, never beside it.
 - What dotori keeps, such as its memory and its routines, is not a setting: each opens on a card over the conversation. The settings hold only what the owner sets.
-- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card. A job dotori hands off is the one exception: its card stays where it was handed and only tells how the job goes, never asking anything.
+- The chat window says nothing while things work. It speaks only when something needs the owner, in one quiet line or a card. A job dotori hands off is the one exception: its card stays where it was handed, tells how the job goes and lets the owner stop it while it runs, never asking anything. Folded, that card keeps one height however the job goes.
 - What dotori needs from the owner, such as a permission, a login or a look at its browser, comes as a card at the end of the conversation, never as a pane or a tab of its own.
-- dotori's replies are as wide as what they hold, up to a share of the column. Every card on dotori's side, and the line that takes its place once answered, takes all of that share whatever it holds, so the cards in a conversation line up with one another and none is wider than a reply can be.
+- A reply of dotori's that is one line is as wide as its words. One that wraps, or holds more than one paragraph, a table or code, takes the whole column, and so does every card on dotori's side and the line that takes its place once answered, so they line up with one another and with the composer. The owner's messages are as wide as what they hold, up to a share of the column.
 - A list of things that share the same facts, such as the linked sites, is a table on one card. A column holds one or two lines, the second a `muted` fact, so a narrow window keeps every column readable.
 - In a settings form each row holds one setting. A control that keeps its own size, such as a switch, a choice track or a picker, sits at the row's right end and never stretches across the row. A row's words beyond its label sit on their own lines under the whole row, whatever control it holds. Narrow forms keep their labels above their fields, and a choice track or the row of themes moves under its label when both do not fit on one line.
-- A picture that keeps its own size, such as a QR code, has what goes with it beside it, never empty room. When the card is too narrow for both, what goes with it moves under it.
-- A field that holds a path has a Choose button. The system's picker it opens starts in the folder of the path the field holds, or of the one it suggests while empty.
 - The settings have no save button. A choice saves when it is made and a field when the owner leaves it. A save says nothing unless it failed.
 
 ## Elevation & Depth
@@ -451,7 +449,6 @@ This file holds the tokens and the rules that every window follows. It does not 
 - Windows are solid on every OS: the canvas is opaque.
 - Cards, fields, the composer and lists are `surface` with a soft two-layer shadow and no border. In the dark look a faint `rim` runs along their top edge. A card that carries a meaning keeps its color and the same shadow.
 - Cards and fields are set apart by fill and shadow, not by borders around them.
-- A small round mark, such as a theme color or a badge, never has a line around it. A mark whose fill can match what it sits on takes a soft shade all around it instead.
 - Lines are used only to divide large areas, to set apart what a card folds out from what it asks, and between the rows of a table.
 - The composer floats lowest and carries the deepest shadow, so it reads as the place to type.
 
@@ -483,7 +480,6 @@ This file holds the tokens and the rules that every window follows. It does not 
 - A value still being read, such as the name a model goes by, shows a skeleton in its place, never a stand-in such as the raw value it will replace. The skeleton takes the height of the words that come after it, so nothing moves when they come.
 
 ## Voice & Content Strategy
-
 
 - The windows speak Korean or English: the language saved in the settings, which dotori first picks from the system's. Every string is written in both, each to its own rules below, not translated word for word.
 - dotori sounds like one calm, capable person: short, warm, and plain. It never pleads, gushes, apologizes for nothing or uses exclamation marks.
@@ -534,7 +530,6 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 These parts are shared by every window. Build a screen from them before making a new one, and keep one drawing of each in code so every screen shows it the same way.
 
-- **Main button**: the `text` color filled in with `canvas` words, at most one per screen.
 - **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. A field that holds the focus shows its caret and no line around it. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field, code in the fixed-width font, with icon buttons inside it at its right, copy and open for an address, named in a tooltip rather than in words.
 - **Link**: a page outside the windows that words name is a link in `text` with a line under it, opening in the system's browser. It stays on one line with the words it touches, such as a particle after it.
@@ -547,14 +542,9 @@ These parts are shared by every window. Build a screen from them before making a
 
 ## Do's and Don'ts
 
-- Do keep the main button for the action the owner most likely takes next, one per screen.
 - Do show a state only when it needs the owner, and say it in words.
 - Do turn something on and off with a switch, never with a button that names the action, such as pause or resume.
 - Do keep a remove button out of sight until the pointer rests on its row, in a place kept for it so nothing moves.
-- Don't show status with colored dots.
 - Don't put a state in a badge beside a title or at the end of a row. Say it in the row's own words: a sentence on a card, such as Microsoft 계정을 연동했어요, or a fact in a list row's caption line.
-- Don't stretch a switch, a choice track or a picker across a wide window, and don't leave a settings section pinned to the left of a wide pane.
 - Don't put borders around cards or buttons. A group card and a table are the exception: they sit on a `surface` pane, where a shadow would not show them, so a `line` draws their edge. In the dark look the `rim` along a card's top edge is the one line they carry.
 - Don't use gradients, glows, sparkles, emoji as icons, or cards with a colored stripe on one side.
-- Don't fill large areas with `primary`, not even the owner's bubbles.
-- Don't let anything jump, flicker or wait for the network before it answers the owner.

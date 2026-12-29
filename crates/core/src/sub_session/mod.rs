@@ -43,11 +43,24 @@ pub const DELEGATE: &str = "delegate";
 /// ones. The main session gets `delegate` only along with it.
 pub const LIST_PROVIDERS: &str = "list_providers";
 
+/// The tool that stops a job still running, offered along with `list_providers`.
+pub const STOP_JOB: &str = "stop_job";
+
 /// The only thing that flows back to the main session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubSessionOutcome {
     Finished(String),
     Failed(String),
+    /// Ended on request before it finished.
+    Stopped(String),
+}
+
+impl SubSessionOutcome {
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Finished(text) | Self::Failed(text) | Self::Stopped(text) => text,
+        }
+    }
 }
 
 /// What a sub-session run returned: its outcome and, when the coding agent kept a session that can
@@ -57,6 +70,10 @@ pub struct SubSessionReply {
     pub outcome: SubSessionOutcome,
     pub session: Option<String>,
 }
+
+/// What the model reads for a sub-session that ended with the dotori it ran in.
+pub const CUT_OFF: &str = "dotori stopped while this job ran, so the job ended before it was \
+    done. What it did until then stands. Check that before you start it again.";
 
 impl From<SubSessionOutcome> for SubSessionReply {
     fn from(outcome: SubSessionOutcome) -> Self {

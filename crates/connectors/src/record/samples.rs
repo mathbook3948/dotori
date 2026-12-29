@@ -2,6 +2,8 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Action;
+use dotori_core::conversation::AskedCard;
+use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
@@ -17,6 +19,7 @@ use dotori_core::message::Content;
 use dotori_core::message::ImageFormat;
 use dotori_core::message::Message;
 use dotori_core::message::Missed;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Quote;
 use dotori_core::message::Role;
@@ -25,6 +28,7 @@ use dotori_core::message::Speaker;
 use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::Origin;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -95,6 +99,33 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 pc: Some(String::from("회사")),
             },
         },
+        Entry::Heard {
+            thread: ThreadRef::new(5),
+            message: Message {
+                id: ExternalMessageId::new("topic-1-h1"),
+                address: Address {
+                    channel: ChannelId::parse(crate::channel::TOPIC).expect("valid"),
+                    place: Place::new("req:default:dev:1"),
+                },
+                sender: Sender {
+                    id: ExternalUserId::new("topic"),
+                    name: String::from("topic:dotori"),
+                    role: Role::Dotori,
+                },
+                content: Content::parse("로그인 버그 고치기")
+                    .expect("non-empty")
+                    .passing_on(vec![OwnerSaid {
+                        channel: ChannelId::parse("app").expect("valid"),
+                        message: ExternalMessageId::new("m0"),
+                        text: String::from("개발에 넘겨 줘"),
+                        at: Some(UNIX_EPOCH + Duration::from_millis(1_699_999_999_000)),
+                    }]),
+                audience: Some(Audience::Owner),
+                at: None,
+                host: None,
+                pc: None,
+            },
+        },
         Entry::Acted {
             actions: vec![
                 Action::Say {
@@ -151,6 +182,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     pc: None,
                 }],
                 waits_for_owner: false,
+                next: None,
             }),
         },
         Entry::ToolReturned {
@@ -159,13 +191,12 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 text: String::from("a card asks the owner"),
                 attachments: Vec::new(),
                 waits_for_owner: true,
+                next: Some(String::from("Do not mention the card.")),
             }),
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_2"),
-            result: Err(ToolError {
-                detail: String::from("denied"),
-            }),
+            result: Err(ToolError::new(String::from("denied"))),
         },
         Entry::SubSessionReturned {
             spec: spec(),
@@ -175,6 +206,11 @@ pub(crate) fn every_entry() -> Vec<Entry> {
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Failed(String::from("broke")),
+            session: None,
+        },
+        Entry::SubSessionReturned {
+            spec: spec(),
+            outcome: SubSessionOutcome::Stopped(String::from("stopped")),
             session: None,
         },
         Entry::Refused(Action::Say {
@@ -209,6 +245,47 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             },
             text: String::from("요약 \"글\"\n둘째 줄"),
         },
+        Entry::Card(CardStep::Asked(AskedCard {
+            card: 71,
+            call: ToolCall {
+                id: ToolCallId::new("toolu_4"),
+                name: String::from("mail__send"),
+                input: String::from(r#"{"to":"a@example.com"}"#),
+            },
+            by: String::from("tools"),
+            with: Some(String::from("m1")),
+            to: Some(String::from("0f")),
+            origin: Some(Origin {
+                address: Address {
+                    channel: ChannelId::parse("slack").expect("valid"),
+                    place: Place::new("C1"),
+                },
+                owner: String::from("Kim"),
+                audience: Some(Audience::Owner),
+            }),
+            pc: Some(String::from("work-pc-key")),
+        })),
+        Entry::Card(CardStep::Posted {
+            card: 71,
+            channel: ChannelId::parse("slack").expect("valid"),
+            room: String::from("D1"),
+            message: String::from("1700.1"),
+            tag: String::from("00ff"),
+            answers: true,
+        }),
+        Entry::Card(CardStep::Answered {
+            card: 71,
+            ok: true,
+            app_wide: true,
+        }),
+        Entry::Card(CardStep::Done {
+            card: 71,
+            text: String::from("sent"),
+        }),
+        Entry::Card(CardStep::Passed {
+            card: 71,
+            to: String::from("home-pc-key"),
+        }),
     ]
 }
 

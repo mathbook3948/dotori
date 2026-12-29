@@ -5,6 +5,7 @@ import {
   type Came,
   type Failure,
   type FormAsk,
+  type From,
   type Job,
   type JobNow,
   type Carried,
@@ -16,6 +17,7 @@ import {
   type TopicInfo,
 } from "../link/link";
 import { daysOf } from "./days";
+import { SHOWN_FIRST } from "./follow";
 import { going } from "./jobs";
 import { quoteOf } from "./quote";
 import { tokens } from "../theme.gen";
@@ -42,37 +44,45 @@ export type Answer =
 export type Tried = "no" | "sent" | "yes";
 
 export type Asking = {
+  readonly fresh: boolean;
   readonly kind: "ask";
   readonly id: string;
   readonly ask: Ask;
   readonly answer: Answer;
   readonly came: Came | null;
   readonly after: number;
+  readonly from: From | null;
 };
 
 export type Failed = {
+  readonly fresh: boolean;
   readonly kind: "failed";
   readonly id: string;
   readonly failure: Failure;
   readonly detail: string;
   readonly tried: Tried;
   readonly after: number;
+  readonly from: From | null;
 };
 
 export type Filling = {
+  readonly fresh: boolean;
   readonly kind: "form";
   readonly id: string;
   readonly form: FormAsk;
   readonly sent: boolean;
   readonly said: string | null;
   readonly after: number;
+  readonly from: From | null;
 };
 
 export type Handed = {
+  readonly fresh: boolean;
   readonly kind: "job";
   readonly id: string;
   readonly job: Job;
   readonly after: number;
+  readonly from: null;
 };
 
 export type Card = Asking | Failed | Filling | Handed;
@@ -81,19 +91,47 @@ export function roomKey(channel: string, place: string): string {
   return `${channel}\n${place}`;
 }
 
-export type Item =
-  | { readonly kind: "line"; readonly id: string; readonly line: Line }
-  | { readonly kind: "card"; readonly id: string; readonly card: Card };
+export type Item = {
+  readonly id: string;
+  readonly head: From | null;
+} & (
+  | { readonly kind: "line"; readonly line: Line }
+  | { readonly kind: "card"; readonly card: Card }
+);
 
-function waitsOnOwner(card: Card): boolean {
+export function waitsOnOwner(card: Card): boolean {
   if (card.kind === "ask") {
     return card.answer === "waiting" || card.answer === "sent";
   }
   return card.kind === "form" && card.said === null;
 }
 
+function fromOf(item: Item): From | null {
+  return item.kind === "line" ? (item.line.from ?? null) : item.card.from;
+}
+
+export function lastOwn(items: readonly Item[]): Item | undefined {
+  return items.findLast((item) => fromOf(item) === null);
+}
+
+export function waitingIds(items: readonly Item[]): readonly string[] {
+  return items.flatMap((item) =>
+    item.kind === "card" && waitsOnOwner(item.card) ? [item.id] : [],
+  );
+}
+
+function headed(items: readonly Item[]): Item[] {
+  return items.map((item, index) => {
+    const from = fromOf(item);
+    const over = items[index - 1];
+    const same =
+      from !== null && over !== undefined && fromOf(over)?.topic === from.topic;
+    return from === null || same ? item : { ...item, head: from };
+  });
+}
+
 function cardItem(card: Card): Item {
-  return { kind: "card", id: card.id, card };
+  return { kind: "card", id: card.id, head: null, card };
 }
 
 function askId(id: number): string {
@@ -119,18 +157,37 @@ function withoutJob(
   return next;
 }
 
+function withoutStopping(
+  stopping: ReadonlySet<string>,
+  id: string,
+): ReadonlySet<string> {
+  if (!stopping.has(id)) {
+    return stopping;
+  }
+  const next = new Set(stopping);
+  next.delete(id);
+  return next;
+}
+
 function formId(id: number): string {
   return `form-${String(id)}`;
 }
 
+function failedId(lines: readonly Line[], cards: readonly Card[]): string {
+  const beside = cards.filter(
+    (card) => card.kind === "failed" && card.after === lines.length,
+  );
+  return `failed-${lines.at(-1)?.id ?? ""}-${String(beside.length + 1)}`;
+}
+
 function itemsOf(lines: readonly Line[], cards: readonly Card[]): Item[] {
-  return [
+  return headed([
     ...lines.flatMap((line, index): Item[] => [
       ...cards.filter((card) => card.after === index).map(cardItem),
-      { kind: "line", id: line.id, line },
+      { kind: "line", id: line.id, head: null, line },
     ]),
     ...cards.filter((card) => card.after >= lines.length).map(cardItem),
-  ];
+  ]);
 }
 
 const ANSWERS: Readonly<Record<Answer, readonly Answer[]>> = {
@@ -168,7 +225,19 @@ export type Sought = {
   readonly times: number;
 };
 
+export type Talk = {
+  readonly id: string;
+  readonly topic: string | null;
+  readonly lines: readonly Line[];
+  readonly items: readonly Item[];
+  readonly days: ReadonlyMap<string, string>;
+  readonly record: number;
+  readonly working: boolean;
+};
+
 export type Chat = {
+  readonly id: string;
+  readonly leaving: Talk | null;
   readonly lines: readonly Line[];
   readonly replying: Line | null;
   readonly held: Held | null;
@@ -185,6 +254,7 @@ export type Chat = {
   readonly pictures: ReadonlyMap<string, string>;
   readonly rooms: ReadonlyMap<string, Room | null>;
   readonly jobs: ReadonlyMap<string, JobNow>;
+  readonly stoppingJobs: ReadonlySet<string>;
   readonly opened: string | null;
   readonly clock: number;
   readonly topic: string | null;
@@ -226,7 +296,7 @@ export type ChatStore = {
   readonly lookAway: () => void;
   readonly seek: (id: string) => void;
   readonly decide: (id: number, ok: boolean) => void;
-  readonly retry: () => void;
+  readonly retry: (id: string) => void;
   readonly answerForm: (
     id: number,
     values: Readonly<Record<string, string>> | null,
@@ -235,12 +305,18 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
-  readonly openTopic: (topic: string | null) => void;
+  readonly stopJob: (id: string) => void;
+  readonly openTopic: (topic: string | null) => boolean;
+  readonly arrived: (id: string) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
 };
 
+export const UNHEARD = "0";
+
 const EMPTY: Chat = {
+  id: UNHEARD,
+  leaving: null,
   lines: [],
   replying: null,
   held: null,
@@ -257,6 +333,7 @@ const EMPTY: Chat = {
   pictures: new Map(),
   rooms: new Map(),
   jobs: new Map(),
+  stoppingJobs: new Set(),
   opened: null,
   clock: 0,
   topic: null,
@@ -264,6 +341,7 @@ const EMPTY: Chat = {
   defaultUnread: false,
 };
 
+export const STOP_WAIT_MS = 15_000;
 export const GLOW_WAIT_MS = Number.parseInt(tokens.motion.glide.duration, 10);
 export const GLOW_MS =
   GLOW_WAIT_MS + Number.parseInt(tokens.motion.settle.duration, 10);
@@ -293,13 +371,14 @@ export function chatStore(
   glowFor = GLOW_MS,
   back: Back | null = null,
   dismiss: () => void = () => {},
+  stopFor = STOP_WAIT_MS,
 ): ChatStore {
   let chat = EMPTY;
   let glowing: ReturnType<typeof setTimeout> | null = null;
+  const stops = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
   let close: (() => void) | null = null;
   let heard: { readonly remove: () => void } | null = null;
-  let failures = 0;
   let ticking: ReturnType<typeof setInterval> | null = null;
   let live = true;
   let early: LinkEvent[] = [];
@@ -310,7 +389,9 @@ export function chatStore(
   let named = 0;
   let unheard: readonly Unheard[] = [];
   let shownTopic: string | null = null;
-  let pendingTopic: string | null | undefined = undefined;
+  let aim: { readonly topic: string | null } | null = null;
+  let owed = 0;
+  let talks = 0;
   let waitedFrom = 0;
 
   function pcClock(): number {
@@ -318,7 +399,9 @@ export function chatStore(
   }
 
   function waitingNow(cards: readonly Card[]): boolean {
-    return cards.slice(waitedFrom).some(waitsOnOwner);
+    return cards
+      .slice(waitedFrom)
+      .some((card) => card.from === null && waitsOnOwner(card));
   }
 
   function running(next: Chat): boolean {
@@ -357,9 +440,14 @@ export function chatStore(
     }
   }
 
-  function receive(line: Line) {
-    waitedFrom = chat.cards.length;
-    change({ ...chat, lines: [...chat.lines, line] });
+  function receive(line: Line, from: From | null) {
+    if (from === null) {
+      waitedFrom = chat.cards.length;
+      change({ ...chat, lines: [...chat.lines, line] });
+      return;
+    }
+    const told: Line = { ...line, speaker: "assistant", origin: null, from };
+    change({ ...chat, lines: [...chat.lines, told] });
   }
 
   function card(id: string): Card | undefined {
@@ -373,18 +461,20 @@ export function chatStore(
     });
   }
 
-  function asked(ask: Ask) {
+  function asked(ask: Ask, from: From | null) {
     const id = askId(ask.id);
     if (card(id) !== undefined) {
       return;
     }
     const asking: Card = {
       kind: "ask",
+      fresh: !quiet,
       id,
       ask,
       answer: "waiting",
       came: null,
       after: chat.lines.length,
+      from,
     };
     change({ ...chat, cards: [...chat.cards, asking] });
   }
@@ -423,11 +513,19 @@ export function chatStore(
           card.id === id ? { ...known, job: next } : card,
         ),
         jobs,
+        stoppingJobs: stillStopping(job),
         clock: pcClock(),
       });
       return;
     }
-    const handing: Card = { kind: "job", id, job, after: chat.lines.length };
+    const handing: Card = {
+      kind: "job",
+      fresh: !quiet,
+      id,
+      job,
+      after: chat.lines.length,
+      from: null,
+    };
     const cards = [...chat.cards, handing];
     if (job.ended !== null) {
       waitedFrom = cards.length;
@@ -435,30 +533,53 @@ export function chatStore(
     change({
       ...chat,
       cards,
+      stoppingJobs: stillStopping(job),
       clock: pcClock(),
     });
+  }
+
+  function stillStopping(job: Job): ReadonlySet<string> {
+    return quiet && job.ended === null
+      ? chat.stoppingJobs
+      : withoutStopping(chat.stoppingJobs, job.id);
+  }
+
+  function notStopping(id: string) {
+    const stoppingJobs = withoutStopping(chat.stoppingJobs, id);
+    if (stoppingJobs !== chat.stoppingJobs) {
+      change({ ...chat, stoppingJobs });
+    }
   }
 
   function heardJob(news: JobNow) {
+    const prior = chat.jobs.get(news.id);
+    const restarted = prior !== undefined && news.started > prior.started;
+    const stoppingJobs =
+      news.ended !== null || restarted
+        ? withoutStopping(chat.stoppingJobs, news.id)
+        : chat.stoppingJobs;
     change({
       ...chat,
       jobs: new Map([...chat.jobs, [news.id, news]]),
+      stoppingJobs,
       clock: pcClock(),
     });
   }
 
-  function formed(form: FormAsk) {
+  function formed(form: FormAsk, from: From | null) {
     const id = formId(form.id);
     if (card(id) !== undefined) {
       return;
     }
     const filling: Card = {
       kind: "form",
+      fresh: !quiet,
       id,
       form,
       sent: false,
       said: null,
       after: chat.lines.length,
+      from,
     };
     change({ ...chat, cards: [...chat.cards, filling] });
   }
@@ -470,36 +591,39 @@ export function chatStore(
     }
   }
 
-  function failed(failure: Failure, detail: string) {
-    failures += 1;
+  function triedAgain(from: From | null): readonly Card[] {
+    return chat.cards.map((card) =>
+      card.kind === "failed" &&
+      card.tried !== "yes" &&
+      card.from?.topic === from?.topic
+        ? { ...card, tried: "yes" }
+        : card,
+    );
+  }
+
+  function failed(failure: Failure, detail: string, from: From | null) {
     const card: Card = {
       kind: "failed",
-      id: `failed-${String(failures)}`,
+      fresh: !quiet,
+      id: failedId(chat.lines, chat.cards),
       failure,
       detail,
       tried: "no",
       after: chat.lines.length,
+      from,
     };
-    const cards = [...chat.cards, card];
-    waitedFrom = cards.length;
+    const cards = [...(from === null ? chat.cards : triedAgain(from)), card];
+    if (from === null) {
+      waitedFrom = cards.length;
+    }
     change({ ...chat, cards });
   }
 
-  function retried() {
-    waitedFrom = chat.cards.length;
-    const hasUntried = chat.cards.some(
-      (card) => card.kind === "failed" && card.tried !== "yes",
-    );
-    if (hasUntried || chat.waitsOnOwner) {
-      change({
-        ...chat,
-        cards: hasUntried
-          ? chat.cards.map((card) =>
-              card.kind === "failed" ? { ...card, tried: "yes" } : card,
-            )
-          : chat.cards,
-      });
+  function retried(from: From | null) {
+    if (from === null) {
+      waitedFrom = chat.cards.length;
     }
+    change({ ...chat, cards: triedAgain(from) });
   }
 
   function advanceTurn() {
@@ -509,13 +633,15 @@ export function chatStore(
     }
   }
 
-  function hear(event: LinkEvent) {
-    if (event.kind === "line") {
-      receive(event.line);
+  function hear(event: LinkEvent, from: From | null = null) {
+    if (event.kind === "from") {
+      hear(event.event, event.from);
+    } else if (event.kind === "line") {
+      receive(event.line, from);
     } else if (event.kind === "turn") {
       advanceTurn();
     } else if (event.kind === "ask") {
-      asked(event.ask);
+      asked(event.ask, from);
     } else if (event.kind === "decided") {
       answered(event.id, event.ok ? "allowed" : "declined");
     } else if (event.kind === "lapsed") {
@@ -523,11 +649,13 @@ export function chatStore(
     } else if (event.kind === "ran") {
       answered(event.id, "done", event.came);
     } else if (event.kind === "failed") {
-      failed(event.failure, event.detail);
+      failed(event.failure, event.detail, from);
     } else if (event.kind === "job") {
       handed(event.job);
     } else if (event.kind === "jobNow") {
       heardJob(event.now);
+    } else if (event.kind === "jobStopFailed") {
+      notStopping(event.id);
     } else if (event.kind === "named") {
       change({
         ...chat,
@@ -537,15 +665,17 @@ export function chatStore(
         ]),
       });
     } else if (event.kind === "form") {
-      formed(event.form);
+      formed(event.form, from);
     } else if (event.kind === "formClosed") {
       formClosed(event.id, event.said);
     } else if (event.kind === "retried") {
-      retried();
-    } else if (event.kind === "again") {
+      retried(from);
+    } else if (event.kind === "again" || event.kind === "recalling") {
       waitedFrom = 0;
       change({
         ...EMPTY,
+        id: chat.id,
+        leaving: chat.leaving,
         record: chat.record,
         replying: chat.replying,
         looked: chat.looked,
@@ -554,26 +684,19 @@ export function chatStore(
         pictures: chat.pictures,
         rooms: chat.rooms,
         jobs: chat.jobs,
+        stoppingJobs: chat.stoppingJobs,
         opened: chat.opened,
-        topic: chat.topic,
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
       });
     } else if (event.kind === "topics") {
-      const activeGone =
-        chat.topic !== null &&
-        !event.list.some((item) => item.id === chat.topic);
       change({
         ...chat,
         topics: event.list,
         defaultUnread: event.defaultUnread,
-        topic: activeGone ? null : chat.topic,
-        replying: activeGone ? null : chat.replying,
       });
     } else if (event.kind === "topic") {
-      if (event.topic !== chat.topic) {
-        change({ ...chat, topic: event.topic, replying: null });
-      }
+      change({ ...chat, topic: event.topic });
     } else if (event.kind === "working") {
       if (event.busy !== chat.working) {
         change({ ...chat, working: event.busy });
@@ -590,8 +713,10 @@ export function chatStore(
       }
     } else if (event.kind === "closed") {
       carrying = new Map();
-      if (chat.working || chat.topic !== null) {
-        change({ ...chat, working: false, topic: null });
+      owed = 0;
+      aim ??= { topic: chat.topic };
+      if (chat.working) {
+        change({ ...chat, working: false });
       }
     }
   }
@@ -605,10 +730,33 @@ export function chatStore(
     }
   }
 
+  function carriesOn(shown: readonly Item[], next: readonly Item[]): boolean {
+    const last = shown.at(-1);
+    if (last === undefined) {
+      return next.length === 0;
+    }
+    const at = next.findLastIndex((item) => item.id === last.id);
+    return at >= 0 && next.length - 1 - at <= SHOWN_FIRST;
+  }
+
+  function talkNow(): Talk {
+    return (
+      chat.leaving ?? {
+        id: chat.id,
+        topic: chat.topic,
+        lines: chat.lines,
+        items: chat.items,
+        days: chat.days,
+        record: chat.record,
+        working: chat.working && !chat.waitsOnOwner,
+      }
+    );
+  }
+
   function caughtUp() {
-    live = true;
     const heard = early;
     const shown = chat.items;
+    const before = talkNow();
     early = [];
     quiet = true;
     for (const event of heard) {
@@ -616,13 +764,19 @@ export function chatStore(
     }
     quiet = false;
     const items = itemsOf(chat.lines, chat.cards);
+    const stays = chat.topic === shownTopic;
+    const visits = talks === 0 || !stays || !carriesOn(shown, items);
     const same =
-      chat.topic === shownTopic &&
+      !visits &&
       items.length === shown.length &&
       items.every((item, at) => item.id === shown[at]?.id);
     shownTopic = chat.topic;
+    talks += visits ? 1 : 0;
     chat = {
       ...chat,
+      id: String(talks),
+      leaving: visits ? before : chat.leaving,
+      replying: stays ? chat.replying : null,
       days: daysOf(chat.lines, now()),
       items,
       waitsOnOwner: waitingNow(chat.cards),
@@ -632,6 +786,28 @@ export function chatStore(
     for (const listener of listeners) {
       listener();
     }
+  }
+
+  function toldTopic(): string | null {
+    const told = early.findLast((event) => event.kind === "topic");
+    return told?.kind === "topic" ? told.topic : null;
+  }
+
+  function goesOnToAim(): boolean {
+    if (owed > 1) {
+      owed -= 1;
+      return true;
+    }
+    if (
+      owed === 0 &&
+      aim !== null &&
+      aim.topic !== toldTopic() &&
+      link.openTopic(aim.topic)
+    ) {
+      owed = 1;
+      return true;
+    }
+    return false;
   }
 
   return {
@@ -649,24 +825,27 @@ export function chatStore(
       close ??= link.open((event) => {
         if (event.kind === "taken") {
           unheard = unheard.filter((sent) => sent.id !== event.id);
-        } else if (event.kind === "again") {
+        } else if (event.kind === "again" || event.kind === "recalling") {
           live = false;
           early = [event];
-          if (chat.working) {
-            change({ ...chat, working: false });
-          }
+        } else if (event.kind === "closed") {
+          early = [];
+          hear(event);
+        } else if (event.kind === "recalled") {
+          caughtUp();
+          aim ??= { topic: chat.topic };
         } else if (event.kind === "live") {
+          if (goesOnToAim()) {
+            early = [];
+            return;
+          }
+          owed = 0;
+          aim = null;
+          live = true;
           ahead = event.at === null ? 0 : now().getTime() - event.at;
           names = event.at !== null;
           caughtUp();
           sayAgain();
-          if (pendingTopic !== undefined) {
-            const target = pendingTopic;
-            pendingTopic = undefined;
-            if (target !== chat.topic && link.openTopic(target)) {
-              change({ ...chat, topic: target, replying: null });
-            }
-          }
         } else if (live) {
           hear(event);
         } else {
@@ -721,6 +900,7 @@ export function chatStore(
     answerForm(id, values) {
       const filling = card(formId(id));
       if (
+        !live ||
         filling?.kind !== "form" ||
         filling.sent ||
         filling.said !== null ||
@@ -753,16 +933,41 @@ export function chatStore(
         change({ ...chat, opened: null });
       }
     },
-    openTopic(topic) {
-      if (topic === chat.topic) {
-        pendingTopic = undefined;
+    stopJob(id) {
+      if (chat.stoppingJobs.has(id) || !link.stopJob(id)) {
         return;
       }
+      clearTimeout(stops.get(id));
+      stops.set(
+        id,
+        setTimeout(() => {
+          stops.delete(id);
+          notStopping(id);
+        }, stopFor),
+      );
+      change({
+        ...chat,
+        stoppingJobs: new Set([...chat.stoppingJobs, id]),
+        clock: pcClock(),
+      });
+    },
+    openTopic(topic) {
+      if (topic === (aim === null ? chat.topic : aim.topic)) {
+        return true;
+      }
+      const before = aim;
+      aim = { topic };
+      const recalled = link.recall(topic);
       if (link.openTopic(topic)) {
-        pendingTopic = undefined;
-        change({ ...chat, topic, replying: null });
-      } else {
-        pendingTopic = topic;
+        owed += 1;
+        return true;
+      }
+      aim = recalled ? aim : before;
+      return recalled;
+    },
+    arrived(id) {
+      if (chat.leaving !== null && id === chat.id) {
+        change({ ...chat, leaving: null });
       }
     },
     addTopic(name) {
@@ -848,6 +1053,7 @@ export function chatStore(
     decide(id, ok) {
       const asked = card(askId(id));
       if (
+        !live ||
         asked?.kind !== "ask" ||
         asked.answer !== "waiting" ||
         !asked.ask.answerable ||
@@ -857,18 +1063,19 @@ export function chatStore(
       }
       changed(asked.id, (card) => ({ ...card, answer: "sent" }));
     },
-    retry() {
-      const last = chat.items.at(-1);
+    retry(id) {
+      const failure = card(id);
       if (
-        last?.kind !== "card" ||
-        last.card.kind !== "failed" ||
-        last.card.tried !== "no" ||
-        last.card.failure === "key" ||
-        !link.retry(chat.topic)
+        !live ||
+        failure?.kind !== "failed" ||
+        failure.tried !== "no" ||
+        failure.failure === "key" ||
+        (failure.from === null && lastOwn(chat.items)?.id !== id) ||
+        !link.retry(failure.from?.topic ?? chat.topic)
       ) {
         return;
       }
-      changed(last.card.id, (card) => ({ ...card, tried: "sent" }));
+      changed(id, (card) => ({ ...card, tried: "sent" }));
     },
   };
 }

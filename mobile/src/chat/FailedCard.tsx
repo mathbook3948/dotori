@@ -48,11 +48,14 @@ export function FailedCard({
 
   function retry() {
     tick();
-    chat.retry();
+    chat.retry(card.id);
   }
 
   return (
-    <Animated.View testID="failed" style={[styles.failed, moving.entering]}>
+    <Animated.View
+      testID="failed"
+      style={[styles.failed, card.fresh ? moving.entering : null]}
+    >
       <View style={styles.failedHead}>
         <Mark scheme={scheme} />
         <Text style={styles.askTitle}>{words.noAnswer}</Text>

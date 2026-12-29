@@ -4,6 +4,7 @@ import {
   ROUTINE,
   type Block,
   type ConnectorList,
+  type From,
   type Line,
   type Link,
   type LinkEvent,
@@ -16,6 +17,7 @@ import {
   type VaultList,
   type VaultNote,
 } from "./link";
+import { withoutFact } from "./remembered";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   fakeAddConnector,
@@ -52,11 +54,17 @@ import {
   sampleHeldPage,
   sampleSpot,
   type SamplePage,
+  type SampleSaid,
   SAMPLE_SITE_LOGIN,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_BLOCKS,
   SAMPLE_CARD,
   SAMPLE_CARD_ASK,
+  SAMPLE_CHANNEL,
+  SAMPLE_CHANNELS,
+  SAMPLE_CHANNEL_ASK,
+  SAMPLE_CHANNEL_CARD,
+  SAMPLE_CHANNEL_TOLD,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM,
@@ -104,6 +112,9 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   sampleBacklog,
+  SAMPLE_CODE_ASK,
+  SAMPLE_CODE_BLOCKS,
+  SAMPLE_CODE_TEXT,
   SAMPLE_WRAP_ASK,
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
@@ -116,7 +127,7 @@ import {
   type KeptSettings,
 } from "./samplesettings";
 
-export const REPLY_DELAY_MS = 300;
+export const REPLY_DELAY_MS = 150;
 
 const LANGUAGE_ROW = "language";
 
@@ -143,12 +154,16 @@ export type FakePc = {
   readonly quiet: boolean;
   readonly bare: boolean;
   readonly away: boolean;
+  readonly removed: number | null;
   readonly later: string | null;
   readonly backlog: number;
   readonly more: number;
   readonly silent: boolean;
   readonly drops: number | null;
   readonly grows: number;
+  readonly channels: number;
+  readonly keeps: number;
+  readonly hops: number | null;
 };
 
 type Drop = { readonly after: number; readonly done: () => void };
@@ -157,18 +172,84 @@ export const PLAIN_PC: FakePc = {
   quiet: false,
   bare: false,
   away: false,
+  removed: null,
   later: null,
   backlog: 0,
   more: 0,
   silent: false,
   drops: null,
   grows: 0,
+  channels: 0,
+  keeps: 0,
+  hops: null,
 };
+
+const HOPS: readonly (string | null)[] = [SAMPLE_CHANNEL.topic, null];
+
+type Told = Map<string | null, readonly LinkEvent[]>;
+
+const REMEMBERED: ReadonlySet<LinkEvent["kind"]> = new Set<LinkEvent["kind"]>([
+  "line",
+  "from",
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+  "failed",
+  "retried",
+  "form",
+  "formClosed",
+  "job",
+  "jobNow",
+]);
+
+function backlogLine(
+  { speaker, text }: SampleSaid,
+  id: string,
+  at: number,
+): LinkEvent {
+  return {
+    kind: "line",
+    line: {
+      id,
+      speaker,
+      origin: null,
+      text,
+      files: [],
+      blocks: plainBlocks(text),
+      at,
+      quote: null,
+    },
+  };
+}
+
+function recalledFor(
+  topic: string | null,
+  said: readonly LinkEvent[],
+): readonly LinkEvent[] {
+  return [
+    { kind: "recalling" },
+    { kind: "topic", topic },
+    ...said,
+    { kind: "recalled" },
+  ];
+}
+
+function channelInfo(channel: From): TopicInfo {
+  return {
+    id: channel.topic,
+    name: channel.name,
+    preview: null,
+    lastAt: null,
+    unread: false,
+  };
+}
 
 export function fakeLink(
   talk: readonly string[] = [],
   pc: FakePc = PLAIN_PC,
   drop: Drop | null = null,
+  told: Told = new Map(),
 ): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
   let count = 0;
@@ -187,7 +268,7 @@ export function fakeLink(
     : SAMPLE_VAULT;
   let connectors: ConnectorList = initialConnectors(pc.bare);
   let memory: MemoryList = pc.bare
-    ? { ...SAMPLE_MEMORY, facts: [] }
+    ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
@@ -309,13 +390,46 @@ export function fakeLink(
   }
 
   let lastAsked = "";
-  let topics: readonly TopicInfo[] = [];
+  let topics: readonly TopicInfo[] =
+    pc.channels === 0 ? [] : SAMPLE_CHANNELS.map(channelInfo);
+  let topic: string | null = null;
   let nextTopic = 0;
 
   function tell(event: LinkEvent) {
+    if (REMEMBERED.has(event.kind)) {
+      told.set(topic, [...(told.get(topic) ?? []), event]);
+    }
     for (const receive of receivers) {
       receive(event);
     }
+  }
+
+  function showTopic(next: string | null) {
+    topic = next;
+    const said =
+      told.get(next) ??
+      sampleBacklog(next === null ? 0 : pc.channels).map((line, index) =>
+        backlogLine(
+          { ...line, text: `${nameOf(next)} ${line.text}` },
+          `${String(next)}-${String(index)}`,
+          Date.now(),
+        ),
+      );
+    told.set(next, said);
+    for (const receive of receivers) {
+      for (const event of [
+        { kind: "again" },
+        { kind: "topic", topic: next },
+        ...said,
+        { kind: "live", at: Date.now() },
+      ] satisfies readonly LinkEvent[]) {
+        receive(event);
+      }
+    }
+  }
+
+  function nameOf(id: string | null): string {
+    return topics.find((one) => one.id === id)?.name ?? "";
   }
 
   function broadcast(
@@ -358,7 +472,59 @@ export function fakeLink(
     });
   }
 
+  let activeJob: {
+    readonly id: string;
+    readonly started: number;
+    readonly steps: readonly {
+      readonly id: string;
+      readonly at: number;
+      readonly said: string;
+    }[];
+    shown: number;
+    timers: readonly ReturnType<typeof setTimeout>[];
+  } | null = null;
+
+  let stopTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearActiveJob() {
+    if (stopTimer !== null) {
+      clearTimeout(stopTimer);
+      stopTimer = null;
+    }
+    if (activeJob === null) {
+      return;
+    }
+    for (const timer of activeJob.timers) {
+      clearTimeout(timer);
+    }
+    activeJob = null;
+  }
+
+  function inChannel(event: LinkEvent) {
+    tell({ kind: "from", from: SAMPLE_CHANNEL, event });
+  }
+
+  function askedInChannel() {
+    count += 1;
+    inChannel({
+      kind: "line",
+      line: {
+        id: String(count),
+        speaker: "assistant",
+        origin: null,
+        text: SAMPLE_CHANNEL_TOLD,
+        files: [],
+        blocks: plainBlocks(SAMPLE_CHANNEL_TOLD),
+        at: Date.now(),
+        quote: null,
+      },
+    });
+    waiting.add(SAMPLE_CHANNEL_CARD.id);
+    inChannel({ kind: "ask", ask: SAMPLE_CHANNEL_CARD });
+  }
+
   function handOff() {
+    clearActiveJob();
     const id = "sample-job";
     const started = Date.now();
     tell({
@@ -378,7 +544,26 @@ export function fakeLink(
       at: started + (index + 1) * SAMPLE_JOB_STEP_MS,
       said,
     }));
+    const current: {
+      readonly id: string;
+      readonly started: number;
+      readonly steps: readonly {
+        readonly id: string;
+        readonly at: number;
+        readonly said: string;
+      }[];
+      shown: number;
+      timers: readonly ReturnType<typeof setTimeout>[];
+    } = {
+      id,
+      started,
+      steps,
+      shown: 0,
+      timers: [],
+    };
+    activeJob = current;
     const news = (shown: number, ended: number | null) => {
+      current.shown = shown;
       tell({
         kind: "jobNow",
         now: {
@@ -386,16 +571,28 @@ export function fakeLink(
           started,
           steps: steps.slice(0, shown),
           count: shown,
-          ended: ended === null ? null : { at: ended, finished: true },
+          ended:
+            ended === null
+              ? null
+              : { at: ended, finished: true, stopped: false },
         },
       });
     };
     news(0, null);
-    for (const shown of steps.map((_, index) => index + 1)) {
-      setTimeout(() => news(shown, null), shown * SAMPLE_JOB_STEP_MS);
-    }
+    const stepTimers = steps.map((_, index) => {
+      const shown = index + 1;
+      return setTimeout(() => {
+        if (activeJob === current) {
+          news(shown, null);
+        }
+      }, shown * SAMPLE_JOB_STEP_MS);
+    });
     const end = (steps.length + 1) * SAMPLE_JOB_STEP_MS;
-    setTimeout(() => {
+    const endTimer = setTimeout(() => {
+      if (activeJob !== current) {
+        return;
+      }
+      activeJob = null;
       news(steps.length, started + end);
       broadcast(
         "assistant",
@@ -404,6 +601,7 @@ export function fakeLink(
         null,
       );
     }, end);
+    current.timers = [...stepTimers, endTimer];
   }
 
   let untold = talk;
@@ -426,6 +624,10 @@ export function fakeLink(
           : SAMPLE_PC_PERSONA,
       });
       setTimeout(() => {
+        told.delete(null);
+        if (topics.length > 0) {
+          tell({ kind: "topics", list: topics, defaultUnread: false });
+        }
         for (const said of sampleBacklog(pc.backlog)) {
           broadcast(said.speaker, said.text, plainBlocks(said.text), null);
         }
@@ -439,7 +641,19 @@ export function fakeLink(
           }
         }, drop.after);
       }
-      const later = pc.later;
+      const { hops, later } = pc;
+      if (hops !== null) {
+        for (const [nth, next] of HOPS.entries()) {
+          setTimeout(
+            () => {
+              if (receivers.has(receive)) {
+                showTopic(next);
+              }
+            },
+            hops * (nth + 1),
+          );
+        }
+      }
       if (later !== null) {
         setTimeout(() => {
           kept = { ...kept, [LANGUAGE_ROW]: later };
@@ -505,6 +719,11 @@ export function fakeLink(
           tell({ kind: "working", busy: false });
           return;
         }
+        if (text === SAMPLE_CHANNEL_ASK) {
+          askedInChannel();
+          tell({ kind: "working", busy: false });
+          return;
+        }
         if (text === SAMPLE_CARD_ASK) {
           waiting.add(SAMPLE_CARD.id);
           tell({ kind: "ask", ask: SAMPLE_CARD });
@@ -519,6 +738,8 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
+        } else if (text === SAMPLE_CODE_ASK) {
+          broadcast("assistant", SAMPLE_CODE_TEXT, SAMPLE_CODE_BLOCKS, null);
         } else if (text === SAMPLE_WRAP_ASK) {
           broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {
@@ -531,6 +752,15 @@ export function fakeLink(
     decide(id, ok) {
       if (!waiting.delete(id)) {
         return false;
+      }
+      if (id === SAMPLE_CHANNEL_CARD.id) {
+        setTimeout(() => {
+          inChannel({ kind: "decided", id, ok });
+          if (ok) {
+            inChannel({ kind: "ran", id, came: null });
+          }
+        }, REPLY_DELAY_MS);
+        return true;
       }
       setTimeout(() => {
         tell({ kind: "decided", id, ok });
@@ -717,6 +947,7 @@ export function fakeLink(
         ...memory,
         query: found,
         facts,
+        parts: found === "" ? memory.parts : [],
         empty: found === "" ? memory.empty : SAMPLE_NO_MATCH,
       };
       return answer({ kind: "memory", list });
@@ -899,14 +1130,11 @@ export function fakeLink(
     },
     watched: () => true,
     notices: () => true,
-    openTopic(topic) {
-      setTimeout(() => {
-        tell({ kind: "again" });
-        tell({ kind: "topic", topic });
-        tell({ kind: "live", at: Date.now() });
-      }, REPLY_DELAY_MS);
+    openTopic(next) {
+      setTimeout(() => showTopic(next), REPLY_DELAY_MS);
       return true;
     },
+    recall: () => false,
     addTopic(name) {
       const trimmed = name.trim();
       if (trimmed === "") {
@@ -920,9 +1148,7 @@ export function fakeLink(
       ];
       setTimeout(() => {
         tell({ kind: "topics", list: topics, defaultUnread: false });
-        tell({ kind: "again" });
-        tell({ kind: "topic", topic: id });
-        tell({ kind: "live", at: Date.now() });
+        showTopic(id);
       }, REPLY_DELAY_MS);
       return true;
     },
@@ -930,6 +1156,9 @@ export function fakeLink(
       topics = topics.filter((item) => item.id !== id);
       setTimeout(() => {
         tell({ kind: "topics", list: topics, defaultUnread: false });
+        if (topic === id) {
+          showTopic(null);
+        }
       }, REPLY_DELAY_MS);
       return true;
     },
@@ -942,7 +1171,7 @@ export function fakeLink(
         memory = {
           ...memory,
           facts: [
-            { id, text: taken.text, learned: taken.when },
+            { id, text: taken.text, learned: taken.when, subject: "" },
             ...memory.facts,
           ],
         };
@@ -950,10 +1179,7 @@ export function fakeLink(
       return true;
     },
     forgetFact(id) {
-      memory = {
-        ...memory,
-        facts: memory.facts.filter((row) => row.id !== id),
-      };
+      memory = withoutFact(memory, id);
       return true;
     },
     toScreen(line) {
@@ -995,7 +1221,29 @@ export function fakeLink(
       }, REPLY_DELAY_MS);
       return true;
     },
+    stopJob(id) {
+      if (activeJob === null || activeJob.id !== id) {
+        return false;
+      }
+      const stopped = activeJob;
+      clearActiveJob();
+      stopTimer = setTimeout(() => {
+        stopTimer = null;
+        tell({
+          kind: "jobNow",
+          now: {
+            id: stopped.id,
+            started: stopped.started,
+            steps: stopped.steps.slice(0, stopped.shown),
+            count: stopped.shown,
+            ended: { at: Date.now(), finished: false, stopped: true },
+          },
+        });
+      }, REPLY_DELAY_MS);
+      return true;
+    },
     close() {
+      clearActiveJob();
       receivers.clear();
     },
   };
@@ -1021,14 +1269,38 @@ export function fakePairing(
 ): Pairing {
   let kept: readonly Pc[] = first === null ? [] : [first];
   let dropped = false;
+  const told: Told = new Map();
 
-  function soon<T>(value: T): Promise<T> {
-    return new Promise((done) => setTimeout(() => done(value), REPLY_DELAY_MS));
+  let forgot = false;
+
+  function recall(topic?: string | null): readonly LinkEvent[] | null {
+    if (topic !== undefined) {
+      const said = told.get(topic);
+      return said === undefined ? null : recalledFor(topic, said);
+    }
+    return pc.keeps === 0 || forgot
+      ? null
+      : recalledFor(
+          null,
+          sampleBacklog(pc.keeps).map((line, index) =>
+            backlogLine(line, String(index + 1), Date.now()),
+          ),
+        );
+  }
+
+  function soon<T>(value: T, after = REPLY_DELAY_MS): Promise<T> {
+    return new Promise((done) => setTimeout(() => done(value), after));
   }
 
   return {
     kept: () => Promise.resolve(kept),
     seal: () => Promise.resolve(FAKE_SEAL),
+    recall,
+    forget() {
+      forgot = true;
+      told.clear();
+      return Promise.resolve();
+    },
     keep(pcs) {
       kept = pcs;
       return Promise.resolve();
@@ -1041,6 +1313,9 @@ export function fakePairing(
       );
     },
     open() {
+      if (pc.removed !== null) {
+        return soon({ kind: "removed" }, pc.removed);
+      }
       if (pc.away) {
         return soon({ kind: "failed", why: WAITS_IT_OUT });
       }
@@ -1054,6 +1329,7 @@ export function fakePairing(
           talk,
           dropped ? { ...pc, backlog: pc.backlog + pc.grows } : pc,
           after === null ? null : { after, done },
+          told,
         ),
         address: FAKE_ADDRESS,
       });

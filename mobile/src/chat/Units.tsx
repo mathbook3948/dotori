@@ -1,0 +1,123 @@
+import { Text, useWindowDimensions, View } from "react-native";
+import { SPACE_EM } from "../font";
+import { placed, typography } from "../theme";
+import type { Part, Unit, Written } from "./drawn";
+import type { Sheet } from "./look";
+import { Pieces } from "./Pieces";
+
+type UnitsWritten = Extract<Written, { readonly kind: "units" }>;
+
+export type UnitsLook =
+  "line" | "heading" | "item" | "cell" | "cellCenter" | "cellEnd";
+
+const BOXES = {
+  line: "units",
+  heading: "unitsHeading",
+  item: "units",
+  cell: "unitsCell",
+  cellCenter: "unitsCellCenter",
+  cellEnd: "unitsCellEnd",
+} as const satisfies Record<UnitsLook, keyof Sheet>;
+
+function UnitPart({
+  part,
+  longest,
+  look,
+  styles,
+}: {
+  readonly part: Part;
+  readonly longest: boolean;
+  readonly look: UnitsLook;
+  readonly styles: Sheet;
+}) {
+  if (part.kind === "code") {
+    return (
+      <View
+        testID="inline-code"
+        style={[
+          styles.inlineCode,
+          part.opens ? styles.inlineCodeOpens : null,
+          part.closes ? styles.inlineCodeCloses : null,
+          longest ? styles.unitLongest : null,
+        ]}
+      >
+        <Text style={styles.inlineCodeText}>{part.text}</Text>
+      </View>
+    );
+  }
+  return (
+    <Text
+      style={[
+        look === "heading" ? styles.unitTextHeading : styles.unitText,
+        longest ? styles.unitLongest : null,
+      ]}
+    >
+      <Pieces pieces={part.pieces} styles={styles} />
+    </Text>
+  );
+}
+
+function UnitView({
+  unit,
+  look,
+  space,
+  styles,
+}: {
+  readonly unit: Unit;
+  readonly look: UnitsLook;
+  readonly space: number;
+  readonly styles: Sheet;
+}) {
+  const after = unit.spaced ? space : 0;
+  return (
+    <View style={[styles.unit, placed({ marginRight: after })]}>
+      {unit.parts.map((part) => (
+        <UnitPart
+          key={part.id}
+          part={part}
+          longest={part.id === unit.longest}
+          look={look}
+          styles={styles}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function Units({
+  written,
+  look,
+  share,
+  alone,
+  styles,
+}: {
+  readonly written: UnitsWritten;
+  readonly look: UnitsLook;
+  readonly share?: number;
+  readonly alone: boolean;
+  readonly styles: Sheet;
+}) {
+  const { fontScale } = useWindowDimensions();
+  const { fontSize } = look === "heading" ? typography.title : typography.body;
+  const space = SPACE_EM * fontSize * fontScale;
+  return (
+    <View
+      accessible={alone}
+      accessibilityLabel={alone ? written.said : undefined}
+      style={[
+        styles[BOXES[look]],
+        share === undefined ? null : placed({ flexGrow: share }),
+      ]}
+    >
+      {written.units.map((unit) => (
+        <UnitView
+          key={unit.id}
+          unit={unit}
+          look={look}
+          space={space}
+          styles={styles}
+        />
+      ))}
+    </View>
+  );
+}

@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
 
+use dotori_connectors::channel::PASSED_FROM_DEFAULT;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
@@ -71,6 +72,10 @@ impl Topic {
         }
     }
 
+    fn in_main(&self) -> bool {
+        matches!(self, Self::Ask(_) | Self::Form(_))
+    }
+
     fn spot(&self) -> Spot {
         match self {
             Self::Ask(id) => Spot::Ask { id: *id },
@@ -81,10 +86,11 @@ impl Topic {
 }
 
 /// The platform notification tag for `topic` inside `chat_topic` (`None` for the default
-/// conversation), which [`parse_tag`] reads back.
+/// conversation), which [`parse_tag`] reads back. A card the default conversation shows whichever
+/// topic it is of names no topic, so pressing its notification opens it there.
 pub(crate) fn tag_for(chat_topic: Option<&str>, topic: &Topic) -> String {
     match chat_topic {
-        Some(chat_topic) if !chat_topic.is_empty() => {
+        Some(chat_topic) if !chat_topic.is_empty() && !topic.in_main() => {
             format!("topic:{chat_topic}:{}", topic.tag())
         }
         _ => topic.tag(),
@@ -120,7 +126,9 @@ pub(crate) enum Change {
 pub(crate) fn read(line: &ToWindow) -> Option<Change> {
     let notice = |topic, title, body| Some(Change::Show(Notice { topic, title, body }));
     match line {
-        ToWindow::Reply { text, .. } => notice(Topic::Reply, identity::name(), plain(text)),
+        ToWindow::Reply { text, files, .. } => {
+            notice(Topic::Reply, identity::name(), said(text, files))
+        }
         ToWindow::ModelFailed { failure, .. } => notice(
             Topic::Reply,
             identity::name(),
@@ -154,12 +162,13 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
             place,
             who,
             text,
+            files,
             ..
         } if channel == crate::topics::TOPIC
-            && crate::topics::is_reply_place(place)
+            && (crate::topics::is_reply_place(place) || place.starts_with(PASSED_FROM_DEFAULT))
             && who == "dotori" =>
         {
-            notice(Topic::Reply, identity::name(), plain(text))
+            notice(Topic::Reply, identity::name(), said(text, files))
         }
         ToWindow::Decided { id, .. } | ToWindow::Lapsed { id } => {
             Some(Change::Withdraw(Topic::Ask(*id)))
@@ -167,6 +176,35 @@ pub(crate) fn read(line: &ToWindow) -> Option<Change> {
         ToWindow::FormClosed { id, .. } => Some(Change::Withdraw(Topic::Form(*id))),
         _ => None,
     }
+}
+
+fn said(text: &str, files: &[String]) -> String {
+    if !text.trim().is_empty() {
+        return plain(text);
+    }
+    let names: Vec<&str> = files
+        .iter()
+        .filter_map(|file| file.rsplit(['/', '\\']).next())
+        .collect();
+    names.join(", ")
+}
+
+fn answers(line: &ToWindow) -> bool {
+    matches!(
+        line,
+        ToWindow::Traffic { channel, place, who, .. }
+            if channel == crate::topics::TOPIC
+                && place.starts_with(PASSED_FROM_DEFAULT)
+                && who == "dotori"
+    )
+}
+
+fn retells(line: &ToWindow) -> bool {
+    matches!(
+        line,
+        ToWindow::Traffic { channel, place, .. }
+            if channel == crate::topics::TOPIC && crate::topics::is_reply_place(place)
+    )
 }
 
 /// `markdown` as plain words on one line, cut to a length a notification holds.
@@ -324,7 +362,12 @@ impl Notices {
         line: &ToWindow,
         topic_watched: bool,
     ) {
-        let key_topic = chat_topic.filter(|t| !t.is_empty()).map(str::to_owned);
+        let key_topic = chat_topic
+            .filter(|topic| !topic.is_empty() && !answers(line))
+            .map(str::to_owned);
+        if key_topic.is_none() && retells(line) {
+            return;
+        }
         match read(line) {
             Some(Change::Show(notice)) if !topic_watched => {
                 self.platform.show(
@@ -353,14 +396,17 @@ impl Notices {
         }
     }
 
-    pub(crate) fn withdraw_watched(&mut self, mut is_watched: impl FnMut(Option<&str>) -> bool) {
+    pub(crate) fn withdraw_watched(
+        &mut self,
+        mut is_watched: impl FnMut(Option<&str>, &Topic) -> bool,
+    ) {
         if self.shown.is_empty() {
             return;
         }
         let drop: Vec<(Option<String>, Topic)> = self
             .shown
             .iter()
-            .filter(|(chat_topic, _)| is_watched(chat_topic.as_deref()))
+            .filter(|(chat_topic, topic)| is_watched(chat_topic.as_deref(), topic))
             .cloned()
             .collect();
         if drop.is_empty() {
@@ -403,7 +449,7 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                 Ok(published) => {
                     if let Ok(line) = serde_json::from_str::<ToWindow>(&published.line) {
                         let topic = published.topic.as_deref();
-                        notices.line_if_unwatched(topic, &line, app.watched_topic(topic));
+                        notices.line_if_unwatched(topic, &line, app.sees(topic, &line));
                     }
                 }
                 Err(RecvError::Lagged(_)) => {}
@@ -414,7 +460,9 @@ pub(crate) async fn follow(app: Arc<AppChannel>, platform: Arc<dyn Platform>) {
                     return;
                 }
                 let _ = *watched.borrow_and_update();
-                notices.withdraw_watched(|topic| app.watched_topic(topic));
+                notices.withdraw_watched(|chat_topic, topic| {
+                    app.watched_topic(chat_topic) || (topic.in_main() && app.watched_topic(None))
+                });
             }
         }
     }
@@ -491,7 +539,7 @@ fn run(app: &Arc<AppChannel>, jobs: &mpsc::Receiver<Job>, logged: &AtomicBool) {
     while let Ok(job) = jobs.recv() {
         if notifier.is_none() && matches!(job, Job::Show { .. }) {
             let clicking = Arc::clone(app);
-            notifier = Notifier::new(APP_ID, "dotori", move |tag| {
+            notifier = Notifier::new(APP_ID, move |tag| {
                 click(&clicking, &tag);
             })
             .inspect_err(|error| failed(logged, error))
@@ -501,7 +549,9 @@ fn run(app: &Arc<AppChannel>, jobs: &mpsc::Receiver<Job>, logged: &AtomicBool) {
             continue;
         };
         let done = match job {
-            Job::Show { tag, title, body } => connected.show(&tag, &title, &body),
+            Job::Show { tag, title, body } => {
+                connected.show(&identity::name(), &tag, &title, &body)
+            }
             Job::Withdraw(tag) => connected.withdraw(&tag),
             Job::WithdrawAll => connected.withdraw_all(),
         };

@@ -9,9 +9,10 @@ use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::away;
 use dotori_link::hex;
-use dotori_link::notice;
 use dotori_link::notice::Preview;
 use dotori_link::notice::Pusher;
+use dotori_link::seal;
+use dotori_link::window::AskedPage;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
@@ -161,6 +162,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             files: Vec::new(),
             text,
             at: 0,
+            before_card: false,
         },
         ToWindow::Traffic {
             channel,
@@ -174,6 +176,8 @@ fn untimed(line: ToWindow) -> ToWindow {
             who,
             text,
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         },
         other => other,
     }
@@ -276,6 +280,8 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             topic: None,
+            files: Vec::new(),
+            before_card: false,
         })
         .await
         .expect("shown");
@@ -287,6 +293,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             files: Vec::new(),
             text: String::from("hi there"),
             at: 0,
+            before_card: false,
         })
     );
     assert_eq!(
@@ -297,6 +304,8 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             who: String::from("Alice"),
             text: String::from("ping"),
             at: 0,
+            files: Vec::new(),
+            before_card: false,
         })
     );
     assert_eq!(
@@ -627,6 +636,7 @@ async fn a_line_keeps_the_time_it_was_first_shown_and_an_old_line_has_none() {
             files: Vec::new(),
             text: String::from("elsewhere"),
             at: 1_700_000_000_000,
+            before_card: false,
         })
     );
     assert_eq!(
@@ -661,6 +671,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
                 files: Vec::new(),
                 text: String::from("answered"),
                 at: 2,
+                before_card: false,
             },
         ],
     );
@@ -681,6 +692,7 @@ async fn lines_from_before_a_start_come_first_and_stay_on_this_pc() {
             files: Vec::new(),
             text: String::from("answered"),
             at: 2,
+            before_card: false,
         })
     );
     assert!(matches!(
@@ -859,6 +871,45 @@ async fn a_window_asks_to_try_again_without_saying_it_to_the_agent() {
 }
 
 #[tokio::test]
+async fn a_window_asks_to_stop_a_job_without_saying_it_to_the_agent() {
+    let (channel, address, mut inbox) = start().await;
+    let mut job_stops = channel.job_stops();
+    let mut window = Window::open(&address).await;
+    let line = serde_json::to_string(&FromWindow::StopJob {
+        id: String::from("job-1"),
+    })
+    .expect("json");
+    assert_eq!(line, r#"{"kind":"stop_job","id":"job-1"}"#);
+    send(&mut window.write, &line).await.expect("sent");
+
+    let id = time::timeout(WAIT, job_stops.recv())
+        .await
+        .expect("in time")
+        .expect("asked");
+    assert_eq!(id, "job-1");
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::Working { busy: false })
+    );
+    assert!(matches!(
+        window.next_raw().await,
+        Some(ToWindow::Live { .. })
+    ));
+    channel.job_stop_failed(String::from("job-1"));
+    assert_eq!(
+        window.next_raw().await,
+        Some(ToWindow::JobStopFailed {
+            id: String::from("job-1"),
+        })
+    );
+    assert!(
+        time::timeout(Duration::from_millis(100), inbox.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn an_ask_to_quit_is_answered_once_dotori_quits_and_never_reaches_the_agent() {
     let (channel, address, mut inbox) = start().await;
     let asked = channel.quit_asked();
@@ -899,6 +950,7 @@ async fn an_ask_to_quit_gets_no_backlog_however_long_it_is() {
             files: Vec::new(),
             text: long.clone(),
             at,
+            before_card: false,
         })
         .collect();
     channel.show_earlier(None, &earlier);
@@ -985,6 +1037,8 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
+            before_card: false,
         }],
     );
     let mut live = Window::open(&address).await;
@@ -1045,6 +1099,8 @@ async fn names_of_places_no_longer_shown_are_let_go() {
             who: String::from("Yuno"),
             text: String::from("hi"),
             at: 1,
+            files: Vec::new(),
+            before_card: false,
         }],
     );
     channel.named(String::from("discord"), String::from("kept"), None);
@@ -1069,6 +1125,7 @@ fn said(text: &str) -> String {
         text: text.to_owned(),
         files: Vec::new(),
         at: 1,
+        before_card: false,
     })
     .expect("json")
 }
@@ -1078,6 +1135,7 @@ fn reply(text: &str) -> Option<ToWindow> {
         text: text.to_owned(),
         files: Vec::new(),
         at: 1,
+        before_card: false,
     })
 }
 
@@ -1111,6 +1169,7 @@ async fn a_backlog_from_another_pc_replaces_what_an_open_window_shows() {
             text: String::from("only here"),
             files: Vec::new(),
             at: 0,
+            before_card: false,
         })
     );
 
@@ -1237,6 +1296,73 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
         .collect();
     assert_eq!(texts, ["there", "here"]);
     assert!(here.own_lines(None).is_empty());
+}
+
+fn owner_said(channel: &AppChannel) -> Vec<String> {
+    channel
+        .backlog(None)
+        .lines
+        .iter()
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(ToWindow::Owner { text, .. }) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn said_as(channel: &AppChannel, id: &str, text: &str) -> Incoming {
+    channel.incoming(
+        Some(id.to_owned()),
+        Content::parse(text).expect("words"),
+        None,
+        None,
+        None,
+    )
+}
+
+#[tokio::test]
+async fn words_said_here_while_no_pc_answers_show_once_on_the_pc_that_answers_next() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+
+    assert!(there.add_lines(None, here.own_lines(None)));
+    there.show_said(&said_as(&there, "m1", "between"), String::from("here"));
+    assert!(!there.add_lines(None, here.own_lines(None)));
+    assert_eq!(owner_said(&there), ["between"]);
+
+    here.answerer_shows(&there.said_here());
+    here.take_backlog("there", there.backlog(None));
+    assert_eq!(owner_said(&here), ["between"]);
+    assert!(here.own_lines(None).is_empty());
+}
+
+#[tokio::test]
+async fn words_the_pc_that_answers_already_shows_are_not_added_under_another_time() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    there.show_said(&said_as(&there, "m1", "twice"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+    here.show_said(&said_as(&here, "m1", "twice"), String::from("here"));
+
+    assert!(!there.add_lines(None, here.own_lines(None)));
+
+    assert_eq!(owner_said(&there), ["twice"]);
+}
+
+#[tokio::test]
+async fn words_another_pcs_backlog_left_out_show_again_once_this_pc_answers() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    here.take_backlog("there", there.backlog(None));
+    assert!(owner_said(&here).is_empty());
+
+    here.answering(true);
+    here.show_own_lines();
+
+    assert_eq!(owner_said(&here), ["between"]);
 }
 
 #[tokio::test]
@@ -1493,6 +1619,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             files: Vec::new(),
             text: String::from("earlier"),
             at: 0,
+            before_card: false,
         })
     );
     let mut desk = Window::open(&home.address).await;
@@ -1502,6 +1629,7 @@ async fn a_phone_joins_with_a_code_and_talks_as_a_window_of_the_pc() {
             files: Vec::new(),
             text: String::from("earlier"),
             at: 0,
+            before_card: false,
         })
     );
 
@@ -1990,6 +2118,8 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
     );
 }
 
+const BREAKS: &str = "breaks";
+
 struct Shelf {
     glance: Glance,
     routines: std::sync::Mutex<RoutineList>,
@@ -2118,6 +2248,7 @@ impl Keeping for Shelf {
             id: String::from("f1"),
             text: String::from("Mina likes tea"),
             learned: String::from("2026-12-01"),
+            subject: String::new(),
         }];
         MemoryList {
             query: query.to_owned(),
@@ -2176,6 +2307,7 @@ impl Keeping for Shelf {
         value: &str,
         _: Option<&str>,
     ) -> SettingsPage {
+        assert_ne!(row, BREAKS);
         SettingsPage {
             part,
             title: String::from("General"),
@@ -2234,7 +2366,8 @@ impl Keeping for Shelf {
         self.vault()
     }
 
-    fn forget_secret(&self, _: &str) -> dotori_link::window::VaultList {
+    fn forget_secret(&self, name: &str) -> dotori_link::window::VaultList {
+        assert_ne!(name, BREAKS);
         self.vault()
     }
 
@@ -2344,6 +2477,7 @@ impl Keeping for Shelf {
     }
 
     fn remove_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
+        assert_ne!(name, BREAKS);
         let mut list = self.connectors();
         list.items.retain(|item| match item {
             dotori_link::window::ConnectorItem::Mcp { name: kept, .. } => kept != name,
@@ -2669,6 +2803,53 @@ async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
 }
 
 #[tokio::test]
+async fn a_phone_hears_which_ask_this_pc_failed_to_answer_and_the_next_one_is_answered() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    let part = SettingsPart::General;
+
+    assert!(window.say(&FromWindow::SetSetting {
+        part,
+        row: String::from(BREAKS),
+        value: String::new(),
+        was: None,
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Settings { part }
+        })
+    );
+    assert!(window.say(&FromWindow::Settings { part }));
+    assert!(matches!(
+        heard(&window).await,
+        Some(ToWindow::SettingsShown { .. })
+    ));
+
+    assert!(window.say(&FromWindow::ForgetSecret {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Vault
+        })
+    );
+    assert!(window.say(&FromWindow::RemoveConnector {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Connectors
+        })
+    );
+}
+
+#[tokio::test]
 async fn a_phone_hears_a_settings_part_at_once_and_again_when_a_slow_answer_changes_it() {
     let home = home_with_phones().await;
     home.channel.keeping(shelf());
@@ -2727,7 +2908,7 @@ async fn a_phone_says_how_it_hears_notices_and_hears_them_until_it_goes() {
     let window = phone.open(&home).await.expect("opened");
     let seat = Seat {
         address: Secret::from("ExponentPushToken[phone]"),
-        seal: notice::new_seal().expect("seal"),
+        seal: seal::new_seal().expect("seal"),
         pusher: Pusher::Google,
     };
     assert!(window.say(&FromWindow::Notices {
@@ -2803,6 +2984,8 @@ fn traffic_from(who: &str) -> Traffic {
         who: who.to_owned(),
         text: String::from("ping"),
         topic: None,
+        files: Vec::new(),
+        before_card: false,
     }
 }
 
@@ -2820,11 +3003,14 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
                 who: String::from("Alice"),
                 text: String::from("before"),
                 at: 1,
+                files: Vec::new(),
+                before_card: false,
             },
             ToWindow::Reply {
                 files: Vec::new(),
                 text: String::from("kept"),
                 at: 2,
+                before_card: false,
             },
         ],
     );
@@ -2838,6 +3024,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
             files: Vec::new(),
             text: String::from("kept"),
             at: 2,
+            before_card: false,
         })
     );
     assert!(matches!(
@@ -2857,6 +3044,7 @@ fn job(id: &str, started: i64, count: u32, ended: bool) -> dotori_link::window::
         ended: ended.then_some(dotori_link::window::JobEnd {
             at: started + 1,
             finished: true,
+            stopped: false,
         }),
     }
 }
@@ -3069,6 +3257,7 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
             text: String::from("오사카 항공권 확인했어요"),
             files: Vec::new(),
             at: 0,
+            before_card: false,
         })
     );
     let Some(ToWindow::Topics { list, .. }) = window.next().await else {
@@ -3221,4 +3410,252 @@ async fn a_phone_hears_connector_icons_and_changes() {
         panic!("expected connectors list after script remove");
     };
     assert_eq!(list.items.len(), 1);
+}
+
+fn travel() -> TopicMeta {
+    TopicMeta {
+        id: String::from("t1"),
+        name: String::from("여행"),
+        created_ms: 100,
+    }
+}
+
+fn from_travel(line: ToWindow) -> ToWindow {
+    ToWindow::From {
+        topic: String::from("t1"),
+        name: String::from("여행"),
+        line: Box::new(line),
+    }
+}
+
+fn asks(id: u64, at: i64) -> ToWindow {
+    ToWindow::Ask {
+        id,
+        tool: String::from("run_shell"),
+        input: String::from("{}"),
+        at,
+        face: None,
+    }
+}
+
+fn says(text: &str, at: i64, before_card: bool) -> ToWindow {
+    ToWindow::Reply {
+        text: text.to_owned(),
+        files: Vec::new(),
+        at,
+        before_card,
+    }
+}
+
+async fn from_others(window: &mut Window, count: usize) -> Vec<ToWindow> {
+    let mut lines = Vec::new();
+    while lines.len() < count {
+        if let line @ ToWindow::From { .. } = window.next().await.expect("a line") {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+#[tokio::test]
+async fn a_topics_card_shows_in_the_default_conversation_after_its_words_and_closes_in_both() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut main = Window::open(&address).await;
+    let mut topic = Window::open(&address).await;
+    let open = serde_json::to_string(&FromWindow::OpenTopic {
+        topic: Some(String::from("t1")),
+    })
+    .expect("json");
+    send(&mut topic.write, &open).await.expect("sent");
+    while !matches!(topic.next().await, Some(ToWindow::Topic { .. })) {}
+
+    channel
+        .deliver(
+            place_of_topic(Some("t1")),
+            Content::parse("Nothing to ask yet").expect("words"),
+        )
+        .await
+        .expect("delivered");
+    channel
+        .deliver_before_card(
+            place_of_topic(Some("t1")),
+            Content::parse("Two flights fit, so I ask before booking").expect("words"),
+        )
+        .await
+        .expect("delivered");
+    channel.ask(
+        Some("t1"),
+        7,
+        String::from("book"),
+        String::from("{}"),
+        AskFace {
+            title: String::from("Book"),
+            rows: Vec::new(),
+            cut: false,
+            answerable: true,
+        },
+    );
+    channel.lapsed(None, 7);
+
+    let lines = from_others(&mut main, 3).await;
+    assert!(matches!(
+        lines.as_slice(),
+        [
+            ToWindow::From { topic, name, line: words },
+            ToWindow::From { line: card, .. },
+            ToWindow::From { line: over, .. },
+        ] if topic == "t1" && name == "여행"
+            && matches!(words.as_ref(), ToWindow::Reply { text, before_card: true, .. }
+                if text == "Two flights fit, so I ask before booking")
+            && matches!(card.as_ref(), ToWindow::Ask { id: 7, .. })
+            && matches!(over.as_ref(), ToWindow::Lapsed { id: 7 })
+    ));
+    loop {
+        match topic.next().await.expect("a line") {
+            ToWindow::Lapsed { id } => break assert_eq!(id, 7),
+            ToWindow::From { .. } => panic!("the topic shows its own lines as they are"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_window_opened_later_finds_each_waiting_card_of_a_topic_where_it_was_shown() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let settled = ToWindow::Decided { id: 1, ok: true };
+    channel.show_earlier(
+        Some("t1"),
+        &[
+            asks(1, 10),
+            settled,
+            asks(2, 20),
+            says("Is this the right hotel?", 110, false),
+            asks(3, 120),
+            ToWindow::Decided { id: 3, ok: false },
+            says("Done", 125, false),
+        ],
+    );
+    channel.show_earlier(None, &[says("one", 100, false), says("two", 130, false)]);
+
+    let mut window = Window::open(&address).await;
+    let mut lines = Vec::new();
+    while lines.len() < 6 {
+        if let line @ (ToWindow::From { .. } | ToWindow::Reply { .. }) =
+            window.next().await.expect("a line")
+        {
+            lines.push(line);
+        }
+    }
+    assert_eq!(
+        lines,
+        [
+            from_travel(asks(2, 20)),
+            says("one", 100, false),
+            from_travel(says("Is this the right hotel?", 110, false)),
+            from_travel(asks(3, 120)),
+            from_travel(ToWindow::Decided { id: 3, ok: false }),
+            says("two", 130, false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_topic_that_goes_on_takes_its_failure_out_of_the_default_conversation() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut window = Window::open(&address).await;
+    channel.failed(Some("t1"), Failure::Busy, String::from("busy"), None);
+    channel
+        .deliver(
+            place_of_topic(Some("t1")),
+            Content::parse("Here again").expect("words"),
+        )
+        .await
+        .expect("delivered");
+
+    let lines = from_others(&mut window, 2).await;
+    assert!(matches!(&lines[0], ToWindow::From { line, .. }
+        if matches!(line.as_ref(), ToWindow::ModelFailed { .. })));
+    assert_eq!(lines[1], from_travel(ToWindow::Retried));
+}
+
+#[tokio::test]
+async fn a_card_seen_in_the_default_conversation_leaves_no_dot_on_its_topic() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut window = Window::open(&address).await;
+    say_watched(&mut window, true).await;
+    let mut watched = channel.watched();
+    becomes(&mut watched, true).await;
+    channel.hub.publish(Some(String::from("t1")), &asks(7, 1));
+    assert!(
+        !channel
+            .hub
+            .topics_state()
+            .unread
+            .contains(&Some(String::from("t1")))
+    );
+
+    say_watched(&mut window, false).await;
+    becomes(&mut watched, false).await;
+    channel.hub.publish(Some(String::from("t1")), &asks(8, 2));
+    assert!(
+        channel
+            .hub
+            .topics_state()
+            .unread
+            .contains(&Some(String::from("t1")))
+    );
+}
+
+fn answers_the_default(text: &str, at: i64) -> ToWindow {
+    ToWindow::Traffic {
+        channel: String::from("topic"),
+        place: String::from("req:default:t1:1"),
+        who: String::from("dotori"),
+        text: text.to_owned(),
+        at,
+        files: Vec::new(),
+        before_card: false,
+    }
+}
+
+#[tokio::test]
+async fn a_topics_answer_shows_in_the_default_conversation_without_being_told_again() {
+    let (channel, address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    let mut main = Window::open(&address).await;
+    let topic = Some(String::from("t1"));
+    let answer = answers_the_default("비행기를 예약했어요", 1);
+    channel.hub.publish(topic.clone(), &answer);
+    channel
+        .hub
+        .publish(topic.clone(), &says("따로 한 말", 2, false));
+    channel.hub.publish(topic, &asks(7, 3));
+
+    let expected = [
+        from_travel(answer),
+        from_travel(says("따로 한 말", 2, false)),
+        from_travel(asks(7, 3)),
+    ];
+    assert_eq!(from_others(&mut main, 3).await, expected);
+
+    let mut later = Window::open(&address).await;
+    assert_eq!(from_others(&mut later, 3).await, expected);
+}
+
+#[tokio::test]
+async fn an_answer_nobody_saw_leaves_its_dot_on_the_default_conversation() {
+    let (channel, _address, _inbox) = start().await;
+    channel.set_topics(vec![travel()]);
+    channel.hub.publish(
+        Some(String::from("t1")),
+        &answers_the_default("비행기를 예약했어요", 1),
+    );
+
+    let state = channel.hub.topics_state();
+    assert!(state.unread.contains(&None));
+    assert!(!state.unread.contains(&Some(String::from("t1"))));
 }

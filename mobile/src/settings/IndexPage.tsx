@@ -110,8 +110,9 @@ function chosenOf(row: SettingsRow | undefined): string {
   if (row?.value.kind !== "choice") {
     return "";
   }
-  const { chosen, options, blank } = row.value;
-  return options.find((option) => option.id === chosen)?.label ?? blank;
+  const { chosen, options, blank, longest } = row.value;
+  const typed = longest === null || chosen === "" ? blank : chosen;
+  return options.find((option) => option.id === chosen)?.label ?? typed;
 }
 
 function modelOf(page: SettingsPage | null): string {

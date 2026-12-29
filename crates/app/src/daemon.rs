@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::time;
 
@@ -52,6 +53,7 @@ use crate::channel_states;
 use crate::check_tools::CheckToolbox;
 use crate::check_tools::DaemonCheckToolbox;
 use crate::confirm::Asking;
+use crate::confirm::Book;
 use crate::confirm::DecisionChannel;
 use crate::confirm::Guarded;
 use crate::confirm::Waits;
@@ -67,9 +69,9 @@ use crate::extraction::Timing;
 use crate::extraction::Watched;
 use crate::first_run;
 use crate::first_run::FirstRun;
-use crate::first_run::Step;
 use crate::fleet::Fleet;
 use crate::fleet::Listed;
+use crate::forget;
 use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
@@ -95,14 +97,17 @@ use crate::main_session::MAIN_JOB;
 use crate::main_session::Route;
 use crate::main_session::gained;
 use crate::main_session::lost;
+use crate::main_tools::CardAnswers;
 use crate::main_tools::ConnectorTools;
 use crate::main_tools::MainModel;
 use crate::main_tools::MainTools;
 use crate::memory_search;
 use crate::notices;
+use crate::outbound::Outbound;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
+use crate::peers::Links;
 use crate::permits::Permits;
 use crate::recall;
 use crate::recall::Recall;
@@ -120,7 +125,9 @@ use crate::script_connectors::ScriptConnectors;
 use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
+use crate::settings_copies;
 use crate::settings_copies::SettingsCopies;
+use crate::silent_ends::SilentEnds;
 use crate::site_skills;
 use crate::site_skills::SiteSkills;
 use crate::skill_tools;
@@ -154,6 +161,7 @@ const TOOL_TIMEOUT: Duration = SHELL_LIMIT
 const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
+const LEARNED_KEPT: Duration = Duration::from_secs(2);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
@@ -203,15 +211,19 @@ pub(crate) async fn serve(
     let usage = Usage::of(&home);
     let meter = Some(Arc::new(usage::Counting(Arc::clone(&usage))) as Arc<dyn Meter>);
     let here = peers::name(&settings);
-    let peers = peers::start(&home, &settings).await.map(|(hub, heard)| {
-        let rest = take_shared(
-            heard,
-            store.clone(),
-            Arc::clone(&settings_copies),
-            Arc::clone(&vault),
-        );
-        (hub, rest)
-    });
+    let links = Links::new()?;
+    let peers = peers::start(&home, &settings, &links.handle())
+        .await
+        .map(|(hub, heard)| {
+            let rest = take_shared(
+                &links.handle(),
+                heard,
+                store.clone(),
+                Arc::clone(&settings_copies),
+                Arc::clone(&vault),
+            );
+            (hub, rest)
+        });
     let (persona, mut told) = tokio::sync::watch::channel(identity::persona());
     let _following = Following(tokio::spawn(follow_settings(
         home.clone(),
@@ -309,11 +321,15 @@ pub(crate) async fn serve(
         Reach::here(Some(home.private())),
         home.work(),
     ));
+    let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
+    let topics = Topics::of(&home);
+    let silent_ends = Arc::new(SilentEnds::default());
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions,
         skills: Arc::clone(&skills),
+        topics: Arc::clone(&topics),
         recall: Arc::new(Recall::new(
             recall::nearest(Arc::clone(&memory)),
             recall::ready(Arc::clone(&memory)),
@@ -323,6 +339,8 @@ pub(crate) async fn serve(
         fleet: Arc::clone(&fleet),
         heed: desktops.heed(),
         judge: Arc::clone(&judge),
+        silent_ends: Arc::clone(&silent_ends),
+        outbound: Arc::clone(&outbound),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -338,7 +356,6 @@ pub(crate) async fn serve(
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
-    let topics = Topics::of(&home);
     let script_connectors = ScriptConnectors::of(&home);
     let _script_watch = Following(Arc::clone(&script_connectors).watch());
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
@@ -364,6 +381,7 @@ pub(crate) async fn serve(
     }
     app.on_pc(here.clone());
     let app = Arc::new(app);
+    tokio::spawn(silent_ends.show(app.working_changes(), Arc::clone(&app)));
     delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());
     let telling = Arc::clone(&app);
@@ -440,7 +458,7 @@ pub(crate) async fn serve(
         Arc::clone(&app),
         Arc::clone(&rooms),
     );
-    asking.judged_by(judge);
+    asking.judged_by(Arc::clone(&judge));
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -462,6 +480,7 @@ pub(crate) async fn serve(
         build_sub_sessions(&settings),
         Arc::clone(&fleet),
     ));
+    sub_sessions.checked_by(Arc::clone(&outbound));
     let checks: Arc<dyn CheckToolbox> = Arc::new(DaemonCheckToolbox {
         asking: Arc::clone(&asking),
         desktops: Arc::clone(&desktops),
@@ -581,7 +600,8 @@ pub(crate) async fn serve(
             },
         )
     };
-    let toolbox: Arc<dyn Toolbox> = Arc::new(MainTools {
+    let kept = records.clone();
+    let main_tools = Arc::new(MainTools {
         turn: Arc::clone(&turn),
         memory: Arc::clone(&memory),
         store: records.clone(),
@@ -598,8 +618,15 @@ pub(crate) async fn serve(
             app: Arc::clone(&app),
             record_folder: home.record(),
             routines: Arc::clone(&routines),
-            turn,
+            turn: Arc::clone(&turn),
             deliver: topic_deliver,
+        })),
+        cards: Some(Arc::new(CardAnswers {
+            asking: Arc::clone(&asking),
+            topics: Arc::clone(&topics),
+            judge,
+            turn,
+            app: Arc::clone(&app),
         })),
         connectors: Some(Arc::new(ConnectorTools {
             connectors: Arc::clone(&script_connectors),
@@ -631,9 +658,13 @@ pub(crate) async fn serve(
             web: Arc::clone(&web),
         }),
     });
+    let toolbox: Arc<dyn Toolbox> = Arc::clone(&main_tools) as Arc<dyn Toolbox>;
     match records.load().await {
         Ok(earlier) => {
-            for (topic, lines) in history::lines_by_topic(&earlier) {
+            for (topic, mut lines) in history::lines_by_topic(&earlier) {
+                for line in &mut lines {
+                    history::with_words(line, &kept, &memory).await;
+                }
                 app.show_earlier(topic.as_deref(), &lines);
             }
         }
@@ -650,7 +681,8 @@ pub(crate) async fn serve(
         slots.all(),
         room_names::Timing::DEFAULT,
     ));
-    let (records, linked, heard) = link(peers, records, &app, &main_keeper, &store);
+    let (records, linked, heard) =
+        link(peers, records, &app, &main_keeper, &store, &links.handle());
     let records: Arc<dyn RecordStore> = Arc::new(Watched {
         store: records,
         activity: Arc::clone(&activity),
@@ -666,10 +698,50 @@ pub(crate) async fn serve(
     let (screen_door, screen_way) =
         dotori_link::door::open(Name::Screen).map_err(|error| error.to_string())?;
     tokio::spawn(Arc::clone(&screen).serve(screen_way.admit().map_err(|error| error.to_string())?));
+    asking.keep_in(Book {
+        store: kept.clone(),
+        records: Arc::clone(&records),
+        pc: linked.as_ref().map(|linked| linked.own.clone()),
+        main: {
+            let linked = linked.clone();
+            Box::new(move || linked.as_ref().is_none_or(Linked::runs_main))
+        },
+        reached: {
+            let linked = linked.clone();
+            Box::new(move |pc| {
+                linked
+                    .as_ref()
+                    .is_some_and(|linked| linked.hub.linked().iter().any(|(key, _)| key == pc))
+            })
+        },
+        outcomes: outcomes.clone(),
+        forms: Arc::clone(&forms),
+        runs: {
+            let main_tools = Arc::downgrade(&main_tools);
+            Box::new(move |by, topic| {
+                let main_tools = main_tools.upgrade();
+                Box::pin(async move { main_tools?.allowed(&by, topic.as_deref()).await })
+            })
+        },
+        connector: {
+            let (settings, scripts) = (home.settings(), Arc::clone(&script_connectors));
+            Arc::new(move |tool| live::connector_of(&settings, &scripts, tool))
+        },
+        words: {
+            let memory = Arc::clone(&memory);
+            Box::new(move |call| {
+                let (store, memory) = (kept.clone(), Arc::clone(&memory));
+                Box::pin(async move { forget::with_words(&store, &memory, call).await })
+            })
+        },
+    });
+    let (fill_tx, fills) = mpsc::unbounded_channel();
+    tokio::spawn(asked::pass_fills(app.fills(), fill_tx.clone()));
     tokio::spawn(asked::fill_forms(
-        app.fills(),
+        fills,
         Arc::clone(&forms),
         linked.clone(),
+        asked::Takes::new(&asking, linked.as_ref()),
     ));
     {
         let linked = linked.clone();
@@ -743,6 +815,22 @@ pub(crate) async fn serve(
     let route = Route::new(linked.clone(), here);
     route.heeded_by(desktops.heed());
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
+    {
+        let mut job_stops = app.job_stops();
+        let handoff = Arc::clone(&handoff);
+        let app = Arc::clone(&app);
+        tokio::spawn(async move {
+            while let Some(id) = job_stops.recv().await {
+                let handoff = Arc::clone(&handoff);
+                let app = Arc::clone(&app);
+                tokio::spawn(async move {
+                    if handoff.stop(&id).await.is_err() {
+                        app.job_stop_failed(id);
+                    }
+                });
+            }
+        });
+    }
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
     permits.bind(Arc::clone(&asking), linked.clone());
@@ -755,6 +843,9 @@ pub(crate) async fn serve(
     if let Some((_, copies)) = &heard {
         let _ = forget_copies.set(Arc::clone(copies));
         tokio::spawn(hearing::drop_forgotten(Arc::clone(copies), memory));
+        let (handoff, arrivals) = (Arc::clone(&handoff), copies.arrivals());
+        let asking = Arc::clone(&asking);
+        tokio::spawn(async move { handoff.show_late(arrivals, &asking).await });
     }
     if let (Some(linked), Some((heard, copies))) = (linked.clone(), heard) {
         let app = Arc::clone(&app);
@@ -797,7 +888,7 @@ pub(crate) async fn serve(
                 sub_sessions: Arc::clone(&sub_sessions),
                 permits: Arc::clone(&permits),
                 decisions: decide_tx,
-                forms: Arc::clone(&forms),
+                fills: fill_tx,
                 handoff: Arc::clone(&handoff),
                 delegated: Arc::clone(&delegated),
                 settings_copies,
@@ -838,11 +929,15 @@ pub(crate) async fn serve(
         ));
     }
     if let Some(linked) = linked.clone() {
+        tokio::spawn(crate::confirm::pass_on(Arc::clone(&asking), linked));
+    }
+    if let Some(linked) = linked.clone() {
         let app = Arc::clone(&app);
         let holder = linked.keeper.watch(BROWSER_JOB);
         tokio::spawn(jobs::show_browser_holder(linked, holder, app));
     }
     let turn = Turn {
+        outbound,
         app: Arc::clone(&app),
         route: Arc::clone(&route),
         rooms: Arc::clone(&rooms),
@@ -862,6 +957,7 @@ pub(crate) async fn serve(
         toolbox: Arc::clone(&toolbox),
         topics: Arc::clone(&topics),
         sub_sessions: Arc::clone(&sub_sessions),
+        handoff: Arc::clone(&handoff),
         linked: linked.clone(),
     };
     let config = AgentConfig {
@@ -893,14 +989,15 @@ pub(crate) async fn serve(
             }
         }
         let ports = turn.ports().await;
-        asking.lapse_waiting();
         desktops.forget_allowed();
+        asking.restore().await;
         let own = linked.as_ref().map(|linked| linked.own.clone());
         let agent = Agent::spawn_continuing(config.clone(), ports, handoff.running(), own)
             .await
             .map_err(|error| error.to_string())?;
         handoff.serve(Some(agent.returns()));
         route.retries_to(agent.retries());
+        route.takeovers_to(agent.takeovers()).await;
         *forget_agent.lock().expect("unpoisoned") = Some(agent.forgets());
         if linked.is_some() {
             eprintln!("dotori: this PC runs the assistant now");
@@ -920,12 +1017,27 @@ pub(crate) async fn serve(
                 agent.shutdown().await;
                 handoff.stop_all();
             }
-            Ended::Lost => agent.hand_off().await,
+            Ended::Lost => {
+                route.leave(agent.hand_off().await).await;
+                if let Some(linked) = &linked {
+                    main_session::ask_backlog(linked, &app);
+                }
+            }
         }
-        asking.lapse_waiting();
+        asking.let_go();
+        for outcome in decision.unheard().await {
+            asking.keep_outcome(&outcome).await;
+        }
         desktops.forget_allowed();
         match ended {
-            Ended::Stopped(stopped) => break stopped,
+            Ended::Stopped(stopped) => {
+                if let Some(linked) = &linked
+                    && let Some((next, _)) = linked.hub.linked().into_iter().next()
+                {
+                    asking.pass_on(&next).await;
+                }
+                break stopped;
+            }
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
@@ -937,7 +1049,10 @@ pub(crate) async fn serve(
     }
     if let Some(linked) = &linked {
         linked.keeper.release_all();
-        time::sleep(RELEASE_SENT).await;
+        let _ = tokio::join!(
+            time::sleep(RELEASE_SENT),
+            time::timeout(LEARNED_KEPT, linked.hub.keep_learned())
+        );
     }
     stopped
 }
@@ -1011,7 +1126,10 @@ async fn model_when_set_up(
                 return Ok(Keyed::Ready(Box::new(settings), live::unbuilt(&missing)));
             }
             (Err(_), FirstRun::Unbegun) => {
-                first_run::write(&store, FirstRun::At(Step::Welcome))?;
+                first_run::begin(&store)?;
+                if !first_run::walking(&store) {
+                    continue;
+                }
             }
             _ => {}
         }
@@ -1033,22 +1151,36 @@ async fn model_when_set_up(
 }
 
 fn take_shared(
+    links: &Handle,
     mut heard: mpsc::UnboundedReceiver<Heard>,
     store: PcStore,
     settings: Arc<SettingsCopies>,
     vault: Arc<Vault>,
 ) -> mpsc::UnboundedReceiver<Heard> {
     let (rest, passed) = mpsc::unbounded_channel();
+    let (shared, mut sharing) = mpsc::unbounded_channel::<Heard>();
+    let known = store.clone();
     tokio::spawn(async move {
+        while let Some(heard) = sharing.recv().await {
+            let joining = first_run::read(&known) != FirstRun::Done;
+            settings.take_heard(&heard, joining);
+        }
+    });
+    links.spawn(async move {
+        let mut serving = false;
         while let Some(heard) = heard.recv().await {
-            let first_run = first_run::read(&store);
-            let joining = first_run != FirstRun::Done;
-            if settings.take_heard(&heard, joining) || vault::take_heard(&vault, &heard) {
+            if settings_copies::shares(&heard) {
+                let _ = shared.send(heard);
                 continue;
             }
-            let serving = matches!(first_run, FirstRun::Joined | FirstRun::Done);
-            if !serving && lease_talk(&heard) {
+            if vault::take_heard(&vault, &heard) {
                 continue;
+            }
+            if !serving && lease_talk(&heard) {
+                serving = matches!(first_run::read(&store), FirstRun::Joined | FirstRun::Done);
+                if !serving {
+                    continue;
+                }
             }
             if rest.send(heard).is_err() {
                 return;
@@ -1074,18 +1206,34 @@ fn link(
     app: &Arc<AppChannel>,
     kept: &OnceLock<Arc<Keeper>>,
     store: &PcStore,
+    links: &Handle,
 ) -> (Arc<dyn RecordStore>, Option<Linked>, Option<Hearing>) {
-    let Some((hub, heard)) = peers else {
+    let Some((hub, mut heard)) = peers else {
         return (Arc::new(records), None, None);
     };
     let own = hub.own().to_owned();
     let copies = Copies::start(Arc::clone(&hub), records.clone());
-    let keeper = Keeper::start_paced(
-        Arc::clone(&hub),
-        own.clone(),
-        &[BROWSER_JOB],
-        crate::peers::lease_pace(),
-    );
+    let keeper = {
+        let _on = links.enter();
+        Keeper::start_paced(
+            Arc::clone(&hub),
+            own.clone(),
+            &[BROWSER_JOB],
+            crate::peers::lease_pace(),
+        )
+    };
+    let (rest, passed) = mpsc::unbounded_channel();
+    {
+        let keeper = Arc::clone(&keeper);
+        links.spawn(async move {
+            while let Some(heard) = heard.recv().await {
+                keeper.hear(&heard);
+                if rest.send(heard).is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let _ = kept.set(Arc::clone(&keeper));
     if first_run::read(store) != FirstRun::Joined {
         keeper.want(MAIN_JOB, true);
@@ -1103,7 +1251,7 @@ fn link(
             copies: Arc::clone(&copies),
         }),
         Some(linked),
-        Some((heard, copies)),
+        Some((passed, copies)),
     )
 }
 

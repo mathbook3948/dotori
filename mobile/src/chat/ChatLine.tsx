@@ -10,9 +10,16 @@ import {
   GestureDetector,
   useLongPressGesture,
 } from "react-native-gesture-handler";
-import type { Line, Quote, Room, SentFile, TopicInfo } from "../link/link";
+import type {
+  From,
+  Line,
+  Quote,
+  Room,
+  SentFile,
+  TopicInfo,
+} from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
-import { OriginHead } from "./OriginHead";
+import { OriginHead, TopicHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
@@ -25,6 +32,7 @@ import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
 import { STAY_STILL } from "./pull";
 import { seenAmong } from "./pictures";
+import { isOneLine } from "./drawn";
 import { quotable } from "./quote";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
@@ -55,11 +63,13 @@ function lineSummary(
           assistantName,
         );
   const by =
-    head !== null
-      ? headSaid(head)
-      : line.speaker === "owner"
-        ? words.me
-        : assistantName;
+    line.from !== undefined
+      ? line.from.name
+      : head !== null
+        ? headSaid(head)
+        : line.speaker === "owner"
+          ? words.me
+          : assistantName;
   const what = [line.text, ...line.files.map((file) => file.name)]
     .filter((part) => part !== "")
     .join(", ");
@@ -70,11 +80,13 @@ function LineContent({
   ref,
   line,
   head,
+  from,
   pictures,
   styles,
   scheme,
   onQuote,
 }: {
+  readonly from: From | null;
   readonly ref: Ref<ComponentRef<typeof View>>;
   readonly line: Line;
   readonly head: Head | null;
@@ -84,11 +96,18 @@ function LineContent({
   readonly onQuote: (quote: Quote) => void;
 }) {
   const blank = line.text.trim() === "";
+  const whole = !blank && line.speaker !== "owner" && !isOneLine(line.blocks);
 
   return (
     <View
-      style={line.speaker === "owner" ? styles.ownerSide : styles.assistantSide}
+      style={[
+        line.speaker === "owner" ? styles.ownerSide : styles.assistantSide,
+        whole ? styles.assistantWhole : null,
+      ]}
     >
+      {from === null ? null : (
+        <TopicHead from={from} styles={styles} scheme={scheme} />
+      )}
       {line.origin === null || head === null ? null : (
         <OriginHead
           origin={line.origin}
@@ -121,15 +140,16 @@ function LineContent({
       )}
       <View
         ref={ref}
-        style={
+        style={[
           blank
             ? styles.noBubble
             : line.speaker === "owner"
               ? styles.ownerBubble
-              : styles.assistantBubble
-        }
+              : styles.assistantBubble,
+          whole ? styles.assistantWhole : null,
+        ]}
       >
-        {blank ? null : <Said line={line} styles={styles} />}
+        {blank ? null : <Said line={line} alone={false} styles={styles} />}
       </View>
     </View>
   );
@@ -143,6 +163,7 @@ export function ChatLine({
   pictures,
   rooms,
   flash,
+  from = null,
   still = false,
   onQuote = unquoted,
   onHold = unheld,
@@ -154,6 +175,7 @@ export function ChatLine({
   readonly day: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly from?: From | null;
   readonly still?: boolean;
   readonly onQuote?: (quote: Quote) => void;
   readonly onHold?: (line: Line, frame: Frame, touch: Point) => void;
@@ -212,6 +234,7 @@ export function ChatLine({
             ref={bubble}
             line={line}
             head={head}
+            from={from}
             pictures={pictures}
             styles={styles}
             scheme={scheme}

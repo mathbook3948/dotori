@@ -244,6 +244,11 @@ pub(crate) struct SettingsCopies {
     settings: PathBuf,
 }
 
+/// Whether `heard` carries another PC's settings.
+pub(crate) fn shares(heard: &Heard) -> bool {
+    heard.message.get("kind").and_then(Value::as_str) == Some("settings")
+}
+
 impl SettingsCopies {
     pub(crate) fn new(settings: PathBuf) -> Self {
         Self { settings }
@@ -367,7 +372,7 @@ impl SettingsCopies {
     /// was. A part or a connector dated more than a day ahead is left out, and the rest is
     /// taken.
     pub(crate) fn take_heard(&self, heard: &Heard, joining: bool) -> bool {
-        if heard.message.get("kind").and_then(Value::as_str) != Some("settings") {
+        if !shares(heard) {
             return false;
         }
         let times = heard

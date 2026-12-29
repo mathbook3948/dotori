@@ -50,16 +50,15 @@ impl ChatView {
     }
 
     pub(super) fn reveal_loaded(&mut self, at: Spot, cx: &mut Context<Self>) {
-        let card =
-            match at {
-                Spot::Ask { id } => self.lines.iter().position(
-                    |line| matches!(line, ToWindow::Ask { id: shown, .. } if *shown == id),
-                ),
-                Spot::Form { id } => self.lines.iter().position(
-                    |line| matches!(line, ToWindow::Form { id: shown, .. } if *shown == id),
-                ),
-                Spot::End => None,
-            };
+        let card = match at {
+            Spot::Ask { id } => self.lines.iter().position(
+                |line| matches!(line.itself(), ToWindow::Ask { id: shown, .. } if *shown == id),
+            ),
+            Spot::Form { id } => self.lines.iter().position(
+                |line| matches!(line.itself(), ToWindow::Form { id: shown, .. } if *shown == id),
+            ),
+            Spot::End => None,
+        };
         match card {
             Some(n) => {
                 self.scroll.hold(self.lines.len(), self.card.kind.is_some());

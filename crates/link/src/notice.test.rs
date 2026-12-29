@@ -1,4 +1,8 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use super::*;
+use crate::seal::new_seal;
 
 fn preview() -> Preview {
     Preview {

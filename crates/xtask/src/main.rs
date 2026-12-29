@@ -14,6 +14,7 @@ mod formats_kept;
 mod hooks;
 mod mobile_scope;
 mod publish;
+mod race;
 mod requeue;
 mod root_entries;
 mod secret_words;
@@ -52,12 +53,14 @@ fn main() -> ExitCode {
         "mobile-scope" => mobile_scope::run(&workspace_root, args.get(2..).unwrap_or(&[])),
         "publish" => publish::run(&workspace_root),
         "caches" => caches::run(),
+        "race" => race::run(args.get(2..).unwrap_or(&[])),
+        "race-stop" => race::stop_run(),
         "requeue" => requeue::run(args.get(2).cloned()),
         "starved" => requeue::starved_run(args.get(2).cloned()),
         "release-run" => publish::check_source(args.get(2).cloned()),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|requeue <run id>|starved <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|race <label>...|race-stop|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }

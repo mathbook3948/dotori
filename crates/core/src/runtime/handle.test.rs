@@ -2,6 +2,7 @@ use std::future;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -11,9 +12,11 @@ use tokio::runtime;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::time;
+use tokio::time::Instant;
 
 use super::*;
 use crate::BoxFuture;
+use crate::agent::CUT_OFF_CALL;
 use crate::carried::Room;
 use crate::channel::Channel;
 use crate::conversation::Action;
@@ -48,12 +51,15 @@ use crate::runtime::fakes::channel_id;
 use crate::runtime::fakes::incoming;
 use crate::runtime::fakes::next;
 use crate::runtime::fakes::ports;
+use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
 use crate::tool::ToolOutput;
+use crate::tool::ToolSpec;
+use crate::tool::Toolbox;
 
 type ModelFn =
     Box<dyn Fn(ModelRequest) -> BoxFuture<'static, Result<ModelReply, ModelError>> + Send + Sync>;
@@ -466,6 +472,7 @@ fn panicking_sub_session_is_reported_as_failed() {
                 assert!(detail.contains("runner crashed"), "{detail}")
             }
             SubSessionOutcome::Finished(text) => panic!("expected a failure, got {text}"),
+            SubSessionOutcome::Stopped(text) => panic!("expected a failure, got stopped: {text}"),
         }
         agent.shutdown().await;
     });
@@ -704,6 +711,102 @@ fn shutdown_waits_for_a_running_tool() {
             .await
             .expect("shutdown finished")
             .expect("shutdown did not panic");
+    });
+}
+
+struct AsksFirst(mpsc::UnboundedSender<()>);
+
+impl Toolbox for AsksFirst {
+    fn specs(&self) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn waits_for_owner(&self, _: &ToolCall) -> bool {
+        true
+    }
+
+    fn holds_words(&self, _: &ToolCall) -> bool {
+        true
+    }
+
+    fn run(&self, _: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        let _ = self.0.send(());
+        Box::pin(async { Ok(ToolOutput::from("asked")) })
+    }
+}
+
+#[test]
+fn a_card_shows_only_once_the_words_before_it_are_delivered() {
+    block_on(async {
+        let (app, mut probe) = FakeChannel::slow("app", Duration::from_millis(100));
+        let (carded, mut card) = mpsc::unbounded_channel();
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(model(|request| ModelReply {
+            actions: vec![
+                Action::Say {
+                    thread: last_heard(&request),
+                    content: Content::parse("I need this to go on").expect("words"),
+                    privately: false,
+                },
+                tool_call(),
+            ],
+            trace: None,
+            unsent: None,
+        }));
+        ports.toolbox = Arc::new(AsksFirst(carded));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("valid");
+
+        owner_says(&probe, "m1", "go on");
+        next(&mut card).await;
+
+        let (_, words) = probe.delivered.try_recv().expect("the words went first");
+        assert_eq!(words, "I need this to go on");
+        agent.shutdown().await;
+    });
+}
+
+#[test]
+fn words_that_never_arrive_hold_up_only_the_card_right_after_them() {
+    block_on(async {
+        time::pause();
+        let (app, probe) = FakeChannel::slow("app", Duration::from_secs(3600));
+        let (carded, mut card) = mpsc::unbounded_channel();
+        let spoke = AtomicBool::new(false);
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(model(move |request| {
+            let mut actions = vec![tool_call()];
+            if !spoke.swap(true, Ordering::SeqCst) {
+                actions.insert(
+                    0,
+                    Action::Say {
+                        thread: last_heard(&request),
+                        content: Content::parse("I need this to go on").expect("words"),
+                        privately: false,
+                    },
+                );
+            }
+            ModelReply {
+                actions,
+                trace: None,
+                unsent: None,
+            }
+        }));
+        ports.toolbox = Arc::new(AsksFirst(carded));
+        let _agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("valid");
+
+        owner_says(&probe, "m1", "go on");
+        let asked = Instant::now();
+        card.recv().await.expect("the first card");
+        assert!(asked.elapsed() >= Duration::from_secs(5));
+
+        owner_says(&probe, "m2", "and the next one");
+        let asked = Instant::now();
+        card.recv().await.expect("the second card");
+        assert!(asked.elapsed() < Duration::from_secs(5));
     });
 }
 
@@ -1082,11 +1185,9 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
         let error = tool_result(&request)
             .expect("tool result")
             .expect_err("stopped");
-        assert!(error.detail.contains("restart"), "{}", error.detail);
+        assert_eq!(error.detail, CUT_OFF_CALL);
         match sub_session_outcome(&request) {
-            Some(SubSessionOutcome::Failed(detail)) => {
-                assert!(detail.contains("restart"), "{detail}")
-            }
+            Some(SubSessionOutcome::Failed(detail)) => assert_eq!(detail, CUT_OFF),
             other => panic!("expected a stopped sub-session, got {other:?}"),
         }
         agent.shutdown().await;
@@ -1100,7 +1201,7 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
 }
 
 #[test]
-fn work_another_pc_started_is_left_for_that_pc_to_close() {
+fn a_job_another_pc_started_is_left_open_and_the_calls_of_its_last_reply_are_told_as_unknown() {
     block_on(async {
         let research = SubSessionSpec {
             title: String::from("research"),
@@ -1138,16 +1239,79 @@ fn work_another_pc_started_is_left_for_that_pc_to_close() {
         owner_says(&probe, "m1", "where were we?");
 
         let request = next(&mut asked).await;
-        assert!(tool_result(&request).is_none());
+        assert_eq!(
+            tool_result(&request)
+                .expect("told")
+                .expect_err("unknown")
+                .detail,
+            CUT_OFF_CALL
+        );
         assert!(sub_session_outcome(&request).is_none());
         agent.shutdown().await;
         assert!(
-            !stored(&store).iter().any(|entry| matches!(
-                entry,
-                Entry::ToolReturned { .. } | Entry::SubSessionReturned { .. }
-            )),
-            "nothing is closed for the other PC"
+            !stored(&store)
+                .iter()
+                .any(|entry| matches!(entry, Entry::SubSessionReturned { .. })),
+            "the other PC still runs the job"
         );
+    });
+}
+
+#[test]
+fn a_call_runs_only_once_the_record_holds_it() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        let (app, probe) = FakeChannel::new("app");
+        let (seen_tx, mut seen) = mpsc::unbounded_channel();
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(tool_then_report(seen_tx));
+        ports.records = Arc::clone(&store) as _;
+        let record = Arc::clone(&store);
+        ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            let held = stored(&record)
+                .iter()
+                .any(|entry| matches!(entry, Entry::Acted { .. }));
+            Box::pin(async move { Ok(ToolOutput::from(format!("held: {held}"))) })
+        })));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), ports)
+            .await
+            .expect("valid");
+        store.failing_appends.store(2, Ordering::SeqCst);
+
+        owner_says(&probe, "m1", "read it");
+
+        let result = next(&mut seen).await.expect("ran");
+        assert_eq!(result.text, "held: true");
+        agent.shutdown().await;
+    });
+}
+
+#[test]
+fn a_call_the_record_cannot_hold_does_not_run() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        store.failing_appends.store(usize::MAX, Ordering::SeqCst);
+        let (app, probe) = FakeChannel::new("app");
+        let (seen_tx, mut seen) = mpsc::unbounded_channel();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let mut ports = ports(app, Vec::new());
+        ports.model = Arc::new(tool_then_report(seen_tx));
+        ports.records = Arc::clone(&store) as _;
+        let counted = Arc::clone(&ran);
+        ports.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(ToolOutput::from("done")) })
+        })));
+        let agent = Agent::spawn(config(Duration::from_millis(200)), ports)
+            .await
+            .expect("valid");
+
+        owner_says(&probe, "m1", "read it");
+
+        let error = next(&mut seen).await.expect_err("not run");
+        assert!(error.detail.contains("did not run"), "{}", error.detail);
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+        agent.shutdown().await;
     });
 }
 
@@ -1200,8 +1364,9 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
             } => Some(detail),
             _ => None,
         });
-        assert!(
-            stopped.is_some_and(|detail| detail.contains("stopped running on this PC")),
+        assert_eq!(
+            stopped.as_deref(),
+            Some(CUT_OFF),
             "the PC that started it says it stopped"
         );
     });
@@ -1309,7 +1474,7 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
             .await
             .expect("started in time");
 
-        agent.hand_off().await;
+        let _ = agent.hand_off().await;
         assert!(
             !stored(&store)
                 .iter()
@@ -1445,7 +1610,7 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
 }
 
 #[test]
-fn a_result_already_copied_here_but_not_answered_yet_still_wakes_the_agent() {
+fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
     block_on(async {
         let research = SubSessionSpec {
             title: String::from("research"),
@@ -1496,12 +1661,10 @@ fn a_result_already_copied_here_but_not_answered_yet_still_wakes_the_agent() {
                 .await,
             Delivered::NotOpen
         );
-        assert_eq!(
-            returns.deliver(research, outcome, None, false).await,
-            Delivered::Taken
-        );
         let request = next(&mut asked).await;
+        returns.deliver(research, outcome, None, false).await;
         agent.shutdown().await;
+        assert!(asked.try_recv().is_err(), "the model answers it once");
 
         assert!(matches!(
             sub_session_outcome(&request),
@@ -1809,5 +1972,70 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
         let saved = store.records.lock().expect("unpoisoned");
         assert!(saved.iter().any(|r| r.topic.is_none()));
         assert!(saved.iter().any(|r| r.topic.as_deref() == Some("dev")));
+    });
+}
+
+#[test]
+fn a_message_that_comes_while_the_agent_stops_is_recorded_and_the_next_agent_answers_it() {
+    block_on(async {
+        let store = Arc::new(MemoryStore::default());
+        let (app, probe) = FakeChannel::new("app");
+        let mut first = ports(app, Vec::new());
+        first.records = Arc::clone(&store) as _;
+        let agent = Agent::spawn(config(Duration::from_secs(1)), first)
+            .await
+            .expect("valid");
+        owner_says(&probe, "m1", "are you there?");
+
+        let mut left = agent.hand_off().await;
+
+        assert!(
+            matches!(&stored(&store)[..], [Entry::Heard { message, .. }] if message.id.as_str() == "m1"),
+            "{:?}",
+            stored(&store)
+        );
+        let (app, mut probe) = FakeChannel::new("app");
+        let mut next_ports = ports(app, Vec::new());
+        next_ports.model = Arc::new(model(|request| say(last_heard(&request), "yes")));
+        let agent = Agent::spawn(config(Duration::from_secs(1)), next_ports)
+            .await
+            .expect("valid");
+        assert_eq!(
+            agent.takeovers().take(left.remove(0)).await,
+            Delivered::Taken
+        );
+        assert_eq!(next(&mut probe.delivered).await.1, "yes");
+        agent.shutdown().await;
+    });
+}
+
+#[test]
+fn what_an_agent_heard_last_is_recorded_even_when_a_delivery_took_all_the_time_to_stop() {
+    block_on(async {
+        time::pause();
+        let limit = Duration::from_secs(1);
+        let store = Arc::new(MemoryStore {
+            append_delay: limit / 4,
+            ..MemoryStore::default()
+        });
+        let (app, probe) = FakeChannel::slow("app", limit * 100);
+        let mut ports = ports(app, Vec::new());
+        ports.records = Arc::clone(&store) as _;
+        ports.model = Arc::new(model(|request| say(last_heard(&request), "yes")));
+        let agent = Agent::spawn(config(limit), ports).await.expect("valid");
+        owner_says(&probe, "m1", "are you there?");
+        time::sleep(limit * 3).await;
+        owner_says(&probe, "m2", "still?");
+
+        let left = agent.hand_off().await;
+
+        assert!(
+            stored(&store).iter().any(
+                |entry| matches!(entry, Entry::Heard { message, .. } if message.id.as_str() == "m2")
+            ),
+            "{:?}",
+            stored(&store)
+        );
+        assert_eq!(left.len(), 1);
     });
 }

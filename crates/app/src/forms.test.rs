@@ -1,8 +1,10 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use dotori_link::window::ToWindow;
+use tokio::time;
 
 use super::*;
 
@@ -91,7 +93,11 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
     forms.fill((8, typed(&[(form::VALUE, "wrong card")])));
     forms.fill((7, typed(&[(form::VALUE, "tok-123")])));
 
-    let said = running.await.expect("ran").expect("said");
+    let said = running
+        .await
+        .expect("ran")
+        .expect("said")
+        .expect("answered");
     let happened = happened(&said);
     assert!(
         happened.contains("todoist") && happened.contains("api.todoist.com"),
@@ -172,7 +178,11 @@ async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_
         }
     );
     forms.fill((3, typed(&[(form::ID, "you"), (form::PASSWORD, "pw2")])));
-    let said = running.await.expect("ran").expect("said");
+    let said = running
+        .await
+        .expect("ran")
+        .expect("said")
+        .expect("answered");
     assert!(said.contains("vault('www.shop.com')"), "{said}");
     let named: Vec<(String, Option<String>)> = crate::accounts::sites(&vault)
         .expect("sites")
@@ -219,7 +229,8 @@ async fn connector_card(
         panic!("a form card is shown");
     };
     forms.fill((id, typed));
-    (form, running.await.expect("ran"))
+    let said = running.await.expect("ran");
+    (form, said.map(|said| said.expect("answered")))
 }
 
 fn connectors(folder: &std::path::Path) -> Vec<crate::settings::RelaySettings> {
@@ -405,5 +416,50 @@ async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
     forms.fill((id, None));
     running.await.expect("ran").expect("answered");
     assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn a_form_card_goes_on_showing_when_the_main_session_ends_here() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    let running = {
+        let forms = Arc::clone(&forms);
+        tokio::spawn(async move {
+            let asked = Asked::parse(
+                r#"{"what":"connector","name":"notes","address":"https://notes.example/mcp"}"#,
+            )
+            .expect("asked");
+            forms.run(9, asked).await
+        })
+    };
+    assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
+
+    forms.let_go();
+
+    assert_eq!(running.await.expect("ran").expect("let go"), None);
+    assert!(lines.try_recv().is_err());
+    assert!(!forms.waits());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn an_answer_to_a_card_from_before_dotori_started_again_closes_it() {
+    let folder = folder();
+    let (forms, app, _vault) = forms(&folder);
+    let mut lines = app.published();
+    let form = Form::Secret {
+        name: String::from("github"),
+        hosts: vec![String::from("api.github.com")],
+        login: false,
+        replaces: None,
+    };
+    app.form(Some("dev"), 4, form.clone(), crate::asked::form_face(&form));
+    assert!(matches!(shown(&mut lines).await, ToWindow::Form { .. }));
+
+    forms.fill((4, None));
+
+    assert_eq!(closed_of(shown(&mut lines).await), (4, Closed::Lapsed));
     let _ = std::fs::remove_dir_all(&folder);
 }

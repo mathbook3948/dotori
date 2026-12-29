@@ -476,6 +476,29 @@ async fn an_owed_fact_whose_records_were_forgotten_is_dropped() {
 }
 
 #[tokio::test]
+async fn a_right_that_is_back_lets_what_waits_to_write_go_on_and_wakes_the_background_job() {
+    let writer = memory(config());
+    let holds = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = Arc::clone(&holds);
+    writer.write_only_while(move || asked.load(Ordering::SeqCst));
+    writer.lead("a").expect("leads");
+    writer.wake_fill.notified().await;
+    let mut led = Box::pin(writer.led());
+    let waited = tokio::time::timeout(Duration::from_millis(50), &mut led).await;
+    assert!(waited.is_err(), "it may not write yet");
+
+    holds.store(true, Ordering::SeqCst);
+    writer.right_is_back();
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        led.await;
+        writer.wake_fill.notified().await;
+    })
+    .await
+    .expect("both go on at once");
+}
+
+#[tokio::test]
 async fn a_writer_that_lost_the_right_to_write_writes_nothing_until_it_holds_it_again() {
     let writes = config();
     said_as(&writes, "r1", "내일 미팅은 3시");
@@ -620,7 +643,7 @@ async fn what_a_losing_writer_split_apart_is_split_again_by_the_writer() {
         .expect("added");
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -712,7 +735,7 @@ async fn what_the_owner_erases_and_splits_on_a_pc_that_follows_is_made_by_the_wr
         .expect("added");
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -959,7 +982,7 @@ async fn taking_an_entity_out_of_a_group_on_a_pc_that_follows_reaches_the_writer
     a.add_fact(told).await.expect("added");
     let groups = |memory: &Memory| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()
@@ -1035,7 +1058,7 @@ async fn splitting_a_group_name_on_a_pc_that_follows_reaches_the_writer() {
     }
     let entity = |memory: &Memory, name: &str| {
         memory
-            .latest_map(10)
+            .whole_map()
             .expect("mapped")
             .entities
             .into_iter()

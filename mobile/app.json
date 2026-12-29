@@ -5,7 +5,16 @@
     "scheme": "dotori",
     "userInterfaceStyle": "automatic",
     "plugins": [
-      "expo-router",
+      ["expo-router", { "asyncRoutes": false }],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FBFAF8",
+          "dark": {
+            "backgroundColor": "#171513"
+          }
+        }
+      ],
       [
         "expo-font",
         {

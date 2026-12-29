@@ -65,10 +65,12 @@ mod lock;
 mod logins;
 mod main_session;
 mod main_tools;
+mod memory_book;
 mod memory_cli;
 mod memory_search;
 mod notices;
 mod os_files;
+mod outbound;
 mod past;
 mod pc_store;
 mod peers;
@@ -97,6 +99,7 @@ mod settings_copies;
 #[cfg(any(target_os = "windows", test))]
 #[cfg(feature = "window")]
 mod shell_name;
+mod silent_ends;
 mod site_icons;
 mod site_skills;
 mod skill_import;

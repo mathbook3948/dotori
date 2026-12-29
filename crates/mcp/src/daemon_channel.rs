@@ -154,6 +154,10 @@ impl Tool for ThroughDaemon {
         self.tool.input_schema()
     }
 
+    fn marks_next(&self) -> bool {
+        self.tool.marks_next()
+    }
+
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         self.call_in(Tab::Main, arguments)
     }

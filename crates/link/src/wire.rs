@@ -72,6 +72,16 @@ pub struct Hello {
     pub window: bool,
 }
 
+/// Whether the key that opened a line may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admit {
+    Yes,
+    /// It may not, and is told nothing.
+    No,
+    /// The owner took the device with this key away, which it is told.
+    Removed,
+}
+
 #[derive(Serialize)]
 struct Said<'a> {
     protocol: u32,
@@ -82,6 +92,14 @@ struct Said<'a> {
 #[derive(Deserialize)]
 struct NamedProtocol {
     protocol: Option<u32>,
+    #[serde(default)]
+    removed: bool,
+}
+
+#[derive(Serialize)]
+struct TakenAway {
+    protocol: u32,
+    removed: bool,
 }
 
 /// Why a line did not open.
@@ -93,6 +111,8 @@ pub enum Refused {
         public_key: [u8; KEY],
         theirs: Option<u32>,
     },
+    /// The owner took this device away, as the PC that was dialed proved with its key.
+    Removed,
     /// Anything else, said in words.
     Failed(String),
 }
@@ -112,6 +132,7 @@ impl From<&str> for Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Removed => formatter.write_str("the owner took this device away"),
             Self::OtherVersion {
                 theirs: Some(theirs),
                 ..
@@ -289,7 +310,7 @@ async fn dial_now(
 pub async fn answer(
     stream: TcpStream,
     identity: &Identity,
-    admit: impl FnOnce(&[u8; KEY], &Start) -> bool,
+    admit: impl FnOnce(&[u8; KEY], &Start) -> Admit,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
@@ -304,7 +325,7 @@ pub async fn answer(
 async fn answer_now(
     stream: TcpStream,
     identity: &Identity,
-    admit: impl FnOnce(&[u8; KEY], &Start) -> bool,
+    admit: impl FnOnce(&[u8; KEY], &Start) -> Admit,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
@@ -328,8 +349,13 @@ async fn answer_now(
     .await
     .map_err(|_| Refused::from("the other PC did not open in time"))??;
     let key = remote(&handshake)?;
-    if !admit(&key, &start) {
-        return Err(Refused::from("a PC the owner has not approved"));
+    match admit(&key, &start) {
+        Admit::Yes => {}
+        Admit::No => return Err(Refused::from("a PC the owner has not approved")),
+        Admit::Removed => {
+            send_handshake(&mut handshake, &mut write, &taken_away()?).await?;
+            return Err(Refused::from("a PC the owner took away"));
+        }
     }
     send_handshake(&mut handshake, &mut write, &said(hello)?).await?;
     let mut line = finish(read, write, handshake, &heard)?;
@@ -383,9 +409,20 @@ fn said(hello: &Hello) -> Result<Vec<u8>, String> {
     .map_err(|error| error.to_string())
 }
 
+fn taken_away() -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&TakenAway {
+        protocol: PROTOCOL,
+        removed: true,
+    })
+    .map_err(|error| error.to_string())
+}
+
 fn heard_hello(key: [u8; KEY], heard: &[u8]) -> Result<Hello, Refused> {
-    let NamedProtocol { protocol } =
+    let NamedProtocol { protocol, removed } =
         serde_json::from_slice(heard).map_err(|_| "the other PC sent no hello")?;
+    if removed {
+        return Err(Refused::Removed);
+    }
     if protocol != Some(PROTOCOL) {
         return Err(Refused::OtherVersion {
             public_key: key,

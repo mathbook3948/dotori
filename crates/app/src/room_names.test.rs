@@ -128,6 +128,8 @@ async fn heard(app: &AppChannel, channel: &str, place: &str) {
         who: String::from("Yuno"),
         text: String::from("hi"),
         topic: None,
+        files: Vec::new(),
+        before_card: false,
     })
     .await
     .expect("shown");
@@ -238,6 +240,8 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 who: String::from("Yuno"),
                 text: String::from("hi"),
                 at: 0,
+                files: Vec::new(),
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from(DECISION),
@@ -245,6 +249,8 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 who: String::from("Yuno"),
                 text: String::from("ok"),
                 at: 0,
+                files: Vec::new(),
+                before_card: false,
             },
             ToWindow::Traffic {
                 channel: String::from(ROUTINE),
@@ -252,6 +258,8 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 who: String::from("dotori"),
                 text: String::from("done"),
                 at: 0,
+                files: Vec::new(),
+                before_card: false,
             },
         ],
     );

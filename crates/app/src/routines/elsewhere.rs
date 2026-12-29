@@ -16,8 +16,9 @@ use super::Routines;
 
 /// Tells the routine channel which times this PC cannot answer for.
 pub(crate) trait Elsewhere: Send + Sync {
-    /// Whether another PC may have run the time `slot` and has not told this PC yet.
-    fn may_have_run(&self, slot: i64) -> bool;
+    /// When this PC took the main session, in Unix milliseconds, if another PC may have run the
+    /// time `slot` before that and has not told this PC yet.
+    fn may_have_run_before(&self, slot: i64) -> Option<i64>;
 }
 
 /// The owner's other PCs, which tell the runs they know of whenever they link or run one.
@@ -27,13 +28,15 @@ pub(crate) struct OtherPcs {
 }
 
 impl Elsewhere for OtherPcs {
-    fn may_have_run(&self, slot: i64) -> bool {
-        self.linked.as_ref().is_some_and(|linked| {
-            linked.keeper.gap(MAIN_JOB).is_some_and(|gap| {
-                unheard(&gap, &linked.hub.approved(), slot, |pc, at| {
-                    self.routines.told_after(pc, at)
-                })
-            })
+    fn may_have_run_before(&self, slot: i64) -> Option<i64> {
+        let linked = self.linked.as_ref()?;
+        let gap = linked.keeper.gap(MAIN_JOB)?;
+        unheard(&gap, &linked.hub.approved(), slot, |pc, at| {
+            self.routines.told_after(pc, at)
+        })
+        .then(|| {
+            let took = gap.to.duration_since(UNIX_EPOCH).unwrap_or_default();
+            i64::try_from(took.as_millis()).unwrap_or_default()
         })
     }
 }

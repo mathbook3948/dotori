@@ -8,15 +8,19 @@ import type {
 import type {
   Room,
   Ask,
+  From,
   Block,
   Came,
   ConnectorList,
   ConnectorPreset,
   FactPage,
+  FactRow,
   Figure,
   FormAsk,
   Hinted,
   MemoryList,
+  MemoryPart,
+  MemorySection,
   RoutineList,
   Run,
   SettingsOption,
@@ -132,6 +136,31 @@ export const SAMPLE_BLOCKS: readonly Block[] = [
   { kind: "gap" },
   { kind: "code", lines: ["알람 7:00"] },
 ];
+
+export const SAMPLE_CHANNEL_ASK = "가계부 앱을 시험 서버에 올려 줘";
+export const SAMPLE_CHANNEL: From = { topic: "work", name: "가계부 앱 개발" };
+
+export const SAMPLE_CHANNELS: readonly From[] = [
+  SAMPLE_CHANNEL,
+  { topic: "trip", name: "제주 여행" },
+];
+export const SAMPLE_CHANNEL_TOLD =
+  "로그인 화면 시험이 모두 통과했어요. 이제 시험 서버에 올리려고 해요.";
+export const SAMPLE_CHANNEL_CARD: Ask = {
+  id: 21,
+  title: "이 명령을 실행할까요?",
+  rows: [
+    {
+      id: "0:목적",
+      label: "목적",
+      value: "시험 서버에 새 버전을 올려요",
+      code: false,
+    },
+    { id: "1:명령", label: "명령", value: "./deploy.sh staging", code: true },
+  ],
+  cut: false,
+  answerable: true,
+};
 
 export const SAMPLE_CARD_ASK = "허락 샘플";
 
@@ -789,29 +818,100 @@ export const SAMPLE_SKILL: SkillPage = {
   ],
 };
 
+const SAMPLE_FACT_ROWS: readonly FactRow[] = [
+  {
+    id: "f5",
+    text: "민아는 따뜻한 보리차를 좋아한다",
+    learned: "오늘",
+    subject: "민아",
+  },
+  {
+    id: "f4",
+    text: "치과 예약은 금요일 오전 10시 30분",
+    learned: "오늘",
+    subject: "",
+  },
+  { id: "f3", text: "회사는 판교로 옮겼다", learned: "어제", subject: "회사" },
+  { id: "f0", text: "회사는 역삼에 있다", learned: "어제", subject: "회사" },
+  {
+    id: "f2",
+    text: "주말마다 한강에서 자전거를 탄다",
+    learned: "12월 17일",
+    subject: "",
+  },
+  {
+    id: "f1",
+    text: "고양이 이름은 호두",
+    learned: "12월 17일",
+    subject: "호두",
+  },
+];
+
+const SAMPLE_PARTS: readonly MemoryPart[] = [
+  {
+    id: "recent",
+    name: "최근",
+    about: "오늘 2개, 어제 2개",
+    count: null,
+    sections: [
+      sampleSection("day-0", "day", "오늘", ["f5", "f4"]),
+      sampleSection("day-1", "day", "어제", ["f3", "f0"]),
+      sampleSection("day-2", "day", "12월 17일", ["f2", "f1"]),
+    ],
+  },
+  {
+    id: "work",
+    name: "일",
+    about: "회사",
+    count: 2,
+    sections: [
+      {
+        ...sampleSection("e1", "organization", "회사", ["f3", "f0"]),
+        caption: "판교",
+      },
+    ],
+  },
+  {
+    id: "people",
+    name: "사람",
+    about: "",
+    count: 1,
+    sections: [sampleSection("rest", "rest", "", ["f5"])],
+  },
+  {
+    id: "life",
+    name: "생활",
+    about: "호두",
+    count: 3,
+    sections: [
+      sampleSection("e2", "thing", "호두", ["f1"]),
+      sampleSection("rest", "rest", "그 밖", ["f4", "f2"]),
+    ],
+  },
+];
+
+function sampleSection(
+  id: string,
+  kind: string,
+  name: string,
+  facts: readonly string[],
+): MemorySection {
+  const wanted = new Set(facts);
+  return {
+    id,
+    kind,
+    name,
+    caption: "",
+    facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map((row) =>
+      kind === "day" ? row : { ...row, subject: "" },
+    ),
+  };
+}
+
 export const SAMPLE_MEMORY: MemoryList = {
   query: "",
-  overview: "기록 9개에서 알게 된 기억 6개를 보관하고 있어요",
-  facts: [
-    {
-      id: "f5",
-      text: "민아는 따뜻한 보리차를 좋아한다",
-      learned: "2026-12-19",
-    },
-    {
-      id: "f4",
-      text: "치과 예약은 금요일 오전 10시 30분",
-      learned: "2026-12-19",
-    },
-    { id: "f3", text: "회사는 판교로 옮겼다", learned: "2026-12-19" },
-    { id: "f0", text: "회사는 역삼에 있다", learned: "2026-12-19" },
-    {
-      id: "f2",
-      text: "주말마다 한강에서 자전거를 탄다",
-      learned: "2026-12-19",
-    },
-    { id: "f1", text: "고양이 이름은 호두", learned: "2026-12-19" },
-  ],
+  facts: SAMPLE_FACT_ROWS,
+  parts: SAMPLE_PARTS,
   empty: { id: "empty", title: "아직 기억이 없어요", hint: "" },
   failed: null,
 };
@@ -828,19 +928,19 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
     {
       id: "f3",
       text: "회사는 판교로 옮겼다",
-      learned: "2026-12-19",
+      learned: "12월 19일",
       heard: [
         {
           id: "r3",
           text: "다음 달부터 판교 사무실로 출근해",
           channel: "telegram",
-          at: "2025-12-10 00:12",
+          at: "12월 10일 오전 12:12",
         },
         {
           id: "r4",
           text: "판교로 옮기고 나서 출근이 30분 줄었어",
           channel: null,
-          at: "2025-12-18 12:40",
+          at: "12월 18일 오후 12:40",
         },
       ],
       around: [
@@ -848,7 +948,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "0:f0",
           label: "이전 기억",
           text: "회사는 역삼에 있다",
-          when: "2025-03-02 ~ 2025-12-10",
+          when: "3월 2일 ~ 12월 10일",
           opens: "f0",
           undo: null,
         },
@@ -856,7 +956,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "1:f6",
           label: "합친 기억",
           text: "판교 사무실로 출근한다",
-          when: "2025-12-18",
+          when: "12월 18일",
           opens: null,
           undo: { fact: "f6", label: "분리" },
         },
@@ -868,13 +968,13 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
     {
       id: "f0",
       text: "회사는 역삼에 있다",
-      learned: "2026-12-19",
+      learned: "12월 19일",
       heard: [
         {
           id: "r0",
           text: "역삼역 앞 회사까지 걸어서 10분이야",
           channel: null,
-          at: "2025-12-09 23:30",
+          at: "12월 9일 오후 11:30",
         },
       ],
       around: [
@@ -882,7 +982,7 @@ export const SAMPLE_FACTS: ReadonlyMap<string, FactPage> = new Map([
           id: "0:f3",
           label: "새 기억",
           text: "회사는 판교로 옮겼다",
-          when: "2025-12-10",
+          when: "12월 10일",
           opens: "f3",
           undo: null,
         },
@@ -1131,3 +1231,67 @@ export const SAMPLE_PAST_NEWEST: readonly PastLine[] = SAMPLE_PAST.flatMap(
     return said === undefined ? [] : [said];
   },
 );
+
+export const SAMPLE_CODE_ASK = "코드 샘플";
+
+function coded(text: string): Word[] {
+  return text.split(/ (?=(?:[^`]*`[^`]*`)*[^`]*$)/u).map((word) =>
+    word
+      .split("`")
+      .map((part, at) => run(part, false, at % 2 === 1))
+      .filter((part) => part.text !== ""),
+  );
+}
+
+const CODE_LINE = "가게 앱 `v2.4.1`을 올렸어요. `main`은 그대로예요.";
+
+const CODE_ITEMS = [
+  "빵집 `4f1c2ab`, 꽃집 `90be7d1`, 책방 `c03da58`, 찻집 `7ae61f4`, 문구점 `e5520b9`",
+  "`feature/spring-menu` 브랜치는 남겨 뒀어요.",
+  "`menu`는 원래 `1d94c7e`로 최신이에요.",
+  "사진은 `C:\\Users\\Mina\\Pictures\\<가게>\\spring-menu-final.png`에 있어요.",
+  "`npm run build -- --mode production --out dist`로 다시 만들 수 있어요.",
+];
+
+const CODE_HEAD = "`menu` 정리";
+
+const CODE_ROWS = [
+  ["`price`", "값 `won`"],
+  ["`soldOut`", "`true`면 숨겨요"],
+  [
+    "https://example.com/menus/spring/2026/saturday",
+    "`springMenuReservationNotice`",
+  ],
+];
+
+export const SAMPLE_CODE_TEXT = [
+  CODE_LINE,
+  "",
+  ...CODE_ITEMS.map((item) => `- ${item}`),
+  "",
+  ["##", CODE_HEAD].join(" "),
+  "",
+  "| 이름 | 뜻 |",
+  "|:--|:--|",
+  ...CODE_ROWS.map((row) => `| ${row.join(" | ")} |`),
+].join("\n");
+
+export const SAMPLE_CODE_BLOCKS: readonly Block[] = [
+  { kind: "line", words: coded(CODE_LINE) },
+  { kind: "gap" },
+  ...CODE_ITEMS.map((item): Block => ({
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: coded(item),
+  })),
+  { kind: "gap" },
+  { kind: "heading", words: coded(CODE_HEAD) },
+  { kind: "gap" },
+  {
+    kind: "table",
+    columns: ["start", "start"],
+    head: [plain("이름"), plain("뜻")],
+    rows: CODE_ROWS.map((row) => row.map(coded)),
+  },
+];

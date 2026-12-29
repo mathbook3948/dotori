@@ -4,7 +4,8 @@
 //! does the work behind the conversation. It is shown what the owner said, the owner's
 //! instructions and the calls made so far, never a tool's result or what the assistant wrote to
 //! itself, so nothing the assistant read or thought can speak for the owner. A call it blocks goes back
-//! to the assistant with the reason. When it blocks one call after another, or gives no answer,
+//! to the assistant with the reason. The same model checks that the owner's words really allow a
+//! card the assistant answers for them. When it blocks one call after another, or gives no answer,
 //! the owner is asked.
 
 mod cmd;
@@ -13,12 +14,15 @@ mod history;
 mod shell;
 
 use std::collections::HashMap;
+use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::tool::basic::EDIT_FILE;
@@ -26,10 +30,12 @@ use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
@@ -84,6 +90,18 @@ pub(crate) struct Judge {
     work: PathBuf,
     history: Mutex<HashMap<Option<String>, History>>,
     stops: Mutex<HashMap<Option<String>, Stops>>,
+    answers: AtomicBool,
+}
+
+struct Unanswered {
+    detail: String,
+    answered: bool,
+}
+
+impl fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
 }
 
 #[derive(Deserialize)]
@@ -120,6 +138,7 @@ impl Judge {
             work,
             history: Mutex::default(),
             stops: Mutex::default(),
+            answers: AtomicBool::new(false),
         }
     }
 
@@ -154,18 +173,7 @@ impl Judge {
         let Some(input) = self.input(&topic, call, described) else {
             return Verdict::Asks;
         };
-        let asked = self.model.task(TaskRequest {
-            instructions: String::from(INSTRUCTIONS),
-            input,
-            tool: spec(),
-        });
-        let answer = match time::timeout(JUDGE_FOR, asked).await {
-            Ok(Ok(answer)) => serde_json::from_str::<Answer>(&answer)
-                .map_err(|error| format!("the answer does not read: {error}")),
-            Ok(Err(error)) => Err(error.detail),
-            Err(_) => Err(format!("no answer in {JUDGE_FOR:?}")),
-        };
-        match answer {
+        match self.ask(input).await {
             Ok(Answer {
                 verdict: Decided::Allow,
                 ..
@@ -184,6 +192,90 @@ impl Judge {
                 Verdict::Asks
             }
         }
+    }
+
+    /// Whether the owner's last words allow the waiting `card`, asked for by the call `answering`
+    /// while the cards `others` wait too. What the words mean is all that counts here, however
+    /// harmless the card's call is.
+    pub(crate) async fn owner_allows(
+        &self,
+        answering: &ToolCallId,
+        card: &Value,
+        others: &[Value],
+    ) -> Result<(), String> {
+        let review = json!({ "answers_card": card, "other_cards": others });
+        if review.to_string().len() > LONGEST {
+            return Err(String::from("the card is too long to check"));
+        }
+        let input = self.written(&current_topic(), answering, &review);
+        match self.ask(input).await.map_err(|error| error.detail)? {
+            Answer {
+                verdict: Decided::Allow,
+                ..
+            } => Ok(()),
+            Answer { why, .. } => Err(why),
+        }
+    }
+
+    /// Why `call` in `topic`, to a tool described as `described`, does not run, or `None` when it
+    /// does. The owner is never asked. A model that cannot be reached stops nothing, and one that
+    /// answers other calls but not this one stops it.
+    pub(crate) async fn review(
+        &self,
+        topic: &Option<String>,
+        call: &ToolCall,
+        described: Option<&str>,
+    ) -> Option<String> {
+        let Some(input) = self.input(topic, call, described) else {
+            return Some(String::from("it is too long to check."));
+        };
+        let mut answer = self.ask(input.clone()).await;
+        if answer.as_ref().is_err_and(|error| error.answered) {
+            answer = self.ask(input).await;
+        }
+        match answer {
+            Ok(Answer {
+                verdict: Decided::Allow,
+                ..
+            }) => None,
+            Ok(Answer { why, .. }) => Some(why),
+            Err(error) if error.answered && self.answers.load(Ordering::Relaxed) => {
+                Some(String::from("it could not be checked."))
+            }
+            Err(error) => {
+                eprintln!(
+                    "dotori: a call of {} ran without being judged: {error}",
+                    call.name
+                );
+                None
+            }
+        }
+    }
+
+    async fn ask(&self, input: String) -> Result<Answer, Unanswered> {
+        let asked = self.model.task(TaskRequest {
+            instructions: String::from(INSTRUCTIONS),
+            input,
+            tool: spec(),
+        });
+        let answer = match time::timeout(JUDGE_FOR, asked).await {
+            Ok(Ok(answer)) => serde_json::from_str::<Answer>(&answer).map_err(|error| Unanswered {
+                detail: format!("the answer does not read: {error}"),
+                answered: true,
+            }),
+            Ok(Err(error)) => Err(Unanswered {
+                detail: error.detail,
+                answered: error.failure == Failure::Unfinished,
+            }),
+            Err(_) => Err(Unanswered {
+                detail: format!("no answer in {JUDGE_FOR:?}"),
+                answered: false,
+            }),
+        };
+        if answer.is_ok() {
+            self.answers.store(true, Ordering::Relaxed);
+        }
+        answer
     }
 
     fn stopped(&self, topic: Option<String>, why: String) -> Verdict {
@@ -236,6 +328,15 @@ impl Judge {
         if call.input.len() > LONGEST {
             return None;
         }
+        let review = json!({
+            "tool": call.name,
+            "described": described.map(|text| history::cut(text, DESCRIPTION)),
+            "input": history::shown_input(call, usize::MAX),
+        });
+        Some(self.written(topic, &call.id, &review))
+    }
+
+    fn written(&self, topic: &Option<String>, under_review: &ToolCallId, review: &Value) -> String {
         let mut lines = vec![json!({
             "pc": {
                 "system": std::env::consts::OS,
@@ -246,24 +347,55 @@ impl Judge {
         if let Some(instructions) = self.instructions.context() {
             lines.push(json!({ "owner_instructions": instructions }));
         }
-        if let Some(history) = held(&self.history).get(topic) {
-            lines.extend(history.lines(&call.id));
+        let histories = held(&self.history);
+        if let Some(passed) = passed(&histories, topic) {
+            lines.push(json!({ "passed_from": passed }));
         }
-        lines.push(json!({
-            "review": {
-                "tool": call.name,
-                "described": described.map(|text| history::cut(text, DESCRIPTION)),
-                "input": history::shown_input(call, usize::MAX),
-            }
-        }));
-        Some(
-            lines
-                .iter()
-                .map(Value::to_string)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
+        if let Some(history) = histories.get(topic) {
+            lines.extend(history.lines(under_review));
+        }
+        drop(histories);
+        lines.push(json!({ "review": review }));
+        lines
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
+}
+
+fn passed(
+    histories: &HashMap<Option<String>, History>,
+    topic: &Option<String>,
+) -> Option<Vec<Value>> {
+    let mut through = vec![topic];
+    while let Some(from) = histories.get(through.last()?).and_then(History::passed_by)
+        && !through.contains(&from)
+    {
+        through.push(from);
+    }
+    let said: Vec<Value> = through[1..]
+        .iter()
+        .rev()
+        .filter_map(|from| histories.get(*from))
+        .flat_map(History::owner_said)
+        .collect();
+    (!said.is_empty()).then_some(said)
+}
+
+/// The call of `tool` with `input` as this check reads it, each text in it kept to `each` letters.
+pub(crate) fn shown(tool: &str, input: &str, each: usize) -> Value {
+    let call = ToolCall {
+        id: ToolCallId::new(""),
+        name: tool.to_owned(),
+        input: input.to_owned(),
+    };
+    json!({ "tool": tool, "input": history::shown_input(&call, each) })
+}
+
+/// What the assistant is told of a job or files that did not go out, `why` said in a sentence.
+pub(crate) fn stopped(why: &str) -> String {
+    format!("The safety check stopped this: {why}")
 }
 
 /// What the assistant is told of a call that did not run, `why` said in a sentence.
@@ -296,4 +428,4 @@ fn spec() -> ToolSpec {
 
 #[cfg(test)]
 #[path = "mod.test.rs"]
-mod tests;
+pub(crate) mod tests;

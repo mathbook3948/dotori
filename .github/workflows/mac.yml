@@ -1,0 +1,61 @@
+name: mac
+run-name: ${{ inputs.work }} on ${{ inputs.label }} for ${{ inputs.asked_by }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      work:
+        description: What to do on the runner
+        type: choice
+        options: [check]
+        required: true
+      label:
+        description: The runner to ask for
+        type: string
+        required: true
+      commit:
+        description: The commit to work on
+        type: string
+        required: true
+      scope:
+        description: What the scope job of the asking run found, as JSON
+        type: string
+        required: true
+      asked_by:
+        description: The run and attempt that asks
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
+
+jobs:
+  check:
+    name: ${{ inputs.work }} raced on ${{ inputs.label }}
+    if: inputs.work == 'check'
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+      - name: Use the newest Xcode 26 on macOS 15, whose default Xcode is too old for the app
+        if: inputs.label == 'macos-15'
+        shell: bash
+        run: |
+          newest=$(printf '%s\n' /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/check
+        with:
+          full: ${{ fromJSON(inputs.scope).full }}
+          rust: ${{ fromJSON(inputs.scope).rust }}
+          packages: ${{ fromJSON(inputs.scope).packages }}
+          doc_packages: ${{ fromJSON(inputs.scope).doc_packages }}
+          window: ${{ fromJSON(inputs.scope).window }}
+          server: ${{ fromJSON(inputs.scope).server }}
+          mac_bundle: ${{ fromJSON(inputs.scope).mac_bundle }}
+          windows_chrome: ${{ fromJSON(inputs.scope).windows_chrome }}

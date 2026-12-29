@@ -2,6 +2,8 @@ use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
 use dotori_core::conversation::Action;
+use dotori_core::conversation::AskedCard;
+use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
@@ -14,12 +16,14 @@ use dotori_core::message::Address;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::record::Record;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::Origin;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -59,6 +63,8 @@ enum EntryForm {
         attachments: Vec<AttachmentForm>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         waits_for_owner: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
     },
     #[serde(rename = "sub_task_returned")]
     SubSessionReturned {
@@ -66,6 +72,8 @@ enum EntryForm {
         result: OutcomeForm,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stopped: bool,
     },
     Refused {
         action: ActionForm,
@@ -92,6 +100,58 @@ enum EntryForm {
         message: String,
         text: String,
     },
+    Card(CardForm),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+enum CardForm {
+    Asked {
+        card: u64,
+        call: String,
+        tool: String,
+        input: String,
+        by: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        with: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<OriginForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pc: Option<String>,
+    },
+    Posted {
+        card: u64,
+        channel: String,
+        room: String,
+        message: String,
+        tag: String,
+        answers: bool,
+    },
+    Answered {
+        card: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        app_wide: bool,
+    },
+    Done {
+        card: u64,
+        text: String,
+    },
+    Passed {
+        card: u64,
+        to: String,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct OriginForm {
+    channel: String,
+    place: String,
+    owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audience: Option<AudienceForm>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -115,6 +175,44 @@ struct MessageForm {
     host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     quote: Option<QuoteForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    owner_said: Vec<OwnerSaidForm>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct OwnerSaidForm {
+    channel: String,
+    message: String,
+    text: String,
+    #[serde(default)]
+    at: i64,
+}
+
+impl OwnerSaidForm {
+    fn of(said: &OwnerSaid) -> Self {
+        Self {
+            channel: said.channel.as_str().to_owned(),
+            message: said.message.as_str().to_owned(),
+            text: said.text.clone(),
+            at: said
+                .at
+                .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                .and_then(|since| i64::try_from(since.as_millis()).ok())
+                .unwrap_or(0),
+        }
+    }
+
+    fn into_said(self) -> Result<OwnerSaid, String> {
+        Ok(OwnerSaid {
+            channel: channel(&self.channel)?,
+            message: ExternalMessageId::new(self.message),
+            text: self.text,
+            at: u64::try_from(self.at)
+                .ok()
+                .filter(|ms| *ms > 0)
+                .map(|ms| UNIX_EPOCH + Duration::from_millis(ms)),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -191,6 +289,15 @@ impl Line {
         }
     }
 
+    /// Names `pc` as where the files of a message are that names none, for another PC to read.
+    pub(crate) fn files_on(&mut self, pc: &str) {
+        if let EntryForm::Heard { message, .. } = &mut self.entry {
+            for file in &mut message.attachments {
+                file.on(pc);
+            }
+        }
+    }
+
     pub(crate) fn at_ms(&self) -> u64 {
         self.at_ms
     }
@@ -221,7 +328,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 place: message.address.place.as_str().to_owned(),
                 sender_id: message.sender.id.as_str().to_owned(),
                 sender_name: message.sender.name.clone(),
-                owner: message.sender.role == Role::Owner,
+                owner: message.sender.role != Role::Other,
                 content: message.content.as_str().to_owned(),
                 attachments: message
                     .content
@@ -235,19 +342,16 @@ fn entry_form(entry: &Entry) -> EntryForm {
                     .iter()
                     .map(MissedForm::of)
                     .collect(),
-                audience: message.audience.as_ref().map(|audience| match audience {
-                    Audience::Owner => AudienceForm::Owner,
-                    Audience::People { some, total } => AudienceForm::People {
-                        some: some.clone(),
-                        total: *total,
-                    },
-                    Audience::Anyone(scope) => AudienceForm::Anyone {
-                        scope: scope.clone(),
-                    },
-                }),
+                audience: message.audience.as_ref().map(audience_form),
                 pc: message.pc.clone(),
                 host: message.host.clone(),
                 quote: message.content.quote().map(QuoteForm::of),
+                owner_said: message
+                    .content
+                    .owner_said()
+                    .iter()
+                    .map(OwnerSaidForm::of)
+                    .collect(),
             },
         },
         Entry::Acted {
@@ -273,6 +377,10 @@ fn entry_form(entry: &Entry) -> EntryForm {
                 Err(_) => Vec::new(),
             },
             waits_for_owner: result.as_ref().is_ok_and(|output| output.waits_for_owner),
+            next: match result {
+                Ok(output) => output.next.clone(),
+                Err(error) => error.next.clone(),
+            },
         },
         Entry::SubSessionReturned {
             spec,
@@ -282,9 +390,12 @@ fn entry_form(entry: &Entry) -> EntryForm {
             spec: spec_form(spec),
             result: match outcome {
                 SubSessionOutcome::Finished(text) => OutcomeForm::Ok(text.clone()),
-                SubSessionOutcome::Failed(text) => OutcomeForm::Failed(text.clone()),
+                SubSessionOutcome::Failed(text) | SubSessionOutcome::Stopped(text) => {
+                    OutcomeForm::Failed(text.clone())
+                }
             },
             session: session.clone(),
+            stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -312,7 +423,135 @@ fn entry_form(entry: &Entry) -> EntryForm {
             message: kept.id.as_str().to_owned(),
             text: text.clone(),
         },
+        Entry::Card(step) => EntryForm::Card(card_form(step)),
     }
+}
+
+fn audience_form(audience: &Audience) -> AudienceForm {
+    match audience {
+        Audience::Owner => AudienceForm::Owner,
+        Audience::People { some, total } => AudienceForm::People {
+            some: some.clone(),
+            total: *total,
+        },
+        Audience::Anyone(scope) => AudienceForm::Anyone {
+            scope: scope.clone(),
+        },
+    }
+}
+
+fn audience(form: AudienceForm) -> Audience {
+    match form {
+        AudienceForm::Owner => Audience::Owner,
+        AudienceForm::People { some, total } => Audience::People { some, total },
+        AudienceForm::Anyone { scope } => Audience::Anyone(scope),
+    }
+}
+
+fn card_form(step: &CardStep) -> CardForm {
+    match step {
+        CardStep::Asked(asked) => CardForm::Asked {
+            card: asked.card,
+            call: asked.call.id.as_str().to_owned(),
+            tool: asked.call.name.clone(),
+            input: asked.call.input.clone(),
+            by: asked.by.clone(),
+            with: asked.with.clone(),
+            to: asked.to.clone(),
+            origin: asked.origin.as_ref().map(|origin| OriginForm {
+                channel: origin.address.channel.as_str().to_owned(),
+                place: origin.address.place.as_str().to_owned(),
+                owner: origin.owner.clone(),
+                audience: origin.audience.as_ref().map(audience_form),
+            }),
+            pc: asked.pc.clone(),
+        },
+        CardStep::Posted {
+            card,
+            channel,
+            room,
+            message,
+            tag,
+            answers,
+        } => CardForm::Posted {
+            card: *card,
+            channel: channel.as_str().to_owned(),
+            room: room.clone(),
+            message: message.clone(),
+            tag: tag.clone(),
+            answers: *answers,
+        },
+        CardStep::Answered { card, ok, app_wide } => CardForm::Answered {
+            card: *card,
+            ok: *ok,
+            app_wide: *app_wide,
+        },
+        CardStep::Done { card, text } => CardForm::Done {
+            card: *card,
+            text: text.clone(),
+        },
+        CardStep::Passed { card, to } => CardForm::Passed {
+            card: *card,
+            to: to.clone(),
+        },
+    }
+}
+
+fn card_step(form: CardForm) -> Result<CardStep, String> {
+    Ok(match form {
+        CardForm::Asked {
+            card,
+            call,
+            tool,
+            input,
+            by,
+            with,
+            to,
+            origin,
+            pc,
+        } => CardStep::Asked(AskedCard {
+            card,
+            call: ToolCall {
+                id: ToolCallId::new(call),
+                name: tool,
+                input,
+            },
+            by,
+            with,
+            to,
+            origin: origin
+                .map(|origin| {
+                    Ok::<_, String>(Origin {
+                        address: Address {
+                            channel: channel(&origin.channel)?,
+                            place: Place::new(origin.place),
+                        },
+                        owner: origin.owner,
+                        audience: origin.audience.map(audience),
+                    })
+                })
+                .transpose()?,
+            pc,
+        }),
+        CardForm::Posted {
+            card,
+            channel: id,
+            room,
+            message,
+            tag,
+            answers,
+        } => CardStep::Posted {
+            card,
+            channel: channel(&id)?,
+            room,
+            message,
+            tag,
+            answers,
+        },
+        CardForm::Answered { card, ok, app_wide } => CardStep::Answered { card, ok, app_wide },
+        CardForm::Done { card, text } => CardStep::Done { card, text },
+        CardForm::Passed { card, to } => CardStep::Passed { card, to },
+    })
 }
 
 fn action_form(action: &Action) -> ActionForm {
@@ -368,7 +607,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                     id: ExternalUserId::new(message.sender_id),
                     name: message.sender_name,
                     role: if message.owner {
-                        Role::Owner
+                        Role::on(&channel(&message.channel)?)
                     } else {
                         Role::Other
                     },
@@ -387,12 +626,15 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .collect(),
                 )
                 .map_err(|error| error.to_string())?
-                .quoting(message.quote.map(QuoteForm::into_quote)),
-                audience: message.audience.map(|audience| match audience {
-                    AudienceForm::Owner => Audience::Owner,
-                    AudienceForm::People { some, total } => Audience::People { some, total },
-                    AudienceForm::Anyone { scope } => Audience::Anyone(scope),
-                }),
+                .quoting(message.quote.map(QuoteForm::into_quote))
+                .passing_on(
+                    message
+                        .owner_said
+                        .into_iter()
+                        .map(OwnerSaidForm::into_said)
+                        .collect::<Result<_, _>>()?,
+                ),
+                audience: message.audience.map(audience),
                 at: None,
                 pc: message.pc,
                 host: message.host,
@@ -415,6 +657,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             attachments,
             waits_for_owner,
+            next,
         } => Entry::ToolReturned {
             call: ToolCallId::new(call),
             result: match result {
@@ -425,18 +668,21 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
                         .map(AttachmentForm::into_attachment)
                         .collect(),
                     waits_for_owner,
+                    next,
                 }),
-                OutcomeForm::Failed(detail) => Err(ToolError { detail }),
+                OutcomeForm::Failed(detail) => Err(ToolError { detail, next }),
             },
         },
         EntryForm::SubSessionReturned {
             spec,
             result,
             session,
+            stopped,
         } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
                 OutcomeForm::Ok(text) => SubSessionOutcome::Finished(text),
+                OutcomeForm::Failed(text) if stopped => SubSessionOutcome::Stopped(text),
                 OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
             },
             session,
@@ -471,6 +717,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             },
             text,
         },
+        EntryForm::Card(form) => Entry::Card(card_step(form)?),
     })
 }
 

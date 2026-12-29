@@ -96,6 +96,7 @@ id: a-chat-card-comes-from-parts-card
 valid:
   - 'fn shown(theme: &Theme) -> Card { card(theme, theme.surface).child(name) }'
   - 'fn shown(theme: &Theme) -> Div { hug(("reply", n), text, Edge::Start, div().px_3().rounded_xl()) }'
+  - 'fn shown(theme: &Theme) -> AnyElement { reply_bubble(("traffic", n), text, div().px_3().rounded_xl()) }'
 invalid:
   - 'fn shown(theme: &Theme) -> Div { div().flex().flex_col().rounded_xl().bg(theme.surface) }'
   - 'fn shown(theme: &Theme) -> Div { div().px_4().rounded(px(12.)).bg(theme.warn_soft).lifted(theme) }'

@@ -16,6 +16,7 @@ mod elsewhere;
 pub(crate) mod file;
 pub(crate) mod schedule;
 mod state;
+mod watching;
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -46,19 +47,23 @@ use state::keep_in_step;
 
 pub(crate) use channel::KnownRuns;
 pub(crate) use channel::NoWeb;
+pub(crate) use channel::Ran;
 pub(crate) use channel::RoutineChannel;
 pub(crate) use channel::RunRecord;
 pub(crate) use channel::delivered_to;
 pub(crate) use channel::delivery;
+pub(crate) use channel::ran;
 pub(crate) use channel::reaches;
 pub(crate) use channel::try_check;
+pub(crate) use channel::try_watch;
 pub(crate) use elsewhere::Elsewhere;
 pub(crate) use elsewhere::OtherPcs;
+pub(crate) use file::task_from;
 pub(crate) use state::hear;
 pub(crate) use state::share;
 
 /// The channel routines speak on.
-pub(crate) const ROUTINE: &str = "routine";
+pub(crate) const ROUTINE: &str = dotori_core::message::ROUTINE;
 pub(crate) const ADD: &str = "add_routine";
 pub(crate) const EDIT: &str = "edit_routine";
 pub(crate) const REMOVE: &str = "remove_routine";
@@ -74,6 +79,8 @@ const DESCRIPTION_NEEDED: &str = "`description` is required: one short line, in 
 const LOOK_EVERY: Duration = Duration::from_secs(20);
 const LATE_MS: i64 = 30 * 60 * 1000;
 const LAST_CALL_MS: i64 = 60 * 1000;
+const TOLD_LATE_MS: i64 = 5 * 60 * 1000;
+const WATCH_DAYS: i32 = 14;
 const EXTENSION: &str = "js";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS runs (\
     key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, since_ms INTEGER NOT NULL, \
@@ -107,13 +114,14 @@ pub(crate) struct Routine {
     /// Its file's name without `.js`.
     pub(crate) stem: String,
     pub(crate) meta: Meta,
-    /// Whether it has a check to run before it wakes the model.
+    /// Whether it has a check or a watch that looks before it wakes the model.
     pub(crate) checks: bool,
     pub(crate) run: Run,
 }
 
 impl Routine {
-    /// The time to run now, if one came in the last half hour and has not run yet.
+    /// The time to run now, if one came in the last half hour and has not run yet. The time of a
+    /// routine that happens only once never goes by, since no later one makes up for it.
     pub(crate) fn due(&self, zone: &TimeZone, now: Timestamp) -> Option<i64> {
         if !self.meta.enabled {
             return None;
@@ -121,18 +129,25 @@ impl Routine {
         self.meta.schedule.last(zone, now).filter(|slot| {
             *slot > self.run.fired_ms
                 && *slot >= self.run.since_ms
-                && now.as_millisecond() - *slot <= LATE_MS
+                && (self.meta.schedule.once() || now.as_millisecond() - *slot <= LATE_MS)
         })
     }
 
-    /// Whether it happens only once and its time went by too long ago to run.
+    /// Whether it happens only once and its time went by while it was paused or before its file
+    /// was as it is now, so it never runs.
     pub(crate) fn over(&self, zone: &TimeZone, now: Timestamp) -> bool {
         self.meta.schedule.once()
-            && self
-                .meta
-                .schedule
-                .last(zone, now)
-                .is_some_and(|slot| now.as_millisecond() - slot > LATE_MS)
+            && self.meta.schedule.last(zone, now).is_some_and(|slot| {
+                (!self.meta.enabled || slot < self.run.since_ms)
+                    && now.as_millisecond() - slot > LATE_MS
+            })
+    }
+
+    /// Its last time, when it waits for something and has no time left to look.
+    pub(crate) fn last_look(&self, zone: &TimeZone, now: Timestamp) -> Option<i64> {
+        (self.meta.watch.is_some() && self.meta.enabled && self.next(zone, now).is_none())
+            .then(|| self.meta.schedule.last(zone, now))
+            .flatten()
     }
 
     /// When it runs next, if it is on and runs again.
@@ -371,7 +386,12 @@ impl Routines {
             if let Some(topic) = &routine.meta.topic {
                 line.push_str(&format!("; topic: {topic}"));
             }
-            if routine.checks {
+            if let Some(watch) = &routine.meta.watch {
+                line.push_str(&format!(
+                    "; repeats {} until this happens, then ends: {}",
+                    watch.tool, watch.waits_for
+                ));
+            } else if routine.checks {
                 line.push_str("; a check script runs first");
             }
             if !routine.meta.enabled {
@@ -412,11 +432,13 @@ impl Routines {
             "secrets",
             "tools",
             "hosts",
+            "watch",
         ] {
             if let Some(value) = input.get(key) {
                 fields.insert(key.to_owned(), value.clone());
             }
         }
+        let fields = self.watched(fields, now_ms);
         let mut meta = Meta::parse(&Value::Object(self.dated(fields, now_ms)))?;
         if meta.description.is_empty() {
             return Err(String::from(DESCRIPTION_NEEDED));
@@ -456,6 +478,16 @@ impl Routines {
             .and_then(Value::as_str)
             .ok_or("`name` is required: the routine's name now")?;
         let routine = self.find(name)?;
+        if (routine.meta.watch.is_some() || input.get("watch").is_some())
+            && let Some(fixed) = ["watch", "task", "check"]
+                .iter()
+                .find(|key| input.get(**key).is_some())
+        {
+            return Err(format!(
+                "`{fixed}` of a routine that waits for something stays as it was set; remove the \
+                 routine and add another"
+            ));
+        }
         let mut fields = match routine.meta.to_json() {
             Value::Object(fields) => fields,
             _ => Map::new(),
@@ -478,6 +510,7 @@ impl Routines {
                 fields.insert(key.to_owned(), value.clone());
             }
         }
+        let fields = self.watched(fields, now_ms);
         let meta = Meta::parse(&Value::Object(self.dated(fields, now_ms)))?;
         let new_check = input.get("check").and_then(Value::as_str);
         let source = match new_check {
@@ -508,6 +541,27 @@ impl Routines {
             meta,
             source,
         })
+    }
+
+    fn watched(&self, mut fields: Map<String, Value>, now_ms: i64) -> Map<String, Value> {
+        if !fields.contains_key("watch") {
+            return fields;
+        }
+        let schedule = fields
+            .entry("schedule")
+            .or_insert_with(|| json!({ "every_minutes": 30, "between": ["08:00", "23:00"] }));
+        if let Value::Object(schedule) = schedule
+            && !schedule.contains_key("date")
+            && !schedule.contains_key("until")
+            && let Ok(now) = Timestamp::from_millisecond(now_ms)
+            && let Ok(last) = now
+                .to_zoned_datetime(self.zone())
+                .date()
+                .checked_add(jiff::Span::new().days(WATCH_DAYS))
+        {
+            schedule.insert(String::from("until"), json!(last.to_string()));
+        }
+        fields
     }
 
     /// `fields` with today as the start of a schedule every two or more weeks that names none, so

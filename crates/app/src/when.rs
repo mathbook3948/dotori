@@ -44,7 +44,7 @@ pub(crate) fn marks(lines: &[ToWindow], zone: &TimeZone, today: Date) -> Vec<Mar
 
 /// When the line was said, in milliseconds since the Unix epoch, for a line the conversation shows.
 pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
-    match line {
+    match line.itself() {
         ToWindow::Owner { at, .. }
         | ToWindow::Reply { at, .. }
         | ToWindow::Traffic { at, .. }
@@ -52,11 +52,13 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::Job { at, .. }
         | ToWindow::Form { at, .. }
         | ToWindow::ModelFailed { at, .. } => Some(*at),
-        ToWindow::BrowserAt { .. }
+        ToWindow::From { .. }
+        | ToWindow::BrowserAt { .. }
         | ToWindow::Named { .. }
         | ToWindow::Live { .. }
         | ToWindow::Working { .. }
         | ToWindow::JobNow { .. }
+        | ToWindow::JobStopFailed { .. }
         | ToWindow::Decided { .. }
         | ToWindow::Lapsed { .. }
         | ToWindow::Ran { .. }
@@ -84,6 +86,7 @@ pub(crate) fn said_at(line: &ToWindow) -> Option<i64> {
         | ToWindow::SettingsShown { .. }
         | ToWindow::VaultListed { .. }
         | ToWindow::ConnectorsListed { .. }
+        | ToWindow::Unanswered { .. }
         | ToWindow::Persona { .. }
         | ToWindow::Pcs { .. }
         | ToWindow::Topics { .. }
@@ -144,6 +147,20 @@ pub(crate) fn near_day(day: Date, today: Date) -> String {
     } else {
         format!("{}.{:02}.{:02}", day.year(), day.month(), day.day())
     }
+}
+
+/// The day of `at`, in milliseconds since the Unix epoch, named as [`near_day`] does.
+pub(crate) fn day_of(at: i64, zone: &TimeZone, today: Date) -> String {
+    local(at, zone)
+        .map(|at| near_day(at.date(), today))
+        .unwrap_or_default()
+}
+
+/// The day of `at`, as [`day_of`], and the time.
+pub(crate) fn moment(at: i64, zone: &TimeZone, today: Date) -> String {
+    local(at, zone)
+        .map(|at| format!("{} {}", near_day(at.date(), today), clock(&at)))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

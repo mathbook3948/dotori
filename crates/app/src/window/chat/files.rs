@@ -103,8 +103,10 @@ impl ChatView {
     fn unseen_files(&self, lines: &[ToWindow]) -> Vec<PathBuf> {
         lines
             .iter()
-            .filter_map(|line| match line {
-                ToWindow::Owner { files, .. } | ToWindow::Reply { files, .. } => Some(files),
+            .filter_map(|line| match line.itself() {
+                ToWindow::Owner { files, .. }
+                | ToWindow::Reply { files, .. }
+                | ToWindow::Traffic { files, .. } => Some(files),
                 _ => None,
             })
             .flatten()

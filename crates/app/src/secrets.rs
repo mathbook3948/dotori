@@ -198,11 +198,7 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
             value: account.password.clone(),
             hosts: vec![crate::accounts::host(&account.origin)],
         }),
-        [] => Err(missing(
-            vault,
-            name,
-            id.map(|id| format!(" for {id}")).as_deref(),
-        )?),
+        [] => Err(missing(vault, name, id.map(|id| format!(" for {id}")).as_deref())?.text()),
         several => Err(Told::happened(format!(
             "the vault keeps {} accounts for {name}",
             several.len()
@@ -221,7 +217,7 @@ pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened
 
 /// Why the vault opens nothing for `name`, in words the model can act on: a linked site opens by
 /// its host, never by the name the owner gave it.
-pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Result<String, String> {
+pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Result<Told, String> {
     let happened = format!(
         "the vault keeps nothing named {name}{}",
         account.unwrap_or_default()
@@ -239,7 +235,7 @@ pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Resul
             opens.join(" or ")
         )
     };
-    Ok(Told::happened(happened).next(next).text())
+    Ok(Told::happened(happened).next(next))
 }
 
 /// The hosts what the vault keeps under `name` goes to, if it keeps anything: a named secret's

@@ -1,6 +1,7 @@
 import { screenSaid } from "../browser/screen";
 import { blocksOf } from "./blocks";
 import {
+  type AskedPage,
   ROUTINE,
   TOPIC,
   type AddConnectorInput,
@@ -44,8 +45,10 @@ import {
   SentFile,
   Counted,
   FactPage,
+  FactRow,
   Figure,
   MemoryList,
+  MemoryPart,
   type SettingsOption,
   SettingsPage,
   SettingsPart,
@@ -67,7 +70,23 @@ import {
   VaultNote,
 } from "./link";
 import type { JoinFailure, Pairing } from "./pairing";
-import { DEVICE, deviceOf, PC, pcsOf, SEAL, sealOf, type Vault } from "./vault";
+import {
+  NO_SHELF,
+  sealedDrawer,
+  shelfOver,
+  type Drawer,
+  type Shelf,
+} from "./shelf";
+import {
+  DEVICE,
+  deviceOf,
+  PC,
+  pcsOf,
+  SEAL,
+  sealOf,
+  SHELF,
+  type Vault,
+} from "./vault";
 
 export type WindowLine = {
   readonly say: (line: string) => boolean;
@@ -417,7 +436,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
       ...(label !== undefined && label !== "" ? { label } : {}),
     },
     text: told,
-    files: [],
+    files: filesOf(field(said, "files")),
     blocks: read(told),
     at: time(field(said, "at")),
     quote: null,
@@ -448,6 +467,36 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
+}
+
+const ELSEWHERE: ReadonlySet<LinkEvent["kind"]> = new Set([
+  "line",
+  "ask",
+  "decided",
+  "lapsed",
+  "ran",
+  "form",
+  "formClosed",
+  "failed",
+  "retried",
+]);
+
+function fromEvent(said: object, id: string, read: Read): LinkEvent | null {
+  const topic = field(said, "topic");
+  const name = field(said, "name");
+  const line = field(said, "line");
+  if (
+    typeof topic !== "string" ||
+    typeof name !== "string" ||
+    typeof line !== "object" ||
+    line === null
+  ) {
+    return null;
+  }
+  const event = eventOf(line, id, read);
+  return event !== null && ELSEWHERE.has(event.kind)
+    ? { kind: "from", from: { topic, name }, event }
+    : null;
 }
 
 function personaOf(persona: unknown): Persona | null {
@@ -489,6 +538,7 @@ function endOf(ended: unknown): JobEnd | null {
     ? {
         at: time(field(ended, "at")),
         finished: field(ended, "finished") === true,
+        stopped: field(ended, "stopped") === true,
       }
     : null;
 }
@@ -570,8 +620,12 @@ export function heardEvent(
   read: Read,
 ): LinkEvent | null {
   const said = parsed(heard);
-  if (said === null) {
-    return null;
+  return said === null ? null : eventOf(said, id, read);
+}
+
+function eventOf(said: object, id: string, read: Read): LinkEvent | null {
+  if (field(said, "kind") === "from") {
+    return fromEvent(said, id, read);
   }
   if (field(said, "kind") === "again") {
     return { kind: "again" };
@@ -669,6 +723,10 @@ export function heardEvent(
   if (field(said, "kind") === "settings_shown") {
     return { kind: "settings", page: settingsPageOf(field(said, "page")) };
   }
+  if (field(said, "kind") === "unanswered") {
+    const page = askedPageOf(said);
+    return page === null ? null : { kind: "unanswered", page };
+  }
   if (field(said, "kind") === "usage_shown") {
     return { kind: "usage", usage: usageOf(field(said, "usage")) };
   }
@@ -718,6 +776,12 @@ export function heardEvent(
     const now = jobNowOf(field(said, "now"));
     return now === null ? null : { kind: "jobNow", now };
   }
+  if (field(said, "kind") === "job_stop_failed") {
+    const id = field(said, "id");
+    return typeof id === "string" && id !== ""
+      ? { kind: "jobStopFailed", id }
+      : null;
+  }
   if (field(said, "kind") === "named") {
     const channel = field(said, "channel");
     const place = field(said, "place");
@@ -761,6 +825,10 @@ export const RETRY = JSON.stringify({ kind: "retry" });
 
 export function retryLine(topic: string | null = null): string {
   return topic === null ? RETRY : JSON.stringify({ kind: "retry", topic });
+}
+
+export function stopJobLine(id: string): string {
+  return JSON.stringify({ kind: "stop_job", id });
 }
 
 export function openTopicLine(topic: string | null): string {
@@ -973,6 +1041,7 @@ function settingsValueOf(said: object): SettingsValue {
     };
   }
   if (kind === "choice") {
+    const longest = field(said, "longest");
     return {
       kind,
       chosen: wordOf(said, "chosen"),
@@ -981,6 +1050,7 @@ function settingsValueOf(said: object): SettingsValue {
         label: wordOf(option, "label"),
       })),
       blank: wordOf(said, "blank"),
+      longest: typeof longest === "number" ? longest : null,
     };
   }
   if (kind === "secret") {
@@ -994,6 +1064,15 @@ function settingsValueOf(said: object): SettingsValue {
   return kind === "link" && url.startsWith("https://")
     ? { kind, text, url }
     : { kind: "shown", text };
+}
+
+function askedPageOf(said: object): AskedPage | null {
+  const page = field(said, "page");
+  if (page === "vault" || page === "connectors") {
+    return { page };
+  }
+  const part = PARTS.find((known) => known === field(said, "part"));
+  return page === "settings" && part !== undefined ? { page, part } : null;
 }
 
 function settingsPageOf(said: unknown): SettingsPage {
@@ -1508,17 +1587,45 @@ function usageOf(said: unknown): UsageReport {
   };
 }
 
+function factRowsOf(said: object): readonly FactRow[] {
+  return listed(said, "facts").flatMap((row) => {
+    const id = wordOrNull(row, "id");
+    return id === null
+      ? []
+      : [
+          {
+            id,
+            text: wordOf(row, "text"),
+            learned: wordOf(row, "learned"),
+            subject: wordOf(row, "subject"),
+          },
+        ];
+  });
+}
+
+function memoryPartOf(part: object): MemoryPart {
+  const count = field(part, "count");
+  return {
+    id: wordOf(part, "id"),
+    name: wordOf(part, "name"),
+    about: wordOf(part, "about"),
+    count: typeof count === "number" ? countOf(count) : null,
+    sections: listed(part, "sections").map((section) => ({
+      id: wordOf(section, "id"),
+      kind: wordOf(section, "kind"),
+      name: wordOf(section, "name"),
+      caption: wordOf(section, "caption"),
+      facts: factRowsOf(section),
+    })),
+  };
+}
+
 function memoryListOf(said: unknown): MemoryList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
     query: wordOf(list, "query"),
-    overview: wordOf(list, "overview"),
-    facts: listed(list, "facts").flatMap((row) => {
-      const id = wordOrNull(row, "id");
-      return id === null
-        ? []
-        : [{ id, text: wordOf(row, "text"), learned: wordOf(row, "learned") }];
-    }),
+    facts: factRowsOf(list),
+    parts: listed(list, "parts").map(memoryPartOf),
     empty: emptyOf(list),
     failed: wordOrNull(list, "failed"),
   };
@@ -1594,28 +1701,69 @@ export function decideLine(id: number, ok: boolean): string {
   return JSON.stringify({ kind: "decide", id, ok });
 }
 
-export function rustLink(line: WindowLine, read: Read): Link {
+type Naming = (event: LinkEvent) => LinkEvent;
+
+function naming(): Naming {
+  const times = new Map<string, number>();
+  function named(event: LinkEvent): LinkEvent {
+    if (event.kind === "from") {
+      return { ...event, event: named(event.event) };
+    }
+    if (event.kind !== "line") {
+      return event;
+    }
+    const said = `${String(event.line.at)}-${event.line.speaker}`;
+    const nth = (times.get(said) ?? 0) + 1;
+    times.set(said, nth);
+    const id = nth === 1 ? said : `${said}-${String(nth)}`;
+    return { ...event, line: { ...event.line, id } };
+  }
+  return named;
+}
+
+export function recalledFrom(
+  lines: readonly string[],
+  read: Read,
+): readonly LinkEvent[] {
+  const named = naming();
+  return [
+    { kind: "recalling" },
+    ...lines.flatMap((line) => {
+      const event = heardEvent(line, "", read);
+      return event === null ? [] : [named(event)];
+    }),
+    { kind: "recalled" },
+  ];
+}
+
+export function rustLink(
+  line: WindowLine,
+  read: Read,
+  shelf: Shelf = NO_SHELF,
+): Link {
   const receivers = new Set<(event: LinkEvent) => void>();
-  let count = 0;
+  let named = naming();
   let reading = false;
 
   async function hear() {
+    shelf.begin();
     for (
       let heard = await line.next();
       heard !== undefined;
       heard = await line.next()
     ) {
-      const event = heardEvent(heard, String(count + 1), read);
+      const event = heardEvent(heard, "", read);
       if (event === null) {
         continue;
       }
-      if (event.kind === "line") {
-        count += 1;
-      } else if (event.kind === "again") {
-        count = 0;
+      if (event.kind === "again") {
+        named = naming();
+        shelf.begin();
       }
+      shelf.hear(heard, event);
+      const told = named(event);
       for (const receive of receivers) {
-        receive(event);
+        receive(told);
       }
     }
     for (const receive of receivers) {
@@ -1642,6 +1790,9 @@ export function rustLink(line: WindowLine, read: Read): Link {
     },
     retry(topic = null) {
       return line.say(retryLine(topic));
+    },
+    stopJob(id) {
+      return line.say(stopJobLine(id));
     },
     answerForm(id, values) {
       return line.say(fillLine(id, values));
@@ -1745,6 +1896,7 @@ export function rustLink(line: WindowLine, read: Read): Link {
     openTopic(topic) {
       return line.say(openTopicLine(topic));
     },
+    recall: () => false,
     addTopic(name) {
       return line.say(addTopicLine(name));
     },
@@ -1780,6 +1932,16 @@ export type RustCalls = {
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
   readonly newSeal: () => string;
+  readonly sealWords: (
+    seal: string,
+    place: string,
+    words: string,
+  ) => string | undefined;
+  readonly openWords: (
+    seal: string,
+    place: string,
+    sealed: string,
+  ) => string | undefined;
 };
 
 const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
@@ -1788,21 +1950,73 @@ const FAILURES: ReadonlyMap<unknown, JoinFailure> = new Map([
   ["Refused", "refused"],
 ]);
 
+function tagOf(thrown: unknown): unknown {
+  return typeof thrown === "object" && thrown !== null
+    ? field(thrown, "tag")
+    : null;
+}
+
 export function failureOf(thrown: unknown): JoinFailure {
-  const tag =
-    typeof thrown === "object" && thrown !== null ? field(thrown, "tag") : null;
-  return FAILURES.get(tag) ?? "failed";
+  return FAILURES.get(tagOf(thrown)) ?? "failed";
+}
+
+function wasRemoved(thrown: unknown): boolean {
+  return tagOf(thrown) === "Removed";
 }
 
 export function rustPairing(
   calls: RustCalls,
   vault: Vault,
+  files: Drawer,
   name: string,
 ): Pairing {
   let made: Promise<Device> | null = null;
+  let shelf = NO_SHELF;
   const read: Read = (text) => blocksOf(calls.blocks(text));
 
+  async function sealFor(name: string): Promise<string> {
+    const written = sealOf(await vault.read(name));
+    if (written !== null) {
+      return written;
+    }
+    const fresh = calls.newSeal();
+    await vault.write(name, fresh);
+    return fresh;
+  }
+
+  async function openShelf() {
+    if (shelf !== NO_SHELF) {
+      return;
+    }
+    try {
+      const seal = await sealFor(SHELF);
+      shelf = shelfOver(
+        sealedDrawer(files, {
+          seal: (place, words) => calls.sealWords(seal, place, words),
+          open: (place, sealed) => calls.openWords(seal, place, sealed),
+        }),
+      );
+    } catch {
+      shelf = NO_SHELF;
+    }
+  }
+
+  async function forgetShelf() {
+    shelf.close();
+    for (const name of files.names()) {
+      files.forget(name);
+    }
+    shelf = NO_SHELF;
+    await vault.forget(SHELF);
+  }
+
+  async function startShelfOver() {
+    await forgetShelf();
+    await openShelf();
+  }
+
   async function startOver() {
+    await forgetShelf();
     await vault.forget(PC);
     await vault.forget(DEVICE);
     await vault.forget(SEAL);
@@ -1837,7 +2051,11 @@ export function rustPairing(
         await startOver();
         return [];
       }
-      return written === null ? [] : pcsOf(await vault.read(PC));
+      const pcs = written === null ? [] : pcsOf(await vault.read(PC));
+      if (pcs.length > 0) {
+        await openShelf();
+      }
+      return pcs;
     },
     async keep(pcs) {
       await vault.write(PC, JSON.stringify(pcs));
@@ -1848,6 +2066,7 @@ export function rustPairing(
         const joined = await calls.join(fresh, code);
         await vault.write(DEVICE, JSON.stringify(fresh));
         made = Promise.resolve(fresh);
+        await startShelfOver();
         return {
           kind: "joined",
           pc: {
@@ -1860,24 +2079,24 @@ export function rustPairing(
         return { kind: "failed", why: failureOf(thrown) };
       }
     },
-    async seal() {
-      const kept = sealOf(await vault.read(SEAL));
-      if (kept !== null) {
-        return kept;
-      }
-      const fresh = calls.newSeal();
-      await vault.write(SEAL, fresh);
-      return fresh;
+    seal: () => sealFor(SEAL),
+    forget: startShelfOver,
+    recall(topic) {
+      const lines = shelf.recall(topic);
+      return lines === null ? null : recalledFrom(lines, read);
     },
     async open(pc) {
       try {
         const line = await calls.open(await me(), pc.key, [...pc.addresses]);
         return {
           kind: "opened",
-          link: rustLink(line, read),
+          link: rustLink(line, read, shelf),
           address: line.address(),
         };
       } catch (thrown) {
+        if (wasRemoved(thrown)) {
+          return { kind: "removed" };
+        }
         return { kind: "failed", why: failureOf(thrown) };
       }
     },

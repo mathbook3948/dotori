@@ -9,10 +9,13 @@ import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { tick } from "../feel";
-import type { FactRow, MemoryList } from "../link/link";
+import type { MemoryList, MemoryPart } from "../link/link";
+import { CHEVRON, PAGE_ICON } from "../page/look";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { FACT } from "./where";
+import { Fact } from "./Fact";
+import { partIcon } from "./icons";
+import { MEMORY_PART } from "./where";
 import { memory } from ".";
 import { nothingKept } from "./store";
 
@@ -110,14 +113,27 @@ function Listed({
       </EmptyPart>
     );
   }
-  const missed = list.facts.length === 0;
+  const parted = list.query === "" && list.parts.length > 0;
   return (
     <View style={styles.listPage}>
       <Search query={query} styles={styles} scheme={scheme} />
-      <Text testID="memory-overview" style={styles.memorySaid}>
-        {keptTogether(missed ? list.empty.title : list.overview)}
-      </Text>
-      {missed ? null : (
+      {list.facts.length === 0 ? (
+        <Text testID="memory-missed" style={styles.memorySaid}>
+          {keptTogether(list.empty.title)}
+        </Text>
+      ) : parted ? (
+        <FlatList
+          data={list.parts}
+          keyExtractor={(part) => part.id}
+          renderItem={({ item }) => (
+            <Part part={item} styles={styles} scheme={scheme} />
+          )}
+          ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          style={styles.memoryCard}
+        />
+      ) : (
         <FlatList
           data={list.facts}
           keyExtractor={(row) => row.id}
@@ -125,7 +141,7 @@ function Listed({
           ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          style={styles.pageCard}
+          style={styles.memoryCard}
         />
       )}
       {list.failed === null ? null : (
@@ -134,6 +150,51 @@ function Listed({
         </View>
       )}
     </View>
+  );
+}
+
+function Part({
+  part,
+  styles,
+  scheme,
+}: {
+  readonly part: MemoryPart;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const router = useRouter();
+  const palette = palettes[scheme];
+
+  function opened() {
+    tick();
+    router.navigate({ pathname: MEMORY_PART, params: { id: part.id } });
+  }
+
+  return (
+    <Pressable
+      testID={`memory-part-${part.id}`}
+      accessibilityRole="button"
+      onPress={opened}
+      style={styles.memoryPart}
+    >
+      <Ionicons
+        name={partIcon(part.id)}
+        size={PAGE_ICON}
+        color={palette.muted}
+      />
+      <View style={styles.memoryPartNamed}>
+        <Text style={styles.memoryText}>{part.name}</Text>
+        {part.about === "" ? null : (
+          <Text numberOfLines={1} style={styles.memoryDay}>
+            {part.about}
+          </Text>
+        )}
+      </View>
+      {part.count === null ? null : (
+        <Text style={styles.memoryCount}>{part.count}</Text>
+      )}
+      <Ionicons name="chevron-forward" size={CHEVRON} color={palette.muted} />
+    </Pressable>
   );
 }
 
@@ -148,35 +209,5 @@ function Failed({
     <View testID="memory-failed" style={styles.pageWrong}>
       <Text style={styles.pageWrongTitle}>{keptTogether(failed)}</Text>
     </View>
-  );
-}
-
-function Fact({
-  row,
-  styles,
-}: {
-  readonly row: FactRow;
-  readonly styles: Sheet;
-}) {
-  const router = useRouter();
-
-  function opened() {
-    tick();
-    memory.open(row.id);
-    router.navigate({ pathname: FACT, params: { id: row.id } });
-  }
-
-  return (
-    <Pressable
-      testID={`fact-${row.id}`}
-      accessibilityRole="button"
-      onPress={opened}
-      style={styles.memoryRow}
-    >
-      <Text numberOfLines={3} style={styles.memoryText}>
-        {keptTogether(row.text)}
-      </Text>
-      <Text style={styles.memoryDay}>{row.learned}</Text>
-    </Pressable>
   );
 }

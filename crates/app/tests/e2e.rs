@@ -1182,3 +1182,352 @@ async fn a_pc_that_starts_apart_does_not_run_a_routine_the_other_pc_ran_while_it
     .await;
     assert_eq!(runs_by(&first), ran);
 }
+
+/// A command that writes a line to a file beside `home` each time it runs, and then takes
+/// `seconds`. Commands do not see `home` itself.
+#[cfg(unix)]
+fn counted(home: &Path, seconds: u32) -> (PathBuf, String) {
+    let ran = home.with_extension("ran");
+    let _ = std::fs::remove_file(&ran);
+    let command = format!("echo ran >> '{}'; sleep {seconds}", ran.display());
+    (ran, command)
+}
+
+#[cfg(unix)]
+fn times(ran: &Path) -> usize {
+    std::fs::read_to_string(ran).map_or(0, |lines| lines.lines().count())
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_once() {
+    let home = home("cut-off");
+    let (ran, command) = counted(&home, 20);
+    let model = model::start(Script {
+        command,
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    until("the command starts", || times(&ran) == 1).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    Window::open(&home).await.reply(model::UNKNOWN).await;
+    assert_eq!(times(&ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_command_ended() {
+    let first = home("cut-off-first");
+    let (ran, command) = counted(&first, 1);
+    let model = model::start(Script {
+        command,
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cut-off-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("확인 명령 실행해 줘").await;
+    until("the command starts", || times(&ran) == 1).await;
+    until("the call is on both PCs", || {
+        recorded(&later)
+            .iter()
+            .any(|line| line.contains("run_shell"))
+    })
+    .await;
+    signal(&running, "-STOP");
+
+    there.reply(model::UNKNOWN).await;
+    signal(&running, "-CONT");
+    there.reply(model::CAME_LATE).await;
+    assert_eq!(times(&ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_wait_again_after_a_restart_and_the_work_goes_on_once_the_owner_answers() {
+    let home = home("cards");
+    let (ran, command) = counted(&home, 0);
+    let model = model::start(Script {
+        command: command.clone(),
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    window.say("확인 명령 실행해 줘").await;
+    let card = window.asked_to_run(&command).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    let mut window = Window::open(&home).await;
+    assert_eq!(window.asked_to_run(&command).await, card);
+    window.decide(card, true).await;
+    window.reply(model::RAN).await;
+    assert_eq!(times(&ran), 1);
+
+    let mut window = Window::open(&home).await;
+    assert_eq!(window.asked_to_type().await, form);
+    window
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    window.reply(model::SECRET_KEPT).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_owner_allowed_before_dotori_stopped_does_not_run_again() {
+    let home = home("cards-ran");
+    let (ran, command) = counted(&home, 20);
+    let model = model::start(Script {
+        command: command.clone(),
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
+    let mut running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    let card = window.asked_to_run(&command).await;
+    window.decide(card, true).await;
+    until("the command starts", || times(&ran) == 1).await;
+
+    running.daemon.kill().await.expect("killed");
+    running.daemon = daemon(&home);
+
+    Window::open(&home).await.reply(model::UNKNOWN).await;
+    assert_eq!(times(&ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waits_on_the_pc_that_runs_the_main_session_next() {
+    let first = home("cards-first");
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cards-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    assert_eq!(there.asked_to_type().await, form);
+    until("the card is on both PCs", || {
+        recorded(&later)
+            .iter()
+            .any(|line| line.contains("\"step\":\"asked\""))
+    })
+    .await;
+    signal(&running, "-STOP");
+    until("the main session moves", || holds_main(&later)).await;
+
+    there
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    there.reply(model::SECRET_KEPT).await;
+
+    there.say("할 일 루틴 만들어 줘").await;
+    let routine = there.asked_to_set_up("할 일").await;
+    signal(&running, "-CONT");
+    there.decide(routine, true).await;
+    there.reply(model::ROUTINE_ALLOWED).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
+    let first = home("cards-quit");
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let mut running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("cards-quit-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    window.say("Todoist 토큰 맡길게").await;
+    let form = window.asked_to_type().await;
+    window
+        .send(&FromWindow::Fill {
+            id: form,
+            values: Some(BTreeMap::from([(
+                String::from("value"),
+                Secret::from("tok-e2e-123"),
+            )])),
+        })
+        .await;
+    window.reply(model::SECRET_KEPT).await;
+    until("the secret is on both PCs", || {
+        rusqlite::Connection::open(later.join("data").join("vault.sqlite3"))
+            .and_then(|vault| {
+                vault.query_row(
+                    "SELECT count(*) FROM secrets WHERE name = 'secret:todoist'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+            })
+            .is_ok_and(|count| count == 1)
+    })
+    .await;
+    window.say("할 일 루틴 만들어 줘").await;
+    let card = window.asked_to_set_up("할 일").await;
+    assert_eq!(there.asked_to_set_up("할 일").await, card);
+    signal(&running, "-TERM");
+    running.daemon.wait().await.expect("ended");
+    until("the main session moves", || holds_main(&later)).await;
+
+    there.decide(card, true).await;
+    there.reply(model::ROUTINE_ALLOWED).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let first = home("words-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let first_running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    Window::open(&first).await.greeted().await;
+    let later = home("words-later");
+    let later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on one assistant", || {
+        settled(&first, &later)
+    })
+    .await;
+    let (main, home, other) = if holds_main(&first) {
+        (&first_running, &first, &later)
+    } else {
+        (&later_running, &later, &first)
+    };
+    let mut window = Window::open(home).await;
+    ready(&mut window).await;
+
+    signal(main, "-STOP");
+    until("the other PC takes the assistant over", || {
+        holds_main(other)
+    })
+    .await;
+    window.say("안녕").await;
+    signal(main, "-CONT");
+
+    window.reply(model::OTHER).await;
+}

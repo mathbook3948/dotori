@@ -1,6 +1,7 @@
 use std::sync::Mutex as StdMutex;
 use std::time::SystemTime;
 
+use dotori_core::conversation::Entry;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::message::Audience;
@@ -216,7 +217,7 @@ async fn the_main_session_names_this_pc_as_its_host() {
 #[tokio::test]
 async fn alone_this_pc_always_runs_the_main_session() {
     gained(None).await;
-    assert!(still_main(None).is_ok());
+    assert!(still_main(None));
     let lost = tokio::time::timeout(std::time::Duration::from_millis(50), lost(None)).await;
     assert!(lost.is_err());
 }
@@ -568,6 +569,25 @@ mod two_pcs {
     }
 
     #[tokio::test]
+    async fn words_shown_only_on_a_pc_that_gave_the_main_session_up_reach_every_window() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let sent = from_phone("넘기는 사이에 한 말");
+        pcs.later_app.show_said(&sent, String::from("later"));
+        assert_eq!(shown(&main_app, "넘기는 사이에 한 말"), 0);
+
+        ask_backlog(&pcs.later, &pcs.later_app);
+
+        until("the main PC shows it and says so", || {
+            shown(&main_app, "넘기는 사이에 한 말") == 1 && pcs.later_app.own_lines(None).is_empty()
+        })
+        .await;
+        main_app.show_said(&sent, String::from("later"));
+        assert_eq!(shown(&main_app, "넘기는 사이에 한 말"), 1);
+        assert_eq!(shown(&pcs.later_app, "넘기는 사이에 한 말"), 1);
+    }
+
+    #[tokio::test]
     async fn after_the_main_pc_restarts_its_new_lines_still_show() {
         let main_app = app();
         for n in 0..5 {
@@ -715,6 +735,75 @@ mod two_pcs {
 
         assert_eq!(agent.texts(), ["폰에서"]);
         assert_eq!(shown(&main_app, "폰에서"), 1);
+    }
+
+    #[tokio::test]
+    async fn words_the_stopping_agent_here_does_not_take_go_to_the_pc_that_runs_the_main_session() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let agent = Arc::new(Kept::default());
+        pcs.main_route
+            .hand_to(Arc::clone(&agent) as Arc<dyn Inbox>, &main_app)
+            .await;
+        pcs.later_route
+            .hand_to(Arc::new(Shuts(Kept::default())), &pcs.later_app)
+            .await;
+
+        pcs.later_route
+            .push(from_phone("옮기는 사이에"))
+            .await
+            .expect("the window stays open");
+
+        until("the words reach the main PC", || !agent.texts().is_empty()).await;
+        assert_eq!(agent.texts(), ["옮기는 사이에"]);
+    }
+
+    #[tokio::test]
+    async fn a_turn_left_here_is_kept_until_the_agent_on_the_main_pc_says_it_took_it() {
+        let pcs = two_pcs(app(), app(), &[]).await;
+        let left = |text: &str| Left {
+            topic: None,
+            threads: Vec::new(),
+            entries: vec![Entry::Unsent {
+                text: text.to_owned(),
+            }],
+        };
+        let kept = |route: &Route| -> Vec<(String, Left)> {
+            route
+                .left
+                .lock()
+                .expect("unpoisoned")
+                .iter()
+                .cloned()
+                .collect()
+        };
+
+        pcs.later_route
+            .leave(vec![left("아직 못 한 말"), left("다른 말")])
+            .await;
+        pcs.later_route
+            .push(from_phone("뒤에 한 말"))
+            .await
+            .expect("sent");
+        until("the main PC heard all that came before", || {
+            !pcs.main_route
+                .waiting
+                .lock()
+                .expect("unpoisoned")
+                .is_empty()
+        })
+        .await;
+
+        let waiting = kept(&pcs.later_route);
+        assert_eq!(waiting.len(), 2, "no agent runs on the main PC yet");
+        pcs.main.hub.send(
+            &pcs.later.own,
+            json!({ "kind": TURN_TAKEN, "id": waiting[0].0 }),
+        );
+        until("only the turn that was not taken is kept", || {
+            kept(&pcs.later_route) == waiting[1..]
+        })
+        .await;
     }
 
     #[tokio::test]

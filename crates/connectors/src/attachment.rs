@@ -117,6 +117,11 @@ enum ImageForm {
 }
 
 impl AttachmentForm {
+    /// Names `pc` as the PC the file is on, unless one is named already.
+    pub(crate) fn on(&mut self, pc: &str) {
+        self.pc.get_or_insert_with(|| pc.to_owned());
+    }
+
     pub fn of(attachment: &Attachment) -> Self {
         Self {
             path: attachment.path.clone(),

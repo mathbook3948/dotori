@@ -1,6 +1,6 @@
 # Security policy
 
-dotori runs on your PC with your accounts. It keeps API keys and tokens encrypted in its vault, keeps your conversations and browser logins in its data folder, runs shell commands you allow, and links your PCs to each other. A security bug in dotori can expose all of that, so please report one privately.
+dotori runs on your PC with your accounts. It keeps API keys and tokens encrypted in its vault, keeps your conversations and browser logins in its data folder, runs shell commands, and links your PCs to each other. A security bug in dotori can expose all of that, so please report one privately.
 
 ## Supported versions
 
@@ -22,8 +22,8 @@ The maintainer replies in the advisory, and you can follow the fix there.
 ## In scope
 
 - A person other than the owner who makes dotori act for them, for example through a Slack, Telegram, or Discord message, a web page, or a tool result.
-- A call that acts toward other people, runs a shell command, or writes a file without the owner's confirmation.
-- A leak of API keys, tokens, the raw record, notes, or browser cookies.
+- A call that acts toward other people, runs a shell command, or changes a file and gets past the approval settings the owner chose.
+- A leak of API keys, tokens, the conversation record, memory, or browser cookies.
 - A weakness in the link between the owner's PCs.
 
 ## Out of scope

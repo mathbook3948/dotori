@@ -16,6 +16,7 @@ function desk() {
     say: () => false,
     decide: () => false,
     retry: () => false,
+    stopJob: () => false,
     answerForm: () => false,
     watchScreen: () => false,
     nextFrame: () => false,
@@ -57,6 +58,7 @@ function desk() {
     usage: () => false,
     watched: () => false,
     notices: () => false,
+    recall: () => false,
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
@@ -178,7 +180,7 @@ test("looking at a part asks for it, and the part shows what came for it alone",
   stop();
 });
 
-test("a change made while the PC is out of reach goes out once it is back, before the page is asked for again", () => {
+test("a change made while the PC is out of reach goes out once it is back, and its answer is the page, so a refusal is not hidden by asking again", () => {
   const { link, said, line, send } = desk();
   const store = settingsStore(link);
   const stop = store.subscribe(() => {});
@@ -216,7 +218,6 @@ test("a change made while the PC is out of reach goes out once it is back, befor
     "open:general",
     "set:general:name:Acorn:Dot",
     "open:general",
-    "open:general",
   ]);
   stop();
 });
@@ -233,5 +234,106 @@ test("a page that comes late keeps the note shown, unless it brings its own", ()
   expect(store.snapshot().pages.model?.note).toBe("off");
   send({ kind: "settings", page: page("model", null) });
   expect(store.snapshot().pages.model?.note).toBeNull();
+  stop();
+});
+
+function named(text: string, note: string | null = null): SettingsPage {
+  return {
+    ...page("general", note),
+    rows: [
+      {
+        id: "name",
+        label: "Name",
+        under: null,
+        group: "",
+        value: {
+          kind: "text",
+          text,
+          longest: 40,
+          lines: false,
+          blank: "",
+          digits: false,
+        },
+      },
+    ],
+  };
+}
+
+test("what was asked before a change does not bring the old value back, and the change's own answer is the page", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  const shown = () => store.snapshot().pages.general;
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.open("general");
+  store.set("general", "name", "Acorn");
+  send({ kind: "settings", page: named("Dot") });
+  expect(shown()).toEqual(named("Acorn"));
+  send({ kind: "settings", page: { ...named("Dot"), late: true } });
+  expect(shown()).toEqual(named("Acorn"));
+  send({ kind: "settings", page: named("Dot", "too long") });
+  expect(shown()).toEqual(named("Dot", "too long"));
+  stop();
+});
+
+test("of two changes made at once, the first one's answer leaves the second shown and its refusal stays said", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  const shown = () => store.snapshot().pages.general;
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn, the longest name");
+  store.set("general", "name", "Acorn");
+  send({ kind: "settings", page: named("Dot", "too long") });
+  expect(shown()).toEqual(named("Acorn", "too long"));
+  send({ kind: "settings", page: named("Acorn") });
+  expect(shown()).toEqual(named("Acorn", "too long"));
+  stop();
+});
+
+test("a change whose answer was lost with the link does not hold back the pages after it", () => {
+  const { link, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn");
+  send({ kind: "again" });
+  send({ kind: "settings", page: named("Dot") });
+  expect(store.snapshot().pages.general).toEqual(named("Dot"));
+  stop();
+});
+
+test("a change the PC failed to answer asks for the part again, and the next answer is the page", () => {
+  const { link, said, send } = desk();
+  const store = settingsStore(link);
+  const stop = store.subscribe(() => {});
+  store.open("general");
+  send({ kind: "settings", page: named("Dot") });
+
+  store.set("general", "name", "Acorn");
+  send({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(said.slice(-2)).toEqual([
+    "set:general:name:Acorn:Dot",
+    "open:general",
+  ]);
+  send({ kind: "settings", page: named("Dot") });
+  expect(store.snapshot().pages.general).toEqual(named("Dot"));
+
+  const asked = said.length;
+  store.open("general");
+  send({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(said.length).toBe(asked + 1);
   stop();
 });

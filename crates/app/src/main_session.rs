@@ -16,10 +16,12 @@ use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Backlog;
 use dotori_connectors::channel::app::Followed;
+use dotori_connectors::channel::app::OwnLine;
 use dotori_connectors::channel::files;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::lease::Keeper;
+use dotori_connectors::record::left;
 use dotori_core::BoxFuture;
 use dotori_core::channel::AppWindow;
 use dotori_core::channel::Channel;
@@ -34,8 +36,13 @@ use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
+use dotori_core::runtime::Delivered;
+use dotori_core::runtime::Left;
+use dotori_core::runtime::MOVED;
 use dotori_core::runtime::Retries;
+use dotori_core::runtime::Takeovers;
 use dotori_core::tool::Origin;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
@@ -49,12 +56,16 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 
 use crate::desktop::Heed;
+use crate::judge;
+use crate::outbound::Outbound;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
 const WAITING: usize = 100;
 const BACKLOG_ASK: &str = "window_backlog_ask";
 const BACKLOG: &str = "window_backlog";
+const TURN_LEFT: &str = "turn_left";
+const TURN_TAKEN: &str = "turn_taken";
 
 const HANDED_KEPT: usize = 256;
 
@@ -110,6 +121,11 @@ impl Linked {
             .watch(MAIN_JOB)
             .and_then(|holder| holder.borrow().clone())
     }
+
+    fn other_main(&self) -> Option<String> {
+        self.main_pc()
+            .filter(|main| *main != self.own && self.hub.line_of(main).is_some())
+    }
 }
 
 enum Target {
@@ -124,6 +140,9 @@ pub(crate) struct Route {
     linked: Option<Linked>,
     here: String,
     waiting: Mutex<VecDeque<Said>>,
+    left: Mutex<VecDeque<(String, Left)>>,
+    passing_left: tokio::sync::Mutex<()>,
+    takeovers: Mutex<Option<Takeovers>>,
     sending: tokio::sync::Mutex<()>,
     handed: Mutex<VecDeque<ExternalMessageId>>,
     generation: AtomicU64,
@@ -139,6 +158,9 @@ impl Route {
             linked,
             here,
             waiting: Mutex::new(VecDeque::new()),
+            left: Mutex::default(),
+            passing_left: tokio::sync::Mutex::default(),
+            takeovers: Mutex::default(),
             sending: tokio::sync::Mutex::default(),
             handed: Mutex::new(VecDeque::new()),
             generation: AtomicU64::new(0),
@@ -214,6 +236,60 @@ impl Route {
         self.generation.fetch_add(1, Ordering::SeqCst);
         drop(target);
         *self.retries.lock().expect("unpoisoned") = None;
+        *self.takeovers.lock().expect("unpoisoned") = None;
+    }
+
+    /// Gives the turns left unfinished to the agent here, which runs from now on.
+    pub(crate) async fn takeovers_to(&self, takeovers: Takeovers) {
+        *self.takeovers.lock().expect("unpoisoned") = Some(takeovers);
+        self.pass_left().await;
+    }
+
+    /// Keeps the turns the agent here left unfinished when it let the main session go, until
+    /// the agent that runs next, here or on another PC, says it took them.
+    pub(crate) async fn leave(&self, left: Vec<Left>) {
+        let named = left
+            .into_iter()
+            .map(|left| (uuid::Uuid::now_v7().to_string(), left));
+        self.left.lock().expect("unpoisoned").extend(named);
+        self.pass_left().await;
+    }
+
+    async fn takes_left(&self, left: Left) -> bool {
+        let here = self.takeovers.lock().expect("unpoisoned").clone();
+        match here {
+            Some(here) => here.take(left).await != Delivered::Gone,
+            None => false,
+        }
+    }
+
+    fn left_taken(&self, id: &str) {
+        self.left
+            .lock()
+            .expect("unpoisoned")
+            .retain(|(left, _)| left != id);
+    }
+
+    async fn pass_left(&self) {
+        let _passing = self.passing_left.lock().await;
+        let all: Vec<(String, Left)> = {
+            let left = self.left.lock().expect("unpoisoned");
+            left.iter().cloned().collect()
+        };
+        for (id, left) in all {
+            let main = self.linked.as_ref().and_then(|linked| {
+                let main = linked.other_main()?;
+                Some((linked, main))
+            });
+            if let Some((linked, main)) = main {
+                let turn = left::to_value(&left, &self.here);
+                linked
+                    .hub
+                    .send(&main, json!({ "kind": TURN_LEFT, "id": id, "turn": turn }));
+            } else if self.takes_left(left).await {
+                self.left_taken(&id);
+            }
+        }
     }
 
     /// Takes the owner's ask to try again to the agent here once it runs here.
@@ -239,18 +315,19 @@ impl Route {
         }
     }
 
-    /// Sends the words that waited to the PC running the main session, if one does now, oldest
-    /// first. The files that go with them are read with no lock held, so words said meanwhile
-    /// wait behind them without stopping anyone.
+    /// Sends the turns left unfinished and the words that waited to the PC running the main
+    /// session, if one does now, oldest first. The files that go with them are read with no lock
+    /// held, so words said meanwhile wait behind them without stopping anyone.
     pub(crate) async fn flush(&self) {
+        self.pass_left().await;
+        self.send_waiting().await;
+    }
+
+    async fn send_waiting(&self) {
         let Some(linked) = &self.linked else {
             return;
         };
-        let main = || {
-            linked
-                .main_pc()
-                .filter(|main| *main != linked.own && linked.hub.line_of(main).is_some())
-        };
+        let main = || linked.other_main();
         let _sending = self.sending.lock().await;
         while main().is_some() {
             let next = self.waiting.lock().expect("unpoisoned").front().cloned();
@@ -310,7 +387,7 @@ impl Route {
             }
             self.wait(incoming, Some(origin));
         }
-        self.flush().await;
+        self.send_waiting().await;
     }
 
     fn wait(&self, incoming: Incoming, origin: Option<String>) {
@@ -373,16 +450,16 @@ impl Inbox for Route {
             }
         };
         Box::pin(async move {
-            match agent {
-                Some(inbox) => {
-                    self.spoke(&incoming);
-                    self.hand(inbox.as_ref(), incoming).await
+            if let Some(inbox) = agent {
+                self.spoke(&incoming);
+                let handed = self.hand(inbox.as_ref(), incoming.clone()).await;
+                if handed.is_ok() || self.linked.is_none() {
+                    return handed;
                 }
-                None => {
-                    self.flush().await;
-                    Ok(())
-                }
+                self.wait(incoming, None);
             }
+            self.send_waiting().await;
+            Ok(())
         })
     }
 }
@@ -409,10 +486,21 @@ impl Channel for AgentApp {
     }
 
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
-        if let Err(error) = still_main(self.linked.as_ref()) {
+        if let Err(error) = still_sends(self.linked.as_ref()) {
             return Box::pin(async move { Err(error) });
         }
         self.app.deliver(place, content)
+    }
+
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        if let Err(error) = still_sends(self.linked.as_ref()) {
+            return Box::pin(async move { Err(error) });
+        }
+        self.app.deliver_before_card(place, content)
     }
 
     fn private_place(&self) -> Place {
@@ -436,7 +524,7 @@ impl AppWindow for AgentApp {
         detail: String,
         origin: Option<Origin>,
     ) {
-        if still_main(self.linked.as_ref()).is_err() {
+        if !still_main(self.linked.as_ref()) {
             return;
         }
         self.app.failed(topic, failure, detail, origin.clone());
@@ -444,7 +532,7 @@ impl AppWindow for AgentApp {
     }
 
     fn retried(&self, topic: Option<&str>) {
-        if still_main(self.linked.as_ref()).is_ok() {
+        if still_main(self.linked.as_ref()) {
             self.app.retried(topic);
         }
     }
@@ -460,6 +548,7 @@ pub(crate) struct Fenced {
     pub(crate) linked: Option<Linked>,
     /// Told each time the owner says something here, for a chat room the owner talks in.
     pub(crate) heed: Option<Arc<Heed>>,
+    pub(crate) outbound: Arc<Outbound>,
 }
 
 impl Channel for Fenced {
@@ -478,10 +567,31 @@ impl Channel for Fenced {
     }
 
     fn deliver(&self, place: Place, content: Content) -> BoxFuture<'_, Result<(), ChannelError>> {
-        if let Err(error) = still_main(self.linked.as_ref()) {
+        if let Err(error) = still_sends(self.linked.as_ref()) {
             return Box::pin(async move { Err(error) });
         }
+        if let Some(why) = self
+            .outbound
+            .stops_files(self.channel.id(), &place, &content)
+        {
+            return Box::pin(async move {
+                Err(ChannelError {
+                    detail: judge::stopped(&why),
+                })
+            });
+        }
         self.channel.deliver(place, content)
+    }
+
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        if let Err(error) = still_sends(self.linked.as_ref()) {
+            return Box::pin(async move { Err(error) });
+        }
+        self.channel.deliver_before_card(place, content)
     }
 
     fn private_place(&self) -> Place {
@@ -523,24 +633,30 @@ impl Toolbox for FencedTools {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if let Err(error) = still_main(self.linked.as_ref()) {
-            return Box::pin(async move {
-                Err(ToolError {
-                    detail: error.detail,
-                })
+        if !still_main(self.linked.as_ref()) {
+            return Box::pin(async {
+                Err(Told::happened(
+                    "this call did not run, because the assistant moved to another PC first",
+                )
+                .next("Make it again if it is still needed.")
+                .into())
             });
         }
         self.tools.run(call)
     }
 }
 
-fn still_main(linked: Option<&Linked>) -> Result<(), ChannelError> {
-    match linked {
-        Some(linked) if !linked.runs_main() => Err(ChannelError {
-            detail: String::from("another PC runs the assistant now"),
-        }),
-        _ => Ok(()),
+fn still_main(linked: Option<&Linked>) -> bool {
+    linked.is_none_or(Linked::runs_main)
+}
+
+fn still_sends(linked: Option<&Linked>) -> Result<(), ChannelError> {
+    if still_main(linked) {
+        return Ok(());
     }
+    Err(ChannelError {
+        detail: String::from(MOVED),
+    })
 }
 
 /// Takes what another PC says about the conversation: the owner's words for the main session
@@ -602,6 +718,30 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .await;
             true
         }
+        Some(TURN_LEFT) => {
+            let turn = heard.message.get("turn").cloned().unwrap_or_default();
+            match left::from_value(turn) {
+                Ok(left) => {
+                    if linked.runs_main() && route.takes_left(left).await {
+                        let id = heard.message.get("id");
+                        linked
+                            .hub
+                            .send(&heard.public_key, json!({ "kind": TURN_TAKEN, "id": id }));
+                    }
+                }
+                Err(error) => eprintln!(
+                    "dotori: a turn {} left unfinished does not read: {error}",
+                    heard.device
+                ),
+            }
+            true
+        }
+        Some(TURN_TAKEN) => {
+            if let Some(id) = heard.message.get("id").and_then(Value::as_str) {
+                route.left_taken(id);
+            }
+            true
+        }
         Some("retry") => {
             let topic = heard
                 .message
@@ -633,17 +773,33 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
             let run = heard.message.get("run").and_then(Value::as_str);
             let seq = heard.message.get("seq").and_then(Value::as_u64);
             let topic = heard.message.get("topic").and_then(Value::as_str);
-            if let Some(id) = heard.message.get("said").and_then(Value::as_str) {
+            let said = heard.message.get("said").and_then(Value::as_str);
+            if let Some(id) = said {
                 app.shown_elsewhere(id.to_owned());
             }
+            if linked.runs_main() {
+                return true;
+            }
+            if let Some(id) = said {
+                app.answerer_shows(&[id.to_owned()]);
+            }
             if !from_here
-                && !linked.runs_main()
                 && let Some(line) = heard.message.get("line").and_then(Value::as_str)
                 && let (Some(run), Some(seq)) = (run, seq)
-                && app.show_line(topic, line, &heard.public_key, run, seq) == Followed::Behind
-                && !linked.hub.send(&heard.public_key, backlog_ask(app, topic))
             {
-                app.ask_failed(topic);
+                match app.show_line(topic, line, &heard.public_key, run, seq) {
+                    Followed::Shown => {
+                        if let Some(id) = said {
+                            app.shown_here(id.to_owned());
+                        }
+                    }
+                    Followed::Passed => {}
+                    Followed::Behind => {
+                        if !linked.hub.send(&heard.public_key, backlog_ask(app, topic)) {
+                            app.ask_failed(topic);
+                        }
+                    }
+                }
             }
             true
         }
@@ -655,8 +811,20 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                 .cloned()
                 .and_then(|lines| serde_json::from_value::<Vec<String>>(lines).ok())
                 .unwrap_or_default();
+            let said = heard
+                .message
+                .get("said")
+                .cloned()
+                .and_then(|said| serde_json::from_value::<Vec<Option<String>>>(said).ok())
+                .unwrap_or_default();
+            let lines = lines
+                .into_iter()
+                .zip(said.into_iter().chain(std::iter::repeat(None)))
+                .map(|(line, said)| OwnLine { line, said })
+                .collect();
             let added = app.add_lines(topic, lines);
-            let backlog = json!({ "kind": BACKLOG, "backlog": app.backlog(topic) });
+            let backlog =
+                json!({ "kind": BACKLOG, "backlog": app.backlog(topic), "said": app.said_here() });
             if added {
                 linked.hub.broadcast(&backlog);
             } else {
@@ -675,6 +843,16 @@ pub(crate) async fn hear(linked: &Linked, app: &AppChannel, route: &Route, heard
                     if linked.main_pc().as_deref() == Some(heard.public_key.as_str())
                         && !linked.runs_main() =>
                 {
+                    let shown = heard
+                        .message
+                        .get("said")
+                        .cloned()
+                        .and_then(|said| serde_json::from_value::<Vec<String>>(said).ok())
+                        .unwrap_or_default();
+                    app.answerer_shows(&shown);
+                    for id in shown {
+                        app.shown_here(id);
+                    }
                     app.take_backlog(&heard.public_key, backlog);
                 }
                 Some(backlog) => app.ask_failed(backlog.topic.as_deref()),
@@ -720,10 +898,16 @@ pub(crate) fn ask_backlog(linked: &Linked, app: &AppChannel) {
 }
 
 fn backlog_ask(app: &AppChannel, topic: Option<&str>) -> Value {
+    let (lines, said): (Vec<String>, Vec<Option<String>>) = app
+        .own_lines(topic)
+        .into_iter()
+        .map(|own| (own.line, own.said))
+        .unzip();
     json!({
         "kind": BACKLOG_ASK,
         "topic": topic,
-        "lines": app.own_lines(topic),
+        "lines": lines,
+        "said": said,
     })
 }
 

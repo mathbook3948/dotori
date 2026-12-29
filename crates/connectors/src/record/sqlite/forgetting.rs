@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::Book;
 use super::SqliteStore;
+use super::cards::cards_about;
 use super::fail;
 use super::held;
 use super::parse;
@@ -80,18 +81,41 @@ fn carrying(
     folder: &Path,
     ids: &[String],
 ) -> Result<Vec<(i64, String, String)>, RecordError> {
+    let mut heard = Vec::new();
+    for year in years(folder)? {
+        let connection = book.year(folder, year)?;
+        for id in ids {
+            let message: Option<(String, String)> = connection
+                .query_row(
+                    "SELECT line ->> '$.entry.message.channel', line ->> '$.entry.message.id' \
+                     FROM records WHERE id = ?1 AND kind = 'heard'",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(fail)?;
+            heard.extend(message.map(|message| (id, message)));
+        }
+    }
     let mut found = Vec::new();
     for year in years(folder)? {
         let connection = book.year(folder, year)?;
         for id in ids {
+            let message = heard.iter().find(|(known, _)| *known == id);
+            let (channel, message) = message
+                .map(|(_, (channel, message))| (channel, message))
+                .unzip();
             let mut query = connection
                 .prepare(
                     "SELECT id, device FROM records WHERE id != ?1 \
-                     AND kind IN ('tool_returned', 'sub_task_returned') AND instr(line, ?1) > 0",
+                     AND ((kind IN ('tool_returned', 'sub_task_returned') AND instr(line, ?1) > 0) \
+                     OR (kind = 'heard' AND channel = 'topic' AND EXISTS (SELECT 1 \
+                     FROM json_each(line, '$.entry.message.owner_said') AS said \
+                     WHERE said.value ->> '$.channel' = ?2 AND said.value ->> '$.message' = ?3)))",
                 )
                 .map_err(fail)?;
             let rows = query
-                .query_map([id], |row| {
+                .query_map(params![id, channel, message], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })
                 .map_err(fail)?;
@@ -209,7 +233,8 @@ impl SqliteStore {
     /// records the owner was shown that carry their numbers, such as the search result that found
     /// them. Each is removed from the raw record and its number kept as forgotten. Fails,
     /// forgetting nothing, if any of `ids` is not here; a carrier already gone is passed over.
-    /// Every summary made after the earliest of them goes too, since it may hold what they said.
+    /// Every summary made after the earliest of them goes too, since it may hold what they said,
+    /// and so does every step of a card that asked about them.
     pub async fn forget(
         &self,
         ids: Vec<String>,
@@ -287,6 +312,15 @@ impl SqliteStore {
                     entries.push(record.entry);
                 }
                 forget_in(connection, forgotten, true)?;
+            }
+            let gone: Vec<String> = found.iter().map(|(_, known)| known.id.clone()).collect();
+            for (year, id, device) in cards_about(book, folder, &entries, &gone)? {
+                if gone.contains(&id) {
+                    continue;
+                }
+                let step = Forgotten { id, device };
+                forget_in(book.year(folder, year)?, &step, true)?;
+                found.push((year, step));
             }
             settle(book, folder)?;
             Ok(Forgot {

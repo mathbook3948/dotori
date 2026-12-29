@@ -1,6 +1,8 @@
 //! The conversation itself: each row, its time and channel, the line of a message, and the
 //! traffic heard on other channels.
 
+use std::borrow::Cow;
+
 use dotori_connectors::channel::DECISION;
 use dotori_link::form;
 use dotori_link::room::RoomName;
@@ -12,6 +14,7 @@ use gpui::AnyElement;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
+use gpui::ElementId;
 use gpui::FontWeight;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -22,6 +25,7 @@ use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
 
+use crate::routines;
 use crate::routines::ROUTINE;
 use crate::when::Mark;
 use crate::window::feed::Item;
@@ -31,7 +35,6 @@ use crate::window::hug::hug;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::parts::SAID;
 use crate::window::parts::SMALL_BUTTON_ICON;
 use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
@@ -41,6 +44,7 @@ use crate::window::parts::prose;
 use crate::window::parts::prose_in;
 use crate::window::reply;
 use crate::window::rich::REPLY_PAD;
+use crate::window::rich::is_one_line;
 use crate::window::rich::rich;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
@@ -85,6 +89,16 @@ fn written(text: &str, writer: Writer, theme: &Theme, pen: &Pen) -> Div {
     match writer {
         Writer::Dotori => rich(text, theme, pen),
         Writer::Person => prose_in(text, Some(pen)),
+    }
+}
+
+fn reply_bubble(id: impl Into<ElementId>, text: &str, bubble: Div) -> AnyElement {
+    if is_one_line(text) {
+        hug(id, text, Edge::Start, bubble)
+            .filling_once_wrapped()
+            .into_any_element()
+    } else {
+        bubble.id(id).w_full().into_any_element()
     }
 }
 
@@ -150,7 +164,34 @@ fn said_at(channel: &str, room: Option<&RoomName>) -> String {
     }
 }
 
+fn before_card(line: &ToWindow) -> Cow<'_, ToWindow> {
+    let ToWindow::Traffic {
+        text, files, at, ..
+    } = line
+    else {
+        return Cow::Borrowed(line);
+    };
+    let said = routines::delivery(text).map_or(text.as_str(), |(_, said)| said);
+    Cow::Owned(ToWindow::Reply {
+        text: said.to_owned(),
+        files: files.clone(),
+        at: *at,
+        before_card: true,
+    })
+}
+
+fn under(head: Option<Div>, body: impl IntoElement) -> Div {
+    div().flex().flex_col().gap_1().children(head).child(body)
+}
+
 impl ChatView {
+    fn failure_stands(&self, n: usize, topic: Option<&String>) -> bool {
+        match topic {
+            Some(topic) => self.failed_elsewhere.get(topic) == Some(&n),
+            None => self.failure_card() == Some(n),
+        }
+    }
+
     pub(super) fn item(
         &mut self,
         n: usize,
@@ -294,13 +335,26 @@ impl ChatView {
         &self,
         theme: &Theme,
         n: usize,
-        event: &ToWindow,
+        shown: &ToWindow,
         mark: &Mark,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pen = self.selection.pen(n);
-        let (body, hover) = match event {
+        let (from, event) = match shown {
+            ToWindow::From { topic, name, line } => (Some((topic, name)), before_card(line)),
+            line => (None, Cow::Borrowed(line)),
+        };
+        let head = from
+            .filter(|(topic, _)| {
+                !matches!(
+                    self.lines_over(n).last(),
+                    Some(ToWindow::From { topic: over, .. }) if over == *topic
+                )
+            })
+            .map(|(_, name)| traffic::topic_head(theme, name));
+        let (body, hover) = match event.as_ref() {
+            ToWindow::From { .. } => return None,
             ToWindow::BrowserAt { .. }
             | ToWindow::Named { .. }
             | ToWindow::Live { .. }
@@ -332,9 +386,11 @@ impl ChatView {
             | ToWindow::SettingsShown { .. }
             | ToWindow::VaultListed { .. }
             | ToWindow::ConnectorsListed { .. }
+            | ToWindow::Unanswered { .. }
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
+            | ToWindow::JobStopFailed { .. }
             | ToWindow::Topics { .. }
             | ToWindow::Topic { .. }
             | ToWindow::Quitting => {
@@ -354,14 +410,22 @@ impl ChatView {
             ToWindow::Form { id, .. } => {
                 return self
                     .form_card(theme, *id, window, cx)
-                    .map(|card| turn(card, None, Edge::Start).into_any_element());
+                    .map(|card| turn(under(head, card), None, Edge::Start).into_any_element());
             }
             ToWindow::ModelFailed {
                 failure, detail, ..
             } => (
-                if self.failure_card() == Some(n) {
-                    self.failure_card_view(theme, n, (*failure, detail), &pen, cx)
-                        .into_element()
+                if self.failure_stands(n, from.map(|(topic, _)| topic)) {
+                    let topic = from.map(|(topic, _)| topic).or(self.topic.as_ref());
+                    self.failure_card_view(
+                        theme,
+                        n,
+                        (*failure, detail),
+                        topic.map(String::as_str),
+                        &pen,
+                        cx,
+                    )
+                    .into_element()
                 } else {
                     failure_line(theme, mark)
                 },
@@ -431,25 +495,21 @@ impl ChatView {
                     .items_start()
                     .gap_2()
                     .when(!text.trim().is_empty(), |line| {
-                        line.child(
-                            hug(
-                                ("reply", n),
-                                text,
-                                Edge::Start,
-                                div()
-                                    .px(px(REPLY_PAD))
-                                    .py_2p5()
-                                    .rounded_2xl()
-                                    .raised(theme)
-                                    .child(written(text, Writer::Dotori, theme, &pen)),
-                            )
-                            .max_w(relative(SAID)),
-                        )
+                        line.child(reply_bubble(
+                            ("reply", n),
+                            text,
+                            div()
+                                .px(px(REPLY_PAD))
+                                .py_2p5()
+                                .rounded_2xl()
+                                .raised(theme)
+                                .child(written(text, Writer::Dotori, theme, &pen)),
+                        ))
                     })
                     .when(!files.is_empty(), |line| {
                         line.child(
                             self.sent_chips(theme, n, files, Edge::Start, cx)
-                                .max_w(relative(SAID)),
+                                .max_w_full(),
                         )
                     }),
                 Some(Hover {
@@ -490,8 +550,9 @@ impl ChatView {
                 place,
                 who,
                 text,
+                files,
                 ..
-            } => self.traffic(theme, n, (channel, place, who, text), &pen),
+            } => self.traffic(theme, n, (channel, place, who, text), files, &pen, cx),
         };
         let (meta, edge) = match hover {
             Some(hover) => (
@@ -507,13 +568,13 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         .debug_selector(move || format!("body-{n}"))
-                        .child(body),
+                        .child(under(head, body)),
                     meta,
                     edge,
                 )
                 .id(("line", n))
                 .debug_selector(move || format!("line-{n}"))
-                .when(reply::quote_of(event).is_some(), |line| {
+                .when(reply::quote_of(shown).is_some(), |line| {
                     line.on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |view, event: &MouseDownEvent, window, cx| {

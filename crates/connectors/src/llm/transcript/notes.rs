@@ -3,10 +3,11 @@ use std::time::SystemTime;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::message::Audience;
+use dotori_core::message::OwnerSaid;
 use dotori_core::message::Quote;
-use dotori_core::message::Role;
 use dotori_core::message::Speaker;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::tool::Told;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -17,19 +18,21 @@ use super::markup::body;
 use super::markup::clip;
 use super::markup::element;
 use super::markup::tagged;
+use super::next_note;
 
 pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
     match entry {
-        Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => tagged(
-            "decided_call",
-            &[("tool", message.address.place.as_str())],
-            message.content.as_str(),
-        ),
+        Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => {
+            let tool = message.address.place.as_str();
+            let (came, next) = Told::read(message.content.as_str()).into_parts();
+            let decided = tagged("decided_call", &[("tool", tool)], &came);
+            match next {
+                Some(next) => format!("{decided}\n{}", next_note(tool, None, &next)),
+                None => decided,
+            }
+        }
         Entry::Heard { thread, message } => {
-            let role = match message.sender.role {
-                Role::Owner => "owner",
-                Role::Other => "other",
-            };
+            let role = message.sender.role.name();
             let thread = thread.get().to_string();
             let time = message.at.and_then(|at| local_time(at, zone));
             let mut attributes = vec![("thread", thread.as_str())];
@@ -54,6 +57,9 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             let mut inner = body(&message.content);
             if let Some(quote) = message.content.quote() {
                 inner = format!("{}\n{inner}", replying_to(quote, zone));
+            }
+            for said in message.content.owner_said().iter().rev() {
+                inner = format!("{}\n{inner}", owner_said(said, zone));
             }
             element("message", &attributes, &inner)
         }
@@ -102,10 +108,17 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             detail.as_deref().unwrap_or("It stopped without an error."),
         ),
         Entry::Unsent { text } => format!("{UNSENT}\n{}", tagged("unsent", &[], &clip(text))),
-        Entry::Acted { .. } | Entry::ToolReturned { .. } | Entry::Summarized { .. } => {
-            String::new()
-        }
+        Entry::Acted { .. }
+        | Entry::ToolReturned { .. }
+        | Entry::Summarized { .. }
+        | Entry::Card(_) => String::new(),
     }
+}
+
+fn owner_said(said: &OwnerSaid, zone: &TimeZone) -> String {
+    let time = said.at.and_then(|at| local_time(at, zone));
+    let attributes: Vec<(&str, &str)> = time.iter().map(|time| ("time", time.as_str())).collect();
+    tagged("owner_said", &attributes, &said.text)
 }
 
 fn replying_to(quote: &Quote, zone: &TimeZone) -> String {
@@ -125,6 +138,7 @@ pub(super) fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, 
     match outcome {
         SubSessionOutcome::Finished(text) => ("finished", text),
         SubSessionOutcome::Failed(text) => ("failed", text),
+        SubSessionOutcome::Stopped(text) => ("stopped", text),
     }
 }
 

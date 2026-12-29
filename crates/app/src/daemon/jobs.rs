@@ -71,6 +71,9 @@ pub(super) async fn follow_main(
         let answerer = holder.borrow_and_update().clone();
         let answering = answerer.as_deref() == Some(linked.own.as_str());
         app.answering(answering);
+        if answering {
+            app.show_own_lines();
+        }
         app.answerer_changed(match answerer {
             None => Answerer::Nobody,
             Some(_) if answering => Answerer::Here,

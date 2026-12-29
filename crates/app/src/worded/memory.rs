@@ -7,17 +7,23 @@ use dotori_link::window::FactRow;
 use dotori_link::window::Heard;
 use dotori_link::window::Hinted;
 use dotori_link::window::MemoryList;
+use dotori_link::window::MemoryPart;
+use dotori_link::window::MemorySection;
 use dotori_link::window::Undo;
+use dotori_memory::Area;
 use dotori_memory::FactDetail;
-use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use dotori_memory::Replaced;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use crate::memory_book::Book;
+use crate::memory_book::Chapter;
+use crate::memory_book::Noted;
+use crate::memory_book::by_day;
+use crate::when;
 use crate::words::words;
 
-pub(crate) const LIST: u64 = 60;
+const PREVIEWED: usize = 3;
 pub(crate) const SEARCH: u64 = 60;
 
 /// The memory page: the newest facts, or those `query` finds when it is not empty.
@@ -35,18 +41,29 @@ pub(crate) fn listed(memory: &Memory, query: &str) -> MemoryList {
             hint: String::new(),
         }
     };
-    let facts = if query.is_empty() {
-        memory.latest_facts(LIST)
+    let read = if query.is_empty() {
+        memory.whole_map().map(|map| {
+            let book = Book::of(&map);
+            (book.recent.iter().map(row).collect(), parts(&book))
+        })
     } else {
-        memory
-            .search_facts_by_words(query, SEARCH)
-            .map(|found| found.facts)
+        memory.search_facts_by_words(query, SEARCH).map(|found| {
+            (
+                found
+                    .facts
+                    .iter()
+                    .map(|fact| row(&Noted::from(fact)))
+                    .collect(),
+                Vec::new(),
+            )
+        })
     };
-    match (memory.overview(), facts) {
-        (Ok(overview), Ok(facts)) => MemoryList {
+    match (memory.overview(), read) {
+        (Ok(overview), Ok((facts, parts))) => MemoryList {
             query: query.to_owned(),
             overview: (said.overview)(overview.records, overview.facts),
-            facts: facts.iter().map(row).collect(),
+            facts,
+            parts,
             empty,
             failed: None,
         },
@@ -73,11 +90,106 @@ pub(crate) fn shown(memory: &Memory, id: &str) -> Option<FactPage> {
     }
 }
 
-fn row(fact: &FoundFact) -> FactRow {
+fn row(fact: &Noted) -> FactRow {
     FactRow {
         id: fact.id.clone(),
         text: fact.text.clone(),
-        learned: date(fact.created_ms),
+        learned: date(fact.learned_ms),
+        subject: fact.subject.clone().unwrap_or_default(),
+    }
+}
+
+fn parts(book: &Book) -> Vec<MemoryPart> {
+    if book.is_empty() {
+        return Vec::new();
+    }
+    let said = &words().memory;
+    let zone = TimeZone::system();
+    let days = by_day(&book.recent, &zone, when::today(&zone));
+    let learned: Vec<String> = days
+        .iter()
+        .take(2)
+        .map(|(day, facts)| (said.learned_on)(day, facts.len()))
+        .collect();
+    let recent = MemoryPart {
+        id: String::from("recent"),
+        name: said.recent.to_owned(),
+        about: learned.join(", "),
+        count: None,
+        sections: days
+            .into_iter()
+            .enumerate()
+            .map(|(at, (day, facts))| MemorySection {
+                id: format!("day-{at}"),
+                kind: String::from("day"),
+                name: day,
+                caption: String::new(),
+                facts: facts.into_iter().map(row).collect(),
+            })
+            .collect(),
+    };
+    std::iter::once(recent)
+        .chain(book.chapters.iter().map(part))
+        .collect()
+}
+
+fn part(chapter: &Chapter) -> MemoryPart {
+    let headings = chapter
+        .sections
+        .iter()
+        .filter_map(|section| Some(section.heading.as_ref()?.name.as_str()));
+    let subjects = chapter
+        .sections
+        .iter()
+        .filter(|section| section.heading.is_none())
+        .flat_map(|section| &section.facts)
+        .filter_map(|fact| fact.subject.as_deref());
+    let mut names: Vec<&str> = Vec::new();
+    for name in headings.chain(subjects) {
+        if names.len() < PREVIEWED && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let alone = chapter.sections.len() == 1;
+    MemoryPart {
+        id: chapter.area.name().to_owned(),
+        name: area_name(chapter.area).to_owned(),
+        about: names.join(", "),
+        count: Some(chapter.count()),
+        sections: chapter
+            .sections
+            .iter()
+            .map(|section| {
+                let facts = section
+                    .facts
+                    .iter()
+                    .map(|fact| FactRow {
+                        subject: String::new(),
+                        ..row(fact)
+                    })
+                    .collect();
+                match &section.heading {
+                    Some(heading) => MemorySection {
+                        id: heading.id.clone(),
+                        kind: heading.kind.name().to_owned(),
+                        name: heading.name.clone(),
+                        caption: heading.caption.clone().unwrap_or_default(),
+                        facts,
+                    },
+                    None => MemorySection {
+                        id: String::from("rest"),
+                        kind: String::from("rest"),
+                        name: if alone {
+                            String::new()
+                        } else {
+                            words().memory.other.to_owned()
+                        },
+                        caption: String::new(),
+                        facts,
+                    },
+                }
+            })
+            .collect(),
     }
 }
 
@@ -159,20 +271,28 @@ fn page(detail: &FactDetail) -> FactPage {
     }
 }
 
+/// The name of a part of the owner's life.
+pub(crate) fn area_name(area: Area) -> &'static str {
+    let said = &words().memory;
+    match area {
+        Area::Work => said.work,
+        Area::Projects => said.projects,
+        Area::People => said.people,
+        Area::Life => said.life,
+        Area::Money => said.money,
+        Area::Devices => said.devices,
+        Area::Other => said.other,
+    }
+}
+
+/// The day of `at_ms`, as the owner reads it today.
 pub(crate) fn date(at_ms: i64) -> String {
-    stamp_with(at_ms, "%Y-%m-%d")
+    let zone = TimeZone::system();
+    when::day_of(at_ms, &zone, when::today(&zone))
 }
 
+/// The day and the time of `at_ms`, as the owner reads them today.
 pub(crate) fn stamp(at_ms: i64) -> String {
-    stamp_with(at_ms, "%Y-%m-%d %H:%M")
-}
-
-pub(crate) fn stamp_with(at_ms: i64, format: &str) -> String {
-    Timestamp::from_millisecond(at_ms)
-        .map(|at| {
-            at.to_zoned_datetime(TimeZone::system())
-                .strftime(format)
-                .to_string()
-        })
-        .unwrap_or_default()
+    let zone = TimeZone::system();
+    when::moment(at_ms, &zone, when::today(&zone))
 }

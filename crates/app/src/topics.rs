@@ -31,7 +31,6 @@ use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
-use dotori_core::message::Role;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::origin;
@@ -263,6 +262,18 @@ impl Topics {
         Ok(first)
     }
 
+    /// What the model answering in `here` is told of the owner's topics after its system prompt,
+    /// or `None` while the owner has none or they cannot be read.
+    pub(crate) fn context(&self, here: Option<&str>) -> Option<String> {
+        match self.list() {
+            Ok(list) => told(&list, here),
+            Err(error) => {
+                eprintln!("dotori: topics could not be read: {error}");
+                None
+            }
+        }
+    }
+
     /// Whether `id` names an active (non-removed) topic.
     pub(crate) fn has_active(&self, id: &str) -> Result<bool, String> {
         self.held(|connection| {
@@ -359,6 +370,59 @@ impl Topics {
             Err(error) => eprintln!("dotori: topics could not be read: {error}"),
         }
     }
+}
+
+const BEFORE_CARDS: &str = "\n\
+     - Before a call that asks the owner for something on a card, say in the same reply, in one or \
+     two short sentences, what you did so far and why you need them now. The owner may read only \
+     these words and the card, in the default conversation. Do not say that what the call does is \
+     done.";
+
+const PASSED_BACK: &str = "\n\
+     - dotori itself shows the owner here what a channel answers to a job you passed on, so do not \
+     repeat it. When it arrives, speak only to add what the owner still needs, or to go on with \
+     what they asked.\n\
+     - The cards of every channel show here too. When the owner answers one in words, use \
+     list_cards and answer_card. If you cannot tell which card they mean, ask.";
+
+fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
+    if topics.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = topics
+        .iter()
+        .map(|topic| json!(topic.name).to_string())
+        .collect();
+    let (current, for_here) = match here {
+        None => (
+            String::from(" You are answering in the default conversation."),
+            PASSED_BACK,
+        ),
+        Some(id) => (
+            topics
+                .iter()
+                .find(|topic| topic.id == id)
+                .map(|topic| format!(" You are answering in the channel {}.", json!(topic.name)))
+                .unwrap_or_default(),
+            BEFORE_CARDS,
+        ),
+    };
+    Some(format!(
+        "The owner's channels in dotori, each a conversation of its own: {}.{current}\n\
+         - When the owner asks here for a job that belongs to another of these channels, pass it \
+         there with say_to_topic before you do any of it. Do not do it or delegate it here, even \
+         when it follows on from work done here.\n\
+         - A job belongs to a channel when the owner said, now or earlier, that such work goes \
+         there, or when it is plainly the work the channel is named after.\n\
+         - What you can answer right away without doing any work, answer here.\n\
+         - A request that another channel passed here and a routine's task are yours to do here. \
+         Do not pass them on.\n\
+         - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
+         not name the owner's channels.\n\
+         - When the owner says which channel a kind of work goes to, keep that with \
+         edit_instructions, so it holds in every channel.{for_here}",
+        names.join(", ")
+    ))
 }
 
 fn clean_name(raw: &str) -> Result<String, String> {
@@ -657,6 +721,17 @@ impl Channel for TopicChannel {
         })
     }
 
+    fn deliver_before_card(
+        &self,
+        place: Place,
+        content: Content,
+    ) -> BoxFuture<'_, Result<(), ChannelError>> {
+        match TopicPlace::parse(place.as_str()) {
+            Some(TopicPlace::Request { from: None, .. }) => Box::pin(async { Ok(()) }),
+            _ => self.deliver(place, content),
+        }
+    }
+
     fn private_place(&self) -> Place {
         Place::new("owner")
     }
@@ -743,7 +818,7 @@ impl TopicTools {
                         "message": {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
-                            "description": "The request, question or information to send to that channel."
+                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs."
                         }
                     },
                     "required": ["topic", "message"],
@@ -921,8 +996,9 @@ impl TopicTools {
                         "`message` must be at most {MAX_SEND_CHARS} characters"
                     ));
                 }
-                let content =
-                    Content::parse(raw_message.to_owned()).map_err(|error| error.to_string())?;
+                let content = Content::parse(raw_message.to_owned())
+                    .map_err(|error| error.to_string())?
+                    .passing_on(self.turn.owner_said());
                 let source_display = match &here {
                     None => identity::name(),
                     Some(id) => {
@@ -1119,10 +1195,7 @@ fn record_messages(
         Entry::Heard { message, .. } if message.address.channel.as_str() == APP => {
             let mut item = json!({
                 "id": id,
-                "role": match message.sender.role {
-                    Role::Owner => "owner",
-                    Role::Other => "other",
-                },
+                "role": message.sender.role.name(),
                 "text": clipped(message.content.as_str()),
             });
             if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {

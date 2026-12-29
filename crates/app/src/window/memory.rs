@@ -1,6 +1,6 @@
-//! The memory page: the facts dotori remembers, the records they rest on, and
-//! the facts they replaced. A fact opens where it sits, and erasing it asks the owner in a
-//! modal. Nothing here writes the graph.
+//! The memory page: the facts dotori remembers, read a part of the owner's life at a time or
+//! newest first, the records they rest on, and the facts they replaced. A fact opens where it
+//! sits, and erasing it asks the owner in a modal. Nothing here writes the graph.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -9,63 +9,60 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_memory::Area;
 use dotori_memory::FactDetail;
-use dotori_memory::FoundFact;
+use dotori_memory::Mark;
 use dotori_memory::Memory;
 use dotori_memory::MemoryConfig;
-use dotori_memory::MemoryOverview;
 use gpui::App;
 use gpui::Context;
 use gpui::Div;
 use gpui::Entity;
 use gpui::Global;
+use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
+use gpui::px;
+use jiff::tz::TimeZone;
 
 use crate::home::Home;
-use crate::window::focus::TabStopExt;
+use crate::memory_book::Book;
+use crate::memory_book::Noted;
+use crate::memory_book::by_day;
+use crate::when;
 use crate::window::fold::Folding;
-use crate::window::icons::GRAPH_ICON;
-use crate::window::icons::LIST_ICON;
 use crate::window::icons::NOTEBOOK_ICON;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
-use crate::window::memory_map::ChoseEntity;
-use crate::window::memory_map::ChoseFact;
-use crate::window::memory_map::ChoseGroup;
-use crate::window::memory_map::GroupPicked;
-use crate::window::memory_map::MapView;
-use crate::window::memory_map::Named;
 use crate::window::pages::SearchField;
 use crate::window::pages::search_field;
 use crate::window::parts::empty_state;
-use crate::window::parts::icon_button;
 use crate::window::parts::prose;
-use crate::window::table::Column;
-use crate::window::table::Width;
-use crate::window::table::table;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
-use crate::worded::memory::LIST;
 use crate::worded::memory::SEARCH;
 use crate::words::words;
 
 mod facts;
-mod picked;
+mod headings;
+mod nav;
 
 const REFRESH: Duration = Duration::from_secs(3);
-const LEARNED: f32 = 84.;
-const PANEL: f32 = 300.;
+const LINE: f32 = 21.;
+const ROW_ROOM: f32 = 12.;
 
-/// How the memory page shows the facts.
+/// What the memory page shows beside its list of parts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Shown {
+    /// The newest facts, by the day dotori learned them.
     #[default]
-    List,
-    Map,
+    Recent,
+    /// The facts of one part of the owner's life.
+    Of(Area),
 }
 
 /// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
@@ -107,27 +104,28 @@ pub(crate) struct SplitGroupName {
 
 impl gpui::EventEmitter<SplitGroupName> for MemoryView {}
 
-/// The memory page's list. It reads the graph in the window, beside the daemon that writes it,
-/// and loads off the drawing thread. One fact opens in place in the list.
+/// The memory page. It reads the graph in the window, beside the daemon that writes it, and
+/// loads off the drawing thread. One fact opens at a time, in its place on the page.
 pub(crate) struct MemoryView {
     memory: Arc<Memory>,
     can_forget: bool,
-    overview: Option<MemoryOverview>,
-    facts: Vec<FoundFact>,
+    mark: Option<Mark>,
+    book: Book,
+    shown: Shown,
+    found: Option<Vec<Noted>>,
+    aside: Option<Aside>,
     open: Folding<Open>,
+    headings: Folding<()>,
     query: Entity<TextInput>,
-    searching: bool,
     loading: bool,
+    loaded: bool,
     failed: Option<SharedString>,
     load_seq: usize,
     detail_seq: usize,
-    shown: bool,
+    in_front: bool,
     wanted: Option<Wanted>,
-    as_shown: Shown,
-    map: Option<Entity<MapView>>,
-    picked: Option<Open>,
-    picked_entity: Option<Named>,
-    picked_group: Option<GroupPicked>,
+    page: ScrollHandle,
+    bring: Rc<Cell<bool>>,
     wheels: Wheels,
     _refresh: Task<()>,
 }
@@ -137,19 +135,19 @@ enum Wanted {
     Fact(String),
 }
 
+struct Aside {
+    after: Option<String>,
+    fact: Noted,
+}
+
 struct Open {
     id: String,
     detail: Option<FactDetail>,
-    head: Rc<Cell<f32>>,
 }
 
 impl Open {
     fn new(id: String) -> Self {
-        Self {
-            id,
-            detail: None,
-            head: Rc::new(Cell::new(0.)),
-        }
+        Self { id, detail: None }
     }
 }
 
@@ -176,8 +174,14 @@ pub(crate) fn shared(home: &Home, cx: &mut App) -> Arc<Memory> {
 }
 
 impl MemoryView {
-    pub(crate) fn new(home: Home, can_forget: bool, cx: &mut Context<Self>) -> Self {
-        let memory = shared(&home, cx);
+    /// The page read from `home`, scrolled by `page`.
+    pub(crate) fn new(
+        home: &Home,
+        can_forget: bool,
+        page: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let memory = shared(home, cx);
         let query = cx.new(|cx| TextInput::new(words().memory.search, cx));
         #[cfg(debug_assertions)]
         let asked = std::env::var_os("DOTORI_OPEN_MEMORY")
@@ -185,12 +189,21 @@ impl MemoryView {
             .unwrap_or_default();
         #[cfg(not(debug_assertions))]
         let asked = String::new();
-        let wanted = asked.ends_with("first").then_some(Wanted::Newest);
         let refresh = cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor().timer(REFRESH).await;
+                let Ok(memory) = view.update(cx, |view, _| {
+                    (view.in_front && !view.loading).then(|| Arc::clone(&view.memory))
+                }) else {
+                    return;
+                };
+                let Some(memory) = memory else {
+                    continue;
+                };
+                let mark = cx.background_spawn(async move { memory.mark().ok() }).await;
                 let keep = view.update(cx, |view, cx| {
-                    if view.shown && !view.loading {
+                    let moved = mark.is_none() || view.mark != mark;
+                    if moved && view.in_front && !view.loading {
                         view.reload(cx);
                     }
                 });
@@ -199,36 +212,35 @@ impl MemoryView {
                 }
             }
         });
+        let (part, searched) = asked.split_once('?').unwrap_or((&asked, ""));
         let mut view = Self {
             memory,
             can_forget,
-            overview: None,
-            facts: Vec::new(),
+            mark: None,
+            book: Book::default(),
+            shown: Area::named(part).map_or(Shown::Recent, Shown::Of),
+            found: None,
+            aside: None,
             open: Folding::default(),
+            headings: Folding::default(),
             query,
-            searching: false,
             loading: false,
+            loaded: false,
             failed: None,
             load_seq: 0,
             detail_seq: 0,
-            shown: true,
-            wanted,
-            as_shown: Shown::default(),
-            map: None,
-            picked: None,
-            picked_entity: None,
-            picked_group: None,
+            in_front: true,
+            wanted: (part == "first").then_some(Wanted::Newest),
+            page,
+            bring: Rc::default(),
             wheels: Wheels::default(),
             _refresh: refresh,
         };
-        if let Some((_, words)) = asked.split_once('?') {
-            view.query.update(cx, |query, cx| query.set_text(words, cx));
+        if !searched.is_empty() {
+            view.query
+                .update(cx, |query, cx| query.set_text(searched, cx));
         }
-        if asked.starts_with("map") {
-            view.show_as(Shown::Map, cx);
-        } else {
-            view.reload(cx);
-        }
+        view.reload(cx);
         view
     }
 
@@ -237,36 +249,16 @@ impl MemoryView {
         let seq = self.load_seq;
         let memory = Arc::clone(&self.memory);
         let query = self.query.read(cx).text().trim().to_owned();
-        let searching = !query.is_empty();
-        self.searching = searching;
         self.loading = true;
         self.failed = None;
-        if let Some(map) = &self.map
-            && self.as_shown == Shown::Map
-        {
-            let query = searching.then(|| query.clone());
-            map.update(cx, |map, cx| map.load(query, cx));
-        }
         let kept = match &self.wanted {
             Some(Wanted::Fact(id)) => Some(id.clone()),
             Some(Wanted::Newest) => None,
-            None => self.open.get().map(|open| open.id.clone()),
+            None => self.aside.as_ref().map(|aside| aside.fact.id.clone()),
         };
         cx.spawn(async move |view, cx| {
             let loaded = cx
-                .background_spawn(async move {
-                    let overview = memory.overview();
-                    let facts = if searching {
-                        memory
-                            .search_facts_by_words(&query, SEARCH)
-                            .map(|found| found.facts)
-                    } else {
-                        memory
-                            .latest_facts(LIST)
-                            .and_then(|facts| with_kept(&memory, facts, kept))
-                    };
-                    (overview, facts)
-                })
+                .background_spawn(async move { Loaded::read(&memory, &query, kept) })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 if view.load_seq != seq {
@@ -274,38 +266,14 @@ impl MemoryView {
                 }
                 view.loading = false;
                 match loaded {
-                    (Ok(overview), Ok(facts)) => {
-                        view.overview = Some(overview);
-                        let listed = |open: &Open| facts.iter().any(|fact| fact.id == open.id);
-                        view.open.retain(listed);
-                        view.facts = facts;
-                        if searching
-                            && let Some(Wanted::Fact(id)) = &view.wanted
-                            && !view.facts.iter().any(|fact| &fact.id == id)
-                        {
-                            view.query.update(cx, |query, cx| query.set_text("", cx));
-                            view.reload(cx);
-                            return;
-                        }
-                        let wanted = match view.wanted.take() {
-                            Some(Wanted::Newest) => view.facts.first().map(|fact| fact.id.clone()),
-                            Some(Wanted::Fact(id)) => Some(id),
-                            None => None,
-                        };
-                        if let Some(id) = wanted {
-                            view.open_wanted(id, cx);
-                        }
-                        if view.as_shown == Shown::List
-                            && let Some(id) = view.open.get().map(|open| open.id.clone())
-                        {
-                            view.load_detail(id, cx);
-                        }
-                    }
-                    (Err(error), _) | (_, Err(error)) => {
+                    Ok(loaded) => view.take(loaded, cx),
+                    Err(error) => {
                         eprintln!("dotori: memory view: {error}");
                         view.failed = Some(SharedString::from(words().memory.failed));
-                        view.overview = None;
-                        view.facts.clear();
+                        view.mark = None;
+                        view.book = Book::default();
+                        view.found = None;
+                        view.aside = None;
                         view.open.clear();
                     }
                 }
@@ -315,36 +283,125 @@ impl MemoryView {
         .detach();
     }
 
-    /// Opens the fact `id` in the list, or chooses it on the map, as a press from outside the
-    /// page asks. A search that leaves the fact out is cleared, and one that lists it is kept.
+    fn take(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+        let Loaded {
+            mark,
+            book,
+            found,
+            ended,
+        } = loaded;
+        let left = self.open.get().and_then(|open| {
+            let ids: Vec<&str> = self.listed().map(|fact| fact.id.as_str()).collect();
+            let at = ids.iter().position(|id| *id == open.id)?;
+            let after = at.checked_sub(1).map(|before| ids[before].to_owned());
+            Some((open.id.clone(), after))
+        });
+        self.mark = mark;
+        self.loaded = true;
+        self.book = book;
+        self.found = found;
+        if let Shown::Of(area) = self.shown
+            && self.book.chapter(area).is_none()
+        {
+            self.shown = Shown::Recent;
+        }
+        match self.wanted.take() {
+            Some(Wanted::Newest) => {
+                if let Some(id) = self.book.recent.first().map(|fact| fact.id.clone()) {
+                    self.open_wanted(id, None, cx);
+                }
+            }
+            Some(Wanted::Fact(id)) => self.open_wanted(id, ended, cx),
+            None => {
+                let held = self.aside.take().map(|aside| (aside.fact.id, aside.after));
+                if let Some((id, after)) = held.or(left)
+                    && !self.lists(&id)
+                {
+                    self.aside = ended
+                        .or_else(|| self.book.fact(&id).cloned())
+                        .map(|fact| Aside { after, fact });
+                }
+            }
+        }
+        let listed: Vec<String> = self.listed().map(|fact| fact.id.clone()).collect();
+        self.open.retain(|open| listed.contains(&open.id));
+        if let Some(id) = self.open.get().map(|open| open.id.clone()) {
+            self.load_detail(id, cx);
+        }
+    }
+
+    fn listed(&self) -> impl Iterator<Item = &Noted> {
+        let (found, recent, chapter) = match (&self.found, self.shown) {
+            (Some(found), _) => (Some(found), None, None),
+            (None, Shown::Recent) => (None, Some(&self.book.recent), None),
+            (None, Shown::Of(area)) => (None, None, self.book.chapter(area)),
+        };
+        found
+            .into_iter()
+            .chain(recent)
+            .flatten()
+            .chain(chapter.into_iter().flat_map(|chapter| chapter.facts()))
+            .chain(self.aside.as_ref().map(|aside| &aside.fact))
+    }
+
+    fn lists(&self, id: &str) -> bool {
+        self.listed().any(|fact| fact.id == id)
+    }
+
+    /// Opens the fact `id` on the page, as a press from outside the page asks, turning to a part
+    /// that holds it when the one shown does not. A search that leaves the fact out is cleared,
+    /// and one that lists it is kept.
     pub(crate) fn reveal(&mut self, id: String, cx: &mut Context<Self>) {
         self.wanted = Some(Wanted::Fact(id));
         self.reload(cx);
     }
 
-    fn open_wanted(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.as_shown == Shown::Map {
-            self.choose(id, cx);
-        } else if self.facts.iter().any(|fact| fact.id == id) {
+    fn open_wanted(&mut self, id: String, ended: Option<Noted>, cx: &mut Context<Self>) {
+        let from = self.open.get().map(|open| open.id.clone());
+        let after = match self.aside.take() {
+            Some(aside) if aside.fact.id == id => {
+                self.aside = Some(aside);
+                None
+            }
+            Some(aside) if Some(&aside.fact.id) == from.as_ref() => aside.after,
+            _ => from,
+        };
+        if !self.lists(&id) {
+            if let Some(fact) = ended {
+                self.aside = Some(Aside { after, fact });
+            } else if let Some(area) = self.book.area_of(&id) {
+                if self.found.take().is_some() {
+                    self.query.update(cx, |query, cx| query.set_text("", cx));
+                }
+                if !self.lists(&id) {
+                    let recent = self.book.recent.iter().any(|fact| fact.id == id);
+                    self.shown = if recent {
+                        Shown::Recent
+                    } else {
+                        Shown::Of(area)
+                    };
+                }
+                self.page.set_offset(point(px(0.), px(0.)));
+            }
+        }
+        if self.lists(&id) {
             self.open.open_only_held(id.clone(), || Open::new(id), cx);
+            self.bring.set(true);
         }
     }
 
-    fn choose(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.as_shown == Shown::Map {
-            if let Some(map) = &self.map {
-                map.update(cx, |map, cx| map.choose_fact(Some(&id), cx));
-            }
-            self.pick(Some(id), cx);
+    fn follow(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.open.opens(&id) {
             return;
         }
+        self.reveal(id, cx);
+    }
+
+    fn choose(&mut self, id: String, cx: &mut Context<Self>) {
+        self.bring.set(false);
         if self.open.opens(&id) {
             self.open.close(&id, cx);
             cx.notify();
-            return;
-        }
-        if !self.facts.iter().any(|fact| fact.id == id) {
-            self.reveal(id, cx);
             return;
         }
         self.open
@@ -354,6 +411,20 @@ impl MemoryView {
         if !loaded {
             self.load_detail(id, cx);
         }
+        cx.notify();
+    }
+
+    /// Turns to `shown` from its top, leaving a search and closing what is open.
+    pub(crate) fn turn(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        self.shown = shown;
+        self.wanted = None;
+        self.found = None;
+        self.aside = None;
+        self.open.clear();
+        self.headings.clear();
+        self.query.update(cx, |query, cx| query.set_text("", cx));
+        self.page.set_offset(point(px(0.), px(0.)));
+        self.reload(cx);
         cx.notify();
     }
 
@@ -395,113 +466,16 @@ impl MemoryView {
         .detach();
     }
 
-    /// Shows the facts as a list or as a map.
-    pub(crate) fn show_as(&mut self, shown: Shown, cx: &mut Context<Self>) {
-        if self.as_shown == shown {
-            return;
-        }
-        self.as_shown = shown;
-        if shown == Shown::Map && self.map.is_none() {
-            let memory = Arc::clone(&self.memory);
-            let map = cx.new(|cx| MapView::new(memory, cx));
-            cx.subscribe(&map, |view, _, chose: &ChoseFact, cx| {
-                view.pick(chose.0.clone(), cx);
-            })
-            .detach();
-            cx.subscribe(&map, |view, _, chose: &ChoseEntity, cx| {
-                view.picked_entity = chose.0.clone();
-                cx.notify();
-            })
-            .detach();
-            cx.subscribe(&map, |view, _, chose: &ChoseGroup, cx| {
-                view.picked_group = chose.0.clone();
-                cx.notify();
-            })
-            .detach();
-            self.map = Some(map);
-        }
-        self.reload(cx);
-        cx.notify();
-    }
-
-    pub(crate) fn shown_as(&self) -> Shown {
-        self.as_shown
-    }
-
-    fn pick(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        let Some(id) = id else {
-            self.picked = None;
-            cx.notify();
-            return;
-        };
-        self.picked = Some(Open::new(id.clone()));
-        self.detail_seq += 1;
-        let seq = self.detail_seq;
-        let memory = Arc::clone(&self.memory);
-        cx.spawn(async move |view, cx| {
-            let loaded = cx
-                .background_spawn(async move { memory.fact_detail(&id) })
-                .await;
-            let _ = view.update(cx, |view, cx| {
-                if view.detail_seq != seq {
-                    return;
-                }
-                match loaded {
-                    Ok(Some(detail)) => {
-                        if let Some(picked) = &mut view.picked {
-                            picked.detail = Some(detail);
-                        }
-                    }
-                    Ok(None) => view.picked = None,
-                    Err(error) => {
-                        eprintln!("dotori: memory detail: {error}");
-                        view.failed = Some(SharedString::from(words().memory.failed));
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// The buttons that show the facts as a list or as a map, the one in use filled in.
-    pub(crate) fn switch(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        if self.remembers_nothing() {
-            return None;
-        }
-        let said = &words().memory;
-        let button = |id: &'static str, icon: &'static str, name: &'static str, shown: Shown| {
-            let on = self.as_shown == shown;
-            icon_button(id, icon, name, theme)
-                .when(on, |button| button.bg(theme.bubble))
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.show_as(shown, cx)))
-        };
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(button(
-                    "memory-as-list",
-                    LIST_ICON,
-                    said.as_list,
-                    Shown::List,
-                ))
-                .child(button("memory-as-map", GRAPH_ICON, said.as_map, Shown::Map)),
-        )
-    }
-
     fn search(&mut self, cx: &mut Context<Self>) {
+        self.page.set_offset(point(px(0.), px(0.)));
         self.reload(cx);
     }
 
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if self.shown == shown {
+        if self.in_front == shown {
             return;
         }
-        self.shown = shown;
+        self.in_front = shown;
         if shown && !self.loading {
             self.reload(cx);
         }
@@ -509,24 +483,18 @@ impl MemoryView {
 
     #[cfg(test)]
     pub(crate) fn opened(&self) -> Option<&str> {
-        match self.as_shown {
-            Shown::Map => self.picked.as_ref(),
-            Shown::List => self.open.get(),
-        }
-        .map(|open| open.id.as_str())
+        self.open.get().map(|open| open.id.as_str())
     }
 
     #[cfg(test)]
     pub(crate) fn is_shown(&self) -> bool {
-        self.shown
+        self.in_front
     }
 
     pub(crate) fn remembers_nothing(&self) -> bool {
-        !self.searching && self.overview.is_some() && self.facts.is_empty()
+        self.loaded && self.found.is_none() && self.book.is_empty()
     }
-}
 
-impl MemoryView {
     /// The field that searches what dotori remembers, for the page's head. There is none while it
     /// remembers nothing.
     pub(crate) fn search_box(
@@ -540,96 +508,146 @@ impl MemoryView {
                 .on(cx.listener(|view, _: &Submit, _, cx| view.search(cx)))
         })
     }
+
+    fn body(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let aside = self
+            .aside
+            .iter()
+            .filter(|aside| {
+                !aside
+                    .after
+                    .as_ref()
+                    .is_some_and(|after| self.listed().any(|fact| &fact.id == after))
+            })
+            .map(|aside| self.fact_row(theme, &aside.fact, true, cx))
+            .collect::<Vec<_>>();
+        let part = div().flex().flex_col().gap_8();
+        let part = if aside.is_empty() {
+            part
+        } else {
+            part.child(div().flex().flex_col().children(aside))
+        };
+        if let Some(found) = &self.found {
+            return part.child(self.rows(theme, found, true, cx));
+        }
+        match self.shown {
+            Shown::Recent => {
+                let zone = TimeZone::system();
+                let days = by_day(&self.book.recent, &zone, when::today(&zone));
+                part.children(days.into_iter().map(|(day, facts)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(headings::day(theme, day))
+                        .child(self.rows(theme, facts, true, cx))
+                }))
+            }
+            Shown::Of(area) => {
+                let sections = self
+                    .book
+                    .chapter(area)
+                    .map(|chapter| chapter.sections.as_slice())
+                    .unwrap_or_default();
+                part.children(sections.iter().map(|section| {
+                    let head = match &section.heading {
+                        Some(heading) => Some(self.heading(theme, heading, cx)),
+                        None => (sections.len() > 1).then(|| headings::rest(theme)),
+                    };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children(head)
+                        .child(self.rows(theme, &section.facts, false, cx))
+                }))
+            }
+        }
+    }
+
+    fn rows<'a>(
+        &self,
+        theme: &Theme,
+        facts: impl IntoIterator<Item = &'a Noted>,
+        names_subject: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut rows = div().flex().flex_col();
+        for fact in facts {
+            rows = rows.child(self.fact_row(theme, fact, names_subject, cx));
+            if let Some(aside) = &self.aside
+                && aside.after.as_ref() == Some(&fact.id)
+            {
+                rows = rows.child(self.fact_row(theme, &aside.fact, names_subject, cx));
+            }
+        }
+        rows
+    }
 }
 
 impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.open.settle(window, cx);
+        self.headings.settle(window, cx);
+        if let Some(aside) = &self.aside
+            && self.open.find(&aside.fact.id, cx).is_none()
+        {
+            self.aside = None;
+        }
         let theme = Theme::of(window);
         let said = &words().memory;
         if self.remembers_nothing() {
             return nothing_yet(&theme).into_any_element();
         }
-        if self.as_shown == Shown::Map
-            && let Some(map) = self.map.clone()
-        {
-            return self.mapped(&theme, map, cx).into_any_element();
+        let note = |color, words: &str| {
+            div()
+                .py_2()
+                .text_xs()
+                .text_color(color)
+                .child(prose(words))
+                .into_any_element()
+        };
+        let nothing = self.listed().next().is_none();
+        match &self.failed {
+            Some(failed) if nothing => note(theme.danger, failed),
+            _ if !self.loaded => note(theme.muted, said.loading),
+            _ if nothing => note(theme.muted, said.no_match),
+            _ => self.body(&theme, cx).into_any_element(),
         }
-        let mut part = div().flex().flex_col().gap_5();
-        if let Some(overview) = &self.overview
-            && overview.records > 0
-        {
-            part = part.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child((said.overview)(overview.records, overview.facts)),
-            );
-        }
-        if self.loading && self.facts.is_empty() {
-            part = part.child(
-                div()
-                    .py_2()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(said.loading),
-            );
-        } else if let Some(failed) = &self.failed
-            && self.facts.is_empty()
-        {
-            part = part.child(
-                div()
-                    .py_2()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(prose(failed)),
-            );
-        } else if self.facts.is_empty() {
-            part = part.child(
-                div()
-                    .py_2()
-                    .text_xs()
-                    .text_color(theme.muted)
-                    .child(said.no_match),
-            );
-        }
-        if !self.facts.is_empty() {
-            let rows = self
-                .facts
-                .iter()
-                .map(|fact| self.fact_row(&theme, fact, cx))
-                .collect();
-            part = part.child(table(
-                &theme,
-                &[
-                    Column {
-                        name: said.fact_column,
-                        width: Width::Rest,
-                    },
-                    Column {
-                        name: said.learned_column,
-                        width: Width::Fixed(LEARNED),
-                    },
-                ],
-                rows,
-            ));
-        }
-        part.into_any_element()
     }
 }
 
-fn with_kept(
-    memory: &Memory,
-    mut facts: Vec<FoundFact>,
-    kept: Option<String>,
-) -> Result<Vec<FoundFact>, String> {
-    if let Some(id) = kept
-        && !facts.iter().any(|fact| fact.id == id)
-        && let Some(detail) = memory.fact_detail(&id)?
-    {
-        facts.push(detail.fact);
+struct Loaded {
+    mark: Option<Mark>,
+    book: Book,
+    found: Option<Vec<Noted>>,
+    ended: Option<Noted>,
+}
+
+impl Loaded {
+    fn read(memory: &Memory, query: &str, kept: Option<String>) -> Result<Self, String> {
+        let mark = memory.mark().ok();
+        let map = memory.whole_map()?;
+        let book = Book::of(&map);
+        let found = if query.is_empty() {
+            None
+        } else {
+            let found = memory.search_facts_by_words(query, SEARCH)?;
+            Some(found.facts.iter().map(Noted::from).collect())
+        };
+        let ended = match kept {
+            Some(id) if !map.facts.iter().any(|fact| fact.id == id) => memory
+                .fact_detail(&id)?
+                .map(|detail| Noted::from(&detail.fact)),
+            _ => None,
+        };
+        Ok(Self {
+            mark,
+            book,
+            found,
+            ended,
+        })
     }
-    Ok(facts)
 }
 
 fn nothing_yet(theme: &Theme) -> impl IntoElement {
@@ -637,8 +655,6 @@ fn nothing_yet(theme: &Theme) -> impl IntoElement {
     empty_state(theme, NOTEBOOK_ICON, said.empty, said.empty_hint)
         .debug_selector(|| String::from("memory-empty"))
 }
-
-const LINE: f32 = 24.;
 
 #[cfg(test)]
 #[path = "memory.test.rs"]

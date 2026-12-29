@@ -337,7 +337,9 @@ fn root_manifests_and_unknown_files_run_the_whole_workspace_everywhere() {
     for path in [
         "Cargo.lock",
         "Cargo.toml",
+        ".github/actions/check/action.yml",
         ".github/workflows/check.yml",
+        ".github/workflows/mac.yml",
         "mise.toml",
         "LICENSE-MIT",
     ] {

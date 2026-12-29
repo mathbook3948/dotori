@@ -201,77 +201,113 @@ impl Toolbox for Previewed {
             return self.inner.run(call);
         }
         Box::pin(async move {
-            let failed = |detail: String| ToolError { detail };
-            let arguments: Value = serde_json::from_str(&call.input)
-                .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
-            let (ids, facts) = asked(&arguments).map_err(failed)?;
-            let mut input = json!({ "records": ids, "facts": facts });
-            let mut facts_shown: Vec<String> = Vec::new();
-            if !facts.is_empty() {
-                let memory = Arc::clone(&self.memory);
-                let wanted = facts.clone();
-                let found = tokio::task::spawn_blocking(move || memory.facts(&wanted))
-                    .await
-                    .map_err(|error| failed(error.to_string()))?
-                    .map_err(failed)?;
-                if let Some(missing) = facts
-                    .iter()
-                    .find(|id| !found.iter().any(|fact| &fact.id == *id))
-                {
-                    return Err(failed(format!(
-                        "there is no fact {missing}; find the fact numbers with search_memory \
-                         first"
-                    )));
-                }
-                facts_shown.extend(found.iter().map(|fact| fact.text.replace('\n', " ")));
-            }
-            if !ids.is_empty() {
-                let found = self.store.described(ids.clone()).await.map_err(|error| {
-                    failed(format!(
-                        "{error}; find the record numbers with search_memory first"
-                    ))
-                })?;
-                let carrying = self.store.carrying(ids.clone()).await.map_err(|error| {
-                    failed(format!(
-                        "the records that carry them cannot be read: {error}"
-                    ))
-                })?;
-                let zone = TimeZone::system();
-                let shown: Vec<String> = found.iter().map(|record| line(record, &zone)).collect();
-                let carriers: Vec<&str> =
-                    carrying.iter().map(|record| record.id.as_str()).collect();
-                input["carriers"] = json!(carriers);
-                input[RECORDS_SHOWN] = json!(shown.join("\n"));
-                if !carrying.is_empty() {
-                    let also: Vec<String> =
-                        carrying.iter().map(|record| line(record, &zone)).collect();
-                    input[CARRIERS_SHOWN] = json!(also.join("\n"));
-                }
-                let memory = Arc::clone(&self.memory);
-                let erased: Vec<String> = ids
-                    .iter()
-                    .cloned()
-                    .chain(carriers.iter().map(|id| (*id).to_owned()))
-                    .collect();
-                let along =
-                    tokio::task::spawn_blocking(move || memory.facts_resting_only_on(&erased))
-                        .await
-                        .map_err(|error| failed(error.to_string()))?
-                        .map_err(failed)?;
-                facts_shown.extend(
-                    along
-                        .iter()
-                        .filter(|fact| !facts.contains(&fact.id))
-                        .map(|fact| fact.text.replace('\n', " ")),
-                );
-            }
-            if !facts_shown.is_empty() {
-                input[FACTS_SHOWN] = json!(facts_shown.join("\n"));
-            }
-            call.input = input.to_string();
+            call.input = worded(&self.store, &self.memory, &call.input, None)
+                .await
+                .map_err(ToolError::new)?;
             self.inner.run(call).await
         })
     }
+}
+
+/// `call` without what its card shows of the memory it would erase, as the record keeps it.
+pub(crate) fn without_words(mut call: ToolCall) -> ToolCall {
+    if call.name == FORGET
+        && let Ok(Value::Object(mut input)) = serde_json::from_str(&call.input)
+    {
+        for shown in [FACTS_SHOWN, RECORDS_SHOWN, CARRIERS_SHOWN] {
+            input.remove(shown);
+        }
+        call.input = Value::Object(input).to_string();
+    }
+    call
+}
+
+/// `call` with what its card shows of the memory it would erase, as it reads now, for a call the
+/// record gave back. What is not there any more stays out.
+pub(crate) async fn with_words(
+    store: &SqliteStore,
+    memory: &Arc<Memory>,
+    mut call: ToolCall,
+) -> ToolCall {
+    if call.name == FORGET {
+        let kept = serde_json::from_str::<Value>(&call.input)
+            .ok()
+            .and_then(|input| input.get("carriers").cloned());
+        if let Ok(input) = worded(store, memory, &call.input, kept).await {
+            call.input = input;
+        }
+    }
+    call
+}
+
+async fn worded(
+    store: &SqliteStore,
+    memory: &Arc<Memory>,
+    input: &str,
+    carriers: Option<Value>,
+) -> Result<String, String> {
+    let arguments: Value =
+        serde_json::from_str(input).map_err(|error| format!("the input is not JSON: {error}"))?;
+    let (ids, facts) = asked(&arguments)?;
+    let mut worded = json!({ "records": ids, "facts": facts });
+    let mut facts_shown: Vec<String> = Vec::new();
+    if !facts.is_empty() {
+        let memory = Arc::clone(memory);
+        let wanted = facts.clone();
+        let found = tokio::task::spawn_blocking(move || memory.facts(&wanted))
+            .await
+            .map_err(|error| error.to_string())??;
+        if let Some(missing) = facts
+            .iter()
+            .find(|id| !found.iter().any(|fact| &fact.id == *id))
+        {
+            return Err(format!(
+                "there is no fact {missing}; find the fact numbers with search_memory \
+                         first"
+            ));
+        }
+        facts_shown.extend(found.iter().map(|fact| fact.text.replace('\n', " ")));
+    }
+    if !ids.is_empty() {
+        let found = store.described(ids.clone()).await.map_err(|error| {
+            format!("{error}; find the record numbers with search_memory first")
+        })?;
+        let carrying = store
+            .carrying(ids.clone())
+            .await
+            .map_err(|error| format!("the records that carry them cannot be read: {error}"))?;
+        let zone = TimeZone::system();
+        let shown: Vec<String> = found.iter().map(|record| line(record, &zone)).collect();
+        let carriers: Vec<&str> = carrying.iter().map(|record| record.id.as_str()).collect();
+        worded["carriers"] = json!(carriers);
+        worded[RECORDS_SHOWN] = json!(shown.join("\n"));
+        if !carrying.is_empty() {
+            let also: Vec<String> = carrying.iter().map(|record| line(record, &zone)).collect();
+            worded[CARRIERS_SHOWN] = json!(also.join("\n"));
+        }
+        let memory = Arc::clone(memory);
+        let erased: Vec<String> = ids
+            .iter()
+            .cloned()
+            .chain(carriers.iter().map(|id| (*id).to_owned()))
+            .collect();
+        let along = tokio::task::spawn_blocking(move || memory.facts_resting_only_on(&erased))
+            .await
+            .map_err(|error| error.to_string())??;
+        facts_shown.extend(
+            along
+                .iter()
+                .filter(|fact| !facts.contains(&fact.id))
+                .map(|fact| fact.text.replace('\n', " ")),
+        );
+    }
+    if !facts_shown.is_empty() {
+        worded[FACTS_SHOWN] = json!(facts_shown.join("\n"));
+    }
+    if let Some(carriers) = carriers {
+        worded["carriers"] = carriers;
+    }
+    Ok(worded.to_string())
 }
 
 fn asked(arguments: &Value) -> Result<(Vec<String>, Vec<String>), String> {

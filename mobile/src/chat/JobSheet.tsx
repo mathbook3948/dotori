@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
+import { tick } from "../feel";
 import type { Job, JobNow } from "../link/link";
 import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
@@ -9,17 +10,20 @@ import { words } from "../words";
 import { going, stepsHead, timeline, type Row } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet as Look } from "./look";
+import { JobSaid } from "./JobSaid";
 import { chat } from ".";
 
 export function JobSheet({
   job,
   now,
+  stopping,
   clock,
   styles,
   scheme,
 }: {
   readonly job: Job;
   readonly now: JobNow | undefined;
+  readonly stopping: boolean;
   readonly clock: number;
   readonly styles: Look;
   readonly scheme: Scheme;
@@ -27,9 +31,12 @@ export function JobSheet({
   const palette = palettes[scheme];
   const id = useId();
   const close = () => chat.closeJob(job.id);
-  const state = going(job, now, clock);
-  const said =
-    state.took === null ? state.said : `${state.said} (${state.took})`;
+  const state = going(job, now, clock, stopping);
+
+  function stop() {
+    tick();
+    chat.stopJob(job.id);
+  }
 
   return (
     <Sheet id={id} testID="job-sheet" onClose={close}>
@@ -44,13 +51,31 @@ export function JobSheet({
           </View>
           <View style={styles.jobWords}>
             <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
-            <Text
+            <JobSaid
               testID="job-sheet-said"
-              style={state.ink === "danger" ? styles.jobFailed : styles.jobSaid}
-            >
-              {keptTogether(said)}
-            </Text>
+              said={state.said}
+              took={state.took}
+              failed={state.ink === "danger"}
+              styles={styles}
+            />
           </View>
+          {state.stoppable ? (
+            <Pressable
+              testID="job-sheet-stop"
+              accessibilityRole="button"
+              accessibilityLabel={words.jobStop}
+              onPress={stop}
+              style={styles.iconButton}
+            >
+              <Ionicons
+                name="stop-circle-outline"
+                size={ICON}
+                color={palette.muted}
+              />
+            </Pressable>
+          ) : (
+            <View style={styles.iconButton} />
+          )}
           <Pressable
             testID="job-close"
             accessibilityRole="button"

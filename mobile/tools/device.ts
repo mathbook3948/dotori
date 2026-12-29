@@ -1,7 +1,7 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
 import { moved, shade, turnedDark } from "./shade";
-import { SAMPLE_WRAP_ASK } from "../src/link/sample";
+import { SAMPLE_CODE_ASK, SAMPLE_WRAP_ASK } from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -35,6 +35,8 @@ const SETTLE_PAGE_MS = 4_000;
 const SETTLE_RESIZE_MS = 4_000;
 const DROPS_MS = 4_000;
 const GROWS = 40;
+const CHANNEL_RECORD = 60;
+const HOPS_MS = 3_000;
 const FILM_MS = 12_000;
 const FILM_HANDS = 4;
 const FILM_APART_MS = 60;
@@ -342,6 +344,12 @@ async function iosShot(): Promise<void> {
       settle: SETTLE_TALK_MS,
     },
     {
+      name: "code",
+      asked: saying([SAMPLE_CODE_ASK]),
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+    },
+    {
       name: "places",
       asked: `${talk.join("")}&places=1`,
       text: IOS_TEXT,
@@ -356,6 +364,20 @@ async function iosShot(): Promise<void> {
     {
       name: "again",
       asked: `&backlog=${String(LONG_RECORD)}&drops=${String(DROPS_MS)}&grows=${String(GROWS)}`,
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+      films: true,
+    },
+    {
+      name: "hops",
+      asked: `&backlog=${String(LONG_RECORD)}&channels=${String(CHANNEL_RECORD)}&hops=${String(HOPS_MS)}`,
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+      films: true,
+    },
+    {
+      name: "kept",
+      asked: `&keeps=${String(CHANNEL_RECORD)}&away=1`,
       text: IOS_TEXT,
       settle: SETTLE_TALK_MS,
       films: true,

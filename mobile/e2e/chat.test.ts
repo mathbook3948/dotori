@@ -12,6 +12,10 @@ import {
   SAMPLE_PAGE_ASK,
   SAMPLE_SITE_LOGIN_ASK,
   SAMPLE_CARD_ASK,
+  SAMPLE_CHANNEL,
+  SAMPLE_CHANNEL_ASK,
+  SAMPLE_CHANNEL_TOLD,
+  SAMPLE_CODE_ASK,
   SAMPLE_FAILURE_ASK,
   SAMPLE_FAILURE_DETAIL,
   SAMPLE_FORM_ASK,
@@ -29,7 +33,6 @@ import {
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
   SAMPLE_FACTS,
-  SAMPLE_MEMORY,
   SAMPLE_NO_MATCH,
   SAMPLE_SKILL,
   SAMPLE_USAGE,
@@ -46,6 +49,7 @@ import {
   SAMPLE_WRAP_ASK,
 } from "../src/link/sample";
 import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
+import { SHOWN_FIRST } from "../src/chat/follow";
 import { GLOW_MS } from "../src/chat/store";
 import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
@@ -472,6 +476,40 @@ test("a reply is drawn from its blocks: heading, list, code and table", async ()
   expect(Math.abs((await right(time)) - (await right(head)))).toBeLessThan(2);
 });
 
+test("code in a reply stands on even rows, apart from the row above, with what follows it held close", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  await reply.getByText("e5520b9").waitFor();
+  const boxOf = async (text: string) => {
+    const box = await reply
+      .getByTestId("inline-code")
+      .filter({ hasText: text })
+      .first()
+      .boundingBox();
+    if (box === null) {
+      throw new Error(`${text} is not drawn`);
+    }
+    return box;
+  };
+  const above = await boxOf("4f1c2ab");
+  const below = await boxOf("7ae61f4");
+  expect(below.x).toBe(above.x);
+  expect(below.height).toBe(above.height);
+  expect(below.y - (above.y + above.height)).toBeGreaterThan(1);
+  const code = await boxOf("1d94c7e");
+  const joined = await reply
+    .getByText("로", { exact: true })
+    .first()
+    .boundingBox();
+  expect(Math.abs((joined?.x ?? 0) - (code.x + code.width))).toBeLessThan(1);
+  const bubble = await reply.boundingBox();
+  const file = await boxOf("spring-menu-final.png");
+  expect(file.x + file.width).toBeLessThanOrEqual(
+    (bubble?.x ?? 0) + (bubble?.width ?? 0),
+  );
+});
+
 test("dotori at work shows a thinking bubble until the answer comes", async () => {
   const page = await opened("light");
   await page.getByTestId("composer").fill(SAMPLE_THINK);
@@ -537,6 +575,29 @@ test("a call that waits for the owner is allowed on its card", async () => {
   await page.getByTestId("ask-working").waitFor({ state: "detached" });
   await saying(page, SAMPLE_SENT).waitFor();
   expect(await page.getByTestId("ask-ended").count()).toBe(0);
+});
+
+test("a channel's card shows after its words under the channel's name and is answered here", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_CHANNEL_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").waitFor();
+  expect(await page.getByTestId("origin").count()).toBe(1);
+  expect(await read(page.getByTestId("origin"))).toContain(SAMPLE_CHANNEL.name);
+  const words = await saying(page, SAMPLE_CHANNEL_TOLD).boundingBox();
+  const card = await page.getByTestId("ask").boundingBox();
+  expect((words?.y ?? 0) + (words?.height ?? 0)).toBeLessThanOrEqual(
+    card?.y ?? 0,
+  );
+  expect(await page.getByTestId("to-waiting").count()).toBe(0);
+
+  await say(page, Array.from({ length: 24 }, () => "hello").join("\n"));
+  const toWaiting = page.getByTestId("to-waiting");
+  await toWaiting.waitFor();
+  await toWaiting.click();
+  await toWaiting.waitFor({ state: "detached" });
+  await page.getByTestId("allow").click();
+  await page.getByTestId("allow").waitFor({ state: "detached" });
 });
 
 test("an allowed command shows what it printed on its card", async () => {
@@ -735,6 +796,51 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
     .filter({ hasText: drawnAs(ko.jobFinished) })
     .waitFor({ timeout: 10_000 });
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
+}, 15_000);
+
+test("stopping a running job from its card ends it as stopped without opening the sheet", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  const stop = page.getByTestId("job-stop");
+  await stop.waitFor();
+  expect(await stop.getAttribute("aria-label")).toBe(ko.jobStop);
+  const card = page.getByTestId("job-card");
+  const height = async () => (await card.boundingBox())?.height;
+  const running = await height();
+  await page.getByText(drawnAs(SAMPLE_JOB_STEPS[0] ?? "")).waitFor();
+  expect(await height()).toBe(running);
+  await stop.click();
+  expect(await page.getByTestId("job-sheet").count()).toBe(0);
+  await page
+    .getByTestId("job-said")
+    .filter({ hasText: drawnAs(ko.jobStopped) })
+    .waitFor({ timeout: 10_000 });
+  expect(await page.getByTestId("job-stop").count()).toBe(0);
+  expect(await height()).toBe(running);
+}, 15_000);
+
+test("stopping a running job from its sheet keeps the sheet open and updates it to stopped", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("job").click();
+  const sheet = page.getByTestId("job-sheet");
+  await sheet.waitFor();
+  const stop = page.getByTestId("job-sheet-stop");
+  await stop.waitFor();
+  await stop.click();
+  await page
+    .getByTestId("job-sheet-said")
+    .filter({ hasText: drawnAs(ko.jobStopped) })
+    .waitFor({ timeout: 10_000 });
+  expect(await sheet.count()).toBe(1);
+  expect(await page.getByTestId("job-sheet-stop").count()).toBe(0);
+  expect(await read(page.getByTestId("job-step-ended"))).toContain(
+    ko.jobStopped,
+  );
 }, 15_000);
 
 async function browserAsks(page: Page, text: string, card: string) {
@@ -972,13 +1078,37 @@ test("the menu opens the memory, where a search narrows it", async () => {
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory").waitFor();
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
-    SAMPLE_MEMORY.overview,
-  );
+  await page.getByTestId("memory-part-recent").waitFor();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor();
+  expect(await page.getByTestId("memory-part-recent").count()).toBe(0);
+  expect(await page.getByTestId("fact-f5").count()).toBe(0);
   await page.getByTestId("memory-search-clear").click();
-  await page.getByTestId("fact-f5").waitFor();
+  await page.getByTestId("memory-part-recent").waitFor();
+});
+
+test("a part of the memory lists its facts under what they are about", async () => {
+  const page = await opened("light");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-memory").click();
+  await page.getByTestId("memory-part-work").click();
+  await page
+    .getByTestId("memory-section-e1")
+    .getByText("회사")
+    .first()
+    .waitFor();
+  await page.getByTestId("fact-f3").waitFor();
+});
+
+test("a fact erased from a part of the memory leaves the part", async () => {
+  const page = await opened("light");
+  await page.goto(new URL("/memory-part?id=work", page.url()).href);
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-forget").click();
+  await page.getByTestId("fact-forget-yes").click();
+  await page.getByTestId("fact-page").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f3").waitFor({ state: "detached" });
+  await page.getByTestId("fact-f0").waitFor();
 });
 
 test("a fact shows the words it rests on and leads to the one it replaced", async () => {
@@ -986,7 +1116,6 @@ test("a fact shows the words it rests on and leads to the one it replaced", asyn
   await page.getByTestId("menu").click();
   await page.getByTestId("place-memory").click();
   await page.getByTestId("memory-search").fill("판교");
-  await page.getByTestId("fact-f5").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").click();
   const moved = SAMPLE_FACTS.get("f3");
   await page.getByTestId("fact-heard").first().waitFor();
@@ -1011,7 +1140,7 @@ test("a fact is erased once asked", async () => {
   await page.getByTestId("fact-forget-yes").click();
   await page.getByTestId("fact-page").waitFor({ state: "detached" });
   await page.getByTestId("fact-f3").waitFor({ state: "detached" });
-  expect(await read(page.getByTestId("memory-overview"))).toBe(
+  expect(await read(page.getByTestId("memory-missed"))).toBe(
     SAMPLE_NO_MATCH.title,
   );
 });
@@ -1510,6 +1639,8 @@ type Frame = {
   readonly shown: boolean;
   readonly left: number;
   readonly lines: number;
+  readonly head: string;
+  readonly last: string;
 };
 
 async function filmed(page: Page): Promise<void> {
@@ -1519,7 +1650,8 @@ async function filmed(page: Page): Promise<void> {
     function look() {
       const list = document.querySelector('[data-testid="lines"]');
       if (list instanceof HTMLElement) {
-        const lines = list.querySelectorAll('[data-testid="line"]').length;
+        const said = list.querySelectorAll('[data-testid="line"]');
+        const lines = said.length;
         let shown = lines > 0;
         for (
           let node: HTMLElement | null = list;
@@ -1534,6 +1666,11 @@ async function filmed(page: Page): Promise<void> {
           shown,
           left: list.scrollHeight - list.clientHeight - list.scrollTop,
           lines,
+          head:
+            document.querySelector('[data-testid="head"]')?.textContent ?? "",
+          last:
+            said[lines - 1]?.querySelector('[data-testid="said"]')
+              ?.textContent ?? "",
         });
       }
       requestAnimationFrame(look);
@@ -1547,7 +1684,10 @@ function isFrame(value: unknown): value is Frame {
     typeof value === "object" &&
     value !== null &&
     typeof Reflect.get(value, "shown") === "boolean" &&
-    typeof Reflect.get(value, "left") === "number"
+    typeof Reflect.get(value, "left") === "number" &&
+    typeof Reflect.get(value, "lines") === "number" &&
+    typeof Reflect.get(value, "head") === "string" &&
+    typeof Reflect.get(value, "last") === "string"
   );
 }
 
@@ -1633,8 +1773,119 @@ test("lines the PC took while the link was down show in one step, never scrolled
   );
   expect(since.length).toBeGreaterThan(0);
   expect(since.filter((frame) => !frame.shown)).toEqual([]);
-  expect(since.filter((frame) => frame.lines !== since[0]?.lines)).toEqual([]);
+  const grown = steps(since.map((frame) => frame.lines));
+  expect(grown).toEqual([SHOWN_FIRST, SHOWN_FIRST + 40]);
   expect(passed.size).toBeLessThan(2);
+}, 20_000);
+
+function steps<T>(values: readonly T[]): readonly T[] {
+  return values.filter((value, index) => value !== values[index - 1]);
+}
+
+async function toTopic(page: Page, row: string) {
+  await page.getByTestId("menu").click();
+  await page.getByTestId(row).click();
+  await page.getByTestId("places-shut").waitFor({ state: "attached" });
+  await Bun.sleep(300);
+}
+
+function seenThrough(frames: readonly Frame[]) {
+  return steps(
+    frames.map(
+      ({ head, last }) =>
+        `${head}: ${last.replaceAll("\u2060", "").slice(0, 3).trim()}`,
+    ),
+  );
+}
+
+test("another channel takes the place of the one shown in one step, with its name, at its latest line", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?channels=60&backlog=300",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const last = page.getByTestId("line").last();
+  await last.waitFor();
+  await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-row-trip");
+  await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-default");
+  expect(await inView(page, last)).toBe(true);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(since.filter((frame) => frame.left > 2)).toEqual([]);
+  expect(seenThrough(since)).toEqual([
+    "도토리: 300",
+    "가계부 앱 개발: 가계부",
+    "제주 여행: 제주",
+    "가계부 앱 개발: 가계부",
+    "도토리: 300",
+  ]);
+}, 20_000);
+
+test("a phone that starts again shows what it kept until the PC's newer lines come", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?keeps=290&backlog=300",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  await saying(
+    page,
+    "300. 우유, 달걀, 사과, 식빵을 넣어 뒀어요. 더 넣을 게 있으면 말해 주세요.",
+  ).waitFor();
+  await Bun.sleep(500);
+  const frames = await framesOf(page);
+  const since = frames.slice(frames.findIndex((frame) => frame.shown));
+  expect(since.filter((frame) => !frame.shown)).toEqual([]);
+  expect(steps(since.map((frame) => frame.last.slice(0, 4)))).toEqual([
+    "290.",
+    "300.",
+  ]);
+  expect(
+    new Set(since.filter((frame) => frame.left > 2).map((frame) => frame.left))
+      .size,
+  ).toBeLessThan(2);
+}, 20_000);
+
+test("what the phone kept shows at its latest line with no PC in reach", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?keeps=60&away=1", {
+    scheme: "light",
+    scale: 1,
+  });
+  const last = page.getByTestId("line").last();
+  await last.waitFor();
+  expect(await last.textContent()).toContain("60.");
+  expect(await soon(() => inView(page, last))).toBe(true);
+  await page.getByTestId("composer").fill("안녕");
+  expect(await page.getByTestId("send").isDisabled()).toBe(true);
+}, 20_000);
+
+test("a phone the owner took away on a PC clears the conversation it kept", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?keeps=60&removed=1500",
+    { scheme: "light", scale: 1 },
+    filmed,
+  );
+  const lines = page.getByTestId("line");
+  await lines.first().waitFor();
+  expect(await soon(async () => (await lines.count()) === 0)).toBe(true);
+  await Bun.sleep(1500);
+  expect(await lines.count()).toBe(0);
+  expect(await page.getByTestId("talk-arriving").count()).toBe(0);
+  expect((await framesOf(page)).some((frame) => frame.lines > 0)).toBe(true);
 }, 20_000);
 
 test("older lines of a long record fill in above as it is scrolled up, without moving what shows", async () => {
@@ -1689,28 +1940,81 @@ async function slack(line: Locator): Promise<number> {
   });
 }
 
-test("a bubble that wraps is as wide as its widest line, at every phone width", async () => {
+test("my words that wrap are as wide as their widest line, at every phone width", async () => {
   const page = await opened("light");
   const words =
     "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
   await say(page, words);
-  await say(page, SAMPLE_WRAP_ASK);
-  const lines = [
-    saying(page, words),
-    saying(page, `${words}?`),
-    page.getByTestId("line").last(),
-  ];
-  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  const line = saying(page, words);
   for (const width of [320, 393, 430]) {
     await page.setViewportSize({ width, height: PHONE.height });
     await Bun.sleep(300);
-    for (const line of lines) {
-      const box = await line.getByTestId("said").boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThan(40);
-      expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
-    }
+    const box = await line.getByTestId("said").boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(40);
+    expect(await soon(async () => (await slack(line)) < 1)).toBe(true);
   }
 }, 15_000);
+
+test("a reply that wraps or holds more than a line takes the whole width, and one line hugs its words", async () => {
+  const page = await opened("light");
+  const words =
+    "오늘 저녁에는 동네 공원을 한 바퀴 걷고 돌아와서 따뜻한 차를 마시려고 해";
+  await say(page, "했어");
+  await say(page, words);
+  await say(page, SAMPLE_WRAP_ASK);
+  await page.getByText(drawnAs("바뀐 장소로"), { exact: false }).waitFor();
+  const wrapped = [saying(page, `${words}?`), page.getByTestId("line").last()];
+  const short = saying(page, "했어?");
+  const shares = async (line: Locator) => {
+    const bubble = await line.getByTestId("said").locator("..").boundingBox();
+    const row = await line.boundingBox();
+    return (bubble?.width ?? 0) / (row?.width ?? 1);
+  };
+  for (const width of [320, 393, 430]) {
+    await page.setViewportSize({ width, height: PHONE.height });
+    await Bun.sleep(300);
+    for (const line of wrapped) {
+      expect(await shares(line)).toBeCloseTo(1, 2);
+    }
+    expect(await shares(short)).toBeLessThan(0.4);
+  }
+}, 15_000);
+
+test("the cells of a table's column line up from row to row", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_ASK);
+  const reply = page.getByTestId("said").last();
+  const right = async (text: string) => {
+    const box = await reply.getByText(drawnAs(text)).last().boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  await reply.getByText(drawnAs("1시간")).last().waitFor();
+  expect(await right("30분")).toBeGreaterThan(0);
+  expect(await right("30분")).toBeCloseTo(await right("1시간"), 0);
+});
+
+test("a long address or a long name in a table stays inside the reply", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_CODE_ASK);
+  const reply = page.getByTestId("said").last();
+  const address = reply.getByText("https://example.com/menus", {
+    exact: false,
+  });
+  await address.last().waitFor();
+  const side = async (part: Locator) => {
+    const box = await part.boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const edge = await side(reply);
+  const drawn = await address
+    .last()
+    .evaluate((part) => part.scrollWidth - part.clientWidth);
+  expect(drawn).toBeLessThanOrEqual(0);
+  expect(await side(address.last())).toBeLessThan(edge);
+  for (const code of await reply.getByTestId("inline-code").all()) {
+    expect(await side(code)).toBeLessThanOrEqual(edge);
+  }
+});
 
 test("the topic add, default checkmark, and remove icons line up on the right edge", async () => {
   const page = await opened("light");

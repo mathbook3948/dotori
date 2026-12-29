@@ -1,0 +1,571 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::channel::app::Published;
+use dotori_connectors::tool::basic::RUN_SHELL;
+use dotori_core::record::RecordError;
+use dotori_core::tool::ToolCallId;
+use dotori_core::tool::ToolError;
+use dotori_core::tool::ToolName;
+use dotori_core::tool::ToolOutput;
+use dotori_core::tool::ToolSpec;
+use dotori_link::window::ToWindow;
+use tokio::sync::broadcast;
+
+use super::*;
+use crate::room_cards::RoomCards;
+use crate::settings::Settings;
+
+const HERE: &str = "here";
+const THERE: &str = "there";
+const SEND: &str = "mail__send";
+
+#[derive(Default)]
+struct Ran(Mutex<Vec<String>>);
+
+impl Ran {
+    fn inputs(&self) -> Vec<String> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl Toolbox for Ran {
+    fn specs(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: ToolName::listed(SEND).expect("a name"),
+            description: String::from("Sends mail."),
+            input_schema: String::from("{}"),
+        }]
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        self.0.lock().expect("unpoisoned").push(call.input);
+        Box::pin(async { Ok(ToolOutput::from("sent")) })
+    }
+}
+
+struct Failing {
+    store: SqliteStore,
+    fails: Arc<AtomicBool>,
+}
+
+impl RecordStore for Failing {
+    fn load(&self) -> BoxFuture<'_, Result<Vec<Record>, RecordError>> {
+        self.store.load()
+    }
+
+    fn append(&self, records: Vec<Record>) -> BoxFuture<'_, Result<(), RecordError>> {
+        if self.fails.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err(RecordError {
+                    detail: String::from("the disk is full"),
+                })
+            });
+        }
+        self.store.append(records)
+    }
+}
+
+struct Pc {
+    asking: Arc<Asking>,
+    app: Arc<AppChannel>,
+    ran: Arc<Ran>,
+    forms: Arc<Forms>,
+    outcomes: mpsc::UnboundedSender<Outcome>,
+    heard: mpsc::UnboundedReceiver<Outcome>,
+    lines: broadcast::Receiver<Published>,
+    main: Arc<AtomicBool>,
+    reached: Arc<AtomicBool>,
+    fails: Arc<AtomicBool>,
+    connector: Arc<Mutex<String>>,
+    store: SqliteStore,
+}
+
+fn folder() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let next = NEXT.fetch_add(1, Ordering::SeqCst);
+    let folder =
+        std::env::temp_dir().join(format!("dotori-kept-cards-{}-{next}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+fn pc(store: &SqliteStore, key: &str) -> Pc {
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "commands_ask": true,
+        "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "every"}]
+    }))
+    .expect("settings");
+    let (app, _) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let ran = Arc::<Ran>::default();
+    let asking = Arc::new(Asking::new(
+        crate::live::asked(&settings),
+        Arc::clone(&ran) as Arc<dyn Toolbox>,
+        Arc::clone(&app),
+        RoomCards::new(Arc::clone(&app)).0,
+    ));
+    let vault = folder();
+    let forms = Arc::new(Forms::new(
+        Arc::clone(&app),
+        Arc::new(crate::vault::Vault::without_keychain(&vault)),
+        vault.join("settings.sqlite3"),
+    ));
+    let (outcomes, heard) = mpsc::unbounded_channel();
+    let main = Arc::new(AtomicBool::new(true));
+    let reached = Arc::new(AtomicBool::new(true));
+    let fails = Arc::new(AtomicBool::new(false));
+    let connector = Arc::new(Mutex::new(String::from("mail-mcp")));
+    let now = Arc::clone(&connector);
+    let runs_main = Arc::clone(&main);
+    asking.keep_in(Book {
+        store: store.clone(),
+        records: Arc::new(Failing {
+            store: store.clone(),
+            fails: Arc::clone(&fails),
+        }),
+        pc: Some(key.to_owned()),
+        main: Box::new(move || runs_main.load(Ordering::SeqCst)),
+        reached: {
+            let reached = Arc::clone(&reached);
+            Box::new(move |_| reached.load(Ordering::SeqCst))
+        },
+        outcomes: outcomes.clone(),
+        forms: Arc::clone(&forms),
+        runs: Box::new(|_, _| Box::pin(async { None })),
+        connector: Arc::new(move |tool| {
+            tool.contains("__")
+                .then(|| now.lock().expect("unpoisoned").clone())
+        }),
+        words: Box::new(|call| Box::pin(async move { call })),
+    });
+    let lines = app.published();
+    Pc {
+        asking,
+        app,
+        ran,
+        forms,
+        outcomes,
+        heard,
+        lines,
+        main,
+        reached,
+        fails,
+        connector,
+        store: store.clone(),
+    }
+}
+
+fn store(device: &str) -> SqliteStore {
+    SqliteStore::new(folder(), device)
+}
+
+fn call(tool: &str) -> ToolCall {
+    ToolCall {
+        id: ToolCallId::new("toolu_1"),
+        name: tool.to_owned(),
+        input: String::from(r#"{"to":"kim@example.com"}"#),
+    }
+}
+
+impl Pc {
+    async fn asks(&mut self, tool: &str) -> u64 {
+        self.asking.restore().await;
+        let output = self.asking.run(call(tool)).await.expect("asks");
+        assert!(output.waits_for_owner);
+        self.card().await
+    }
+
+    async fn line(&mut self) -> ToWindow {
+        let line = time::timeout(Duration::from_secs(10), self.lines.recv())
+            .await
+            .expect("a line in time")
+            .expect("a line")
+            .line;
+        serde_json::from_str(&line).expect("reads")
+    }
+
+    async fn card(&mut self) -> u64 {
+        match self.line().await {
+            ToWindow::Ask { id, .. } => id,
+            other => panic!("a card, not {other:?}"),
+        }
+    }
+
+    async fn decides(&self, id: u64, ok: bool) {
+        let decision = Decision {
+            id,
+            ok,
+            app_wide: false,
+        };
+        crate::confirm::decided(&self.asking, &self.outcomes, None, decision, false).await;
+    }
+
+    async fn hears(&mut self) -> Outcome {
+        time::timeout(Duration::from_secs(10), self.heard.recv())
+            .await
+            .expect("told in time")
+            .expect("told")
+    }
+
+    async fn steps(&self) -> Vec<CardStep> {
+        self.store
+            .cards()
+            .await
+            .expect("read")
+            .into_iter()
+            .filter_map(|marked| match marked.record.entry {
+                Entry::Card(step) => Some(step),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+async fn copied(from: &SqliteStore, to: &SqliteStore, device: &str) -> Vec<CardStep> {
+    let rows = from
+        .after(device, "", 100, 1 << 20)
+        .await
+        .expect("the lines");
+    let steps = rows
+        .iter()
+        .filter_map(|row| match row.record()?.entry {
+            Entry::Card(step) => Some(step),
+            _ => None,
+        })
+        .collect();
+    to.copy_in(rows).await.expect("copied");
+    steps
+}
+
+#[tokio::test]
+async fn a_card_waits_again_after_a_restart_and_its_call_runs_once_as_it_was_asked() {
+    let store = store(HERE);
+    let id = pc(&store, HERE).asks(SEND).await;
+
+    let mut again = pc(&store, HERE);
+    again.asking.restore().await;
+    assert_eq!(again.card().await, id);
+    assert!(again.asking.cards_wait());
+    again.decides(id, true).await;
+
+    let outcome = again.hears().await;
+    assert!(outcome.text.ends_with("sent"), "{}", outcome.text);
+    assert_eq!(outcome.call, Some(ToolCallId::new("toolu_1")));
+    assert_eq!(again.ran.inputs(), [call(SEND).input]);
+
+    let mut later = pc(&store, HERE);
+    later.asking.restore().await;
+    assert!(!later.asking.cards_wait());
+    assert!(later.hears().await.text.starts_with("The owner allowed"));
+    assert!(later.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_card_that_waits_again_can_be_answered_by_what_the_owner_said_since_it_was_first_shown() {
+    let store = store(HERE);
+    let id = pc(&store, HERE).asks(SEND).await;
+    let shown_by = dotori_core::clock::now_ms();
+    time::sleep(Duration::from_millis(20)).await;
+
+    let again = pc(&store, HERE);
+    again.asking.restore().await;
+
+    let waiting = again.asking.waiting_cards();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].id, id);
+    assert_eq!(waiting[0].input, call(SEND).input);
+    assert!(waiting[0].shown_ms <= shown_by, "{waiting:?} {shown_by}");
+}
+
+#[tokio::test]
+async fn a_card_the_window_still_shows_is_not_shown_twice() {
+    let store = store(HERE);
+    let mut pc = pc(&store, HERE);
+    let id = pc.asks(SEND).await;
+
+    pc.asking.let_go();
+    assert!(!pc.asking.cards_wait());
+    pc.asking.restore().await;
+
+    assert!(pc.asking.cards_wait());
+    assert!(pc.lines.try_recv().is_err(), "nothing new to show");
+    pc.decides(id, true).await;
+    assert!(pc.hears().await.text.ends_with("sent"));
+}
+
+#[tokio::test]
+async fn a_call_allowed_before_a_stop_is_told_as_unknown_and_never_runs_again() {
+    let store = store(HERE);
+    let mut first = pc(&store, HERE);
+    let id = first.asks(SEND).await;
+    first
+        .asking
+        .keep(
+            None,
+            CardStep::Answered {
+                card: id,
+                ok: true,
+                app_wide: false,
+            },
+        )
+        .await;
+
+    let mut again = pc(&store, HERE);
+    again.asking.restore().await;
+
+    assert_eq!(again.hears().await.text, UNKNOWN);
+    again.decides(id, true).await;
+    assert!(again.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_card_told_of_already_stays_over() {
+    let store = store(HERE);
+    let mut first = pc(&store, HERE);
+    let id = first.asks(SEND).await;
+    first.decides(id, false).await;
+    let outcome = first.hears().await;
+    let message = crate::confirm::incoming(&outcome).expect("a message");
+    let heard = Entry::Heard {
+        thread: dotori_core::conversation::ThreadRef::new(1),
+        message: dotori_core::message::Message {
+            id: message.id,
+            address: dotori_core::message::Address {
+                channel: dotori_core::id::ChannelId::parse(DECISION).expect("valid"),
+                place: message.place,
+            },
+            sender: dotori_core::message::Sender {
+                id: message.sender_id,
+                name: message.sender_name,
+                role: dotori_core::message::Role::Other,
+            },
+            content: message.content,
+            audience: None,
+            at: None,
+            pc: None,
+            host: None,
+        },
+    };
+    let record = Record {
+        at: SystemTime::now(),
+        topic: None,
+        entry: heard,
+    };
+    store.append(vec![record]).await.expect("kept");
+
+    let mut again = pc(&store, HERE);
+    again.asking.restore().await;
+
+    assert!(!again.asking.cards_wait());
+    assert!(again.heard.try_recv().is_err());
+    assert!(again.lines.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_call_whose_connector_changed_since_the_card_does_not_run() {
+    let store = store(HERE);
+    let id = pc(&store, HERE).asks(SEND).await;
+
+    let mut again = pc(&store, HERE);
+    *again.connector.lock().expect("unpoisoned") = String::from("another-mcp");
+    again.asking.restore().await;
+    again.decides(id, true).await;
+
+    assert_eq!(again.hears().await.text, CHANGED);
+    assert!(again.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn an_allowed_call_the_record_cannot_hold_does_not_run() {
+    let store = store(HERE);
+    let mut pc = pc(&store, HERE);
+    let id = pc.asks(SEND).await;
+
+    pc.fails.store(true, Ordering::SeqCst);
+    pc.decides(id, true).await;
+
+    assert_eq!(pc.hears().await.text, NOT_WRITTEN);
+    assert!(pc.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_card_moves_with_the_main_session_but_a_command_for_the_first_pc_does_not() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let mail = here.asks(SEND).await;
+    let command = here.asks(RUN_SHELL).await;
+    here.asking.let_go();
+    assert!(here.asking.pass_on(THERE).await);
+    copied(&first, &other, HERE).await;
+
+    let mut there = pc(&other, THERE);
+    there.asking.restore().await;
+
+    let closed = there.hears().await;
+    assert_eq!(closed.id, command);
+    assert!(closed.text.starts_with(CLOSED), "{}", closed.text);
+    there.decides(mail, true).await;
+    assert!(there.hears().await.text.ends_with("sent"));
+    assert_eq!(there.ran.inputs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_call_that_ends_after_the_main_session_moved_is_told_there() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let id = here.asks(SEND).await;
+    here.asking
+        .keep(
+            None,
+            CardStep::Answered {
+                card: id,
+                ok: true,
+                app_wide: false,
+            },
+        )
+        .await;
+    copied(&first, &other, HERE).await;
+    let mut there = pc(&other, THERE);
+    there.asking.restore().await;
+    assert!(there.heard.try_recv().is_err(), "the call may still run");
+
+    here.main.store(false, Ordering::SeqCst);
+    let outcome = Outcome {
+        id,
+        call: Some(ToolCallId::new("toolu_1")),
+        tool: String::from(SEND),
+        text: String::from("sent at last"),
+        topic: None,
+    };
+    here.asking.tell(&here.outcomes, outcome).await;
+    assert!(here.heard.try_recv().is_err());
+    for step in copied(&first, &other, HERE).await {
+        there.asking.arrived(step);
+    }
+
+    assert_eq!(there.hears().await.text, "sent at last");
+}
+
+#[tokio::test]
+async fn a_form_shows_again_and_keeps_nothing_typed_in_the_record() {
+    let store = store(HERE);
+    let asked = ToolCall {
+        name: String::from(forms::ADD),
+        input: String::from(r#"{"what":"secret","name":"todoist","hosts":["api.todoist.com"]}"#),
+        ..call(SEND)
+    };
+    let first = pc(&store, HERE);
+    let card = asked_card(first.asking.next_id(), &asked, &By::Form, None);
+    let id = card.card;
+    first.asking.keep_asked(None, card).await;
+
+    let mut again = pc(&store, HERE);
+    again.asking.restore().await;
+    assert!(matches!(again.line().await, ToWindow::Form { id: shown, .. } if shown == id));
+    let typed = [(String::from("value"), dotori_secret::Secret::from("tok-1"))];
+    again.forms.fill((id, Some(typed.into())));
+
+    let outcome = again.hears().await;
+    assert_eq!((outcome.id, outcome.call), (id, None));
+    assert!(!format!("{:?}", again.steps().await).contains("tok-1"));
+}
+
+#[tokio::test]
+async fn an_erase_is_kept_without_what_its_card_shows() {
+    let store = store(HERE);
+    let pc = pc(&store, HERE);
+    pc.asking.restore().await;
+    let erase = ToolCall {
+        name: String::from(forget::FORGET),
+        input: serde_json::json!({
+            "facts": ["f1"], "records": [], forget::FACTS_SHOWN: "likes iced coffee"
+        })
+        .to_string(),
+        ..call(SEND)
+    };
+    pc.asking.run(erase).await.expect("asks");
+
+    let steps = pc.steps().await;
+    assert_eq!(steps.len(), 1);
+    let kept = format!("{steps:?}");
+    assert!(kept.contains("f1") && !kept.contains("coffee"), "{kept}");
+    assert!(pc.app.shows_card(steps[0].card()));
+}
+
+#[tokio::test]
+async fn a_call_another_pc_may_have_run_unheard_does_not_run_here() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let id = here.asks(SEND).await;
+    copied(&first, &other, HERE).await;
+    here.decides(id, true).await;
+    assert_eq!(here.ran.inputs().len(), 1);
+
+    let mut there = pc(&other, THERE);
+    there.reached.store(false, Ordering::SeqCst);
+    there.asking.restore().await;
+    assert_eq!(there.card().await, id);
+    there.decides(id, true).await;
+
+    assert_eq!(there.hears().await.text, MAY_HAVE_RUN);
+    assert!(there.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_over_while_a_call_waits_for_its_turn_settles_it() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let id = here.asks(SEND).await;
+    copied(&first, &other, HERE).await;
+    let mut there = pc(&other, THERE);
+    there.asking.restore().await;
+    here.decides(id, true).await;
+
+    let asking = Arc::clone(&there.asking);
+    let outcomes = there.outcomes.clone();
+    let decision = Decision {
+        id,
+        ok: true,
+        app_wide: false,
+    };
+    let waits = tokio::spawn(async move {
+        crate::confirm::decided(&asking, &outcomes, None, decision, false).await;
+    });
+    time::sleep(Duration::from_millis(100)).await;
+    copied(&first, &other, HERE).await;
+    waits.await.expect("decided");
+
+    assert_eq!(there.hears().await.text, UNKNOWN);
+    assert!(there.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_card_comes_back_to_the_pc_that_passed_it_on_only_when_it_is_passed_back() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let id = here.asks(SEND).await;
+    here.asking.let_go();
+    here.asking.pass_on(THERE).await;
+    copied(&first, &other, HERE).await;
+    let there = pc(&other, THERE);
+    there.asking.restore().await;
+    assert!(
+        !there.asking.pass_on(HERE).await,
+        "it runs the main session"
+    );
+
+    here.asking.restore().await;
+    here.reached.store(false, Ordering::SeqCst);
+    there.asking.let_go();
+    assert!(there.asking.pass_on(HERE).await);
+    copied(&other, &first, THERE).await;
+    here.decides(id, true).await;
+
+    assert!(here.hears().await.text.ends_with("sent"));
+    assert_eq!(here.ran.inputs().len(), 1);
+}

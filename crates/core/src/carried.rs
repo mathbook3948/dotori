@@ -3,7 +3,6 @@ use std::ops::Range;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::MessageRef;
-use crate::sub_session::SubSessionOutcome;
 
 /// The context window, in tokens, of a model whose owner set none.
 pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
@@ -254,7 +253,15 @@ pub fn weight(entry: &Entry) -> usize {
     }
     SMALL
         + match entry {
-            Entry::Heard { message, .. } => chars(message.content.as_str()),
+            Entry::Heard { message, .. } => {
+                chars(message.content.as_str())
+                    + message
+                        .content
+                        .owner_said()
+                        .iter()
+                        .map(|said| chars(&said.text))
+                        .sum::<usize>()
+            }
             Entry::Acted { actions, trace, .. } => match trace {
                 Some(trace) => chars(&trace.data),
                 None => actions
@@ -267,12 +274,10 @@ pub fn weight(entry: &Entry) -> usize {
                     .sum(),
             },
             Entry::ToolReturned { result, .. } => match result {
-                Ok(output) => chars(&output.text),
-                Err(error) => chars(&error.detail),
+                Ok(output) => chars(&output.text) + output.next.as_deref().map_or(0, chars),
+                Err(error) => chars(&error.detail) + error.next.as_deref().map_or(0, chars),
             },
-            Entry::SubSessionReturned { outcome, .. } => match outcome {
-                SubSessionOutcome::Finished(text) | SubSessionOutcome::Failed(text) => chars(text),
-            },
+            Entry::SubSessionReturned { outcome, .. } => chars(outcome.text()),
             Entry::DeliveryFailed { text, .. } | Entry::Unsent { text } => chars(text),
             _ => 0,
         }

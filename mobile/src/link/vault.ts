@@ -13,6 +13,7 @@ const KEY_PAIR = /^[0-9a-f]{64}:[0-9a-f]{64}$/;
 export const DEVICE = "device";
 export const PC = "pc";
 export const SEAL = "seal";
+export const SHELF = "shelf";
 
 const SEAL_FORM = /^[A-Za-z0-9+/]{43}=$/;
 
