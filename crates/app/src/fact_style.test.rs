@@ -89,6 +89,9 @@ fn a_fact_that_left_the_owner_unnamed_changes_only_to_gain_a_name_it_is_linked_t
         "가을 사진전에 인물 부문으로 작품 3점을 안 낸다",
         "가을 사진전에 풍경 부문으로 작품 3점을 낸다",
         "가을 사진전이 아닌 인물 부문으로 작품 3점을 낸다",
+        "가을 사진전만 인물 부문으로 작품 3점을 낸다",
+        "가을 사진전없이 인물 부문으로 작품 3점을 낸다",
+        "가을 사진전빼고 인물 부문으로 작품 3점을 낸다",
         "봄 사진전에 인물 부문으로 작품 3점을 낸다",
     ] {
         assert_eq!(reworded(dropped), 0, "{dropped}");

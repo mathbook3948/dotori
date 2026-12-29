@@ -18,8 +18,11 @@ use crate::main_tools::MAX_LENGTH;
 /// older fact again.
 pub(crate) const STYLE: i64 = 2;
 const OWNER_UNNAMED: i64 = 1;
-const LEADS: [&str; 8] = ["in", "at", "on", "for", "of", "to", "from", "the"];
-const PARTICLE: usize = 2;
+const LEADS: [&str; 6] = ["in", "at", "on", "for", "of", "the"];
+const PARTICLES: [&str; 16] = [
+    "", "의", "에", "에서", "은", "는", "이", "가", "을", "를", "와", "과", "로", "으로", "에게",
+    "한테",
+];
 
 macro_rules! owner_unnamed {
     () => {
@@ -158,7 +161,7 @@ struct Item {
 /// The facts the model wrote again. An item that names no fact shown, has no text or loses a
 /// number is dropped, and its fact stays as it is. So does a fact that already left the owner
 /// unnamed, unless the new text is the old one, word for word, with only names it is linked to
-/// put in, each with at most a short particle after it or a word such as "for the" before it.
+/// put in, each with at most a plain particle after it or a word such as "for the" before it.
 pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's reworded facts do not read: {error}"))?;
@@ -229,9 +232,8 @@ fn only_adds_names(old: &OldFact, new: &str) -> bool {
             let lead = run.iter().take_while(|word| LEADS.contains(word)).count();
             let run = run[lead..].join(" ");
             old.fact.about.iter().chain(&old.mentions).any(|name| {
-                run.strip_prefix(name.as_str()).is_some_and(|after| {
-                    after.chars().count() <= PARTICLE && !after.contains(char::is_whitespace)
-                })
+                run.strip_prefix(name.as_str())
+                    .is_some_and(|after| PARTICLES.contains(&after))
             })
         })
 }
