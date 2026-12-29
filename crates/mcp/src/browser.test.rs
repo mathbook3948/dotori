@@ -921,7 +921,6 @@ async fn a_file_reaches_no_server_of_this_pc_on_linux_with_google_chrome() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
 async fn an_internet_page_opens_no_websocket_to_this_pc_on_linux_with_google_chrome() {
