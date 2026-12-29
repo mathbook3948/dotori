@@ -11,6 +11,7 @@ use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::ModelTrace;
 use dotori_core::message::Address;
@@ -190,13 +191,22 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
         heard(0, "second"),
         heard(0, "third"),
     ];
-    let attached = [Attached {
-        message: MessageRef {
-            channel: ChannelId::parse("app").expect("valid"),
-            id: ExternalMessageId::new("second"),
+    let second = MessageRef {
+        channel: ChannelId::parse("app").expect("valid"),
+        id: ExternalMessageId::new("second"),
+    };
+    let attached = [
+        Attached {
+            message: second.clone(),
+            text: String::from("Related memory (not the owner's words):\n- <b>"),
+            kind: Added::Memory,
         },
-        text: String::from("Related memory (not the owner's words):\n- <b>"),
-    }];
+        Attached {
+            message: second,
+            text: String::from("The owner has already read this."),
+            kind: Added::Next,
+        },
+    ];
 
     let turns = build(
         &conversation,
@@ -209,13 +219,14 @@ fn what_is_attached_to_a_message_follows_it_in_the_same_turn() {
 
     assert_eq!(notes(&turns[0]).len(), 1);
     let last = notes(&turns[2]);
-    assert_eq!(last.len(), 3);
+    assert_eq!(last.len(), 4);
     assert!(last[0].contains("second"));
     assert_eq!(
         last[1],
         "<attached>\nRelated memory (not the owner's words):\n- &lt;b&gt;\n</attached>"
     );
-    assert!(last[2].contains("third"));
+    assert_eq!(last[2], "<next>\nThe owner has already read this.\n</next>");
+    assert!(last[3].contains("third"));
 }
 
 #[test]
