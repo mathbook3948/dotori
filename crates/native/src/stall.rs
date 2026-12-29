@@ -11,8 +11,8 @@ pub enum Stall {
     /// Where the thread is, `after` the watch noticed. `worked` is how much processor time it took
     /// in all, by which two of these tell a thread that waits from one that turns round and
     /// round. `calls` are the calls it is in, the innermost first, each as a module's file name
-    /// and the place in it. No value a call holds is among them, so nothing the owner wrote is
-    /// either.
+    /// and the place in it, or none where the thread cannot be read. No value a call holds is
+    /// among them, so nothing the owner wrote is either.
     Where {
         after: Duration,
         worked: Duration,
@@ -179,7 +179,9 @@ mod watch {
         }
 
         fn copied(&self) -> Option<Copied> {
-            let mut words = vec![0_u64; self.stack.len() / WORD];
+            // ast-grep-ignore
+            // Twice the stack: one step up a stack that makes no sense may read past the copy, and the zeros after it end the walk.
+            let mut words = vec![0_u64; 2 * self.stack.len() / WORD];
             let mut at = Registers(CONTEXT {
                 ContextFlags: CONTEXT_FULL_AMD64,
                 ..CONTEXT::default()
@@ -200,7 +202,7 @@ mod watch {
                 0
             };
             // ast-grep-ignore
-            // SAFETY: from its top to its end the stack of a thread is there to read, the thread stands still and so does not write it, and the copy is as long as the whole stack.
+            // SAFETY: from its top to its end the stack of a thread is there to read, the thread stands still and so does not write it, and there is room for the whole stack.
             unsafe {
                 std::ptr::copy_nonoverlapping(
                     std::ptr::with_exposed_provenance::<u64>(if inside { top } else { WORD }),
@@ -211,7 +213,6 @@ mod watch {
             // ast-grep-ignore
             // SAFETY: this thread stopped it above, once.
             unsafe { ResumeThread(self.thread) };
-            words.truncate(used);
             inside.then(|| Copied::new(words, at, top..self.stack.end))
         }
     }
@@ -287,8 +288,8 @@ mod watch {
         }
 
         fn leave(&mut self, innermost: bool) -> bool {
-            let copy = self.words.as_ptr_range();
-            let copy = copy.start.expose_provenance() as u64..copy.end.expose_provenance() as u64;
+            let start = self.words.as_ptr().expose_provenance() as u64;
+            let copy = start..start + self.from.len() as u64;
             let at = &mut self.at.0;
             let mut base = 0;
             // ast-grep-ignore
@@ -307,10 +308,35 @@ mod watch {
                 at.Rip = *caller;
                 at.Rsp += WORD as u64;
             } else {
+                // ast-grep-ignore
+                // SAFETY: the entry and the unwind data it names are tables of the module at `Rip`, which the caller holds loaded, and the frame register is in the low half of the fourth byte.
+                let frame_register = unsafe {
+                    let data = (*function).Anonymous.UnwindInfoAddress;
+                    std::ptr::with_exposed_provenance::<u8>(
+                        usize::try_from(base + u64::from(data)).unwrap_or_default(),
+                    )
+                    .add(3)
+                    .read()
+                } & 0xf;
+                let frame_at = match frame_register {
+                    0 => at.Rsp,
+                    3 => at.Rbx,
+                    5 => at.Rbp,
+                    6 => at.Rsi,
+                    7 => at.Rdi,
+                    12 => at.R12,
+                    13 => at.R13,
+                    14 => at.R14,
+                    15 => at.R15,
+                    _ => return false,
+                };
+                if !copy.contains(&frame_at) {
+                    return false;
+                }
                 let mut data = std::ptr::null_mut();
                 let mut frame = 0;
                 // ast-grep-ignore
-                // SAFETY: the entry is the one of `Rip`, in a module the caller holds loaded, and the registers point into the copied stack, checked after every step.
+                // SAFETY: the entry is the one of `Rip`, in a module the caller holds loaded, and the register its frame is found by points into the copied stack, which has as many zeros after it as a stack is long.
                 unsafe {
                     RtlVirtualUnwind(
                         RTL_VIRTUAL_UNWIND_HANDLER_TYPE(0),
