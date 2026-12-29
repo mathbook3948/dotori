@@ -15,6 +15,8 @@ use dotori_pinned::Pinned;
 use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
 use tract_onnx::prelude::*;
+#[cfg(target_arch = "x86_64")]
+use tract_onnx::tract_core::knobs;
 
 use super::chunks;
 use super::embedding::Near;
@@ -26,6 +28,11 @@ const IDLE: Duration = Duration::from_secs(300);
 const WHAT: &str = "the embedding model";
 const LONGEST_TOKENS: usize = 512;
 const QUERY_FIRST: Duration = Duration::from_millis(20);
+
+// ast-grep-ignore
+// tract's AMX kernels read past the end of a buffer until a release has sonos/tract 67eb5ca68.
+#[cfg(target_arch = "x86_64")]
+const WITHOUT_AMX: &str = "-amx-int8,-amx-bf16";
 
 /// The model for the language dotori speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -420,6 +427,7 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     for source in [&model.weights, &model.tokenizer] {
         source.pinned.verify(&folder.join(source.path), WHAT)?;
     }
+    choose_kernels()?;
     let graph = tract_onnx::onnx()
         .model_for_path(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
@@ -454,6 +462,12 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
         plan,
         inputs,
     })
+}
+
+fn choose_kernels() -> Result<(), String> {
+    #[cfg(target_arch = "x86_64")]
+    knobs::set_config_global("TRACT_CPU_ISA", WITHOUT_AMX).map_err(fail)?;
+    Ok(())
 }
 
 async fn unload_when_idle(held: Arc<Mutex<Held>>) {
