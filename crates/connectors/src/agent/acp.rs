@@ -18,6 +18,7 @@ use super::wire::CUT;
 use super::wire::Ended;
 use super::wire::Listener;
 use super::wire::Stop;
+use super::wire::Tools;
 use super::wire::Wire;
 
 const VERSION: u64 = 1;
@@ -282,7 +283,7 @@ impl Session {
             .map_err(|refused| format!("{agent} failed: {}", refused.message))?;
         match answered.get("stopReason").and_then(Value::as_str) {
             Some("end_turn") => Ok(heard.reply.text.trim().to_owned()),
-            Some("cancelled") if wire.stopping() => Err(Ended::Late),
+            Some("cancelled") if wire.stopping() => Err(Ended::Stuck),
             Some(reason) => Err(Ended::Failed(format!("{agent} stopped: {reason}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),
         }
@@ -297,6 +298,7 @@ struct Heard<'a> {
     agent: CodingAgent,
     mcp: bool,
     skip_permissions: bool,
+    tools: Tools,
 }
 
 impl<'a> Heard<'a> {
@@ -315,6 +317,17 @@ impl<'a> Heard<'a> {
             agent,
             mcp,
             skip_permissions,
+            tools: Tools::default(),
+        }
+    }
+
+    fn tool(&mut self, kind: &str, call: &Value) {
+        let id = call.get("toolCallId");
+        let status = call.get("status").and_then(Value::as_str);
+        if matches!(status, Some("completed" | "failed")) {
+            self.tools.ended(id);
+        } else if kind == "tool_call" {
+            self.tools.started(id);
         }
     }
 }
@@ -332,7 +345,11 @@ impl Listener for Heard<'_> {
                 && let Some(update) = params.get("update")
             {
                 self.reply.heard(update);
-                if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call")
+                let kind = update.get("sessionUpdate").and_then(Value::as_str);
+                if let Some(kind @ ("tool_call" | "tool_call_update")) = kind {
+                    self.tool(kind, update);
+                }
+                if kind == Some("tool_call")
                     && let Some(step) = steps::of_acp(update)
                 {
                     self.asker.step(step);
@@ -356,10 +373,12 @@ impl Listener for Heard<'_> {
         {
             Some(true)
         } else {
-            let asker = self.asker;
             let ask = permission_ask(call);
-            wire.within(self, asker.allow(ask)).await?
+            wire.owing(self.asker.allow(ask)).await?
         };
+        if allowed != Some(true) {
+            self.tools.ended(call.get("toolCallId"));
+        }
         let outcome = match allowed.and_then(|allowed| chosen(&options, allowed)) {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
@@ -369,7 +388,11 @@ impl Listener for Heard<'_> {
 }
 
 impl Stop for Heard<'_> {
-    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+    fn working(&self) -> bool {
+        self.tools.any()
+    }
+
+    async fn stuck<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -379,7 +402,7 @@ impl Stop for Heard<'_> {
                 wire.notify("session/cancel", json!({ "sessionId": session }))
                     .await
             }
-            None => Err(Ended::Late),
+            None => Err(Ended::Stuck),
         }
     }
 }

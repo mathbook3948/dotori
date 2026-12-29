@@ -4,7 +4,6 @@
 use std::ffi::OsString;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Output;
 use std::process::Stdio;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -100,17 +99,10 @@ impl Launch<'_> {
         };
         let mut arguments = self.arguments;
         if let Some(extension) = &extension {
-            let at = arguments
-                .iter()
-                .position(|argument| argument == "--")
-                .unwrap_or(arguments.len());
-            arguments.splice(
-                at..at,
-                [
-                    String::from("--extension"),
-                    extension.0.display().to_string(),
-                ],
-            );
+            arguments.extend([
+                String::from("--extension"),
+                extension.0.display().to_string(),
+            ]);
         }
         command.args(arguments);
         let mut tries = 0;
@@ -129,7 +121,7 @@ impl Launch<'_> {
             }
         };
         Ok(Running {
-            tree: Tree(child.id()),
+            _tree: Tree(child.id()),
             child,
             said: None,
             _extension: extension,
@@ -140,7 +132,7 @@ impl Launch<'_> {
 /// A started agent, ended with everything it started when dropped.
 pub(crate) struct Running {
     child: Child,
-    tree: Tree,
+    _tree: Tree,
     said: Option<JoinHandle<String>>,
     _extension: Option<Removed>,
 }
@@ -182,17 +174,6 @@ impl Running {
             said => format!("{why}: {}", tail(said)),
         }
     }
-
-    /// Waits up to `limit` for an agent that runs once, with nothing on its input.
-    pub(crate) async fn output(mut self, limit: Duration) -> Result<Output, String> {
-        drop(self.child.stdin.take());
-        let output = time::timeout(limit, self.child.wait_with_output())
-            .await
-            .map_err(|_| format!("the sub-session did not finish in {limit:?}"))?
-            .map_err(|error| error.to_string())?;
-        self.tree.0 = None;
-        Ok(output)
-    }
 }
 
 struct Removed(PathBuf);
@@ -214,7 +195,7 @@ fn configure_mcp(
     agent: CodingAgent,
     address: &McpAddress,
 ) -> Result<Option<Removed>, String> {
-    if agent.protocol() == Some(super::Protocol::Acp) {
+    if agent.protocol() == super::Protocol::Acp {
         return Ok(None);
     }
     command.env(TOKEN_VARIABLE, address.token.expose());
@@ -230,6 +211,16 @@ fn configure_mcp(
     std::fs::write(&path, PI_MCP_EXTENSION)
         .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
     Ok(Some(Removed(path)))
+}
+
+/// The environment `agent` works on a job with, on top of dotori's own. Claude Code runs no
+/// command longer than ten minutes in the foreground unless told it may.
+pub(crate) fn work_env(agent: CodingAgent) -> Vec<(&'static str, OsString)> {
+    if agent == CodingAgent::ClaudeCode {
+        vec![("BASH_MAX_TIMEOUT_MS", TOOL_WAIT_MS.to_string().into())]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The arguments that start `agent` to work on a job with `system` added to its instructions and
@@ -254,6 +245,7 @@ pub(crate) fn work_arguments(
                     "--output-format",
                     "stream-json",
                     "--verbose",
+                    "--include-partial-messages",
                     "--permission-prompt-tool",
                     "stdio",
                 ]
@@ -322,7 +314,8 @@ pub(crate) fn work_arguments(
         CodingAgent::Pi => {
             arguments.extend(
                 [
-                    "--print",
+                    "--mode",
+                    "rpc",
                     "--no-session",
                     "--no-approve",
                     "--append-system-prompt",

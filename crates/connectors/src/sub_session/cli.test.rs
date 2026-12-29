@@ -20,6 +20,14 @@ fn address() -> McpAddress {
 }
 
 #[cfg(unix)]
+fn pi_says(text: &str) -> String {
+    format!(
+        "echo '{{\"type\":\"message_end\",\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}'\n\
+         echo '{{\"type\":\"agent_settled\"}}'\n"
+    )
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn a_run_returns_the_agent_answer_and_its_failures() {
     let folder = std::env::temp_dir().join(format!("dotori-cli-test-{}", std::process::id()));
@@ -49,7 +57,7 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         },
         sandbox: None,
         mcp: Some(Arc::new(Fixed)),
-        limit: Duration::from_secs(10),
+        silence: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -100,7 +108,7 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         },
         sandbox: None,
         mcp: None,
-        limit: Duration::from_secs(10),
+        silence: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -147,15 +155,15 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_run_past_its_limit_ends_with_everything_it_started() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-limit-{}", std::process::id()));
+async fn a_stuck_agent_ends_with_everything_it_started() {
+    let folder = std::env::temp_dir().join(format!("dotori-cli-stuck-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("slow");
     let marker = folder.join("child.pid");
     dotori_testing::program(
         &script,
         &format!(
-            "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
+            "#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\necho $! > {}\nread prompt\nread abort\n",
             marker.display()
         ),
     );
@@ -170,7 +178,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         },
         sandbox: None,
         mcp: None,
-        limit: Duration::from_secs(1),
+        silence: Duration::from_secs(1),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -188,7 +196,7 @@ async fn a_run_past_its_limit_ends_with_everything_it_started() {
         .await
         .outcome;
     assert!(
-        matches!(&outcome, SubSessionOutcome::Failed(text) if text.contains("did not finish")),
+        matches!(&outcome, SubSessionOutcome::Failed(text) if text.contains("got stuck")),
         "{outcome:?}"
     );
     let child = std::fs::read_to_string(&marker).expect("the child started");
@@ -203,7 +211,13 @@ async fn pi_gives_its_last_text() {
     let folder = std::env::temp_dir().join(format!("dotori-cli-text-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-agent");
-    dotori_testing::program(&script, "#!/bin/sh\ncat >/dev/null\nprintf '  done  \\n'\n");
+    dotori_testing::program(
+        &script,
+        &format!(
+            "#!/bin/sh\nread prompt\n{}cat >/dev/null\n",
+            pi_says("  done  ")
+        ),
+    );
     {
         let runner = CliRunner {
             agent: CodingAgent::Pi,
@@ -216,7 +230,7 @@ async fn pi_gives_its_last_text() {
             },
             sandbox: None,
             mcp: None,
-            limit: Duration::from_secs(10),
+            silence: Duration::from_secs(10),
             hidden_env: Vec::new(),
             approver: Arc::new(AllowAll),
             steps: Arc::new(()),
@@ -281,7 +295,7 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         },
         sandbox: None,
         mcp: Some(Arc::new(Fixed)),
-        limit: Duration::from_secs(10),
+        silence: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -358,7 +372,7 @@ async fn codex_runs_one_thread_over_its_app_server() {
         },
         sandbox: None,
         mcp: Some(Arc::new(Fixed)),
-        limit: Duration::from_secs(10),
+        silence: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -417,7 +431,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         },
         sandbox: None,
         mcp: Some(Arc::new(Down)),
-        limit: Duration::from_secs(1),
+        silence: Duration::from_secs(1),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -459,7 +473,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         &format!(
             "#!/bin/sh\nif cat {} >/dev/null 2>&1; then said=read; else said=hidden; fi\n{}\n",
             vault.display(),
-            r#"printf '%s' "$said""#
+            pi_says("'$said'")
         ),
     );
     let sandbox = Arc::new(crate::sandbox::Sandbox::new(&private));
@@ -483,7 +497,7 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         private,
         sandbox: Some(sandbox),
         mcp: None,
-        limit: Duration::from_secs(20),
+        silence: Duration::from_secs(20),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),
@@ -531,7 +545,7 @@ async fn files_put_in_the_folder_the_brief_names_come_back_from_a_job_without_a_
         },
         sandbox: None,
         mcp: None,
-        limit: Duration::from_secs(10),
+        silence: Duration::from_secs(10),
         hidden_env: Vec::new(),
         approver: Arc::new(AllowAll),
         steps: Arc::new(()),

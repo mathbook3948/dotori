@@ -317,11 +317,10 @@ impl Live {
                 detail: format!("{} is not on this PC", config.agent.program()),
             });
         }
-        let protocol = config
-            .agent
-            .protocol()
-            .filter(|_| config.agent.chats())
-            .ok_or_else(|| failed(format!("{} cannot chat", config.agent.program())))?;
+        if !config.agent.chats() {
+            return Err(failed(format!("{} cannot chat", config.agent.program())));
+        }
+        let protocol = config.agent.protocol();
         let (said, events) = mpsc::unbounded_channel();
         let bridges: Vec<Arc<dyn Tool>> = tools
             .iter()
@@ -436,7 +435,7 @@ impl Live {
                 server,
             } = opened;
             let name = agent.program();
-            let mut wire = Wire::new(name, reader, writer, protocol == Protocol::Acp, None);
+            let mut wire = Wire::new(name, reader, writer, protocol, None);
             let opening = Opening {
                 agent,
                 folder: &folder,
@@ -674,7 +673,7 @@ fn trace(ids: Vec<String>) -> ModelTrace {
 fn reason(ended: Ended) -> String {
     match ended {
         Ended::Failed(why) => why,
-        Ended::Late => String::from("the agent ran out of time"),
+        Ended::Stuck => String::from("the agent got stuck"),
     }
 }
 

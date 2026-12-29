@@ -14,7 +14,7 @@ use super::*;
 
 async fn talk(
     approver: &dyn Asker,
-    limit: Duration,
+    silence: Duration,
     answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {
     let setup = Setup {
@@ -22,7 +22,7 @@ async fn talk(
         approver,
         mcp: None,
         model: None,
-        limit,
+        silence,
     };
     fake::talk(setup, answer).await
 }
@@ -144,7 +144,7 @@ async fn an_empty_result_gives_no_answer() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_turn_past_its_limit_is_interrupted() {
+async fn a_silent_turn_is_interrupted() {
     let answer: Answer = Box::new(|message| {
         if message["request"]["subtype"] != "interrupt" {
             return Vec::new();
@@ -159,7 +159,7 @@ async fn a_turn_past_its_limit_is_interrupted() {
     });
     let (outcome, heard) = talk(&AllowAll, Duration::from_millis(200), answer).await;
     assert!(
-        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("did not finish")),
+        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("got stuck")),
         "{outcome:?}"
     );
     assert!(
@@ -243,7 +243,7 @@ async fn a_finished_run_keeps_the_session_id_for_resuming() {
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         None,
         answer,
@@ -292,7 +292,7 @@ async fn dotori_mcp_tools_are_allowed_without_asking_when_connected() {
             approver: &approver,
             mcp: Some(&mcp),
             model: None,
-            limit: Duration::from_secs(60),
+            silence: Duration::from_secs(60),
         },
         answer,
     )
@@ -362,7 +362,7 @@ async fn skip_permissions_allows_claude_tools_without_asking() {
             approver: &approver,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(10),
+            silence: Duration::from_secs(10),
         },
         answer,
     )

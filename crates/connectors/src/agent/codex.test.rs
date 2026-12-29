@@ -20,7 +20,7 @@ async fn talk(
     approver: &dyn Asker,
     mcp: Option<&McpAddress>,
     model: Option<&str>,
-    limit: Duration,
+    silence: Duration,
     answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {
     let setup = Setup {
@@ -28,7 +28,7 @@ async fn talk(
         approver,
         mcp,
         model,
-        limit,
+        silence,
     };
     fake::talk(setup, answer).await
 }
@@ -282,7 +282,7 @@ async fn a_failed_turn_gives_its_error() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_thread_past_its_limit_is_interrupted() {
+async fn a_silent_thread_is_interrupted() {
     let answer = working(|message| {
         if method(message) == "turn/interrupt" {
             let id = message.get("id").cloned().unwrap_or(Value::Null);
@@ -292,7 +292,7 @@ async fn a_thread_past_its_limit_is_interrupted() {
     });
     let (outcome, heard) = talk(&AllowAll, None, None, Duration::from_millis(200), answer).await;
     assert!(
-        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("did not finish")),
+        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("got stuck")),
         "{outcome:?}"
     );
     let interrupt = &sent(&heard, "turn/interrupt")["params"];
@@ -401,7 +401,7 @@ async fn resuming_a_thread_calls_thread_resume_with_the_saved_id() {
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         Some("thr-old"),
         answer,
@@ -433,7 +433,7 @@ async fn skip_permissions_starts_codex_without_approvals_or_sandbox() {
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         working(|_| {
             vec![

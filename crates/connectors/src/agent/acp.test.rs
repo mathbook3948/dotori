@@ -61,7 +61,7 @@ async fn talk(
     approver: &dyn Asker,
     mcp: Option<&McpAddress>,
     model: Option<&str>,
-    limit: Duration,
+    silence: Duration,
     answer: Answer,
 ) -> (SubSessionOutcome, Vec<Value>) {
     let setup = Setup {
@@ -69,7 +69,7 @@ async fn talk(
         approver,
         mcp,
         model,
-        limit,
+        silence,
     };
     fake::talk(setup, answer).await
 }
@@ -348,7 +348,7 @@ async fn an_answer_past_its_limit_says_it_was_cut() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_session_past_its_limit_is_cancelled() {
+async fn a_silent_session_is_cancelled() {
     let mut prompt_id = Value::Null;
     let answer = working(true, move |message| {
         match method(message) {
@@ -362,7 +362,7 @@ async fn a_session_past_its_limit_is_cancelled() {
     });
     let (outcome, heard) = talk(&AllowAll, None, None, Duration::from_millis(200), answer).await;
     assert!(
-        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("did not finish")),
+        matches!(&outcome, SubSessionOutcome::Failed(why) if why.contains("got stuck")),
         "{outcome:?}"
     );
     assert_eq!(sent(&heard, "session/cancel")["params"]["sessionId"], "s1");
@@ -461,7 +461,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         Some("s-prev"),
         answer,
@@ -519,7 +519,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             approver: &approver,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         Some("s-old"),
         answer,
@@ -551,7 +551,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         Some("s-old"),
         no_resume,
@@ -587,7 +587,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             approver: &AllowAll,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(5),
+            silence: Duration::from_secs(5),
         },
         None,
         fresh_no_resume,
@@ -645,7 +645,7 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 approver: &approver,
                 mcp: mcp.as_ref(),
                 model: None,
-                limit: Duration::from_secs(10),
+                silence: Duration::from_secs(10),
             },
             answer,
         )
@@ -1045,7 +1045,7 @@ async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
             approver: &approver,
             mcp: None,
             model: None,
-            limit: Duration::from_secs(10),
+            silence: Duration::from_secs(10),
         },
         answer,
     )
