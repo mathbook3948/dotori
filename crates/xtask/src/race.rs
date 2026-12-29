@@ -308,11 +308,10 @@ pub fn stop(
         pause(STOP_AGAIN_AFTER);
     }
     left.retain(|run| !cancel(github, repo, *run));
-    if left.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("GitHub did not cancel {left:?}"))
+    if !left.is_empty() {
+        println!("::warning::GitHub did not cancel {left:?}, which cannot change the result");
     }
+    Ok(())
 }
 
 fn variable(name: &str) -> Result<String, String> {

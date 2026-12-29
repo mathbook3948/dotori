@@ -291,5 +291,6 @@ fn stopping_tries_a_refused_run_again_but_not_forever() {
 
     assert_eq!(stop(&mut briefly, REPO, "5-1", |_| {}), Ok(()));
     assert_eq!(briefly.cancelled, [1]);
-    assert!(stop(&mut always, REPO, "5-1", |_| {}).is_err());
+    assert_eq!(stop(&mut always, REPO, "5-1", |_| {}), Ok(()));
+    assert!(always.cancelled.is_empty());
 }
