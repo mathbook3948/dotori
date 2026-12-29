@@ -25,11 +25,44 @@ fn the_menu_bar_template_is_the_acorn_in_black_alone() {
             .all(|pixel| pixel.0[3] == 0 || pixel.0[..3] == [0, 0, 0]),
         "only the shape carries, in black"
     );
-    let shape = |image: &RgbaImage| image.pixels().map(|pixel| pixel.0[3]).collect::<Vec<_>>();
-    assert_eq!(
-        shape(&pixels),
-        shape(&tray(side)),
-        "the shape is the tray's acorn"
+    let drawn = |image: &RgbaImage| image.pixels().filter(|pixel| pixel.0[3] > 200).count();
+    assert!(
+        drawn(&pixels) > (side * side / 8) as usize,
+        "the acorn covers the middle"
+    );
+    assert!(
+        drawn(&pixels) < drawn(&tray(side)),
+        "the menu bar template leaves room around the acorn"
+    );
+}
+
+#[test]
+fn the_menu_bar_template_sits_inset_inside_the_bar_height() {
+    let side = 44;
+    let pixels = template(side);
+    let mut top = side;
+    let mut bottom = 0;
+    for (_, y, pixel) in pixels.enumerate_pixels() {
+        if pixel.0[3] > 128 {
+            top = top.min(y);
+            bottom = bottom.max(y);
+        }
+    }
+    assert!(top < bottom, "the acorn is drawn");
+    let height = bottom - top + 1;
+    let top_margin = top;
+    let bottom_margin = side - 1 - bottom;
+    assert!(
+        top_margin >= 5 && bottom_margin >= 5,
+        "the acorn leaves clear top and bottom margins inside the 22pt bar: top={top_margin}, bottom={bottom_margin}"
+    );
+    assert!(
+        (24..=32).contains(&height),
+        "the acorn sits near 16pt (32px at 2x) inside the 44px canvas: height={height}"
+    );
+    assert!(
+        top_margin.abs_diff(bottom_margin) <= 2,
+        "the acorn stays centered vertically: top={top_margin}, bottom={bottom_margin}"
     );
 }
 
