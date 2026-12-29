@@ -31,10 +31,10 @@ jobs:
           (Get-WinUserLanguageList).InputMethodTips
       - name: 0.3.0
         shell: bash
-        run: timeout 300 probe/target/debug/probe plain > new.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold" new.log
+        run: timeout 480 probe/target/debug/probe plain > new.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold|redraw" new.log
       - name: 0.2.2
         shell: bash
-        run: timeout 300 probe22/target/debug/probe22 plain > old.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold" old.log
+        run: timeout 480 probe22/target/debug/probe22 plain > old.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold|redraw" old.log
       - name: older input method
         shell: pwsh
         run: |
@@ -43,10 +43,10 @@ jobs:
           Set-ItemProperty $k NoTsf3Override2 1 -Type DWord
       - name: 0.3.0, older input method
         shell: bash
-        run: timeout 300 probe/target/debug/probe plain > new2.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold" new2.log
+        run: timeout 480 probe/target/debug/probe plain > new2.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold|redraw" new2.log
       - name: 0.2.2, older input method
         shell: bash
-        run: timeout 300 probe22/target/debug/probe22 plain > old2.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold" old2.log
+        run: timeout 480 probe22/target/debug/probe22 plain > old2.log 2>&1; echo "exit $?"; grep -E "RESULT|HANG|SLOW|PANIC|foreground|===.*context|hold|redraw" old2.log
       - if: always()
         shell: bash
         run: tail -n 400 new.log

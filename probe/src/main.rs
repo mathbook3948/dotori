@@ -32,6 +32,7 @@ impl EntityInputHandler for Field {
 }
 impl Focusable for Field { fn focus_handle(&self,_:&App)->FocusHandle{self.focus.clone()} }
 impl Render for Field { fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    { use std::sync::atomic::Ordering::Relaxed; FRAMES.fetch_add(1,Relaxed); let load=LOAD.load(Relaxed); let t=std::time::Instant::now(); while t.elapsed()<Duration::from_millis(load) { std::hint::spin_loop(); } }
     let e = cx.entity(); let f = self.focus.clone(); let (idle, e2) = (self.idle.clone(), cx.entity());
     div().size_full().bg(rgb(0xffffff)).child(div().size(px(10.)).track_focus(&idle)).track_focus(&self.focus).child(canvas(|_,_,_|(), move |bounds,_,window,cx| { window.handle_input(&f, ElementInputHandler::new(bounds, e.clone()), cx); let v=e2.read(cx); let want=v.masked.get() && f.is_focused(window); if want!=v.held.get() { v.held.set(want); let r=unsafe{ImmAssociateContextEx(HWND(v.hwnd as _), HIMC::default(), if want {0} else {IACE_DEFAULT})}; println!("  hold plain keys {want} {r:?}"); } }).size_full())
 }}
@@ -69,6 +70,9 @@ fn key(vk: u16) { unsafe {
 #[cfg(not(feature="g3"))] fn app() -> Application { Application::new() }
 #[cfg(feature="g3")] macro_rules! focus { ($w:expr,$f:expr,$cx:expr) => { $w.focus($f,$cx) } }
 #[cfg(not(feature="g3"))] macro_rules! focus { ($w:expr,$f:expr,$cx:expr) => { { let _=&$cx; $w.focus($f) } } }
+static LOAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static WORST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn main() {
     let fix = std::env::args().nth(1).as_deref()==Some("fix");
@@ -121,7 +125,7 @@ fn main() {
             QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
             let _ = handle.update(cx, |f,_,_| f.quiet=true);
             let wd = hwnd as isize;
-            std::thread::spawn(move || loop { let t=std::time::Instant::now(); let r=unsafe{SendMessageTimeoutW(HWND(wd as _), WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 3000, None)}; if r.0==0 { println!("HANG the window answers nothing for 3 s"); } else if t.elapsed()>Duration::from_millis(300) { println!("SLOW {:?}", t.elapsed()); } std::thread::sleep(Duration::from_millis(100)); });
+            std::thread::spawn(move || loop { let t=std::time::Instant::now(); let r=unsafe{SendMessageTimeoutW(HWND(wd as _), WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 3000, None)}; if r.0==0 { println!("HANG the window answers nothing for 3 s"); } WORST.fetch_max(t.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed); if r.0!=0 && t.elapsed()>Duration::from_millis(300) { println!("SLOW {:?}", t.elapsed()); } std::thread::sleep(Duration::from_millis(100)); });
             for gap in [20u64, 5, 0] {
                 let _ = handle.update(cx, |f,_,_| { f.content.clear(); f.sel=0..0; f.marked=None; });
                 unsafe { let h=HWND(hw as _); let c=ImmGetContext(h); let _=(ImmSetConversionStatus(c, IME_CONVERSION_MODE(1), IME_SENTENCE_MODE(0)), ImmSetOpenStatus(c, true)); let _=ImmReleaseContext(h,c); }
@@ -139,6 +143,25 @@ fn main() {
             while finished.try_recv().is_err() { wait(200).await; }
             wait(1000).await;
             let _ = handle.update(cx, |f,_,_| println!("RESULT random: alive, {} letters", f.content.chars().count()));
+            // an answer keeps coming in and the window draws again and again while a syllable is composed
+            for (load, tasks, moves) in [(0u64, 0usize, false), (5, 50, false), (30, 200, false), (5, 50, true)] {
+                use std::sync::atomic::Ordering::Relaxed;
+                LOAD.store(load, Relaxed); WORST.store(0, Relaxed); FRAMES.store(0, Relaxed);
+                let _ = handle.update(cx, |f,w,cx| { f.content.clear(); f.sel=0..0; f.marked=None; let i=f.focus.clone(); focus!(w,&i,cx); });
+                unsafe { let h=HWND(hw as _); let c=ImmGetContext(h); let _=(ImmSetConversionStatus(c, IME_CONVERSION_MODE(1), IME_SENTENCE_MODE(0)), ImmSetOpenStatus(c, true)); let _=ImmReleaseContext(h,c); }
+                let keys = k(&"so~pc~dptj_".repeat(25));
+                let (done, finished) = std::sync::mpsc::channel();
+                std::thread::spawn(move || { for vk in keys { key(vk); std::thread::sleep(Duration::from_millis(30)); } let _=done.send(()); });
+                let mut tick=0u64;
+                loop {
+                    let over = finished.try_recv().is_ok();
+                    for _ in 0..tasks { cx.spawn(async move |cx| { let _ = handle.update(cx, |_,_,cx| cx.notify()); }).detach(); }
+                    let _ = handle.update(cx, |f,w,cx| { if moves && tick%40==20 { let i=f.idle.clone(); focus!(w,&i,cx); } if moves && tick%40==24 { let i=f.focus.clone(); focus!(w,&i,cx); } cx.notify(); });
+                    tick+=1; if over { break; } wait(4).await;
+                }
+                LOAD.store(0, Relaxed); wait(2500).await;
+                let _ = handle.update(cx, |f,_,_| { let want="내pc에서 ".repeat(25); println!("RESULT redraw load {load} ms, {tasks} tasks, focus moves {moves}: {} worst answer {} ms, {} frames {:?}", if f.content==want {"ORDER KEPT"} else {"DIFFERS"}, WORST.load(Relaxed), FRAMES.load(Relaxed), f.content.chars().take(50).collect::<String>()); });
+            }
             std::process::exit(0);
         }).detach();
     });
