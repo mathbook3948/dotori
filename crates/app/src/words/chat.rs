@@ -178,6 +178,8 @@ pub(crate) struct Chat {
     pub(crate) me: &'static str,
     /// A sent file's second line once the file is not where it was.
     pub(crate) file_gone: &'static str,
+    /// A sent file's second line while it comes from the PC that has it.
+    pub(crate) file_coming: &'static str,
     /// The buttons over a picture the owner looks at large: the one before it and the one after
     /// it among the pictures it came with, and opening it in the app the system opens it with.
     pub(crate) picture_before: &'static str,
@@ -548,6 +550,7 @@ pub(crate) const KOREAN: Chat = Chat {
     reply_off: "답글 취소",
     me: "나",
     file_gone: "이동했거나 삭제한 파일",
+    file_coming: "가져오고 있어요",
     picture_before: "이전 사진",
     picture_after: "다음 사진",
     picture_elsewhere: "다른 앱으로 열기",
@@ -915,6 +918,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     reply_off: "Cancel reply",
     me: "You",
     file_gone: "Moved or deleted",
+    file_coming: "Downloading",
     picture_before: "Previous picture",
     picture_after: "Next picture",
     picture_elsewhere: "Open in another app",

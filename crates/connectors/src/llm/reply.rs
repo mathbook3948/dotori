@@ -204,7 +204,7 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             description: String::from(
                 "Hand a job to a sub-session that works on its own, with the same browser and its \
                  own shell and files. The brief is all it knows, nobody answers its questions, and \
-                 only its final result comes back.\n\
+                 only its final result comes back, with the files it made for you or the owner.\n\
                  A job that belongs to another of the owner's channels is not yours to hand off: \
                  pass it there with say_to_topic.\n\
                  Do the job yourself only when one of these holds:\n\
