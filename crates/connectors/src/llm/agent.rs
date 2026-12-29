@@ -606,6 +606,7 @@ impl Live {
                     self.held.push(Held { id, answer });
                     return Ok(ModelReply {
                         actions: decided.actions,
+                        more: decided.more,
                         trace: Some(trace(decided.ids)),
                         unsent: None,
                     });
@@ -621,6 +622,7 @@ impl Live {
                     let text = text.trim();
                     return Ok(ModelReply {
                         actions: Vec::new(),
+                        more: false,
                         trace: None,
                         unsent: (!text.is_empty()).then(|| text.to_owned()),
                     });

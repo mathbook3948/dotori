@@ -31,6 +31,7 @@ impl Left {
                     actions,
                     answered,
                     trace,
+                    more,
                 } => Entry::Acted {
                     actions,
                     answered: turn[..answered.saturating_sub(start)]
@@ -38,6 +39,7 @@ impl Left {
                         .filter(|entry| goes(entry))
                         .count(),
                     trace,
+                    more,
                 },
                 entry => entry,
             })
@@ -56,9 +58,12 @@ fn turn_start(conversation: &[Entry]) -> usize {
         match entry {
             Entry::DeliveryFailed { .. } => open = true,
             Entry::Acted {
-                actions, answered, ..
+                actions,
+                answered,
+                more,
+                ..
             } => {
-                if !open && !actions.iter().any(|action| called(action).is_some()) {
+                if !open && !more && !actions.iter().any(|action| called(action).is_some()) {
                     let unread =
                         conversation[(*answered).min(index)..index]
                             .iter()
@@ -104,10 +109,12 @@ pub(super) fn rethreaded(entry: Entry, thread: impl Fn(ThreadRef) -> ThreadRef) 
             actions,
             answered,
             trace,
+            more,
         } => Entry::Acted {
             actions: actions.into_iter().map(action).collect(),
             answered,
             trace,
+            more,
         },
         Entry::DeliveryFailed {
             thread: to,

@@ -68,10 +68,12 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
                     actions,
                     answered,
                     trace,
+                    more,
                 } => Entry::Acted {
                     actions,
                     answered: places[answered.min(places.len() - 1)],
                     trace,
+                    more,
                 },
                 entry => entry,
             });

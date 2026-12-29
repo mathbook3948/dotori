@@ -35,6 +35,7 @@ fn returned(name: &str, input: Value, text: &str) -> [Entry; 2] {
             actions: vec![Action::UseTool(call(name, name, input))],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new(name),

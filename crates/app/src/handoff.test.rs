@@ -262,6 +262,7 @@ async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
                 ],
                 answered: 0,
                 trace: None,
+                more: false,
             },
             topic: None,
         }])
@@ -1041,6 +1042,7 @@ mod linked {
                     actions: Vec::new(),
                     trace: None,
                     unsent: None,
+                    more: false,
                 })
             })
         }
@@ -1060,6 +1062,7 @@ mod linked {
             actions: vec![Action::Delegate(job.clone())],
             answered: 0,
             trace: None,
+            more: false,
         };
         let entry = |entry| Record {
             at,

@@ -74,6 +74,7 @@ pub(crate) fn said(minute: u64, channel: &str, texts: &[&str]) -> Record {
                 .collect(),
             answered: 0,
             trace: None,
+            more: false,
         },
         topic: None,
     }

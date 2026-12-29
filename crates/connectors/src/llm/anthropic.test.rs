@@ -25,7 +25,7 @@ use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::mock;
 
-const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-6","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello"}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
+const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-6","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello","done":true}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -165,6 +165,7 @@ fn a_reply_becomes_actions_and_is_replayed_unchanged() {
             actions: reply.actions,
             answered: 1,
             trace: reply.trace,
+            more: false,
         },
     ];
 
@@ -362,7 +363,7 @@ async fn retries_stop_after_the_last_attempt() {
 
 #[test]
 fn a_reply_with_a_blank_text_block_is_not_replayed_raw() {
-    let reply = parse(r#"{"content":[{"type":"text","text":""},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hi"}}],"stop_reason":"tool_use"}"#).expect("parsed");
+    let reply = parse(r#"{"content":[{"type":"text","text":""},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hi","done":true}}],"stop_reason":"tool_use"}"#).expect("parsed");
 
     assert_eq!(reply.actions.len(), 1);
     assert!(reply.trace.is_none());
@@ -445,6 +446,7 @@ fn the_last_two_user_turns_end_where_the_next_request_can_read_the_cache() {
         }],
         answered,
         trace: None,
+        more: false,
     };
     let conversation = vec![heard("one"), said(1), heard("two"), said(3), heard("three")];
 
@@ -499,6 +501,7 @@ fn a_user_turn_that_ends_in_a_tool_result_is_marked_on_the_result() {
             })],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("toolu_1"),
@@ -765,6 +768,7 @@ fn said_back(answered: usize) -> Entry {
         }],
         answered,
         trace: None,
+        more: false,
     }
 }
 
