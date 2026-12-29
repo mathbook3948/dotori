@@ -165,15 +165,18 @@ fn standing(github: &mut impl GitHub, repo: &str, run: &Value) -> Result<Standin
                 Standing::Failed
             })
         }
-        Some("cancelled") => {
+        ended => {
             for job in jobs {
                 if starved(github, repo, job)? {
                     return Ok(Standing::Starved);
                 }
             }
-            Ok(Standing::Cancelled)
+            Ok(if ended == Some("cancelled") {
+                Standing::Cancelled
+            } else {
+                Standing::Failed
+            })
         }
-        _ => Ok(Standing::Failed),
     }
 }
 

@@ -50,6 +50,7 @@ impl GitHub for Fake {
                         "unmanned" | "works" => ("in_progress", Value::Null),
                         "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
+                        "starves as failed" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
                     json!({"id": run, "status": status, "conclusion": conclusion, "display_title": format!("check on x for 5-1 {run}")})
@@ -77,14 +78,14 @@ impl GitHub for Fake {
                 "works" => (Value::Null, 7),
                 "unmanned" => (Value::Null, 0),
                 "skipped" => (json!("skipped"), 0),
-                "starves" | "dropped" => (json!("cancelled"), 0),
+                "starves" | "starves as failed" | "dropped" => (json!("cancelled"), 0),
                 ended => (json!(ended), 7),
             };
             return Ok(
                 json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner}]}),
             );
         }
-        Ok(if self.shown(run) == "starves" {
+        Ok(if self.shown(run).starts_with("starves") {
             json!([{"message": NO_RUNNER}])
         } else {
             json!([{"message": "The operation was canceled."}])
@@ -184,6 +185,18 @@ fn a_label_github_found_no_runner_for_is_asked_again() {
     assert_eq!(ran(&mut github), finished("one", 3, true));
     assert_eq!(github.started, ["one", "two", "one"]);
     assert_eq!(github.cancelled, [2]);
+}
+
+#[test]
+fn a_run_that_failed_only_for_want_of_a_runner_is_asked_again() {
+    let mut github = Fake::new(&[
+        (1, &["starves as failed"]),
+        (2, &["waits"]),
+        (3, &["waits", "waits", "works", "success"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("one", 3, true));
+    assert_eq!(github.started, ["one", "two", "one"]);
 }
 
 #[test]

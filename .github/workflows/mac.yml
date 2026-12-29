@@ -49,9 +49,15 @@ jobs:
         run: |
           actions="repos/$GITHUB_REPOSITORY/actions"
           asker=$(gh api "$actions/runs/${ASKED_BY%-*}" --jq '"\(.run_attempt) \(.status == "completed")"') || asker=unknown
-          answered=$(gh api "$actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=100" \
-            --jq "[.workflow_runs[] | select((.display_title | endswith(\" for $ASKED_BY\")) and (.conclusion == \"success\" or .conclusion == \"failure\"))] | length") || answered=0
-          echo "asked by $ASKED_BY, now at attempt and over: $asker, runs that already did the work: $answered"
+          ended=$(gh api "$actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=100" \
+            --jq ".workflow_runs[] | select((.display_title | endswith(\" for $ASKED_BY\")) and .status == \"completed\") | .id") || ended=
+          answered=0
+          for run in $ended; do
+            worked=$(gh api "$actions/runs/$run/jobs" \
+              --jq '[.jobs[] | select(.runner_id != 0 and (.conclusion == "success" or .conclusion == "failure"))] | length') || worked=0
+            answered=$((answered + worked))
+          done
+          echo "asked by $ASKED_BY, now at attempt and over: $asker, jobs that already did the work: $answered"
           if [ "$asker" = unknown ] || { [ "$asker" = "${ASKED_BY##*-} false" ] && [ "$answered" -eq 0 ]; }; then
             exit 0
           fi
