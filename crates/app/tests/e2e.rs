@@ -1044,6 +1044,28 @@ fn signal(running: &Running, signal: &str) {
     assert!(sent.success());
 }
 
+/// How the jobs of sub-sessions ended, as the record at `home` tells.
+#[cfg(unix)]
+fn outcomes(home: &Path) -> Vec<String> {
+    let files = std::fs::read_dir(home.join("data").join("record")).expect("records");
+    files
+        .map(|file| file.expect("a file").path())
+        .filter(|file| file.extension().is_some_and(|kind| kind == "sqlite3"))
+        .flat_map(|file| {
+            let record = rusqlite::Connection::open(file).expect("a record");
+            record.busy_timeout(WAIT).expect("waits");
+            let mut lines = record
+                .prepare("SELECT line FROM records WHERE kind = 'sub_task_returned'")
+                .expect("results");
+            lines
+                .query_map([], |row| row.get(0))
+                .expect("read")
+                .map(|line| line.expect("a result"))
+                .collect::<Vec<String>>()
+        })
+        .collect()
+}
+
 /// The PCs that ran a routine, as far as the record at `home` tells, once for each run.
 #[cfg(unix)]
 fn runs_by(home: &Path) -> Vec<String> {
@@ -1670,7 +1692,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
         .await;
     window.reply(model::HANDED_BACK).await;
 
-    assert!(ended.finished, "{ended:?}");
+    assert!(ended.finished, "{:?}", outcomes(&main));
     let runs = std::fs::read_to_string(&ran).expect("the agent ran");
     assert_eq!(runs.lines().count(), 1, "it ran once");
 }
