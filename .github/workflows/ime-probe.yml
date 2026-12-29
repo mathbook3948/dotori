@@ -30,12 +30,4 @@ jobs:
       - shell: bash
         run: timeout 120 probe/target/debug/probe fix 2>&1; echo "exit $?"
       - shell: pwsh
-        run: |
-          $k = 'HKCU:\Software\Microsoft\Input\TSF\Tsf3Override\{A028AE76-01B1-46C2-99C4-ACD9858AE02F}'
-          New-Item -Force $k | Out-Null
-          Set-ItemProperty $k NoTsf3Override2 1 -Type DWord
-          Get-Process ctfmon, TextInputHost -ErrorAction SilentlyContinue
-      - shell: bash
-        run: timeout 120 probe/target/debug/probe plain 2>&1; echo "older input method, exit $?"
-      - shell: bash
-        run: timeout 120 probe/target/debug/probe fix 2>&1; echo "older input method, exit $?"
+        run: (Get-Item C:\Windows\System32\InputMethod\KOR\*.dll).VersionInfo | Format-Table FileVersion, FileName; [Environment]::OSVersion
