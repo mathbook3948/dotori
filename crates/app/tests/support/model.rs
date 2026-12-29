@@ -268,13 +268,16 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return done();
     };
     if asks_for_facts(asked) {
-        let facts = extracted(&text_of(last));
-        let entities = if facts.is_empty() {
+        let messages = extracted(&text_of(last));
+        let entities = if messages.iter().all(|message| message["facts"] == json!([])) {
             json!([])
         } else {
             json!([{ "id": "n1", "kind": "thing", "name": "커피" }])
         };
-        return call("add_facts", json!({ "entities": entities, "facts": facts }));
+        return call(
+            "add_facts",
+            json!({ "entities": entities, "messages": messages }),
+        );
     }
     if asked["tool_choice"]["function"]["name"] == "answer_review" {
         let blocked = text_of(last).contains("blocked.txt");
@@ -501,8 +504,8 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
     }
 }
 
-/// What extraction finds in `input`: the fact the owner asks to keep, from each of their
-/// messages about coffee.
+/// What extraction finds in `input`, for each of the owner's messages: the fact they ask to
+/// keep, from one about coffee, and nothing from the others.
 fn extracted(input: &str) -> Vec<Value> {
     input
         .split("<owner id=\"")
@@ -510,14 +513,12 @@ fn extracted(input: &str) -> Vec<Value> {
         .filter_map(|owner| {
             let (id, rest) = owner.split_once('"')?;
             let said = rest.split("</owner>").next()?;
-            said.contains("커피").then(|| {
-                json!({
-                    "text": FACT,
-                    "scope": "life",
-                    "evidence": [id],
-                    "about": ["n1"]
-                })
-            })
+            let facts = if said.contains("커피") {
+                json!([{ "text": FACT, "said": "stated", "scope": "life", "about": ["n1"] }])
+            } else {
+                json!([])
+            };
+            Some(json!({ "id": id, "facts": facts }))
         })
         .collect()
 }
