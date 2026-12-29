@@ -27,9 +27,7 @@ use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;
-use crate::window::tokens::FIELD_TALL;
 use crate::words::words;
-use gpui::px;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -149,19 +147,12 @@ impl SettingsView {
     ) -> Div {
         let said = &words().settings;
         let state = &self.instructions;
-        let field = inline_field(
-            theme,
-            window,
-            cx,
-            &state.field,
-            state.refused.is_some(),
-            Some(px(FIELD_TALL)),
-        )
-        .on_action(cx.listener(|view, _: &Submit, window, cx| {
-            view.instructions
-                .field
-                .update(cx, |field, cx| field.line_break(window, cx));
-        }));
+        let field = inline_field(theme, window, cx, &state.field, state.refused.is_some())
+            .on_action(cx.listener(|view, _: &Submit, window, cx| {
+                view.instructions
+                    .field
+                    .update(cx, |field, cx| field.line_break(window, cx));
+            }));
         let control = div()
             .debug_selector(|| String::from("instruction-field"))
             .child(field);

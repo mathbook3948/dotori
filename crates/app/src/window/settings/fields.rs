@@ -8,7 +8,6 @@ use gpui::Entity;
 use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
-use gpui::Pixels;
 use gpui::SharedString;
 use gpui::Window;
 use gpui::div;
@@ -26,6 +25,7 @@ use crate::window::surface::framed;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::FIELD_RADIUS;
+use crate::window::tokens::FIELD_TALL;
 
 use super::SettingsView;
 use super::general::choice_widths;
@@ -195,7 +195,6 @@ pub(super) fn inline_field(
     cx: &App,
     input: &Entity<TextInput>,
     alarm: bool,
-    min_height: Option<Pixels>,
 ) -> Div {
     let focus = input.focus_handle(cx);
     let width = hairline(window);
@@ -206,9 +205,15 @@ pub(super) fn inline_field(
         width,
         div()
             .id(gpui::ElementId::View(input.entity_id()))
-            .px_3()
+            .pl_3()
             .py_1p5()
-            .when_some(min_height, |field, height| field.min_h(height))
+            .map(|field| {
+                if input.read(cx).is_multiline() {
+                    field.min_h(px(FIELD_TALL))
+                } else {
+                    field.pr_3()
+                }
+            })
             .rounded(px(FIELD_RADIUS) - px(width))
             .bg(theme.canvas)
             .text_size(px(13.))

@@ -352,7 +352,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(inline_field(theme, window, cx, code, false, None).flex_1())
+                        .child(inline_field(theme, window, cx, code, false).flex_1())
                         .child(
                             div()
                                 .id("provider-code-enter")

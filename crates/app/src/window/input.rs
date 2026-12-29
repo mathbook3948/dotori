@@ -41,6 +41,7 @@ use crate::window::parts::tip;
 use crate::window::password::PlainKeys;
 use crate::window::password::plain_keys;
 use crate::window::theme::Theme;
+use crate::window::wheel::BAR_TRACK;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
 use crate::words::words;
@@ -361,7 +362,8 @@ impl TextInput {
     }
 
     /// A field that grows to several lines as the text wraps, and takes a line break on
-    /// Shift+Enter.
+    /// Shift+Enter. It keeps room for its scroll bar at its right edge, so what holds it adds no
+    /// padding of its own there.
     pub(crate) fn multiline(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         Self {
             multiline: true,
@@ -375,6 +377,11 @@ impl TextInput {
             pictures: true,
             ..self
         }
+    }
+
+    /// Whether the field holds several lines.
+    pub(crate) fn is_multiline(&self) -> bool {
+        self.multiline
     }
 
     pub(crate) fn placeholder(&self) -> &str {
@@ -550,7 +557,7 @@ impl Render for TextInput {
         scroller("field", &self.scroll)
             .w_full()
             .max_h(window.line_height() * MAX_ROWS)
-            .child(field)
+            .child(field.pr(px(BAR_TRACK)))
             .into_any_element()
     }
 }

@@ -99,7 +99,7 @@ impl ChatView {
         let field = div()
             .id("topic-instructions-field")
             .debug_selector(|| String::from("topic-instructions-field"))
-            .px_3()
+            .pl_3()
             .py_2()
             .min_h(px(FIELD_TALL))
             .rounded(px(MD))
