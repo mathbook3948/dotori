@@ -7,7 +7,7 @@ on:
       work:
         description: What to do on the runner
         type: choice
-        options: [check, ios]
+        options: [check, ios, build]
         required: true
       label:
         description: The runner to ask for
@@ -21,6 +21,10 @@ on:
         description: What the scope job of the asking run found, as JSON, which the check reads
         type: string
         default: "{}"
+      tag:
+        description: The tag of the release to build files for, which the build reads
+        type: string
+        default: ""
       asked_by:
         description: The run and attempt that asks
         type: string
@@ -46,11 +50,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ASKED_BY: ${{ inputs.asked_by }}
+          WORK: ${{ inputs.work }}
         run: |
           actions="repos/$GITHUB_REPOSITORY/actions"
           asker=$(gh api "$actions/runs/${ASKED_BY%-*}" --jq '"\(.run_attempt) \(.status == "completed")"') || asker=unknown
           ended=$(gh api "$actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=100" \
-            --jq ".workflow_runs[] | select((.display_title | endswith(\" for $ASKED_BY\")) and .status == \"completed\") | .id") || ended=
+            --jq ".workflow_runs[] | select((.display_title | startswith(\"$WORK on \") and endswith(\" for $ASKED_BY\")) and .status == \"completed\") | .id") || ended=
           answered=0
           for run in $ended; do
             worked=$(gh api "$actions/runs/$run/jobs" \
@@ -101,3 +106,19 @@ jobs:
       - uses: ./.github/actions/ios
         with:
           label: ${{ inputs.label }}
+
+  build:
+    name: build (raced)
+    if: inputs.work == 'build'
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - *wanted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.commit }}
+      - uses: ./.github/actions/release-build
+        with:
+          tag: ${{ inputs.tag }}
+          os: macos-latest
