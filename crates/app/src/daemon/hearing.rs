@@ -2,6 +2,8 @@
 //! part takes it.
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
@@ -10,7 +12,9 @@ use dotori_connectors::channel::app::Filled;
 use dotori_connectors::peer::copies::Copies;
 use dotori_connectors::peer::hub::Heard;
 use dotori_memory::Memory;
+use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 use tokio::time;
 
 use crate::browser_route::BrowserRoute;
@@ -47,6 +51,43 @@ use crate::vault::Vault;
 
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 
+/// How far the messages of the other PCs were handled. Leases are heard ahead of the rest, so
+/// what a PC sent before it gave the main session up may still wait to be stored here.
+pub(super) struct Caught {
+    came: AtomicU64,
+    handled: watch::Receiver<u64>,
+}
+
+impl Caught {
+    /// Starts the count, and gives the end that whoever handles the messages counts on.
+    pub(super) fn new() -> (Self, watch::Sender<u64>) {
+        let (counts, handled) = watch::channel(0);
+        let came = AtomicU64::new(0);
+        (Self { came, handled }, counts)
+    }
+
+    pub(super) fn came(&self) {
+        self.came.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Waits until every message that came before this call is handled, or nothing handles them
+    /// any more.
+    pub(super) async fn up(&self) {
+        let came = self.came.load(Ordering::SeqCst);
+        let _ = self
+            .handled
+            .clone()
+            .wait_for(|handled| *handled >= came)
+            .await;
+    }
+}
+
+/// Whether `heard` says that its PC gave a job up. It is heard in its turn and not ahead like
+/// the other words about leases, so all the PC sent before it is handled first.
+pub(super) fn gives_up(heard: &Heard) -> bool {
+    heard.message.get("kind").and_then(Value::as_str) == Some("released")
+}
+
 /// The parts that take messages from other PCs, in the order they are asked.
 pub(super) struct Hearers {
     pub(super) linked: Linked,
@@ -73,12 +114,22 @@ pub(super) struct Hearers {
     pub(super) usage: Arc<Usage>,
     pub(super) copies: Arc<Copies>,
     pub(super) words: mpsc::UnboundedSender<Heard>,
+    pub(super) handled: watch::Sender<u64>,
 }
 
 impl Hearers {
     /// Hands each message to the first part that takes it, and the rest to the main session.
     pub(super) async fn hear(self, mut heard: mpsc::UnboundedReceiver<Heard>) {
-        while let Some(heard) = heard.recv().await {
+        let mut handled = 0;
+        loop {
+            self.handled.send_replace(handled);
+            let Some(heard) = heard.recv().await else {
+                return;
+            };
+            handled += 1;
+            if gives_up(&heard) {
+                self.linked.keeper.hear(&heard);
+            }
             main_session::hear_link(&self.linked, &self.app, &heard);
             if self.delegated.hear(&heard)
                 || self.fleet.hear(&heard)
@@ -181,3 +232,7 @@ pub(super) async fn drop_forgotten(copies: Arc<Copies>, memory: Arc<Memory>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "hearing.test.rs"]
+mod tests;
