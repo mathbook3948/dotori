@@ -93,18 +93,31 @@ pub(crate) fn check_source(vault: &Vault, label: &str, text: &str) -> Result<(),
     Ok(())
 }
 
-/// Refuses `files` when any of them holds a secret the vault keeps, and says which file and
-/// which kind of secret, never the value. A vault that cannot be read refuses too, since then
-/// nothing says the files are clean.
-pub(crate) fn check(vault: &Vault, files: &[Entry]) -> Result<(), Refusal> {
-    let secrets = kept(vault).map_err(|error| {
+/// The secrets the vault keeps, read once, so files can be checked against them while a lock is
+/// held without waiting for the vault.
+pub(crate) struct Secrets(Vec<(Kind, Secret<String>)>);
+
+/// Reads the vault's secrets. A vault that cannot be read refuses, since then nothing says the
+/// files are clean.
+pub(crate) fn read(vault: &Vault) -> Result<Secrets, Refusal> {
+    kept(vault).map(Secrets).map_err(|error| {
         Refusal::new(
             Trouble::Other,
             format!("the vault cannot be read, so nothing was saved: {error}"),
         )
-    })?;
+    })
+}
+
+/// Refuses `files` as [`check_against`] does, with the vault read now.
+pub(crate) fn check(vault: &Vault, files: &[Entry]) -> Result<(), Refusal> {
+    check_against(&read(vault)?, files)
+}
+
+/// Refuses `files` when any of them holds one of `secrets`, and says which file and which kind
+/// of secret, never the value.
+pub(crate) fn check_against(secrets: &Secrets, files: &[Entry]) -> Result<(), Refusal> {
     for entry in files {
-        for (kind, value) in &secrets {
+        for (kind, value) in &secrets.0 {
             if holds(&entry.text, value.expose()) {
                 return Err(Refusal::new(
                     Trouble::Secret,

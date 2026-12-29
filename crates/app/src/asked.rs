@@ -1,5 +1,7 @@
 //! What a card that waits for the owner says, the same in the chat window and in a chat room.
 
+use std::collections::BTreeSet;
+
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
 use dotori_core::unseen;
@@ -130,13 +132,15 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         skills::parse(&draft.name, draft.files.clone()).ok()?;
     }
     let other = |path: &str| path != MAIN;
-    let files = if let Some(edit) = &draft.edit {
-        other(&edit.file)
-            .then(|| SkillFile {
-                path: edit.file.clone(),
+    let files = if !draft.edits.is_empty() {
+        let changed: BTreeSet<&str> = draft.edits.iter().map(|edit| edit.file.as_str()).collect();
+        changed
+            .into_iter()
+            .filter(|path| other(path))
+            .map(|path| SkillFile {
+                path: path.to_owned(),
                 shown: Some(Shown::Changed),
             })
-            .into_iter()
             .collect()
     } else if !draft.changes.is_empty() {
         draft
