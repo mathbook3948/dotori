@@ -1671,3 +1671,46 @@ fn delegate_returns_its_job_id_and_a_stopped_job_marks_status_stopped() {
         "{stopped_note}"
     );
 }
+
+#[test]
+fn a_job_that_cannot_be_continued_never_reads_as_started() {
+    let conversation = vec![
+        heard(1, "go on"),
+        acted(
+            1,
+            vec![Action::Delegate(SubSessionSpec {
+                id: String::from("run-2"),
+                job: Some(String::from("job-42")),
+                brief: String::from("Go on."),
+                ..SubSessionSpec::default()
+            })],
+            None,
+        ),
+    ];
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let outcome = turns
+        .iter()
+        .find_map(|turn| match turn {
+            Turn::User(parts) => parts.iter().find_map(|part| match part {
+                Part::Result(outcome) => Some(outcome),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("delegate tool result");
+    assert!(outcome.failed);
+    assert!(
+        outcome.text.starts_with("Nothing started"),
+        "{}",
+        outcome.text
+    );
+}

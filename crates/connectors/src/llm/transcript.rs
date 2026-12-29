@@ -28,7 +28,8 @@ use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
 const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
-const RESULT_ARRIVES: &str = "The result arrives as a message of its own.";
+const JOB_ANSWERS: &str = "Its result, or why it did not start, arrives as a message of its own.";
+const WHY_ARRIVES: &str = "Why arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
 const UNSENT: &str = "Only you saw this text from your last reply, because it was not sent \
@@ -423,15 +424,19 @@ impl Builder {
                     (String::from(SAY), input.to_string())
                 }
                 Action::Delegate(spec) => {
+                    let refused = spec.job.is_some() && spec.session.is_none();
                     let text = match spec.card_id() {
-                        "" => format!("It started. {RESULT_ARRIVES}"),
-                        job => format!("It started as job `{job}`. {RESULT_ARRIVES}"),
+                        job if refused => format!(
+                            "Nothing started, as job `{job}` cannot be continued. {WHY_ARRIVES}"
+                        ),
+                        "" => format!("It is handed off. {JOB_ANSWERS}"),
+                        job => format!("It is handed off as job `{job}`. {JOB_ANSWERS}"),
                     };
                     done.push(Outcome {
                         id: id.clone(),
                         from: None,
                         text,
-                        failed: false,
+                        failed: refused,
                     });
                     let mut input = serde_json::json!({ "title": spec.title });
                     input["brief"] = serde_json::json!(spec.brief);

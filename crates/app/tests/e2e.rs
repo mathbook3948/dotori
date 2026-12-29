@@ -27,6 +27,8 @@ use support::daemon::Window;
 use support::daemon::daemon;
 use support::home::add_part;
 use support::home::chosen_now;
+#[cfg(unix)]
+use support::home::drop_model;
 use support::home::home;
 use support::home::instructions;
 use support::home::keep;
@@ -41,8 +43,16 @@ use support::model::Ask;
 use support::model::Script;
 use support::pcs::holds_main;
 use support::pcs::join_from;
+#[cfg(unix)]
+use support::pcs::join_through;
+#[cfg(unix)]
+use support::pcs::one_sided_proxy;
 use support::pcs::peer_port;
+#[cfg(unix)]
+use support::pcs::reaches_directly;
 use support::pcs::ready;
+#[cfg(unix)]
+use support::pcs::settings_came;
 use support::pcs::takes_settings_from;
 
 /// Waits until dotori has asked the model of `script` for `what` as many as `times` times.
@@ -1550,4 +1560,115 @@ async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
     signal(main, "-CONT");
 
     window.reply(model::OTHER).await;
+}
+
+/// Makes the PC at `home` run jobs with a stand-in for Claude Code that finishes each at once
+/// and writes down in the file it gives that it ran.
+#[cfg(unix)]
+fn runs_jobs(home: &Path) -> PathBuf {
+    let ran = home.join("agent-ran");
+    let agent = home.join("agent.sh");
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = --version ]; then echo '2.1.0 (Claude Code)'; exit; fi\n\
+         while read -r line; do\n\
+         case $line in *'\"type\":\"user\"'*) ;; *) continue ;; esac\n\
+         echo ran >> '{}'\n\
+         echo '{}'\n\
+         done\n",
+        ran.display(),
+        serde_json::json!({
+            "type": "result", "subtype": "success", "is_error": false, "result": "맑아요."
+        }),
+    );
+    dotori_testing::program(&agent, &script);
+    add_part(
+        home,
+        "sub_sessions",
+        &serde_json::json!({ "providers": [{
+            "id": "0192f0c8-0000-7000-8000-00000000000a",
+            "label": "Work",
+            "kind": "claude-code",
+            "command": agent,
+        }] }),
+    );
+    ran
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let main = home("cut-main");
+    settings(&main, model);
+    add_part(&main, "peers", &serde_json::json!({}));
+    chosen_now(&main);
+    let _main_running = Running {
+        daemon: daemon(&main),
+        home: main.clone(),
+    };
+    let mut window = Window::open(&main).await;
+    window.greeted().await;
+    let between = home("cut-between");
+    settings(&between, model);
+    drop_model(&between);
+    add_part(&between, "peers", &serde_json::json!({}));
+    let _between_running = Running {
+        daemon: daemon(&between),
+        home: between.clone(),
+    };
+    takes_settings_from(&main, &between).await;
+    let runner = home("cut-runner");
+    settings(&runner, model);
+    drop_model(&runner);
+    let ran = runs_jobs(&runner);
+    let _runner_running = Running {
+        daemon: daemon(&runner),
+        home: runner.clone(),
+    };
+    let (cut, cuts) = tokio::sync::watch::channel(false);
+    let proxied = one_sided_proxy(format!("127.0.0.1:{}", peer_port(&main)), cuts).await;
+    join_through(&proxied, &main, &runner).await;
+    settings_came(&runner).await;
+    let key = |home: &Path| {
+        let home = home.to_path_buf();
+        async move { dotori_link::hex(&support::home::identity(&home).await.public) }
+    };
+    let (main_key, between_key, runner_key) =
+        (key(&main).await, key(&between).await, key(&runner).await);
+    until("the three PCs link", || {
+        reaches_directly(&main, &runner_key) == Some(true)
+            && reaches_directly(&main, &between_key) == Some(true)
+            && reaches_directly(&runner, &between_key) == Some(true)
+            && reaches_directly(&runner, &main_key) == Some(true)
+            && holds_main(&main)
+            && !holds_main(&between)
+            && !holds_main(&runner)
+            && std::fs::read_to_string(runner.join("daemon.log"))
+                .is_ok_and(|log| log.contains("dotori: running"))
+    })
+    .await;
+    time::sleep(Duration::from_secs(1)).await;
+
+    cut.send_replace(true);
+    until("the main PC reaches the other through the third", || {
+        reaches_directly(&main, &runner_key) == Some(false)
+    })
+    .await;
+    window.say("이번 주 날씨 맡겨 줘").await;
+    let ended = window
+        .until("the job to end", |event| match event {
+            ToWindow::JobNow { now } => now.ended,
+            _ => None,
+        })
+        .await;
+    window.reply(model::HANDED_BACK).await;
+
+    assert!(ended.finished, "{ended:?}");
+    let runs = std::fs::read_to_string(&ran).expect("the agent ran");
+    assert_eq!(runs.lines().count(), 1, "it ran once");
 }

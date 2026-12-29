@@ -29,6 +29,7 @@ use crate::settings::RunnerKind;
 const PROVIDERS: &str = "providers";
 const CARRIES: &str = "carries";
 const BOUND_LOGINS: &str = "bound_logins";
+const ANSWERS_AGAIN: &str = "answers_again";
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +64,7 @@ struct Told {
     listed: Vec<Listed>,
     carries: bool,
     bound_logins: usize,
+    answers_again: bool,
 }
 
 impl Default for Told {
@@ -71,6 +73,7 @@ impl Default for Told {
             listed: Vec::new(),
             carries: true,
             bound_logins: 0,
+            answers_again: true,
         }
     }
 }
@@ -153,6 +156,11 @@ impl Fleet {
                     .and_then(Value::as_u64)
                     .and_then(|count| usize::try_from(count).ok())
                     .unwrap_or(0);
+                let answers_again = heard
+                    .message
+                    .get(ANSWERS_AGAIN)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let listed = heard
                     .message
                     .get(PROVIDERS)
@@ -170,12 +178,23 @@ impl Fleet {
                         listed,
                         carries,
                         bound_logins,
+                        answers_again,
                     },
                 );
                 true
             }
             _ => false,
         }
+    }
+
+    /// Whether the PC with `key` answers a word about a job again when it hears it again, so the
+    /// word may be repeated until its answer comes. A dotori up to 0.1.14 does not say so.
+    pub(crate) fn answers_again(&self, key: &str) -> bool {
+        self.others
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .is_some_and(|told| told.answers_again)
     }
 
     fn linked_others(&self) -> Vec<(String, Told)> {
@@ -313,6 +332,7 @@ fn message(own: &Told) -> Value {
         PROVIDERS: own.listed,
         CARRIES: own.carries,
         BOUND_LOGINS: own.bound_logins,
+        ANSWERS_AGAIN: own.answers_again,
     })
 }
 
