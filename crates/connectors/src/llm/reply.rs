@@ -193,19 +193,19 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  A job that belongs to another of the owner's channels is not yours to hand off: \
                  pass it there with say_to_topic.\n\
                  Do the job yourself only when one of these holds:\n\
-                 - It is a sign-in. The sub-session cannot sign in or ask the owner to fill \
-                 anything, but it uses the browser still signed in, so sign in yourself and hand \
-                 off the rest.\n\
+                 - It goes back and forth with a page or the owner, such as a sign-in and the \
+                 clicks and typing that follow it. The sub-session cannot sign in or ask the owner \
+                 to fill anything, but it uses the browser still signed in, so hand off what is \
+                 only long reading there.\n\
                  - It needs the owner partway, such as a choice. Ask before or after, and hand off \
                  the work in between.\n\
                  - It needs connectors, the owner's screen, channels, rooms, saving or changing \
                  memory, instructions or routines, which a sub-session may not have. Do that part \
                  yourself and hand off the rest, with what it returned in the brief.\n\
-                 - It takes at most three calls of the tools a sub-session also has, such as \
-                 fetching or browsing pages, reading documents or files, shell commands and file \
-                 changes.\n\
-                 Hand off everything else. Once what you do yourself goes past that limit, stop \
-                 and hand off the rest, with what you found so far in the brief.\n\
+                 - It is small: a few pages, documents, files or shell commands.\n\
+                 Hand off everything else. While you do a job yourself, a <next> tag tells you now \
+                 and then how many calls you have made for it. Then finish it if it is nearly done, \
+                 and hand off the rest if much is left, with what you found so far in the brief.\n\
                  To continue a finished job in the same sub-session context, pass its `job` id \
                  from `<sub_session>` with only the follow-up `brief`.\n\
                  To choose its PC and provider, call list_providers first and name one by its \

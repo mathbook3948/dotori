@@ -737,6 +737,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     ));
     let model = MainModel {
         silent_ends: Arc::default(),
+        own_work: Arc::default(),
         outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
         judge,
         model: Arc::clone(&seen) as Arc<dyn Model>,
@@ -1954,43 +1955,39 @@ async fn one_request_reads_joins_renames_and_moves_until_it_is_done() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-#[tokio::test]
-async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_continuations() {
-    struct Reply(Mutex<Vec<Action>>);
+struct Reply(Mutex<Vec<Action>>);
 
-    impl Model for Reply {
-        fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
-            let actions = self.0.lock().expect("unpoisoned").clone();
-            Box::pin(async move {
-                Ok(ModelReply {
-                    actions,
-                    trace: None,
-                    unsent: None,
-                })
+impl Model for Reply {
+    fn complete(&self, _: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
+        let actions = self.0.lock().expect("unpoisoned").clone();
+        Box::pin(async move {
+            Ok(ModelReply {
+                actions,
+                trace: None,
+                unsent: None,
             })
-        }
-
-        fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-            Box::pin(async { Ok(String::new()) })
-        }
+        })
     }
 
-    let folder = folder();
-    std::fs::create_dir_all(&folder).expect("a folder");
-    let settings = folder.join("settings.sqlite3");
-    let reply = Arc::new(Reply(Mutex::new(Vec::new())));
-    let instructions = Arc::new(Attach::new(settings));
+    fn summarize(&self, _: SummaryRequest) -> BoxFuture<'_, Result<String, ModelError>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
+fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
+    let instructions = Arc::new(Attach::new(folder.join("settings.sqlite3")));
     let judge = Arc::new(crate::judge::Judge::new(
-        Arc::clone(&reply) as Arc<dyn Model>,
+        Arc::clone(reply) as Arc<dyn Model>,
         Arc::clone(&instructions),
         dotori_reach::Reach::here(None),
-        folder.clone(),
+        folder.to_path_buf(),
     ));
-    let model = MainModel {
+    MainModel {
         silent_ends: Arc::default(),
+        own_work: Arc::default(),
         outbound: Arc::new(crate::outbound::Outbound::new(Arc::clone(&judge))),
         judge,
-        model: Arc::clone(&reply) as Arc<dyn Model>,
+        model: Arc::clone(reply) as Arc<dyn Model>,
         turn: Arc::new(OwnerTurn::default()),
         instructions,
         skills: Skills::new(
@@ -2007,7 +2004,15 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         activity: Activity::new(),
         fleet: Arc::default(),
         heed: Arc::default(),
-    };
+    }
+}
+
+#[tokio::test]
+async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_continuations() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let reply = Arc::new(Reply(Mutex::new(Vec::new())));
+    let model = replying(&folder, &reply);
 
     let original = SubSessionSpec {
         id: String::from("job-1"),
@@ -2112,6 +2117,51 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
     assert_eq!(first.session.as_deref(), Some("sess-1"));
     assert_eq!(dup.session, None);
     assert_eq!(open.session, None);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[tokio::test]
+async fn the_main_model_counts_its_own_work_while_a_linked_provider_could_take_it() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let read = |id: &str| ToolCall {
+        id: ToolCallId::new(id),
+        name: String::from("read_file"),
+        input: String::from("{}"),
+    };
+    let reads: Vec<Action> = ["a", "b", "c"].map(read).map(Action::UseTool).into();
+    let reply = Arc::new(Reply(Mutex::new(reads)));
+    let model = replying(&folder, &reply);
+    let counted = crate::own_work::Counted {
+        own_work: Arc::clone(&model.own_work),
+        rest: Arc::new(Nothing),
+    };
+    let request = || ModelRequest {
+        conversation: vec![heard(Role::Owner)],
+        tools: Vec::new(),
+        context: None,
+        attached: Vec::new(),
+        time_zone: None,
+        topic: None,
+    };
+    let next = |result: Result<ToolOutput, ToolError>| match result {
+        Ok(output) => output.next,
+        Err(error) => error.next,
+    };
+
+    model.complete(request()).await.expect("completed");
+    let alone = next(counted.run(read("c")).await);
+    model.fleet.set_own(vec![crate::fleet::Listed {
+        id: String::from("prov-1"),
+        label: String::from("Claude"),
+        kind: crate::settings::RunnerKind::ClaudeCode,
+    }]);
+    model.complete(request()).await.expect("completed");
+    let early = next(counted.run(read("b")).await);
+    let third = next(counted.run(read("c")).await);
+
+    assert_eq!(alone, early);
+    assert!(third.is_some_and(|next| next.contains("3 calls")));
     let _ = std::fs::remove_dir_all(folder);
 }
 

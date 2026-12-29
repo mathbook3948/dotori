@@ -105,6 +105,7 @@ use crate::main_tools::MainTools;
 use crate::memory_search;
 use crate::notices;
 use crate::outbound::Outbound;
+use crate::own_work::OwnWork;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::peers;
@@ -324,6 +325,7 @@ pub(crate) async fn serve(
         home.work(),
     ));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
+    let own_work = Arc::new(OwnWork::default());
     let topics = Topics::of(&home);
     let silent_ends = Arc::new(SilentEnds::default());
     let model: Arc<dyn Model> = Arc::new(MainModel {
@@ -343,6 +345,7 @@ pub(crate) async fn serve(
         judge: Arc::clone(&judge),
         silent_ends: Arc::clone(&silent_ends),
         outbound: Arc::clone(&outbound),
+        own_work: Arc::clone(&own_work),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -953,6 +956,7 @@ pub(crate) async fn serve(
     }
     let turn = Turn {
         outbound,
+        own_work,
         app: Arc::clone(&app),
         route: Arc::clone(&route),
         rooms: Arc::clone(&rooms),

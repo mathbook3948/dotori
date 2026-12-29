@@ -8,6 +8,8 @@
 mod script;
 mod seen;
 
+pub(crate) use script::only_reads;
+
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -43,7 +45,7 @@ use crate::main_tools;
 use crate::topics;
 use seen::Seen;
 
-const FETCH_URL: &str = "fetch_url";
+pub(crate) const FETCH_URL: &str = "fetch_url";
 const DELEGATE: &str = "delegate";
 const SEND_FILES: &str = "send_files";
 

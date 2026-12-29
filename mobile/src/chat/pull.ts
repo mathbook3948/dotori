@@ -1,5 +1,6 @@
 export const START_PULL = 12;
 export const STAY_STILL = 10;
+export const HOLD_MS = 320;
 
 const GIVE = 0.55;
 export const REPLY_REACH = 64;

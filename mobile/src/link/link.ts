@@ -683,6 +683,7 @@ export type LinkEvent =
       readonly kind: "topics";
       readonly list: readonly TopicInfo[];
       readonly defaultUnread: boolean;
+      readonly arranges?: boolean;
     }
   | { readonly kind: "topic"; readonly topic: string | null }
   | { readonly kind: "notice"; readonly preview: Preview }
@@ -772,5 +773,6 @@ export type Link = {
   readonly recall: (topic: string | null) => boolean;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => boolean;
+  readonly arrangeTopics: (ids: readonly string[]) => boolean;
   readonly close: () => void;
 };

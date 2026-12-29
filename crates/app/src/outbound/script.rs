@@ -276,7 +276,7 @@ struct Script(Vec<Word>);
 
 /// The addresses `code` opens when all it does is open pages and read them, or `None` when it may
 /// do more.
-pub(super) fn only_reads(code: &str) -> Option<Vec<String>> {
+pub(crate) fn only_reads(code: &str) -> Option<Vec<String>> {
     let script = Script(words(code)?);
     let made = script.made();
     let mut opened = Vec::new();

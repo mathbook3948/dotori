@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -95,13 +96,24 @@ pub struct TopicMeta {
     pub id: String,
     pub name: String,
     pub created_ms: i64,
+    /// Where the owner put it among the topics, or `None` while they have not placed it.
+    pub place: Option<i64>,
 }
 
 /// A topic action requested by a connected window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TopicAction {
-    Add { window: u64, name: String },
-    Remove { id: String },
+    Add {
+        window: u64,
+        name: String,
+    },
+    Remove {
+        id: String,
+    },
+    /// Every topic in the order the owner put them in.
+    Arrange {
+        ids: Vec<String>,
+    },
 }
 
 /// What the owner splits apart on the memory page, by its number.
@@ -427,7 +439,7 @@ impl AppChannel {
         self.hub.sees(&topic.map(str::to_owned), line)
     }
 
-    /// Topic additions and removals asked for by windows, from now on. Only the last caller hears.
+    /// Topic additions, removals and arrangements asked for by windows, from now on. Only the last caller hears.
     pub fn topic_actions(&self) -> mpsc::UnboundedReceiver<TopicAction> {
         let (actions, heard) = mpsc::unbounded_channel();
         *self
@@ -452,6 +464,10 @@ impl AppChannel {
     /// window currently viewing a topic that no longer exists is returned to the default topic.
     pub fn set_topics(&self, topics: Vec<TopicMeta>) {
         let valid: HashSet<String> = topics.iter().map(|topic| topic.id.clone()).collect();
+        let named = |list: &[TopicMeta], topic: &TopicMeta| {
+            list.iter()
+                .any(|other| other.id == topic.id && other.name == topic.name)
+        };
         let mut in_main = HashSet::new();
         let stranded: Vec<u64> = {
             let mut state = self.hub.topics_state();
@@ -460,8 +476,8 @@ impl AppChannel {
                 state
                     .known
                     .iter()
-                    .filter(|known| !topics.contains(known))
-                    .chain(topics.iter().filter(|topic| !state.known.contains(topic)))
+                    .filter(|known| !named(&topics, known))
+                    .chain(topics.iter().filter(|topic| !named(&state.known, topic)))
                     .map(|changed| Some(changed.id.clone())),
             );
             state.known = topics;
@@ -1133,34 +1149,29 @@ impl Hub {
         if !state.initialized {
             return;
         }
-        let mut list: Vec<(i64, TopicInfo)> = state
-            .known
-            .iter()
+        let last_of = |meta: &TopicMeta| state.last.get(&Some(meta.id.clone()));
+        let mut known: Vec<&TopicMeta> = state.known.iter().collect();
+        known.sort_by_cached_key(|meta| {
+            let spoke_at = last_of(meta).map_or(meta.created_ms, |(_, at)| *at);
+            (meta.place, Reverse(spoke_at), meta.id.clone())
+        });
+        let list = known
+            .into_iter()
             .map(|meta| {
-                let key = Some(meta.id.clone());
-                let (preview, last_at) = state
-                    .last
-                    .get(&key)
-                    .map(|(text, at)| (Some(text.clone()), Some(*at)))
-                    .unwrap_or((None, None));
-                let unread = state.unread.contains(&key);
-                let sort_at = last_at.unwrap_or(meta.created_ms);
-                (
-                    sort_at,
-                    TopicInfo {
-                        id: meta.id.clone(),
-                        name: meta.name.clone(),
-                        preview,
-                        last_at,
-                        unread,
-                    },
-                )
+                let last = last_of(meta);
+                TopicInfo {
+                    id: meta.id.clone(),
+                    name: meta.name.clone(),
+                    preview: last.map(|(text, _)| text.clone()),
+                    last_at: last.map(|(_, at)| *at),
+                    unread: state.unread.contains(&Some(meta.id.clone())),
+                }
             })
             .collect();
-        list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
         let event = ToWindow::Topics {
-            list: list.into_iter().map(|(_, info)| info).collect(),
+            list,
             default_unread: state.unread.contains(&None),
+            arranges: true,
         };
         if let Ok(line) = serde_json::to_string(&event) {
             self.topics_line.send_if_modified(|kept| {
