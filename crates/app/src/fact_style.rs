@@ -52,7 +52,7 @@ pub(crate) const SCOPES: [&str; 3] = [KEPT_SCOPE, "task", "dotori"];
 macro_rules! scope_meaning {
     () => {
         "`life` for what still tells something about the owner or their life once the work talked \
-         about is over, and for plans they have for a day; `task` for what matters only to one \
+         about is over, and for plans in their life, for a day or with no day yet; `task` for what matters only to one \
          piece of work, as it goes on or as its history, such as which mails to clear now, what \
          was done, tried, fixed or decided against along the way, or a count from that day; \
          `dotori` for how dotori should talk or work, such as its tone, what to call the owner, \

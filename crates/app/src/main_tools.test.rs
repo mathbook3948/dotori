@@ -149,6 +149,7 @@ fn acted(name: &str, id: &str) -> Entry {
         })],
         answered: 0,
         trace: None,
+        more: false,
     }
 }
 
@@ -715,6 +716,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                     actions: Vec::new(),
                     trace: None,
                     unsent: None,
+                    more: false,
                 })
             })
         }
@@ -1877,6 +1879,7 @@ fn another_topics_message_never_wakes_a_request_that_was_done() {
         }],
         answered: 1,
         trace: None,
+        more: false,
     };
     let goes_on = |rest: Vec<Entry>| {
         let mut conversation = vec![heard(Role::Owner)];
@@ -1984,6 +1987,7 @@ impl Model for Reply {
                 actions,
                 trace: None,
                 unsent: None,
+                more: false,
             })
         })
     }
@@ -2064,6 +2068,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             ],
             answered: 0,
             trace: None,
+            more: false,
         },
         Entry::SubSessionReturned {
             spec: original,

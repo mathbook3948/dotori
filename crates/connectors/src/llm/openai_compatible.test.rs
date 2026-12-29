@@ -31,7 +31,7 @@ use crate::llm::mock;
 
 use super::*;
 
-const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
+const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
 
 fn heard(text: &str) -> Entry {
     Entry::Heard {
@@ -172,6 +172,7 @@ fn a_reply_is_replayed_with_its_tool_calls_and_answered_by_tool_messages() {
             actions: reply.actions,
             answered: 1,
             trace: reply.trace,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("call_2"),
@@ -213,6 +214,7 @@ fn a_reply_from_another_provider_is_written_as_tool_calls() {
             }],
             answered: 1,
             trace: None,
+            more: false,
         },
     ];
 
@@ -269,6 +271,7 @@ fn a_failed_tool_says_so_in_its_message() {
             })],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new("c"),
@@ -379,6 +382,7 @@ fn replayed(reply: &str) -> Value {
             actions: reply.actions,
             answered: 1,
             trace: reply.trace,
+            more: false,
         },
         heard("next"),
     ];
@@ -406,6 +410,7 @@ fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model(
         actions: reply.actions,
         answered: 1,
         trace: reply.trace,
+        more: false,
     };
     let quiet = &sent(&config(), &request(vec![heard("hi"), acted.clone()]))["messages"];
     assert_eq!(quiet[2]["content"], "It mostly stays the same.");
@@ -434,6 +439,7 @@ fn text_with_no_call_is_unsent_and_only_a_recorded_unsent_entry_tells_the_model(
                 actions: Vec::new(),
                 answered: 1,
                 trace: None,
+                more: false,
             },
             Entry::Unsent {
                 text: String::from("It mostly stays the same."),
@@ -752,6 +758,7 @@ fn said_back(answered: usize) -> Entry {
         }],
         answered,
         trace: None,
+        more: false,
     }
 }
 
@@ -889,7 +896,7 @@ async fn a_server_that_turns_down_the_cache_mark_is_asked_again_without_it_from_
     assert!(bodies[2].get("cache_control").is_none());
 }
 
-const CACHED_REPLY: &str = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":900}}}"#;
+const CACHED_REPLY: &str = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":0,"cache_write_tokens":900}}}"#;
 
 #[tokio::test]
 async fn a_server_is_taken_to_cache_for_five_minutes_once_its_usage_shows_a_cache() {

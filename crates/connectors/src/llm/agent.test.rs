@@ -67,7 +67,7 @@ fn fake(protocol: Protocol, mut answer: Answer) -> (Live, Arc<Mutex<Vec<Value>>>
 }
 
 fn say_call() -> Value {
-    json!({ "thread": 1, "text": "Hello." })
+    json!({ "thread": 1, "text": "Hello.", "done": true })
 }
 
 fn said_hello(reply: &ModelReply) -> String {

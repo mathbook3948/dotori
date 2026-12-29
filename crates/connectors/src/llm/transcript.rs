@@ -306,9 +306,12 @@ struct Builder {
 impl Builder {
     fn add(&mut self, index: usize, entry: &Entry, provider: &str, zone: &TimeZone) {
         match entry {
-            Entry::Acted { actions, trace, .. } => {
-                self.reply(index, actions, trace.as_ref(), provider)
-            }
+            Entry::Acted {
+                actions,
+                trace,
+                more,
+                ..
+            } => self.reply(index, actions, trace.as_ref(), !more, provider),
             Entry::ToolReturned { call, result } => {
                 let id = call.as_str();
                 let (text, next, failed) = match result {
@@ -392,6 +395,7 @@ impl Builder {
         index: usize,
         actions: &[Action],
         trace: Option<&ModelTrace>,
+        done_talking: bool,
         provider: &str,
     ) {
         let trace = trace
@@ -430,6 +434,7 @@ impl Builder {
                     if *privately {
                         input["privately"] = serde_json::json!(true);
                     }
+                    input["done"] = serde_json::json!(done_talking);
                     (String::from(SAY), input.to_string())
                 }
                 Action::Delegate(spec) => {

@@ -57,6 +57,7 @@ async fn told(
             actions: actions.clone(),
             answered: 1,
             trace: None,
+            more: false,
         });
         for made in calls(&actions) {
             let run = tools.run(made.clone());
@@ -161,6 +162,7 @@ async fn a_card_the_owner_decided_goes_on_with_the_count_and_new_words_or_a_job_
         actions,
         answered: 1,
         trace: None,
+        more: false,
     }));
     let after = |entry: Entry| {
         let mut conversation = conversation.clone();

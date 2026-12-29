@@ -268,13 +268,16 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return done();
     };
     if asks_for_facts(asked) {
-        let facts = extracted(&text_of(last));
-        let entities = if facts.is_empty() {
+        let messages = extracted(&text_of(last));
+        let entities = if messages.iter().all(|message| message["facts"] == json!([])) {
             json!([])
         } else {
             json!([{ "id": "n1", "kind": "thing", "name": "커피" }])
         };
-        return call("add_facts", json!({ "entities": entities, "facts": facts }));
+        return call(
+            "add_facts",
+            json!({ "entities": entities, "messages": messages }),
+        );
     }
     if asked["tool_choice"]["function"]["name"] == "answer_review" {
         let blocked = text_of(last).contains("blocked.txt");
@@ -305,7 +308,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return json!({ "role": "assistant", "content": summary(count) });
     }
     let to_owner = |text: &str| match owner {
-        Some(thread) => call("say", json!({ "thread": thread, "text": text })),
+        Some(thread) => call(
+            "say",
+            json!({ "thread": thread, "text": text, "done": true }),
+        ),
         None => done(),
     };
     match last["role"].as_str() {
@@ -371,7 +377,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return done();
             };
             if said.channel == "greeting" {
-                return call("say", json!({ "thread": said.thread, "text": GREETED }));
+                return call(
+                    "say",
+                    json!({ "thread": said.thread, "text": GREETED, "done": true }),
+                );
             }
             if said.text.contains("요약")
                 && let Some(carried) = carried_summary(&messages)
@@ -453,6 +462,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "thread": said.thread,
                         "text": SENT_FILE,
                         "files": [report().to_string_lossy()],
+                        "done": true,
                     }),
                 );
             }
@@ -495,14 +505,17 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     json!({ "command": script.command, "purpose": script.purpose }),
                 );
             }
-            call("say", json!({ "thread": said.thread, "text": OTHER }))
+            call(
+                "say",
+                json!({ "thread": said.thread, "text": OTHER, "done": true }),
+            )
         }
         _ => done(),
     }
 }
 
-/// What extraction finds in `input`: the fact the owner asks to keep, from each of their
-/// messages about coffee.
+/// What extraction finds in `input`, for each of the owner's messages: the fact they ask to
+/// keep, from one about coffee, and nothing from the others.
 fn extracted(input: &str) -> Vec<Value> {
     input
         .split("<owner id=\"")
@@ -510,14 +523,12 @@ fn extracted(input: &str) -> Vec<Value> {
         .filter_map(|owner| {
             let (id, rest) = owner.split_once('"')?;
             let said = rest.split("</owner>").next()?;
-            said.contains("커피").then(|| {
-                json!({
-                    "text": FACT,
-                    "scope": "life",
-                    "evidence": [id],
-                    "about": ["n1"]
-                })
-            })
+            let facts = if said.contains("커피") {
+                json!([{ "text": FACT, "said": "stated", "scope": "life", "about": ["n1"] }])
+            } else {
+                json!([])
+            };
+            Some(json!({ "id": id, "facts": facts }))
         })
         .collect()
 }
