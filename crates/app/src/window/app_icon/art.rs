@@ -36,9 +36,9 @@ pub(crate) const FLAT: Plate = Plate {
     shadow: false,
 };
 
-/// The acorn alone, `side` pixels square, on a clear canvas.
-pub(crate) fn acorn(side: u32, colors: Colors) -> Pixmap {
-    drawn(&acorn_svg(side as f32, colors), side)
+/// The acorn alone, centered on a clear `side`-pixel square canvas at `share` of its height.
+pub(crate) fn acorn(side: u32, share: f32, colors: Colors) -> Pixmap {
+    drawn(&acorn_svg(side as f32 * share, colors), side)
 }
 
 /// The acorn on the logo's tile, `side` pixels square.
