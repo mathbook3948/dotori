@@ -175,6 +175,7 @@ function askOf(said: object): Ask | null {
     return null;
   }
   const title = field(face, "title");
+  const settled = field(face, "settled");
   const rows = field(face, "rows");
   if (typeof title !== "string" || !Array.isArray(rows)) {
     return null;
@@ -186,6 +187,7 @@ function askOf(said: object): Ask | null {
   return {
     id,
     title,
+    settled: typeof settled === "string" ? settled : title,
     rows: read.filter((row) => row !== null),
     cut: field(face, "cut") === true,
     answerable: field(face, "answerable") !== false,
@@ -223,11 +225,13 @@ function cameOf(face: unknown, read: Read): Came | null {
     return null;
   }
   const body = field(face, "body");
+  const said = typeof body === "string" ? body.trim() : "";
   const outputs = field(face, "outputs");
   const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
   const came: Came = {
     note: noteOf(field(face, "note")),
-    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
+    said,
+    body: said === "" ? [] : read(said),
     outputs: told.filter((output) => output !== null),
   };
   const empty =

@@ -406,6 +406,7 @@ const ASKED = JSON.stringify({
   at: 5,
   face: {
     title: "이 작업을 실행할까요?",
+    settled: "작업 실행",
     rows: [
       { label: "도구", value: "mail send" },
       { label: "받는 사람", value: "mina@example.com", code: true },
@@ -421,6 +422,7 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
     ask: {
       id: 7,
       title: "이 작업을 실행할까요?",
+      settled: "작업 실행",
       rows: [
         { id: "0:도구", label: "도구", value: "mail send", code: false },
         {
@@ -434,6 +436,16 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
       answerable: true,
     },
   });
+});
+
+test("a card from a PC that names no settled title keeps the one it asked with", () => {
+  expect(
+    heardEvent(
+      '{"kind":"ask","id":7,"face":{"title":"asks","rows":[]}}',
+      "1",
+      read,
+    ),
+  ).toMatchObject({ ask: { title: "asks", settled: "asks" } });
 });
 
 test("a card the PC did not word, or worded wrong, is passed over", () => {
@@ -494,12 +506,13 @@ test("what came of an allowed call reads as the PC words the card's foot", () =>
     id: 7,
     came: {
       note: { text: "오류", tone: "danger" },
+      said: "",
       body: [],
       outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
     },
   });
   expect(ran({ body: "보냈어요" })).toMatchObject({
-    came: { note: null, body: read("보냈어요"), outputs: [] },
+    came: { note: null, said: "보냈어요", body: read("보냈어요"), outputs: [] },
   });
   expect(ran({ note: { text: "x", tone: "loud" }, body: " " })).toEqual({
     kind: "ran",

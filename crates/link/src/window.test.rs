@@ -11,6 +11,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
         at: 5,
         face: Some(AskFace {
             title: String::from("asks"),
+            settled: String::from("asked"),
             rows: vec![AskRow {
                 label: String::from("to"),
                 value: String::from("mina"),
@@ -31,6 +32,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
             "at": 5,
             "face": {
                 "title": "asks",
+                "settled": "asked",
                 "rows": [{ "label": "to", "value": "mina" }],
                 "cut": false,
                 "answerable": true,

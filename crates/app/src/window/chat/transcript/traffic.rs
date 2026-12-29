@@ -33,7 +33,6 @@ use crate::words::words;
 
 use super::super::ChatView;
 use super::super::tool_lines::Hover;
-use super::super::tool_lines::decided_row;
 use super::Writer;
 use super::channel_name;
 use super::owner_bubble;
@@ -88,7 +87,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> (Div, Option<Hover>) {
         if channel == DECISION {
-            return decided_row(theme, (place, text), pen);
+            return self.decided_row(theme, n, (place, text), pen, cx);
         }
         let routine = channel == ROUTINE;
         let topic = channel == TOPIC;

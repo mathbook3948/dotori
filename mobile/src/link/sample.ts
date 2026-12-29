@@ -148,7 +148,8 @@ export const SAMPLE_CHANNEL_TOLD =
   "로그인 화면 시험이 모두 통과했어요. 이제 시험 서버에 올리려고 해요.";
 export const SAMPLE_CHANNEL_CARD: Ask = {
   id: 21,
-  title: "이 명령을 실행할까요?",
+  title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
   rows: [
     {
       id: "0:목적",
@@ -167,6 +168,7 @@ export const SAMPLE_CARD_ASK = "허락 샘플";
 export const SAMPLE_CARD: Ask = {
   id: 1,
   title: "이 작업을 실행할까요?",
+  settled: "작업 실행",
   rows: [
     { id: "0:도구", label: "도구", value: "gmail send_email", code: false },
     {
@@ -199,6 +201,7 @@ export const SAMPLE_SHELL_ASK = "명령 샘플";
 export const SAMPLE_SHELL: Ask = {
   id: 2,
   title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
   rows: [
     {
       id: "0:목적",
@@ -214,6 +217,7 @@ export const SAMPLE_SHELL: Ask = {
 
 export const SAMPLE_SHELL_CAME: Came = {
   note: null,
+  said: "",
   body: [],
   outputs: [
     {
@@ -225,6 +229,46 @@ export const SAMPLE_SHELL_CAME: Came = {
 };
 
 export const SAMPLE_SHELL_SAID = "디스크는 244GB 남았어요.";
+
+export const SAMPLE_LONG_ASK = "긴 결과 샘플";
+
+const SAMPLE_WALNUTS = Array.from(
+  { length: 4000 },
+  (_, at) =>
+    `walnut-${String(at + 1).padStart(4, "0")}  basket ${(at % 7) + 1}  dry`,
+);
+
+export const SAMPLE_LONG: Ask = {
+  id: 3,
+  title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
+  rows: [
+    { id: "0:목적", label: "목적", value: "호두를 세어요", code: false },
+    {
+      id: "1:명령",
+      label: "명령",
+      value: `${Array.from({ length: 20 }, (_, at) => `count --basket ${at + 1} --dry`).join("\n")}\ncount --sum`,
+      code: true,
+    },
+  ],
+  cut: false,
+  answerable: true,
+};
+
+export const SAMPLE_LONG_CAME: Came = {
+  note: null,
+  said: "",
+  body: [],
+  outputs: [
+    {
+      id: "0:결과",
+      label: "결과",
+      text: `${SAMPLE_WALNUTS.join("\n")}\n4000 walnuts counted\n`,
+    },
+  ],
+};
+
+export const SAMPLE_LONG_SAID = "호두는 모두 4,000개예요.";
 
 export const SAMPLE_FAILURE_ASK = "실패 샘플";
 

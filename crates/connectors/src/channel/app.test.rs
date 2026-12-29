@@ -3532,6 +3532,7 @@ async fn a_topics_card_shows_in_the_default_conversation_after_its_words_and_clo
         String::from("{}"),
         AskFace {
             title: String::from("Book"),
+            settled: String::new(),
             rows: Vec::new(),
             cut: false,
             answerable: true,

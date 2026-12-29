@@ -41,6 +41,8 @@ import {
   SAMPLE_TRAFFIC_ASKED,
   SAMPLE_TRAFFIC_TOLD,
   SAMPLE_SENT,
+  SAMPLE_LONG_ASK,
+  SAMPLE_LONG_SAID,
   SAMPLE_SHELL_ASK,
   SAMPLE_SHELL_SAID,
   SAMPLE_THINK,
@@ -610,6 +612,51 @@ test("an allowed command shows what it printed on its card", async () => {
   await saying(page, SAMPLE_SHELL_SAID).waitFor();
   expect(await read(page.getByTestId("came-output"))).toContain("244G");
   expect(await read(page.getByTestId("came"))).toContain("결과");
+  expect(await page.getByTestId("long-open").count()).toBe(0);
+});
+
+test("a long command shows whole until it is answered, then its first rows", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_LONG_ASK);
+  await page.getByTestId("send").click();
+  const card = page.getByTestId("ask");
+  await page.getByTestId("allow").waitFor();
+  expect(await read(card)).toContain("이 작업을 실행할까요?");
+  expect(await read(card)).toContain("count --sum");
+  expect(await page.getByTestId("long-open").count()).toBe(0);
+
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_LONG_SAID).waitFor();
+  expect(await read(card)).toContain("명령 실행");
+  expect(await read(card)).not.toContain("이 작업을 실행할까요?");
+  expect(await read(card)).not.toContain("count --sum");
+  expect(await page.getByTestId("long-open").count()).toBe(2);
+});
+
+test("a long result opens whole on its own page and leaves the chat where it was", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_LONG_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("allow").click();
+  await saying(page, SAMPLE_LONG_SAID).waitFor();
+  const output = page.getByTestId("came-output");
+  expect(await read(output)).toContain("walnut-0008");
+  expect(await read(output)).not.toContain("walnut-0009");
+  const button = output.getByTestId("long-open");
+  await button.scrollIntoViewIfNeeded();
+  const before = await output.boundingBox();
+
+  await button.click();
+  const list = page.getByTestId("long-list");
+  await list.getByText("walnut-0009").waitFor();
+  expect(await list.locator("*").count()).toBeLessThan(40);
+  await list.hover();
+  await page.mouse.wheel(0, 2000);
+  await list.getByText("walnut-0121").waitFor();
+  expect(await output.boundingBox()).toEqual(before);
+  await page.getByTestId("long-close").click();
+  await page.getByTestId("long-sheet").waitFor({ state: "detached" });
+  expect(await output.boundingBox()).toEqual(before);
 });
 
 test("a declined call says so on its card and runs nothing", async () => {

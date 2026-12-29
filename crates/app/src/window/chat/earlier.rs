@@ -342,6 +342,7 @@ impl ChatView {
 
     fn switch_lines(&mut self, cx: &mut Context<Self>) {
         self.selection.forget();
+        self.long_open.clear();
         self.menu = None;
         self.jump = None;
         self.hovered = None;
