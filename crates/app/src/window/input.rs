@@ -317,8 +317,8 @@ impl TextInput {
     }
 
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.marked_range.take().is_some() {
-            compose::forget(window, cx);
+        if let Some(marked) = self.marked_range.take() {
+            compose::forget(self.content[marked].to_owned(), window, cx);
             cx.notify();
         }
     }

@@ -23,19 +23,41 @@ foreach ($key in $env:KEYS.Split(' ')) {
 }
 "#;
 
+const CLICK: &str = r#"
+Add-Type -Namespace Win -Name Mouse -MemberDefinition '
+public struct Point { public int X; public int Y; }
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Point at);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);'
+[void][Win.Mouse]::SetProcessDPIAware()
+$at = New-Object Win.Mouse+Point
+$at.X, $at.Y = $env:AT.Split(' ')
+[void][Win.Mouse]::ClientToScreen([Win.Mouse]::GetForegroundWindow(), [ref]$at)
+[void][Win.Mouse]::SetCursorPos($at.X, $at.Y)
+Start-Sleep -Milliseconds 80
+[Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+[Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+"#;
+
+const ROW: f32 = 60.;
+
 struct Page {
     fields: [Entity<TextInput>; 3],
 }
 
 enum Step<'a> {
     Press(&'a [u8]),
+    Click(usize),
     GoTo(usize),
     OpenWindow,
 }
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().children(self.fields.clone())
+        let row = |field| div().h(px(ROW)).child(field);
+        div().size_full().children(self.fields.clone().map(row))
     }
 }
 
@@ -54,13 +76,23 @@ fn open(cx: &mut App) -> Task<gpui::Result<WindowHandle<Page>>> {
 
 async fn press(keys: &[u8], clock: &BackgroundExecutor) {
     let keys: Vec<String> = keys.iter().map(u8::to_string).collect();
-    let mut pressing = dotori_native::command("powershell")
-        .args(["-NoProfile", "-Command", PRESS])
-        .env("KEYS", keys.join(" "))
+    run(PRESS, ("KEYS", keys.join(" ")), clock).await;
+}
+
+async fn click(field: usize, scale: f32, clock: &BackgroundExecutor) {
+    let across = (40. * scale).round();
+    let down = ((ROW * field as f32 + 12.) * scale).round();
+    run(CLICK, ("AT", format!("{across} {down}")), clock).await;
+}
+
+async fn run(script: &str, (name, value): (&str, String), clock: &BackgroundExecutor) {
+    let mut running = dotori_native::command("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .env(name, value)
         .stdin(Stdio::null())
         .spawn()
         .expect("PowerShell presses the keys");
-    while pressing.try_wait().expect("PowerShell runs").is_none() {
+    while running.try_wait().expect("PowerShell runs").is_none() {
         clock.timer(Duration::from_millis(50)).await;
     }
     clock.timer(Duration::from_millis(300)).await;
@@ -86,6 +118,12 @@ fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
             for step in steps {
                 match step {
                     Step::Press(keys) => press(keys, &clock).await,
+                    Step::Click(field) => {
+                        let scale = page
+                            .update(cx, |_, window, _| window.scale_factor())
+                            .expect("an open window");
+                        click(*field, scale, &clock).await;
+                    }
                     Step::GoTo(field) => {
                         let _ = page.update(cx, |page, window, cx| {
                             window.activate_window();
@@ -203,4 +241,24 @@ fn a_syllable_left_behind_is_not_written_in_the_next_field() {
         &[Step::Press(b"\x15TO"), Step::GoTo(2), Step::Press(b"FH ")],
     );
     assert_eq!(text, "로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_syllable_left_by_a_click_stays_once() {
+    let steps = &[
+        Step::Press(b"\x15TO"),
+        Step::Click(2),
+        Step::Press(b"FH "),
+        Step::Click(0),
+        Step::Press(b"\x23FH "),
+    ];
+    assert_eq!(typed_into(0, steps), "새로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_syllable_left_by_a_click_is_not_written_where_the_owner_clicked() {
+    let steps = &[Step::Press(b"\x15TO"), Step::Click(2), Step::Press(b"FH ")];
+    assert_eq!(typed_into(2, steps), "로 ");
 }

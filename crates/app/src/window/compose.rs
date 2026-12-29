@@ -1,5 +1,6 @@
 //! The letter an input method is still composing, such as a Korean syllable: none is left behind
-//! in a field the owner left.
+//! in a field the owner left. That field keeps it as it stands, and the input method of Windows may
+//! finish the same letter only later, so it is not written again where the owner went.
 
 use gpui::App;
 use gpui::Global;
@@ -11,16 +12,28 @@ pub(crate) struct Forgetting(pub(crate) fn(&Window));
 
 impl Global for Forgetting {}
 
+#[derive(Default)]
+struct Kept(Option<String>);
+
+impl Global for Kept {}
+
 pub(crate) fn install(cx: &mut App) {
     cx.set_global(Forgetting(from_os));
 }
 
-/// Has the input method of `window` forget the letter it composes, for a field that keeps the
-/// letter as it stands.
-pub(crate) fn forget(window: &Window, cx: &App) {
+/// Has the input method of `window` forget the letter it composes, for a field that keeps it as
+/// `text`.
+pub(crate) fn forget(text: String, window: &Window, cx: &mut App) {
+    cx.default_global::<Kept>().0 = Some(text);
     if let Some(forgetting) = cx.try_global::<Forgetting>() {
         (forgetting.0)(window);
     }
+}
+
+/// Whether `text` from the input method is the letter a field already kept, come late. Any text
+/// ends the wait for it.
+pub(crate) fn came_late(text: &str, cx: &mut App) -> bool {
+    !text.is_empty() && cx.default_global::<Kept>().0.take().as_deref() == Some(text)
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

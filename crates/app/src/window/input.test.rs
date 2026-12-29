@@ -860,6 +860,43 @@ fn a_field_left_in_the_middle_of_a_syllable_keeps_it_and_answers_every_key_again
 }
 
 #[gpui::test]
+fn a_syllable_finished_only_after_the_owner_left_is_not_written_where_they_went(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = cx.add_window_view(|_, cx| Fields {
+        password: Some(cx.new(|cx| TextInput::new("", cx))),
+        name: cx.new(|cx| TextInput::new("", cx)),
+    });
+    let (next, name) = view.read_with(cx, |view, _| {
+        (view.password.clone().expect("a field"), view.name.clone())
+    });
+    let writes = |finished: &str, cx: &mut gpui::VisualTestContext| {
+        next.update_in(cx, |input, window, cx| {
+            input.replace_text_in_range(None, finished, window, cx);
+        });
+    };
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&name.focus_handle(cx), cx);
+    });
+    cx.run_until_parked();
+    name.update_in(cx, |input, window, cx| {
+        input.replace_and_mark_text_in_range(None, "새", None, window, cx);
+    });
+    cx.update(|window, cx| window.focus(&next.focus_handle(cx), cx));
+    cx.run_until_parked();
+
+    writes("새", cx);
+    assert_eq!((text(&name, cx), text(&next, cx)), ("새".into(), "".into()));
+    writes("새", cx);
+    assert_eq!(
+        text(&next, cx),
+        "새",
+        "the same syllable typed there counts"
+    );
+}
+
+#[gpui::test]
 fn only_a_password_field_asks_for_no_input_method_yet_takes_the_keys(cx: &mut TestAppContext) {
     for (masked, composes) in [(false, true), (true, false)] {
         let (view, cx) = cx.add_window_view(|window, cx| {
