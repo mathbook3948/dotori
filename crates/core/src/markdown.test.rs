@@ -1,3 +1,6 @@
+use std::time::Duration;
+use std::time::Instant;
+
 use super::*;
 
 const BYTES: Measure = Measure {
@@ -816,9 +819,16 @@ fn a_host_with_letters_that_pass_for_latin_ones_is_no_link() {
 
 #[test]
 fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
-    const TIMES: usize = 100_000;
-    let started = std::time::Instant::now();
-    for (head, again) in [
+    const SHORT: usize = 2_000;
+    const LONGER: usize = 8;
+    let time = |line: &str| {
+        let started = Instant::now();
+        words(line);
+        started.elapsed()
+    };
+    let nested =
+        |times: usize| format!("{}://{}", "[".repeat(times), "](https://a.b)".repeat(times));
+    let repeated = [
         ("https://a.b/", ")"),
         ("", "["),
         ("[a](b)", "["),
@@ -827,15 +837,26 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
         ("", "https://a:x/"),
         ("", "http://a가"),
         ("", "[https://a.b"),
-    ] {
-        words(&format!("{head}{}", again.repeat(TIMES)));
+    ]
+    .map(|(head, again)| {
+        [SHORT, SHORT * LONGER].map(|times| format!("{head}{}", again.repeat(times)))
+    });
+    for [short, long] in repeated
+        .into_iter()
+        .chain([[nested(SHORT), nested(SHORT * LONGER)]])
+    {
+        let (mut quickest_short, mut quickest_long) = (Duration::MAX, Duration::MAX);
+        for _ in 0..3 {
+            quickest_short = quickest_short.min(time(&short));
+            quickest_long = quickest_long.min(time(&long));
+        }
+        let grew = quickest_long.as_secs_f64() / quickest_short.as_secs_f64();
+        assert!(
+            grew < 3.0 * LONGER as f64,
+            "a line {LONGER} times as long took {grew:.1} times as long: {}",
+            &short.chars().take(30).collect::<String>()
+        );
     }
-    words(&format!(
-        "{}://{}",
-        "[".repeat(TIMES),
-        "](https://a.b)".repeat(TIMES)
-    ));
-    assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
 
 #[test]
