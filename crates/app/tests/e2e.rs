@@ -31,6 +31,8 @@ use support::home::home;
 use support::home::instructions;
 use support::home::keep;
 use support::home::part;
+#[cfg(unix)]
+use support::home::record_held;
 use support::home::recorded;
 use support::home::routines_named;
 use support::home::settings;
@@ -1421,7 +1423,18 @@ async fn a_card_waits_on_the_pc_that_runs_the_main_session_next() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
-    let first = home("cards-quit");
+    a_card_outlives_its_pc("cards-quit", None).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_goes_on_also_when_the_next_pc_stores_its_record_late() {
+    a_card_outlives_its_pc("cards-late", Some(Duration::from_millis(2500))).await;
+}
+
+#[cfg(unix)]
+async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>) {
+    let first = home(name);
     let model = model::start(Script {
         think: Duration::from_millis(50),
         ..Script::default()
@@ -1436,7 +1449,7 @@ async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
     };
     let mut window = Window::open(&first).await;
     window.greeted().await;
-    let later = home("cards-quit-later");
+    let later = home(&format!("{name}-later"));
     let _later_running = Running {
         daemon: daemon(&later),
         home: later.clone(),
@@ -1476,6 +1489,13 @@ async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
     window.say("할 일 루틴 만들어 줘").await;
     let card = window.asked_to_set_up("할 일").await;
     assert_eq!(there.asked_to_set_up("할 일").await, card);
+    if let Some(after) = stored_after {
+        let held = record_held(&later);
+        tokio::spawn(async move {
+            time::sleep(after).await;
+            drop(held);
+        });
+    }
     signal(&running, "-TERM");
     running.daemon.wait().await.expect("ended");
     until("the main session moves", || holds_main(&later)).await;
