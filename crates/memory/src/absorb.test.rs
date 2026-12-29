@@ -769,3 +769,167 @@ async fn a_round_that_finds_most_facts_not_worth_keeping_ends_only_a_few() {
     }
     assert_eq!(holding(), 8, "a third of the twelve ended");
 }
+
+async fn parted(name: &str) -> (Arc<Memory>, String, Vec<FoundFact>) {
+    let config = config();
+    record(
+        &config,
+        &[
+            ("heard", Some("owner"), Some("커피는 아이스, 차는 2잔만")),
+            ("heard", Some("owner"), Some("차는 보리차가 좋아")),
+        ],
+    );
+    let memory = memory(config);
+    let mut both = fact("커피는 아이스로 마시고 차는 하루 2잔만 마신다", "r0001");
+    both.source = FactSource::Told;
+    both.mentions = vec![EntityName {
+        kind: String::from("thing"),
+        name: String::from("차"),
+    }];
+    let whole = memory.add_fact(both).await.expect(name);
+    memory
+        .tidy_facts(1, vec![whole.clone()], parting(&whole))
+        .await
+        .expect("parted");
+    let mut parts = memory.latest_facts(10).expect("listed");
+    parts.sort_by(|a, b| b.text.cmp(&a.text));
+    (memory, whole, parts)
+}
+
+fn parting(whole: &str) -> Tidying {
+    Tidying {
+        partings: vec![Parting {
+            id: whole.to_owned(),
+            was: String::from("커피는 아이스로 마시고 차는 하루 2잔만 마신다"),
+            parts: vec![
+                String::from("커피는 아이스로 마신다"),
+                String::from("차는 하루 2잔만 마신다"),
+            ],
+        }],
+        ..Tidying::default()
+    }
+}
+
+#[tokio::test]
+async fn a_fact_put_in_parts_ends_for_facts_that_rest_on_the_same_words() {
+    let (memory, whole, parts) = parted("added").await;
+
+    assert_eq!(
+        texts(&parts),
+        ["커피는 아이스로 마신다", "차는 하루 2잔만 마신다"]
+    );
+    for part in &parts {
+        assert_eq!(part.evidence, ["r0001"]);
+        assert_eq!(part.source, FactSource::Told);
+        assert_eq!(part.valid_from_ms, 1_000);
+        assert_eq!(part.valid_to_ms, None);
+    }
+    assert_eq!(parts[0].about, ["커피"]);
+    assert_eq!(parts[1].about, ["커피"], "none named, so about the same");
+    let old = memory.facts(std::slice::from_ref(&whole)).expect("read");
+    assert!(old[0].valid_to_ms.is_some());
+    assert_eq!(
+        memory.untidied_fact(1).await.expect("read").map(|f| f.text),
+        memory
+            .untidied_fact(1)
+            .await
+            .expect("read")
+            .filter(|f| parts.contains(f))
+            .map(|f| f.text),
+        "its parts are compared next"
+    );
+    assert!(memory.untidied_fact(1).await.expect("read").is_some());
+    let detail = memory
+        .fact_detail(&parts[0].id)
+        .expect("read")
+        .expect("there");
+    assert!(detail.absorbed.is_empty());
+    assert_eq!(detail.previous.len(), 1);
+    assert_eq!(detail.previous[0].fact.id, whole);
+    assert!(detail.previous[0].by_tidying);
+    let found = memory.search_facts_by_words("아이스", 10).expect("found");
+    assert_eq!(texts(&found.facts), ["커피는 아이스로 마신다"]);
+}
+
+#[tokio::test]
+async fn a_part_is_not_parted_and_a_fact_whose_text_changed_stays_whole() {
+    let (memory, _, parts) = parted("added").await;
+    let part = Parting {
+        id: parts[0].id.clone(),
+        was: parts[0].text.clone(),
+        parts: vec![
+            String::from("커피를 마신다"),
+            String::from("아이스를 마신다"),
+        ],
+    };
+    let changed = Parting {
+        was: String::from("다른 글"),
+        ..part.clone()
+    };
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                partings: vec![part, changed],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+    assert_eq!(memory.latest_facts(10).expect("listed").len(), 2);
+}
+
+#[tokio::test]
+async fn a_fact_put_back_together_takes_the_place_of_its_parts_and_stays_whole() {
+    let (memory, whole, parts) = parted("added").await;
+    let barley = memory
+        .add_fact(fact("차는 하루 2잔까지 마신다", "r0002"))
+        .await
+        .expect("added");
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                merges: vec![(parts[1].id.clone(), vec![barley.clone()])],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("absorbed");
+
+    assert!(memory.split_fact(&whole).expect("split"));
+
+    assert_eq!(
+        texts(&memory.latest_facts(10).expect("listed")),
+        ["커피는 아이스로 마시고 차는 하루 2잔만 마신다"]
+    );
+    let detail = memory.fact_detail(&whole).expect("read").expect("there");
+    assert_eq!(detail.fact.valid_to_ms, None);
+    assert_eq!(texts(&detail.absorbed), ["차는 하루 2잔까지 마신다"]);
+    assert_eq!(detail.next, None);
+    memory
+        .tidy_facts(2, Vec::new(), parting(&whole))
+        .await
+        .expect("tidied");
+    assert_eq!(
+        memory.latest_facts(10).expect("listed").len(),
+        1,
+        "the owner put it back, so it is not parted again"
+    );
+    assert!(memory.split_fact(&barley).expect("split"));
+    assert_eq!(memory.latest_facts(10).expect("listed").len(), 2);
+}
+
+#[tokio::test]
+async fn erasing_a_part_erases_the_whole_text_and_leaves_the_other_part() {
+    let (memory, whole, parts) = parted("added").await;
+
+    assert!(memory.erase_fact(&parts[0].id).expect("erased"));
+
+    assert_eq!(memory.facts(&[whole]).expect("read"), []);
+    let left = memory.latest_facts(10).expect("listed");
+    assert_eq!(texts(&left), ["차는 하루 2잔만 마신다"]);
+    assert_eq!(left[0].evidence, ["r0001"]);
+}

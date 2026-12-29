@@ -2,7 +2,9 @@
 //! that hold only until a set time, ended once it passes. The fact kept absorbs the others: they
 //! end, and it shows them and rests on their records too, which are read through what it
 //! absorbed and never copied. A fact tidying ended is replaced as extraction replaces one, with a
-//! link that says tidying made it. A fact that holds until a set time carries it in `ends_ms`.
+//! link that says tidying made it. A fact that says several things ends for new facts, its parts,
+//! that say one each: each absorbs it, by a link marked `part`, and rests on its records by
+//! itself too, so erasing one part leaves the others. A fact that holds until a set time carries it in `ends_ms`.
 //! Splitting one off, or keeping one that passed, undoes exactly any of these, so a wrong tidy
 //! costs nothing to take back. Two facts split apart are kept apart from then on, and a fact kept
 //! is marked `lasting` and never given an end again. Facts carry in `tidied` the round of
@@ -16,7 +18,10 @@ use rhizodb::WriteTransaction;
 
 use super::Memory;
 use super::Redo;
+use super::alias;
+use super::analyzer::Analyzer;
 use super::facts::FoundFact;
+use super::facts::new_id;
 use super::facts::now_ms;
 use super::graph;
 use super::graph::fail;
@@ -35,6 +40,17 @@ pub struct Tidying {
     pub passes: Vec<(String, i64)>,
     /// The facts not worth keeping, which end now unless the owner asked to remember them.
     pub lapses: Vec<String>,
+    /// The facts that say several things, each to be put in parts.
+    pub partings: Vec<Parting>,
+}
+
+/// A fact that says several things, and what each of its parts says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parting {
+    pub id: String,
+    /// The text the parts were written from. A fact that no longer reads so stays whole.
+    pub was: String,
+    pub parts: Vec<String>,
 }
 
 impl Memory {
@@ -127,17 +143,23 @@ impl Memory {
     /// the owner kept, or one that would pass before it became true, gets no end. Neither does one
     /// that lapses when the owner asked to remember it or a fact it absorbed, or when the round already ended a third of the
     /// extracted facts it compared: a model that finds so many not worth keeping misjudges them.
-    /// [`Self::end_passed_facts`] ends a fact once its time passes.
+    /// [`Self::end_passed_facts`] ends a fact once its time passes. A fact in `partings` ends for
+    /// its parts, which hold as long as it did and are about what they name of what it was about.
+    /// One that is a part itself, or that the owner put back together, stays whole.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
         tidied: Vec<String>,
         tidying: Tidying,
     ) -> Result<(), String> {
+        if self.config.read_only {
+            return Err(String::from("memory is only read here"));
+        }
         let memory = Arc::clone(self);
+        let parted = !tidying.partings.is_empty();
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            let graph = memory.writable(&mut state)?;
+            let (graph, analyzer) = memory.writer(&mut state)?;
             let mut tx = graph.begin_write()?;
             let at = now_ms();
             for (keep, absorbed) in &tidying.merges {
@@ -162,6 +184,9 @@ impl Memory {
             for id in &tidying.lapses {
                 lapse(&mut tx, id, round, at)?;
             }
+            for parting in &tidying.partings {
+                part(&mut tx, analyzer, parting, at)?;
+            }
             tx.execute(
                 "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = $round",
                 &Parameters::from([
@@ -173,7 +198,11 @@ impl Memory {
             tx.commit().map_err(fail)
         })
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())??;
+        if parted {
+            self.wake_fill.notify_one();
+        }
+        Ok(())
     }
 
     /// Ends every fact still holding whose time passed by `now`, at that time. Says whether
@@ -208,6 +237,7 @@ impl Memory {
 
     /// Takes the fact `id` back out of the fact that absorbed it, or that tidying ended it for,
     /// or keeps it holding after its time passed: it holds again, with what it absorbed itself.
+    /// A fact that was put in parts takes the place of all of them.
     /// Says whether there was one. On a PC that does not write the graph, the split goes to the
     /// PC that does, and comes back with its graph.
     pub fn split_fact(&self, id: &str) -> Result<bool, String> {
@@ -279,13 +309,23 @@ pub(crate) const TAKERS: &str = "MATCH (k:Fact)-[:ABSORBS]->(:Fact {id: $id}) RE
      RETURN k.id";
 
 /// Takes the fact `id` back out of the fact `keep` if `keep` absorbed it or tidying ended it for
-/// `keep`, and keeps the two apart from then on.
+/// `keep`, and keeps the two apart from then on. When `keep` is a part of `id`, `id` takes the
+/// place of all its parts instead.
 pub(crate) fn keep_apart(
     tx: &mut WriteTransaction<'_>,
     keep: &str,
     id: &str,
 ) -> Result<(), String> {
     let pair = Parameters::from([("keep", keep), ("id", id)]);
+    let parted = tx
+        .execute(
+            "MATCH (k:Fact {id: $keep})-[:ABSORBS {part: true}]->(a:Fact {id: $id}) RETURN k.id",
+            &pair,
+        )
+        .map_err(fail)?;
+    if !parted.rows().is_empty() {
+        return put_together(tx, id);
+    }
     for query in [
         "MATCH (k:Fact {id: $keep})-[link:ABSORBS]->(a:Fact {id: $id}) \
          DELETE link SET a.valid_to_ms = NULL, a.tidied = k.tidied",
@@ -322,6 +362,121 @@ fn absorb(tx: &mut WriteTransaction<'_>, keep: &str, id: &str, at: i64) -> Resul
         ]),
     )
     .map_err(fail)?;
+    Ok(())
+}
+
+fn part(
+    tx: &mut WriteTransaction<'_>,
+    analyzer: &Analyzer,
+    parting: &Parting,
+    at: i64,
+) -> Result<(), String> {
+    let whole = Parameters::from([("id", parting.id.as_str()), ("was", parting.was.as_str())]);
+    let parts = tx
+        .execute(
+            "MATCH (f:Fact {id: $id, text: $was}) WHERE f.valid_to_ms IS NULL \
+             AND f.whole IS NULL AND NOT EXISTS { MATCH (f)-[:ABSORBS {part: true}]->(:Fact) } \
+             RETURN f.id",
+            &whole,
+        )
+        .map_err(fail)?;
+    if parts.rows().is_empty() || parting.parts.len() < 2 {
+        return Ok(());
+    }
+    let named = tx
+        .execute(
+            "MATCH (:Fact {id: $id})-[link:ABOUT|MENTIONS]->(e:Entity) \
+             OPTIONAL MATCH (a:Alias)-[:ALIAS_OF*1..]->(e) \
+             RETURN type(link), e.id, link.via, e.name, collect(a.name)",
+            &Parameters::from([("id", parting.id.as_str())]),
+        )
+        .map_err(fail)?;
+    let links: Vec<Link> = named
+        .rows()
+        .iter()
+        .filter_map(|row| Link::of(row))
+        .collect();
+    for text in &parting.parts {
+        let id = new_id();
+        let pair = Parameters::from([
+            ("id", Value::from(id.as_str())),
+            ("whole", Value::from(parting.id.as_str())),
+            ("text", Value::from(text.as_str())),
+            ("words", Value::from(analyzer.terms(text).join(" "))),
+        ]);
+        for query in [
+            "MATCH (w:Fact {id: $whole}) INSERT (:Fact {id: $id, text: $text, words: $words, \
+             valid_from_ms: w.valid_from_ms, source: w.source, created_ms: w.created_ms, \
+             style: w.style, ends_ms: w.ends_ms, lasting: w.lasting})\
+             -[:ABSORBS {part: true}]->(w)",
+            "MATCH (w:Fact {id: $whole})-[:ABSORBS*0..]->(:Fact)-[:EVIDENCE]->(r:Record) \
+             WITH DISTINCT r MATCH (f:Fact {id: $id}) INSERT (f)-[:EVIDENCE]->(r)",
+        ] {
+            tx.execute(query, &pair).map_err(fail)?;
+        }
+        let says_about = links.iter().any(|link| link.about && link.named_in(text));
+        for link in links
+            .iter()
+            .filter(|link| link.named_in(text) || (link.about && !says_about))
+        {
+            let naming = if link.about { "ABOUT" } else { "MENTIONS" };
+            alias::link(tx, naming, &id, &link.entity, link.via.as_deref())?;
+        }
+    }
+    tx.execute(
+        "MATCH (f:Fact {id: $id}) SET f.valid_to_ms = $at",
+        &Parameters::from([
+            ("id", Value::from(parting.id.as_str())),
+            ("at", Value::from(at)),
+        ]),
+    )
+    .map_err(fail)?;
+    Ok(())
+}
+
+struct Link {
+    about: bool,
+    entity: String,
+    via: Option<String>,
+    names: Vec<String>,
+}
+
+impl Link {
+    fn of(row: &[Value]) -> Option<Self> {
+        let mut names = match &row[4] {
+            Value::List(names) => names.iter().filter_map(graph::text).collect(),
+            _ => Vec::new(),
+        };
+        names.push(graph::text(&row[3])?);
+        Some(Self {
+            about: graph::text(&row[0])? == "ABOUT",
+            entity: graph::text(&row[1])?,
+            via: graph::text(&row[2]),
+            names: names.iter().map(|name| name.to_lowercase()).collect(),
+        })
+    }
+
+    fn named_in(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        self.names.iter().any(|name| text.contains(name))
+    }
+}
+
+fn put_together(tx: &mut WriteTransaction<'_>, id: &str) -> Result<(), String> {
+    let whole = Parameters::from([("id", id)]);
+    for query in [
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact)-[:ABSORBS]->(a:Fact) \
+         WHERE a.id <> $id INSERT (w)-[:ABSORBS]->(a)",
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact)-[link:SUPERSEDES]->(o:Fact) \
+         INSERT (w)-[:SUPERSEDES {tidying: link.tidying}]->(o)",
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact)-[:APART]-(o:Fact) \
+         INSERT (w)-[:APART]->(o)",
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact) \
+         SET w.valid_to_ms = NULL, w.whole = true, w.tidied = p.tidied",
+        "MATCH (:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact) DETACH DELETE p",
+    ] {
+        tx.execute(query, &whole).map_err(fail)?;
+    }
     Ok(())
 }
 

@@ -107,6 +107,7 @@ fn a_newer_fact_ends_the_older_one_it_changed() {
             changes: vec![pair("id3", "id1")],
             passes: Vec::new(),
             lapses: Vec::new(),
+            partings: Vec::new(),
         }
     );
 }
@@ -140,6 +141,7 @@ fn a_change_is_dropped_when_backwards_split_apart_about_others_or_named_twice() 
             changes: vec![pair("id6", "id3")],
             passes: Vec::new(),
             lapses: Vec::new(),
+            partings: Vec::new(),
         }
     );
 }
@@ -359,6 +361,75 @@ fn only_the_fact_compared_lapses_and_only_when_its_scope_is_not_kept() {
         r#"{"merges": [{"keep": "f3", "same": ["f1"]}], "scope": "task"}"#,
     ] {
         assert!(lapses(kept).is_empty(), "{kept}");
+    }
+}
+
+#[test]
+fn a_fact_that_says_several_things_is_put_in_parts_and_nothing_else_happens() {
+    let mut shown = shown(6);
+    shown[0].fact.text = String::from("노트북 A는 집용, B는 가게용이고 가게 문은 9시에 연다");
+    shown[0].fact.about = vec![String::from("노트북 A")];
+    let decided = |parts: serde_json::Value, more: serde_json::Value| {
+        let mut answer = json!({ "parts": parts, "scope": "task" });
+        for (key, value) in more.as_object().expect("an object") {
+            answer[key] = value.clone();
+        }
+        decide(&answer.to_string(), &shown, &[], &TimeZone::UTC).expect("read")
+    };
+    let parts = json!([
+        "노트북 A는 집용이다",
+        "노트북 B는 가게용이다",
+        "가게 문은 9시에 연다"
+    ]);
+
+    let tidying = decided(
+        parts.clone(),
+        json!({ "merges": [{ "keep": "f1", "same": ["f2"] }] }),
+    );
+    assert_eq!(
+        tidying,
+        Tidying {
+            partings: vec![Parting {
+                id: String::from("id1"),
+                was: shown[0].fact.text.clone(),
+                parts: vec![
+                    String::from("노트북 A는 집용이다"),
+                    String::from("노트북 B는 가게용이다"),
+                    String::from("가게 문은 9시에 연다"),
+                ],
+            }],
+            ..Tidying::default()
+        }
+    );
+    let taken = decided(
+        parts,
+        json!({ "merges": [{ "keep": "f2", "same": ["f1"] }] }),
+    );
+    assert!(taken.partings.is_empty());
+    assert_eq!(taken.merges.len(), 1);
+}
+
+#[test]
+fn parts_that_lose_or_add_something_leave_the_fact_whole() {
+    let mut shown = shown(1);
+    shown[0].fact.text = String::from("노트북 A는 집용이고 가게 문은 9시에 연다");
+    shown[0].fact.about = vec![String::from("노트북 A")];
+    for parts in [
+        json!([]),
+        json!(["노트북 A는 집용이고 가게 문은 9시에 연다"]),
+        json!(["노트북 A는 집용이다", "가게 문은 아침에 연다"]),
+        json!(["노트북 A는 집용이다", "가게 문은 9시 30분에 연다"]),
+        json!(["그것은 집용이다", "가게 문은 9시에 연다"]),
+        json!(["노트북 A, 가게 문 9시", "노트북 A, 가게 문 9시"]),
+        json!(["노트북 A는 집용이다, 9시", ""]),
+        json!(["노트북 A는 집용이다, 9시", "가".repeat(MAX_LENGTH + 1)]),
+    ] {
+        let answer = json!({ "parts": parts }).to_string();
+        assert_eq!(
+            decide(&answer, &shown, &[], &TimeZone::UTC).expect("read"),
+            Tidying::default(),
+            "{answer}"
+        );
     }
 }
 

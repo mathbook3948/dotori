@@ -518,15 +518,17 @@ impl Memory {
             .collect();
         let previous = related(
             graph,
-            "MATCH (:Fact {id: $id})-[link:SUPERSEDES]->(p:Fact) \
-             RETURN p.id, coalesce(link.tidying, false) \
+            "MATCH (:Fact {id: $id})-[link:SUPERSEDES|ABSORBS]->(p:Fact) \
+             WHERE type(link) = 'SUPERSEDES' OR link.part = true \
+             RETURN p.id, coalesce(link.tidying, link.part, false) \
              ORDER BY p.valid_from_ms DESC, p.id DESC",
             id,
         )?;
         let next = related(
             graph,
-            "MATCH (n:Fact)-[link:SUPERSEDES]->(:Fact {id: $id}) \
-             RETURN n.id, coalesce(link.tidying, false)",
+            "MATCH (n:Fact)-[link:SUPERSEDES|ABSORBS]->(:Fact {id: $id}) \
+             WHERE type(link) = 'SUPERSEDES' OR link.part = true \
+             RETURN n.id, coalesce(link.tidying, link.part, false)",
             id,
         )?
         .into_iter()
@@ -539,7 +541,7 @@ impl Memory {
             .rows()
             .is_empty();
         let absorbed = graph::ids(&graph.execute(
-            "MATCH (:Fact {id: $id})-[:ABSORBS]->(a:Fact) \
+            "MATCH (:Fact {id: $id})-[link:ABSORBS]->(a:Fact) WHERE link.part IS NULL \
              RETURN a.id ORDER BY a.created_ms DESC, a.id DESC",
             &Parameters::from([("id", id)]),
         )?)?;
