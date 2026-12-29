@@ -83,6 +83,23 @@ fn a_direct_line_wins_over_a_way_through_another_pc() {
 }
 
 #[test]
+fn a_line_whose_pc_says_it_has_none_leads_only_where_no_other_line_does() {
+    let mut routes = Routes::default();
+    routes.heard(lines("a", 1, &["one", "b"]));
+    routes.heard(lines("b", 1, &["a"]));
+    assert_eq!(
+        routes.reached("one", &own(&["a", "b"])),
+        by(&[("a", "a"), ("b", "a")])
+    );
+
+    routes.heard(lines("a", 2, &["one"]));
+    assert_eq!(
+        routes.reached("one", &own(&["a", "b"])),
+        by(&[("a", "a"), ("b", "b")])
+    );
+}
+
+#[test]
 fn a_message_is_taken_once_and_forgotten_only_after_many_others() {
     let mut routes = Routes::default();
 

@@ -3,16 +3,27 @@
 //! goes to whichever PC runs the main session then, this one included.
 //!
 //! A job for another PC's provider goes to that PC in two steps. This PC offers it; that PC says
-//! it is ready, or why not; this PC says go, and only then does that PC start it. Each side gives
-//! up after a wait on its own clock: this PC records the job failed when no answer comes, and
-//! that PC records it dropped when no go comes. So a job this PC failed never starts there, and
-//! a job that never starts never stays open. That PC waits for the go longer than this PC waits
-//! for the ready, so a go sent just before this PC would have given up still finds the job.
+//! it is ready, or why not; this PC says go, and only then does that PC start it. Any of these
+//! words may be lost with the line that carried it, so this PC says its word again until that PC
+//! answers it, and that PC answers a word it hears again as it did the first time, starting the
+//! job once. That PC may also not know yet which PC runs the main session, as while the PCs link
+//! again, so its refusal for that reason is final only once the offer has had its wait. Each side gives up after a wait on its own clock: this PC records the job failed
+//! when no answer to the offer comes, and that PC records it dropped when no go comes. So a job
+//! this PC failed never starts there, and a job that never starts never stays open. That PC waits
+//! for the go longer than this PC waits for the ready, so a go sent just before this PC would
+//! have given up still finds the job. This PC says go for as long as that PC is one of the
+//! owner's: a PC that was off meanwhile either recorded how the job ended or, having started again
+//! without it, refuses the go, and only that refusal ends the job. So that PC never forgets that
+//! it took an offer, and keeps no more of it than that. A PC that runs a dotori from before words were said again
+//! is told each word once.
 //!
 //! A stop for a job on another PC waits for that PC's answer, so a stop nobody took never counts
 //! as one that worked.
 
 use std::collections::HashMap;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -26,6 +37,7 @@ use std::time::SystemTime;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_core::BoxFuture;
+use dotori_core::clock::now_ms;
 use dotori_core::conversation::Entry;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
@@ -67,13 +79,31 @@ const READY: &str = "delegate_ready";
 const REFUSED: &str = "delegate_refused";
 const GO: &str = "delegate_go";
 const WITHDRAWN: &str = "delegate_withdrawn";
+const TAKEN: &str = "delegate_taken";
 const STOP: &str = "delegate_stop";
 const STOP_ANSWERED: &str = "delegate_stop_answered";
+const WORDS: [&str; 8] = [
+    OFFER,
+    READY,
+    REFUSED,
+    GO,
+    WITHDRAWN,
+    TAKEN,
+    STOP,
+    STOP_ANSWERED,
+];
+const FOR_NOW: &str = "for_now";
+const SAY_AGAIN: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(1);
 const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(10);
+const STARTED_AGAIN: &str = "dotori started again there, so the job is not running. What it may \
+    have done until then stands. Check that before you start it again.";
+const TAKEN_AWAY: &str = "the PC it was handed to is no longer one of the owner's PCs, and it \
+    never said whether it started the job. What it may have done stands. Check that before you \
+    start it again.";
 const STOPPED_ON_REQUEST: &str = "stopped on request before it finished";
 
 /// How a request to stop a job went.
@@ -103,6 +133,33 @@ enum LocalStop {
 
 type StopAnswer = (String, LocalStop);
 
+struct Asked {
+    pc: String,
+    spec: SubSessionSpec,
+    went: bool,
+    refused: Option<String>,
+}
+
+struct Offered {
+    said: u64,
+    waiting: Option<SubSessionSpec>,
+}
+
+impl Offered {
+    fn new(spec: SubSessionSpec) -> Self {
+        Self {
+            said: said(&spec),
+            waiting: Some(spec),
+        }
+    }
+}
+
+fn said(spec: &SubSessionSpec) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    spec_json(spec).to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
 struct Run {
     id: u64,
     spec: SubSessionSpec,
@@ -120,8 +177,9 @@ pub(crate) struct Handoff {
     current: Mutex<Option<Returns>>,
     peers: OnceLock<(Linked, Arc<dyn RecordStore>)>,
     quitting: AtomicBool,
-    asked: Mutex<HashMap<u64, (String, SubSessionSpec)>>,
-    offered: Mutex<HashMap<(String, u64), SubSessionSpec>>,
+    asks: AtomicU64,
+    asked: Mutex<HashMap<u64, Asked>>,
+    offered: Mutex<HashMap<(String, u64), Offered>>,
     remote: Mutex<HashMap<String, String>>,
     stops: Mutex<HashMap<u64, mpsc::UnboundedSender<StopAnswer>>>,
     delegated: Arc<Delegated>,
@@ -132,6 +190,7 @@ impl Handoff {
     pub(crate) fn new(delegated: Arc<Delegated>) -> Self {
         Self {
             delegated,
+            asks: AtomicU64::new(now_ms().cast_unsigned()),
             ..Self::default()
         }
     }
@@ -266,38 +325,43 @@ impl Handoff {
                 return LocalStop::Ending;
             }
         }
-        let withdrawn = {
-            let mut asked = self.asked.lock().expect("unpoisoned");
-            let ask = asked
+        let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
+        let ask = {
+            let asked = self.asked.lock().expect("unpoisoned");
+            asked
                 .iter()
-                .find(|(_, (_, spec))| spec.card_id() == job)
-                .map(|(ask, _)| *ask);
-            ask.and_then(|ask| asked.remove(&ask).map(|asked| (ask, asked)))
+                .find(|(_, asked)| !asked.went && asked.spec.card_id() == job)
+                .map(|(ask, _)| *ask)
         };
-        if let Some((ask, (key, spec))) = withdrawn {
-            if let Some((linked, _)) = self.peers.get() {
-                linked
-                    .hub
-                    .send(&key, json!({ "kind": WITHDRAWN, "ask": ask }));
-            }
-            let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
-            self.start(spec, Arc::new(Ended(stopped)));
+        if let Some(asked) = ask.and_then(|ask| self.withdraw(ask)) {
+            self.start(asked.spec, Arc::new(Ended(stopped)));
             return LocalStop::Stopping;
         }
         let offered = {
             let mut offered = self.offered.lock().expect("unpoisoned");
-            let key = offered
-                .iter()
-                .find(|(_, spec)| spec.card_id() == job)
-                .map(|(key, _)| key.clone());
-            key.and_then(|key| offered.remove(&key))
+            offered
+                .values_mut()
+                .find(|offered| {
+                    let waiting = offered.waiting.as_ref();
+                    waiting.is_some_and(|spec| spec.card_id() == job)
+                })
+                .and_then(|offered| offered.waiting.take())
         };
         if let Some(spec) = offered {
-            let stopped = SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST));
             self.start(spec, Arc::new(Ended(stopped)));
             return LocalStop::Stopping;
         }
         LocalStop::Absent
+    }
+
+    fn still_runs(&self, job: &str) -> bool {
+        let here = self.running().iter().any(|spec| spec.card_id() == job);
+        let handed = {
+            let asked = self.asked.lock().expect("unpoisoned");
+            asked.values().any(|asked| asked.spec.card_id() == job)
+        };
+        let shown = self.delegated.now(job);
+        here || handed || shown.is_some_and(|now| now.ended.is_none())
     }
 
     fn done(&self, id: u64) {
@@ -372,6 +436,20 @@ impl Handoff {
         }
     }
 
+    fn ended_there(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+        self.remote
+            .lock()
+            .expect("unpoisoned")
+            .remove(spec.card_id());
+        self.asked
+            .lock()
+            .expect("unpoisoned")
+            .retain(|_, asked| asked.spec != *spec);
+        if spec.job.is_none() || spec.session.is_some() {
+            self.delegated.settled(spec, outcome);
+        }
+    }
+
     /// Shows a result another PC recorded to the agent running the main session, here or on the
     /// PC that runs it now, for a while.
     pub(crate) async fn show(
@@ -380,13 +458,7 @@ impl Handoff {
         outcome: SubSessionOutcome,
         session: Option<String>,
     ) {
-        self.remote
-            .lock()
-            .expect("unpoisoned")
-            .remove(spec.card_id());
-        if spec.job.is_none() || spec.session.is_some() {
-            self.delegated.settled(&spec, &outcome);
-        }
+        self.ended_there(&spec, &outcome);
         for _ in 0..FORWARD_TRIES {
             if let Some(returns) = self.current() {
                 match returns
@@ -439,6 +511,14 @@ impl Handoff {
                     }
                     continue;
                 }
+                Entry::SubSessionReturned {
+                    spec,
+                    outcome,
+                    session,
+                } => {
+                    self.show_recorded(spec, outcome, session).await;
+                    continue;
+                }
                 _ => continue,
             };
             while self
@@ -456,6 +536,31 @@ impl Handoff {
                 }
                 time::sleep(RETRY).await;
             }
+        }
+    }
+
+    async fn show_recorded(
+        &self,
+        spec: SubSessionSpec,
+        outcome: SubSessionOutcome,
+        session: Option<String>,
+    ) {
+        while self
+            .peers
+            .get()
+            .is_some_and(|(linked, _)| linked.runs_main())
+        {
+            if let Some(returns) = self.current() {
+                let delivered = returns
+                    .deliver(spec.clone(), outcome.clone(), session.clone(), false)
+                    .await;
+                match delivered {
+                    Delivered::Taken => return self.ended_there(&spec, &outcome),
+                    Delivered::NotOpen => return,
+                    Delivered::Gone => {}
+                }
+            }
+            time::sleep(RETRY).await;
         }
     }
 
@@ -512,41 +617,156 @@ impl Handoff {
         });
     }
 
-    fn offer(self: &Arc<Self>, key: String, spec: SubSessionSpec) {
+    fn offer(self: &Arc<Self>, key: String, spec: SubSessionSpec, answers_again: bool) {
         let Some((linked, _)) = self.peers.get() else {
             self.fail(spec, String::from("this PC is linked to no other PC"));
             return;
         };
-        let ask = self.next.fetch_add(1, Ordering::SeqCst);
-        self.asked
-            .lock()
-            .expect("unpoisoned")
-            .insert(ask, (key.clone(), spec.clone()));
+        let ask = self.asks.fetch_add(1, Ordering::SeqCst);
         let name = linked.hub.name_of(&key);
-        if !linked.hub.send(
-            &key,
-            json!({ "kind": OFFER, "ask": ask, "spec": spec_json(&spec) }),
-        ) {
-            if let Some((_, spec)) = self.take_asked(&key, ask) {
-                self.fail(spec, format!("{name} is not linked now"));
-            }
-            return;
-        }
+        self.asked.lock().expect("unpoisoned").insert(
+            ask,
+            Asked {
+                pc: key,
+                spec,
+                went: false,
+                refused: None,
+            },
+        );
+        let sent = self.say(ask);
         let handoff = Arc::clone(self);
         tokio::spawn(async move {
-            time::sleep(READY_WAIT).await;
-            if let Some((_, spec)) = handoff.take_asked(&key, ask) {
-                handoff.fail(spec, format!("{name} did not answer in time"));
+            if answers_again {
+                handoff.say_until_answered(ask).await;
+            } else if sent {
+                time::sleep(READY_WAIT).await;
+            }
+            if let Some(asked) = handoff.withdraw(ask) {
+                let why = asked.refused.unwrap_or_else(|| {
+                    format!(
+                        "{name} did not answer, so the job never started and is not running. Hand \
+                         it out again as a new job if it is still needed."
+                    )
+                });
+                handoff.fail(asked.spec, why);
             }
         });
     }
 
-    fn take_asked(&self, key: &str, ask: u64) -> Option<(String, SubSessionSpec)> {
+    fn say(&self, ask: u64) -> bool {
+        let said = {
+            let asked = self.asked.lock().expect("unpoisoned");
+            asked.get(&ask).map(|asked| {
+                let word = if asked.went {
+                    json!({ "kind": GO, "ask": ask })
+                } else {
+                    json!({ "kind": OFFER, "ask": ask, "spec": spec_json(&asked.spec) })
+                };
+                (asked.pc.clone(), word)
+            })
+        };
+        said.zip(self.peers.get())
+            .is_some_and(|((pc, word), (linked, _))| linked.hub.send(&pc, word))
+    }
+
+    async fn say_until_answered(self: &Arc<Self>, ask: u64) {
+        let offered = time::Instant::now();
+        loop {
+            time::sleep(SAY_AGAIN).await;
+            let went = {
+                let asked = self.asked.lock().expect("unpoisoned");
+                asked.get(&ask).map(|asked| asked.went)
+            };
+            match went {
+                None => return,
+                Some(false) if offered.elapsed() >= READY_WAIT => return,
+                Some(_) if self.quitting.load(Ordering::SeqCst) => return,
+                Some(true) if self.taken_away(ask) => return,
+                Some(_) => {
+                    self.say(ask);
+                }
+            }
+        }
+    }
+
+    fn taken_away(self: &Arc<Self>, ask: u64) -> bool {
+        let Some((linked, _)) = self.peers.get() else {
+            return false;
+        };
+        let approved = linked.hub.approved();
+        let spec = {
+            let mut asked = self.asked.lock().expect("unpoisoned");
+            if asked
+                .get(&ask)
+                .is_none_or(|asked| approved.contains(&asked.pc))
+            {
+                return false;
+            }
+            asked.remove(&ask).map(|asked| asked.spec)
+        };
+        if let Some(spec) = spec {
+            self.remote
+                .lock()
+                .expect("unpoisoned")
+                .remove(spec.card_id());
+            self.fail(spec, String::from(TAKEN_AWAY));
+        }
+        true
+    }
+
+    fn withdraw(&self, ask: u64) -> Option<Asked> {
+        let withdrawn = {
+            let mut asked = self.asked.lock().expect("unpoisoned");
+            if asked.get(&ask).is_none_or(|asked| asked.went) {
+                return None;
+            }
+            asked.remove(&ask)?
+        };
+        if let Some((linked, _)) = self.peers.get() {
+            linked
+                .hub
+                .send(&withdrawn.pc, json!({ "kind": WITHDRAWN, "ask": ask }));
+        }
+        Some(withdrawn)
+    }
+
+    fn refused_for_now(&self, key: &str, ask: u64, why: String) {
         let mut asked = self.asked.lock().expect("unpoisoned");
-        if asked.get(&ask).is_some_and(|(to, _)| to == key) {
-            asked.remove(&ask)
+        if let Some(asked) = asked.get_mut(&ask).filter(|asked| asked.pc == key) {
+            asked.refused = Some(why);
+        }
+    }
+
+    fn take_asked(&self, key: &str, ask: u64) -> Option<SubSessionSpec> {
+        let mut asked = self.asked.lock().expect("unpoisoned");
+        if asked.get(&ask).is_some_and(|asked| asked.pc == key) {
+            asked.remove(&ask).map(|asked| asked.spec)
         } else {
             None
+        }
+    }
+
+    fn go(&self, key: &str, ask: u64, answers_again: bool) {
+        {
+            let mut asked = self.asked.lock().expect("unpoisoned");
+            let Some(asked) = asked
+                .get_mut(&ask)
+                .filter(|asked| asked.pc == key && !asked.went)
+            else {
+                return;
+            };
+            asked.went = true;
+            let card = asked.spec.card_id();
+            if !card.is_empty() {
+                self.remote
+                    .lock()
+                    .expect("unpoisoned")
+                    .insert(card.to_owned(), key.to_owned());
+            }
+        }
+        self.say(ask);
+        if !answers_again {
+            self.take_asked(key, ask);
         }
     }
 
@@ -554,7 +774,17 @@ impl Handoff {
         self.offered
             .lock()
             .expect("unpoisoned")
-            .remove(&(key.to_owned(), ask))
+            .get_mut(&(key.to_owned(), ask))?
+            .waiting
+            .take()
+    }
+
+    fn waits(&self, key: &str, ask: u64) -> Option<bool> {
+        self.offered
+            .lock()
+            .expect("unpoisoned")
+            .get(&(key.to_owned(), ask))
+            .map(|offered| offered.waiting.is_some())
     }
 
     fn start(self: &Arc<Self>, spec: SubSessionSpec, inner: Arc<dyn SubSessionRunner>) {
@@ -590,6 +820,13 @@ impl Handoff {
     }
 }
 
+/// Whether `heard` is a word two PCs say to hand a job over or to stop one. None of them waits for
+/// the disk, so whoever hears them takes them apart from what does.
+pub(crate) fn of_a_job(heard: &Heard) -> bool {
+    let kind = heard.message.get("kind").and_then(Value::as_str);
+    kind.is_some_and(|kind| WORDS.contains(&kind))
+}
+
 /// The sub-session runner the agent sees. It starts the real one through `Handoff`, whose result
 /// reaches the agent through `Returns`, so the future the agent waits on never ends by itself.
 pub(crate) struct HandedOff {
@@ -622,6 +859,13 @@ impl HandedOff {
         Arc::clone(&self.inner.read().expect("unpoisoned"))
     }
 
+    /// Hears every word of `heard` that is about a job, in the order they came.
+    pub(crate) async fn hear_all(self: Arc<Self>, mut heard: mpsc::UnboundedReceiver<Heard>) {
+        while let Some(heard) = heard.recv().await {
+            self.hear(&heard);
+        }
+    }
+
     /// Answers another PC's offer of a job, its go, its withdrawal and a stop, and takes the
     /// answers to this PC's offers. Says whether `heard` was one of them.
     pub(crate) fn hear(&self, heard: &Heard) -> bool {
@@ -634,7 +878,7 @@ impl HandedOff {
             self.take_stop_answer(heard);
             return true;
         }
-        if ![OFFER, READY, REFUSED, GO, WITHDRAWN].contains(&kind.unwrap_or_default()) {
+        if !of_a_job(heard) {
             return false;
         }
         let Some(ask) = heard.message.get("ask").and_then(Value::as_u64) else {
@@ -646,82 +890,94 @@ impl HandedOff {
         };
         match kind {
             Some(OFFER) => {
-                let Some(spec) = heard.message.get("spec").and_then(spec_of) else {
-                    return true;
-                };
-                let why = if linked.main_pc().as_deref() != Some(heard.public_key.as_str()) {
-                    Some(String::from(
-                        "only the PC that runs the main session may hand out jobs",
-                    ))
-                } else if self.fleet.place(spec.provider.as_deref()) != Place::Here {
-                    Some(String::from("that provider is not one of this PC's"))
-                } else {
-                    None
-                };
-                if let Some(why) = why {
-                    linked.hub.send(
-                        &heard.public_key,
-                        json!({ "kind": REFUSED, "ask": ask, "why": why }),
-                    );
-                    return true;
+                if let Some(spec) = heard.message.get("spec").and_then(spec_of) {
+                    self.answer_offer(linked, heard, ask, spec);
                 }
-                handoff
-                    .offered
-                    .lock()
-                    .expect("unpoisoned")
-                    .insert((heard.public_key.clone(), ask), spec);
-                linked
-                    .hub
-                    .send(&heard.public_key, json!({ "kind": READY, "ask": ask }));
-                let handoff = Arc::clone(handoff);
-                let key = heard.public_key.clone();
-                tokio::spawn(async move {
-                    time::sleep(GO_WAIT).await;
-                    if let Some(spec) = handoff.take_offered(&key, ask) {
-                        handoff.fail(
-                            spec,
-                            String::from(
-                                "dropped: the PC that runs the main session did not say go in time",
-                            ),
-                        );
-                    }
-                });
             }
             Some(READY) => {
-                if let Some((_, spec)) = handoff.take_asked(&heard.public_key, ask) {
-                    let card = spec.card_id();
-                    if !card.is_empty() {
-                        handoff
-                            .remote
-                            .lock()
-                            .expect("unpoisoned")
-                            .insert(card.to_owned(), heard.public_key.clone());
-                    }
-                    linked
-                        .hub
-                        .send(&heard.public_key, json!({ "kind": GO, "ask": ask }));
-                }
+                let answers_again = self.fleet.answers_again(&heard.public_key);
+                handoff.go(&heard.public_key, ask, answers_again);
             }
             Some(REFUSED) => {
-                if let Some((_, spec)) = handoff.take_asked(&heard.public_key, ask) {
-                    let why = heard
-                        .message
-                        .get("why")
-                        .and_then(Value::as_str)
-                        .unwrap_or("refused");
-                    handoff.fail(spec, format!("{} refused: {why}", heard.device));
+                let why = heard.message.get("why").and_then(Value::as_str);
+                let why = format!("{} refused: {}", heard.device, why.unwrap_or("refused"));
+                if heard.message.get(FOR_NOW).and_then(Value::as_bool) == Some(true) {
+                    handoff.refused_for_now(&heard.public_key, ask, why);
+                } else if let Some(spec) = handoff.take_asked(&heard.public_key, ask) {
+                    handoff.fail(spec, why);
                 }
+            }
+            Some(TAKEN) => {
+                handoff.take_asked(&heard.public_key, ask);
             }
             Some(WITHDRAWN) => {
                 handoff.take_offered(&heard.public_key, ask);
             }
             _ => {
+                let known = handoff.waits(&heard.public_key, ask).is_some();
                 if let Some(spec) = handoff.take_offered(&heard.public_key, ask) {
                     handoff.start(spec, self.inner());
                 }
+                let answer = if known {
+                    json!({ "kind": TAKEN, "ask": ask })
+                } else {
+                    json!({ "kind": REFUSED, "ask": ask, "why": STARTED_AGAIN })
+                };
+                linked.hub.send(&heard.public_key, answer);
             }
         }
         true
+    }
+
+    fn answer_offer(&self, linked: &Linked, heard: &Heard, ask: u64, spec: SubSessionSpec) {
+        let handoff = &self.handoff;
+        let from = &heard.public_key;
+        let known = {
+            let offered = handoff.offered.lock().expect("unpoisoned");
+            offered
+                .get(&(from.clone(), ask))
+                .filter(|offered| offered.said == said(&spec))
+                .map(|offered| offered.waiting.is_some())
+        };
+        if let Some(waiting) = known {
+            let kind = if waiting { READY } else { TAKEN };
+            linked.hub.send(from, json!({ "kind": kind, "ask": ask }));
+            return;
+        }
+        let not_main = linked.main_pc().as_ref() != Some(from);
+        let why = if not_main {
+            Some("only the PC that runs the main session may hand out jobs")
+        } else if self.fleet.place(spec.provider.as_deref()) != Place::Here {
+            Some("that provider is not one of this PC's")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            linked.hub.send(
+                from,
+                json!({ "kind": REFUSED, "ask": ask, "why": why, FOR_NOW: not_main }),
+            );
+            return;
+        }
+        handoff
+            .offered
+            .lock()
+            .expect("unpoisoned")
+            .insert((from.clone(), ask), Offered::new(spec));
+        linked.hub.send(from, json!({ "kind": READY, "ask": ask }));
+        let handoff = Arc::clone(handoff);
+        let key = from.clone();
+        tokio::spawn(async move {
+            time::sleep(GO_WAIT).await;
+            if let Some(spec) = handoff.take_offered(&key, ask) {
+                handoff.fail(
+                    spec,
+                    String::from(
+                        "dropped: the PC that runs the main session did not say go in time",
+                    ),
+                );
+            }
+        });
     }
 
     fn answer_stop(&self, heard: &Heard) {
@@ -760,12 +1016,15 @@ impl HandedOff {
 impl SubSessionRunner for HandedOff {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         if spec.job.is_some() && spec.session.is_none() {
-            self.handoff.fail_quietly(
-                spec,
-                String::from(
-                    "cannot continue that job: either it is still running or its session cannot be resumed",
-                ),
-            );
+            let why = if self.handoff.still_runs(spec.card_id()) {
+                "that job has not ended yet, so nothing was added to it. Continue it once its \
+                 result arrives."
+            } else {
+                "that job kept no session to continue, as when it never started, so nothing \
+                 started and nothing is running. Hand it out as a new job without `job` if it is \
+                 still needed."
+            };
+            self.handoff.fail_quietly(spec, String::from(why));
             return Box::pin(std::future::pending());
         }
         if let Some(why) = self
@@ -793,7 +1052,10 @@ impl SubSessionRunner for HandedOff {
         }
         match place {
             Place::Here => self.handoff.start(spec, self.inner()),
-            Place::There(key) => self.handoff.offer(key, spec),
+            Place::There(key) => {
+                let answers_again = self.fleet.answers_again(&key);
+                self.handoff.offer(key, spec, answers_again);
+            }
             Place::Nowhere(why) => self.handoff.fail(spec, why),
         }
         Box::pin(std::future::pending())

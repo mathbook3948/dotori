@@ -76,6 +76,7 @@ use crate::forget::Forget;
 use crate::forget::Previewed;
 use crate::forms::Forms;
 use crate::grants::Leave;
+use crate::handoff;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::history;
@@ -857,6 +858,7 @@ pub(crate) async fn serve(
         Some(linked),
         Some(Hearing {
             heard,
+            jobs,
             copies,
             handled,
             ..
@@ -894,13 +896,13 @@ pub(crate) async fn serve(
             let linked = linked.clone();
             tokio::spawn(vault::share(vault, linked));
         }
+        tokio::spawn(Arc::clone(&sub_sessions).hear_all(jobs));
         tokio::spawn(
             Hearers {
                 linked,
                 app,
                 fleet: Arc::clone(&fleet),
                 desktops: Arc::clone(&desktops),
-                sub_sessions: Arc::clone(&sub_sessions),
                 permits: Arc::clone(&permits),
                 decisions: decide_tx,
                 fills: fill_tx,
@@ -1254,11 +1256,16 @@ fn link(
     let (caught, handled) = Caught::new();
     let caught = Arc::new(caught);
     let (rest, passed) = mpsc::unbounded_channel();
+    let (of_jobs, jobs) = mpsc::unbounded_channel();
     {
         let keeper = Arc::clone(&keeper);
         let caught = Arc::clone(&caught);
         links.spawn(async move {
             while let Some(heard) = heard.recv().await {
+                if handoff::of_a_job(&heard) {
+                    let _ = of_jobs.send(heard);
+                    continue;
+                }
                 caught.came();
                 if !hearing::gives_up(&heard) {
                     keeper.hear(&heard);
@@ -1288,6 +1295,7 @@ fn link(
         Some(linked),
         Some(Hearing {
             heard: passed,
+            jobs,
             copies,
             caught,
             handled,
@@ -1297,6 +1305,7 @@ fn link(
 
 struct Hearing {
     heard: mpsc::UnboundedReceiver<Heard>,
+    jobs: mpsc::UnboundedReceiver<Heard>,
     copies: Arc<Copies>,
     caught: Arc<Caught>,
     handled: tokio::sync::watch::Sender<u64>,
