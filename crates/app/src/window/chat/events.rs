@@ -80,7 +80,7 @@ impl ChatView {
         let pump = cx.spawn(async move |view, cx| {
             while let Some(update) = updates.recv().await {
                 if update == Update::Gone {
-                    let _ = cx.update(|cx| cx.quit());
+                    cx.update(|cx| cx.quit());
                     return;
                 }
                 let applied = view.update(cx, |view, cx| {
