@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.15
+
+- On Windows, letters no longer get lost when you type Korean or switch between Korean and English.
+- A coding agent can work past an hour. A job ends early only when its agent says nothing for 30 minutes while none of its tools runs, and it can then be continued.
+- Pictures and files a coding agent makes come back with its answer, also from another PC. Every linked PC and the phone show the pictures and open or save the files.
+- dotori can take a picture of a web page or an HTML file, on a PC or a phone screen, and show it to you.
+- Drag channels into the order you want on PC and phone.
+- Give each channel its own instructions from its "..." menu. The default conversation can have its own too.
+- Facts that matter to what you say come to mind more often, also after a long conversation was summarized.
+- dotori reads every message of yours for facts, names what a fact is about in the fact itself, and splits a fact that says several things. A fact that mattered only to one finished piece of work ends, and you can bring it back.
+- Links in messages are blue and open when pressed.
+- Long commands and results on cards show their first lines and open whole when you ask. A card's title says what was asked for once you answered.
+- Reply to anything said in a conversation, also to lines from Slack, Discord, Telegram and other channels.
+- A channel's answer reaches the one who asked, whole and once. Its dot lights only for replies that no other conversation shows, and passing on work no longer stops at a limit after a few rounds.
+- A job for another PC starts even when the connection between the PCs drops for a moment.
+- When the conversation moves back to a PC, dotori tells how a command cut off there ended.
+- Several changes to one skill come on one card, and all of them are saved.
+- The acorn in the macOS menu bar is the size of the icons beside it.
+- When Windows says a dotori window is not responding, dotori notes where it was in `reports/stalls.txt` in its folder, without anything you wrote.
+- PCs on 0.1.14 stay linked. Update every PC to use channel order, channel instructions and files from other PCs everywhere.
+
 ## 0.1.14
 
 - Answer every channel's cards from the default conversation, by pressing them or in words. What a channel answers to work you passed on from there shows there too, under the channel's name.
