@@ -54,13 +54,13 @@ fn main() -> ExitCode {
         "publish" => publish::run(&workspace_root),
         "caches" => caches::run(),
         "race" => race::run(args.get(2..).unwrap_or(&[])),
-        "race-stop" => race::stop_run(),
+        "race-stop" => race::stop_run(args.get(2).cloned()),
         "requeue" => requeue::run(args.get(2).cloned()),
         "starved" => requeue::starved_run(args.get(2).cloned()),
         "release-run" => publish::check_source(args.get(2).cloned()),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|race <label>...|race-stop|requeue <run id>|starved <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|race <label>...|race-stop <work>|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }

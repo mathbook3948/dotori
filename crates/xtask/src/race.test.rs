@@ -53,7 +53,7 @@ impl GitHub for Fake {
                         "starves as failed" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
-                    json!({"id": run, "status": status, "conclusion": conclusion, "display_title": format!("check on x for 5-1 {run}")})
+                    json!({"id": run, "status": status, "conclusion": conclusion, "display_title": if run == 4 { "build on x for 5-1" } else { "check on x for 5-1" }})
                 })
                 .collect();
             return Ok(json!({"workflow_runs": listed}));
@@ -259,12 +259,17 @@ fn a_race_no_runner_joins_ends() {
 }
 
 #[test]
-fn stopping_cancels_only_the_unfinished_runs_of_the_same_asker() {
-    let mut github = Fake::new(&[(1, &["works"]), (2, &["success"]), (3, &["waits"])]);
-    github.started = vec![String::new(); 3];
+fn stopping_cancels_only_the_unfinished_runs_of_the_same_asker_and_work() {
+    let mut github = Fake::new(&[
+        (1, &["works"]),
+        (2, &["success"]),
+        (3, &["waits"]),
+        (4, &["waits"]),
+    ]);
+    github.started = vec![String::new(); 4];
 
-    assert_eq!(stop(&mut github, REPO, "5-1", |_| {}), Ok(()));
-    assert_eq!(stop(&mut github, REPO, "5", |_| {}), Ok(()));
+    assert_eq!(stop(&mut github, REPO, "check", "5-1", |_| {}), Ok(()));
+    assert_eq!(stop(&mut github, REPO, "check", "5", |_| {}), Ok(()));
     assert_eq!(github.cancelled, [1, 3]);
 }
 
@@ -302,8 +307,8 @@ fn stopping_tries_a_refused_run_again_but_not_forever() {
     always.started = vec![String::new()];
     always.uncancellable = usize::MAX;
 
-    assert_eq!(stop(&mut briefly, REPO, "5-1", |_| {}), Ok(()));
+    assert_eq!(stop(&mut briefly, REPO, "check", "5-1", |_| {}), Ok(()));
     assert_eq!(briefly.cancelled, [1]);
-    assert_eq!(stop(&mut always, REPO, "5-1", |_| {}), Ok(()));
+    assert_eq!(stop(&mut always, REPO, "check", "5-1", |_| {}), Ok(()));
     assert!(always.cancelled.is_empty());
 }

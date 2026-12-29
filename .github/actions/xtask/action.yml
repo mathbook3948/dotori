@@ -1,0 +1,22 @@
+name: xtask
+description: Builds xtask at target/debug/xtask for the steps after it
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+      with:
+        cache: false
+        version: 2026.12.10
+        install_args: rust
+    - name: Build xtask dependencies without debug info
+      shell: bash
+      run: |
+        mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+        printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        shared-key: scope-xtask
+        save-if: false
+    - shell: bash
+      run: cargo build --locked --quiet --package xtask
