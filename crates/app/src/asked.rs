@@ -1,5 +1,7 @@
 //! What a card that waits for the owner says, the same in the chat window and in a chat room.
 
+use std::collections::BTreeSet;
+
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_connectors::tool::basic::VERSION;
 use dotori_core::unseen;
@@ -130,13 +132,15 @@ pub(crate) fn skill_card(tool: &str, input: &str) -> Option<SkillCard> {
         skills::parse(&draft.name, draft.files.clone()).ok()?;
     }
     let other = |path: &str| path != MAIN;
-    let files = if let Some(edit) = &draft.edit {
-        other(&edit.file)
-            .then(|| SkillFile {
-                path: edit.file.clone(),
+    let files = if !draft.edits.is_empty() {
+        let changed: BTreeSet<&str> = draft.edits.iter().map(|edit| edit.file.as_str()).collect();
+        changed
+            .into_iter()
+            .filter(|path| other(path))
+            .map(|path| SkillFile {
+                path: path.to_owned(),
                 shown: Some(Shown::Changed),
             })
-            .into_iter()
             .collect()
     } else if !draft.changes.is_empty() {
         draft
@@ -553,11 +557,20 @@ pub(crate) fn is_code(key: &str) -> bool {
     matches!(key, "command" | "content" | "old" | "new" | "code")
 }
 
-/// The card for a call to `tool` with `input` as a chat room or a phone shows it: its title, a
-/// row naming another app's tool, then the rows of what it would do. A call to act on the screen
-/// that points at a spot is answered in the chat window on a PC, so it is not answerable here.
+/// The card for a call to `tool` with `input` as a phone shows it: its title, a row naming another
+/// app's tool, then the rows of all it would do, so nothing the owner allows is out of the card.
+/// A call to act on the screen that points at a spot is answered in the chat window on a PC, so it
+/// is not answerable here.
 pub(crate) fn face(tool: &str, input: &str) -> AskFace {
-    let (fields, cut) = asked_fields(tool, input, false);
+    faced(tool, asked_fields(tool, input, true), input)
+}
+
+/// [`face`] with long values cut short, for a chat room whose messages have a most length.
+pub(crate) fn short_face(tool: &str, input: &str) -> AskFace {
+    faced(tool, asked_fields(tool, input, false), input)
+}
+
+fn faced(tool: &str, (fields, cut): (Vec<(String, String)>, bool), input: &str) -> AskFace {
     let named = (!is_own(tool)).then(|| AskRow {
         label: String::from(words().chat.tool_row),
         value: tool.replacen("__", " ", 1),
@@ -576,6 +589,7 @@ pub(crate) fn face(tool: &str, input: &str) -> AskFace {
             .is_ok_and(|input| input.get(crate::desktop::shown::SPOT).is_some());
     AskFace {
         title: String::from(title(tool)),
+        settled: String::from(settled_title(tool)),
         rows,
         cut,
         answerable: !spot,
@@ -604,6 +618,33 @@ pub(crate) fn title(tool: &str) -> &'static str {
         connector_changes::REMOVE => chat.asking_to_remove_connector,
         SUB_SESSION_ASK => chat.asking_in_sub_session,
         _ => chat.asking,
+    }
+}
+
+/// What the card of a call to `tool` is titled once it no longer asks: the name of what was asked
+/// for, whatever came of it.
+pub(crate) fn settled_title(tool: &str) -> &'static str {
+    let chat = &words().chat;
+    match tool {
+        "run_shell" => chat.asked_to_run,
+        "write_file" => chat.asked_to_write_file,
+        "edit_file" => chat.asked_to_edit_file,
+        FORGET => chat.asked_to_erase,
+        skill_tools::ADD => chat.asked_to_add_skill,
+        skill_tools::EDIT => chat.asked_to_edit_skill,
+        skill_tools::REMOVE => chat.asked_to_remove_skill,
+        skill_tools::FETCH => chat.asked_to_fetch_skill,
+        UPLOAD => chat.asked_to_upload,
+        ACT_ON_DESKTOP => chat.asked_to_act,
+        ADD_FACT => chat.asked_to_remember,
+        EDIT_INSTRUCTIONS => chat.asked_to_change_instructions,
+        routines::ADD => chat.asked_to_add_routine,
+        routines::EDIT => chat.asked_to_change_routine,
+        connector_changes::ADD => chat.asked_to_add_connector,
+        connector_changes::EDIT => chat.asked_to_edit_connector,
+        connector_changes::REMOVE => chat.asked_to_remove_connector,
+        SUB_SESSION_ASK => chat.asked_in_sub_session,
+        _ => chat.asked,
     }
 }
 

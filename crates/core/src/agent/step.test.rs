@@ -184,6 +184,20 @@ impl Harness {
                 actions,
                 trace: None,
                 unsent: None,
+                more: false,
+            }),
+        );
+    }
+
+    fn model_says_there_is_more(&mut self, actions: Vec<Action>) {
+        let call = self.call_in_flight();
+        self.answer(
+            call,
+            Ok(ModelReply {
+                actions,
+                trace: None,
+                unsent: None,
+                more: true,
             }),
         );
     }
@@ -200,6 +214,7 @@ impl Harness {
                 actions: Vec::new(),
                 trace: None,
                 unsent: Some(text.to_owned()),
+                more: false,
             }),
         );
     }
@@ -244,6 +259,7 @@ impl Harness {
                 actions,
                 trace: None,
                 unsent: None,
+                more: false,
             }),
             beside,
         });
@@ -908,6 +924,7 @@ fn result_of_a_cancelled_call_is_ignored() {
             actions: vec![say(thread, "stale")],
             trace: None,
             unsent: None,
+            more: false,
         }),
     );
 
@@ -1184,6 +1201,7 @@ fn only_a_failure_after_the_last_heard_message_or_reply_can_be_retried() {
         actions: Vec::new(),
         answered: 0,
         trace: None,
+        more: false,
     };
 
     assert!(!retryable(&[]));
@@ -1594,6 +1612,46 @@ fn what_the_pc_that_ran_a_cut_off_call_says_later_reaches_the_model_once() {
         next.effects.as_slice(),
         [Effect::Acknowledge(1, false)]
     ));
+}
+
+fn restarted_with_a_late_result(call: Action, result: ToolOutput) -> Harness {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![call]);
+    let mut there = h.restarted();
+    there.model_answers(Vec::new());
+    let ts = there.state.topic(&None).expect("default");
+    let mut conversation = ts.conversation.clone();
+    conversation.push(Entry::ToolReturned {
+        call: ToolCallId::new("t1"),
+        result: Ok(result),
+    });
+    let mut back = Harness::resumed(conversation.into_iter().map(|e| (e, true)).collect());
+    back.goes_on();
+    back
+}
+
+#[test]
+fn what_a_cut_off_call_came_to_reaches_the_model_when_dotori_starts_again_before_it_could() {
+    let mut back = restarted_with_a_late_result(use_tool("t1"), ToolOutput::from("sent"));
+
+    assert_eq!(tool_results(back.the_model_call()), vec!["t1", "t1"]);
+
+    back.model_answers(Vec::new());
+
+    assert!(back.restarted().model_calls().is_empty());
+}
+
+#[test]
+fn a_cut_off_call_that_only_asked_the_owner_does_not_call_the_model_when_it_comes_late() {
+    let asked = ToolOutput {
+        waits_for_owner: true,
+        ..ToolOutput::from("asked")
+    };
+
+    let back = restarted_with_a_late_result(use_tool("t1"), asked);
+
+    assert!(back.model_calls().is_empty());
 }
 
 #[test]
@@ -2479,6 +2537,7 @@ fn no_summary_starts_while_stopping() {
             actions: Vec::new(),
             trace: None,
             unsent: None,
+            more: false,
         }),
     );
 
@@ -2973,6 +3032,7 @@ fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
             })],
             trace: None,
             unsent: None,
+            more: false,
         }),
     );
     let spawned = h
@@ -3176,6 +3236,7 @@ fn a_reply_taken_over_answers_the_same_messages_when_one_before_it_was_heard_her
         actions: vec![say(thread, "hi"), use_tool("t1")],
         answered: 2,
         trace: None,
+        more: false,
     });
     let mut late = left.entries[1].clone();
     if let Entry::Heard { message, .. } = &mut late {
@@ -3399,4 +3460,111 @@ fn a_short_line_that_repeats_an_answer_goes_out() {
         texts(&h.deliveries()),
         ["Booked. The number is AB12345678."]
     );
+}
+
+#[test]
+fn a_model_that_has_more_to_say_is_called_until_it_is_done() {
+    let mut h = Harness::new();
+    h.owner_says("three ideas please");
+    let thread = h.thread_of("three ideas please");
+
+    h.model_says_there_is_more(vec![say(thread, "the first")]);
+    assert_eq!(texts(&h.deliveries()), ["the first"]);
+    assert_eq!(h.model_calls().len(), 1);
+
+    h.model_says_there_is_more(vec![say(thread, "the second")]);
+    assert_eq!(texts(&h.deliveries()), ["the second"]);
+    assert_eq!(h.model_calls().len(), 1);
+
+    h.model_answers(vec![say(thread, "the third")]);
+    assert_eq!(texts(&h.deliveries()), ["the third"]);
+    assert!(h.model_calls().is_empty());
+}
+
+#[test]
+fn a_model_that_finds_nothing_more_to_say_ends_its_turn() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    let thread = h.thread_of("hello");
+    h.model_says_there_is_more(vec![say(thread, "hi")]);
+
+    h.model_answers(Vec::new());
+
+    assert!(h.model_calls().is_empty());
+    assert!(h.deliveries().is_empty());
+}
+
+#[test]
+fn an_answer_dotori_stopped_in_the_middle_of_goes_on_after_a_restart() {
+    let mut h = Harness::new();
+    h.owner_says("two ideas please");
+    let thread = h.thread_of("two ideas please");
+    h.model_says_there_is_more(vec![say(thread, "the first")]);
+
+    let mut next = h.restarted();
+
+    assert_eq!(next.model_calls().len(), 1);
+    next.model_answers(vec![say(thread, "the second")]);
+    assert_eq!(texts(&next.deliveries()), ["the second"]);
+    assert!(next.restarted().model_calls().is_empty(), "it is done");
+}
+
+#[test]
+fn an_answer_goes_on_with_the_agent_that_takes_over_in_the_middle_of_it() {
+    let mut here = Harness::new();
+    here.owner_says("two ideas please");
+    let thread = here.thread_of("two ideas please");
+    here.model_says_there_is_more(vec![say(thread, "the first")]);
+    let left = left_by(here);
+    assert_eq!(heard(&left.entries), ["two ideas please"]);
+    let mut there = on_another_pc();
+
+    there.feed(Event::TakenOver { left, ack: 1 });
+    there.gather_fires();
+
+    let thread = there.thread_of("two ideas please");
+    there.model_answers(vec![say(thread, "the second")]);
+    assert_eq!(texts(&there.deliveries()), ["the second"]);
+}
+
+#[test]
+fn a_model_that_asked_the_owner_waits_for_the_answer_even_with_more_to_say() {
+    let mut h = Harness::new();
+    h.owner_says("run it");
+    let thread = h.thread_of("run it");
+    h.model_says_there_is_more(vec![say(thread, "may I?"), use_tool("t1")]);
+
+    h.tool_asks_the_owner();
+
+    assert!(h.model_calls().is_empty());
+}
+
+#[test]
+fn a_model_that_never_says_it_is_done_is_stopped_until_it_hears_something() {
+    let mut h = Harness::new();
+    for text in ["hello", "still there?"] {
+        h.owner_says(text);
+        let thread = h.thread_of(text);
+        let mut replies = 0;
+        while !h.model_calls().is_empty() {
+            h.model_says_there_is_more(vec![say(thread, "and")]);
+            replies += 1;
+            assert!(replies < 50, "it goes on for ever");
+        }
+        assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
+    }
+    assert!(h.restarted().model_calls().is_empty(), "nothing is owed");
+}
+
+#[test]
+fn a_model_whose_calls_are_always_turned_down_is_stopped() {
+    let mut h = Harness::new();
+    h.owner_says("hello");
+    let mut replies = 0;
+    while !h.model_calls().is_empty() {
+        h.model_says_there_is_more(Vec::new());
+        replies += 1;
+        assert!(replies < 50, "it goes on for ever");
+    }
+    assert_eq!(replies, MOST_TIMES_GOING_ON + 1);
 }

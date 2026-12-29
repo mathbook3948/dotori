@@ -13,7 +13,8 @@ use gpui::svg;
 
 use super::ChatView;
 use super::entering;
-use super::tool_lines::came_view;
+use super::unfold::Place;
+use super::unfold::face_of;
 use crate::asked;
 use crate::asked::asked_fields;
 use crate::asked::field_label;
@@ -40,6 +41,7 @@ impl ChatView {
     pub(super) fn ask_card(
         &self,
         theme: &Theme,
+        n: usize,
         (id, tool, input): (u64, &str, &str),
         pen: &Pen,
         cx: &mut Context<Self>,
@@ -49,7 +51,7 @@ impl ChatView {
         let erase = tool == crate::forget::FORGET;
         let all = self.whole.contains(&id);
         let skill = asked::skill_card(tool, input);
-        let (mut fields, cut) = asked_fields(tool, input, erase || all || skill.is_some());
+        let (mut fields, _) = asked_fields(tool, input, true);
         let summary = summary_header(&mut fields);
         let (lead, rest): (Vec<_>, Vec<_>) = fields.into_iter().partition(|(key, _)| {
             key == dotori_connectors::tool::basic::PURPOSE
@@ -170,7 +172,7 @@ impl ChatView {
         });
         let footer = match (decided, self.ran.get(&id)) {
             (Some(Some(true)), Some(text)) => {
-                let came = came_view(theme, came(tool, text), pen);
+                let came = self.came_view(theme, n, &came(tool, text), pen, cx);
                 if came.is_empty() {
                     None
                 } else {
@@ -214,7 +216,11 @@ impl ChatView {
                     div()
                         .flex_1()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(asked::title(tool)),
+                        .child(if waiting {
+                            asked::title(tool)
+                        } else {
+                            asked::settled_title(tool)
+                        }),
                 ),
             )
             .when(!own, |card| {
@@ -246,22 +252,23 @@ impl ChatView {
             .child(if let Some(card) = &skill {
                 skill_view(theme, id, card, pen)
             } else {
-                let named = |(key, value): &(String, String)| {
-                    let code = asked::is_code(key);
-                    field(
-                        theme,
-                        SharedString::from(field_label(key).to_owned()),
-                        div()
-                            .min_w_0()
-                            .when(code, |value| {
-                                value
-                                    .font_family(MONO)
-                                    .text_size(px(12.5))
-                                    .line_height(px(19.))
-                            })
-                            .child(prose_in(value, Some(pen))),
-                    )
+                let mut valued = |(key, value): &(String, String)| {
+                    let face = face_of(key);
+                    if waiting {
+                        div().min_w_0().child(face.body(value, pen))
+                    } else {
+                        let place = Place { line: n, name: key };
+                        self.long(theme, place, (face, value), pen, cx)
+                    }
                 };
+                let told: Vec<_> = lead.iter().map(&mut valued).collect();
+                let fields: Vec<_> = rest
+                    .iter()
+                    .map(|row| {
+                        let label = SharedString::from(field_label(&row.0).to_owned());
+                        field(theme, label, valued(row))
+                    })
+                    .collect();
                 let shown = if folds {
                     opened.map(|at| {
                         let elapsed = now(cx).saturating_duration_since(at);
@@ -356,42 +363,12 @@ impl ChatView {
                             )
                             .children(description.as_deref().map(|text| prose_in(text, Some(pen))))
                     }))
-                    .children(
-                        lead.iter()
-                            .map(|(_, value)| div().child(prose_in(value, Some(pen)))),
-                    )
+                    .children(told)
                     .children(self.spot_view(theme, id))
-                    .when(!rest.is_empty(), |body| {
-                        body.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .children(rest.iter().map(&named)),
-                        )
+                    .when(!fields.is_empty(), |body| {
+                        body.child(div().flex().flex_col().gap_2().children(fields))
                     })
                     .children(records)
-                    .when(cut, |body| {
-                        body.child(
-                            div().flex().justify_end().child(
-                                div()
-                                    .id(SharedString::from(format!("whole-{id}")))
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_md()
-                                    .text_xs()
-                                    .text_color(theme.text)
-                                    .cursor_pointer()
-                                    .hover(|more| more.bg(theme.selection))
-                                    .child(words().chat.show_whole)
-                                    .in_tab_order(theme)
-                                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                        view.whole.insert(id);
-                                        cx.notify();
-                                    })),
-                            ),
-                        )
-                    })
             })
             .children(footer)
     }

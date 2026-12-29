@@ -228,7 +228,7 @@ struct TopicsState {
     initialized: bool,
     known: Vec<TopicMeta>,
     last: HashMap<Option<String>, (String, i64)>,
-    unread: HashSet<Option<String>>,
+    unread: unread::Unread,
 }
 
 #[derive(Debug)]
@@ -481,9 +481,7 @@ impl AppChannel {
                     .map(|changed| Some(changed.id.clone())),
             );
             state.known = topics;
-            state
-                .unread
-                .retain(|topic| topic.as_ref().is_none_or(|id| valid.contains(id)));
+            state.unread.keep(|id| valid.contains(id));
             self.hub.broadcast_topics(&state);
             self.hub
                 .window_topics()
@@ -1115,6 +1113,7 @@ impl Hub {
 
     fn note_event(&self, topic: &Option<String>, event: &ToWindow, may_unread: bool) {
         let preview = preview_of(event);
+        let shows_words_before = topic.is_some() && self.shows_words_before(topic, event);
         let wants_unread =
             may_unread && marks_unread(event) && !(topic.is_none() && in_main::retells(event));
         if preview.is_none() && !wants_unread {
@@ -1132,17 +1131,25 @@ impl Hub {
                 changed = true;
             }
         }
-        let unread = if in_main::answers(event) {
-            None
-        } else {
-            topic.clone()
-        };
-        if mark_unread && state.unread.insert(unread) {
-            changed = true;
+        if shows_words_before {
+            changed |= state.unread.shown_in_main(topic.as_deref());
+        }
+        if mark_unread {
+            changed |= state
+                .unread
+                .add(topic.as_deref(), topic.is_some() && in_main::shows(event));
         }
         if changed {
             self.broadcast_topics(&state);
         }
+    }
+
+    fn shows_words_before(&self, topic: &Option<String>, event: &ToWindow) -> bool {
+        self.shown_map()
+            .get(topic)
+            .and_then(|shown| shown.lines.back())
+            .and_then(|line| serde_json::from_str::<ToWindow>(line).ok())
+            .is_some_and(|before| in_main::brings(&before, event))
     }
 
     fn broadcast_topics(&self, state: &TopicsState) {
@@ -1164,13 +1171,13 @@ impl Hub {
                     name: meta.name.clone(),
                     preview: last.map(|(text, _)| text.clone()),
                     last_at: last.map(|(_, at)| *at),
-                    unread: state.unread.contains(&Some(meta.id.clone())),
+                    unread: state.unread.dots(Some(&meta.id)),
                 }
             })
             .collect();
         let event = ToWindow::Topics {
             list,
-            default_unread: state.unread.contains(&None),
+            default_unread: state.unread.dots(None),
             arranges: true,
         };
         if let Ok(line) = serde_json::to_string(&event) {
@@ -1281,7 +1288,7 @@ impl Hub {
         }
         if watched {
             let mut state = self.topics_state();
-            if state.unread.remove(&topic) {
+            if state.unread.seen(topic.as_deref()) {
                 self.broadcast_topics(&state);
             }
         }
@@ -1758,6 +1765,7 @@ mod in_main;
 mod kept;
 mod screen;
 mod serving;
+mod unread;
 
 pub use kept::AddConnector;
 pub use kept::ChangeConnector;

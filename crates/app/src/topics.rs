@@ -540,6 +540,10 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          when it follows on from work done here.\n\
          - A job belongs to a channel when the owner said, now or earlier, that such work goes \
          there, or when it is plainly the work the channel is named after.\n\
+         - Pass a job on in this same turn, unless it needs an answer that is still to come back \
+         here. Nothing else you put off is passed on later by itself, so never tell the owner you \
+         will do it next turn. If it cannot be passed on, say that it was not and what the owner \
+         can do about it.\n\
          - What you can answer right away without doing any work, answer here.\n\
          - A request that another channel passed here and a routine's task are yours to do here. \
          Do not pass them on.\n\
@@ -750,7 +754,9 @@ pub(crate) fn sender_label(who: &str) -> Option<&str> {
         .filter(|label| !label.is_empty())
 }
 
-/// The cross-topic forwarding hop recorded in a `topic` channel message id.
+/// How deep the topic that hears this message is in requests passed on from topic to topic. A
+/// reply takes the asker back to where it was when it asked, so asking again and again does not
+/// count as going deeper.
 pub(crate) fn hop_of(id: &ExternalMessageId) -> Option<u8> {
     id.as_str()
         .strip_prefix("topic-")?
@@ -840,7 +846,7 @@ impl Channel for TopicChannel {
                 }
             };
             let reply = Incoming {
-                id: topic_message_id(hop.saturating_add(1)),
+                id: topic_message_id(hop.saturating_sub(1)),
                 place: Place::new(TopicPlace::Reply { from: to }.encode()),
                 sender_id: ExternalUserId::new(TOPIC),
                 sender_name: tagged_sender(&sender_display),
@@ -953,7 +959,7 @@ impl TopicTools {
                         "message": {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
-                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs."
+                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs. It numbers its own threads, so name none of yours."
                         }
                     },
                     "required": ["topic", "message"],
@@ -1099,8 +1105,9 @@ impl TopicTools {
                 let hop = self.turn.topic_hop();
                 if hop >= MAX_TOPIC_HOPS {
                     return Err(String::from(
-                        "topic forwarding limit reached; answer the current thread instead of \
-                         forwarding to another topic",
+                        "this request already came through several channels, so it is yours to \
+                         do here. Do it now and answer its thread with `say`. The owner does not \
+                         need to hear of this.",
                     ));
                 }
                 let query = input

@@ -42,8 +42,23 @@ function run(
   code = false,
   italic = false,
   strike = false,
+  link: string | null = null,
 ): Run {
-  return { text, bold, italic, strike, code };
+  return { text, bold, italic, strike, code, link };
+}
+
+function addressed(text: string): Run {
+  const link = /^https?:\/\//u.test(text) ? text : null;
+  return run(text, false, false, false, false, link);
+}
+
+export function sampleTyped(text: string): Block[] {
+  return text.split("\n").map((line) => ({
+    kind: "line",
+    words: line
+      .split(" ")
+      .map((word) => (word === "" ? [] : [addressed(word)])),
+  }));
 }
 
 function plain(text: string): Word[] {
@@ -148,7 +163,8 @@ export const SAMPLE_CHANNEL_TOLD =
   "로그인 화면 시험이 모두 통과했어요. 이제 시험 서버에 올리려고 해요.";
 export const SAMPLE_CHANNEL_CARD: Ask = {
   id: 21,
-  title: "이 명령을 실행할까요?",
+  title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
   rows: [
     {
       id: "0:목적",
@@ -167,6 +183,7 @@ export const SAMPLE_CARD_ASK = "허락 샘플";
 export const SAMPLE_CARD: Ask = {
   id: 1,
   title: "이 작업을 실행할까요?",
+  settled: "작업 실행",
   rows: [
     { id: "0:도구", label: "도구", value: "gmail send_email", code: false },
     {
@@ -199,6 +216,7 @@ export const SAMPLE_SHELL_ASK = "명령 샘플";
 export const SAMPLE_SHELL: Ask = {
   id: 2,
   title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
   rows: [
     {
       id: "0:목적",
@@ -214,6 +232,7 @@ export const SAMPLE_SHELL: Ask = {
 
 export const SAMPLE_SHELL_CAME: Came = {
   note: null,
+  said: "",
   body: [],
   outputs: [
     {
@@ -225,6 +244,46 @@ export const SAMPLE_SHELL_CAME: Came = {
 };
 
 export const SAMPLE_SHELL_SAID = "디스크는 244GB 남았어요.";
+
+export const SAMPLE_LONG_ASK = "긴 결과 샘플";
+
+const SAMPLE_WALNUTS = Array.from(
+  { length: 4000 },
+  (_, at) =>
+    `walnut-${String(at + 1).padStart(4, "0")}  basket ${(at % 7) + 1}  dry`,
+);
+
+export const SAMPLE_LONG: Ask = {
+  id: 3,
+  title: "이 작업을 실행할까요?",
+  settled: "명령 실행",
+  rows: [
+    { id: "0:목적", label: "목적", value: "호두를 세어요", code: false },
+    {
+      id: "1:명령",
+      label: "명령",
+      value: `${Array.from({ length: 20 }, (_, at) => `count --basket ${at + 1} --dry`).join("\n")}\ncount --sum`,
+      code: true,
+    },
+  ],
+  cut: false,
+  answerable: true,
+};
+
+export const SAMPLE_LONG_CAME: Came = {
+  note: null,
+  said: "",
+  body: [],
+  outputs: [
+    {
+      id: "0:결과",
+      label: "결과",
+      text: `${SAMPLE_WALNUTS.join("\n")}\n4000 walnuts counted\n`,
+    },
+  ],
+};
+
+export const SAMPLE_LONG_SAID = "호두는 모두 4,000개예요.";
 
 export const SAMPLE_FAILURE_ASK = "실패 샘플";
 
@@ -1232,13 +1291,70 @@ export const SAMPLE_PAST_NEWEST: readonly PastLine[] = SAMPLE_PAST.flatMap(
   },
 );
 
+export const SAMPLE_LINK_ASK = "링크 샘플";
+export const SAMPLE_LINK_PAGE = "https://example.com/menu";
+export const SAMPLE_LINK_ADDRESS = "https://example.com/cafe/seoul";
+export const SAMPLE_LINK_CODE = "https://example.com/v2";
+
+function linked(text: string, link: string, code = false): Word[] {
+  const parts = code ? [text] : text.split(" ");
+  return parts.map((word) => [run(word, false, code, false, false, link)]);
+}
+
+export const SAMPLE_LINK_TEXT = [
+  "치과 근처에서 갈 만한 곳이에요.",
+  "",
+  `- **도토리 식당**: [메뉴와 예약 안내](${SAMPLE_LINK_PAGE}) 페이지에서 예약할 수 있어요.`,
+  `- **숲길 카페**: ${SAMPLE_LINK_ADDRESS} 에 영업시간이 있어요.`,
+  `- 앱은 [\`v2.4.1\`](${SAMPLE_LINK_CODE}) 이상이면 돼요.`,
+].join("\n");
+
+export const SAMPLE_LINK_BLOCKS: readonly Block[] = [
+  { kind: "line", words: plain("치과 근처에서 갈 만한 곳이에요.") },
+  { kind: "gap" },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      [run("도토리", true)],
+      [run("식당", true), run(":")],
+      ...linked("메뉴와 예약 안내", SAMPLE_LINK_PAGE),
+      ...plain("페이지에서 예약할 수 있어요."),
+    ],
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      [run("숲길", true)],
+      [run("카페", true), run(":")],
+      ...linked(SAMPLE_LINK_ADDRESS, SAMPLE_LINK_ADDRESS),
+      ...plain("에 영업시간이 있어요."),
+    ],
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      ...plain("앱은"),
+      ...linked("v2.4.1", SAMPLE_LINK_CODE, true),
+      ...plain("이상이면 돼요."),
+    ],
+  },
+];
+
 export const SAMPLE_CODE_ASK = "코드 샘플";
 
 function coded(text: string): Word[] {
   return text.split(/ (?=(?:[^`]*`[^`]*`)*[^`]*$)/u).map((word) =>
     word
       .split("`")
-      .map((part, at) => run(part, false, at % 2 === 1))
+      .map((part, at) =>
+        at % 2 === 1 ? run(part, false, true) : addressed(part),
+      )
       .filter((part) => part.text !== ""),
   );
 }

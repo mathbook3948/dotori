@@ -8,6 +8,7 @@ use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
+use dotori_core::conversation::ThreadRef;
 use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
@@ -28,7 +29,12 @@ use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
-const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
+fn queued(thread: ThreadRef) -> String {
+    format!(
+        "Queued for delivery to thread {}. A failure arrives as a message of its own.",
+        thread.get()
+    )
+}
 const JOB_ANSWERS: &str = "Its result, or why it did not start, arrives as a message of its own.";
 const WHY_ARRIVES: &str = "Why arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
@@ -300,9 +306,12 @@ struct Builder {
 impl Builder {
     fn add(&mut self, index: usize, entry: &Entry, provider: &str, zone: &TimeZone) {
         match entry {
-            Entry::Acted { actions, trace, .. } => {
-                self.reply(index, actions, trace.as_ref(), provider)
-            }
+            Entry::Acted {
+                actions,
+                trace,
+                more,
+                ..
+            } => self.reply(index, actions, trace.as_ref(), !more, provider),
             Entry::ToolReturned { call, result } => {
                 let id = call.as_str();
                 let (text, next, failed) = match result {
@@ -386,6 +395,7 @@ impl Builder {
         index: usize,
         actions: &[Action],
         trace: Option<&ModelTrace>,
+        done_talking: bool,
         provider: &str,
     ) {
         let trace = trace
@@ -409,7 +419,7 @@ impl Builder {
                     done.push(Outcome {
                         id: id.clone(),
                         from: None,
-                        text: String::from(SAID),
+                        text: queued(*thread),
                         failed: false,
                     });
                     let mut input =
@@ -424,6 +434,7 @@ impl Builder {
                     if *privately {
                         input["privately"] = serde_json::json!(true);
                     }
+                    input["done"] = serde_json::json!(done_talking);
                     (String::from(SAY), input.to_string())
                 }
                 Action::Delegate(spec) => {

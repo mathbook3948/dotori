@@ -93,3 +93,25 @@ fn a_web_address_is_checked_again_when_it_is_read_back() {
     );
     assert!(serde_json::from_str::<WebAddress>("\"file:///etc/passwd\"").is_err());
 }
+
+#[test]
+fn a_page_for_the_browser_may_be_plain_http_but_nothing_else() {
+    for kept in [
+        "https://example.com/a",
+        "http://localhost:3000",
+        "http://wiki/a",
+        "http://192.168.0.10:8080/",
+    ] {
+        assert!(WebPage::parse(kept).is_ok(), "{kept}");
+    }
+    for refused in [
+        "file:///etc/passwd",
+        "search-ms:query=a",
+        "javascript:alert(1)",
+        "http://bank.example@example.com",
+        "http://",
+        "wiki/a",
+    ] {
+        assert!(WebPage::parse(refused).is_err(), "{refused}");
+    }
+}

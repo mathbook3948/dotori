@@ -71,6 +71,7 @@ fn acted(answered: usize, actions: Vec<Action>, trace: Option<ModelTrace>) -> En
         actions,
         answered,
         trace,
+        more: false,
     }
 }
 
@@ -178,8 +179,14 @@ fn a_reply_follows_what_it_answered_and_precedes_what_arrived_while_thinking() {
     assert_eq!(said.len(), 1);
     assert_eq!((said[0].0, said[0].1), ("call_2_0", "say"));
     let input: serde_json::Value = serde_json::from_str(said[0].2).expect("json");
-    assert_eq!(input, serde_json::json!({ "thread": 0, "text": "hi" }));
-    assert_eq!(results(&turns[2]), vec![("call_2_0", SAID, false)]);
+    assert_eq!(
+        input,
+        serde_json::json!({ "thread": 0, "text": "hi", "done": true })
+    );
+    assert_eq!(
+        results(&turns[2]),
+        vec![("call_2_0", queued(ThreadRef::new(0)).as_str(), false)]
+    );
     assert!(notes(&turns[2])[0].contains("second"));
 }
 
@@ -303,8 +310,41 @@ fn a_trace_from_the_same_provider_is_replayed_with_its_ids_and_rejections() {
     }
     assert_eq!(
         results(&turns[2]),
-        vec![("toolu_a", SAID, false), ("toolu_b", "bad input", true)]
+        vec![
+            ("toolu_a", queued(ThreadRef::new(0)).as_str(), false),
+            ("toolu_b", "bad input", true)
+        ]
     );
+}
+
+#[test]
+fn words_the_app_sent_elsewhere_are_replayed_with_the_thread_they_went_to() {
+    let raw =
+        r#"[{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":1,"text":"hi"}}]"#;
+    let conversation = vec![
+        heard(0, "go"),
+        acted(
+            1,
+            vec![say(0, "hi")],
+            Some(trace("anthropic", raw, &["toolu_a"], &[])),
+        ),
+    ];
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let Turn::Assistant(said) = &turns[1] else {
+        panic!("expected the reply");
+    };
+    assert_eq!(said.raw.as_ref().map(|raw| raw.get()), Some(raw));
+    let results = results(&turns[2]);
+    assert!(results[0].1.contains("delivery to thread 0"), "{results:?}");
 }
 
 #[test]
@@ -591,7 +631,7 @@ fn a_private_reply_is_replayed_with_its_flag() {
     let input: serde_json::Value = serde_json::from_str(input).expect("json");
     assert_eq!(
         input,
-        serde_json::json!({ "thread": 1, "text": "psst", "privately": true })
+        serde_json::json!({ "thread": 1, "text": "psst", "privately": true, "done": true })
     );
 }
 

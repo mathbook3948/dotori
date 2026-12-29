@@ -1,5 +1,7 @@
 use dotori_core::message::Attachment;
+use dotori_core::message::OwnerSaid;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::tool::in_topic;
 
 use super::*;
 use crate::judge::tests::Scripted;
@@ -33,6 +35,7 @@ fn returned(name: &str, input: Value, text: &str) -> [Entry; 2] {
             actions: vec![Action::UseTool(call(name, name, input))],
             answered: 1,
             trace: None,
+            more: false,
         },
         Entry::ToolReturned {
             call: ToolCallId::new(name),
@@ -284,4 +287,99 @@ async fn an_address_that_went_through_a_file_a_command_or_a_job_is_still_judged(
         assert!(outbound.stops(&fetch(address), None).await.is_some());
         assert_eq!(model.reviewed().len(), 1);
     }
+}
+
+fn passed_on(times: usize) -> Vec<Entry> {
+    let mut conversation = vec![heard("app", Role::Owner, "have dev do these one by one")];
+    for _ in 0..times {
+        conversation.extend(returned(topics::SAY, json!({ "topic": "dev" }), "{}"));
+        conversation.push(heard(topics::TOPIC, Role::Dotori, "done"));
+    }
+    conversation
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_passed_on_many_times_go_out_only_when_the_judge_lets_them() {
+    let (reached, model) = outbound(&["allow", "block"]);
+    reached.heard(None, &passed_on(2 * UNJUDGED_PASSES));
+    assert_eq!(reached.stops(&to_topic(), None).await, None);
+    assert!(reached.stops(&to_topic(), None).await.is_some());
+    assert_eq!(model.reviewed().len(), 2);
+
+    let (unreached, _) = outbound(&[]);
+    unreached.heard(None, &passed_on(UNJUDGED_PASSES - 1));
+    assert_eq!(unreached.stops(&to_topic(), None).await, None);
+    let mut many = passed_on(UNJUDGED_PASSES);
+    unreached.heard(None, &many);
+    assert!(unreached.stops(&to_topic(), None).await.is_some());
+
+    many.push(said("app", "m2", Role::Owner, "go on"));
+    many.extend(returned(FETCH_URL, json!({}), PAGE));
+    unreached.heard(None, &many);
+    assert_eq!(unreached.stops(&to_topic(), None).await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn endless_talk_stops_without_a_judge_even_when_summaries_drop_the_calls() {
+    let (unreached, _) = outbound(&[]);
+    unreached.heard(None, &passed_on(0));
+    let mut went = 0;
+    for _ in 0..2 * UNJUDGED_PASSES {
+        unreached.heard(None, &[heard(topics::TOPIC, Role::Dotori, "done")]);
+        went += usize::from(unreached.stops(&to_topic(), None).await.is_none());
+    }
+    assert_eq!(went, UNJUDGED_PASSES);
+
+    let next = said("app", "m2", Role::Owner, "now the next ones");
+    unreached.heard(None, &[next, heard(topics::TOPIC, Role::Dotori, "done")]);
+    assert_eq!(unreached.stops(&to_topic(), None).await, None);
+}
+
+fn request_for(owner_message: &str) -> Entry {
+    let mut request = heard(topics::TOPIC, Role::Dotori, "look into it");
+    if let Entry::Heard { message, .. } = &mut request {
+        message.content = message.content.clone().passing_on(vec![OwnerSaid {
+            channel: ChannelId::parse("app").expect("valid"),
+            message: ExternalMessageId::new(owner_message),
+            text: String::from("look into it"),
+            at: None,
+        }]);
+    }
+    request
+}
+
+#[tokio::test]
+async fn even_a_judge_that_lets_everything_through_does_not_keep_channels_talking_for_ever() {
+    let (lenient, model) = outbound(&["allow"; MOST_PASSES + 1]);
+    let mut went = 0;
+    for turn in 0..2 * MOST_PASSES {
+        let other = said("discord", &turn.to_string(), Role::Other, "hello");
+        lenient.heard(Some("dev"), &[other, request_for("m1")]);
+        let stopped = in_topic(Some(String::from("dev")), lenient.stops(&to_topic(), None)).await;
+        went += usize::from(stopped.is_none());
+    }
+    assert_eq!(went, MOST_PASSES);
+    assert_eq!(model.reviewed().len(), MOST_PASSES);
+
+    for asks_again in [
+        request_for("m2"),
+        said(ROUTINE, "run", Role::Routine, "the daily one"),
+    ] {
+        lenient.heard(Some("dev"), &[asks_again]);
+        assert_eq!(
+            held(&lenient.carried)[&Some(String::from("dev"))].passed_on,
+            0
+        );
+    }
+}
+
+#[tokio::test]
+async fn one_turn_of_the_owner_does_not_pass_words_on_for_ever_either() {
+    let (outbound, model) = outbound(&[]);
+    outbound.heard(None, &[heard("app", Role::Owner, "tell dev")]);
+    for _ in 0..MOST_PASSES {
+        assert_eq!(outbound.stops(&to_topic(), None).await, None);
+    }
+    assert!(outbound.stops(&to_topic(), None).await.is_some());
+    assert!(model.reviewed().is_empty());
 }

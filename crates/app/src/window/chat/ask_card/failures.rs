@@ -24,7 +24,7 @@ use crate::words::words;
 use super::super::ChatView;
 use super::super::ROW_ICON;
 use super::super::entering;
-use super::super::tool_lines::output_box;
+use super::super::unfold::Place;
 use crate::window::motion::now;
 
 fn remedies(failure: Failure) -> (Remedy, Option<Remedy>) {
@@ -148,7 +148,17 @@ impl ChatView {
                     .pt_3()
                     .border_t_1()
                     .border_color(theme.line)
-                    .child(output_box(theme.canvas, detail, pen)),
+                    .child(self.output_box(
+                        theme,
+                        theme.canvas,
+                        Place {
+                            line: n,
+                            name: "failure",
+                        },
+                        detail,
+                        pen,
+                        cx,
+                    )),
                 progress,
             )
         });

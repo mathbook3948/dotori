@@ -149,6 +149,7 @@ fn acted(name: &str, id: &str) -> Entry {
         })],
         answered: 0,
         trace: None,
+        more: false,
     }
 }
 
@@ -715,6 +716,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
                     actions: Vec::new(),
                     trace: None,
                     unsent: None,
+                    more: false,
                 })
             })
         }
@@ -1877,6 +1879,7 @@ fn another_topics_message_never_wakes_a_request_that_was_done() {
         }],
         answered: 1,
         trace: None,
+        more: false,
     };
     let goes_on = |rest: Vec<Entry>| {
         let mut conversation = vec![heard(Role::Owner)];
@@ -1984,6 +1987,7 @@ impl Model for Reply {
                 actions,
                 trace: None,
                 unsent: None,
+                more: false,
             })
         })
     }
@@ -2064,6 +2068,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             ],
             answered: 0,
             trace: None,
+            more: false,
         },
         Entry::SubSessionReturned {
             spec: original,
@@ -2364,6 +2369,43 @@ fn passed_on(place: &str, text: &str, owner_said: Vec<OwnerSaid>) -> Entry {
             .passing_on(owner_said);
     }
     entry
+}
+
+#[tokio::test]
+async fn a_channels_answer_said_to_its_own_window_goes_to_the_request() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let reply = Arc::new(Reply(Mutex::new(vec![Action::Say {
+        thread: ThreadRef::new(9),
+        content: Content::parse("found it").expect("words"),
+        privately: false,
+    }])));
+    let model = replying(&folder, &reply);
+    let request = passed_on("req:default:dev:1", "look into it", Vec::new());
+    let Entry::Heard { thread: asked, .. } = &request else {
+        panic!("a heard message");
+    };
+    let asked = *asked;
+
+    for (topic, expected) in [(Some("dev"), asked), (None, ThreadRef::new(9))] {
+        let out = model
+            .complete(ModelRequest {
+                conversation: vec![request.clone()],
+                tools: Vec::new(),
+                context: None,
+                attached: Vec::new(),
+                time_zone: None,
+                topic: topic.map(str::to_owned),
+            })
+            .await
+            .expect("completed");
+        assert!(
+            matches!(out.actions.as_slice(), [Action::Say { thread, .. }] if *thread == expected),
+            "{:?}",
+            out.actions
+        );
+    }
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn said_on(channel: &str, id: &str, role: Role) -> Entry {

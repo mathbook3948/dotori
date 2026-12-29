@@ -689,6 +689,7 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
     if blocks_empty || blank_text {
         return Ok(ModelReply {
             actions: decided.actions,
+            more: decided.more,
             trace: None,
             unsent: None,
         });
@@ -703,6 +704,7 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
     })?;
     Ok(ModelReply {
         actions: decided.actions,
+        more: decided.more,
         trace: Some(ModelTrace {
             provider: String::from(PROVIDER),
             data,

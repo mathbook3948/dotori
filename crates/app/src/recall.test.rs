@@ -66,6 +66,7 @@ fn said(answered: usize, text: &str) -> Entry {
         ],
         answered,
         trace: None,
+        more: false,
     }
 }
 

@@ -15,6 +15,7 @@ fn old(id: &str, text: &str) -> OldFact {
             about: Vec::new(),
             evidence: Vec::new(),
         },
+        style: 0,
         mentions: Vec::new(),
         said: vec![String::from("회사 프린터는 3층에 있어")],
     }

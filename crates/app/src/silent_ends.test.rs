@@ -6,6 +6,8 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
@@ -43,6 +45,7 @@ fn acted(actions: Vec<Action>) -> Entry {
         actions,
         answered: 1,
         trace: None,
+        more: false,
     }
 }
 
@@ -118,6 +121,33 @@ fn a_request_that_waits_for_a_card_has_not_ended() {
 }
 
 #[test]
+fn words_beside_a_job_handed_off_are_not_its_answer() {
+    let job = SubSessionSpec {
+        id: String::from("j1"),
+        title: String::from("조사"),
+        brief: String::from("찾아봐"),
+        folder: None,
+        provider: None,
+        pc: None,
+        job: None,
+        session: None,
+        topic: None,
+    };
+    let entries = [
+        heard(0, TOPIC, PLACE),
+        acted(vec![says(0), Action::Delegate(job.clone())]),
+        Entry::SubSessionReturned {
+            spec: job,
+            outcome: SubSessionOutcome::Finished(String::from("결과")),
+            session: None,
+        },
+        acted(vec![]),
+    ];
+    assert_eq!(at(&entries), [3]);
+    assert_eq!(at(&entries[..2]), [0; 0]);
+}
+
+#[test]
 fn a_reply_that_is_not_the_turns_last_ends_nothing() {
     let reminded = [
         heard(0, TOPIC, PLACE),
@@ -160,4 +190,21 @@ fn the_line_waits_until_the_channel_stops_working() {
     silent.acted(topic, &conversation, &[]);
     silent.called(topic, &[heard(0, TOPIC, PLACE), acted(vec![])]);
     assert_eq!(silent.over(&BTreeMap::new()).len(), 0);
+}
+
+#[test]
+fn a_reply_with_more_to_come_ends_nothing() {
+    let mut entries = vec![
+        heard(0, TOPIC, PLACE),
+        Entry::Acted {
+            actions: vec![says(1)],
+            answered: 1,
+            trace: None,
+            more: true,
+        },
+    ];
+    assert!(at(&entries).is_empty());
+
+    entries.push(acted(Vec::new()));
+    assert_eq!(at(&entries), [2]);
 }

@@ -37,7 +37,7 @@ struct Pending<'a> {
 
 /// Which entry of `entries`, a channel's conversation, ended a request of the default
 /// conversation without a word, and where the answer would have gone. Work that still waits for a
-/// job or for the owner has not ended.
+/// job or for the owner has not ended, and words beside a job handed off are not its answer.
 pub(crate) fn ends<'a>(entries: &[&'a Entry]) -> Vec<(usize, &'a Address)> {
     let mut requests: Vec<Request<'a>> = Vec::new();
     let mut pending = Pending::default();
@@ -70,10 +70,14 @@ pub(crate) fn ends<'a>(entries: &[&'a Entry]) -> Vec<(usize, &'a Address)> {
             }
             Entry::SubSessionReturned { .. } => pending.jobs = pending.jobs.saturating_sub(1),
             Entry::DeliveryFailed { thread, .. } => reopen(&mut requests, *thread, true),
-            Entry::Acted { actions, .. } => {
-                let mut calls = false;
+            Entry::Acted { actions, more, .. } => {
+                let mut calls = *more;
+                let hands_off = actions
+                    .iter()
+                    .any(|action| matches!(action, Action::Delegate(_)));
                 for action in actions {
                     match action {
+                        Action::Say { .. } if hands_off => {}
                         Action::Say { thread, .. } => reopen(&mut requests, *thread, false),
                         Action::Delegate(_) => pending.jobs += 1,
                         Action::UseTool(call) => {
@@ -116,6 +120,23 @@ fn goes_on(after: &[&Entry]) -> bool {
     }) == Some(true)
 }
 
+/// Where the answers would have gone to the requests that the reply `actions` to `conversation`
+/// ends without a word, if it is the turn's last.
+pub(crate) fn left(conversation: &[Entry], actions: &[Action]) -> Vec<Address> {
+    let reply = Entry::Acted {
+        actions: actions.to_vec(),
+        answered: conversation.len(),
+        trace: None,
+        more: false,
+    };
+    let entries: Vec<&Entry> = conversation.iter().chain([&reply]).collect();
+    ends(&entries)
+        .into_iter()
+        .filter(|(n, _)| *n == conversation.len())
+        .map(|(_, address)| address.clone())
+        .collect()
+}
+
 /// The line that stands where the answer would have been.
 pub(crate) fn line(topic: Option<&str>, address: &Address) -> Traffic {
     Traffic {
@@ -138,21 +159,10 @@ impl SilentEnds {
         let Some(topic) = topic else {
             return;
         };
-        let reply = Entry::Acted {
-            actions: actions.to_vec(),
-            answered: conversation.len(),
-            trace: None,
-        };
-        let entries: Vec<&Entry> = conversation.iter().chain([&reply]).collect();
-        let silent = ends(&entries)
-            .into_iter()
-            .filter(|(n, _)| *n == conversation.len())
-            .map(|(_, address)| address.clone())
-            .collect();
         self.held()
             .entry(topic.to_owned())
             .or_default()
-            .extend::<Vec<Address>>(silent);
+            .extend(left(conversation, actions));
     }
 
     /// Forgets what the last reply in `topic` left when the model is called again in the same

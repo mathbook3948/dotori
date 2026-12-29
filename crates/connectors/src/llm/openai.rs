@@ -577,6 +577,7 @@ fn parse(text: &str) -> Result<ModelReply, ModelError> {
     })?;
     Ok(ModelReply {
         actions: decided.actions,
+        more: decided.more,
         trace: Some(ModelTrace {
             provider: String::from(PROVIDER),
             data,

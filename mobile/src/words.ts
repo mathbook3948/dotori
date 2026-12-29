@@ -19,6 +19,7 @@ const ko = {
   declined: "거절했어요",
   expired: "요청이 만료됐어요. 다시 부탁해 보세요.",
   answerOnPc: "클릭할 위치를 PC 대화창의 사진에서 확인하고 승인해 주세요",
+  showWhole: "전체 보기",
   cut: "전체 내용은 PC 대화창에서 확인해 보세요",
   noAnswer: "답변하지 못했어요",
   attach: "파일 첨부",
@@ -289,6 +290,7 @@ const en: Words = {
   expired: "This request expired. Ask me again.",
   answerOnPc:
     "See where it clicks in the chat window on your PC, and approve it there.",
+  showWhole: "Show all",
   cut: "See the full text in the chat window on your PC",
   noAnswer: "I couldn't answer",
   attach: "Attach files",

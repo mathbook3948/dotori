@@ -52,6 +52,7 @@ fn acted(action: Action) -> Entry {
         actions: vec![action],
         answered: 0,
         trace: None,
+        more: false,
     }
 }
 
@@ -336,6 +337,7 @@ fn words_that_never_reached_the_owner_are_not_what_they_answered() {
         actions: vec![shell("c1", "ls"), lost()],
         answered: 0,
         trace: None,
+        more: false,
     };
     for conversation in [
         vec![seen.clone(), acted(lost()), failed.clone(), yes.clone()],
@@ -370,6 +372,7 @@ fn a_question_told_in_two_messages_is_shown_whole() {
             actions: vec![say("I would delete old.txt."), say("Shall I?")],
             answered: 0,
             trace: None,
+            more: false,
         },
         said("app", "m1", Role::Owner, "yes"),
     ]);

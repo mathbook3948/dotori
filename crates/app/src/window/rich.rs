@@ -1,6 +1,6 @@
 //! dotori's replies drawn with the light markdown models write: lists, headings, bold, italic,
-//! strikethrough, inline code, fenced code and tables. Anything else stays as written, and copying
-//! a reply still copies its text.
+//! strikethrough, inline code, fenced code, tables and links. Anything else stays as written, and
+//! copying a reply still copies its text.
 
 use std::hash::DefaultHasher;
 use std::hash::Hash;
@@ -9,6 +9,7 @@ use std::hash::Hasher;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
+use gpui::ClickEvent;
 use gpui::Div;
 use gpui::Element;
 use gpui::ElementId;
@@ -33,7 +34,9 @@ use dotori_core::markdown::Block;
 use dotori_core::markdown::Cell;
 use dotori_core::markdown::Run;
 use dotori_core::markdown::Word;
+use dotori_core::markdown::addresses;
 use dotori_core::markdown::blocks;
+use dotori_http::WebPage;
 
 use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
@@ -42,6 +45,8 @@ use crate::window::parts::MONO;
 use crate::window::parts::SMALL_BUTTON_ICON;
 use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
+use crate::window::parts::open_web;
+use crate::window::parts::prose_by;
 use crate::window::parts::prose_in;
 use crate::window::select::Joint;
 use crate::window::select::Pen;
@@ -103,6 +108,25 @@ pub(crate) fn rich(text: &str, theme: &Theme, pen: &Pen) -> Div {
                 } => table(n, &columns, &head, &rows, theme, pen),
             }
         }))
+}
+
+/// A message a person typed, on the owner's fill: every mark as typed, and the addresses in it
+/// as links in the message's own color.
+pub(crate) fn typed(text: &str, theme: &Theme, pen: &Pen) -> Div {
+    prose_by(text, |word, joint, spaced| {
+        let runs = addresses(&word);
+        if runs.iter().all(|run| run.link.is_none()) {
+            return pen.word(word, joint, spaced);
+        }
+        joined(&runs, joint, |run, joint, last| {
+            let place = pen.place();
+            let word = pen.word(run.text.clone(), joint, spaced && last);
+            match page_of(run) {
+                Some(page) => leading(word, page, place, Reach::default(), theme, pen),
+                None => word,
+            }
+        })
+    })
 }
 
 /// Whether [`rich`] draws `text` as one line while there is room for it: one paragraph, heading
@@ -481,40 +505,123 @@ fn word_width(word: &Word, window: &Window) -> f32 {
 
 fn line(words: &[Word], first: Joint, theme: &Theme, pen: &Pen) -> Div {
     let last = words.len().saturating_sub(1);
+    let link_at = |n: usize, end: fn(&Word) -> Option<&Run>| {
+        end(words.get(n)?).and_then(|run| run.link.as_deref())
+    };
     div().child(
         spaced::words().children(words.iter().enumerate().map(|(n, word)| {
             let first = if n == 0 { first } else { Joint::Space };
             let spaced = n < last;
+            let before = n
+                .checked_sub(1)
+                .and_then(|n| link_at(n, |word| word.last()));
+            let after = link_at(n + 1, |word| word.first());
             placed(match word.as_slice() {
                 [] => div().w(px(0.)),
-                [run] => drawn(run, theme, pen, first, spaced),
-                runs => div()
-                    .flex()
-                    .items_start()
-                    .min_w_0()
-                    .children(runs.iter().enumerate().map(|(k, run)| {
-                        let joint = if k == 0 { first } else { Joint::Joined };
-                        drawn(run, theme, pen, joint, spaced && k + 1 == runs.len()).flex_none()
-                    })),
+                runs => joined(runs, first, |run, joint, last| {
+                    let link = run.link.as_deref();
+                    let reach = Reach {
+                        goes_on: joint == Joint::Space && link.is_some() && link == before,
+                        into_next: last && link.is_some() && link == after,
+                    };
+                    drawn(run, reach, theme, pen, joint, spaced && last)
+                }),
             })
         })),
     )
 }
 
-fn drawn(run: &Run, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div {
-    if run.code {
-        return pen
-            .word(run.text.clone(), joint, false)
+fn joined(runs: &[Run], first: Joint, draw: impl Fn(&Run, Joint, bool) -> Div) -> Div {
+    if let [run] = runs {
+        return draw(run, first, true);
+    }
+    let linked = runs.iter().any(|run| run.link.is_some());
+    div()
+        .flex()
+        .map(|word| {
+            if linked {
+                word.items_end()
+            } else {
+                word.items_start()
+            }
+        })
+        .min_w_0()
+        .children(runs.iter().enumerate().map(|(k, run)| {
+            let joint = if k == 0 { first } else { Joint::Joined };
+            let shown = draw(run, joint, k + 1 == runs.len());
+            if run.link.is_some() {
+                shown
+            } else {
+                shown.flex_none()
+            }
+        }))
+}
+
+fn drawn(run: &Run, reach: Reach, theme: &Theme, pen: &Pen, joint: Joint, spaced: bool) -> Div {
+    let place = pen.place();
+    let word = if run.code {
+        pen.word(run.text.clone(), joint, false)
             .px(px(CODE_PAD))
             .rounded_sm()
             .bg(theme.bubble)
             .font_family(MONO)
-            .text_size(px(CODE_SIZE));
+            .text_size(px(CODE_SIZE))
+    } else {
+        pen.word(run.text.clone(), joint, spaced)
+            .when(run.bold, |word| word.font_weight(FontWeight::BOLD))
+            .when(run.italic, |word| word.italic())
+            .when(run.strike, |word| word.line_through())
+    };
+    match page_of(run) {
+        Some(page) => leading(word.text_color(theme.link), page, place, reach, theme, pen),
+        None => word,
     }
-    pen.word(run.text.clone(), joint, spaced)
-        .when(run.bold, |word| word.font_weight(FontWeight::BOLD))
-        .when(run.italic, |word| word.italic())
-        .when(run.strike, |word| word.line_through())
+}
+
+fn page_of(run: &Run) -> Option<WebPage> {
+    WebPage::parse(run.link.as_deref()?).ok()
+}
+
+#[derive(Clone, Copy, Default)]
+struct Reach {
+    goes_on: bool,
+    into_next: bool,
+}
+
+fn leading(
+    word: Div,
+    page: WebPage,
+    (line, piece): (usize, usize),
+    reach: Reach,
+    theme: &Theme,
+    pen: &Pen,
+) -> Div {
+    let selection = pen.selection().clone();
+    let id = SharedString::from(format!("link-{line}-{piece}"));
+    let selector = id.clone();
+    div().min_w_0().child(
+        word.id(id)
+            .debug_selector(move || selector.to_string())
+            .underline()
+            .cursor_pointer()
+            .when(reach.into_next, |word| {
+                word.relative().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(1.))
+                        .child(SharedString::new_static("\u{a0}")),
+                )
+            })
+            .in_tab_order(theme)
+            .tab_stop(!reach.goes_on)
+            .on_click(move |event, _, cx| {
+                if matches!(event, ClickEvent::Mouse(_)) && selection.holds_words() {
+                    return;
+                }
+                open_web(page.clone(), cx);
+            }),
+    )
 }
 
 /// How far a reply's words sit in from the sides of its bubble.

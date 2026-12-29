@@ -44,6 +44,12 @@ export type Answer =
 
 export type Tried = "no" | "sent" | "yes";
 
+export type Unfolded = {
+  readonly title: string;
+  readonly text: string;
+  readonly code: boolean;
+};
+
 export type Asking = {
   readonly fresh: boolean;
   readonly kind: "ask";
@@ -257,6 +263,7 @@ export type Chat = {
   readonly jobs: ReadonlyMap<string, JobNow>;
   readonly stoppingJobs: ReadonlySet<string>;
   readonly opened: string | null;
+  readonly unfolded: Unfolded | null;
   readonly clock: number;
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
@@ -307,6 +314,8 @@ export type ChatStore = {
   readonly detach: (id: string) => void;
   readonly openJob: (id: string) => void;
   readonly closeJob: (id: string) => void;
+  readonly unfold: (long: Unfolded) => void;
+  readonly fold: () => void;
   readonly stopJob: (id: string) => void;
   readonly openTopic: (topic: string | null) => boolean;
   readonly arrived: (id: string) => void;
@@ -338,6 +347,7 @@ const EMPTY: Chat = {
   jobs: new Map(),
   stoppingJobs: new Set(),
   opened: null,
+  unfolded: null,
   clock: 0,
   topic: null,
   topics: [],
@@ -690,6 +700,7 @@ export function chatStore(
         jobs: chat.jobs,
         stoppingJobs: chat.stoppingJobs,
         opened: chat.opened,
+        unfolded: chat.unfolded,
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
         arranges: chat.arranges,
@@ -937,6 +948,14 @@ export function chatStore(
     closeJob(id) {
       if (chat.opened === id) {
         change({ ...chat, opened: null });
+      }
+    },
+    unfold(long) {
+      change({ ...chat, unfolded: long });
+    },
+    fold() {
+      if (chat.unfolded !== null) {
+        change({ ...chat, unfolded: null });
       }
     },
     stopJob(id) {

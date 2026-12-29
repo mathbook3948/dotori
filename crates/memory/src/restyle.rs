@@ -16,6 +16,8 @@ use super::graph::fail;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldFact {
     pub fact: FoundFact,
+    /// The way it is written, as the caller counts them.
+    pub style: i64,
     /// The names of what it mentions.
     pub mentions: Vec<String>,
     /// The texts of the records it rests on.
@@ -26,6 +28,8 @@ pub struct OldFact {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reworded {
     pub id: String,
+    /// The text it was written from. A fact that no longer reads so stays as it is.
+    pub was: String,
     pub text: String,
     /// The names among what it is about or mentions that it should no longer be linked to.
     pub unlinked: Vec<String>,
@@ -75,7 +79,22 @@ impl Memory {
             let mut state = memory.lock();
             let (graph, analyzer) = memory.writer(&mut state)?;
             let mut tx = graph.begin_write()?;
-            for Reworded { id, text, unlinked } in &reworded {
+            for Reworded {
+                id,
+                was,
+                text,
+                unlinked,
+            } in &reworded
+            {
+                let still = tx
+                    .execute(
+                        "MATCH (f:Fact {id: $id, text: $was}) RETURN f.id",
+                        &Parameters::from([("id", id.as_str()), ("was", was.as_str())]),
+                    )
+                    .map_err(fail)?;
+                if still.rows().is_empty() {
+                    continue;
+                }
                 let words = analyzer.terms(text).join(" ");
                 tx.execute(
                     "MATCH (f:Fact {id: $id}) \
@@ -128,6 +147,15 @@ impl Graph {
                     &Parameters::from([("id", fact.id.as_str())]),
                 )?)?;
                 mentions.sort();
+                let style = self
+                    .execute(
+                        "MATCH (f:Fact {id: $id}) RETURN coalesce(f.style, 0)",
+                        &Parameters::from([("id", fact.id.as_str())]),
+                    )?
+                    .rows()
+                    .first()
+                    .and_then(|row| graph::int(&row[0]))
+                    .unwrap_or_default();
                 let said = self
                     .hits(&fact.evidence)?
                     .into_iter()
@@ -135,6 +163,7 @@ impl Graph {
                     .collect();
                 Ok(OldFact {
                     fact,
+                    style,
                     mentions,
                     said,
                 })

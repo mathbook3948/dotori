@@ -109,6 +109,13 @@ runs:
         mkdir "$name"
         cp target/release/dotori carried/* "$name/"
         tar -czf "$name.tar.gz" "$name"
+    - name: Keep the names of the program's functions, to read where a window stopped
+      if: runner.os == 'Windows'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: symbols-${{ inputs.os }}
+        if-no-files-found: error
+        path: target/release/dotori.pdb
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: dotori-${{ inputs.os }}${{ inputs.server }}

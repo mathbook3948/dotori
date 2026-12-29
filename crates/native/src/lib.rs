@@ -11,12 +11,15 @@ mod password;
 #[cfg(target_os = "windows")]
 mod pipes;
 mod programs;
+mod stall;
 
 pub use group::Group;
 pub use group::spawn_grouped;
 pub use programs::find_program;
 pub use programs::read_search_path_soon;
 pub use programs::search_folders;
+pub use stall::Stall;
+pub use stall::watch_for_stalls;
 
 pub use password::PasswordTyping;
 #[cfg(target_os = "windows")]
@@ -655,19 +658,26 @@ mod windows_thread {
     use std::time::Duration;
 
     use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::Threading::GetCurrentThread;
     use windows::Win32::System::Threading::GetThreadTimes;
 
     pub(super) fn cpu_time() -> Option<Duration> {
+        // ast-grep-ignore
+        // SAFETY: the call takes nothing, and its pseudo handle needs no closing.
+        cpu_time_of(unsafe { GetCurrentThread() })
+    }
+
+    pub(super) fn cpu_time_of(thread: HANDLE) -> Option<Duration> {
         let mut created = FILETIME::default();
         let mut exited = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
         // ast-grep-ignore
-        // SAFETY: the pseudo handle needs no closing, and four FILETIMEs go to live locals.
+        // SAFETY: a handle that is no thread's fails the call, and four FILETIMEs go to live locals.
         let read = unsafe {
             GetThreadTimes(
-                GetCurrentThread(),
+                thread,
                 &raw mut created,
                 &raw mut exited,
                 &raw mut kernel,

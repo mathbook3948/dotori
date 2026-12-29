@@ -1215,6 +1215,7 @@ async fn forgetting_a_call_forgets_every_step_of_its_card_and_no_other() {
             })],
             answered: 0,
             trace: None,
+            more: false,
         },
         topic: None,
     };

@@ -126,6 +126,7 @@ impl ChatView {
             unfolded: HashMap::new(),
             jobs: HashMap::new(),
             jobs_open: Folding::default(),
+            long_open: Folding::default(),
             jobs_stopping: HashSet::new(),
             ticking: None,
             failed_elsewhere: HashMap::new(),
@@ -214,6 +215,7 @@ impl ChatView {
                 self.unfolded.clear();
                 self.jobs.clear();
                 self.jobs_open.clear();
+                self.long_open.clear();
                 self.jobs_stopping.clear();
                 self.failed_elsewhere.clear();
                 self.failure_open = None;
@@ -260,9 +262,11 @@ impl ChatView {
         };
         match event {
             ToWindow::Decided { id, ok } => {
+                self.hold_under(id);
                 self.decided.insert(id, Some(ok));
             }
             ToWindow::Lapsed { id } => {
+                self.hold_under(id);
                 self.decided.insert(id, None);
             }
             ToWindow::Ran { id, text, .. } => {

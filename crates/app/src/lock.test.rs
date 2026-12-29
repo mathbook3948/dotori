@@ -43,6 +43,26 @@ fn a_lock_let_go_soon_is_taken_within_the_wait() {
 }
 
 #[test]
+fn a_check_that_stalls_does_not_pass_for_a_holder() {
+    let path = std::env::temp_dir()
+        .join(format!("dotori-lock-stalled-{}", std::process::id()))
+        .join("daemon.lock");
+    let _ = fs::remove_file(&path);
+    drop(Exclusive::try_take(&path).expect("checked").expect("free"));
+    let check = File::open(&path).expect("opened");
+    check.try_lock_shared().expect("checking");
+    let stalled = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        drop(check);
+    });
+
+    let taken = Exclusive::try_take_within(&path, Duration::ZERO).expect("checked");
+
+    stalled.join().expect("checked to the end");
+    assert!(taken.is_some());
+}
+
+#[test]
 fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
     let path = std::env::temp_dir()
         .join(format!("dotori-lock-checked-{}", std::process::id()))
