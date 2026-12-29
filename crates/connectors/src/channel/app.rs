@@ -149,17 +149,12 @@ struct Named {
     taking: HashSet<String>,
     taken: VecDeque<String>,
     arrived: VecDeque<(String, i64)>,
+    shown: VecDeque<String>,
 }
 
 impl Named {
     fn take(&mut self, id: String) {
-        if self.taken.contains(&id) {
-            return;
-        }
-        if self.taken.len() == NAMES_KEPT {
-            self.taken.pop_front();
-        }
-        self.taken.push_back(id);
+        keep_name(&mut self.taken, id);
     }
 
     fn arrive(&mut self, id: &str) {
@@ -171,6 +166,30 @@ impl Named {
         }
         self.arrived.push_back((id.to_owned(), now_ms()));
     }
+
+    fn show(&mut self, id: String) -> bool {
+        keep_name(&mut self.shown, id)
+    }
+}
+
+fn keep_name(names: &mut VecDeque<String>, id: String) -> bool {
+    if names.contains(&id) {
+        return false;
+    }
+    if names.len() == NAMES_KEPT {
+        names.pop_front();
+    }
+    names.push_back(id);
+    true
+}
+
+/// A line shown here that the PC answering the owner may lack, and the id of the owner's message
+/// it shows, if it shows one. The same message can read differently on two PCs, so its id tells
+/// that a line is there already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnLine {
+    pub line: String,
+    pub said: Option<String>,
 }
 
 /// Which PC answers the owner.
@@ -275,7 +294,7 @@ struct Shown {
     seq: u64,
     taken: Option<Taken>,
     behind: bool,
-    apart: VecDeque<String>,
+    apart: VecDeque<OwnLine>,
 }
 
 #[derive(Debug)]
@@ -953,7 +972,7 @@ impl AppChannel {
         let id = incoming.id.as_str();
         {
             let mut named = self.hub.named();
-            if named.taking.contains(id) || named.taken.iter().any(|taken| taken == id) {
+            if named.shown.iter().any(|shown| shown == id) {
                 return;
             }
             named.take(id.to_owned());
@@ -965,6 +984,12 @@ impl AppChannel {
     /// it again to this PC is told it was taken.
     pub fn shown_elsewhere(&self, id: String) {
         self.hub.named().take(id);
+    }
+
+    /// Notes that the windows here show the owner's message `id`, by a line of the PC that
+    /// answers, so no other line of it is added.
+    pub fn shown_here(&self, id: String) {
+        self.hub.named().show(id);
     }
 }
 
@@ -1061,6 +1086,7 @@ impl Hub {
         self.named().arrive(incoming.id.as_str());
         let event = owner_line(&incoming.content);
         if let Ok(line) = serde_json::to_string(&event) {
+            self.named().show(incoming.id.as_str().to_owned());
             self.note_event(&incoming.topic, &event, false);
             self.publish_line(
                 incoming.topic.clone(),
@@ -1300,11 +1326,14 @@ impl Hub {
         let answering = self.answering.load(std::sync::atomic::Ordering::Relaxed);
         let mut map = self.shown_map();
         let held = map.entry(topic.clone()).or_default();
-        if answering && origin.is_none() {
+        if answering || said.is_some() {
             if held.apart.len() == BACKLOG {
                 held.apart.pop_front();
             }
-            held.apart.push_back(line.clone());
+            held.apart.push_back(OwnLine {
+                line: line.clone(),
+                said: said.clone(),
+            });
         }
         self.publish_held(topic, held, line, origin, said);
     }

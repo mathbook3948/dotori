@@ -12,6 +12,7 @@ use dotori_link::hex;
 use dotori_link::notice::Preview;
 use dotori_link::notice::Pusher;
 use dotori_link::seal;
+use dotori_link::window::AskedPage;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
@@ -1297,6 +1298,73 @@ async fn lines_shown_while_answering_go_to_the_pc_that_answers_next() {
     assert!(here.own_lines(None).is_empty());
 }
 
+fn owner_said(channel: &AppChannel) -> Vec<String> {
+    channel
+        .backlog(None)
+        .lines
+        .iter()
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(ToWindow::Owner { text, .. }) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn said_as(channel: &AppChannel, id: &str, text: &str) -> Incoming {
+    channel.incoming(
+        Some(id.to_owned()),
+        Content::parse(text).expect("words"),
+        None,
+        None,
+        None,
+    )
+}
+
+#[tokio::test]
+async fn words_said_here_while_no_pc_answers_show_once_on_the_pc_that_answers_next() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+
+    assert!(there.add_lines(None, here.own_lines(None)));
+    there.show_said(&said_as(&there, "m1", "between"), String::from("here"));
+    assert!(!there.add_lines(None, here.own_lines(None)));
+    assert_eq!(owner_said(&there), ["between"]);
+
+    here.answerer_shows(&there.said_here());
+    here.take_backlog("there", there.backlog(None));
+    assert_eq!(owner_said(&here), ["between"]);
+    assert!(here.own_lines(None).is_empty());
+}
+
+#[tokio::test]
+async fn words_the_pc_that_answers_already_shows_are_not_added_under_another_time() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    there.show_said(&said_as(&there, "m1", "twice"), String::from("here"));
+    time::sleep(Duration::from_millis(5)).await;
+    here.show_said(&said_as(&here, "m1", "twice"), String::from("here"));
+
+    assert!(!there.add_lines(None, here.own_lines(None)));
+
+    assert_eq!(owner_said(&there), ["twice"]);
+}
+
+#[tokio::test]
+async fn words_another_pcs_backlog_left_out_show_again_once_this_pc_answers() {
+    let (here, _, _) = start().await;
+    let (there, _, _inbox) = start().await;
+    here.show_said(&said_as(&here, "m1", "between"), String::from("here"));
+    here.take_backlog("there", there.backlog(None));
+    assert!(owner_said(&here).is_empty());
+
+    here.answering(true);
+    here.show_own_lines();
+
+    assert_eq!(owner_said(&here), ["between"]);
+}
+
 #[tokio::test]
 async fn a_window_splits_a_fact_without_saying_it_to_the_agent() {
     let (channel, address, mut inbox) = start().await;
@@ -2050,6 +2118,8 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
     );
 }
 
+const BREAKS: &str = "breaks";
+
 struct Shelf {
     glance: Glance,
     routines: std::sync::Mutex<RoutineList>,
@@ -2237,6 +2307,7 @@ impl Keeping for Shelf {
         value: &str,
         _: Option<&str>,
     ) -> SettingsPage {
+        assert_ne!(row, BREAKS);
         SettingsPage {
             part,
             title: String::from("General"),
@@ -2295,7 +2366,8 @@ impl Keeping for Shelf {
         self.vault()
     }
 
-    fn forget_secret(&self, _: &str) -> dotori_link::window::VaultList {
+    fn forget_secret(&self, name: &str) -> dotori_link::window::VaultList {
+        assert_ne!(name, BREAKS);
         self.vault()
     }
 
@@ -2405,6 +2477,7 @@ impl Keeping for Shelf {
     }
 
     fn remove_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
+        assert_ne!(name, BREAKS);
         let mut list = self.connectors();
         list.items.retain(|item| match item {
             dotori_link::window::ConnectorItem::Mcp { name: kept, .. } => kept != name,
@@ -2727,6 +2800,53 @@ async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
 
     assert_eq!(page.part, SettingsPart::General);
     assert_eq!(page.rows[0].id, "assistant");
+}
+
+#[tokio::test]
+async fn a_phone_hears_which_ask_this_pc_failed_to_answer_and_the_next_one_is_answered() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    let part = SettingsPart::General;
+
+    assert!(window.say(&FromWindow::SetSetting {
+        part,
+        row: String::from(BREAKS),
+        value: String::new(),
+        was: None,
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Settings { part }
+        })
+    );
+    assert!(window.say(&FromWindow::Settings { part }));
+    assert!(matches!(
+        heard(&window).await,
+        Some(ToWindow::SettingsShown { .. })
+    ));
+
+    assert!(window.say(&FromWindow::ForgetSecret {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Vault
+        })
+    );
+    assert!(window.say(&FromWindow::RemoveConnector {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Connectors
+        })
+    );
 }
 
 #[tokio::test]

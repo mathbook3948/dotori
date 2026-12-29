@@ -569,6 +569,25 @@ mod two_pcs {
     }
 
     #[tokio::test]
+    async fn words_shown_only_on_a_pc_that_gave_the_main_session_up_reach_every_window() {
+        let main_app = app();
+        let pcs = two_pcs(Arc::clone(&main_app), app(), &[]).await;
+        let sent = from_phone("넘기는 사이에 한 말");
+        pcs.later_app.show_said(&sent, String::from("later"));
+        assert_eq!(shown(&main_app, "넘기는 사이에 한 말"), 0);
+
+        ask_backlog(&pcs.later, &pcs.later_app);
+
+        until("the main PC shows it and says so", || {
+            shown(&main_app, "넘기는 사이에 한 말") == 1 && pcs.later_app.own_lines(None).is_empty()
+        })
+        .await;
+        main_app.show_said(&sent, String::from("later"));
+        assert_eq!(shown(&main_app, "넘기는 사이에 한 말"), 1);
+        assert_eq!(shown(&pcs.later_app, "넘기는 사이에 한 말"), 1);
+    }
+
+    #[tokio::test]
     async fn after_the_main_pc_restarts_its_new_lines_still_show() {
         let main_app = app();
         for n in 0..5 {

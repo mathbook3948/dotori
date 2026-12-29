@@ -255,7 +255,7 @@ async fn a_pc_fails_on_a_taken_peer_port_before_reading_its_sealed_identity() {
     std::fs::create_dir_all(pc_key.parent().expect("data folder")).expect("data folder");
     std::fs::write(&pc_key, b"not-a-key").expect("corrupt key");
 
-    let error = start_at(&broken, &settings, Some(occupied))
+    let error = start_at(&broken, &settings, &Handle::current(), Some(occupied))
         .await
         .expect_err("port is taken");
     assert!(
@@ -264,7 +264,7 @@ async fn a_pc_fails_on_a_taken_peer_port_before_reading_its_sealed_identity() {
     );
 
     let fresh = home("taken-port-fresh");
-    let error = start_at(&fresh, &settings, Some(occupied))
+    let error = start_at(&fresh, &settings, &Handle::current(), Some(occupied))
         .await
         .expect_err("port is taken");
     assert!(
@@ -291,6 +291,7 @@ async fn a_pc_listens_on_its_claimed_port_and_releases_it_if_identity_fails() {
     let (hub, _heard) = start_at(
         &good,
         &settings,
+        &Handle::current(),
         Some("127.0.0.1:0".parse().expect("address")),
     )
     .await
@@ -309,7 +310,7 @@ async fn a_pc_listens_on_its_claimed_port_and_releases_it_if_identity_fails() {
     std::fs::create_dir_all(pc_key.parent().expect("data folder")).expect("data folder");
     std::fs::write(&pc_key, b"not-a-key").expect("corrupt key");
 
-    let error = start_at(&broken, &settings, Some(free))
+    let error = start_at(&broken, &settings, &Handle::current(), Some(free))
         .await
         .expect_err("corrupt key fails");
     assert!(

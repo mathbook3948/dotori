@@ -42,6 +42,7 @@ use super::Heard;
 use super::Hub;
 use super::LinkState;
 use super::Linked;
+use super::News;
 use super::ROUTES;
 use super::SAME_MOMENT;
 use super::encoded;
@@ -132,7 +133,11 @@ impl Hub {
         if let Some(listening) = self.listening() {
             return Ok(listening);
         }
-        let listener = Self::bind(address).await?;
+        let listener = self
+            .runs_on
+            .spawn(Self::bind(address))
+            .await
+            .map_err(|error| error.to_string())??;
         self.listen_on(listener)
     }
 
@@ -142,7 +147,7 @@ impl Hub {
         if let Some((address, _)) = listening.as_ref() {
             return Ok(*address);
         }
-        let accepting = tokio::spawn(Arc::clone(self).listen(listener));
+        let accepting = self.runs_on.spawn(Arc::clone(self).listen(listener));
         *listening = Some((bound, accepting.abort_handle()));
         Ok(bound)
     }
@@ -173,7 +178,10 @@ impl Hub {
             };
             let hub = Arc::clone(&self);
             tokio::spawn(async move {
-                let book = hub.book();
+                let reading = Arc::clone(&hub);
+                let book = tokio::task::spawn_blocking(move || reading.book())
+                    .await
+                    .unwrap_or_else(|_| hub.known());
                 let took = AtomicBool::new(false);
                 let admit = |key: &[u8; KEY], start: &Start| match start {
                     Start::Link if book.find(&hex(key)).is_some() => Admit::Yes,
@@ -205,7 +213,7 @@ impl Hub {
                 drop(turn);
                 drop(source);
                 if let Ok((line, Start::Join(_))) = &answered {
-                    hub.welcome(line);
+                    Arc::clone(&hub).welcome(line).await;
                 }
                 if took.load(Ordering::SeqCst) {
                     hub.joining.store(false, Ordering::SeqCst);
@@ -233,8 +241,7 @@ impl Hub {
         }
     }
 
-    fn welcome(&self, line: &Line) {
-        self.config.keep.spend_invite();
+    async fn welcome(self: Arc<Self>, line: &Line) {
         let peer = Peer {
             device: line.hello.device.clone(),
             name: line.hello.name.clone(),
@@ -244,7 +251,13 @@ impl Hub {
             heard: now(),
             window: line.hello.window,
         };
-        if let Some(book) = self.edit_book(|book| book.approve(peer)) {
+        let hub = Arc::clone(&self);
+        let approved = tokio::task::spawn_blocking(move || {
+            hub.config.keep.spend_invite();
+            hub.approve(peer)
+        })
+        .await;
+        if let Ok(Some(book)) = approved {
             self.share_changed(&book, None);
         }
     }
@@ -256,12 +269,15 @@ impl Hub {
             every.tick().await;
             ticks = ticks.wrapping_add(1);
             let book = if ticks % BOOK_EVERY == 1 {
-                let book = self.book();
+                let reading = Arc::clone(&self);
+                let book = tokio::task::spawn_blocking(move || reading.book())
+                    .await
+                    .unwrap_or_else(|_| self.known());
                 self.drop_unapproved(&book);
                 self.share_changed(&book, None);
                 book
             } else {
-                self.kept.lock().expect("unpoisoned").clone()
+                self.known()
             };
             self.redials
                 .lock()
@@ -374,8 +390,11 @@ impl Hub {
         };
         let began = time::Instant::now();
         let book = self
-            .edit_book(|book| book.moved(&key, &line.hello))
-            .unwrap_or_else(|| self.book());
+            .learn(News::Moved {
+                public_key: key.clone(),
+                hello: line.hello.clone(),
+            })
+            .unwrap_or_else(|| self.known());
         if let Some(message) = encoded(&json!({ "kind": BOOK, "book": book })) {
             outbox.put(message);
         }
@@ -415,9 +434,7 @@ impl Hub {
                 .retain(|(known, _), _| *known != key);
         } else {
             let address = self
-                .kept
-                .lock()
-                .expect("unpoisoned")
+                .known()
                 .find(&key)
                 .and_then(|peer| peer.address.clone());
             if let Some(address) = address {

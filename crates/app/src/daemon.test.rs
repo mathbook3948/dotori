@@ -280,6 +280,7 @@ async fn a_daemon_in_first_run_starts_with_the_model_and_key_another_pc_sends_at
     let vault = Arc::new(Vault::without_keychain(&home.root));
     let (send, heard) = mpsc::unbounded_channel();
     let mut rest = take_shared(
+        &Handle::current(),
         heard,
         PcStore::new(&home),
         Arc::new(SettingsCopies::new(home.settings())),
@@ -398,6 +399,7 @@ async fn a_pc_in_first_run_drops_what_it_hears_about_leases_and_passes_on_the_re
     first_run::write(&PcStore::new(&home), FirstRun::At(Step::Welcome)).expect("first run");
     let (send, heard) = mpsc::unbounded_channel();
     let mut rest = take_shared(
+        &Handle::current(),
         heard,
         PcStore::new(&home),
         Arc::new(SettingsCopies::new(home.settings())),

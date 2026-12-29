@@ -11,6 +11,7 @@ use super::AppChannel;
 use super::BACKLOG;
 use super::Backlog;
 use super::Followed;
+use super::OwnLine;
 use super::Taken;
 use super::in_main;
 use super::places;
@@ -154,9 +155,9 @@ impl AppChannel {
         self.hub.answering.store(answering, Ordering::Relaxed);
     }
 
-    /// The lines shown here in `topic` while this PC answered that no backlog taken since has
-    /// held, for the PC that answers now to add to its own.
-    pub fn own_lines(&self, topic: Option<&str>) -> Vec<String> {
+    /// The lines shown here in `topic` while this PC answered, and the owner's words said here,
+    /// that the PC that answers has not shown since, for that PC to add to its own.
+    pub fn own_lines(&self, topic: Option<&str>) -> Vec<OwnLine> {
         self.hub
             .shown_map()
             .get(&topic.map(str::to_owned))
@@ -164,7 +165,34 @@ impl AppChannel {
             .unwrap_or_default()
     }
 
-    /// Every topic that currently holds lines shown while this PC answered.
+    /// The ids of the owner's messages the windows here show.
+    pub fn said_here(&self) -> Vec<String> {
+        self.hub.named().shown.iter().cloned().collect()
+    }
+
+    /// Notes that the PC that answers shows the owner's messages `ids`.
+    pub fn answerer_shows(&self, ids: &[String]) {
+        for held in self.hub.shown_map().values_mut() {
+            held.apart
+                .retain(|own| own.said.as_ref().is_none_or(|said| !ids.contains(said)));
+        }
+    }
+
+    /// Puts the lines the windows here showed and lost to another PC's backlog back, once this
+    /// PC answers and no other PC is left to add them.
+    pub fn show_own_lines(&self) {
+        for topic in self.own_topics() {
+            let lines = {
+                let map = self.hub.shown_map();
+                map.get(&topic).map_or_else(Vec::new, |held| {
+                    held.apart.iter().map(|own| own.line.clone()).collect()
+                })
+            };
+            self.add(topic, lines);
+        }
+    }
+
+    /// Every topic that currently holds lines [`Self::own_lines`] gives.
     pub fn own_topics(&self) -> Vec<Option<String>> {
         self.hub
             .shown_map()
@@ -178,8 +206,19 @@ impl AppChannel {
     /// lines here shown at or before it, and shows every window the result. A line that carries
     /// no time, such as a card's outcome, goes with the line before it. Says whether any was
     /// added.
-    pub fn add_lines(&self, topic: Option<&str>, lines: Vec<String>) -> bool {
-        let topic_key = topic.map(str::to_owned);
+    pub fn add_lines(&self, topic: Option<&str>, lines: Vec<OwnLine>) -> bool {
+        let lines = {
+            let mut named = self.hub.named();
+            lines
+                .into_iter()
+                .filter(|own| own.said.clone().is_none_or(|said| named.show(said)))
+                .map(|own| own.line)
+                .collect()
+        };
+        self.add(topic.map(str::to_owned), lines)
+    }
+
+    fn add(&self, topic_key: Option<String>, lines: Vec<String>) -> bool {
         let mut map = self.hub.shown_map();
         let held = map.entry(topic_key.clone()).or_default();
         let added = merged(&held.lines, lines);
@@ -206,7 +245,7 @@ impl AppChannel {
         let in_main = {
             let mut map = self.hub.shown_map();
             let held = map.entry(topic_key.clone()).or_default();
-            held.apart.retain(|line| !backlog.lines.contains(line));
+            held.apart.retain(|own| !backlog.lines.contains(&own.line));
             let skip = backlog.lines.len().saturating_sub(BACKLOG);
             let lines = backlog.lines.into_iter().skip(skip).collect();
             let in_main = in_main::differ(&held.lines, &lines);

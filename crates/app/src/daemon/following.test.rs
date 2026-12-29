@@ -22,7 +22,9 @@ fn home_with_settings(name: &str, settings: Value) -> Home {
 async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away() {
     let home = home_with_settings("rebind", json!({"peers": {"off": true}}));
     let settings = Settings::load(&home.settings()).expect("settings");
-    let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
+    let (hub, _rest) = peers::start(&home, &settings, &tokio::runtime::Handle::current())
+        .await
+        .expect("started");
     assert_eq!(hub.listening(), None);
     let local = |port: u16| Some(SocketAddr::from(([127, 0, 0, 1], port)));
 
@@ -49,7 +51,9 @@ async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away()
 async fn the_address_given_to_the_others_is_found_again_without_a_change_in_the_settings() {
     let home = home_with_settings("address", json!({"peers": {"off": true}}));
     let settings = Settings::load(&home.settings()).expect("settings");
-    let (hub, _rest) = peers::start(&home, &settings).await.expect("started");
+    let (hub, _rest) = peers::start(&home, &settings, &tokio::runtime::Handle::current())
+        .await
+        .expect("started");
     hub.set_address(Some(String::from("192.168.0.9:5000")));
 
     let following = Following(tokio::spawn(follow_settings(

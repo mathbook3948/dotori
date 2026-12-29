@@ -102,11 +102,15 @@ async fn a_pc_joins_with_a_code_and_then_the_two_stay_linked() {
     let heard = b_heard.recv().await.expect("heard");
     assert_eq!(heard.device, "a");
     assert_eq!(heard.message["kind"], "hi");
-    let seen = b.config.keep.seen();
-    assert_eq!(
-        seen.peers[&hex(&a.config.identity.public)].state,
-        LinkState::Linked
-    );
+    until("b keeps that a is linked", || {
+        b.config
+            .keep
+            .seen()
+            .peers
+            .get(&hex(&a.config.identity.public))
+            .is_some_and(|seen| seen.state == LinkState::Linked)
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -550,13 +554,17 @@ async fn two_pcs_that_cannot_link_talk_through_one_that_links_both() {
         heard_kind(&mut two_heard, "to two").await.public_key,
         one_key
     );
-    let seen = one.config.keep.seen();
-    assert_eq!(seen.peers[&two_key].state, LinkState::Linked);
-    assert_eq!(
-        seen.peers[&two_key].via,
-        Some(hex(&middle.config.identity.public))
-    );
-    assert_eq!(seen.peers[&hex(&middle.config.identity.public)].via, None);
+    let middle_key = hex(&middle.config.identity.public);
+    until("one keeps how it reaches each", || {
+        let seen = one.config.keep.seen();
+        let linked = |key: &str, via: Option<&String>| {
+            seen.peers
+                .get(key)
+                .is_some_and(|peer| peer.state == LinkState::Linked && peer.via.as_ref() == via)
+        };
+        linked(&two_key, Some(&middle_key)) && linked(&middle_key, None)
+    })
+    .await;
     drop(middle_hub);
 }
 
@@ -622,6 +630,132 @@ impl Keep for Deaf {
     }
 }
 
+#[derive(Debug, Default)]
+struct Slow {
+    kept: KeptInMemory,
+    slow: std::sync::atomic::AtomicBool,
+    writing: std::sync::atomic::AtomicBool,
+}
+
+impl Slow {
+    fn write(&self) {
+        if self.slow.load(Ordering::SeqCst) {
+            self.writing.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(2));
+            self.writing.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Keep for Slow {
+    fn book(&self) -> Result<Book, String> {
+        self.kept.book()
+    }
+
+    fn edit_book(&self, edit: &mut dyn FnMut(&mut Book) -> bool) -> Result<Option<Book>, String> {
+        self.write();
+        self.kept.edit_book(edit)
+    }
+
+    fn invite(&self) -> Option<crate::peer::Invite> {
+        self.kept.invite()
+    }
+
+    fn put_invite(&self, invite: &crate::peer::Invite) -> Result<(), String> {
+        self.kept.put_invite(invite)
+    }
+
+    fn close_invite(&self) {
+        self.kept.close_invite();
+    }
+
+    fn seen(&self) -> Seen {
+        self.kept.seen()
+    }
+
+    fn keep_seen(&self, seen: &Seen) -> Result<(), String> {
+        self.write();
+        self.kept.keep_seen(seen)
+    }
+}
+
+#[tokio::test]
+async fn what_the_pcs_say_goes_on_while_a_slow_disk_keeps_what_the_hub_learned() {
+    let slow = Arc::new(Slow::default());
+    let middle = Pc {
+        config: HubConfig {
+            keep: Arc::clone(&slow) as Arc<dyn Keep>,
+            ..pc("middle", true).config
+        },
+    };
+    let (one, two) = (pc("one", false), pc("two", false));
+    let [
+        (middle_hub, mut middle_heard),
+        (one_hub, _one_heard),
+        (_two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+    slow.slow.store(true, Ordering::SeqCst);
+
+    one.config
+        .keep
+        .edit_book(&mut |book| book.remove(&two_key))
+        .expect("saved");
+    until("the middle one starts to keep it", || {
+        slow.writing.load(Ordering::SeqCst)
+    })
+    .await;
+    one_hub.broadcast(&json!({ "kind": "meanwhile" }));
+    heard_kind(&mut middle_heard, "meanwhile").await;
+
+    assert_eq!(middle_hub.removed(), std::slice::from_ref(&two_key));
+    assert!(
+        slow.writing.load(Ordering::SeqCst),
+        "nothing waited for the disk"
+    );
+    until("it is kept in the end", || {
+        slow.kept.book().expect("book").removed.contains(&two_key)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn what_the_disk_refused_is_not_forgotten_and_is_kept_once_it_takes_it() {
+    let deaf = Arc::new(Deaf::default());
+    let middle = Pc {
+        config: HubConfig {
+            keep: Arc::clone(&deaf) as Arc<dyn Keep>,
+            ..pc("middle", true).config
+        },
+    };
+    let (one, two) = (pc("one", false), pc("two", false));
+    let [
+        (middle_hub, _middle_heard),
+        (_one_hub, _one_heard),
+        (_two_hub, _two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let two_key = hex(&two.config.identity.public);
+    deaf.deaf.store(true, Ordering::SeqCst);
+
+    one.config
+        .keep
+        .edit_book(&mut |book| book.remove(&two_key))
+        .expect("saved");
+    until("the middle one hears it", || {
+        middle_hub.removed().contains(&two_key)
+    })
+    .await;
+    assert!(!middle_hub.keep_learned().await);
+    middle_hub.book();
+    assert!(middle_hub.removed().contains(&two_key));
+
+    deaf.deaf.store(false, Ordering::SeqCst);
+    until("it is kept", || {
+        deaf.kept.book().expect("book").removed.contains(&two_key)
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_pc_taken_away_gets_nothing_through_a_pc_that_has_not_heard_of_it() {
     let deaf = Arc::new(Deaf::default());
@@ -673,8 +807,13 @@ async fn a_pc_reached_through_another_is_lost_when_the_pc_between_loses_it() {
 
     until("one no longer reaches two", || !reaches(&one_hub, &two)).await;
     assert!(!one_hub.send(&two_key, json!({ "kind": "lost" })));
-    until("one sees two dropped", || {
-        one.config.keep.seen().peers[&two_key].state == LinkState::Dropped
+    until("one keeps two as linked no more", || {
+        one.config
+            .keep
+            .seen()
+            .peers
+            .get(&two_key)
+            .is_none_or(|seen| seen.state == LinkState::Dropped)
     })
     .await;
     drop(middle_hub);
@@ -694,7 +833,13 @@ async fn a_message_comes_once_when_two_ways_lead_to_a_pc() {
     let one_key = hex(&one.config.identity.public);
     until("one and two link", || {
         two_hub.linked().iter().any(|(key, _)| *key == one_key)
-            && two.config.keep.seen().peers[&one_key].via.is_none()
+            && two
+                .config
+                .keep
+                .seen()
+                .peers
+                .get(&one_key)
+                .is_some_and(|seen| seen.via.is_none())
     })
     .await;
 

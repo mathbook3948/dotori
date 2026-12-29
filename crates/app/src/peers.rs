@@ -13,6 +13,8 @@ use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::lease::Pace;
 use dotori_link::PORT;
 use dotori_link::wire::Hello;
+use tokio::runtime::Handle;
+use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 use crate::home::Home;
@@ -130,12 +132,43 @@ pub(crate) fn hello(home: &Home, settings: &Settings) -> Result<Hello, String> {
     })
 }
 
-/// Links this PC with the others. Without a working setup the PC runs alone.
+/// Where the links to the other PCs run, apart from everything else dotori does, so work that
+/// holds up its threads, such as waiting for a slow disk, never makes this PC look silent.
+pub(crate) struct Links(Option<Runtime>);
+
+impl Links {
+    pub(crate) fn new() -> Result<Self, String> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("dotori-links")
+            .enable_all()
+            .build()
+            .map(|runtime| Self(Some(runtime)))
+            .map_err(|error| format!("cannot start the links to the other PCs: {error}"))
+    }
+
+    pub(crate) fn handle(&self) -> Handle {
+        self.0
+            .as_ref()
+            .map_or_else(Handle::current, |runtime| runtime.handle().clone())
+    }
+}
+
+impl Drop for Links {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// Links this PC with the others on `links`. Without a working setup the PC runs alone.
 pub(crate) async fn start(
     home: &Home,
     settings: &Settings,
+    links: &Handle,
 ) -> Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)> {
-    start_at(home, settings, listen(settings))
+    start_at(home, settings, links, listen(settings))
         .await
         .inspect_err(|error| eprintln!("dotori: this PC runs alone: {error}"))
         .ok()
@@ -144,17 +177,26 @@ pub(crate) async fn start(
 async fn start_at(
     home: &Home,
     settings: &Settings,
+    links: &Handle,
     address: Option<SocketAddr>,
 ) -> Result<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>), String> {
     let listener = match address {
-        Some(address) => Some(Hub::bind(address).await?),
+        Some(address) => Some(
+            links
+                .spawn(Hub::bind(address))
+                .await
+                .map_err(|error| error.to_string())??,
+        ),
         None => None,
     };
     let config = HubConfig {
         listen: address,
         ..config(home, settings)?
     };
-    Hub::start_with_listener(config, listener)
+    links
+        .spawn(async move { Hub::start_with_listener(config, listener) })
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// What the windows call this PC: the name the owner gave it, or else `unnamed`.

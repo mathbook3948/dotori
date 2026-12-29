@@ -17,7 +17,9 @@ use super::BOOK;
 use super::Heard;
 use super::Hub;
 use super::LinkState;
+use super::News;
 use super::ROUTES;
+use super::Seen;
 use super::SeenPeer;
 use super::Way;
 use super::encoded;
@@ -54,7 +56,7 @@ impl Hub {
             return;
         };
         let from = from.to_owned();
-        if from == self.own || self.kept.lock().expect("unpoisoned").find(&from).is_none() {
+        if from == self.own || self.known().find(&from).is_none() {
             return;
         }
         if !self
@@ -166,7 +168,7 @@ impl Hub {
             .lock()
             .expect("unpoisoned")
             .reached(&self.own, &linked);
-        let book = self.kept.lock().expect("unpoisoned").clone();
+        let book = self.known();
         found.retain(|key, _| book.find(key).is_some());
         let now: BTreeMap<String, Way> = found
             .into_iter()
@@ -221,7 +223,12 @@ impl Hub {
         else {
             return;
         };
-        let Some(book) = self.edit_book(|book| book.merge(&other, &self.own, from, now())) else {
+        let Some(book) = self.learn(News::Book {
+            other,
+            own: self.own.clone(),
+            from: from.to_owned(),
+            at: now(),
+        }) else {
             return;
         };
         self.drop_unapproved(&book);
@@ -237,16 +244,13 @@ impl Hub {
                 via,
             },
         );
-        let _ = self.write_seen();
+        self.unsaved.notify_one();
     }
 
-    pub(super) fn write_seen(&self) -> Result<(), String> {
-        let removed = self.kept.lock().expect("unpoisoned").removed.clone();
-        let seen = {
-            let mut seen = self.seen.lock().expect("unpoisoned");
-            seen.peers.retain(|key, _| !removed.contains(key));
-            seen.clone()
-        };
-        self.config.keep.keep_seen(&seen)
+    pub(super) fn seen_now(&self) -> Seen {
+        let removed = self.known().removed;
+        let mut seen = self.seen.lock().expect("unpoisoned");
+        seen.peers.retain(|key, _| !removed.contains(key));
+        seen.clone()
     }
 }
