@@ -754,6 +754,77 @@ fn a_link_that_names_another_address_shows_where_it_leads() {
 }
 
 #[test]
+fn a_link_that_names_another_host_shows_where_it_leads() {
+    for written in [
+        "[bank.example](https://evil.test)",
+        "[www.bank.example](https://evil.test/bank.example)",
+        "[**bank**.example 로그인](https://evil.test)",
+        "[`bank.example/login`](https://evil.test)",
+        "[bank.example에서 보기](https://evil.test)",
+        "[bаnk.example](https://evil.test)",
+        "[bank．example](https://evil.test)",
+        "[은행.한국](https://evil.test)",
+    ] {
+        let read = words(written);
+        let address = written
+            .split_once("](")
+            .map(|(_, rest)| rest.trim_end_matches(')'));
+        for run in read.iter().flatten().filter(|run| run.link.is_some()) {
+            assert_eq!(Some(run.text.as_str()), address, "{written}");
+        }
+        assert!(super::plain(&read).starts_with('['), "{written}");
+    }
+    for written in [
+        "[example.com](https://www.example.com/a)",
+        "[www.Example.com에서 보기](https://example.com)",
+        "[v2.4.1](https://example.com)",
+        "[Next.js](https://example.com)",
+        "[좋아요. 여기](https://example.com)",
+    ] {
+        assert!(
+            words(written)
+                .iter()
+                .flatten()
+                .all(|run| run.link.is_some()),
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn a_host_with_letters_that_pass_for_latin_ones_is_no_link() {
+    for written in ["https://exаmple.com", "[a](https://exаmple.com)"] {
+        assert!(
+            words(written)
+                .iter()
+                .flatten()
+                .all(|run| run.link.is_none()),
+            "{written}"
+        );
+    }
+    let page = "https://도토리.한국/메뉴";
+    assert_eq!(words(page), [vec![link(page, page)]]);
+}
+
+#[test]
+fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
+    const TIMES: usize = 20_000;
+    let started = std::time::Instant::now();
+    for (head, again) in [
+        ("https://a.b/", ")"),
+        ("", "["),
+        ("[a](b)", "["),
+        ("", "[a]("),
+        ("", "<https://a.b"),
+        ("", "https://a:x/"),
+        ("", "[https://a.b"),
+    ] {
+        words(&format!("{head}{}", again.repeat(TIMES)));
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
 fn a_typed_message_keeps_its_marks_and_links_only_its_addresses() {
     let page = "https://example.com";
     assert_eq!(

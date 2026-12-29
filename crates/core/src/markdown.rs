@@ -2,6 +2,7 @@
 //! fenced code, tables and links. Anything else is text as written. The chat window draws these blocks,
 //! and each chat channel sends them in its app's own Markdown.
 
+use std::collections::HashMap;
 use std::mem;
 use std::ops::Range;
 
@@ -507,7 +508,7 @@ pub fn addresses(word: &str) -> Word {
 /// Splits a line at its spaces into words, reading `**bold**`, `__bold__`, `*italic*`, `_italic_`,
 /// `~~strikethrough~~`, and `` `code` `` marks, `[words](address)` and `<address>` links, and bare
 /// addresses. Code keeps its spaces inside one word. A mark without its pair is left as written,
-/// and so is a link whose words name another address than the one it leads to.
+/// and so is a link whose words name another address or host than the one it leads to.
 pub fn words(line: &str) -> Vec<Word> {
     let mut parts = Vec::new();
     read_parts(&mut parts, line, None);
@@ -539,11 +540,15 @@ struct StyleCounts {
 fn read_parts(parts: &mut Vec<Part>, line: &str, link: Option<&str>) {
     let mut i = 0;
     let bytes = line.as_bytes();
-    let named = line.contains("](");
+    let pairs = if link.is_none() && line.contains("](") {
+        bracket_pairs(line)
+    } else {
+        HashMap::new()
+    };
     let link_owned = || link.map(str::to_owned);
     while i < line.len() {
         if link.is_none() {
-            if let Some((said, address, next)) = link_at(line, i, named) {
+            if let Some((said, address, next)) = link_at(line, i, &pairs) {
                 read_parts(parts, said, Some(address));
                 i = next;
                 continue;
@@ -601,24 +606,35 @@ fn read_parts(parts: &mut Vec<Part>, line: &str, link: Option<&str>) {
     }
 }
 
-fn link_at(line: &str, at: usize, named: bool) -> Option<(&str, &str, usize)> {
+fn link_at<'a>(
+    line: &'a str,
+    at: usize,
+    pairs: &HashMap<usize, usize>,
+) -> Option<(&'a str, &'a str, usize)> {
     let rest = &line[at..];
-    if rest.starts_with('<') {
+    if let Some(inside) = rest.strip_prefix('<') {
         address_at(line, at + 1)?;
-        let address = whole_address(&rest[1..rest.find('>')?])?;
-        return Some((address, address, at + address.len() + 2));
+        let end = inside.find(|char: char| char.is_whitespace() || "<>".contains(char))?;
+        if !inside[end..].starts_with('>') {
+            return None;
+        }
+        let address = whole_address(&inside[..end])?;
+        return Some((address, address, at + end + 2));
     }
-    if !named || !rest.starts_with('[') || line[..at].ends_with('!') {
+    if !rest.starts_with('[') || line[..at].ends_with('!') {
         return None;
     }
-    let said_end = closing(rest, '[', ']')?;
-    let said = &rest[1..said_end];
-    let target = &rest[said_end + 1..];
+    let said_end = *pairs.get(&at)?;
+    if said_end - at > LONGEST_NAME {
+        return None;
+    }
+    let said = &line[at + 1..said_end];
+    let target = &line[said_end + 1..];
     if said.trim().is_empty() || !target.starts_with('(') {
         return None;
     }
-    let target_end = closing(target, '(', ')')?;
-    let inside = target[1..target_end].trim();
+    let target_end = *pairs.get(&(said_end + 1))?;
+    let inside = line[said_end + 2..target_end].trim();
     let (address, title) = inside.split_once(' ').unwrap_or((inside, ""));
     let title = title.trim();
     let quoted = |mark: char| title.len() > 1 && title.starts_with(mark) && title.ends_with(mark);
@@ -630,30 +646,74 @@ fn link_at(line: &str, at: usize, named: bool) -> Option<(&str, &str, usize)> {
         .and_then(|address| address.strip_suffix('>'))
         .unwrap_or(address);
     let address = whole_address(address)?;
-    if said.contains("://") && said.trim() != address {
+    if names_another_place(said, address) {
         return None;
     }
-    Some((said, address, at + said_end + 1 + target_end + 1))
+    Some((said, address, target_end + 1))
 }
 
-fn closing(text: &str, open: char, close: char) -> Option<usize> {
-    let mut depth = 0_usize;
-    let mut code = false;
-    for (at, char) in text.char_indices() {
-        match char {
-            '`' => code = !code,
-            _ if code => {}
-            char if char == open => depth += 1,
-            char if char == close => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at);
-                }
+fn bracket_pairs(line: &str) -> HashMap<usize, usize> {
+    let bytes = line.as_bytes();
+    let mut pairs = HashMap::new();
+    let (mut squares, mut rounds) = (Vec::new(), Vec::new());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'`' => {
+                let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                i = find_closing_ticks(line, i + n, n).map_or(i + n, |(_, next)| next);
+                continue;
             }
+            b'[' => squares.push(i),
+            b'(' => rounds.push(i),
+            b']' => pairs.extend(squares.pop().map(|open| (open, i))),
+            b')' => pairs.extend(rounds.pop().map(|open| (open, i))),
             _ => {}
         }
+        i += 1;
     }
-    None
+    pairs
+}
+
+fn names_another_place(said: &str, address: &str) -> bool {
+    let said: String = said
+        .chars()
+        .filter(|char| !"*_~`".contains(*char))
+        .collect();
+    if said.contains("://") {
+        let bare: String = address
+            .chars()
+            .filter(|char| !"*_~`".contains(*char))
+            .collect();
+        return said.trim() != bare;
+    }
+    let leads_to = host_of(&address[SCHEME.len()..]).to_ascii_lowercase();
+    let leads_to = leads_to.strip_prefix("www.").unwrap_or(&leads_to);
+    said.split(|char: char| char.is_whitespace() || "()[]<>{}\"',;|".contains(char))
+        .filter_map(named_host)
+        .any(|host| host.strip_prefix("www.").unwrap_or(&host) != leads_to)
+}
+
+fn named_host(word: &str) -> Option<String> {
+    let whole = host_of(word);
+    let latin = whole.trim_end_matches(|char: char| !char.is_ascii());
+    let host = if latin.contains('.') && !latin.ends_with('.') {
+        latin
+    } else {
+        whole
+    };
+    let host = host.trim_matches(|char: char| !char.is_alphanumeric());
+    let (_, ending) = host.rsplit_once(['.', '。', '．', '｡'])?;
+    let ending = ending.to_lowercase();
+    let a_domain = ending.chars().nth(1).is_some()
+        && ending.starts_with(char::is_alphabetic)
+        && !FILE_ENDINGS_NO_DOMAIN_HAS.contains(&ending.as_str());
+    a_domain.then(|| host.to_lowercase())
+}
+
+fn host_of(address: &str) -> &str {
+    let end = address.find(['/', '?', '#', ':']).unwrap_or(address.len());
+    &address[..end]
 }
 
 fn whole_address(text: &str) -> Option<&str> {
@@ -673,23 +733,37 @@ fn address_at(line: &str, at: usize) -> Option<&str> {
     }
     let mut end = rest.len();
     let mut last = ' ';
+    let mut in_host = true;
     for (at, char) in rest.char_indices() {
+        if in_host && at >= SCHEME.len() && matches!(char, '/' | '?' | '#') {
+            if !has_plain_host(&rest[..at]) {
+                return None;
+            }
+            in_host = false;
+        }
         let goes_on = if char.is_ascii() {
             char.is_ascii_graphic() && !"<>\"`\\^{}|*[]".contains(char)
         } else {
             char.is_alphanumeric() && !last.is_ascii_alphanumeric()
         };
         if !goes_on || rest[at..].starts_with("~~") {
+            if in_host && char.is_alphanumeric() && !rest[..at].contains('.') {
+                return None;
+            }
             end = at;
             break;
         }
         last = char;
     }
     let mut address = &rest[..end];
+    let mut opened = address.matches('(').count();
+    let mut closed = address.matches(')').count();
     while let Some(last) = address.chars().next_back() {
-        let unpaired = last == ')' && address.matches(')').count() > address.matches('(').count();
-        if !".,;:!?'_~(".contains(last) && !unpaired {
-            break;
+        match last {
+            '(' => opened -= 1,
+            ')' if closed > opened => closed -= 1,
+            last if ".,;:!?'_~".contains(last) => {}
+            _ => break,
         }
         address = &address[..address.len() - 1];
     }
@@ -709,10 +783,11 @@ fn has_plain_host(address: &str) -> bool {
         Some((host, port)) => (host, Some(port)),
         None => (&rest[..end], None),
     };
-    let plain = host.starts_with(char::is_alphanumeric)
+    let letter = |char: char| char.is_ascii_alphanumeric() || ('가'..='힣').contains(&char);
+    let plain = host.starts_with(letter)
         && host
             .chars()
-            .all(|char| char.is_alphanumeric() || char == '.' || char == '-');
+            .all(|char| letter(char) || char == '.' || char == '-');
     plain && port.is_none_or(|port| port.parse::<u16>().is_ok())
 }
 
@@ -928,6 +1003,11 @@ fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts, link: Opt
 const MAX_DEPTH: usize = 3;
 const FENCE: &str = "```";
 const SCHEME: &str = "https://";
+const LONGEST_NAME: usize = 1000;
+const FILE_ENDINGS_NO_DOMAIN_HAS: [&str; 19] = [
+    "js", "ts", "jsx", "tsx", "json", "toml", "yml", "yaml", "txt", "html", "css", "csv", "pdf",
+    "docx", "xlsx", "pptx", "hwp", "png", "jpg",
+];
 
 #[cfg(test)]
 #[path = "markdown.test.rs"]
