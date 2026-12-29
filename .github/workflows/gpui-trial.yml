@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        gpui: [new, old]
+        gpui: [old]
     name: ${{ matrix.gpui }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ matrix.gpui == 'old' && '08bc471' || github.sha }}
+          ref: ${{ matrix.gpui == 'old' && '08bc471630ff58848d87395e2dc52fe1d99996cf' || github.sha }}
           fetch-depth: 0
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
         with:
