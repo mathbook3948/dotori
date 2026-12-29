@@ -14,6 +14,7 @@ use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
+use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::message::Message;
 use dotori_memory::FoundFact;
@@ -199,7 +200,11 @@ impl Recall {
             .into_iter()
             .filter_map(|message| {
                 let text = kept.get(&message)?.text.clone()?;
-                Some(Attached { message, text })
+                Some(Attached {
+                    message,
+                    text,
+                    kind: Added::Memory,
+                })
             })
             .collect()
     }

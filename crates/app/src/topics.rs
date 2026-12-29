@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use dotori_connectors::channel::ANSWERED;
 use dotori_connectors::channel::TOPIC as TOPIC_CHANNEL;
 use dotori_connectors::channel::app::APP;
 use dotori_connectors::channel::app::AppChannel;
@@ -68,7 +69,7 @@ const SAY_NAME: ToolName = ToolName::own(SAY);
 const ADD_NAME: ToolName = ToolName::own(ADD);
 const REMOVE_NAME: ToolName = ToolName::own(REMOVE);
 
-const DEFAULT_PLACE: &str = "default";
+pub(crate) const DEFAULT_PLACE: &str = "default";
 const SENDER_PREFIX: &str = "topic:";
 const MAX_SEND_CHARS: usize = 8_000;
 const DEFAULT_LIMIT: usize = 20;
@@ -506,10 +507,7 @@ const BEFORE_CARDS: &str = "\n\
      these words and the card, in the default conversation. Do not say that what the call does is \
      done.";
 
-const PASSED_BACK: &str = "\n\
-     - dotori itself shows the owner here what a channel answers to a job you passed on, so do not \
-     repeat it. When it arrives, speak only to add what the owner still needs, or to go on with \
-     what they asked.\n\
+const CARDS_HERE: &str = "\n\
      - The cards of every channel show here too. When the owner answers one in words, use \
      list_cards and answer_card. If you cannot tell which card they mean, ask.";
 
@@ -524,7 +522,7 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
     let (current, for_here) = match here {
         None => (
             String::from(" You are answering in the default conversation."),
-            PASSED_BACK,
+            CARDS_HERE,
         ),
         Some(id) => (
             topics
@@ -692,7 +690,7 @@ impl TopicPlace {
                 )
             }
             Self::Reply { from } => {
-                format!("reply:{}", from.as_deref().unwrap_or(DEFAULT_PLACE))
+                format!("{ANSWERED}{}", from.as_deref().unwrap_or(DEFAULT_PLACE))
             }
         }
     }
@@ -712,7 +710,7 @@ impl TopicPlace {
                 hop: hop.parse().ok()?,
             });
         }
-        let from = raw.strip_prefix("reply:")?;
+        let from = raw.strip_prefix(ANSWERED)?;
         if from.is_empty() || from.contains(':') {
             return None;
         }

@@ -166,6 +166,7 @@ async fn a_new_message_gets_the_nearest_facts_marked_as_memory() {
                  - [fact f1] since 2026-01-01: 커피는 아이스로 마신다\n\
                  - [fact f2] since 2026-01-01: 강아지는 보리"
             ),
+            kind: Added::Memory,
         }]
     );
 }
