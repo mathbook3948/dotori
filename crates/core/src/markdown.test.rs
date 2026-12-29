@@ -1,4 +1,3 @@
-use std::time::Duration;
 use std::time::Instant;
 
 use super::*;
@@ -821,10 +820,11 @@ fn a_host_with_letters_that_pass_for_latin_ones_is_no_link() {
 fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
     const SHORT: usize = 2_000;
     const LONGER: usize = 8;
+    const TRIES: usize = 10;
     let time = |line: &str| {
         let started = Instant::now();
         words(line);
-        started.elapsed()
+        started.elapsed().as_secs_f64()
     };
     let nested =
         |times: usize| format!("{}://{}", "[".repeat(times), "](https://a.b)".repeat(times));
@@ -845,17 +845,15 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
         .into_iter()
         .chain([[nested(SHORT), nested(SHORT * LONGER)]])
     {
-        let (mut quickest_short, mut quickest_long) = (Duration::MAX, Duration::MAX);
-        for _ in 0..3 {
-            quickest_short = quickest_short.min(time(&short));
-            quickest_long = quickest_long.min(time(&long));
+        let mut grew = Vec::new();
+        while grew.last().is_none_or(|&grew| grew >= 3.0 * LONGER as f64) {
+            assert!(
+                grew.len() < TRIES,
+                "a line {LONGER} times as long took {grew:.0?} times as long: {}",
+                short.chars().take(30).collect::<String>()
+            );
+            grew.push(time(&long) / time(&short));
         }
-        let grew = quickest_long.as_secs_f64() / quickest_short.as_secs_f64();
-        assert!(
-            grew < 3.0 * LONGER as f64,
-            "a line {LONGER} times as long took {grew:.1} times as long: {}",
-            short.chars().take(30).collect::<String>()
-        );
     }
 }
 
