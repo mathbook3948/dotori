@@ -49,6 +49,7 @@ pub(crate) struct Decided {
     pub(crate) actions: Vec<Action>,
     pub(crate) ids: Vec<String>,
     pub(crate) rejected: Vec<Rejected>,
+    pub(crate) more: bool,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +61,7 @@ struct SayInput {
     files: Vec<String>,
     #[serde(default)]
     privately: bool,
+    done: bool,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +81,8 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
     let mut decided = Decided::default();
     for call in uses {
         match action_of(&call) {
-            Ok(action) => {
+            Ok(Asked { action, more }) => {
+                decided.more = more.unwrap_or(decided.more);
                 decided.ids.push(call.id);
                 decided.actions.push(action);
             }
@@ -89,13 +92,21 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
             }),
         }
     }
+    decided.more |= !decided.rejected.is_empty();
     decided
 }
 
-fn action_of(call: &Use) -> Result<Action, String> {
-    match call.name.as_str() {
+struct Asked {
+    action: Action,
+    more: Option<bool>,
+}
+
+fn action_of(call: &Use) -> Result<Asked, String> {
+    let mut more = None;
+    let action = match call.name.as_str() {
         SAY => {
             let input: SayInput = parse(&call.input)?;
+            more = Some(!input.done);
             if input.files.len() > MAX_FILES {
                 return Err(format!("send at most {MAX_FILES} files at once"));
             }
@@ -109,11 +120,11 @@ fn action_of(call: &Use) -> Result<Action, String> {
                 .collect::<Result<Vec<_>, _>>()?;
             let content = Content::with_attachments(input.text, files)
                 .map_err(|_| String::from("`text` and `files` are both empty"))?;
-            Ok(Action::Say {
+            Action::Say {
                 thread: ThreadRef::new(input.thread),
                 content,
                 privately: input.privately,
-            })
+            }
         }
         DELEGATE => {
             let input: DelegateInput = parse(&call.input)?;
@@ -127,7 +138,7 @@ fn action_of(call: &Use) -> Result<Action, String> {
             if job.is_none() && input.title.trim().is_empty() {
                 return Err(String::from("`title` is empty"));
             }
-            Ok(Action::Delegate(SubSessionSpec {
+            Action::Delegate(SubSessionSpec {
                 title: input.title,
                 brief: input.brief,
                 folder: input
@@ -140,14 +151,15 @@ fn action_of(call: &Use) -> Result<Action, String> {
                     .filter(|provider| !provider.is_empty()),
                 job,
                 ..SubSessionSpec::default()
-            }))
+            })
         }
-        _ => Ok(Action::UseTool(ToolCall {
+        _ => Action::UseTool(ToolCall {
             id: ToolCallId::new(call.id.as_str()),
             name: call.name.clone(),
             input: call.input.clone(),
-        })),
-    }
+        }),
+    };
+    Ok(Asked { action, more })
 }
 
 fn parse<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T, String> {
@@ -176,14 +188,15 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             name: ToolName::own(SAY),
             description: String::from(
                 "Send a message to a thread. This is the only way anyone sees what you write. \
-                 A reply that only sends messages ends your turn, so put every part of a long \
-                 answer in that one reply. \
+                 Your turn ends with a message that is `done`. After one that is not, you are \
+                 called again right away to send the rest, so never promise more in a message \
+                 that is `done`. \
                  When others can read the thread, keep the owner's private matters out of it and \
                  send them with `privately`, which goes to a room on the same channel that only \
                  the owner reads.",
             ),
             input_schema: String::from(
-                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on the host PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."}},"required":["thread","text"],"additionalProperties":false}"#,
+                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on the host PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come."}},"required":["thread","text","done"],"additionalProperties":false}"#,
             ),
         },
         ToolSpec {

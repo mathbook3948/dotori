@@ -70,8 +70,8 @@ pub(crate) fn ends<'a>(entries: &[&'a Entry]) -> Vec<(usize, &'a Address)> {
             }
             Entry::SubSessionReturned { .. } => pending.jobs = pending.jobs.saturating_sub(1),
             Entry::DeliveryFailed { thread, .. } => reopen(&mut requests, *thread, true),
-            Entry::Acted { actions, .. } => {
-                let mut calls = false;
+            Entry::Acted { actions, more, .. } => {
+                let mut calls = *more;
                 let hands_off = actions
                     .iter()
                     .any(|action| matches!(action, Action::Delegate(_)));
@@ -127,6 +127,7 @@ pub(crate) fn left(conversation: &[Entry], actions: &[Action]) -> Vec<Address> {
         actions: actions.to_vec(),
         answered: conversation.len(),
         trace: None,
+        more: false,
     };
     let entries: Vec<&Entry> = conversation.iter().chain([&reply]).collect();
     ends(&entries)

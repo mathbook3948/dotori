@@ -305,7 +305,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
         return json!({ "role": "assistant", "content": summary(count) });
     }
     let to_owner = |text: &str| match owner {
-        Some(thread) => call("say", json!({ "thread": thread, "text": text })),
+        Some(thread) => call(
+            "say",
+            json!({ "thread": thread, "text": text, "done": true }),
+        ),
         None => done(),
     };
     match last["role"].as_str() {
@@ -371,7 +374,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return done();
             };
             if said.channel == "greeting" {
-                return call("say", json!({ "thread": said.thread, "text": GREETED }));
+                return call(
+                    "say",
+                    json!({ "thread": said.thread, "text": GREETED, "done": true }),
+                );
             }
             if said.text.contains("요약")
                 && let Some(carried) = carried_summary(&messages)
@@ -453,6 +459,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "thread": said.thread,
                         "text": SENT_FILE,
                         "files": [report().to_string_lossy()],
+                        "done": true,
                     }),
                 );
             }
@@ -495,7 +502,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     json!({ "command": script.command, "purpose": script.purpose }),
                 );
             }
-            call("say", json!({ "thread": said.thread, "text": OTHER }))
+            call(
+                "say",
+                json!({ "thread": said.thread, "text": OTHER, "done": true }),
+            )
         }
         _ => done(),
     }

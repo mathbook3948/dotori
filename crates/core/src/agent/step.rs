@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use crate::agent::cut::HELD_AT_STOP;
 use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::called;
 use crate::agent::cut::still_unknown;
 use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
@@ -305,10 +306,13 @@ fn run_reply(
             spec.topic = topic.clone();
         }
     }
+    let calls = reply.actions.iter().any(|action| called(action).is_some());
+    let more = reply.more && !calls;
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
         trace: reply.trace,
+        more,
     });
     let (mut effects, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
     if !waiting.is_empty() {
@@ -319,7 +323,10 @@ fn run_reply(
             went: true,
             asked: false,
         };
-    } else if after == AfterReply::CallAgain || held_back(&state.topic_mut(topic).conversation) {
+    } else if after == AfterReply::CallAgain
+        || more
+        || held_back(&state.topic_mut(topic).conversation)
+    {
         effects.extend(call_model(state, topic));
     } else if let Some(text) = reply
         .unsent

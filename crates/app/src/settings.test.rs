@@ -1657,7 +1657,7 @@ async fn openai_and_compatible_effort_reaches_the_wire() {
                 "effort": "low"
             })
         },
-        r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"ok\"}","status":"completed"}]}"#,
+        r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"ok\",\"done\":true}","status":"completed"}]}"#,
     )
     .await;
     assert_eq!(openai["reasoning"], json!({ "effort": "low" }));
@@ -1671,7 +1671,7 @@ async fn openai_and_compatible_effort_reaches_the_wire() {
                 "effort": "none"
             })
         },
-        r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"ok\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"ok\",\"done\":true}"}}]},"finish_reason":"tool_calls"}]}"#,
     )
     .await;
     assert_eq!(compatible["reasoning_effort"], "none");
