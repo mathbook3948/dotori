@@ -30,15 +30,13 @@ import { ICON, type Sheet } from "./look";
 import { moving } from "./motion";
 import { actsOn } from "./acts";
 import { Pulled } from "./Pulled";
-import { STAY_STILL } from "./pull";
+import { HOLD_MS, STAY_STILL } from "./pull";
 import { seenAmong } from "./pictures";
 import { isOneLine } from "./drawn";
 import { quotable } from "./quote";
 import { isImage, kindOf } from "../attach/names";
 import { Quoted, Said } from "./Said";
 import { chat } from ".";
-
-const HOLD_MS = 320;
 
 function unquoted() {}
 

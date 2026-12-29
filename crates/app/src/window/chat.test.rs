@@ -5880,6 +5880,7 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                 },
             ],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -5936,6 +5937,7 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                 },
             ],
             default_unread: true,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6032,6 +6034,7 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
                 unread: false,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6093,6 +6096,7 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
                 unread: false,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6137,6 +6141,7 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
                 unread: false,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6195,6 +6200,113 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     });
 }
 
+fn three_topics(cx: &mut VisualTestContext, wired: &Wired) {
+    wired.updates.send(Update::Connected).expect("sent");
+    let list = ["a", "b", "c"]
+        .into_iter()
+        .map(|id| TopicInfo {
+            id: String::from(id),
+            name: String::from(id),
+            preview: None,
+            last_at: None,
+            unread: false,
+        })
+        .collect();
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Topics {
+            list,
+            default_unread: false,
+            arranges: true,
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+    open_drawer(cx);
+}
+
+fn drag_topic(cx: &mut VisualTestContext, from: &'static str, to: &'static str) -> Point<Pixels> {
+    let from = cx.debug_bounds(from).expect("the dragged row").center();
+    let to = cx.debug_bounds(to).expect("the row under it").center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = from + (to - from) * (step as f32 / 4.);
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    }
+    to
+}
+
+fn topic_ids(view: &ChatView) -> Vec<String> {
+    view.topics_in_order()
+        .into_iter()
+        .map(|topic| topic.id.clone())
+        .collect()
+}
+
+#[gpui::test]
+fn a_dragged_topic_moves_the_others_aside_and_stays_where_it_is_let_go(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    three_topics(cx, &wired);
+    while wired.said.try_recv().is_ok() {}
+
+    let end = drag_topic(cx, "topic-row-a", "topic-row-c");
+    view.read_with(cx, |view, _| assert_eq!(topic_ids(view), ["b", "c", "a"]));
+    assert_eq!(wired.said.try_recv().ok(), None);
+
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::ArrangeTopics {
+            ids: ["b", "c", "a"].map(String::from).to_vec(),
+        })
+    );
+    assert_eq!(wired.said.try_recv().ok(), None);
+    view.read_with(cx, |view, _| {
+        assert_eq!(topic_ids(view), ["b", "c", "a"]);
+        assert_eq!(view.topic, None);
+        assert!(view.drawer.is_some());
+    });
+}
+
+#[gpui::test]
+fn a_topic_let_go_outside_the_list_stays_at_its_end(cx: &mut TestAppContext) {
+    let (_, cx, mut wired) = open(cx);
+    three_topics(cx, &wired);
+    while wired.said.try_recv().is_ok() {}
+
+    drag_topic(cx, "topic-row-c", "side-topics");
+    let outside = point(px(500.), px(2.));
+    cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::ArrangeTopics {
+            ids: ["c", "a", "b"].map(String::from).to_vec(),
+        })
+    );
+}
+
+#[gpui::test]
+fn escape_puts_a_dragged_topic_back_and_leaves_the_drawer_open(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    three_topics(cx, &wired);
+    while wired.said.try_recv().is_ok() {}
+
+    let end = drag_topic(cx, "topic-row-a", "topic-row-c");
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(wired.said.try_recv().ok(), None);
+    view.read_with(cx, |view, _| {
+        assert_eq!(topic_ids(view), ["a", "b", "c"]);
+        assert!(view.drawer.is_some_and(|drawer| drawer.opens()));
+    });
+}
+
 #[gpui::test]
 fn reveal_with_topic_switches_to_that_topic(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
@@ -6210,6 +6322,7 @@ fn reveal_with_topic_switches_to_that_topic(cx: &mut TestAppContext) {
                 unread: true,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6274,6 +6387,7 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
                 unread: false,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired
@@ -6326,6 +6440,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
                 unread: false,
             }],
             default_unread: false,
+            arranges: true,
         }))
         .expect("sent");
     wired

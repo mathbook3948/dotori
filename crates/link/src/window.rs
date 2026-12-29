@@ -136,6 +136,9 @@ pub enum FromWindow {
     AddTopic { name: String },
     /// Removes the named topic `id`. Any window viewing it returns to the default conversation.
     RemoveTopic { id: String },
+    /// The owner dragged a named topic to another place in the list. `ids` are all the topics in
+    /// the order the window shows now. Sent only when [`ToWindow::Topics`] says `arranges`.
+    ArrangeTopics { ids: Vec<String> },
     /// How a window on another device, such as a phone, hears notifications: as lines while it
     /// `stays` connected in the background, and through `push` while it sleeps. Sent after each
     /// connect and whenever either changes.
@@ -1122,11 +1125,15 @@ pub enum ToWindow {
         topic: Option<String>,
     },
     /// The owner's named topics with their latest line preview and unread state, sent on connect
-    /// and whenever the list or any unread mark changes. Never kept in the conversation.
+    /// and whenever the list or any unread mark changes. `arranges` says that this PC takes
+    /// [`FromWindow::ArrangeTopics`], which one with an older dotori does not. Never kept in the
+    /// conversation.
     Topics {
         list: Vec<TopicInfo>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         default_unread: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        arranges: bool,
     },
     /// Everything that follows until [`ToWindow::Live`] (and live lines after it) belongs to
     /// `topic` (`None` for the default conversation). Replaces the window's shown conversation.

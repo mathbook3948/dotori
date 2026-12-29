@@ -80,9 +80,12 @@ const PEER_KIND: &str = "topics";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS topics (\
     id TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL, \
     changed_ms INTEGER NOT NULL, removed INTEGER NOT NULL); \
+    CREATE TABLE IF NOT EXISTS topic_places (id TEXT PRIMARY KEY, place INTEGER NOT NULL); \
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
 
-const UPGRADES: &[versioned::Upgrade<'static>] = &[];
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&|_| Ok(())];
+
+const ARRANGED_MS: &str = "arranged_ms";
 
 /// One topic row as synced across linked PCs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,41 @@ pub(crate) struct TopicCopy {
     pub(crate) created_ms: i64,
     pub(crate) changed_ms: i64,
     pub(crate) removed: bool,
+}
+
+/// The order the owner put the topics in, as synced across linked PCs. The whole order moves as
+/// one, so every PC ends up with one the owner arranged and never with a mix of two. A topic it
+/// does not name was made since, and shows above the ones it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TopicOrder {
+    pub(crate) ids: Vec<String>,
+    pub(crate) changed_ms: i64,
+}
+
+/// All that linked PCs tell each other about topics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shared {
+    pub(crate) topics: Vec<TopicCopy>,
+    pub(crate) order: Option<TopicOrder>,
+}
+
+impl Shared {
+    fn told(&self) -> Value {
+        let mut told = json!({ "kind": PEER_KIND, "topics": self.topics });
+        if let Some(order) = &self.order {
+            told["order"] = json!(order);
+        }
+        told
+    }
+
+    fn heard(message: &Value) -> Option<Self> {
+        Some(Self {
+            topics: Vec::deserialize(message.get("topics")?).ok()?,
+            order: message
+                .get("order")
+                .and_then(|order| TopicOrder::deserialize(order).ok()),
+        })
+    }
 }
 
 /// Persistent LWW store of named conversation topics.
@@ -134,13 +172,14 @@ impl Topics {
         done
     }
 
-    /// Active (non-removed) topics ordered newest-created first.
+    /// Active (non-removed) topics: the ones the owner has not placed, newest first, then the
+    /// others in the owner's order.
     pub(crate) fn list(&self) -> Result<Vec<TopicMeta>, String> {
         self.held(|connection| {
             let mut query = connection
                 .prepare(
-                    "SELECT id, name, created_ms FROM topics \
-                     WHERE removed = 0 ORDER BY created_ms DESC, id ASC",
+                    "SELECT id, name, created_ms, place FROM topics LEFT JOIN topic_places USING (id) \
+                     WHERE removed = 0 ORDER BY place, created_ms DESC, id",
                 )
                 .map_err(|error| error.to_string())?;
             let rows = query
@@ -149,6 +188,7 @@ impl Topics {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         created_ms: row.get(2)?,
+                        place: row.get(3)?,
                     })
                 })
                 .map_err(|error| error.to_string())?;
@@ -157,25 +197,21 @@ impl Topics {
         })
     }
 
-    /// All rows, including soft-deleted tombstones, for LWW peer sync.
+    /// All rows, including soft-deleted tombstones.
     pub(crate) fn all(&self) -> Result<Vec<TopicCopy>, String> {
+        self.held(|connection| copies(connection).map_err(|error| error.to_string()))
+    }
+
+    /// All rows and the owner's order, for LWW peer sync.
+    pub(crate) fn shared(&self) -> Result<Shared, String> {
         self.held(|connection| {
-            let mut query = connection
-                .prepare("SELECT id, name, created_ms, changed_ms, removed FROM topics ORDER BY id")
-                .map_err(|error| error.to_string())?;
-            let rows = query
-                .query_map([], |row| {
-                    Ok(TopicCopy {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                        created_ms: row.get(2)?,
-                        changed_ms: row.get(3)?,
-                        removed: row.get::<_, i64>(4)? != 0,
-                    })
+            let read = || {
+                Ok(Shared {
+                    topics: copies(connection)?,
+                    order: order(connection)?,
                 })
-                .map_err(|error| error.to_string())?;
-            rows.collect::<Result<Vec<_>, _>>()
-                .map_err(|error| error.to_string())
+            };
+            read().map_err(|error: rusqlite::Error| error.to_string())
         })
     }
 
@@ -187,6 +223,7 @@ impl Topics {
             id: id.clone(),
             name: name.clone(),
             created_ms: now,
+            place: None,
         };
         self.held(|connection| {
             connection
@@ -234,6 +271,40 @@ impl Topics {
             self.changed.notify_one();
         }
         Ok(removed)
+    }
+
+    /// Puts the active topics in the order of `ids`. Returns whether the order changed.
+    pub(crate) fn arrange(&self, ids: &[String], now: i64) -> Result<bool, String> {
+        let active: Vec<String> = self.list()?.into_iter().map(|topic| topic.id).collect();
+        let mut wanted: Vec<String> = Vec::new();
+        for id in ids {
+            if active.contains(id) && !wanted.contains(id) {
+                wanted.push(id.clone());
+            }
+        }
+        let arranged = self.held(|connection| {
+            versioned::immediate(connection, |connection| {
+                let kept = order(connection)?;
+                if wanted.is_empty() || kept.as_ref().is_some_and(|kept| kept.ids == wanted) {
+                    return Ok(false);
+                }
+                let changed_ms = kept.map_or(now, |kept| now.max(kept.changed_ms + 1));
+                keep_order(
+                    connection,
+                    &TopicOrder {
+                        ids: wanted,
+                        changed_ms,
+                    },
+                )?;
+                versioned::bump(connection)?;
+                Ok(true)
+            })
+            .map_err(|error| error.to_string())
+        })?;
+        if arranged {
+            self.changed.notify_one();
+        }
+        Ok(arranged)
     }
 
     /// Finds an active topic by exact id or exact name (case-insensitive fallback if unique).
@@ -289,17 +360,16 @@ impl Topics {
         })
     }
 
-    /// Merges topic rows received from a linked PC using LWW (`changed_ms`).
-    pub(crate) fn take(&self, copies: Vec<TopicCopy>) -> Result<bool, String> {
-        if copies.is_empty() {
-            return Ok(false);
-        }
+    /// Merges the topics received from a linked PC using LWW (`changed_ms`), each row on its own
+    /// and the order as one. Two orders arranged in the same millisecond settle on the same one
+    /// on every PC.
+    pub(crate) fn take(&self, shared: Shared) -> Result<bool, String> {
         let changed = self.held(|connection| {
             let tx = connection
                 .transaction()
                 .map_err(|error| error.to_string())?;
             let mut changed = false;
-            for copy in copies {
+            for copy in shared.topics {
                 if copy.id.trim().is_empty()
                     || copy.id == "main"
                     || copy.id == DEFAULT_PLACE
@@ -346,6 +416,16 @@ impl Topics {
                     changed = true;
                 }
             }
+            if let Some(theirs) = shared.order {
+                let ours = order(&tx).map_err(|error| error.to_string())?;
+                let wins = ours.is_none_or(|ours| {
+                    (theirs.changed_ms, &theirs.ids) > (ours.changed_ms, &ours.ids)
+                });
+                if wins {
+                    keep_order(&tx, &theirs).map_err(|error| error.to_string())?;
+                    changed = true;
+                }
+            }
             if changed {
                 let _ = versioned::bump(&tx);
             }
@@ -370,6 +450,54 @@ impl Topics {
             Err(error) => eprintln!("dotori: topics could not be read: {error}"),
         }
     }
+}
+
+fn copies(connection: &Connection) -> rusqlite::Result<Vec<TopicCopy>> {
+    connection
+        .prepare("SELECT id, name, created_ms, changed_ms, removed FROM topics ORDER BY id")?
+        .query_map([], |row| {
+            Ok(TopicCopy {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                created_ms: row.get(2)?,
+                changed_ms: row.get(3)?,
+                removed: row.get::<_, i64>(4)? != 0,
+            })
+        })?
+        .collect()
+}
+
+fn order(connection: &Connection) -> rusqlite::Result<Option<TopicOrder>> {
+    let changed_ms: Option<i64> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [ARRANGED_MS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(changed_ms) = changed_ms else {
+        return Ok(None);
+    };
+    let ids = connection
+        .prepare("SELECT id FROM topic_places ORDER BY place")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(TopicOrder { ids, changed_ms }))
+}
+
+fn keep_order(connection: &Connection, order: &TopicOrder) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM topic_places", [])?;
+    let mut place =
+        connection.prepare("INSERT OR IGNORE INTO topic_places (id, place) VALUES (?1, ?2)")?;
+    for (n, id) in order.ids.iter().enumerate() {
+        place.execute(params![id, i64::try_from(n).unwrap_or(i64::MAX)])?;
+    }
+    connection.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) \
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params![ARRANGED_MS, order.changed_ms],
+    )?;
+    Ok(())
 }
 
 const BEFORE_CARDS: &str = "\n\
@@ -456,21 +584,17 @@ pub(crate) fn hear(
                 heard.public_key.clone(),
             );
             tokio::task::spawn_blocking(move || {
-                if let Ok(copies) = topics.all() {
-                    hub.send(&key, json!({ "kind": PEER_KIND, "topics": copies }));
+                if let Ok(shared) = topics.shared() {
+                    hub.send(&key, shared.told());
                 }
             });
             false
         }
         Some(PEER_KIND) => {
-            let copies = heard
-                .message
-                .get("topics")
-                .and_then(|value| serde_json::from_value::<Vec<TopicCopy>>(value.clone()).ok());
-            if let Some(copies) = copies {
+            if let Some(shared) = Shared::heard(&heard.message) {
                 let (topics, app, device) =
                     (Arc::clone(topics), Arc::clone(app), heard.device.clone());
-                tokio::task::spawn_blocking(move || match topics.take(copies) {
+                tokio::task::spawn_blocking(move || match topics.take(shared) {
                     Ok(true) => topics.sync_to(&app),
                     Ok(false) => {}
                     Err(error) => {
@@ -488,30 +612,30 @@ pub(crate) fn hear(
 pub(crate) async fn share(topics: Arc<Topics>, hub: Arc<Hub>) {
     let mut sent = tokio::task::spawn_blocking({
         let topics = Arc::clone(&topics);
-        move || topics.all().ok()
+        move || topics.shared().ok()
     })
     .await
     .ok()
     .flatten();
     loop {
         topics.wake().await;
-        let copies = tokio::task::spawn_blocking({
+        let shared = tokio::task::spawn_blocking({
             let topics = Arc::clone(&topics);
-            move || topics.all().ok()
+            move || topics.shared().ok()
         })
         .await
         .ok()
         .flatten();
-        if let Some(copies) = copies
-            && sent.as_ref() != Some(&copies)
+        if let Some(shared) = shared
+            && sent.as_ref() != Some(&shared)
         {
-            hub.broadcast(&json!({ "kind": PEER_KIND, "topics": copies }));
-            sent = Some(copies);
+            hub.broadcast(&shared.told());
+            sent = Some(shared);
         }
     }
 }
 
-/// Handles `AddTopic` and `RemoveTopic` requests from connected windows.
+/// Handles `AddTopic`, `RemoveTopic` and `ArrangeTopics` requests from connected windows.
 pub(crate) async fn handle_actions(
     mut actions: mpsc::UnboundedReceiver<TopicAction>,
     topics: Arc<Topics>,
@@ -532,6 +656,11 @@ pub(crate) async fn handle_actions(
                 Ok(true) => topics.sync_to(&app),
                 Ok(false) => {}
                 Err(error) => eprintln!("dotori: could not remove topic: {error}"),
+            },
+            TopicAction::Arrange { ids } => match topics.arrange(&ids, now_ms()) {
+                Ok(true) => topics.sync_to(&app),
+                Ok(false) => {}
+                Err(error) => eprintln!("dotori: could not arrange topics: {error}"),
             },
         })
         .await;
