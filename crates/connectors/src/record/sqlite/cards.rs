@@ -1,4 +1,5 @@
-//! The lines of the cards that asked the owner to allow a call.
+//! The lines of the cards that asked the owner to allow a call, and the lines about a record that
+//! go when it is forgotten.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -6,6 +7,7 @@ use std::path::Path;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
+use dotori_core::conversation::MessageRef;
 use dotori_core::record::Marked;
 use dotori_core::record::RecordError;
 use rusqlite::params;
@@ -59,9 +61,9 @@ impl SqliteStore {
     }
 }
 
-/// The card lines that hold what `entries` hold, or that are about the records `ids`, so that
-/// what is forgotten leaves them too.
-pub(super) fn cards_about(
+/// The card lines that hold what `entries` hold, or that are about the records `ids`, and the
+/// lines of what memory the messages in `entries` got, so that what is forgotten leaves them too.
+pub(super) fn lines_about(
     book: &mut Book,
     folder: &Path,
     entries: &[Entry],
@@ -69,7 +71,11 @@ pub(super) fn cards_about(
 ) -> Result<Vec<(i64, String, String)>, RecordError> {
     let mut calls = Vec::new();
     let mut cards = Vec::new();
+    let mut heard = Vec::new();
     for entry in entries {
+        if let Entry::Heard { message, .. } = entry {
+            heard.push(MessageRef::of(message));
+        }
         match entry {
             Entry::Acted { actions, .. } => {
                 calls.extend(actions.iter().filter_map(|action| match action {
@@ -85,10 +91,11 @@ pub(super) fn cards_about(
         }
     }
     let mut steps = Vec::new();
+    let mut recalled = Vec::new();
     for year in years(folder)? {
         let connection = book.year(folder, year)?;
         let mut query = connection
-            .prepare("SELECT id, device, line FROM records WHERE kind = 'card'")
+            .prepare("SELECT id, device, line FROM records WHERE kind IN ('card', 'recalled')")
             .map_err(fail)?;
         let rows = query
             .query_map(params![], |row| {
@@ -101,8 +108,15 @@ pub(super) fn cards_about(
             .map_err(fail)?;
         for row in rows {
             let (id, device, line) = row.map_err(fail)?;
-            let Ok(Entry::Card(step)) = parse(&line).map(|record| record.entry) else {
-                continue;
+            let step = match parse(&line).map(|record| record.entry) {
+                Ok(Entry::Card(step)) => step,
+                Ok(Entry::Recalled { message, .. }) => {
+                    if heard.contains(&message) {
+                        recalled.push((year, id, device));
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             let about = ids.iter().any(|id| line.contains(id.as_str()))
                 || matches!(&step, CardStep::Asked(asked) if calls.contains(&asked.call.id));
@@ -116,5 +130,6 @@ pub(super) fn cards_about(
         .into_iter()
         .filter(|(.., card)| cards.contains(card))
         .map(|(year, id, device, _)| (year, id, device))
+        .chain(recalled)
         .collect())
 }

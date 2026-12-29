@@ -286,6 +286,20 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             card: 71,
             to: String::from("home-pc-key"),
         }),
+        Entry::Recalled {
+            message: MessageRef {
+                channel: ChannelId::parse("slack").expect("valid"),
+                id: ExternalMessageId::new("m1"),
+            },
+            facts: vec![String::from("f1"), String::from("f2")],
+        },
+        Entry::Recalled {
+            message: MessageRef {
+                channel: ChannelId::parse("slack").expect("valid"),
+                id: ExternalMessageId::new("m2"),
+            },
+            facts: Vec::new(),
+        },
     ]
 }
 

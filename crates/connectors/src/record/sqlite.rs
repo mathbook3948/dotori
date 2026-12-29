@@ -629,6 +629,10 @@ impl Columns {
                 kind: Cow::Borrowed("card"),
                 ..Self::default()
             },
+            Entry::Recalled { .. } => Self {
+                kind: Cow::Borrowed("recalled"),
+                ..Self::default()
+            },
         }
     }
 }

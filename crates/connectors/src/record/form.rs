@@ -101,6 +101,11 @@ enum EntryForm {
         text: String,
     },
     Card(CardForm),
+    Recalled {
+        channel: String,
+        message: String,
+        facts: Vec<String>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -424,6 +429,11 @@ fn entry_form(entry: &Entry) -> EntryForm {
             text: text.clone(),
         },
         Entry::Card(step) => EntryForm::Card(card_form(step)),
+        Entry::Recalled { message, facts } => EntryForm::Recalled {
+            channel: message.channel.as_str().to_owned(),
+            message: message.id.as_str().to_owned(),
+            facts: facts.clone(),
+        },
     }
 }
 
@@ -718,6 +728,17 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             text,
         },
         EntryForm::Card(form) => Entry::Card(card_step(form)?),
+        EntryForm::Recalled {
+            channel: id,
+            message,
+            facts,
+        } => Entry::Recalled {
+            message: MessageRef {
+                channel: channel(&id)?,
+                id: ExternalMessageId::new(message),
+            },
+            facts,
+        },
     })
 }
 

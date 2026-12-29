@@ -30,3 +30,5 @@
 {"at_ms":1700000000123,"entry":{"kind":"card","step":"answered","card":71,"ok":true,"app_wide":true}}
 {"at_ms":1700000000123,"entry":{"kind":"card","step":"done","card":71,"text":"sent"}}
 {"at_ms":1700000000123,"entry":{"kind":"card","step":"passed","card":71,"to":"home-pc-key"}}
+{"at_ms":1700000000123,"entry":{"kind":"recalled","channel":"slack","message":"m1","facts":["f1","f2"]}}
+{"at_ms":1700000000123,"entry":{"kind":"recalled","channel":"slack","message":"m2","facts":[]}}

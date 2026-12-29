@@ -1,6 +1,7 @@
 //! Facts in the memory graph: what the owner said is true, since when and until when, what it is
 //! about, and the records of the owner's words it rests on.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -29,7 +30,15 @@ use super::made;
 use super::vectors;
 use super::when;
 
-const WORDED: usize = 5;
+const WORDED: usize = 3;
+
+/// The vectors one model makes of a message with what leads to it, and of the message alone.
+#[derive(Debug)]
+pub(crate) struct Meanings {
+    pub(crate) model: String,
+    pub(crate) led: Vec<f32>,
+    pub(crate) alone: Vec<f32>,
+}
 
 /// Where a fact came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,28 +344,39 @@ impl Memory {
         Ok(QueryTurn { _asking: asking })
     }
 
-    /// Finds at most `limit` facts that have not ended and are near enough in meaning to `query`
-    /// to be attached to the message `said`, nearest first. `query` is the message with what
-    /// leads to it. Where it is measured how near the embedding model puts a fact that matters,
-    /// a fact farther than that is left out, and one the words of `said` find too may be a
-    /// little farther. A fact whose time passed counts as ended before
-    /// [`Self::end_passed_facts`] ends it. Finds none until the vectors of the embedding are
-    /// ready.
+    /// Finds at most `limit` facts that have not ended and are near enough in meaning to be
+    /// attached to the message `said`, nearest first. `query` is the message with what leads to
+    /// it. Where it is measured how near the embedding model puts a fact that matters, a fact is
+    /// looked for by the message itself and by `query`, and one farther than that is left out.
+    /// Elsewhere the facts nearest to `query` are all near enough. A fact whose time passed
+    /// counts as ended before [`Self::end_passed_facts`] ends it. Finds none until the vectors of
+    /// the embedding are ready.
     pub async fn nearest_facts(
         self: &Arc<Self>,
         query: String,
         said: String,
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
-        let Some(meaning) = self.meaning_of(&query).await else {
+        let near = self.embedder().and_then(|embedder| embedder.near());
+        let Some(led) = self.meaning_of(&query).await else {
             return Ok(Vec::new());
         };
-        let wanted = meaning.wanted?;
-        let near = self.embedder().and_then(|embedder| embedder.near());
+        let alone = match near {
+            Some(_) if said != query => self.meaning_of(&said).await,
+            _ => Some(led.clone()),
+        };
+        let Some(alone) = alone.filter(|alone| alone.model == led.model) else {
+            return Ok(Vec::new());
+        };
+        let meanings = Meanings {
+            model: led.model,
+            led: led.wanted?,
+            alone: alone.wanted?,
+        };
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            memory.near_facts(&mut state, &said, &meaning.model, &wanted, limit, near)
+            memory.near_facts(&mut state, &said, &meanings, limit, near)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -366,39 +386,44 @@ impl Memory {
         &self,
         state: &mut State,
         said: &str,
-        model: &str,
-        wanted: &[f32],
+        meanings: &Meanings,
         limit: u64,
         near: Option<Near>,
     ) -> Result<Vec<FoundFact>, String> {
-        let Some(near) = near else {
-            let Some((graph, _)) = self.worded_for_facts(state)? else {
-                return Ok(Vec::new());
-            };
-            let found = graph.live_facts_by_meaning(model, wanted)?;
-            let mut ids = graph.holding(found.into_iter().map(|(id, _)| id).collect())?;
-            ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            return graph.found_facts(&ids);
-        };
         let Some((graph, analyzer)) = self.worded_for_facts(state)? else {
             return Ok(Vec::new());
         };
-        let terms = analyzer.terms(said);
-        let mut worded = if terms.is_empty() {
-            Vec::new()
-        } else {
-            graph.holding(graph.by_words("fact_words", &graph::any_of(&terms), CANDIDATES)?)?
+        let by_led = graph.live_facts_by_meaning(&meanings.model, &meanings.led)?;
+        let mut enough = match near {
+            None => by_led,
+            Some(near) => {
+                let terms = analyzer.terms(said);
+                let mut worded = if terms.is_empty() {
+                    Vec::new()
+                } else {
+                    graph.holding(graph.by_words(
+                        "fact_words",
+                        &graph::any_of(&terms),
+                        CANDIDATES,
+                    )?)?
+                };
+                worded.truncate(WORDED);
+                let by_message = graph.live_facts_by_meaning(&meanings.model, &meanings.alone)?;
+                let mut nearest: HashMap<String, f64> = by_message
+                    .into_iter()
+                    .filter(|(id, score)| {
+                        *score >= near.alone || (*score >= near.worded && worded.contains(id))
+                    })
+                    .collect();
+                for (id, score) in by_led.into_iter().filter(|(_, score)| *score >= near.led) {
+                    let kept = nearest.entry(id).or_insert(score);
+                    *kept = kept.max(score);
+                }
+                nearest.into_iter().collect()
+            }
         };
-        worded.truncate(WORDED);
-        let enough: Vec<String> = graph
-            .live_facts_by_meaning(model, wanted)?
-            .into_iter()
-            .filter(|(id, score)| {
-                *score >= near.alone || (*score >= near.worded && worded.contains(id))
-            })
-            .map(|(id, _)| id)
-            .collect();
-        let mut ids = graph.holding(enough)?;
+        enough.sort_by(|(one, a), (other, b)| b.total_cmp(a).then_with(|| one.cmp(other)));
+        let mut ids = graph.holding(enough.into_iter().map(|(id, _)| id).collect())?;
         ids.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
         graph.found_facts(&ids)
     }

@@ -82,7 +82,8 @@ const KOREAN: Model = Model {
     pooling: Pooling::Mean,
     near: Near {
         alone: 0.44,
-        worded: 0.30,
+        worded: 0.35,
+        led: 0.49,
     },
 };
 
@@ -111,6 +112,7 @@ const ENGLISH: Model = Model {
     near: Near {
         alone: 0.57,
         worded: 0.54,
+        led: 0.57,
     },
 };
 

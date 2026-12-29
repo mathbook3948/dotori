@@ -336,7 +336,7 @@ impl Builder {
                     self.notes.extend(next.map(Part::Note));
                 }
             }
-            Entry::Summarized { .. } | Entry::Card(_) => {}
+            Entry::Summarized { .. } | Entry::Card(_) | Entry::Recalled { .. } => {}
             other => self.notes.push(Part::Note(note(other, zone))),
         }
     }

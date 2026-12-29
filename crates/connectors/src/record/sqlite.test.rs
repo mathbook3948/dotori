@@ -1250,6 +1250,48 @@ async fn forgetting_a_call_forgets_every_step_of_its_card_and_no_other() {
 }
 
 #[tokio::test]
+async fn forgetting_a_message_forgets_which_memory_it_got_and_no_other() {
+    let store = SqliteStore::new(scratch(), "here");
+    let said = said_on("app", "m1");
+    let Entry::Heard { message, .. } = &said.entry else {
+        panic!("a heard message");
+    };
+    let got = |message: MessageRef| Record {
+        at: UNIX_EPOCH + Duration::from_millis(JAN_1_2026),
+        entry: Entry::Recalled {
+            message,
+            facts: vec![String::from("f1")],
+        },
+        topic: None,
+    };
+    let other = got(MessageRef {
+        channel: message.address.channel.clone(),
+        id: ExternalMessageId::new("another"),
+    });
+    let own = got(MessageRef::of(message));
+    store
+        .append(vec![said, own, other.clone()])
+        .await
+        .expect("appended");
+    let made = store.after("here", "", 100, 1 << 20).await.expect("after");
+
+    let forgot = store
+        .forget(vec![made[0].id.clone()], Vec::new())
+        .await
+        .expect("forgot");
+
+    assert_eq!(forgot.list.len(), 2);
+    let left: Vec<Entry> = store
+        .load()
+        .await
+        .expect("loaded")
+        .into_iter()
+        .map(|record| record.entry)
+        .collect();
+    assert_eq!(left, [other.entry]);
+}
+
+#[tokio::test]
 async fn forgetting_a_record_forgets_the_card_that_asked_to_erase_it() {
     let store = SqliteStore::new(scratch(), "here");
     store

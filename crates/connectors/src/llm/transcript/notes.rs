@@ -111,7 +111,8 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
         Entry::Acted { .. }
         | Entry::ToolReturned { .. }
         | Entry::Summarized { .. }
-        | Entry::Card(_) => String::new(),
+        | Entry::Card(_)
+        | Entry::Recalled { .. } => String::new(),
     }
 }
 

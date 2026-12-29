@@ -1,22 +1,28 @@
 //! Memory attached to each message the main session hears: the facts near enough in meaning to
-//! the message and the few turns before it. A fact an earlier message still in the conversation
-//! got is not attached again. What a message got stays the same in every later request, and the
-//! raw record never holds it.
+//! the message and the few turns before it. A fact is not attached again while the model is still
+//! sent the message that got it, so one behind a summary is attached again. What a message got
+//! stays the same in every later request. The raw record holds only which facts it got.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::hash_map;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use dotori_core::BoxFuture;
+use dotori_core::carried::Room;
+use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::message::Message;
+use dotori_core::record::Record;
+use dotori_core::record::RecordStore;
 use dotori_memory::FoundFact;
 use dotori_memory::Memory;
 use jiff::Timestamp;
@@ -106,6 +112,7 @@ pub(crate) struct Recall {
     wait: Duration,
     load_wait: Duration,
     kept: Mutex<HashMap<Option<String>, Kept>>,
+    records: OnceLock<Arc<dyn RecordStore>>,
 }
 
 impl Recall {
@@ -116,19 +123,33 @@ impl Recall {
             wait: WAIT,
             load_wait: LOAD_WAIT,
             kept: Mutex::default(),
+            records: OnceLock::new(),
         }
     }
 
-    /// What to attach to the messages of `conversation`, the one of `topic`. The model is loaded
-    /// first under its own wait, then the lookups run together under one wait, and a lookup that
-    /// fails or does not end in time attaches nothing to its message.
+    /// Keeps in `records` which facts each message gets from now on.
+    pub(crate) fn keep_in(&self, records: Arc<dyn RecordStore>) {
+        let _ = self.records.set(records);
+    }
+
+    /// What to attach to the messages of `conversation`, the one of `topic`, which a request
+    /// carries as far as `room` lets it. The model that finds facts is loaded first under its own
+    /// wait, then the lookups run together under one wait, and a lookup that fails or does not
+    /// end in time attaches nothing to its message.
     pub(crate) async fn attach(
         &self,
         topic: Option<&str>,
         conversation: &[Entry],
+        room: Room,
         zone: &TimeZone,
     ) -> Vec<Attached> {
         let topic = topic.map(str::to_owned);
+        let start = carried(conversation, room).start;
+        let sent: HashSet<MessageRef> = conversation[start..]
+            .iter()
+            .filter_map(heard)
+            .map(MessageRef::of)
+            .collect();
         let unseen = self.unseen(&topic, conversation);
         let ready = if unseen.is_empty() {
             None
@@ -156,20 +177,21 @@ impl Recall {
                 kept.remove();
             }
         }
+        let mut recalled = Vec::new();
         for (message, lookup) in lookups {
-            let facts = match lookup.await {
-                Ok(Ok(Ok(facts))) => facts,
+            let found = match lookup.await {
+                Ok(Ok(Ok(facts))) => Some(facts),
                 Ok(Ok(Err(error))) => {
                     eprintln!("dotori: no memory is attached to a message: {error}");
-                    Vec::new()
+                    None
                 }
                 Ok(Err(_)) => {
                     eprintln!("dotori: no memory is attached to a message: it took too long");
-                    Vec::new()
+                    None
                 }
                 Err(error) => {
                     eprintln!("dotori: no memory is attached to a message: {error}");
-                    Vec::new()
+                    None
                 }
             };
             let mut topics = self.kept();
@@ -178,20 +200,34 @@ impl Recall {
                 continue;
             }
             let shown: HashSet<&str> = kept
-                .values()
-                .flat_map(|got| got.facts.iter().map(String::as_str))
+                .iter()
+                .filter(|(message, _)| sent.contains(message))
+                .flat_map(|(_, got)| got.facts.iter().map(String::as_str))
                 .collect();
-            let new: Vec<FoundFact> = facts
+            let looked_up = found.is_some();
+            let new: Vec<FoundFact> = found
                 .into_iter()
+                .flatten()
                 .filter(|fact| !shown.contains(fact.id.as_str()))
                 .collect();
             let got = Got {
                 facts: new.iter().map(|fact| fact.id.clone()).collect(),
                 text: block(&new, zone),
             };
+            if looked_up {
+                recalled.push(Record {
+                    at: SystemTime::now(),
+                    topic: topic.clone(),
+                    entry: Entry::Recalled {
+                        message: message.clone(),
+                        facts: got.facts.clone(),
+                    },
+                });
+            }
             kept.insert(message, got);
         }
         drop(ready);
+        self.keep(recalled);
         let topics = self.kept();
         let Some(kept) = topics.get(&topic) else {
             return Vec::new();
@@ -207,6 +243,18 @@ impl Recall {
                 })
             })
             .collect()
+    }
+
+    fn keep(&self, recalled: Vec<Record>) {
+        let Some(records) = self.records.get().filter(|_| !recalled.is_empty()) else {
+            return;
+        };
+        let records = Arc::clone(records);
+        tokio::spawn(async move {
+            if let Err(error) = records.append(recalled).await {
+                eprintln!("dotori: which memory a message got could not be kept: {error}");
+            }
+        });
     }
 
     async fn ready(&self) -> Option<Box<dyn Send>> {
