@@ -162,6 +162,7 @@ const GATHER_FOR: Duration = Duration::from_millis(1500);
 const SETTLE: Duration = Duration::from_secs(1);
 const RELEASE_SENT: Duration = Duration::from_millis(300);
 const LEARNED_KEPT: Duration = Duration::from_secs(2);
+const RECORD_STORED: Duration = Duration::from_secs(5);
 const WINDOWS_TOLD: Duration = Duration::from_secs(1);
 const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
@@ -840,14 +841,24 @@ pub(crate) async fn serve(
         outcomes,
         linked.clone(),
     ));
-    if let Some((_, copies)) = &heard {
+    let caught = heard.as_ref().map(|hearing| Arc::clone(&hearing.caught));
+    let copied = heard.as_ref().map(|hearing| Arc::clone(&hearing.copies));
+    if let Some(copies) = &copied {
         let _ = forget_copies.set(Arc::clone(copies));
         tokio::spawn(hearing::drop_forgotten(Arc::clone(copies), memory));
         let (handoff, arrivals) = (Arc::clone(&handoff), copies.arrivals());
         let asking = Arc::clone(&asking);
         tokio::spawn(async move { handoff.show_late(arrivals, &asking).await });
     }
-    if let (Some(linked), Some((heard, copies))) = (linked.clone(), heard) {
+    if let (
+        Some(linked),
+        Some(Hearing {
+            heard,
+            copies,
+            caught,
+        }),
+    ) = (linked.clone(), heard)
+    {
         let app = Arc::clone(&app);
         let route = Arc::clone(&route);
         tokio::spawn(routines::share(
@@ -905,6 +916,7 @@ pub(crate) async fn serve(
                 usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,
+                caught,
             }
             .hear(heard),
         );
@@ -972,7 +984,7 @@ pub(crate) async fn serve(
     ready();
     let stopped = loop {
         tokio::select! {
-            () = gained(linked.as_ref()) => {}
+            () = answers_next(linked.as_ref(), caught.as_deref()) => {}
             stopped = &mut stop => {
                 close_windows(&app).await;
                 break stopped;
@@ -980,12 +992,6 @@ pub(crate) async fn serve(
             () = &mut quit => {
                 close_windows(&app).await;
                 break Ok(());
-            }
-        }
-        if let Some(linked) = &linked {
-            time::sleep(SETTLE).await;
-            if !linked.keeper.holds(MAIN_JOB) {
-                continue;
             }
         }
         let ports = turn.ports().await;
@@ -1035,6 +1041,9 @@ pub(crate) async fn serve(
                     && let Some((next, _)) = linked.hub.linked().into_iter().next()
                 {
                     asking.pass_on(&next).await;
+                    if let Some(copies) = &copied {
+                        let _ = time::timeout(RECORD_STORED, copies.stored_by(&next)).await;
+                    }
                 }
                 break stopped;
             }
@@ -1055,6 +1064,20 @@ pub(crate) async fn serve(
         );
     }
     stopped
+}
+
+async fn answers_next(linked: Option<&Linked>, caught: Option<&Caught>) {
+    loop {
+        gained(linked).await;
+        let (Some(linked), Some(caught)) = (linked, caught) else {
+            return;
+        };
+        time::sleep(SETTLE).await;
+        caught.up().await;
+        if linked.keeper.holds(MAIN_JOB) {
+            return;
+        }
+    }
 }
 
 fn writes_memory(linked: Option<&Linked>, memory: &Memory) -> bool {
@@ -1222,12 +1245,17 @@ fn link(
             crate::peers::lease_pace(),
         )
     };
+    let caught = Arc::new(Caught::default());
     let (rest, passed) = mpsc::unbounded_channel();
     {
         let keeper = Arc::clone(&keeper);
+        let caught = Arc::clone(&caught);
         links.spawn(async move {
             while let Some(heard) = heard.recv().await {
-                keeper.hear(&heard);
+                caught.came();
+                if !hearing::gives_up(&heard) {
+                    keeper.hear(&heard);
+                }
                 if rest.send(heard).is_err() {
                     return;
                 }
@@ -1251,11 +1279,19 @@ fn link(
             copies: Arc::clone(&copies),
         }),
         Some(linked),
-        Some((passed, copies)),
+        Some(Hearing {
+            heard: passed,
+            copies,
+            caught,
+        }),
     )
 }
 
-type Hearing = (mpsc::UnboundedReceiver<Heard>, Arc<Copies>);
+struct Hearing {
+    heard: mpsc::UnboundedReceiver<Heard>,
+    copies: Arc<Copies>,
+    caught: Arc<Caught>,
+}
 
 fn open_record(home: &Home) -> Result<SqliteStore, String> {
     let device = PcStore::new(home).device()?;
@@ -1355,6 +1391,7 @@ mod relays;
 mod sub_sessions;
 mod turn;
 
+use hearing::Caught;
 use hearing::Hearers;
 use turn::Turn;
 

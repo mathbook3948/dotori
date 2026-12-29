@@ -18,6 +18,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::Notify;
 use tokio::sync::mpsc;
+use tokio::sync::watch;
 
 use crate::peer::hub::Heard;
 use crate::peer::hub::Hub;
@@ -47,6 +48,7 @@ pub struct Copies {
     store: SqliteStore,
     others: Mutex<HashMap<String, Other>>,
     wake: Notify,
+    told: watch::Sender<()>,
     forgot: Notify,
     arrived: OnceLock<mpsc::UnboundedSender<Record>>,
 }
@@ -59,6 +61,7 @@ impl Copies {
             store,
             others: Mutex::new(HashMap::new()),
             wake: Notify::new(),
+            told: watch::Sender::default(),
             forgot: Notify::new(),
             arrived: OnceLock::new(),
         });
@@ -132,6 +135,7 @@ impl Copies {
                     },
                 );
                 self.wake.notify_one();
+                self.told.send_replace(());
                 true
             }
             Some("records") => {
@@ -210,6 +214,25 @@ impl Copies {
     /// Says that this PC made new records.
     pub fn made(&self) {
         self.wake.notify_one();
+    }
+
+    /// Waits until the PC `key` says that it stored every record this PC holds now. A caller
+    /// limits the wait, as a PC that is gone or cannot store them never says so.
+    pub async fn stored_by(&self, key: &str) {
+        let Ok(ours) = self.store.marks().await else {
+            return;
+        };
+        let _ = self
+            .told
+            .subscribe()
+            .wait_for(|()| {
+                let others = self.others.lock().expect("unpoisoned");
+                others.get(key).is_some_and(|other| {
+                    ours.iter()
+                        .all(|(device, mark)| other.marks.get(device) >= Some(mark))
+                })
+            })
+            .await;
     }
 
     async fn tell_marks(&self, key: &str, stuck: bool) {

@@ -84,6 +84,27 @@ pub fn instructions(home: &Path) -> Option<Value> {
     kept.map(|kept| serde_json::from_str(&kept).expect("json"))
 }
 
+/// Keeps the PC at `home` from storing anything in its record until the result is dropped.
+#[allow(dead_code, reason = "not every test program needs it")]
+pub fn record_held(home: &Path) -> Vec<rusqlite::Connection> {
+    std::fs::read_dir(home.join("data").join("record"))
+        .expect("a record")
+        .map(|file| file.expect("a file").path())
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|extension| extension == "sqlite3")
+        })
+        .map(|file| {
+            let record = rusqlite::Connection::open(file).expect("a record");
+            record
+                .busy_timeout(std::time::Duration::from_secs(5))
+                .expect("set");
+            record.execute_batch("BEGIN IMMEDIATE").expect("held");
+            record
+        })
+        .collect()
+}
+
 pub fn recorded(home: &Path) -> Vec<String> {
     let mut texts = Vec::new();
     for file in std::fs::read_dir(home.join("data").join("record")).expect("a record") {
