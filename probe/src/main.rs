@@ -1,7 +1,6 @@
 use std::ops::Range;
 use std::time::Duration;
 use gpui::*;
-use gpui::prelude::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -57,6 +56,8 @@ unsafe extern "system" fn spy(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, f
     DefSubclassProc(h,m,w,l)
 }}
 fn key(vk: u16) { unsafe {
+    if vk==0xFFFF { let k=|f| INPUT{r#type:INPUT_MOUSE,Anonymous:INPUT_0{mi:MOUSEINPUT{dx:0,dy:0,mouseData:0,dwFlags:f,time:0,dwExtraInfo:0}}}; let h=GetForegroundWindow(); let mut r=RECT::default(); let _=GetWindowRect(h,&mut r); let _=SetCursorPos((r.left+r.right)/2,(r.top+r.bottom)/2); SendInput(&[k(MOUSEEVENTF_LEFTDOWN),k(MOUSEEVENTF_LEFTUP)], size_of::<INPUT>() as i32); return; }
+    if vk==0xFFFE { let h=GetForegroundWindow(); let _=ShowWindow(h,SW_MINIMIZE); let _=ShowWindow(h,SW_RESTORE); let _=SetForegroundWindow(h); return; }
     let scan = if vk==0x15 {0x72} else { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
     let ext = if matches!(vk, 0x25..=0x28) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
     let k = |f| INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:VIRTUAL_KEY(vk),wScan:scan,dwFlags:f|ext,time:0,dwExtraInfo:0}}};
@@ -74,13 +75,14 @@ fn main() {
         let hwnd = handle.update(cx, |_, w, _| { let h = raw_window_handle::HasWindowHandle::window_handle(w).unwrap(); let raw_window_handle::RawWindowHandle::Win32(h)=h.as_raw() else {panic!()}; h.hwnd.get() }).unwrap();
         unsafe { println!("subclass {:?}", SetWindowSubclass(HWND(hwnd as _), Some(spy), 1, fix as usize)); let _ = SetForegroundWindow(HWND(hwnd as _)); }
         cx.spawn(async move |cx| {
-            let wait = |ms: u64| cx.background_executor().timer(Duration::from_millis(ms));
+            let timers = cx.background_executor().clone();
+            let wait = |ms: u64| timers.timer(Duration::from_millis(ms));
             wait(2000).await;
             unsafe { let h=HWND(hwnd as _); println!("foreground ours {} focus {:?} layout {:?}", GetForegroundWindow()==h, GetFocus(), GetKeyboardLayout(0)); 
               let c=ImmGetContext(h); let (mut a,mut s)=(IME_CONVERSION_MODE(0),IME_SENTENCE_MODE(0)); let _=ImmGetConversionStatus(c,Some(&mut a),Some(&mut s)); println!("open {:?} conv {:?} ctx {:?}", ImmGetOpenStatus(c), a, c); let _=ImmReleaseContext(h,c); }
             const H: u16 = 0x15;
-            let k = |s: &str| s.chars().map(|c| match c { '~'=>H, '<'=>0x25, '_'=>0x20, '!'=>0x0d, '^'=>0x08, c=>c.to_ascii_uppercase() as u16}).collect::<Vec<_>>();
-            for gap in [150u64, 5] { for script in ["~", "so~pc~dptj_", "gksrmf_", "so<so_", "so!so_", "so^^so_", "so~~so_"] {
+            let k = |s: &str| s.chars().map(|c| match c { '~'=>H, '<'=>0x25, '_'=>0x20, '!'=>0x0d, '^'=>0x08, '@'=>0xFFFF, '|'=>0xFFFE, c=>c.to_ascii_uppercase() as u16}).collect::<Vec<_>>();
+            for gap in [150u64, 5] { for script in ["~", "so~pc~dptj_", "gksrmf_", "so<so_", "so!so_", "so^^so_", "so~~so_", "so@so_", "so|so_", "so~pc_~"] {
                 println!("=== {script} gap {gap}");
                 for vk in k(script) { println!(" key {vk:#x}"); key(vk); wait(gap).await; }
                 wait(700).await;

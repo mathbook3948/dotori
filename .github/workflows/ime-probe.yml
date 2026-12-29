@@ -18,14 +18,13 @@ jobs:
           cache-on-failure: true
       - shell: pwsh
         run: |
-          Get-WinUserLanguageList
-          Get-ChildItem C:\Windows\System32\IME, C:\Windows\System32\InputMethod -ErrorAction SilentlyContinue
-          Get-WindowsCapability -Online | Where-Object Name -like '*ko-KR*' | Format-Table Name, State
-          Measure-Command { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' } | Select-Object TotalSeconds
+          $job = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
+          cargo build --manifest-path probe/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          Wait-Job $job | Receive-Job
           $l = New-WinUserLanguageList ko-KR; $l.Add('en-US'); Set-WinUserLanguageList $l -Force
-          Get-WinUserLanguageList
-          Get-ChildItem C:\Windows\System32\InputMethod -ErrorAction SilentlyContinue
-      - run: cargo build --manifest-path probe/Cargo.toml
+          (Get-WinUserLanguageList).InputMethodTips
+          Get-ChildItem C:\Windows\System32\InputMethod -Name
       - shell: bash
         run: timeout 180 probe/target/debug/probe plain 2>&1; echo "exit $?"
       - shell: bash
