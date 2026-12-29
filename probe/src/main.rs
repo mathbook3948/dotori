@@ -66,6 +66,7 @@ fn key(vk: u16) { unsafe {
 }}
 fn main() {
     let fix = std::env::args().nth(1).as_deref()==Some("fix");
+    std::panic::set_hook(Box::new(|i| println!("PANIC {i}")));
     Application::new().run(move |cx| {
         unsafe { let r = LoadKeyboardLayoutW(windows::core::w!("00000412"), KLF_ACTIVATE); println!("layout {r:?}"); }
         let handle = cx.open_window(WindowOptions::default(), |window, cx| {
@@ -82,11 +83,18 @@ fn main() {
               let c=ImmGetContext(h); let (mut a,mut s)=(IME_CONVERSION_MODE(0),IME_SENTENCE_MODE(0)); let _=ImmGetConversionStatus(c,Some(&mut a),Some(&mut s)); println!("open {:?} conv {:?} ctx {:?}", ImmGetOpenStatus(c), a, c); let _=ImmReleaseContext(h,c); }
             const H: u16 = 0x15;
             let k = |s: &str| s.chars().map(|c| match c { '~'=>H, '<'=>0x25, '_'=>0x20, '!'=>0x0d, '^'=>0x08, '@'=>0xFFFF, '|'=>0xFFFE, c=>c.to_ascii_uppercase() as u16}).collect::<Vec<_>>();
-            for gap in [150u64, 5] { for script in ["~", "so~pc~dptj_", "gksrmf_", "so<so_", "so!so_", "so^^so_", "so~~so_", "so@so_", "so|so_", "so~pc_~"] {
+            let hw = hwnd;
+            let state = move || unsafe { let h=HWND(hw as _); let c=ImmGetContext(h); let (mut a,mut s)=(IME_CONVERSION_MODE(0),IME_SENTENCE_MODE(0)); let _=ImmGetConversionStatus(c,Some(&mut a),Some(&mut s)); let o=ImmGetOpenStatus(c); let _=ImmReleaseContext(h,c); format!("open {} conv {}", o.0, a.0) };
+            for gap in [200u64, 60] { for script in ["so~pc~dptj_", "so~pc~~dptj_", "so~pc_~", "dkssud~pc~dptj_", "so~~so_", "so~<~so_", "so~@~so_", "so~|~so_", "so~!pc~so_", "so~^^~so_", "gksrmf dlqfur_"] {
                 println!("=== {script} gap {gap}");
-                for vk in k(script) { println!(" key {vk:#x}"); key(vk); wait(gap).await; }
-                wait(700).await;
+                unsafe { let h=HWND(hw as _); let c=ImmGetContext(h); println!("set {:?} {:?}", ImmSetConversionStatus(c, IME_CONVERSION_MODE(1), IME_SENTENCE_MODE(0)), ImmSetOpenStatus(c, true)); let _=ImmReleaseContext(h,c); }
+                wait(200).await; println!("{}", state());
+                for vk in k(script) { println!(" key {vk:#x}"); key(vk); wait(gap).await; println!("  [{}]", state()); }
+                wait(500).await;
                 let _ = handle.update(cx, |f,_,_| { println!("RESULT {script} gap {gap}: {:?} marked {:?}", f.content, f.marked); f.content.clear(); f.sel=0..0; f.marked=None; });
+                unsafe { let h=HWND(hw as _); let c=ImmGetContext(h); let _=ImmNotifyIME(c, NI_COMPOSITIONSTR, CPS_CANCEL, 0); let _=ImmReleaseContext(h,c); }
+                wait(200).await;
+                let _ = handle.update(cx, |f,_,_| { f.content.clear(); f.sel=0..0; f.marked=None; });
             }}
             std::process::exit(0);
         }).detach();
