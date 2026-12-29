@@ -795,7 +795,7 @@ async fn a_file_is_pictured_on_both_screens(browser: Arc<Browser>, name: &str) {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn a_page_in_a_file_is_pictured_apart_from_the_shared_browser() {
+async fn a_page_in_a_file_is_pictured_on_linux_with_google_chrome() {
     a_file_is_pictured_on_both_screens(browser(), "file").await;
 }
 
@@ -810,7 +810,7 @@ async fn a_page_in_a_file_is_pictured_on_windows_with_google_chrome() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn a_page_from_a_server_on_this_pc_is_pictured_and_opens_no_file() {
+async fn a_page_from_this_pc_is_pictured_and_opens_no_file_on_linux_with_google_chrome() {
     use tokio::io::AsyncReadExt;
     use tokio::io::AsyncWriteExt;
 
@@ -886,7 +886,7 @@ async fn asked_of(listener: &tokio::net::TcpListener) -> Vec<String> {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn a_file_reaches_no_server_on_this_pc_from_any_frame_or_worker() {
+async fn a_file_reaches_no_server_of_this_pc_on_linux_with_google_chrome() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("a port");
@@ -894,7 +894,7 @@ async fn a_file_reaches_no_server_on_this_pc_from_any_frame_or_worker() {
     let reach = format!(
         "for (const host of ['localhost', '127.0.0.1']) {{\
         fetch(`http://${{host}}:{port}/`, {{ mode: 'no-cors' }}).catch(() => 0);\
-        try {{ new WebSocket(`ws://${{host}}:{port}/`) }} catch {{}} }}"
+        for (const kind of ['ws', 'wss']) try {{ new WebSocket(`${{kind}}://${{host}}:{port}/`) }} catch {{}} }}"
     );
     let (folder, path) = page_to_picture(
         "reach",
@@ -924,64 +924,25 @@ async fn a_file_reaches_no_server_on_this_pc_from_any_frame_or_worker() {
 #[cfg(unix)]
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn an_internet_page_opens_no_websocket_to_this_pc() {
-    use tokio::io::AsyncReadExt;
-    use tokio::io::AsyncWriteExt;
-
-    let site = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("a port");
-    let inside = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("a port");
-    let site_port = site.local_addr().expect("an address").port();
-    let inside_port = inside.local_addr().expect("an address").port();
-    let page = format!(
-        "<script>const reach = `for (const host of ['localhost', '127.0.0.1']) new WebSocket('ws://' + host + ':{inside_port}/')`;\
-        eval(reach); new Worker(URL.createObjectURL(new Blob([reach]))); fetch('/ran');</script>"
-    );
-    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let heard = Arc::clone(&asked);
-    let serving = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = site.accept().await {
-            let mut head = vec![0; 8192];
-            let read = stream.read(&mut head).await.unwrap_or(0);
-            let head = String::from_utf8_lossy(&head[..read]).into_owned();
-            let line = head.lines().next().unwrap_or_default().to_owned();
-            heard.lock().expect("unpoisoned").push(line);
-            let answer = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
-                page.len()
-            );
-            let _ = stream.write_all(answer.as_bytes()).await;
-        }
-    });
-    let folder = std::env::temp_dir().join(format!("dotori-picture-net-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder");
-    let chrome = browser().executable().expect("a browser").executable;
-    let wrapper = folder.join("chrome");
-    dotori_testing::program(
-        &wrapper,
-        &format!(
-            "#!/bin/sh\nexec '{}' --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{site_port}' --ip-address-space-overrides=127.0.0.1:{site_port}=public --unsafely-treat-insecure-origin-as-secure=http://1.1.1.1 --no-proxy-server \"$@\"\n",
-            chrome.display()
-        ),
-    );
+async fn an_internet_page_opens_no_websocket_to_this_pc_on_linux_with_google_chrome() {
+    let site = site(&[(
+        "/",
+        "<script>const reach = `for (const at of ['ws://inside.plain.test/', 'wss://inside.test/']) new WebSocket(at)`;\
+        eval(reach); new Worker(URL.createObjectURL(new Blob([reach]))); fetch('/ran');</script>",
+    )])
+    .await;
     let tool = ScreenshotTool::new(
-        Browser::new(config_in(&folder, Some(wrapper))),
-        folder.join("work"),
+        Browser::new(config_in(&site.folder, Some(site.chrome()))),
+        site.folder.join("work"),
     );
 
     let _ = crate::Tool::call(&tool, json!({ "url": "http://1.1.1.1/" })).await;
 
-    let asked = asked.lock().expect("unpoisoned").clone();
-    assert!(
-        asked.iter().any(|line| line.starts_with("GET /ran ")),
-        "{asked:?}"
-    );
-    assert_eq!(asked_of(&inside).await, Vec::<String>::new());
-    serving.abort();
-    let _ = std::fs::remove_dir_all(&folder);
+    let heard = |asked: &std::sync::Mutex<Vec<String>>| asked.lock().expect("unpoisoned").clone();
+    assert!(heard(&site.asked_plain).contains(&String::from("/ran")));
+    assert_eq!(heard(&site.asked_plain_inside), Vec::<String>::new());
+    assert_eq!(heard(&site.asked_inside), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&site.folder);
 }
 
 #[cfg(windows)]
@@ -2558,6 +2519,7 @@ struct Site {
     inside: u16,
     asked_inside: Arc<std::sync::Mutex<Vec<String>>>,
     plain: u16,
+    asked_plain: Arc<std::sync::Mutex<Vec<String>>>,
     plain_inside: u16,
     asked_plain_inside: Arc<std::sync::Mutex<Vec<String>>>,
 }
@@ -2623,7 +2585,7 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
     let agents: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let (port, asked) = serve_site(Some(acceptor.clone()), pages.clone(), &agents).await;
     let (inside, asked_inside) = serve_site(Some(acceptor), pages.clone(), &agents).await;
-    let (plain, _) = serve_site(None, pages.clone(), &agents).await;
+    let (plain, asked_plain) = serve_site(None, pages.clone(), &agents).await;
     let (plain_inside, asked_plain_inside) = serve_site(None, pages, &agents).await;
     Site {
         port,
@@ -2633,6 +2595,7 @@ async fn site(pages: &[(&'static str, &'static str)]) -> Site {
         inside,
         asked_inside,
         plain,
+        asked_plain,
         plain_inside,
         asked_plain_inside,
     }
@@ -2760,7 +2723,7 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{plain}, MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test,http://1.1.1.1 --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
                 inside = self.inside,
                 plain = self.plain,
