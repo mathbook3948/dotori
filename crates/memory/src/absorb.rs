@@ -145,7 +145,8 @@ impl Memory {
     /// extracted facts it compared: a model that finds so many not worth keeping misjudges them.
     /// [`Self::end_passed_facts`] ends a fact once its time passes. A fact in `partings` ends for
     /// its parts, which hold as long as it did and are about what they name of what it was about.
-    /// One that is a part itself, or that the owner put back together, stays whole.
+    /// One that is a part itself, that the owner put back together, or whose parts lack one of
+    /// its words stays whole.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
@@ -380,7 +381,10 @@ fn part(
             &whole,
         )
         .map_err(fail)?;
-    if parts.rows().is_empty() || parting.parts.len() < 2 {
+    if parts.rows().is_empty()
+        || parting.parts.len() < 2
+        || !analyzer.keep_all(&parting.was, &parting.parts.join(" "))
+    {
         return Ok(());
     }
     let named = tx
@@ -396,6 +400,7 @@ fn part(
         .iter()
         .filter_map(|row| Link::of(row))
         .collect();
+    let named_nowhere = |link: &Link| !parting.parts.iter().any(|text| link.named_in(text));
     for text in &parting.parts {
         let id = new_id();
         let pair = Parameters::from([
@@ -415,10 +420,9 @@ fn part(
             tx.execute(query, &pair).map_err(fail)?;
         }
         let says_about = links.iter().any(|link| link.about && link.named_in(text));
-        for link in links
-            .iter()
-            .filter(|link| link.named_in(text) || (link.about && !says_about))
-        {
+        for link in links.iter().filter(|link| {
+            link.named_in(text) || (link.about && !says_about) || named_nowhere(link)
+        }) {
             let naming = if link.about { "ABOUT" } else { "MENTIONS" };
             alias::link(tx, naming, &id, &link.entity, link.via.as_deref())?;
         }
@@ -464,7 +468,22 @@ impl Link {
 
 fn put_together(tx: &mut WriteTransaction<'_>, id: &str) -> Result<(), String> {
     let whole = Parameters::from([("id", id)]);
+    let links = tx
+        .execute(
+            "MATCH (:Fact {id: $id})<-[:ABSORBS {part: true}]-(:Fact)\
+             -[link:ABOUT|MENTIONS]->(e:Entity) RETURN DISTINCT type(link), e.id, link.via",
+            &whole,
+        )
+        .map_err(fail)?;
+    for row in links.rows() {
+        if let (Some(naming), Some(entity)) = (graph::text(&row[0]), graph::text(&row[1])) {
+            alias::link(tx, &naming, id, &entity, graph::text(&row[2]).as_deref())?;
+        }
+    }
     for query in [
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(:Fact)-[:EVIDENCE]->(r:Record) \
+         WITH DISTINCT w, r WHERE NOT EXISTS { MATCH (w)-[:EVIDENCE]->(r) } \
+         INSERT (w)-[:EVIDENCE]->(r)",
         "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact)-[:ABSORBS]->(a:Fact) \
          WHERE a.id <> $id INSERT (w)-[:ABSORBS]->(a)",
         "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact)-[link:SUPERSEDES]->(o:Fact) \
@@ -473,6 +492,8 @@ fn put_together(tx: &mut WriteTransaction<'_>, id: &str) -> Result<(), String> {
          INSERT (w)-[:APART]->(o)",
         "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact) \
          SET w.valid_to_ms = NULL, w.whole = true, w.tidied = p.tidied",
+        "MATCH (w:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact) \
+         WHERE p.valid_to_ms IS NOT NULL SET w.tidied = NULL",
         "MATCH (:Fact {id: $id})<-[:ABSORBS {part: true}]-(p:Fact) DETACH DELETE p",
     ] {
         tx.execute(query, &whole).map_err(fail)?;
