@@ -2,10 +2,15 @@
 //! never touches the shared browser. Each picture starts a browser on a new empty profile, which
 //! holds no login, and removes it afterwards.
 //!
-//! That is why it may open what the shared browser may not: a file, and a server on this PC. A
-//! page from the internet still reaches neither, and no page reaches the rest of the network the
-//! PC is on. Every request of every page, frame and worker waits until [`Source::admits`] lets it
-//! go, and a file goes through the gate every other file tool goes through.
+//! That is why it may open what the shared browser may not: a file, and a server on this PC. Only
+//! a page this PC serves reaches its servers: a page from the internet does not, nor does a file,
+//! which may be one that was downloaded. No page reaches the rest of the network the PC is on.
+//! Every request of every page, frame and worker waits until [`Source::admits`] lets it go, and a
+//! file goes through the gate every other file tool goes through.
+//!
+//! A WebSocket is not such a request. The browser's own denied permissions keep it from this PC
+//! and its network, except in a file, which the browser counts as this PC: [`FILE_POLICY`] takes
+//! WebSockets from those.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -55,6 +60,9 @@ const QUIET_WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(500);
 const SCALE: f64 = 2.0;
 const LONGEST: f64 = 16_384.0;
+const LEFT_FOR: Duration = Duration::from_secs(3600);
+const PROFILE: &str = "dotori-screenshot-";
+const FILE_POLICY: &str = "connect-src http: https: data: blob:";
 const SCROLL_THROUGH: &str = "(async () => {\
 const end = Math.min(document.documentElement.scrollHeight, 16384);\
 for (let at = 0; at < end; at += innerHeight) {\
@@ -123,18 +131,22 @@ impl Source {
     pub(super) async fn admits(&self, url: &Url) -> bool {
         match (url.scheme(), self) {
             ("file", Self::File(_)) => file_in_reach(url).is_ok(),
-            ("http" | "https", Self::File(_) | Self::ThisPc(_)) if on_this_pc(url) => true,
+            ("http" | "https", Self::ThisPc(_)) if on_this_pc(url) => true,
             ("http" | "https", _) => reachable(url).await.is_ok(),
             ("data" | "blob", _) => true,
             _ => false,
         }
     }
 
-    fn answered_from(&self, address: &str) -> bool {
+    fn answered_from(&self, address: &str, page: bool) -> bool {
         let address = address.trim_start_matches('[').trim_end_matches(']');
-        !matches!(self, Self::Internet(_))
-            || fetch::proxied()
-            || address.parse::<IpAddr>().is_ok_and(fetch::public)
+        let public = address.parse::<IpAddr>().map(fetch::public);
+        fetch::proxied()
+            || match self {
+                Self::ThisPc(_) => true,
+                Self::File(_) => public.unwrap_or(true),
+                Self::Internet(_) => !page || public.unwrap_or(false),
+            }
     }
 }
 
@@ -197,22 +209,23 @@ impl Loading {
         };
         match method {
             "Page.loadEventFired" => self.loaded = true,
-            "Network.requestWillBeSent" => {
+            "Network.requestWillBeSent" if !is_a_workers_own_script(params) => {
                 self.under_way.insert(request());
             }
             "Network.loadingFinished" | "Network.loadingFailed" => {
                 self.under_way.remove(&request());
             }
-            "Network.responseReceived"
-                if params.get("type").and_then(Value::as_str) == Some("Document")
-                    && params.get("frameId").and_then(Value::as_str) == Some(frame) =>
-            {
-                self.status = params.pointer("/response/status").and_then(Value::as_i64);
+            "Network.responseReceived" => {
+                let page = params.get("type").and_then(Value::as_str) == Some("Document")
+                    && params.get("frameId").and_then(Value::as_str) == Some(frame);
+                if page {
+                    self.status = params.pointer("/response/status").and_then(Value::as_i64);
+                }
                 let address = params
                     .pointer("/response/remoteIPAddress")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if !source.answered_from(address) {
+                if !source.answered_from(address, page) {
                     self.strayed = Some(address.to_owned());
                 }
             }
@@ -220,6 +233,10 @@ impl Loading {
         }
         self.changed = Instant::now();
     }
+}
+
+fn is_a_workers_own_script(request: &Value) -> bool {
+    request.get("loaderId").and_then(Value::as_str) == Some("")
 }
 
 struct Shot {
@@ -478,7 +495,7 @@ async fn shoot(
     let loading = loading.lock().expect("unpoisoned");
     if let Some(address) = &loading.strayed {
         return Err(format!(
-            "the page came from {address}, which is not a public address"
+            "the page loaded from {address}, which is not a public address"
         ));
     }
     Ok(Shot {
@@ -522,17 +539,36 @@ async fn watch(cdp: Arc<Cdp>, source: Source, frame: String, loading: Arc<Mutex<
                     .and_then(|url| Url::parse(url).ok());
                 let cdp = Arc::clone(&cdp);
                 let source = source.clone();
+                let answered = params.get("responseStatusCode").is_some();
+                let mut headers = params
+                    .get("responseHeaders")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let file_page = url.as_ref().is_some_and(|url| url.scheme() == "file")
+                    && params.get("resourceType").and_then(Value::as_str) == Some("Document");
                 tokio::spawn(async move {
                     let admitted = match &url {
                         Some(url) => source.admits(url).await,
                         None => false,
                     };
-                    let (method, params) = if admitted {
-                        ("Fetch.continueRequest", json!({ "requestId": id }))
-                    } else {
+                    let (method, params) = if !admitted {
                         (
                             "Fetch.failRequest",
                             json!({ "requestId": id, "errorReason": "BlockedByClient" }),
+                        )
+                    } else if answered {
+                        headers.push(
+                            json!({ "name": "Content-Security-Policy", "value": FILE_POLICY }),
+                        );
+                        (
+                            "Fetch.continueResponse",
+                            json!({ "requestId": id, "responseCode": 200, "responseHeaders": headers }),
+                        )
+                    } else {
+                        (
+                            "Fetch.continueRequest",
+                            json!({ "requestId": id, "interceptResponse": file_page }),
                         )
                     };
                     let _ = cdp.send(method, params, None).await;
@@ -567,7 +603,23 @@ fn new_profile() -> Result<PathBuf, String> {
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|error| error.to_string())?;
     let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(std::env::temp_dir().join(format!("dotori-screenshot-{name}")))
+    let folder = std::env::temp_dir();
+    remove_left(&folder, LEFT_FOR);
+    Ok(folder.join(format!("{PROFILE}{name}")))
+}
+
+fn remove_left(folder: &Path, left_for: Duration) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = || {
+            let changed = entry.metadata().and_then(|data| data.modified()).ok()?;
+            changed.elapsed().ok()
+        };
+        if entry.file_name().to_string_lossy().starts_with(PROFILE)
+            && old().is_some_and(|age| age >= left_for)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 async fn remove(profile: &Path) {
@@ -594,7 +646,8 @@ impl Tool for ScreenshotTool {
          as to show the owner a prototype. Opens an HTML file by its `path`, or a `url`: a server \
          running on this PC, such as http://localhost:3000, or a public address. The page opens \
          in a new empty browser, apart from your browser and its logins. A page that loads \
-         JavaScript modules or data from files beside it shows only through a server."
+         JavaScript modules or data from files beside it, or anything from a server on this PC, \
+         shows only through a server."
     }
 
     fn input_schema(&self) -> Value {

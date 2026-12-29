@@ -868,6 +868,122 @@ async fn a_page_from_a_server_on_this_pc_is_pictured_and_opens_no_file() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+async fn asked_of(listener: &tokio::net::TcpListener) -> Vec<String> {
+    use tokio::io::AsyncReadExt;
+
+    let mut asked = Vec::new();
+    while let Ok(Ok((mut stream, _))) =
+        time::timeout(Duration::from_millis(200), listener.accept()).await
+    {
+        let mut head = vec![0; 8192];
+        let read = time::timeout(Duration::from_millis(200), stream.read(&mut head)).await;
+        if let Ok(Ok(read @ 1..)) = read {
+            asked.push(String::from_utf8_lossy(&head[..read]).into_owned());
+        }
+    }
+    asked
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn a_file_reaches_no_server_on_this_pc_from_any_frame_or_worker() {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    let reach = format!(
+        "for (const host of ['localhost', '127.0.0.1']) {{\
+        fetch(`http://${{host}}:{port}/`, {{ mode: 'no-cors' }}).catch(() => 0);\
+        try {{ new WebSocket(`ws://${{host}}:{port}/`) }} catch {{}} }}"
+    );
+    let (folder, path) = page_to_picture(
+        "reach",
+        &format!(
+            "<!doctype html><title>shown</title><iframe src='http://localhost:{port}/'></iframe>\
+            <iframe src=beside.html></iframe><form method=post target=in action='http://localhost:{port}/'></form>\
+            <iframe name=in></iframe><script>const reach = {reach:?}; eval(reach);\
+            new Worker(URL.createObjectURL(new Blob([reach])));\
+            const inner = document.createElement('iframe');\
+            inner.srcdoc = '<script>' + reach + '</scr' + 'ipt>';\
+            document.body.append(inner); document.forms[0].submit();</script>"
+        ),
+    );
+    std::fs::write(
+        folder.join("beside.html"),
+        format!("<script>{reach}</script>"),
+    )
+    .expect("a page beside it");
+
+    let (told, _) = pictured(&browser(), &folder.join("work"), json!({ "path": path })).await;
+
+    assert!(told.contains("\"shown\""), "{told}");
+    assert_eq!(asked_of(&listener).await, Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn an_internet_page_opens_no_websocket_to_this_pc() {
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+
+    let site = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a port");
+    let inside = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("a port");
+    let site_port = site.local_addr().expect("an address").port();
+    let inside_port = inside.local_addr().expect("an address").port();
+    let page = format!(
+        "<script>const reach = `for (const host of ['localhost', '127.0.0.1']) new WebSocket('ws://' + host + ':{inside_port}/')`;\
+        eval(reach); new Worker(URL.createObjectURL(new Blob([reach]))); fetch('/ran');</script>"
+    );
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heard = Arc::clone(&asked);
+    let serving = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = site.accept().await {
+            let mut head = vec![0; 8192];
+            let read = stream.read(&mut head).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..read]).into_owned();
+            let line = head.lines().next().unwrap_or_default().to_owned();
+            heard.lock().expect("unpoisoned").push(line);
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{page}",
+                page.len()
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    let folder = std::env::temp_dir().join(format!("dotori-picture-net-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let chrome = browser().executable().expect("a browser").executable;
+    let wrapper = folder.join("chrome");
+    dotori_testing::program(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\nexec '{}' --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{site_port}' --ip-address-space-overrides=127.0.0.1:{site_port}=public --unsafely-treat-insecure-origin-as-secure=http://1.1.1.1 --no-proxy-server \"$@\"\n",
+            chrome.display()
+        ),
+    );
+    let tool = ScreenshotTool::new(
+        Browser::new(config_in(&folder, Some(wrapper))),
+        folder.join("work"),
+    );
+
+    let _ = crate::Tool::call(&tool, json!({ "url": "http://1.1.1.1/" })).await;
+
+    let asked = asked.lock().expect("unpoisoned").clone();
+    assert!(
+        asked.iter().any(|line| line.starts_with("GET /ran ")),
+        "{asked:?}"
+    );
+    assert_eq!(asked_of(&inside).await, Vec::<String>::new());
+    serving.abort();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[cfg(windows)]
 fn windows_chrome() -> PathBuf {
     std::env::var_os("DOTORI_TEST_CHROME")

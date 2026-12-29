@@ -94,7 +94,8 @@ async fn a_page_loads_only_what_its_source_may() {
     assert!(!from_file.admits(&url("file://server/share/a.html")).await);
     assert!(!from_here.admits(&file).await);
     assert!(!from_internet.admits(&file).await);
-    assert!(from_file.admits(&here).await);
+    assert!(!from_file.admits(&here).await);
+    assert!(!from_file.admits(&url("http://localhost:3000/")).await);
     assert!(from_here.admits(&here).await);
     assert!(!from_internet.admits(&here).await);
 }
@@ -121,6 +122,8 @@ async fn a_page_is_ready_once_loaded_and_quiet() {
     let source = Source::ThisPc(url("http://localhost/"));
     let mut loading = Loading::new();
     let request = json!({ "requestId": "1" });
+    let worker = json!({ "requestId": "2", "loaderId": "" });
+    loading.note("Network.requestWillBeSent", &worker, &source, "f");
     loading.note("Network.requestWillBeSent", &request, &source, "f");
     loading.note("Page.loadEventFired", &json!({}), &source, "f");
     time::advance(QUIET).await;
@@ -129,6 +132,34 @@ async fn a_page_is_ready_once_loaded_and_quiet() {
     assert!(!loading.quiet(), "it only just finished");
     time::advance(QUIET).await;
     assert!(loading.quiet());
+}
+
+#[test]
+fn a_file_strays_when_anything_it_loads_came_from_a_private_address() {
+    if fetch::proxied() {
+        return;
+    }
+    let source = Source::File(url("file:///tmp/a.html"));
+    for (address, strayed) in [("", false), ("93.184.215.14", false), ("127.0.0.1", true)] {
+        let mut loading = Loading::new();
+        let answered = json!({ "type": "Image", "response": { "remoteIPAddress": address } });
+        loading.note("Network.responseReceived", &answered, &source, "f");
+        assert_eq!(loading.strayed.is_some(), strayed, "{address}");
+    }
+}
+
+#[test]
+fn a_profile_left_long_ago_is_removed_and_one_in_use_is_kept() {
+    let page = Page::new("left");
+    let profile = page.folder.join(format!("{PROFILE}1"));
+    let other = page.folder.join("other");
+    std::fs::create_dir_all(profile.join("Default")).expect("a folder");
+    std::fs::create_dir_all(&other).expect("a folder");
+    remove_left(&page.folder, LEFT_FOR);
+    assert!(profile.exists(), "it may be in use");
+    remove_left(&page.folder, Duration::ZERO);
+    assert!(!profile.exists());
+    assert!(other.exists());
 }
 
 #[test]
