@@ -26,6 +26,7 @@ function topicList(...ids: readonly string[]): LinkEvent {
       preview: null,
       lastAt: null,
       unread: false,
+      instructions: "",
     })),
     defaultUnread: false,
   };

@@ -49,6 +49,7 @@ function recordingLink() {
   const openedTopics: (string | null)[] = [];
   const addedTopics: string[] = [];
   const removedTopics: string[] = [];
+  const instructed: (readonly [string | null, string])[] = [];
   const arrangedTopics: (readonly string[])[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
@@ -129,6 +130,10 @@ function recordingLink() {
       removedTopics.push(id);
       return true;
     },
+    instructTopic(id, instructions) {
+      instructed.push([id, instructions]);
+      return true;
+    },
     arrangeTopics(ids) {
       arrangedTopics.push(ids);
       return true;
@@ -151,6 +156,7 @@ function recordingLink() {
     openedTopics,
     addedTopics,
     removedTopics,
+    instructed,
     arrangedTopics,
     opened: () => opened,
     isOpen: () => receiver !== null,
@@ -272,6 +278,7 @@ test("a reply that the link refuses stays in the composer", () => {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    instructTopic: () => false,
     arrangeTopics: () => false,
     close: () => {},
   });
@@ -1149,8 +1156,16 @@ test("topics switch, carry the active topic on say and retry, and track unread o
         preview: "확인했어요",
         lastAt: 100,
         unread: true,
+        instructions: "",
       },
-      { id: "life", name: "생활", preview: null, lastAt: 50, unread: false },
+      {
+        id: "life",
+        name: "생활",
+        preview: null,
+        lastAt: 50,
+        unread: false,
+        instructions: "",
+      },
     ],
     defaultUnread: false,
   });
@@ -1201,8 +1216,16 @@ test("topics switch, carry the active topic on say and retry, and track unread o
         preview: "보고서",
         lastAt: 100,
         unread: false,
+        instructions: "",
       },
-      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+      {
+        id: "home",
+        name: "집",
+        preview: null,
+        lastAt: null,
+        unread: false,
+        instructions: "",
+      },
     ],
     defaultUnread: true,
   });
@@ -1246,6 +1269,7 @@ test("topics switch, carry the active topic on say and retry, and track unread o
       preview: null,
       lastAt: null,
       unread: false,
+      instructions: "",
     })),
     defaultUnread: false,
     arranges: true,
@@ -1258,11 +1282,37 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     "work",
   ]);
 
+  expect(store.instructTopic("work", "짧게 답해 줘")).toBe(false);
+  fake.send({
+    kind: "topics",
+    list: store.snapshot().topics,
+    defaultUnread: false,
+    instructs: true,
+    defaultInstructions: "존댓말로",
+  });
+  expect(store.snapshot().defaultInstructions).toBe("존댓말로");
+  expect(store.instructTopic(null, "반말로")).toBe(true);
+  expect(store.instructTopic("work", "가".repeat(2001))).toBe(false);
+  expect(store.instructTopic("work", " 짧게 답해 줘\n")).toBe(true);
+  expect(store.instructTopic("work", "")).toBe(true);
+  expect(fake.instructed).toEqual([
+    [null, "반말로"],
+    ["work", "짧게 답해 줘"],
+    ["work", ""],
+  ]);
+
   store.reply(line("1", "assistant", "업무 대화"));
   fake.send({
     kind: "topics",
     list: [
-      { id: "home", name: "집", preview: null, lastAt: null, unread: false },
+      {
+        id: "home",
+        name: "집",
+        preview: null,
+        lastAt: null,
+        unread: false,
+        instructions: "",
+      },
     ],
     defaultUnread: false,
   });

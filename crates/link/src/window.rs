@@ -147,6 +147,14 @@ pub enum FromWindow {
     /// The owner dragged a named topic to another place in the list. `ids` are all the topics in
     /// the order the window shows now. Sent only when [`ToWindow::Topics`] says `arranges`.
     ArrangeTopics { ids: Vec<String> },
+    /// The owner wrote the `instructions` the assistant keeps in the topic `id` alone, or emptied
+    /// them (`None` is the default conversation). Sent only when [`ToWindow::Topics`] says
+    /// `instructs`.
+    InstructTopic {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        instructions: String,
+    },
     /// How a window on another device, such as a phone, hears notifications: as lines while it
     /// `stays` connected in the background, and through `push` while it sleeps. Sent after each
     /// connect and whenever either changes.
@@ -1146,7 +1154,9 @@ pub enum ToWindow {
     },
     /// The owner's named topics with their latest line preview and unread state, sent on connect
     /// and whenever the list or any unread mark changes. `arranges` says that this PC takes
-    /// [`FromWindow::ArrangeTopics`], which one with an older dotori does not. Never kept in the
+    /// [`FromWindow::ArrangeTopics`], and `instructs` that it takes
+    /// [`FromWindow::InstructTopic`], which one with an older dotori does not. `default_instructions`
+    /// are the ones for the default conversation alone. Never kept in the
     /// conversation.
     Topics {
         list: Vec<TopicInfo>,
@@ -1154,6 +1164,10 @@ pub enum ToWindow {
         default_unread: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         arranges: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        instructs: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        default_instructions: String,
     },
     /// Everything that follows until [`ToWindow::Live`] (and live lines after it) belongs to
     /// `topic` (`None` for the default conversation). Replaces the window's shown conversation.
@@ -1455,6 +1469,9 @@ pub struct TopicInfo {
     pub last_at: Option<i64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// What the owner told the assistant to keep in this topic, or empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub instructions: String,
 }
 
 #[cfg(test)]

@@ -62,6 +62,7 @@ function listing() {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    instructTopic: () => false,
     arrangeTopics: () => false,
     close() {},
   };

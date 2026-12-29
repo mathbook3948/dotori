@@ -320,7 +320,8 @@ pub(crate) async fn serve(
     };
     let live_model = LiveModel::new(model);
     let activity = Activity::new();
-    let instructions = Arc::new(Attach::new(home.settings()));
+    let topics = Topics::of(&home);
+    let instructions = Arc::new(Attach::new(home.settings(), Arc::clone(&topics)));
     let judge = Arc::new(Judge::new(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&instructions),
@@ -329,7 +330,6 @@ pub(crate) async fn serve(
     ));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let own_work = Arc::new(OwnWork::default());
-    let topics = Topics::of(&home);
     let silent_ends = Arc::new(SilentEnds::default());
     let recall = Arc::new(Recall::new(
         recall::nearest(Arc::clone(&memory)),

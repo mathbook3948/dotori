@@ -31,6 +31,7 @@ import {
   addTopicLine,
   openTopicLine,
   arrangeTopicsLine,
+  instructTopicLine,
   removeTopicLine,
   retryLine,
   stopJobLine,
@@ -1981,6 +1982,7 @@ test("topic events and commands match the PC wire format", () => {
             preview: "정리했어요",
             last_at: 100,
             unread: true,
+            instructions: "존댓말로 답해 줘",
           },
           {
             id: "life",
@@ -1993,6 +1995,8 @@ test("topic events and commands match the PC wire format", () => {
         ],
         default_unread: true,
         arranges: true,
+        instructs: true,
+        default_instructions: "짧게",
       }),
       "1",
       read,
@@ -2006,17 +2010,29 @@ test("topic events and commands match the PC wire format", () => {
         preview: "정리했어요",
         lastAt: 100,
         unread: true,
+        instructions: "존댓말로 답해 줘",
       },
-      { id: "life", name: "생활", preview: null, lastAt: 0, unread: false },
+      {
+        id: "life",
+        name: "생활",
+        preview: null,
+        lastAt: 0,
+        unread: false,
+        instructions: "",
+      },
     ],
     defaultUnread: true,
     arranges: true,
+    instructs: true,
+    defaultInstructions: "짧게",
   });
   expect(heardEvent('{"kind":"topics","list":[]}', "1", read)).toEqual({
     kind: "topics",
     list: [],
     defaultUnread: false,
     arranges: false,
+    instructs: false,
+    defaultInstructions: "",
   });
 
   expect(heardEvent('{"kind":"topic","topic":"work"}', "2", read)).toEqual({
@@ -2042,6 +2058,15 @@ test("topic events and commands match the PC wire format", () => {
   expect(JSON.parse(removeTopicLine("work"))).toEqual({
     kind: "remove_topic",
     id: "work",
+  });
+  expect(JSON.parse(instructTopicLine("work", "짧게"))).toEqual({
+    kind: "instruct_topic",
+    id: "work",
+    instructions: "짧게",
+  });
+  expect(JSON.parse(instructTopicLine(null, ""))).toEqual({
+    kind: "instruct_topic",
+    instructions: "",
   });
   expect(JSON.parse(arrangeTopicsLine(["life", "work"]))).toEqual({
     kind: "arrange_topics",

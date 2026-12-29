@@ -732,7 +732,8 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let settings = folder.join("settings.sqlite3");
     let seen = Arc::new(Seen(Mutex::new(None)));
     let turn = Arc::new(OwnerTurn::default());
-    let instructions = Arc::new(Attach::new(settings.clone()));
+    let topics = crate::topics::Topics::new(folder.join("topics.sqlite3"));
+    let instructions = Arc::new(Attach::new(settings.clone(), Arc::clone(&topics)));
     let judge = Arc::new(crate::judge::Judge::new(
         Arc::clone(&seen) as Arc<dyn Model>,
         Arc::clone(&instructions),
@@ -752,7 +753,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
             folder.join("skills"),
             folder.join("skills.lock"),
         ),
-        topics: crate::topics::Topics::new(folder.join("topics.sqlite3")),
+        topics,
         recall: Arc::new(Recall::new(
             Arc::new(|_| {
                 Box::pin(async {
@@ -854,6 +855,17 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
             .expect("topics")
             .contains("You are answering in the channel \"개발\"."),
     );
+    model
+        .topics
+        .instruct(Some(&dev.id), "커밋은 영어로 써 줘", 2)
+        .expect("kept");
+    let mut in_dev = ask();
+    in_dev.topic = Some(dev.id.clone());
+    model.complete(in_dev).await.expect("answered");
+    let in_dev = told().expect("told");
+    let common = in_dev.find("답은 짧게 해 줘").expect("the common ones");
+    let own = in_dev.find("커밋은 영어로 써 줘").expect("its own");
+    assert!(common < own, "{in_dev}");
     model.complete(ask()).await.expect("answered");
     assert_eq!(told(), Some(in_default));
     let mut answered = ask();
@@ -1717,7 +1729,10 @@ fn judging(
     let model = Arc::new(Judges(Mutex::new(answers.collect()), Mutex::default()));
     let judge = crate::judge::Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,
-        Arc::new(Attach::new(folder.join("judged.sqlite3"))),
+        Arc::new(Attach::new(
+            folder.join("judged.sqlite3"),
+            crate::topics::Topics::new(folder.join("topics.sqlite3")),
+        )),
         dotori_reach::Reach::here(None),
         folder.to_path_buf(),
     );
@@ -1999,7 +2014,11 @@ impl Model for Reply {
 }
 
 fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
-    let instructions = Arc::new(Attach::new(folder.join("settings.sqlite3")));
+    let topics = crate::topics::Topics::new(folder.join("topics.sqlite3"));
+    let instructions = Arc::new(Attach::new(
+        folder.join("settings.sqlite3"),
+        Arc::clone(&topics),
+    ));
     let judge = Arc::new(crate::judge::Judge::new(
         Arc::clone(reply) as Arc<dyn Model>,
         Arc::clone(&instructions),
@@ -2019,7 +2038,7 @@ fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
             folder.join("skills"),
             folder.join("skills.lock"),
         ),
-        topics: crate::topics::Topics::new(folder.join("topics.sqlite3")),
+        topics,
         recall: Arc::new(Recall::new(
             Arc::new(|_| Box::pin(async { Ok(Vec::new()) })),
             Arc::new(|| Box::pin(async { Ok(Box::new(()) as Box<dyn Send>) })),

@@ -369,7 +369,7 @@ impl Judge {
                 "work_folder": self.work,
             }
         })];
-        if let Some(instructions) = self.instructions.context() {
+        if let Some(instructions) = self.instructions.context(topic.as_deref()) {
             lines.push(json!({ "owner_instructions": instructions }));
         }
         let histories = held(&self.history);

@@ -1,20 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
-  useId,
   useState,
   useSyncExternalStore,
   type ComponentRef,
   type RefObject,
 } from "react";
 import { useRouter, type Href } from "expo-router";
-import {
-  FlatList,
-  Keyboard,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { FlatList, Keyboard, Pressable, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -31,9 +23,6 @@ import { persona } from "../persona";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
 import { menu } from "../menu";
-import { Confirm } from "../page/Confirm";
-import { Sheet as ModalSheet, SheetHead } from "../page/Sheet";
-import { sheet as sheetStore } from "../page/store";
 import { VeilBy, type Shown } from "../page/Veil";
 import { motion, palettes, placed, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
@@ -42,9 +31,11 @@ import { ICON, type Sheet } from "./look";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE, landsOpen, slidTo } from "./slide";
 import { Glass } from "./Glass";
-import { MAX_TOPIC_NAME } from "./store";
+import type { Point } from "./store";
 import { TopicItem } from "./TopicItem";
+import { TopicMenu, type Channel, type More } from "./TopicMenu";
 import { TopicRows } from "./TopicRows";
+import { InstructionsSheet, TopicModals, type Removed } from "./TopicSheets";
 import { chat } from ".";
 
 type Glyph = keyof typeof Ionicons.glyphMap;
@@ -86,6 +77,8 @@ export type Siding = {
   readonly open: boolean;
   readonly shown: Shown;
   readonly wide: number;
+  readonly more: More | null;
+  readonly setMore: (more: More | null) => void;
   readonly show: () => void;
   readonly shut: () => void;
   readonly dragged: (moved: number) => void;
@@ -99,9 +92,11 @@ export type Siding = {
 export function useSiding(wide: number): Siding {
   const open = useSyncExternalStore(menu.subscribe, menu.snapshot);
   const shown = useSharedValue(menu.snapshot() ? 1 : 0);
+  const [more, setMore] = useState<More | null>(null);
 
   function slideShut() {
     Keyboard.dismiss();
+    setMore(null);
     shown.set(withTiming(0, SLIDE));
   }
 
@@ -120,6 +115,8 @@ export function useSiding(wide: number): Siding {
     open,
     shown,
     wide,
+    more,
+    setMore,
     show,
     shut,
     dragged(moved) {
@@ -148,6 +145,8 @@ export function Places({
   topic,
   topics,
   arranges,
+  instructs,
+  defaultInstructions,
   defaultUnread,
 }: {
   readonly styles: Sheet;
@@ -158,14 +157,17 @@ export function Places({
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly arranges: boolean;
+  readonly instructs: boolean;
+  readonly defaultInstructions: string;
   readonly defaultUnread: boolean;
 }) {
   const router = useRouter();
   const palette = palettes[scheme];
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const { open, shown, wide, shut, dragged, dropped } = siding;
+  const { open, shown, wide, more, setMore, shut, dragged, dropped } = siding;
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<TopicInfo | null>(null);
+  const [instructing, setInstructing] = useState<Channel | null>(null);
+  const [removing, setRemoving] = useState<Removed | null>(null);
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -206,7 +208,7 @@ export function Places({
     }
   }
 
-  function confirmRemove(target: TopicInfo) {
+  function confirmRemove(target: Removed) {
     if (connected) {
       chat.removeTopic(target.id);
       shut();
@@ -269,10 +271,12 @@ export function Places({
                       topic={topic}
                       topics={topics}
                       arranges={arranges}
+                      instructs={instructs}
+                      defaultInstructions={defaultInstructions}
                       defaultUnread={defaultUnread}
                       onAdd={() => setAdding(connected)}
                       onSelect={selectTopic}
-                      onRemove={setRemoving}
+                      onMore={(target, at) => setMore({ topic: target, at })}
                       styles={styles}
                       scheme={scheme}
                     />
@@ -313,6 +317,27 @@ export function Places({
           </Animated.View>
         </View>
       </GestureDetector>
+      {more === null ? null : (
+        <TopicMenu
+          more={more}
+          wide={wide}
+          instructs={instructs}
+          styles={styles}
+          scheme={scheme}
+          onInstruct={setInstructing}
+          onRemove={setRemoving}
+          onClose={() => setMore(null)}
+        />
+      )}
+      {instructing === null ? null : (
+        <InstructionsSheet
+          target={instructing}
+          initialText={instructing.instructions}
+          connected={connected}
+          styles={styles}
+          onClose={() => setInstructing(null)}
+        />
+      )}
       <TopicModals
         active={modalsActive}
         adding={adding}
@@ -328,66 +353,18 @@ export function Places({
   );
 }
 
-function TopicModals({
-  active,
-  adding,
-  removing,
-  styles,
-  scheme,
-  onAddSubmit,
-  onAddClose,
-  onRemoveConfirm,
-  onRemoveClose,
-}: {
-  readonly active: boolean;
-  readonly adding: boolean;
-  readonly removing: TopicInfo | null;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-  readonly onAddSubmit: (name: string) => void;
-  readonly onAddClose: () => void;
-  readonly onRemoveConfirm: (target: TopicInfo) => void;
-  readonly onRemoveClose: () => void;
-}) {
-  if (!active) {
-    return null;
-  }
-  return (
-    <>
-      {adding ? (
-        <AddTopicSheet
-          connected={active}
-          styles={styles}
-          scheme={scheme}
-          onSubmit={onAddSubmit}
-          onClose={onAddClose}
-        />
-      ) : null}
-      {removing === null ? null : (
-        <Confirm
-          testID="topic-remove"
-          ask={{
-            title: `${removing.name}: ${words.asks.removeTopic.title}`,
-            yes: words.asks.removeTopic.yes,
-          }}
-          onYes={() => onRemoveConfirm(removing)}
-          onClose={onRemoveClose}
-        />
-      )}
-    </>
-  );
-}
-
 function TopicsSection({
   connected,
   defaultTitle,
   topic,
   topics,
   arranges,
+  instructs,
+  defaultInstructions,
   defaultUnread,
   onAdd,
   onSelect,
-  onRemove,
+  onMore,
   styles,
   scheme,
 }: {
@@ -396,10 +373,12 @@ function TopicsSection({
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly arranges: boolean;
+  readonly instructs: boolean;
+  readonly defaultInstructions: string;
   readonly defaultUnread: boolean;
   readonly onAdd: () => void;
   readonly onSelect: (target: string | null) => void;
-  readonly onRemove: (target: TopicInfo) => void;
+  readonly onMore: (target: Channel, touch: Point) => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
@@ -434,6 +413,22 @@ function TopicsSection({
         styles={styles}
         scheme={scheme}
         onSelect={() => onSelect(null)}
+        moreTestID="topic-more-default"
+        onMore={
+          instructs
+            ? (touch) => {
+                tick();
+                onMore(
+                  {
+                    id: null,
+                    name: defaultTitle,
+                    instructions: defaultInstructions,
+                  },
+                  touch,
+                );
+              }
+            : undefined
+        }
       />
       <TopicRows
         topic={topic}
@@ -443,93 +438,9 @@ function TopicsSection({
         styles={styles}
         scheme={scheme}
         onSelect={onSelect}
-        onRemove={onRemove}
+        onMore={onMore}
       />
       <View style={styles.topicDivider} />
     </View>
-  );
-}
-
-function AddTopicSheet({
-  connected,
-  styles,
-  scheme,
-  onSubmit,
-  onClose,
-}: {
-  readonly connected: boolean;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-  readonly onSubmit: (name: string) => void;
-  readonly onClose: () => void;
-}) {
-  const palette = palettes[scheme];
-  const id = useId();
-  const [draft, setDraft] = useState("");
-  const trimmed = draft.trim();
-  const ready =
-    connected && trimmed !== "" && Array.from(trimmed).length <= MAX_TOPIC_NAME;
-
-  function submit() {
-    if (!ready) {
-      return;
-    }
-    tick();
-    sheetStore.leave(id, () => {
-      onClose();
-      onSubmit(trimmed);
-    });
-  }
-
-  return (
-    <ModalSheet id={id} testID="topic-add-sheet" onClose={onClose}>
-      <SheetHead id={id}>
-        <View style={styles.topicModalHead}>
-          <Text accessibilityRole="header" style={styles.topicModalTitle}>
-            {words.newTopic}
-          </Text>
-        </View>
-      </SheetHead>
-      <View style={styles.topicModalField}>
-        <TextInput
-          testID="topic-add-input"
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={words.newTopicName}
-          placeholderTextColor={palette.muted}
-          maxLength={MAX_TOPIC_NAME}
-          autoFocus
-          returnKeyType="done"
-          onSubmitEditing={submit}
-          style={styles.topicAddInput}
-        />
-      </View>
-      <View style={styles.topicModalButtons}>
-        <Pressable
-          testID="topic-add-cancel"
-          accessibilityRole="button"
-          onPress={() => sheetStore.leave(id, onClose)}
-          style={styles.topicModalCancel}
-        >
-          <Text style={styles.topicModalCancelText}>{words.cancel}</Text>
-        </Pressable>
-        <Pressable
-          testID="topic-add-submit"
-          accessibilityRole="button"
-          accessibilityLabel={words.createTopic}
-          disabled={!ready}
-          onPress={submit}
-          style={ready ? styles.topicModalSubmit : styles.topicAddButtonOff}
-        >
-          <Text
-            style={
-              ready ? styles.topicModalSubmitText : styles.topicAddButtonOffText
-            }
-          >
-            {words.createTopic}
-          </Text>
-        </Pressable>
-      </View>
-    </ModalSheet>
   );
 }

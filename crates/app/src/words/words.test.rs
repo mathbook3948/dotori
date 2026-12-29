@@ -145,6 +145,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
                 "weather",
             ))),
         ),
+        ("chat.topic_instructions", (chat.topic_instructions)("work")),
         ("chat.job_handed", (chat.job_handed)("Dotori")),
         ("chat.job_count", (chat.job_count)(3)),
         ("chat.cut_note", (chat.cut_note)(700)),

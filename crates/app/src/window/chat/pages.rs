@@ -157,7 +157,7 @@ impl ChatView {
         self.showing = showing;
         if showing != Showing::Chat {
             self.drawer = None;
-            self.hovered_topic = None;
+            self.leave_topic_rows();
             self.reset_topic_adding(cx);
         }
         if let Some(kept) = &self.kept {
@@ -194,7 +194,7 @@ impl ChatView {
 
     /// Opens the drawer from where it is now.
     pub(crate) fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.hovered_topic = None;
+        self.leave_topic_rows();
         let now = now(cx);
         match &mut self.drawer {
             Some(drawer) => drawer.turn(true, now),
@@ -206,7 +206,7 @@ impl ChatView {
 
     /// Closes the drawer from where it is now and gives the composer its focus back.
     pub(crate) fn shut_drawer(&mut self, cx: &mut Context<Self>) {
-        self.hovered_topic = None;
+        self.leave_topic_rows();
         self.topic_drag = None;
         if let Some(drawer) = &mut self.drawer {
             drawer.turn(false, now(cx));

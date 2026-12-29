@@ -5,6 +5,7 @@ import {
   GestureHandlerRootView,
   usePanGesture,
 } from "react-native-gesture-handler";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -29,11 +30,13 @@ const SLIDE = {
 export function Sheet({
   id,
   testID,
+  holds = false,
   onClose,
   children,
 }: {
   readonly id: string;
   readonly testID: string;
+  readonly holds?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
@@ -60,7 +63,7 @@ export function Sheet({
       shown.set(slidTo(true, -moved, tall.get()));
     },
     dropped(moved: number, velocity: number, canceled: boolean) {
-      if (canceled || landsOpen(true, -moved, -velocity, tall.get())) {
+      if (holds || canceled || landsOpen(true, -moved, -velocity, tall.get())) {
         raise();
       } else {
         tick();
@@ -86,26 +89,32 @@ export function Sheet({
           testID="sheet-away"
           label={words.jobClose}
           shown={shown}
-          onPress={leave}
+          onPress={holds ? raise : leave}
         />
         <Animated.View
           style={[styles.sheetSpot, slid]}
           pointerEvents="box-none"
         >
-          <SafeAreaView
-            testID={testID}
-            edges={["bottom"]}
-            style={styles.sheet}
-            onLayout={(event) => {
-              tall.set(event.nativeEvent.layout.height);
-              sheet.raised(id, how);
-              if (!sheet.leaving(id)) {
-                raise();
-              }
-            }}
+          <KeyboardAvoidingView
+            behavior="padding"
+            style={styles.sheetRoom}
+            pointerEvents="box-none"
           >
-            {children}
-          </SafeAreaView>
+            <SafeAreaView
+              testID={testID}
+              edges={["bottom"]}
+              style={styles.sheet}
+              onLayout={(event) => {
+                tall.set(event.nativeEvent.layout.height);
+                sheet.raised(id, how);
+                if (!sheet.leaving(id)) {
+                  raise();
+                }
+              }}
+            >
+              {children}
+            </SafeAreaView>
+          </KeyboardAvoidingView>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>

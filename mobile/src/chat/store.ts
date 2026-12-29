@@ -269,6 +269,8 @@ export type Chat = {
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
   readonly arranges: boolean;
+  readonly instructs: boolean;
+  readonly defaultInstructions: string;
 };
 
 export function activeTopicName(
@@ -321,6 +323,7 @@ export type ChatStore = {
   readonly arrived: (id: string) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
+  readonly instructTopic: (id: string | null, instructions: string) => boolean;
   readonly arrangeTopics: (ids: readonly string[]) => void;
 };
 
@@ -352,6 +355,8 @@ const EMPTY: Chat = {
   topic: null,
   topics: [],
   arranges: false,
+  instructs: false,
+  defaultInstructions: "",
   defaultUnread: false,
 };
 
@@ -378,6 +383,7 @@ type Unheard = {
 };
 
 export const MAX_TOPIC_NAME = 60;
+export const MAX_INSTRUCTIONS = 2000;
 
 export function chatStore(
   link: Link,
@@ -704,6 +710,8 @@ export function chatStore(
         topics: chat.topics,
         defaultUnread: chat.defaultUnread,
         arranges: chat.arranges,
+        instructs: chat.instructs,
+        defaultInstructions: chat.defaultInstructions,
       });
     } else if (event.kind === "topics") {
       change({
@@ -711,6 +719,8 @@ export function chatStore(
         topics: event.list,
         defaultUnread: event.defaultUnread,
         arranges: event.arranges === true,
+        instructs: event.instructs === true,
+        defaultInstructions: event.defaultInstructions ?? "",
       });
     } else if (event.kind === "topic") {
       change({ ...chat, topic: event.topic });
@@ -1013,6 +1023,14 @@ export function chatStore(
         return;
       }
       link.removeTopic(id);
+    },
+    instructTopic(id, instructions) {
+      const written = instructions.trim();
+      return (
+        chat.instructs &&
+        Array.from(written).length <= MAX_INSTRUCTIONS &&
+        link.instructTopic(id, written)
+      );
     },
     arrangeTopics(ids) {
       if (chat.arranges && link.arrangeTopics(ids)) {

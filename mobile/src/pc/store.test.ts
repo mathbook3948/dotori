@@ -138,6 +138,10 @@ function testLink() {
       said.push(`remove-topic:${id}`);
       return true;
     },
+    instructTopic(id, instructions) {
+      said.push(`instruct-topic:${id ?? "default"}:${instructions}`);
+      return true;
+    },
     arrangeTopics(ids) {
       said.push(`arrange-topics:${ids.join()}`);
       return true;

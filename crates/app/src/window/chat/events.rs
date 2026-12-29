@@ -177,10 +177,17 @@ impl ChatView {
             topic: None,
             topics: Vec::new(),
             default_unread: false,
+            default_instructions: String::new(),
+            instructs: false,
             topic_adding: false,
             topic_add_focus: cx.focus_handle(),
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
             hovered_topic: None,
+            topic_menu: None,
+            topic_instructing: None,
+            topic_instructions: cx
+                .new(|cx| TextInput::multiline(words().settings.instruction_example, cx)),
+            topic_instructions_focus: cx.focus_handle(),
             topic_drag: None,
             topic_remove: None,
             pending_reveal: None,
@@ -207,7 +214,7 @@ impl ChatView {
                 self.came.clear();
                 self.copied = None;
                 self.hovered = None;
-                self.hovered_topic = None;
+                self.leave_topic_rows();
                 self.topic_drag = None;
                 self.leaving.clear();
                 self.turned = None;
@@ -250,7 +257,7 @@ impl ChatView {
                 self.link = LinkState::after_down(reason);
                 self.busy = false;
                 self.working_shown = false;
-                self.hovered_topic = None;
+                self.leave_topic_rows();
                 self.topic_drag = None;
                 if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
                     self.focus_composer = true;
@@ -322,10 +329,14 @@ impl ChatView {
             ToWindow::Topics {
                 list,
                 default_unread,
+                default_instructions,
+                instructs,
                 ..
             } => {
                 self.topics = list;
                 self.default_unread = default_unread;
+                self.default_instructions = default_instructions;
+                self.instructs = instructs;
                 if let Some(find) = &self.find {
                     let names = self.find_topic_names();
                     find.update(cx, |find, cx| {

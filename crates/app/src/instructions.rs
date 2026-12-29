@@ -1,11 +1,14 @@
 //! The owner's instructions: what the assistant always keeps, such as how it talks and what it
 //! calls the owner. They are the `instructions` part of the settings, one block in the owner's
 //! own words, and go to the other PCs like the other shared parts. The main session gets them
-//! after its system prompt with every request. The owner changes the block in the settings
-//! window, and the main session changes one part of it only right after the owner spoke.
+//! after its system prompt with every request, and after them the ones the owner wrote for the
+//! topic it answers in. The owner changes the block in the settings window, and the main session
+//! changes one part of it only right after the owner spoke. A topic's own are the owner's alone to
+//! change, in the topic's menu.
 
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde::Deserialize;
@@ -13,6 +16,7 @@ use serde_json::Value;
 
 use crate::settings;
 use crate::settings::Settings;
+use crate::topics::Topics;
 use crate::words::words;
 
 /// The name of the settings part the instructions are kept in.
@@ -111,7 +115,8 @@ fn tidy(text: &str) -> String {
     clean(text).trim().to_owned()
 }
 
-fn checked(text: &str) -> Result<String, Refused> {
+/// `text` as it is kept, unless it is longer than instructions may be.
+pub(crate) fn checked(text: &str) -> Result<String, Refused> {
     let block = tidy(text);
     if block.chars().count() > MAX_LENGTH {
         return Err(Refused::TooLong);
@@ -257,25 +262,52 @@ pub(crate) fn attached(block: &str) -> Option<String> {
     ))
 }
 
+fn attached_here(block: &str) -> Option<String> {
+    let block = tidy(block);
+    if block.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "The owner's instructions for this channel alone, in the owner's own words. They add to \
+         the owner's instructions for every channel and win where the two differ. \
+         `edit_instructions` does not change them: the owner does, in the menu next to the \
+         channel's name.\n{block}"
+    ))
+}
+
 /// Reads the instructions for each request of the main session, again only after the settings
 /// changed, so a request carries the same words until the instructions change.
 #[derive(Debug)]
 pub(crate) struct Attach {
     settings: PathBuf,
+    topics: Arc<Topics>,
     shown: Mutex<Option<(i64, Option<String>)>>,
 }
 
 impl Attach {
-    pub(crate) fn new(settings: PathBuf) -> Self {
+    pub(crate) fn new(settings: PathBuf, topics: Arc<Topics>) -> Self {
         Self {
             settings,
+            topics,
             shown: Mutex::new(None),
         }
     }
 
-    /// The instructions as the main session is told them. While the settings do not read, the
-    /// last ones read stay.
-    pub(crate) fn context(&self) -> Option<String> {
+    /// The instructions as the main session answering in the topic `here` is told them: the ones
+    /// for every topic, then the ones for that topic alone.
+    pub(crate) fn context(&self, here: Option<&str>) -> Option<String> {
+        let own = self.topics.instructions(here).unwrap_or_else(|error| {
+            eprintln!("dotori: a topic's instructions could not be read: {error}");
+            String::new()
+        });
+        let parts: Vec<String> = [self.everywhere(), attached_here(&own)]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    fn everywhere(&self) -> Option<String> {
         let changes = settings::changes(&self.settings);
         let mut shown = self
             .shown

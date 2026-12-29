@@ -20,6 +20,7 @@ use crate::topics;
 use crate::topics::TOPIC;
 use crate::window::icons::REPLY_ICON;
 use crate::window::line::line;
+use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -172,6 +173,21 @@ pub(super) fn answering(
 }
 
 /// A row of a line's menu: its icon and its name.
+/// The card a menu of [`menu_row`]s floats on.
+pub(super) fn menu_card(theme: &Theme, id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .occlude()
+        .w(px(MENU_WIDTH))
+        .p(px(MENU_EDGE))
+        .flex()
+        .flex_col()
+        .rounded_lg()
+        .card(theme)
+        .text_color(theme.text)
+}
+
 pub(super) fn menu_row(
     theme: &Theme,
     id: &'static str,

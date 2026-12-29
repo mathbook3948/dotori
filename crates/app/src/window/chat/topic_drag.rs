@@ -133,7 +133,7 @@ impl ChatView {
         row.on_drag(Dragged, move |_, grabbed, _, cx| {
             let _ = view.update(cx, |view, cx| {
                 let order = view.topics.iter().map(|topic| topic.id.clone()).collect();
-                view.hovered_topic = None;
+                view.leave_topic_rows();
                 view.topic_drag = Some(TopicDrag::new(id.clone(), grabbed.y, order));
                 cx.notify();
             });

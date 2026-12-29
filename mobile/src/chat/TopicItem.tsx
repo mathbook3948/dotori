@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON_SMALL, type Sheet } from "./look";
+import type { Point } from "./store";
 
 function TopicMark({
   testID,
@@ -38,7 +39,7 @@ const MOVES = { up: -1, down: 1 };
 
 export function TopicItem({
   testID,
-  removeTestID,
+  moreTestID,
   title,
   active,
   unread,
@@ -46,14 +47,14 @@ export function TopicItem({
   styles,
   scheme,
   onSelect,
-  onRemove,
+  onMore,
   lifted = false,
   up = false,
   down = false,
   onMove,
 }: {
   readonly testID: string;
-  readonly removeTestID?: string;
+  readonly moreTestID?: string;
   readonly title: string;
   readonly active: boolean;
   readonly unread: boolean;
@@ -61,7 +62,7 @@ export function TopicItem({
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onSelect: () => void;
-  readonly onRemove?: () => void;
+  readonly onMore?: ((touch: Point) => void) | undefined;
   readonly lifted?: boolean;
   readonly up?: boolean;
   readonly down?: boolean;
@@ -99,22 +100,24 @@ export function TopicItem({
           testID={`${testID}-mark`}
           active={active}
           unread={showUnread}
-          slotted={onRemove === undefined}
+          slotted={onMore === undefined}
           styles={styles}
           scheme={scheme}
         />
       </Pressable>
-      {onRemove === undefined ? null : (
+      {onMore === undefined ? null : (
         <Pressable
-          testID={removeTestID}
+          testID={moreTestID}
           accessibilityRole="button"
-          accessibilityLabel={words.removeTopic}
+          accessibilityLabel={words.topicMore}
           disabled={!connected}
-          onPress={onRemove}
-          style={styles.topicRemoveButton}
+          onPress={({ nativeEvent: { pageX, pageY } }) =>
+            onMore({ x: pageX, y: pageY })
+          }
+          style={styles.topicMoreButton}
         >
           <Ionicons
-            name="trash-outline"
+            name="ellipsis-horizontal"
             size={ICON_SMALL}
             color={connected ? palette.muted : palette.line}
           />

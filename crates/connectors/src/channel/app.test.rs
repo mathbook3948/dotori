@@ -3202,6 +3202,7 @@ async fn topics_the_owner_placed_keep_their_order_when_one_speaks() {
         name: String::from(id),
         created_ms,
         place,
+        instructions: String::new(),
     };
     channel.set_topics(vec![topic("old", 100, None), topic("new", 200, None)]);
     let mut window = Window::open(&address).await;
@@ -3239,6 +3240,7 @@ async fn windows_switch_topics_isolate_live_messages_and_track_unread_dots() {
         name: String::from("여행"),
         created_ms: 100,
         place: None,
+        instructions: String::new(),
     }]);
     let mut window = Window::open(&address).await;
     say_watched(&mut window, true).await;
@@ -3458,6 +3460,7 @@ fn travel() -> TopicMeta {
         name: String::from("여행"),
         created_ms: 100,
         place: None,
+        instructions: String::new(),
     }
 }
 

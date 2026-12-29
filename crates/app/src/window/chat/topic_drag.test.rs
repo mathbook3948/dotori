@@ -27,6 +27,7 @@ fn a_topic_made_during_the_drag_shows_above_the_ones_being_ordered() {
             preview: None,
             last_at: None,
             unread: false,
+            instructions: String::new(),
         })
         .collect();
 

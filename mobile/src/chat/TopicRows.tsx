@@ -15,6 +15,7 @@ import type { TopicInfo } from "../link/link";
 import { motion, type Scheme } from "../theme";
 import type { Sheet } from "./look";
 import { HOLD_MS } from "./pull";
+import type { Point } from "./store";
 import { TopicItem } from "./TopicItem";
 import { chat } from ".";
 
@@ -28,13 +29,15 @@ type Rows = {
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onSelect: (target: string | null) => void;
-  readonly onRemove: (target: TopicInfo) => void;
+  readonly onMore: (target: TopicInfo, touch: Point) => void;
 };
 
-function unlessArranging(act: () => void) {
-  return () => {
+function unlessArranging<Given extends readonly unknown[]>(
+  act: (...given: Given) => void,
+) {
+  return (...given: Given) => {
     if (arranging.snapshot() === null) {
-      act();
+      act(...given);
     }
   };
 }
@@ -101,7 +104,7 @@ function TopicRow({
   scheme,
   onHeight,
   onSelect,
-  onRemove,
+  onMore,
 }: Rows & {
   readonly item: TopicInfo;
   readonly movable: boolean;
@@ -129,7 +132,7 @@ function TopicRow({
       >
         <TopicItem
           testID={`topic-row-${item.id}`}
-          removeTestID={`topic-remove-${item.id}`}
+          moreTestID={`topic-more-${item.id}`}
           title={item.name}
           active={topic === item.id}
           unread={item.unread}
@@ -137,9 +140,9 @@ function TopicRow({
           styles={styles}
           scheme={scheme}
           onSelect={unlessArranging(() => onSelect(item.id))}
-          onRemove={unlessArranging(() => {
+          onMore={unlessArranging((touch: Point) => {
             tick();
-            onRemove(item);
+            onMore(item, touch);
           })}
           lifted={lifted}
           up={acts.indexOf(item.id) > 0}
@@ -159,7 +162,7 @@ export function TopicRows({
   styles,
   scheme,
   onSelect,
-  onRemove,
+  onMore,
 }: Rows & { readonly arranges: boolean }) {
   const now = useSyncExternalStore(arranging.subscribe, arranging.snapshot);
   const dragged = useSharedValue(0);
@@ -186,7 +189,7 @@ export function TopicRows({
           scheme={scheme}
           onHeight={setHeight}
           onSelect={onSelect}
-          onRemove={onRemove}
+          onMore={onMore}
         />
       ))}
     </View>

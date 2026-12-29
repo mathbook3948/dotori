@@ -50,6 +50,7 @@ use tokio::sync::mpsc;
 
 use crate::home::Home;
 use crate::identity;
+use crate::instructions;
 use crate::main_tools::OwnerTurn;
 use crate::routines::Routines;
 
@@ -82,9 +83,11 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS topics (\
     id TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL, \
     changed_ms INTEGER NOT NULL, removed INTEGER NOT NULL); \
     CREATE TABLE IF NOT EXISTS topic_places (id TEXT PRIMARY KEY, place INTEGER NOT NULL); \
+    CREATE TABLE IF NOT EXISTS topic_instructions (\
+    id TEXT PRIMARY KEY, instructions TEXT NOT NULL, changed_ms INTEGER NOT NULL); \
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)";
 
-const UPGRADES: &[versioned::Upgrade<'static>] = &[&|_| Ok(())];
+const UPGRADES: &[versioned::Upgrade<'static>] = &[&|_| Ok(()), &|_| Ok(())];
 
 const ARRANGED_MS: &str = "arranged_ms";
 
@@ -107,11 +110,22 @@ pub(crate) struct TopicOrder {
     pub(crate) changed_ms: i64,
 }
 
+/// What the owner told the assistant to keep in the topic `id`, as synced across linked PCs. It
+/// has a time of its own, so a PC with an older dotori, which does not know it, never undoes it by
+/// telling the topic's row again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TopicInstructions {
+    pub(crate) id: String,
+    pub(crate) instructions: String,
+    pub(crate) changed_ms: i64,
+}
+
 /// All that linked PCs tell each other about topics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Shared {
     pub(crate) topics: Vec<TopicCopy>,
     pub(crate) order: Option<TopicOrder>,
+    pub(crate) instructions: Vec<TopicInstructions>,
 }
 
 impl Shared {
@@ -119,6 +133,9 @@ impl Shared {
         let mut told = json!({ "kind": PEER_KIND, "topics": self.topics });
         if let Some(order) = &self.order {
             told["order"] = json!(order);
+        }
+        if !self.instructions.is_empty() {
+            told["instructions"] = json!(self.instructions);
         }
         told
     }
@@ -129,6 +146,10 @@ impl Shared {
             order: message
                 .get("order")
                 .and_then(|order| TopicOrder::deserialize(order).ok()),
+            instructions: message
+                .get("instructions")
+                .and_then(|told| Vec::deserialize(told).ok())
+                .unwrap_or_default(),
         })
     }
 }
@@ -179,7 +200,8 @@ impl Topics {
         self.held(|connection| {
             let mut query = connection
                 .prepare(
-                    "SELECT id, name, created_ms, place FROM topics LEFT JOIN topic_places USING (id) \
+                    "SELECT id, name, created_ms, place, COALESCE(instructions, '') FROM topics \
+                     LEFT JOIN topic_places USING (id) LEFT JOIN topic_instructions USING (id) \
                      WHERE removed = 0 ORDER BY place, created_ms DESC, id",
                 )
                 .map_err(|error| error.to_string())?;
@@ -190,6 +212,7 @@ impl Topics {
                         name: row.get(1)?,
                         created_ms: row.get(2)?,
                         place: row.get(3)?,
+                        instructions: row.get(4)?,
                     })
                 })
                 .map_err(|error| error.to_string())?;
@@ -203,13 +226,14 @@ impl Topics {
         self.held(|connection| copies(connection).map_err(|error| error.to_string()))
     }
 
-    /// All rows and the owner's order, for LWW peer sync.
+    /// All rows, the owner's order and the instructions, for LWW peer sync.
     pub(crate) fn shared(&self) -> Result<Shared, String> {
         self.held(|connection| {
             let read = || {
                 Ok(Shared {
                     topics: copies(connection)?,
                     order: order(connection)?,
+                    instructions: all_instructions(connection)?,
                 })
             };
             read().map_err(|error: rusqlite::Error| error.to_string())
@@ -225,6 +249,7 @@ impl Topics {
             name: name.clone(),
             created_ms: now,
             place: None,
+            instructions: String::new(),
         };
         self.held(|connection| {
             connection
@@ -265,6 +290,7 @@ impl Topics {
                     params![changed_ms, id],
                 )
                 .map_err(|error| error.to_string())?;
+            forget_instructions(connection, id).map_err(|error| error.to_string())?;
             let _ = versioned::bump(connection);
             Ok(true)
         })?;
@@ -308,6 +334,50 @@ impl Topics {
         Ok(arranged)
     }
 
+    /// Keeps `text` as what the assistant keeps in the active topic `here` alone (`None` is the
+    /// default conversation), or nothing when it is empty. Returns whether that changed.
+    pub(crate) fn instruct(
+        &self,
+        here: Option<&str>,
+        text: &str,
+        now: i64,
+    ) -> Result<bool, String> {
+        let id = here.unwrap_or(DEFAULT_PLACE);
+        let text = instructions::checked(text).map_err(|refused| refused.worded())?;
+        let changed = self.held(|connection| {
+            versioned::immediate(connection, |connection| {
+                let kept = instructions_of(connection, id)?;
+                let same = kept.as_ref().map_or("", |kept| kept.instructions.as_str()) == text;
+                if same || !takes_instructions(connection, id)? {
+                    return Ok(false);
+                }
+                let changed_ms = kept.map_or(now, |kept| now.max(kept.changed_ms + 1));
+                keep_instructions(
+                    connection,
+                    &TopicInstructions {
+                        id: id.to_owned(),
+                        instructions: text,
+                        changed_ms,
+                    },
+                )?;
+                versioned::bump(connection)?;
+                Ok(true)
+            })
+            .map_err(|error| error.to_string())
+        })?;
+        if changed {
+            self.changed.notify_one();
+        }
+        Ok(changed)
+    }
+
+    /// What the owner told the assistant to keep in the topic `here` alone, or empty.
+    pub(crate) fn instructions(&self, here: Option<&str>) -> Result<String, String> {
+        let id = here.unwrap_or(DEFAULT_PLACE);
+        self.held(|connection| instructions_of(connection, id).map_err(|error| error.to_string()))
+            .map(|kept| kept.map(|kept| kept.instructions).unwrap_or_default())
+    }
+
     /// Finds an active topic by exact id or exact name (case-insensitive fallback if unique).
     pub(crate) fn find(&self, query: &str) -> Result<Option<TopicMeta>, String> {
         let query = query.trim();
@@ -348,22 +418,12 @@ impl Topics {
 
     /// Whether `id` names an active (non-removed) topic.
     pub(crate) fn has_active(&self, id: &str) -> Result<bool, String> {
-        self.held(|connection| {
-            let found: Option<i64> = connection
-                .query_row(
-                    "SELECT 1 FROM topics WHERE id = ?1 AND removed = 0",
-                    [id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|error| error.to_string())?;
-            Ok(found.is_some())
-        })
+        self.held(|connection| is_active(connection, id).map_err(|error| error.to_string()))
     }
 
-    /// Merges the topics received from a linked PC using LWW (`changed_ms`), each row on its own
-    /// and the order as one. Two orders arranged in the same millisecond settle on the same one
-    /// on every PC.
+    /// Merges the topics received from a linked PC using LWW (`changed_ms`), each row and each
+    /// topic's instructions on their own and the order as one. Two orders, or two instructions of
+    /// one topic, changed in the same millisecond settle on the same one on every PC.
     pub(crate) fn take(&self, shared: Shared) -> Result<bool, String> {
         let changed = self.held(|connection| {
             let tx = connection
@@ -414,8 +474,14 @@ impl Topics {
                         ],
                     )
                     .map_err(|error| error.to_string())?;
+                    if copy.removed {
+                        forget_instructions(&tx, &copy.id).map_err(|error| error.to_string())?;
+                    }
                     changed = true;
                 }
+            }
+            for theirs in &shared.instructions {
+                changed |= take_instructions(&tx, theirs).map_err(|error| error.to_string())?;
             }
             if let Some(theirs) = shared.order {
                 let ours = order(&tx).map_err(|error| error.to_string())?;
@@ -439,13 +505,19 @@ impl Topics {
         Ok(changed)
     }
 
-    /// Resolves once a topic was added, removed, or merged here.
+    /// Resolves once a topic was changed or merged here.
     pub(crate) async fn wake(&self) {
         self.changed.notified().await;
     }
 
-    /// Pushes the active topic list to `app`.
+    /// Pushes the active topic list and the default conversation's instructions to `app`.
     pub(crate) fn sync_to(&self, app: &AppChannel) {
+        match self.instructions(None) {
+            Ok(instructions) => app.set_default_instructions(instructions),
+            Err(error) => {
+                eprintln!("dotori: the main channel's instructions could not be read: {error}");
+            }
+        }
         match self.list() {
             Ok(list) => app.set_topics(list),
             Err(error) => eprintln!("dotori: topics could not be read: {error}"),
@@ -466,6 +538,76 @@ fn copies(connection: &Connection) -> rusqlite::Result<Vec<TopicCopy>> {
             })
         })?
         .collect()
+}
+
+fn is_active(connection: &Connection, id: &str) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM topics WHERE id = ?1 AND removed = 0)",
+        [id],
+        |row| row.get(0),
+    )
+}
+
+fn takes_instructions(connection: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(id == DEFAULT_PLACE || is_active(connection, id)?)
+}
+
+fn told_instructions(row: &rusqlite::Row<'_>) -> rusqlite::Result<TopicInstructions> {
+    Ok(TopicInstructions {
+        id: row.get(0)?,
+        instructions: row.get(1)?,
+        changed_ms: row.get(2)?,
+    })
+}
+
+fn all_instructions(connection: &Connection) -> rusqlite::Result<Vec<TopicInstructions>> {
+    connection
+        .prepare("SELECT id, instructions, changed_ms FROM topic_instructions ORDER BY id")?
+        .query_map([], told_instructions)?
+        .collect()
+}
+
+fn instructions_of(
+    connection: &Connection,
+    id: &str,
+) -> rusqlite::Result<Option<TopicInstructions>> {
+    connection
+        .query_row(
+            "SELECT id, instructions, changed_ms FROM topic_instructions WHERE id = ?1",
+            [id],
+            told_instructions,
+        )
+        .optional()
+}
+
+fn keep_instructions(connection: &Connection, kept: &TopicInstructions) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO topic_instructions (id, instructions, changed_ms) VALUES (?1, ?2, ?3) \
+         ON CONFLICT (id) DO UPDATE SET \
+             instructions = excluded.instructions, changed_ms = excluded.changed_ms",
+        params![kept.id, kept.instructions, kept.changed_ms],
+    )?;
+    Ok(())
+}
+
+fn forget_instructions(connection: &Connection, id: &str) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM topic_instructions WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+fn take_instructions(
+    connection: &Connection,
+    theirs: &TopicInstructions,
+) -> rusqlite::Result<bool> {
+    let wins = instructions_of(connection, &theirs.id)?.is_none_or(|ours| {
+        (theirs.changed_ms, &theirs.instructions) > (ours.changed_ms, &ours.instructions)
+    });
+    let fits = instructions::checked(&theirs.instructions).is_ok();
+    if !wins || !fits || !takes_instructions(connection, &theirs.id)? {
+        return Ok(false);
+    }
+    keep_instructions(connection, theirs)?;
+    Ok(true)
 }
 
 fn order(connection: &Connection) -> rusqlite::Result<Option<TopicOrder>> {
@@ -637,7 +779,7 @@ pub(crate) async fn share(topics: Arc<Topics>, hub: Arc<Hub>) {
     }
 }
 
-/// Handles `AddTopic`, `RemoveTopic` and `ArrangeTopics` requests from connected windows.
+/// Handles what connected windows ask to change about topics.
 pub(crate) async fn handle_actions(
     mut actions: mpsc::UnboundedReceiver<TopicAction>,
     topics: Arc<Topics>,
@@ -664,6 +806,15 @@ pub(crate) async fn handle_actions(
                 Ok(false) => {}
                 Err(error) => eprintln!("dotori: could not arrange topics: {error}"),
             },
+            TopicAction::Instruct { id, instructions } => {
+                match topics.instruct(id.as_deref(), &instructions, now_ms()) {
+                    Ok(true) => topics.sync_to(&app),
+                    Ok(false) => {}
+                    Err(error) => {
+                        eprintln!("dotori: a topic's instructions were not kept: {error}");
+                    }
+                }
+            }
         })
         .await;
     }

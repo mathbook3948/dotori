@@ -64,7 +64,10 @@ pub(crate) fn judge(answers: Vec<Result<String, ModelError>>) -> (Judge, Arc<Scr
     ));
     let judge = Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,
-        Arc::new(Attach::new(work.join("settings.sqlite3"))),
+        Arc::new(Attach::new(
+            work.join("settings.sqlite3"),
+            crate::topics::Topics::new(work.join("topics.sqlite3")),
+        )),
         Reach::here(None),
         work,
     );

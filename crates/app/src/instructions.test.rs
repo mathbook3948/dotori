@@ -153,21 +153,52 @@ fn the_instructions_follow_the_system_prompt_as_lasting_words_not_a_line_for_eve
 #[test]
 fn each_request_carries_the_same_words_until_the_instructions_change() {
     let path = settings_path();
-    let attach = Attach::new(path.clone());
-    assert_eq!(attach.context(), None);
+    let topics = Topics::new(path.with_file_name("topics.sqlite3"));
+    let attach = Attach::new(path.clone(), topics);
+    assert_eq!(attach.context(None), None);
 
     edit(&path, "", "존댓말로 답해 줘").expect("added");
-    let first = attach.context().expect("told");
+    let first = attach.context(None).expect("told");
     assert!(first.ends_with("\n존댓말로 답해 줘"));
-    assert_eq!(attach.context(), Some(first.clone()));
+    assert_eq!(attach.context(None), Some(first.clone()));
 
     edit(&path, "", "답은 짧게 해 줘").expect("added");
-    let second = attach.context().expect("told");
+    let second = attach.context(None).expect("told");
     assert!(
         second.starts_with(&first),
         "earlier words stay as they were"
     );
     assert!(second.ends_with("\n답은 짧게 해 줘"));
+}
+
+#[test]
+fn a_topics_own_instructions_follow_the_ones_for_every_topic_and_reach_no_other() {
+    let path = settings_path();
+    let topics = Topics::new(path.with_file_name("topics.sqlite3"));
+    let dev = topics.add("개발", 1).expect("added").id;
+    let trip = topics.add("여행", 2).expect("added").id;
+    let attach = Attach::new(path.clone(), Arc::clone(&topics));
+
+    topics
+        .instruct(Some(&dev), "영어로 답해 줘", 3)
+        .expect("kept");
+    let alone = attach.context(Some(&dev)).expect("told");
+    assert!(alone.ends_with("\n영어로 답해 줘"));
+    assert_eq!(attach.context(None), None);
+    assert_eq!(attach.context(Some(&trip)), None);
+
+    edit(&path, "", "존댓말로 답해 줘").expect("added");
+    let everywhere = attach.context(None).expect("told");
+    assert_eq!(attach.context(Some(&trip)), Some(everywhere.clone()));
+    assert_eq!(
+        attach.context(Some(&dev)),
+        Some(format!("{everywhere}\n\n{alone}"))
+    );
+
+    topics.instruct(None, "짧게", 4).expect("kept");
+    let main = attach.context(None).expect("told");
+    assert!(main.starts_with(&everywhere) && main.ends_with("\n짧게"));
+    assert_eq!(attach.context(Some(&trip)), Some(everywhere));
 }
 
 #[test]

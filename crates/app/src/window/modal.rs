@@ -236,17 +236,18 @@ impl Focusable for Modal {
 }
 
 /// Renders a centered modal dialog containing `body` (such as a text field) with cancel and
-/// submit actions, reusing [`Modal`]'s card, scrim, focus-trap, and enter motion.
+/// submit actions, reusing [`Modal`]'s card, scrim, focus-trap, and enter motion. A click outside
+/// the card cancels too, unless `cancel` says that something typed would be lost.
 pub(crate) fn prompt(
     id: &'static str,
-    title: &'static str,
+    title: impl Into<SharedString>,
     body: impl IntoElement,
-    cancel: (&'static str, Answer),
+    cancel: (&'static str, bool, Answer),
     submit: (&'static str, bool, Answer),
     focus: &FocusHandle,
     theme: &Theme,
 ) -> Div {
-    let (cancel_label, on_cancel) = cancel;
+    let (cancel_label, loses, on_cancel) = cancel;
     let (submit_label, ready, on_submit) = submit;
     let esc_cancel = on_cancel.clone();
     let out_cancel = on_cancel.clone();
@@ -310,15 +311,17 @@ pub(crate) fn prompt(
                 cx.stop_propagation();
             }
         })
-        .on_mouse_down_out(move |_, window, cx| {
-            out_cancel(&ClickEvent::default(), window, cx);
+        .when(!loses, |card| {
+            card.on_mouse_down_out(move |_, window, cx| {
+                out_cancel(&ClickEvent::default(), window, cx);
+            })
         })
         .child(
             div()
                 .text_base()
                 .line_height(px(24.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
+                .child(title.into()),
         )
         .child(body)
         .child(

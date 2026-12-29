@@ -68,7 +68,14 @@ test("a routine's line names the routine and where else it went", () => {
 
 test("a topic line names the peer topic without waiting for room lookup", () => {
   const topics = [
-    { id: "dev-1", name: "개발", preview: null, lastAt: null, unread: false },
+    {
+      id: "dev-1",
+      name: "개발",
+      preview: null,
+      lastAt: null,
+      unread: false,
+      instructions: "",
+    },
   ];
   expect(
     headOf(
