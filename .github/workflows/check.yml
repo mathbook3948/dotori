@@ -96,24 +96,7 @@ jobs:
         with:
           persist-credentials: false
       - if: env.RACES == 'true'
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
-        with:
-          cache: false
-          version: 2026.12.10
-          install_args: rust
-      - name: Build xtask dependencies without debug info
-        if: env.RACES == 'true'
-        shell: bash
-        run: |
-          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
-          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-      - if: env.RACES == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: scope-xtask
-          save-if: false
-      - if: env.RACES == 'true'
-        run: cargo build --locked --quiet --package xtask
+        uses: ./.github/actions/xtask
       - name: Ask for three kinds of macOS runner and check on the first that comes, which a fork's token may not do
         if: env.RACES == 'true'
         shell: bash
@@ -129,7 +112,7 @@ jobs:
         if: always() && env.RACES == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: target/debug/xtask race-stop
+        run: target/debug/xtask race-stop check
       - if: env.RACES != 'true'
         uses: ./.github/actions/check
         with:
