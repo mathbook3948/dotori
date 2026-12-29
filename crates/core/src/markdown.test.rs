@@ -821,9 +821,11 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
     const SHORT: usize = 2_000;
     const LONGER: usize = 8;
     const TRIES: usize = 10;
-    let time = |line: &str| {
+    let time = |line: &str, reads: usize| {
         let started = Instant::now();
-        words(line);
+        for _ in 0..reads {
+            words(line);
+        }
         started.elapsed().as_secs_f64()
     };
     let nested =
@@ -846,13 +848,13 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
         .chain([[nested(SHORT), nested(SHORT * LONGER)]])
     {
         let mut grew = Vec::new();
-        while grew.last().is_none_or(|&grew| grew >= 3.0 * LONGER as f64) {
+        while grew.last().is_none_or(|&grew| grew >= 3.0) {
             assert!(
                 grew.len() < TRIES,
-                "a line {LONGER} times as long took {grew:.0?} times as long: {}",
+                "a line took {grew:.1?} times as long as its {LONGER} parts: {}",
                 short.chars().take(30).collect::<String>()
             );
-            grew.push(time(&long) / time(&short));
+            grew.push(time(&long, 1) / time(&short, LONGER));
         }
     }
 }
