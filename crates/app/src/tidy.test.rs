@@ -215,8 +215,8 @@ fn merges_and_changes_count_together_against_ending_too_many() {
 fn the_input_shows_each_fact_with_the_owners_words() {
     let input = input(&shown(2), &TimeZone::UTC);
     assert!(input.contains(
-        "<fact id=\"f2\" from=\"1970-01-01 00:00\" about=\"\">\n사실 2\n\
-             <owner time=\"2026-12-16 00:00\">말 2</owner>"
+        "<fact id=\"f2\" from=\"1970-01-01 Thu 00:00\" about=\"\">\n사실 2\n\
+             <owner time=\"2026-12-16 Wed 00:00\">말 2</owner>"
     ));
 }
 
