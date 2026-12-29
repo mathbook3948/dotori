@@ -26,6 +26,7 @@ use crate::agent::PermissionAsk;
 use crate::agent::launch::Launch;
 use crate::agent::launch::protocol_model;
 use crate::agent::launch::work_arguments;
+use crate::agent::launch::work_env;
 use crate::sandbox::Sandbox;
 
 /// Runs each sub-session as one conversation with a coding agent over the agent's own protocol.
@@ -121,7 +122,7 @@ impl CliRunner {
             hidden_env: &self.hidden_env,
             mcp: address.as_ref(),
             arguments,
-            env: Vec::new(),
+            env: work_env(self.agent),
         }
         .start()
         .await?;

@@ -89,7 +89,6 @@ impl Launch<'_> {
         set_account(&mut command, self.agent, self.account);
         if self.agent == CodingAgent::ClaudeCode {
             command.env("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0");
-            command.env("BASH_MAX_TIMEOUT_MS", TOOL_WAIT_MS.to_string());
         }
         for (name, value) in &self.env {
             command.env(name, value);
@@ -212,6 +211,16 @@ fn configure_mcp(
     std::fs::write(&path, PI_MCP_EXTENSION)
         .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
     Ok(Some(Removed(path)))
+}
+
+/// The environment `agent` works on a job with, on top of dotori's own. Claude Code runs no
+/// command longer than ten minutes in the foreground unless told it may.
+pub(crate) fn work_env(agent: CodingAgent) -> Vec<(&'static str, OsString)> {
+    if agent == CodingAgent::ClaudeCode {
+        vec![("BASH_MAX_TIMEOUT_MS", TOOL_WAIT_MS.to_string().into())]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The arguments that start `agent` to work on a job with `system` added to its instructions.

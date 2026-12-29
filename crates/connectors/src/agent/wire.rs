@@ -2,6 +2,7 @@
 //! line, that ends an agent gone silent when it was told how long a silence to take.
 
 use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -18,6 +19,7 @@ use super::Protocol;
 
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 const WIND_DOWN: Duration = Duration::from_secs(5);
+const PI_ANSWER: &[u8] = br#"{"type":"message_end","message":{"role":"assistant""#;
 const LINE_LIMIT: usize = 8 << 20;
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const ANSWER_LIMIT: usize = 1 << 20;
@@ -97,6 +99,7 @@ pub(crate) struct Wire<L, W> {
     pub(crate) agent: String,
     reader: L,
     line: Vec<u8>,
+    held: VecDeque<Value>,
     writer: W,
     protocol: Protocol,
     next: u64,
@@ -124,6 +127,7 @@ where
             agent: agent.to_owned(),
             reader,
             line: Vec::new(),
+            held: VecDeque::new(),
             writer,
             protocol,
             next: 0,
@@ -182,7 +186,8 @@ where
     }
 
     /// Waits for `answer`, which the agent waits for too, for as long as it takes. Gives `None`
-    /// when the agent was already asked to stop, and fails once the agent ended.
+    /// when the agent was already asked to stop, and fails once the agent ended. What the agent
+    /// says meanwhile is held for [`Wire::receive`].
     pub(crate) async fn owing<T>(
         &mut self,
         answer: impl Future<Output = T>,
@@ -190,10 +195,13 @@ where
         if self.stopping() {
             return Ok(None);
         }
-        tokio::select! {
-            biased;
-            answer = answer => Ok(Some(answer)),
-            () = gone(&mut self.reader) => Err(self.gone()),
+        let mut answer = std::pin::pin!(answer);
+        loop {
+            tokio::select! {
+                biased;
+                answer = &mut answer => return Ok(Some(answer)),
+                message = self.read() => self.held.push_back(message?),
+            }
         }
     }
 
@@ -234,26 +242,34 @@ where
 
     /// The next message from the agent, asking it to stop through `listener` once it is stuck.
     pub(crate) async fn receive(&mut self, listener: &mut impl Stop) -> Result<Value, Ended> {
+        if let Some(message) = self.held.pop_front() {
+            return Ok(message);
+        }
         let mut silent = Duration::ZERO;
         loop {
             let allowed = self
                 .silence
                 .filter(|_| !self.stopping() && !listener.working());
             let look = allowed.map(|allowed| LOOK_EVERY.min(allowed.saturating_sub(silent)));
-            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
-            let read = tokio::select! {
-                read = read_capped(&mut self.reader, &mut self.line, room) => read,
-                () = passed(self.stopping) => return Err(Ended::Stuck),
+            let stopping = self.stopping;
+            tokio::select! {
+                message = self.read() => return message,
+                () = passed(stopping) => return Err(Ended::Stuck),
                 () = elapsed(look) => {
                     silent += look.unwrap_or_default();
                     if allowed.is_some_and(|allowed| silent >= allowed) {
                         self.stopping = Some(Instant::now() + WIND_DOWN);
                         listener.stuck(self).await?;
                     }
-                    continue;
                 }
-            };
-            silent = Duration::ZERO;
+            }
+        }
+    }
+
+    async fn read(&mut self) -> Result<Value, Ended> {
+        loop {
+            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
+            let read = read_capped(&mut self.reader, &mut self.line, room).await;
             let agent = &self.agent;
             let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
             if self.line.last() != Some(&b'\n') {
@@ -261,7 +277,7 @@ where
                     return Err(self.gone());
                 }
                 if self.line.len() > LINE_LIMIT {
-                    if self.protocol != Protocol::Pi {
+                    if self.protocol != Protocol::Pi || self.line.starts_with(PI_ANSWER) {
                         return Err(Ended::Failed(format!(
                             "{agent} sent a message over {LINE_LIMIT} bytes"
                         )));
@@ -325,15 +341,6 @@ async fn elapsed(look: Option<Duration>) {
     match look {
         Some(look) => time::sleep(look).await,
         None => std::future::pending().await,
-    }
-}
-
-async fn gone<L>(reader: &mut L)
-where
-    L: AsyncBufRead + Unpin,
-{
-    if reader.fill_buf().await.is_ok_and(|said| !said.is_empty()) {
-        std::future::pending::<()>().await;
     }
 }
 

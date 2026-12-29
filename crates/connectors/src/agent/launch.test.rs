@@ -78,7 +78,7 @@ fn claude_passes_resume_when_continuing_a_session() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn claude_waits_for_dotoris_tools_and_long_commands_in_the_foreground() {
+async fn claude_waits_for_dotoris_tools_and_a_job_s_long_commands() {
     let folder = chat_folder("waits");
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-claude");
@@ -86,7 +86,7 @@ async fn claude_waits_for_dotoris_tools_and_long_commands_in_the_foreground() {
         &script,
         "#!/bin/sh\nprintf '%s %s' \"$CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS\" \"$BASH_MAX_TIMEOUT_MS\"\n",
     );
-    let said = |agent: CodingAgent| {
+    let said = |agent: CodingAgent, env: Vec<(&'static str, OsString)>| {
         let launch = Launch {
             agent,
             program: &script,
@@ -96,7 +96,7 @@ async fn claude_waits_for_dotoris_tools_and_long_commands_in_the_foreground() {
             hidden_env: &[],
             mcp: None,
             arguments: Vec::new(),
-            env: Vec::new(),
+            env,
         };
         async move {
             let mut running = launch.start().await.expect("started");
@@ -106,8 +106,12 @@ async fn claude_waits_for_dotoris_tools_and_long_commands_in_the_foreground() {
             said
         }
     };
-    assert_eq!(said(CodingAgent::ClaudeCode).await, "0 86400000");
-    assert_eq!(said(CodingAgent::Pi).await, " ");
+    assert_eq!(
+        said(CodingAgent::ClaudeCode, work_env(CodingAgent::ClaudeCode)).await,
+        "0 86400000"
+    );
+    assert_eq!(said(CodingAgent::ClaudeCode, Vec::new()).await, "0 ");
+    assert_eq!(said(CodingAgent::Pi, work_env(CodingAgent::Pi)).await, " ");
     let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 

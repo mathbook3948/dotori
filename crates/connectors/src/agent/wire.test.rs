@@ -277,6 +277,7 @@ async fn an_agent_that_ends_while_the_owner_is_asked_ends_the_wait() {
                     return Vec::new();
                 }
                 let mut said = acted(protocol, Act::Asks, message);
+                said.extend(acted(protocol, Act::Writes, message));
                 said.extend([pause(1), LEAVES]);
                 said
             })
@@ -298,4 +299,46 @@ async fn an_agent_that_ends_while_the_owner_is_asked_ends_the_wait() {
             "{protocol:?}"
         );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_silent_after_its_tool_was_refused_is_stuck() {
+    let mut prompted = false;
+    let answer: Answer = Box::new(move |message| {
+        if let Some(opened) = opened(Protocol::Acp, message) {
+            return opened;
+        }
+        if !is_prompt(message) || std::mem::replace(&mut prompted, true) {
+            return Vec::new();
+        }
+        let mut said = acted(Protocol::Acp, Act::StartsTool, message);
+        said.push(json!({
+            "id": 90,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": { "toolCallId": "c" },
+                "options": [{ "optionId": "no", "kind": "reject_once" }],
+            },
+        }));
+        said
+    });
+    let refuses = fake::Recorded::new(false);
+    let setup = Setup {
+        protocol: Protocol::Acp,
+        approver: &refuses,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(SILENCE * 60),
+    };
+    let reply = time::timeout(
+        Duration::from_secs(60 * 60),
+        fake::talk_reply(setup, None, answer),
+    )
+    .await
+    .expect("ended as stuck")
+    .0;
+    assert!(
+        matches!(&reply.outcome, SubSessionOutcome::Failed(why) if why.contains("got stuck")),
+        "{reply:?}"
+    );
 }

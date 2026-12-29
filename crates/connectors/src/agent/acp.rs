@@ -376,6 +376,9 @@ impl Listener for Heard<'_> {
             let ask = permission_ask(call);
             wire.owing(self.asker.allow(ask)).await?
         };
+        if allowed != Some(true) {
+            self.tools.ended(call.get("toolCallId"));
+        }
         let outcome = match allowed.and_then(|allowed| chosen(&options, allowed)) {
             Some(option) => json!({ "outcome": "selected", "optionId": option }),
             None => json!({ "outcome": "cancelled" }),
