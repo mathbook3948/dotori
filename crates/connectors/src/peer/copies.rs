@@ -216,9 +216,10 @@ impl Copies {
         self.wake.notify_one();
     }
 
-    /// Waits until the PC `key` says that it stored every record this PC holds now. A caller
-    /// limits the wait, as a PC that is gone or cannot store them never says so.
-    pub async fn stored_by(&self, key: &str) {
+    /// Waits until each of `pcs`, given as `Hub::linked` does, says that it stored every record
+    /// this PC holds now. A caller limits the wait, as a PC that is gone or cannot store them
+    /// never says so.
+    pub async fn stored_by(&self, pcs: &[(String, String)]) {
         let Ok(ours) = self.store.marks().await else {
             return;
         };
@@ -227,9 +228,11 @@ impl Copies {
             .subscribe()
             .wait_for(|()| {
                 let others = self.others.lock().expect("unpoisoned");
-                others.get(key).is_some_and(|other| {
-                    ours.iter()
-                        .all(|(device, mark)| other.marks.get(device) >= Some(mark))
+                pcs.iter().all(|(key, _)| {
+                    others.get(key).is_some_and(|other| {
+                        ours.iter()
+                            .all(|(device, mark)| other.marks.get(device) >= Some(mark))
+                    })
                 })
             })
             .await;

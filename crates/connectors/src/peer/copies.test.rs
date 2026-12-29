@@ -152,12 +152,13 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     let a_marks = a.store.marks().await.expect("marks");
     assert_eq!(b.store.marks().await.expect("marks"), a_marks);
 
-    let b_key = b_hub.own().to_owned();
-    time::timeout(Duration::from_secs(10), a_copies.stored_by(&b_key))
+    let pcs = a_hub.linked();
+    assert_eq!(pcs.len(), 1);
+    time::timeout(Duration::from_secs(10), a_copies.stored_by(&pcs))
         .await
         .expect("b said that it holds everything");
     a.store.append(vec![failed("unsent")]).await.expect("a3");
-    let unsent = time::timeout(Duration::from_millis(300), a_copies.stored_by(&b_key)).await;
+    let unsent = time::timeout(Duration::from_millis(300), a_copies.stored_by(&pcs)).await;
     assert!(unsent.is_err(), "b does not hold the newest record");
 
     for folder in [a.folder, b.folder] {

@@ -855,7 +855,8 @@ pub(crate) async fn serve(
         Some(Hearing {
             heard,
             copies,
-            caught,
+            handled,
+            ..
         }),
     ) = (linked.clone(), heard)
     {
@@ -916,7 +917,7 @@ pub(crate) async fn serve(
                 usage: Arc::clone(&usage),
                 copies,
                 words: words_tx,
-                caught,
+                handled,
             }
             .hear(heard),
         );
@@ -1038,11 +1039,12 @@ pub(crate) async fn serve(
         match ended {
             Ended::Stopped(stopped) => {
                 if let Some(linked) = &linked
-                    && let Some((next, _)) = linked.hub.linked().into_iter().next()
+                    && let reached = linked.hub.linked()
+                    && let Some((next, _)) = reached.first()
                 {
-                    asking.pass_on(&next).await;
+                    asking.pass_on(next).await;
                     if let Some(copies) = &copied {
-                        let _ = time::timeout(RECORD_STORED, copies.stored_by(&next)).await;
+                        let _ = time::timeout(RECORD_STORED, copies.stored_by(&reached)).await;
                     }
                 }
                 break stopped;
@@ -1245,7 +1247,8 @@ fn link(
             crate::peers::lease_pace(),
         )
     };
-    let caught = Arc::new(Caught::default());
+    let (caught, handled) = Caught::new();
+    let caught = Arc::new(caught);
     let (rest, passed) = mpsc::unbounded_channel();
     {
         let keeper = Arc::clone(&keeper);
@@ -1283,6 +1286,7 @@ fn link(
             heard: passed,
             copies,
             caught,
+            handled,
         }),
     )
 }
@@ -1291,6 +1295,7 @@ struct Hearing {
     heard: mpsc::UnboundedReceiver<Heard>,
     copies: Arc<Copies>,
     caught: Arc<Caught>,
+    handled: tokio::sync::watch::Sender<u64>,
 }
 
 fn open_record(home: &Home) -> Result<SqliteStore, String> {

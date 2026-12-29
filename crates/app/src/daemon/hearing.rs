@@ -53,23 +53,30 @@ const FLUSH_EVERY: Duration = Duration::from_secs(2);
 
 /// How far the messages of the other PCs were handled. Leases are heard ahead of the rest, so
 /// what a PC sent before it gave the main session up may still wait to be stored here.
-#[derive(Default)]
 pub(super) struct Caught {
     came: AtomicU64,
-    handled: watch::Sender<u64>,
+    handled: watch::Receiver<u64>,
 }
 
 impl Caught {
+    /// Starts the count, and gives the end that whoever handles the messages counts on.
+    pub(super) fn new() -> (Self, watch::Sender<u64>) {
+        let (counts, handled) = watch::channel(0);
+        let came = AtomicU64::new(0);
+        (Self { came, handled }, counts)
+    }
+
     pub(super) fn came(&self) {
         self.came.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Waits until every message that came before this call is handled.
+    /// Waits until every message that came before this call is handled, or nothing handles them
+    /// any more.
     pub(super) async fn up(&self) {
         let came = self.came.load(Ordering::SeqCst);
         let _ = self
             .handled
-            .subscribe()
+            .clone()
             .wait_for(|handled| *handled >= came)
             .await;
     }
@@ -107,7 +114,7 @@ pub(super) struct Hearers {
     pub(super) usage: Arc<Usage>,
     pub(super) copies: Arc<Copies>,
     pub(super) words: mpsc::UnboundedSender<Heard>,
-    pub(super) caught: Arc<Caught>,
+    pub(super) handled: watch::Sender<u64>,
 }
 
 impl Hearers {
@@ -115,7 +122,7 @@ impl Hearers {
     pub(super) async fn hear(self, mut heard: mpsc::UnboundedReceiver<Heard>) {
         let mut handled = 0;
         loop {
-            self.caught.handled.send_replace(handled);
+            self.handled.send_replace(handled);
             let Some(heard) = heard.recv().await else {
                 return;
             };
