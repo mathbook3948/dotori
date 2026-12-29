@@ -138,6 +138,10 @@ function testLink() {
       said.push(`remove-topic:${id}`);
       return true;
     },
+    arrangeTopics(ids) {
+      said.push(`arrange-topics:${ids.join()}`);
+      return true;
+    },
     close() {
       closed = true;
     },

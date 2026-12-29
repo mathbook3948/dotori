@@ -19,6 +19,8 @@ use crate::fleet::Fleet;
 use crate::instructions::Attach;
 use crate::judge::Judge;
 use crate::outbound::Outbound;
+use crate::own_work::Made;
+use crate::own_work::OwnWork;
 use crate::recall::Recall;
 use crate::routines::Routines;
 use crate::skills::Skills;
@@ -49,6 +51,7 @@ pub(crate) struct MainModel {
     pub(crate) judge: Arc<Judge>,
     pub(crate) silent_ends: Arc<SilentEnds>,
     pub(crate) outbound: Arc<Outbound>,
+    pub(crate) own_work: Arc<OwnWork>,
 }
 
 impl MainModel {
@@ -78,6 +81,7 @@ impl Model for MainModel {
         self.silent_ends
             .called(topic.as_deref(), &request.conversation);
         self.outbound.heard(topic.as_deref(), &request.conversation);
+        let made = Made::of(&request.conversation);
         let mut jobs = ResumableJobs::from_conversation(&request.conversation);
         Box::pin(async move {
             let request = self.dressed(request).await;
@@ -86,6 +90,8 @@ impl Model for MainModel {
             self.activity.moved();
             if let Ok(reply) = &mut reply {
                 self.judge.acts(topic.as_deref(), &reply.actions);
+                self.own_work
+                    .acts(topic.as_deref(), made, &reply.actions, self.fleet.any());
                 if let Some(conversation) = &conversation {
                     self.silent_ends
                         .acted(topic.as_deref(), conversation, &reply.actions);

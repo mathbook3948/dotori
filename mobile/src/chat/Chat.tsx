@@ -296,6 +296,7 @@ function ChatOverlays({
   topic,
   topics,
   defaultUnread,
+  arranges,
   styles,
   scheme,
   behind,
@@ -312,6 +313,7 @@ function ChatOverlays({
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly defaultUnread: boolean;
+  readonly arranges: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
@@ -328,6 +330,7 @@ function ChatOverlays({
         topic={topic}
         topics={topics}
         defaultUnread={defaultUnread}
+        arranges={arranges}
       />
       {openedJob === undefined ? null : (
         <JobSheet
@@ -397,6 +400,7 @@ export function Chat() {
     topic,
     topics,
     defaultUnread,
+    arranges,
   } = useSyncExternalStore(chat.subscribe, chat.snapshot);
   const talk = { id, topic, lines, items, days, record, working };
   const shown = leaving ?? talk;
@@ -564,6 +568,7 @@ export function Chat() {
         topic={topic}
         topics={topics}
         defaultUnread={defaultUnread}
+        arranges={arranges}
         styles={styles}
         scheme={scheme}
         behind={behind}

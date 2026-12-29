@@ -1,12 +1,11 @@
 //! The conversation channels section inside the left menu drawer: switches between the default
 //! conversation and named channels, shows unread dots, opens a modal to create new channels, and
-//! reveals delete controls on row hover.
+//! reveals delete controls on row hover. Dragging a row to another place is in `topic_drag`.
 
 use std::rc::Rc;
 
 use dotori_link::window::FromWindow;
 use dotori_link::window::TopicInfo;
-use gpui::AnyElement;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
@@ -15,6 +14,7 @@ use gpui::Focusable;
 use gpui::FontWeight;
 use gpui::MouseButton;
 use gpui::SharedString;
+use gpui::Stateful;
 use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
@@ -39,14 +39,15 @@ use crate::words::words;
 use super::ChatView;
 use super::LinkState;
 
-const PAD: f32 = 8.;
+pub(super) const PAD: f32 = 8.;
 const ROW_GAP: f32 = 6.;
-const ROW_HEIGHT: f32 = 34.;
+pub(super) const ROW_HEIGHT: f32 = 34.;
+pub(super) const ROWS_GAP: f32 = 2.;
 const SMALL_ICON: f32 = 13.;
 const RIGHT_MARK: f32 = 12.;
 const ACTION_BUTTON: f32 = 22.;
-const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
-const MD: f32 = 8.;
+pub(super) const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
+pub(super) const MD: f32 = 8.;
 
 impl ChatView {
     pub(super) fn active_topic_name(&self) -> Option<&str> {
@@ -344,10 +345,22 @@ impl ChatView {
             }));
 
         let topic_rows: Vec<_> = self
-            .topics
-            .iter()
-            .map(|topic| self.topic_row(topic, theme, cx))
+            .topics_in_order()
+            .into_iter()
+            .enumerate()
+            .map(|(n, topic)| {
+                let row = self.topic_row(topic, theme, cx);
+                self.making_room(n, &topic.id, row)
+            })
             .collect();
+        let topic_rows = self.takes_topic_drags(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(ROWS_GAP))
+                .children(topic_rows),
+            cx,
+        );
 
         let divider = div()
             .my(px(4.))
@@ -358,14 +371,14 @@ impl ChatView {
         div()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(ROWS_GAP))
             .child(heading)
             .child(default_row)
-            .children(topic_rows)
+            .when(!self.topics.is_empty(), |list| list.child(topic_rows))
             .child(divider)
     }
 
-    fn topic_row(&self, topic: &TopicInfo, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn topic_row(&self, topic: &TopicInfo, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.topic.as_deref() == Some(topic.id.as_str());
         let unread = !selected && topic.unread;
         let hovered = self.hovered_topic.as_deref() == Some(topic.id.as_str());
@@ -446,7 +459,7 @@ impl ChatView {
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                 view.select_topic(Some(target_id.clone()), cx);
             }))
-            .into_any_element()
+            .map(|row| self.drags(row, topic, cx))
     }
 }
 
