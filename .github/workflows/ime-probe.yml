@@ -1,0 +1,82 @@
+name: ime-probe
+on:
+  push:
+    branches: [claude/project-thread-vi5fnj]
+permissions:
+  contents: read
+jobs:
+  hang:
+    name: hang ${{ matrix.app }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [released, branch]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust
+      - shell: bash
+        run: |
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - name: Build and install the input method
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $korean = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
+          cargo build -p dotori --bin dotori --example demo_model --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = "$PWD\target\debug\dotori.exe"
+          if ('${{ matrix.app }}' -eq 'released') {
+            gh release download v0.1.14 --pattern '*setup.exe' --dir "$env:RUNNER_TEMP\setup"
+            $setup = Get-ChildItem "$env:RUNNER_TEMP\setup\*.exe"
+            Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$env:RUNNER_TEMP\dotori" -Wait
+            Get-Process dotori -ErrorAction SilentlyContinue | Stop-Process -Force
+            $exe = (Get-ChildItem "$env:RUNNER_TEMP\dotori" -Recurse -Filter dotori.exe)[0].FullName
+            $bytes = [IO.File]::ReadAllBytes($exe); $at = [BitConverter]::ToInt32($bytes, 60)
+            "released time stamp {0:x} stack {1:x}" -f [BitConverter]::ToUInt32($bytes, $at + 8), [BitConverter]::ToUInt64($bytes, $at + 24 + 72)
+          }
+          "EXE=$exe" >> $env:GITHUB_ENV
+          Wait-Job $korean | Receive-Job
+          Set-WinUserLanguageList ko-KR -Force
+          Test-Path 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+      - name: Start the fake model and dotori
+        shell: pwsh
+        run: |
+          $h = "$env:RUNNER_TEMP\home"; New-Item -ItemType Directory -Force "$h\data" | Out-Null
+          "DOTORI_HOME=$h" >> $env:GITHUB_ENV; $env:DOTORI_HOME = $h
+          "DOTORI_FAKE_MODEL_LOG=$h\said.jsonl" >> $env:GITHUB_ENV; $env:DOTORI_FAKE_MODEL_LOG = "$h\said.jsonl"
+          Start-Process "$PWD\target\debug\examples\demo_model.exe" -ArgumentList "$h\model.port"
+          while (-not (Test-Path "$h\model.port")) { Start-Sleep 1 }; Start-Sleep 1
+          $py = (Get-Content .agents/skills/gpui-design/demo.sh -Raw) -replace '(?s).*<<''EOF''\r?\n(.*?)\r?\nEOF.*', '$1'
+          Set-Content "$h\seed.py" $py
+          python -I "$h\seed.py" "$h\data\settings.sqlite3" (Get-Content "$h\model.port") none
+          Start-Process $env:EXE -ArgumentList '--tray' -RedirectStandardError "$h\dotori.err"
+          Start-Sleep 12
+          Get-Process dotori | Format-Table Id, StartTime
+      - name: Type
+        shell: pwsh
+        run: ./probe/drive.ps1 -Exe $env:EXE -Out "$env:RUNNER_TEMP\out" -Seconds 600
+      - name: Read
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP\out\*.err", "$env:DOTORI_HOME\*.err" -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\out\stack-*.txt" -ErrorAction SilentlyContinue | Select-Object -First 400
+          Get-Content "$env:DOTORI_HOME\said.jsonl" -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Last 30
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hang-${{ matrix.app }}
+          path: ${{ runner.temp }}/out
