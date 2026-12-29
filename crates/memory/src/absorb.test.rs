@@ -728,3 +728,44 @@ async fn a_fact_the_owner_asked_to_remember_never_lapses() {
     let kept = memory.fact_detail(&found).expect("read").expect("there");
     assert_eq!(kept.fact.valid_to_ms, None, "it holds what the owner told");
 }
+
+#[tokio::test]
+async fn a_round_that_finds_most_facts_not_worth_keeping_ends_only_a_few() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("이것저것 말했어"))],
+    );
+    let memory = memory(config);
+    let mut ids = Vec::new();
+    for n in 0..12 {
+        ids.push(
+            memory
+                .add_fact(fact(&format!("{n}번째 화분은 창가에 둔다"), "r0001"))
+                .await
+                .expect("added"),
+        );
+    }
+    let holding = || {
+        ids.iter()
+            .filter(|id| {
+                let detail = memory.fact_detail(id).expect("read").expect("there");
+                detail.fact.valid_to_ms.is_none()
+            })
+            .count()
+    };
+    for id in &ids {
+        memory
+            .tidy_facts(
+                1,
+                vec![id.clone()],
+                Tidying {
+                    lapses: vec![id.clone()],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("tidied");
+    }
+    assert_eq!(holding(), 8, "a third of the twelve ended");
+}
