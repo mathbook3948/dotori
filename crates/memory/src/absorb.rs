@@ -351,7 +351,7 @@ fn lapse(tx: &mut WriteTransaction<'_>, id: &str, round: i64, at: i64) -> Result
     let compared = tx
         .execute(
             "MATCH (f:Fact {source: 'extracted'}) WHERE f.tidied = $round OR f.lapsed = $round \
-             RETURN count(f), count(f.lapsed)",
+             RETURN count(f), count(CASE WHEN f.lapsed = $round THEN 1 END)",
             &Parameters::from([("round", round)]),
         )
         .map_err(fail)?;
