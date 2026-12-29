@@ -6,7 +6,7 @@ use std::time::Duration;
 use dotori_native::Stall;
 use jiff::ZonedDateTime;
 
-use super::LIMIT;
+use super::STARTS_OVER_PAST;
 use super::keep;
 
 fn own_folder(name: &str) -> PathBuf {
@@ -61,7 +61,7 @@ fn a_stall_is_kept_with_its_times_and_calls_in_order() {
 fn a_full_file_starts_over() {
     let folder = own_folder("full");
     let kept = folder.join("stalls.txt");
-    let full = usize::try_from(LIMIT).expect("a length") + 1;
+    let full = usize::try_from(STARTS_OVER_PAST).expect("a length") + 1;
     fs::write(&kept, "x".repeat(full)).expect("written");
 
     keep(&kept, &at_noon(), &Stall::Began).expect("kept");

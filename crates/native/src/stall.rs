@@ -8,14 +8,14 @@ pub enum Stall {
     /// Windows holds a window of the thread for one that does not answer: the thread has asked
     /// for no message for five seconds.
     Began,
-    /// Where the thread is, `after` the watch noticed.
+    /// Where the thread is, `after` the watch noticed. `worked` is how much processor time it took
+    /// in all, by which two of these tell a thread that waits from one that turns round and
+    /// round. `calls` are the calls it is in, the innermost first, each as a module's file name
+    /// and the place in it. No value a call holds is among them, so nothing the owner wrote is
+    /// either.
     Where {
         after: Duration,
-        /// How much processor time the thread took in all, by which two of these tell a thread
-        /// that waits from one that turns round and round.
         worked: Duration,
-        /// The calls it is in, the innermost first, each as a module's file name and the place
-        /// in it. No value a call holds is among them, so nothing the owner wrote is either.
         calls: Vec<String>,
     },
     /// The thread answers again, `after` the watch noticed.

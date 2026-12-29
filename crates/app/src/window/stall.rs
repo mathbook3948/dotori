@@ -12,8 +12,7 @@ use jiff::ZonedDateTime;
 
 use crate::home::Home;
 
-/// How long the file may grow before it starts over.
-const LIMIT: u64 = 256 * 1024;
+const STARTS_OVER_PAST: u64 = 256 * 1024;
 
 /// Keeps a line for every time the windows of this thread stop answering from now on, and where
 /// this thread was. It must be called on the thread that runs the windows.
@@ -33,7 +32,7 @@ fn keep(kept: &Path, now: &ZonedDateTime, stall: &Stall) -> io::Result<()> {
     if let Some(folder) = kept.parent() {
         fs::create_dir_all(folder)?;
     }
-    let full = fs::metadata(kept).is_ok_and(|kept| kept.len() > LIMIT);
+    let full = fs::metadata(kept).is_ok_and(|kept| kept.len() > STARTS_OVER_PAST);
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
