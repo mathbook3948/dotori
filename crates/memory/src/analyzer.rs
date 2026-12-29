@@ -40,6 +40,15 @@ const LIGHT: &[&str] = &["하", "되", "이", "있"];
 
 const KEPT: &[&str] = &["NN", "NP", "VV", "VA", "MAG", "XR", "SL", "SH", "SN"];
 
+const JOINERS: &[&str] = &[
+    "and", "but", "while", "also", "both", "with", "as", "well", "or", "which", "that", "it", "is",
+    "are", "the", "a", "an",
+];
+
+const FINALS: u32 = 28;
+
+const NEGATIONS: &[&str] = &["않", "못", "없", "아니"];
+
 /// Turns text into the terms the index stores: the base forms of content words, so particles and
 /// endings do not split one word into many.
 #[derive(Default)]
@@ -88,6 +97,27 @@ impl Analyzer {
             Self::Plain => plain(text),
         }
     }
+
+    /// Whether `parts` together keep every content word and negation of `whole`. A Korean word of
+    /// one syllable, whose end may change as in 살다 and 산다, is told by its first letters, and
+    /// so is every Korean word without a dictionary.
+    pub(crate) fn keep_all(&self, whole: &str, parts: &str) -> bool {
+        let said = self.terms(parts);
+        let kept = |term: &String| {
+            said.contains(term)
+                || JOINERS.contains(&term.as_str())
+                || (hangul(term)
+                    && said.iter().any(|said| {
+                        let both_short = said.chars().count() == 1 && term.chars().count() == 1;
+                        (both_short || matches!(self, Self::Plain))
+                            && opening(said) == opening(term)
+                    }))
+        };
+        self.terms(whole).iter().all(kept)
+            && NEGATIONS
+                .iter()
+                .all(|word| parts.matches(word).count() >= whole.matches(word).count())
+    }
 }
 
 fn lemma(surface: &str, details: &[String]) -> Option<String> {
@@ -126,6 +156,12 @@ fn plain(text: &str) -> Vec<String> {
                 .map_or(word.clone(), str::to_owned)
         })
         .collect()
+}
+
+fn opening(word: &str) -> Option<u32> {
+    let first = u32::from(word.chars().next()?);
+    let syllable = first.checked_sub(u32::from('가'))?;
+    Some(syllable / FINALS)
 }
 
 fn hangul(text: &str) -> bool {

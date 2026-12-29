@@ -1,7 +1,8 @@
 //! Tidying memory: once extraction has read every record, each fact is compared once with the
 //! facts nearest to it. Facts that say the same thing are taken into one, a fact a newer one
 //! changed ends, as one the owner's words replaced, and a fact that holds only until a set day
-//! ends once that day passes. Then each person, place or thing is compared
+//! ends once that day passes. A fact that says several things is put in parts first, and each
+//! part is compared in its own turn, so facts that share only one of their things meet there. Then each person, place or thing is compared
 //! once with others of its kind named near its facts, and one under two names is joined. The
 //! owner is not asked, since nothing is written that the owner did not say and the memory page
 //! takes any of them back. The same turn puts the one compared in the groups it belongs to, such
@@ -16,6 +17,7 @@ use dotori_memory::EntityCard;
 use dotori_memory::EntityTidying;
 use dotori_memory::FoundFact;
 use dotori_memory::GroupCard;
+use dotori_memory::Parting;
 use dotori_memory::Tidying;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -25,8 +27,12 @@ use serde_json::json;
 use crate::extraction::moment;
 use crate::fact_style::KEPT_SCOPE;
 use crate::fact_style::SCOPES;
+use crate::fact_style::keeps_numbers;
+use crate::fact_style::reads_alone;
 use crate::fact_style::scope_meaning;
 use crate::instructions::escape;
+use crate::instructions::one_line;
+use crate::main_tools::MAX_LENGTH;
 
 pub(crate) const TOOL: &str = "list_tidying";
 pub(crate) const ENTITY_TOOL: &str = "list_entity_tidying";
@@ -37,19 +43,21 @@ pub(crate) const GROUP_TOOL: &str = "list_same_groups";
 pub(crate) const GROUP_ROUND: i64 = 1;
 /// The round of tidying facts. It counts up whenever tidying starts to find something it did
 /// not before, so every fact is compared once more.
-pub(crate) const ROUND: i64 = 5;
+pub(crate) const ROUND: i64 = 6;
 /// How many facts near the one compared are shown with it.
 pub(crate) const NEIGHBORS: u64 = 6;
 const MOST_ABSORBED: usize = 3;
 const SAID_LENGTH: usize = 300;
 const MOST_SAID: usize = 2;
+const MOST_PARTS: usize = 6;
 const MOST_GROUPS: usize = 3;
 const GROUP_LENGTH: usize = 40;
 
 pub(crate) const INSTRUCTIONS: &str = concat!(
     "You keep the long-term memory of dotori, the owner's \
 personal assistant. Some facts in memory say the same thing twice, some no longer hold because \
-a newer fact changed them, some hold only until a set day, and some are not worth keeping. Find \
+a newer fact changed them, some hold only until a set day, some say several things at once, and some are not worth \
+keeping. Find \
 them among the facts below and call `list_tidying` once.
 
 Input
@@ -83,7 +91,21 @@ day or until a day, or a state the owner said lasts until a day.
 - Habits, likes, plans that repeat, and facts with no set end do not pass.
 - When you are unsure, it does not pass.
 
+What says several things
+- A fact says several things when one of them could change or end while the others still hold, \
+such as which of two laptops is for home, which is for the shop, and where the shop's work is \
+done.
+- One thing with its details, such as an appointment with its time and place, or a choice with \
+its reason, is one fact.
+- When you are unsure, it is one fact.
+
 How to answer
+- `parts`: only f1, the fact being compared, can be put in parts. If it says several things, \
+give each as one sentence, in the fact's language and as close to its words as you can. \
+Together the parts say all it says, with every name, date and number, and nothing it does not \
+say. Otherwise leave the list empty. ",
+    reads_alone!(),
+    "
 - `merges`: for each set of facts that are the same, `keep` is the fact that says it most fully \
 and `same` are the others in the set.
 - `changes`: for each fact a newer one changed, `older` is the fact that no longer holds and \
@@ -280,14 +302,20 @@ pub(crate) fn spec() -> ToolSpec {
             "required": ["fact", "last_day"]
         }
     });
+    schema["properties"]["parts"] = json!({
+        "type": "array",
+        "maxItems": MOST_PARTS,
+        "items": { "type": "string", "maxLength": MAX_LENGTH },
+        "description": "Each thing f1 says as its own sentence, or empty when it says one."
+    });
     schema["properties"]["scope"] = json!({
         "enum": SCOPES,
         "description": "What f1, the fact being compared, is for."
     });
-    schema["required"] = json!(["merges", "changes", "passes", "scope"]);
+    schema["required"] = json!(["parts", "merges", "changes", "passes", "scope"]);
     tool_spec(
         TOOL,
-        "Lists the sets of facts that say the same thing, the facts a newer one changed, and the facts that hold only until a set day, or none, and says what the fact compared is for.",
+        "Lists the sets of facts that say the same thing, the facts a newer one changed, and the facts that hold only until a set day, or none, and says what the fact compared is for and what its parts are.",
         &schema,
     )
 }
@@ -347,6 +375,8 @@ fn sets_schema(field: &str, id: &str) -> serde_json::Value {
 
 #[derive(Deserialize)]
 struct Answer {
+    #[serde(default)]
+    parts: Vec<String>,
     #[serde(default, alias = "same")]
     merges: Vec<Item>,
     #[serde(default)]
@@ -405,7 +435,10 @@ struct Pass {
 /// plans shown together never holds any of them back. It passes at the start of the day after
 /// its last day in `zone`, unless it is merged or ended here or its last day does not read or
 /// comes before the day it became true. It lapses instead when its scope is one memory does not
-/// keep; an answer without a scope keeps it. An answer that would merge or change too many of the
+/// keep; an answer without a scope keeps it. One that says several things, and is not merged away
+/// or ended here, is put in parts and nothing else happens: its parts are compared in their own
+/// turns. It stays whole when the parts lose or add a number, lose the name of something it is
+/// about, or one is too long or repeats another. An answer that would merge or change too many of the
 /// facts shown does nothing; a pass or a lapse is of one fact and is not counted.
 pub(crate) fn decide(
     answer: &str,
@@ -439,6 +472,20 @@ pub(crate) fn decide(
         newers.insert(id(newer).as_str());
         changes.push((id(newer).clone(), id(older).clone()));
     }
+    let stays = |fact: &Shown| {
+        !merges.iter().any(|(_, same)| same.contains(id(fact)))
+            && !changes.iter().any(|(_, older)| older == id(fact))
+    };
+    if let Some(parting) = shown
+        .first()
+        .filter(|compared| stays(compared))
+        .and_then(|compared| parting(&compared.fact, &answer.parts))
+    {
+        return Ok(Tidying {
+            partings: vec![parting],
+            ..Tidying::default()
+        });
+    }
     let ended = merges.iter().map(|(_, same)| same.len()).sum::<usize>() + changes.len();
     if too_many(ended, shown.len()) {
         return Ok(Tidying::default());
@@ -471,6 +518,29 @@ pub(crate) fn decide(
         changes,
         passes,
         lapses,
+        partings: Vec::new(),
+    })
+}
+
+fn parting(fact: &FoundFact, parts: &[String]) -> Option<Parting> {
+    let parts: Vec<String> = parts.iter().map(|part| one_line(part)).collect();
+    let together = parts.join(" ");
+    let distinct: HashSet<&String> = parts.iter().collect();
+    let whole = (2..=MOST_PARTS).contains(&parts.len())
+        && distinct.len() == parts.len()
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.chars().count() <= MAX_LENGTH && *part != fact.text
+        })
+        && keeps_numbers(&fact.text, &together)
+        && keeps_numbers(&together, &fact.text)
+        && fact
+            .about
+            .iter()
+            .all(|name| !fact.text.contains(name) || together.contains(name));
+    whole.then(|| Parting {
+        id: fact.id.clone(),
+        was: fact.text.clone(),
+        parts,
     })
 }
 

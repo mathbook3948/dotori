@@ -36,6 +36,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+pub use absorb::Parting;
 pub use absorb::Tidying;
 pub use alias::EntityCard;
 pub use alias::EntityTidying;

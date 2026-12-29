@@ -689,6 +689,69 @@ fn letters_are_stray_only_when_nothing_shown_has_them() {
     assert!(!has_stray_letters("東京에 간다", "東京 갈 거야"));
 }
 
+#[tokio::test]
+async fn facts_that_share_one_of_their_things_meet_there_once_put_in_parts() {
+    let mut setup = Setup::new();
+    setup.owner("커피는 아이스, 빵은 호밀빵").await;
+    setup.owner("빵은 호밀빵, 차는 보리차").await;
+    let facts = [
+        "커피는 아이스로 마시고 빵은 호밀빵을 먹는다",
+        "빵은 호밀빵을 먹고 차는 보리차를 마신다",
+    ];
+    let model = Scripted::new(move |request| {
+        if request.tool.name.as_str() == TOOL {
+            return Ok(json!({ "facts": [
+                { "text": facts[0], "scope": "life", "evidence": ["m1"] },
+                { "text": facts[1], "scope": "life", "evidence": ["m2"] }
+            ]})
+            .to_string());
+        }
+        let shown: Vec<&str> = request
+            .input
+            .split("<fact id=")
+            .skip(1)
+            .filter_map(|fact| fact.lines().nth(1))
+            .collect();
+        let parts = if shown[0] == facts[0] {
+            json!(["커피는 아이스로 마신다", "빵은 호밀빵을 먹는다"])
+        } else if shown[0] == facts[1] {
+            json!(["빵은 호밀빵으로 먹는다", "차는 보리차를 마신다"])
+        } else {
+            json!([])
+        };
+        let same = shown
+            .iter()
+            .skip(1)
+            .position(|other| shown[0].starts_with("빵은") && other.starts_with("빵은 호밀빵으로"));
+        let merges = match same {
+            Some(n) if parts == json!([]) => {
+                json!([{ "keep": "f1", "same": [format!("f{}", n + 2)] }])
+            }
+            _ => json!([]),
+        };
+        Ok(json!({ "parts": parts, "merges": merges, "scope": "life" }).to_string())
+    });
+    let extraction = setup.extraction(&model);
+    extraction.batch().await.expect("read");
+
+    while extraction.tidy().await.expect("tidied") {}
+
+    let mut live: Vec<String> = setup
+        .memory
+        .latest_facts(10)
+        .expect("listed")
+        .into_iter()
+        .map(|fact| fact.text)
+        .collect();
+    live.sort();
+    assert_eq!(live.len(), 3, "{live:?}");
+    assert!(live[0].starts_with("빵은 호밀빵"));
+    assert_eq!(
+        live[1..],
+        ["차는 보리차를 마신다", "커피는 아이스로 마신다"]
+    );
+}
+
 #[test]
 fn a_flood_of_facts_from_one_batch_is_cut() {
     let facts: Vec<Value> = (0..MOST_KEPT + 5)

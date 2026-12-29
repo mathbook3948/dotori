@@ -204,7 +204,7 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
     Ok(reworded)
 }
 
-fn keeps_numbers(old: &str, new: &str) -> bool {
+pub(crate) fn keeps_numbers(old: &str, new: &str) -> bool {
     let numbers = |text: &str| -> Vec<String> {
         text.split(|c: char| !c.is_ascii_digit())
             .filter(|number| !number.is_empty())
