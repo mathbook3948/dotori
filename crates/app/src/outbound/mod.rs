@@ -158,9 +158,6 @@ impl Outbound {
     /// Why `call`, to a tool described as `described`, does not run, or `None` when it does.
     pub(crate) async fn stops(&self, call: &ToolCall, described: Option<&str>) -> Option<String> {
         let topic = current_topic();
-        if self.carries(&topic, |held| held.lets(call)).unwrap_or(true) {
-            return None;
-        }
         let passes = match call.name == topics::SAY {
             true => self.passes_on(&topic),
             false => 0,
@@ -170,6 +167,9 @@ impl Outbound {
                 "words went back and forth between the channels very many times since the owner \
                  last asked for something.",
             ));
+        }
+        if self.carries(&topic, |held| held.lets(call)).unwrap_or(true) {
+            return None;
         }
         if passes > UNJUDGED_PASSES {
             self.judge.review_or_stop(&topic, call, described).await

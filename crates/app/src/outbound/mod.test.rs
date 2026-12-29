@@ -371,3 +371,14 @@ async fn even_a_judge_that_lets_everything_through_does_not_keep_channels_talkin
         );
     }
 }
+
+#[tokio::test]
+async fn one_turn_of_the_owner_does_not_pass_words_on_for_ever_either() {
+    let (outbound, model) = outbound(&[]);
+    outbound.heard(None, &[heard("app", Role::Owner, "tell dev")]);
+    for _ in 0..MOST_PASSES {
+        assert_eq!(outbound.stops(&to_topic(), None).await, None);
+    }
+    assert!(outbound.stops(&to_topic(), None).await.is_some());
+    assert!(model.reviewed().is_empty());
+}
