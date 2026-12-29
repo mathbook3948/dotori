@@ -953,7 +953,7 @@ impl TopicTools {
                         "message": {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
-                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs."
+                            "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs. It numbers its own threads, so name none of yours."
                         }
                     },
                     "required": ["topic", "message"],

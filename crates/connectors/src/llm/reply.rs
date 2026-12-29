@@ -176,6 +176,8 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             name: ToolName::own(SAY),
             description: String::from(
                 "Send a message to a thread. This is the only way anyone sees what you write. \
+                 A reply that only sends messages ends your turn, so put every part of a long \
+                 answer in that one reply. \
                  When others can read the thread, keep the owner's private matters out of it and \
                  send them with `privately`, which goes to a room on the same channel that only \
                  the owner reads.",
