@@ -9,6 +9,7 @@ import { words } from "../words";
 import { ICON, type Sheet } from "./look";
 import { typedOf } from "./drawn";
 import { Pieces } from "./Pieces";
+import { openingOf } from "./quote";
 import { Rich } from "./Rich";
 import { Snug } from "./Snug";
 
@@ -98,7 +99,7 @@ export function QuoteText({
           numberOfLines={2}
           lineBreakStrategyIOS="hangul-word"
         >
-          {keptTogether(quote.text)}
+          {keptTogether(openingOf(quote))}
         </Text>
       </View>
     </>

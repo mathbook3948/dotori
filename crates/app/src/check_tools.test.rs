@@ -38,6 +38,7 @@ impl Toolbox for Inner {
                 "ask_owner_to_fill",
                 "run_shell",
                 "remove_memory",
+                "screenshot_page",
             ])
             .map(|name| ToolSpec {
                 name: ToolName::listed(name).expect("a name"),
@@ -195,11 +196,21 @@ async fn a_tool_that_is_not_listable_fails_whatever_the_script_lists() {
     let shed = toolshed();
     let tools = open(
         &shed,
-        &["ask_owner_to_fill", "run_shell", "no_such_tool"],
+        &[
+            "ask_owner_to_fill",
+            "run_shell",
+            "screenshot_page",
+            "no_such_tool",
+        ],
         Mode::Run,
     );
 
-    for name in ["ask_owner_to_fill", "run_shell", "no_such_tool"] {
+    for name in [
+        "ask_owner_to_fill",
+        "run_shell",
+        "screenshot_page",
+        "no_such_tool",
+    ] {
         let failed = tools.call(name, json!({})).await;
         assert!(
             matches!(&failed, Err(CheckFailure::Failed(why)) if why.contains("not a tool this PC has")),

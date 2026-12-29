@@ -319,7 +319,7 @@ fn spoken(message: &Message) -> Option<Value> {
             Speaker::Owner => "owner",
             Speaker::Assistant => "assistant",
         };
-        line["replying_to"] = json!({ "from": by, "said": quote.text() });
+        line["replying_to"] = json!({ "from": by, "said": cut(quote.text(), SAID_EACH) });
     }
     let files = message.content.attachments();
     if !files.is_empty() {
