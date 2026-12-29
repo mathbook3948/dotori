@@ -16,7 +16,7 @@ use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
 use tract_onnx::prelude::*;
 #[cfg(target_arch = "x86_64")]
-use tract_onnx::tract_core::knobs;
+use tract_onnx::tract_core::tract_linalg::knobs::TRACT_CPU_ISA;
 
 use super::chunks;
 use super::embedding::Near;
@@ -427,7 +427,7 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     for source in [&model.weights, &model.tokenizer] {
         source.pinned.verify(&folder.join(source.path), WHAT)?;
     }
-    choose_kernels()?;
+    choose_kernels();
     let graph = tract_onnx::onnx()
         .model_for_path(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
@@ -464,10 +464,9 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     })
 }
 
-fn choose_kernels() -> Result<(), String> {
+fn choose_kernels() {
     #[cfg(target_arch = "x86_64")]
-    knobs::set_config_global("TRACT_CPU_ISA", WITHOUT_AMX).map_err(fail)?;
-    Ok(())
+    TRACT_CPU_ISA.set(Some(String::from(WITHOUT_AMX)));
 }
 
 async fn unload_when_idle(held: Arc<Mutex<Held>>) {

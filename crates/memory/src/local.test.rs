@@ -36,8 +36,7 @@ fn each_language_has_its_own_model() {
 fn a_model_never_runs_on_amx() {
     use tract_onnx::tract_core::tract_linalg::isa;
 
-    choose_kernels().expect("chosen");
-    choose_kernels().expect("chosen again");
+    choose_kernels();
     let kernels = isa::native();
     assert!(!kernels.has(isa::Isa::X86_64AmxInt8), "{kernels:?}");
     assert!(!kernels.has(isa::Isa::X86_64AmxBf16), "{kernels:?}");
