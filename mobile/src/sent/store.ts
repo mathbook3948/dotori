@@ -33,7 +33,8 @@ type Wanted = {
 
 type Active = Wanted & {
   readonly at: number;
-  readonly modified: number | null;
+  readonly first: Piece | null;
+  readonly again: boolean;
   readonly writing: Writing | null;
 };
 
@@ -71,6 +72,7 @@ export function sentStore(
   let queue: readonly Wanted[] = [];
   let active: Active | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let linked = true;
 
   function change(next: Got) {
     got = next;
@@ -101,17 +103,17 @@ export function sentStore(
     rest();
     timer = setTimeout(() => miss(asking), waitFor);
     if (!link.readFile(asking.file.id, asking.at)) {
-      miss(asking);
+      cut();
     }
   }
 
   function next() {
     const [first, ...others] = queue;
-    if (active !== null || first === undefined) {
+    if (!linked || active !== null || first === undefined) {
       return;
     }
     queue = others;
-    ask({ ...first, at: 0, modified: null, writing: null });
+    ask({ ...first, at: 0, first: null, again: false, writing: null });
   }
 
   function end(ended: Active) {
@@ -134,7 +136,15 @@ export function sentStore(
     if (now === null || piece.path !== now.file.id || piece.at !== now.at) {
       return;
     }
-    const changed = now.modified !== null && now.modified !== piece.modified;
+    const first = now.first ?? piece;
+    const changed =
+      first.modified !== piece.modified || first.size !== piece.size;
+    if (piece.data !== null && changed && !now.again) {
+      now.writing?.drop();
+      came(now.file.id, 0);
+      ask({ ...now, at: 0, first: null, again: true, writing: null });
+      return;
+    }
     if (piece.data === null || changed) {
       miss(now);
       return;
@@ -163,7 +173,7 @@ export function sentStore(
       return;
     }
     came(now.file.id, at / piece.size);
-    ask({ ...now, at, modified: piece.modified, writing });
+    ask({ ...now, at, first, writing });
   }
 
   function arrived({ file, then }: Active, uri: string) {
@@ -192,7 +202,7 @@ export function sentStore(
 
   function lookAtLines() {
     const { lines, pictures } = chat.snapshot();
-    if (lines === seen) {
+    if (!linked || lines === seen) {
       return;
     }
     seen = lines;
@@ -224,13 +234,32 @@ export function sentStore(
     next();
   }
 
-  function startAgain() {
+  function startAgain(kept: readonly Wanted[]) {
     rest();
     active?.writing?.drop();
     active = null;
-    queue = [];
+    queue = kept;
     seen = null;
-    change({ ...got, coming: new Map(), away: new Set() });
+    change({
+      ...got,
+      coming: new Map(kept.map((one) => [one.file.id, 0] as const)),
+      away: new Set(),
+    });
+  }
+
+  function cut() {
+    linked = false;
+    startAgain(
+      [...(active === null ? [] : [active]), ...queue].filter(
+        (one) => one.then !== null,
+      ),
+    );
+  }
+
+  function back() {
+    linked = true;
+    lookAtLines();
+    next();
   }
 
   function start(): () => void {
@@ -238,7 +267,10 @@ export function sentStore(
       if (event.kind === "piece") {
         heard(event);
       } else if (event.kind === "closed") {
-        startAgain();
+        cut();
+      } else if (event.kind === "again") {
+        cut();
+        back();
       }
     });
     const unwatch = chat.subscribe(lookAtLines);
@@ -246,7 +278,8 @@ export function sentStore(
     return () => {
       unwatch();
       unhear();
-      startAgain();
+      linked = true;
+      startAgain([]);
     };
   }
 

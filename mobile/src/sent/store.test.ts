@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Line, LinkEvent } from "../link/link";
+import { plainName } from "./name";
 import { UNASKED_MOST, picturesIn, sentStore, type SentStore } from "./store";
 
 const ONE = "AAAA";
@@ -22,6 +23,7 @@ function rig(waitFor?: number) {
   const dropped: string[] = [];
   let hear: (event: LinkEvent) => void = () => {};
   let look: () => void = () => {};
+  let up = true;
   let lines: readonly Line[] = [];
   let pictures: ReadonlyMap<string, string> = new Map();
   const store = sentStore(
@@ -31,6 +33,9 @@ function rig(waitFor?: number) {
         return () => {};
       },
       readFile(path, at) {
+        if (!up) {
+          return false;
+        }
         asked.push(`${path}@${String(at)}`);
         return true;
       },
@@ -66,7 +71,17 @@ function rig(waitFor?: number) {
       lines = next;
       look();
     },
-    closes: () => hear({ kind: "closed" }),
+    isDown() {
+      up = false;
+    },
+    closes() {
+      up = false;
+      hear({ kind: "closed" });
+    },
+    comesBack() {
+      up = true;
+      hear({ kind: "again" });
+    },
     piece(
       path: string,
       at: number,
@@ -149,8 +164,72 @@ test("a file that is gone or changes halfway is told so and can be asked for aga
   piece("/1/b.pdf", 0, 6);
   piece("/1/b.pdf", 3, 6, ONE, 2);
   expect(dropped).toEqual(["b.pdf"]);
+  expect(asked.at(-1)).toBe("/1/b.pdf@0");
+  expect(store.snapshot().coming.get(file.id)).toBe(0);
+  piece("/1/b.pdf", 0, 6, ONE, 2);
+  piece("/1/b.pdf", 3, 7, ONE, 2);
+  expect(dropped).toEqual(["b.pdf", "b.pdf"]);
   expect(store.snapshot().away.has(file.id)).toBe(true);
-  expect(asked).toHaveLength(3);
+  expect(asked).toHaveLength(5);
+});
+
+test("a file that changed once halfway comes whole the second time", () => {
+  const { store, piece } = rig();
+  open(store);
+  const got: string[] = [];
+  store.take({ id: "/1/b.pdf", name: "b.pdf" }, (uri) => got.push(uri));
+  piece("/1/b.pdf", 0, 6);
+  piece("/1/b.pdf", 3, 6, ONE, 2);
+  piece("/1/b.pdf", 0, 6, "BBBB", 2);
+  piece("/1/b.pdf", 3, 6, "CCCC", 2);
+  expect(got).toEqual(["b.pdf:BBBBCCCC"]);
+});
+
+test("a file the owner asked for still comes after the link was cut", () => {
+  const { store, asked, closes, comesBack, says, piece } = rig();
+  open(store);
+  const got: string[] = [];
+  const file = { id: "/1/b.pdf", name: "b.pdf" };
+  store.take(file, (uri) => got.push(uri));
+  piece(file.id, 0, 6);
+  closes();
+  says([line("2", "a.png")]);
+  expect(store.snapshot().coming.get(file.id)).toBe(0);
+  expect(asked).toHaveLength(2);
+  comesBack();
+  expect(asked.at(-1)).toBe("/1/b.pdf@0");
+  piece(file.id, 0, 3);
+  expect(got).toEqual(["b.pdf:AAAA"]);
+  expect(asked.at(-1)).toBe("/2/a.png@0");
+});
+
+test("a picture seen before there is a link comes once there is one", () => {
+  const { store, asked, isDown, comesBack, says } = rig();
+  isDown();
+  open(store);
+  says([line("1", "a.png")]);
+  expect(asked).toEqual([]);
+  expect(store.snapshot().away.size).toBe(0);
+  comesBack();
+  expect(asked).toEqual(["/1/a.png@0"]);
+});
+
+test("a file half here is asked for from its start when the link starts again", () => {
+  const { store, asked, dropped, comesBack, piece } = rig();
+  open(store);
+  store.take({ id: "/1/b.pdf", name: "b.pdf" }, () => {});
+  piece("/1/b.pdf", 0, 6);
+  comesBack();
+  expect(dropped).toEqual(["b.pdf"]);
+  expect(asked.at(-1)).toBe("/1/b.pdf@0");
+});
+
+test("a name a PC gives stays one plain file name", () => {
+  expect(plainName("보고서 1.pdf")).toBe("보고서 1.pdf");
+  expect(plainName("..")).toBe("_");
+  expect(plainName("../../a.txt")).toBe("__.._a.txt");
+  expect(plainName("50%#.png")).toBe("50__.png");
+  expect(plainName("")).toBe("_");
 });
 
 test("an empty file comes whole", () => {
@@ -171,8 +250,8 @@ test("a PC that never answers does not hold the next file", async () => {
   expect(store.snapshot().away.size).toBe(2);
 });
 
-test("a closed link starts over once the lines come again", () => {
-  const { store, asked, dropped, says, closes, piece } = rig();
+test("a closed link starts over once it is back", () => {
+  const { store, asked, dropped, says, closes, comesBack, piece } = rig();
   open(store);
   says([line("1", "a.png")]);
   piece("/1/a.png", 0, 6);
@@ -180,5 +259,8 @@ test("a closed link starts over once the lines come again", () => {
   expect(dropped).toEqual(["a.png"]);
   expect(store.snapshot().coming.size).toBe(0);
   says([line("1", "a.png")]);
+  expect(asked).toHaveLength(2);
+  comesBack();
   expect(asked.at(-1)).toBe("/1/a.png@0");
+  expect(asked).toHaveLength(3);
 });

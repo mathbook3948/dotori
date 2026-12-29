@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
+import { plainName } from "./name";
 import { ratio } from "./ratio";
 import type { Place } from "./store";
 
@@ -22,7 +23,7 @@ export const place: Place = {
   ratio,
   start(name) {
     kept += 1;
-    const file = new File(Paths.cache, FOLDER, String(kept), name);
+    const file = new File(Paths.cache, FOLDER, String(kept), plainName(name));
     file.create({ intermediates: true, overwrite: true });
     return {
       put(data) {
