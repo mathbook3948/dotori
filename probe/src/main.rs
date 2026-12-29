@@ -1,0 +1,92 @@
+use std::ops::Range;
+use std::time::Duration;
+use gpui::*;
+use gpui::prelude::*;
+use windows::Win32::Foundation::*;
+use windows::Win32::UI::Input::Ime::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+struct Field { focus: FocusHandle, content: String, sel: Range<usize>, marked: Option<Range<usize>> }
+fn b(s: &str, o: usize) -> usize { let (mut u8_, mut u16_) = (0,0); for c in s.chars() { if u16_ >= o {break} u16_ += c.len_utf16(); u8_ += c.len_utf8(); } u8_ }
+fn u(s: &str, o: usize) -> usize { s[..o].encode_utf16().count() }
+impl EntityInputHandler for Field {
+    fn text_for_range(&mut self, r: Range<usize>, a: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> { a.replace(r.clone()); Some(self.content[b(&self.content,r.start)..b(&self.content,r.end)].into()) }
+    fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> { Some(UTF16Selection{range:u(&self.content,self.sel.start)..u(&self.content,self.sel.end),reversed:false}) }
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> { self.marked.as_ref().map(|m| u(&self.content,m.start)..u(&self.content,m.end)) }
+    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) { println!("    unmark"); self.marked=None; }
+    fn replace_text_in_range(&mut self, r: Option<Range<usize>>, t: &str, _: &mut Window, cx: &mut Context<Self>) {
+        let r = r.map(|r| b(&self.content,r.start)..b(&self.content,r.end)).or(self.marked.clone()).unwrap_or(self.sel.clone());
+        self.content.replace_range(r.clone(), t); self.marked=None; self.sel=r.start+t.len()..r.start+t.len();
+        println!("    replace {t:?} -> {:?}", self.content); cx.notify();
+    }
+    fn replace_and_mark_text_in_range(&mut self, r: Option<Range<usize>>, t: &str, s: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+        let r = r.map(|r| b(&self.content,r.start)..b(&self.content,r.end)).or(self.marked.clone()).unwrap_or(self.sel.clone());
+        self.content.replace_range(r.clone(), t); self.marked=(!t.is_empty()).then(|| r.start..r.start+t.len());
+        self.sel = s.map(|s| r.start+b(t,s.start)..r.start+b(t,s.end)).unwrap_or(r.start+t.len()..r.start+t.len());
+        println!("    mark {t:?} -> {:?} marked {:?} sel {:?}", self.content, self.marked, self.sel); cx.notify();
+    }
+    fn bounds_for_range(&mut self, _: Range<usize>, e: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> { Some(e) }
+    fn character_index_for_point(&mut self, _: gpui::Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> { None }
+}
+impl Focusable for Field { fn focus_handle(&self,_:&App)->FocusHandle{self.focus.clone()} }
+impl Render for Field { fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let e = cx.entity(); let f = self.focus.clone();
+    div().size_full().bg(rgb(0xffffff)).track_focus(&self.focus).child(canvas(|_,_,_|(), move |bounds,_,window,cx| window.handle_input(&f, ElementInputHandler::new(bounds, e.clone()), cx)).size_full())
+}}
+
+unsafe extern "system" fn spy(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, fix: usize) -> LRESULT { unsafe {
+    let name = match m { WM_KEYDOWN=>"KEYDOWN", WM_KEYUP=>"KEYUP", WM_CHAR=>"CHAR", WM_IME_STARTCOMPOSITION=>"IME_START", WM_IME_ENDCOMPOSITION=>"IME_END", WM_IME_COMPOSITION=>"IME_COMP", WM_IME_NOTIFY=>"IME_NOTIFY", WM_IME_CHAR=>"IME_CHAR", WM_IME_REQUEST=>"IME_REQUEST", WM_IME_SETCONTEXT=>"SETCONTEXT", WM_KILLFOCUS=>"KILLFOCUS", WM_SETFOCUS=>"SETFOCUS", WM_INPUTLANGCHANGE=>"LANGCHANGE", WM_LBUTTONDOWN=>"LDOWN", _=>"" };
+    if !name.is_empty() {
+        let v = if m==WM_KEYDOWN && w.0==0xE5 { ImmGetVirtualKey(h) } else { 0 };
+        println!("  {name} w={:#x} l={:#x} vk={v:#x} sent={}", w.0, l.0, InSendMessage().as_bool());
+    }
+    if fix==1 {
+        if m==WM_KEYDOWN && w.0==0xE5 {
+            let msg = MSG{hwnd:h,message:m,wParam:w,lParam:l,..Default::default()};
+            let _ = TranslateMessage(&msg);
+            return LRESULT(0);
+        }
+        if m==WM_IME_COMPOSITION && l.0 as u32 & GCS_RESULTSTR.0 != 0 && l.0 as u32 & GCS_COMPSTR.0 != 0 {
+            let r = (GCS_RESULTSTR.0|GCS_RESULTREADSTR.0|GCS_RESULTCLAUSE.0|GCS_RESULTREADCLAUSE.0) as isize;
+            DefSubclassProc(h,m,w,LPARAM(l.0 & r));
+            return DefSubclassProc(h,m,w,LPARAM(l.0 & !r));
+        }
+    }
+    DefSubclassProc(h,m,w,l)
+}}
+fn key(vk: u16) { unsafe {
+    let scan = if vk==0x15 {0x72} else { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
+    let ext = if matches!(vk, 0x25..=0x28) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
+    let k = |f| INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:VIRTUAL_KEY(vk),wScan:scan,dwFlags:f|ext,time:0,dwExtraInfo:0}}};
+    let n = SendInput(&[k(KEYBD_EVENT_FLAGS(0)),k(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32);
+    if n!=2 { println!("SendInput {n} {:?}", GetLastError()); }
+}}
+fn main() {
+    let fix = std::env::args().nth(1).as_deref()==Some("fix");
+    Application::new().run(move |cx| {
+        unsafe { let r = LoadKeyboardLayoutW(windows::core::w!("00000412"), KLF_ACTIVATE); println!("layout {r:?}"); }
+        let handle = cx.open_window(WindowOptions::default(), |window, cx| {
+            let e = cx.new(|cx| Field{focus:cx.focus_handle(),content:String::new(),sel:0..0,marked:None});
+            window.focus(&e.read(cx).focus.clone()); window.activate_window(); e
+        }).unwrap();
+        let hwnd = handle.update(cx, |_, w, _| { let h = raw_window_handle::HasWindowHandle::window_handle(w).unwrap(); let raw_window_handle::RawWindowHandle::Win32(h)=h.as_raw() else {panic!()}; h.hwnd.get() }).unwrap();
+        unsafe { println!("subclass {:?}", SetWindowSubclass(HWND(hwnd as _), Some(spy), 1, fix as usize)); let _ = SetForegroundWindow(HWND(hwnd as _)); }
+        cx.spawn(async move |cx| {
+            let wait = |ms: u64| cx.background_executor().timer(Duration::from_millis(ms));
+            wait(2000).await;
+            unsafe { let h=HWND(hwnd as _); println!("foreground ours {} focus {:?} layout {:?}", GetForegroundWindow()==h, GetFocus(), GetKeyboardLayout(0)); 
+              let c=ImmGetContext(h); let (mut a,mut s)=(IME_CONVERSION_MODE(0),IME_SENTENCE_MODE(0)); let _=ImmGetConversionStatus(c,Some(&mut a),Some(&mut s)); println!("open {:?} conv {:?} ctx {:?}", ImmGetOpenStatus(c), a, c); let _=ImmReleaseContext(h,c); }
+            const H: u16 = 0x15;
+            let k = |s: &str| s.chars().map(|c| match c { '~'=>H, '<'=>0x25, '_'=>0x20, '!'=>0x0d, '^'=>0x08, c=>c.to_ascii_uppercase() as u16}).collect::<Vec<_>>();
+            for gap in [150u64, 5] { for script in ["~", "so~pc~dptj_", "gksrmf_", "so<so_", "so!so_", "so^^so_", "so~~so_"] {
+                println!("=== {script} gap {gap}");
+                for vk in k(script) { println!(" key {vk:#x}"); key(vk); wait(gap).await; }
+                wait(700).await;
+                let _ = handle.update(cx, |f,_,_| { println!("RESULT {script} gap {gap}: {:?} marked {:?}", f.content, f.marked); f.content.clear(); f.sel=0..0; f.marked=None; });
+            }}
+            std::process::exit(0);
+        }).detach();
+    });
+}
