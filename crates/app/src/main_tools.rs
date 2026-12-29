@@ -194,12 +194,12 @@ impl OwnerTurn {
                 beyond_cards: came.beyond_cards,
             }
         });
-        if owner.is_some() || hop > 0 {
+        if owner.is_some() || hop.is_some() {
             held.insert(
                 key,
                 TopicTurn {
                     owner,
-                    topic_hop: hop,
+                    topic_hop: hop.unwrap_or(0),
                     owner_said: owner_said(conversation),
                 },
             );
@@ -346,14 +346,10 @@ fn owner_said(conversation: &[Entry]) -> Vec<OwnerSaid> {
     said
 }
 
-fn topic_hop(conversation: &[Entry]) -> u8 {
-    let Some(message) = last_heard(conversation) else {
-        return 0;
-    };
-    if message.address.channel.as_str() != topics::TOPIC {
-        return 0;
-    }
-    topics::hop_of(&message.id).unwrap_or(1)
+fn topic_hop(conversation: &[Entry]) -> Option<u8> {
+    let message = last_heard(conversation)
+        .filter(|message| message.address.channel.as_str() == topics::TOPIC)?;
+    Some(topics::hop_of(&message.id).unwrap_or(1))
 }
 
 fn still_at_work(since: &[Entry]) -> bool {
