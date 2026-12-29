@@ -36,7 +36,7 @@ use dotori_core::markdown::Run;
 use dotori_core::markdown::Word;
 use dotori_core::markdown::addresses;
 use dotori_core::markdown::blocks;
-use dotori_http::WebAddress;
+use dotori_http::WebPage;
 
 use crate::window::focus::TabStopExt;
 use crate::window::hug::placed;
@@ -578,8 +578,8 @@ fn drawn(run: &Run, reach: Reach, theme: &Theme, pen: &Pen, joint: Joint, spaced
     }
 }
 
-fn page_of(run: &Run) -> Option<WebAddress> {
-    WebAddress::parse(run.link.as_deref()?).ok()
+fn page_of(run: &Run) -> Option<WebPage> {
+    WebPage::parse(run.link.as_deref()?).ok()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -590,7 +590,7 @@ struct Reach {
 
 fn leading(
     word: Div,
-    page: WebAddress,
+    page: WebPage,
     (line, piece): (usize, usize),
     reach: Reach,
     theme: &Theme,
@@ -619,7 +619,7 @@ fn leading(
                 if matches!(event, ClickEvent::Mouse(_)) && selection.holds_words() {
                     return;
                 }
-                open_web(&page, cx);
+                open_web(page.clone(), cx);
             }),
     )
 }

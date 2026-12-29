@@ -7,8 +7,8 @@ use url::Host;
 
 /// An address that came from somewhere dotori does not control, such as a server's metadata or
 /// a page, checked to be a web page and nothing else: `https`, or `http` to this machine, with no
-/// user name or password in it. Only this type reaches the browser opener and the sign-in
-/// requests, so another scheme, such as `file:` or `search-ms:`, never gets to the system.
+/// user name or password in it. Only this type reaches the sign-in requests, so what they carry
+/// never crosses a network in the clear.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct WebAddress(Url);
@@ -22,14 +22,7 @@ impl WebAddress {
             "http" => return Err(String::from("a web address off this machine must be https")),
             other => return Err(format!("`{other}` addresses are not web pages")),
         }
-        if url.host_str().is_none_or(str::is_empty) {
-            return Err(String::from("the web address has no host"));
-        }
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err(String::from(
-                "the web address has a user name or password in it",
-            ));
-        }
+        names_only_a_host(&url)?;
         Ok(Self(url))
     }
 
@@ -45,6 +38,46 @@ impl WebAddress {
     pub fn on_this_machine(&self) -> bool {
         loopback(&self.0)
     }
+}
+
+/// A page the owner's own browser may open: `http` or `https`, with no user name or password in
+/// it. Only this type reaches the browser opener, so another scheme, such as `file:` or
+/// `search-ms:`, never gets to the system. dotori sends nothing to the page itself, so unlike a
+/// [`WebAddress`] it may be plain `http`, as a page inside a company or a home often is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebPage(Url);
+
+impl WebPage {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let url = Url::parse(text).map_err(|error| format!("not a web address: {error}"))?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(format!("`{}` addresses are not web pages", url.scheme()));
+        }
+        names_only_a_host(&url)?;
+        Ok(Self(url))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl From<&WebAddress> for WebPage {
+    fn from(address: &WebAddress) -> Self {
+        Self(address.0.clone())
+    }
+}
+
+fn names_only_a_host(url: &Url) -> Result<(), String> {
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err(String::from("the web address has no host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(String::from(
+            "the web address has a user name or password in it",
+        ));
+    }
+    Ok(())
 }
 
 fn loopback(url: &Url) -> bool {

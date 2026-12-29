@@ -6,7 +6,7 @@ const ALIGNS: ReadonlyMap<unknown, Align> = new Map([
   ["end", "end"],
 ]);
 
-const PAGE = "https://";
+const PAGE = /^https?:\/\//u;
 
 function field(said: object, name: string): unknown {
   return name in said ? Reflect.get(said, name) : null;
@@ -37,7 +37,7 @@ function runOf(run: unknown): Run | null {
     italic: field(run, "italic") === true,
     strike: field(run, "strike") === true,
     code: field(run, "code") === true,
-    link: typeof link === "string" && link.startsWith(PAGE) ? link : null,
+    link: typeof link === "string" && PAGE.test(link) ? link : null,
   };
 }
 

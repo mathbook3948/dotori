@@ -687,6 +687,10 @@ fn an_address_in_a_sentence_ends_where_the_sentence_goes_on() {
         ("**https://example.com/a_b_c**", "https://example.com/a_b_c"),
         ("~~https://example.com/~me~~", "https://example.com/~me"),
         ("주소는https://example.com:8443", "https://example.com:8443"),
+        ("http://localhost:3000에서", "http://localhost:3000"),
+        ("http://localhost에서", "http://localhost"),
+        ("http://wiki/onboarding,", "http://wiki/onboarding"),
+        ("http://192.168.0.10:8080/a.", "http://192.168.0.10:8080/a"),
         (
             "https://example.com/wiki/도토리?",
             "https://example.com/wiki/도토리",
@@ -708,7 +712,9 @@ fn an_address_in_a_sentence_ends_where_the_sentence_goes_on() {
 #[test]
 fn what_is_not_a_safe_web_page_stays_as_written() {
     for written in [
-        "[메뉴](http://example.com)",
+        "[메뉴](ftp://example.com)",
+        "[메뉴](http://bank.example@example.com)",
+        "http://",
         "[메뉴](javascript:alert(1))",
         "[메뉴](file:///etc/passwd)",
         "[메뉴](https://bank.example@example.com)",
@@ -747,6 +753,7 @@ fn a_link_that_names_another_address_shows_where_it_leads() {
             plain(")"),
         ]]
     );
+    assert!(super::plain(&words("[https://example.com](http://example.com)")).starts_with('['));
     assert_eq!(
         words("[https://example.com](https://example.com)"),
         [vec![link("https://example.com", "https://example.com")]]
@@ -764,6 +771,7 @@ fn a_link_that_names_another_host_shows_where_it_leads() {
         "[bаnk.example](https://evil.test)",
         "[bank．example](https://evil.test)",
         "[은행.한국](https://evil.test)",
+        "[192.168.0.1](https://evil.test)",
     ] {
         let read = words(written);
         let address = written
@@ -817,6 +825,7 @@ fn a_long_line_of_broken_links_is_read_in_time_that_grows_with_its_length() {
         ("", "[a]("),
         ("", "<https://a.b"),
         ("", "https://a:x/"),
+        ("", "http://a가"),
         ("", "[https://a.b"),
     ] {
         words(&format!("{head}{}", again.repeat(TIMES)));

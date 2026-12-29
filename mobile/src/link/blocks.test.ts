@@ -99,7 +99,7 @@ test("plain text keeps its lines and its blank lines", () => {
   ]);
 });
 
-test("only an https page is kept as a link", () => {
+test("only a web page is kept as a link", () => {
   const read = (link: unknown) =>
     blocksOf(
       JSON.stringify([{ kind: "line", words: [[{ text: "a", link }]] }]),
@@ -107,6 +107,7 @@ test("only an https page is kept as a link", () => {
       block.kind === "line" ? block.words.flat().map((run) => run.link) : [],
     );
   expect(read("https://example.com")).toEqual(["https://example.com"]);
-  expect(read("http://example.com")).toEqual([null]);
+  expect(read("http://localhost:3000")).toEqual(["http://localhost:3000"]);
+  expect(read("file:///a")).toEqual([null]);
   expect(read("tel:112")).toEqual([null]);
 });

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::mem;
+use std::net::Ipv4Addr;
 use std::ops::Range;
 
 /// A stretch of a word written one way.
@@ -14,7 +15,7 @@ pub struct Run {
     pub italic: bool,
     pub strike: bool,
     pub code: bool,
-    /// The web page the stretch leads to. Always an `https` address with a plain host, never one
+    /// The web page the stretch leads to. Always an `https` or `http` address with a plain host, never one
     /// with a user name in it.
     pub link: Option<String>,
 }
@@ -625,7 +626,7 @@ fn link_at<'a>(
         return None;
     }
     let said_end = *pairs.get(&at)?;
-    if said_end - at > LONGEST_NAME {
+    if said_end - at > LONGEST_REREAD_NAME {
         return None;
     }
     let said = &line[at + 1..said_end];
@@ -687,7 +688,7 @@ fn names_another_place(said: &str, address: &str) -> bool {
             .collect();
         return said.trim() != bare;
     }
-    let leads_to = host_of(&address[SCHEME.len()..]).to_ascii_lowercase();
+    let leads_to = host_of(&address[scheme_of(address).unwrap_or(0)..]).to_ascii_lowercase();
     let leads_to = leads_to.strip_prefix("www.").unwrap_or(&leads_to);
     said.split(|char: char| char.is_whitespace() || "()[]<>{}\"',;|".contains(char))
         .filter_map(named_host)
@@ -704,6 +705,9 @@ fn named_host(word: &str) -> Option<String> {
     };
     let host = host.trim_matches(|char: char| !char.is_alphanumeric());
     let (_, ending) = host.rsplit_once(['.', '。', '．', '｡'])?;
+    if host.parse::<Ipv4Addr>().is_ok() {
+        return Some(host.to_owned());
+    }
     let ending = ending.to_lowercase();
     let a_domain = ending.chars().nth(1).is_some()
         && ending.starts_with(char::is_alphabetic)
@@ -726,16 +730,15 @@ fn whole_address(text: &str) -> Option<&str> {
 fn address_at(line: &str, at: usize) -> Option<&str> {
     let rest = &line[at..];
     let before = line[..at].chars().next_back();
-    if !rest.get(..SCHEME.len())?.eq_ignore_ascii_case(SCHEME)
-        || before.is_some_and(|char| char.is_ascii_alphanumeric())
-    {
+    let scheme = scheme_of(rest)?;
+    if before.is_some_and(|char| char.is_ascii_alphanumeric()) {
         return None;
     }
     let mut end = rest.len();
     let mut last = ' ';
     let mut in_host = true;
     for (at, char) in rest.char_indices() {
-        if in_host && at >= SCHEME.len() && matches!(char, '/' | '?' | '#') {
+        if in_host && at >= scheme && matches!(char, '/' | '?' | '#') {
             if !has_plain_host(&rest[..at]) {
                 return None;
             }
@@ -747,7 +750,7 @@ fn address_at(line: &str, at: usize) -> Option<&str> {
             char.is_alphanumeric() && !last.is_ascii_alphanumeric()
         };
         if !goes_on || rest[at..].starts_with("~~") {
-            if in_host && char.is_alphanumeric() && !rest[..at].contains('.') {
+            if in_host && goes_on_as_host(&rest[scheme..at], &rest[at..]) {
                 return None;
             }
             end = at;
@@ -770,24 +773,46 @@ fn address_at(line: &str, at: usize) -> Option<&str> {
     has_plain_host(address).then_some(address)
 }
 
+fn goes_on_as_host(host: &str, rest: &str) -> bool {
+    if host.contains(['.', ':']) || !rest.starts_with(char::is_alphanumeric) {
+        return false;
+    }
+    let word = rest
+        .split(|char: char| char.is_whitespace() || char == '/')
+        .next()
+        .unwrap_or(rest)
+        .trim_end_matches(|char: char| !char.is_alphanumeric());
+    !word
+        .chars()
+        .all(|char| is_host_letter(char) && !char.is_ascii())
+}
+
+fn is_host_letter(char: char) -> bool {
+    char.is_ascii_alphanumeric() || ('가'..='힣').contains(&char)
+}
+
+fn scheme_of(text: &str) -> Option<usize> {
+    SCHEMES
+        .map(str::len)
+        .into_iter()
+        .zip(SCHEMES)
+        .find_map(|(len, scheme)| text.get(..len)?.eq_ignore_ascii_case(scheme).then_some(len))
+}
+
 fn has_plain_host(address: &str) -> bool {
-    let Some(rest) = address
-        .get(..SCHEME.len())
-        .filter(|scheme| scheme.eq_ignore_ascii_case(SCHEME))
-        .map(|_| &address[SCHEME.len()..])
-    else {
+    let Some(scheme) = scheme_of(address) else {
         return false;
     };
+    let rest = &address[scheme..];
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (host, port) = match rest[..end].split_once(':') {
         Some((host, port)) => (host, Some(port)),
         None => (&rest[..end], None),
     };
-    let letter = |char: char| char.is_ascii_alphanumeric() || ('가'..='힣').contains(&char);
-    let plain = host.starts_with(letter)
+    let plain = host.starts_with(is_host_letter)
         && host
             .chars()
-            .all(|char| letter(char) || char == '.' || char == '-');
+            .all(|char| is_host_letter(char) || char == '.' || char == '-');
     plain && port.is_none_or(|port| port.parse::<u16>().is_ok())
 }
 
@@ -1002,8 +1027,8 @@ fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts, link: Opt
 
 const MAX_DEPTH: usize = 3;
 const FENCE: &str = "```";
-const SCHEME: &str = "https://";
-const LONGEST_NAME: usize = 1000;
+const SCHEMES: [&str; 2] = ["https://", "http://"];
+const LONGEST_REREAD_NAME: usize = 1000;
 const FILE_ENDINGS_NO_DOMAIN_HAS: [&str; 19] = [
     "js", "ts", "jsx", "tsx", "json", "toml", "yml", "yaml", "txt", "html", "css", "csv", "pdf",
     "docx", "xlsx", "pptx", "hwp", "png", "jpg",

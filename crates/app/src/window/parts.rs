@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_http::WebAddress;
+use dotori_http::WebPage;
 use gpui::Animation;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -273,10 +274,10 @@ pub(crate) fn value_field<V: 'static>(
 }
 
 /// Opens `page` in the system's browser. An address a server, a page or a model named reaches
-/// the browser only through here, as a checked web address, so it can never start another
+/// the browser only through here, as a checked web page, so it can never start another
 /// program the way a `file:` or `search-ms:` address would.
-pub(crate) fn open_web(page: &WebAddress, cx: &App) {
-    cx.open_url(page.as_str());
+pub(crate) fn open_web(page: impl Into<WebPage>, cx: &App) {
+    cx.open_url(page.into().as_str());
 }
 
 /// Which copy button of a view shows its check, and which one has turned since it was drawn,

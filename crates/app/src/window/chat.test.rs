@@ -1482,7 +1482,9 @@ fn a_link_in_the_conversation_opens_its_page_and_a_drag_over_it_only_selects(
     for update in [
         Update::Connected,
         owner("이거 봐 https://example.com/typed"),
-        reply("[메뉴 안내](https://example.com/menu)에서 봤어요. [옛 글](http://example.com/old)"),
+        reply(
+            "[메뉴 안내](https://example.com/menu)에서 봤어요. [서버](http://localhost:3000/a) [파일](file:///old)",
+        ),
     ] {
         wired.updates.send(update).expect("sent");
     }
@@ -1525,12 +1527,13 @@ fn a_link_in_the_conversation_opens_its_page_and_a_drag_over_it_only_selects(
         ("메뉴", "https://example.com/menu"),
         ("https://example.com/typed", "https://example.com/typed"),
         ("안내", "https://example.com/menu"),
+        ("서버", "http://localhost:3000/a"),
     ] {
         let shown = bounds(cx, word);
         cx.simulate_click(shown.center(), none);
         assert_eq!(cx.opened_url().as_deref(), Some(page), "{word}");
     }
-    bounds(cx, "글](http://example.com/old)");
+    bounds(cx, "[파일](file:///old)");
 }
 
 #[gpui::test]

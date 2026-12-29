@@ -48,7 +48,7 @@ function run(
 }
 
 function addressed(text: string): Run {
-  const link = text.startsWith("https://") ? text : null;
+  const link = /^https?:\/\//u.test(text) ? text : null;
   return run(text, false, false, false, false, link);
 }
 
