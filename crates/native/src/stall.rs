@@ -119,7 +119,6 @@ mod watch {
         });
     }
 
-    /// A thread that runs windows, seen from another one.
     pub(super) struct Watched {
         id: u32,
         thread: HANDLE,
@@ -173,9 +172,9 @@ mod watch {
             hangs
         }
 
-        /// The calls the thread is in, the innermost first. The thread stands still only while
-        /// its stack is copied, since looking a call up takes locks that it may hold.
         pub(super) fn calls(&self) -> Vec<String> {
+            // ast-grep-ignore
+            // The thread stands still only while its stack is copied, since looking a call up takes locks that it may hold.
             self.copied().map(Copied::calls).unwrap_or_default()
         }
 
@@ -233,8 +232,6 @@ mod watch {
     #[repr(C, align(16))]
     struct Registers(CONTEXT);
 
-    /// The part of a stack in use, copied, with every address into it changed to the same place
-    /// in the copy, so that walking up its calls never reads the stack itself.
     struct Copied {
         words: Vec<u64>,
         at: Registers,
@@ -263,6 +260,8 @@ mod watch {
             copied
         }
 
+        // ast-grep-ignore
+        // Every address into the stack becomes the same place in the copy, so walking up the calls never reads the stack itself.
         fn moved(&self) -> impl Fn(&mut u64) + use<> {
             let from = self.from.start as u64..self.from.end as u64;
             let to = self.words.as_ptr().expose_provenance() as u64;
@@ -287,7 +286,6 @@ mod watch {
             calls
         }
 
-        /// Goes from the call it is in to the one that made it, and says whether there is one.
         fn leave(&mut self, innermost: bool) -> bool {
             let copy = self.words.as_ptr_range();
             let copy = copy.start.expose_provenance() as u64..copy.end.expose_provenance() as u64;
@@ -330,7 +328,6 @@ mod watch {
         }
     }
 
-    /// The module a call is in, which stays loaded while this lives.
     struct Module(HMODULE);
 
     impl Drop for Module {
