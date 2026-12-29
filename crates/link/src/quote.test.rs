@@ -31,7 +31,22 @@ fn a_quote_says_where_its_message_was_said_only_when_that_is_elsewhere() {
 }
 
 #[test]
-fn a_new_quote_keeps_only_the_first_words() {
-    let form = QuoteForm::new(SpeakerForm::Owner, &"a".repeat(1000), 0);
-    assert_eq!(form.text.chars().count(), Quote::KEPT + 1);
+fn a_quote_is_kept_whole_and_shown_by_its_first_words() {
+    let long = "가".repeat(1000);
+    let form = QuoteForm::new(SpeakerForm::Owner, &long, 0);
+    assert_eq!(form.text, long);
+    assert_eq!(form.opening(), "가".repeat(SHOWN));
+}
+
+#[test]
+fn a_quote_an_earlier_dotori_cut_short_quotes_the_same_message() {
+    let long = format!("{} {}", "가".repeat(SHOWN - 1), "나".repeat(50));
+    let whole = QuoteForm::new(SpeakerForm::Dotori, &long, 5);
+    let cut = QuoteForm::new(
+        SpeakerForm::Dotori,
+        &format!("{}…", "가".repeat(SHOWN - 1)),
+        5,
+    );
+    assert!(whole.quotes_same(&cut));
+    assert!(!whole.quotes_same(&QuoteForm::new(SpeakerForm::Dotori, "가", 5)));
 }

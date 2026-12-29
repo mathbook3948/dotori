@@ -1,6 +1,7 @@
 import { TOPIC, type Line, type Quote } from "../link/link";
 
-export const QUOTE_KEPT = 300;
+export const QUOTE_KEPT = 20_000;
+export const QUOTE_SHOWN = 300;
 
 const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
 const END_SPACE = /\p{White_Space}+$/u;
@@ -34,6 +35,13 @@ export function quoteOf(line: Line): Quote {
   return { by, text, at: line.at, ...(saidIn === undefined ? {} : { saidIn }) };
 }
 
+export function openingOf(quote: Quote): string {
+  return [...quote.text.replace(/…$/u, "")]
+    .slice(0, QUOTE_SHOWN)
+    .join("")
+    .replace(END_SPACE, "");
+}
+
 export function quotedLine(
   lines: readonly Line[],
   quote: Quote,
@@ -41,7 +49,9 @@ export function quotedLine(
   return lines.findLast((line) => {
     const made = quoteOf(line);
     return (
-      made.by === quote.by && made.text === quote.text && made.at === quote.at
+      made.by === quote.by &&
+      made.at === quote.at &&
+      openingOf(made) === openingOf(quote)
     );
   });
 }

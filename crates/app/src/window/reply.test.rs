@@ -84,6 +84,11 @@ fn a_line_shown_here_of_another_topic_is_quoted_with_that_topic() {
         quote("다 됐어요", 7)
     );
     assert_eq!(quote_of(&from(ToWindow::Retried)), None);
+    let long = "긴 답 ".repeat(2_000);
+    assert_eq!(
+        quote_of(&from(reply(&long, 6))).map(|quote| quote.text),
+        Some(long.trim().to_owned())
+    );
 }
 
 #[test]

@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Line } from "../link/link";
-import { QUOTE_KEPT, quotable, quoteOf, quotedLine } from "./quote";
+import {
+  openingOf,
+  QUOTE_KEPT,
+  QUOTE_SHOWN,
+  quotable,
+  quoteOf,
+  quotedLine,
+} from "./quote";
 
 function line(id: string, text: string, at: number): Line {
   return {
@@ -15,7 +22,7 @@ function line(id: string, text: string, at: number): Line {
   };
 }
 
-test("a quote keeps the first words of a long line, as the PC does", () => {
+test("a very long line is cut where the PC cuts it", () => {
   const long = `${"가".repeat(QUOTE_KEPT - 1)} ${"나".repeat(10)}`;
   expect(quoteOf(line("1", `  ${long}  `, 3))).toEqual({
     by: "assistant",
@@ -25,6 +32,16 @@ test("a quote keeps the first words of a long line, as the PC does", () => {
   expect(quoteOf(line("1", " short ", 3)).text).toBe("short");
   expect(quoteOf(line("1", "\u0085a\u00a0b\u0085", 3)).text).toBe("a\u00a0b");
   expect(quoteOf(line("1", "\ufeffa\ufeff", 3)).text).toBe("\ufeffa\ufeff");
+});
+
+test("a long line is quoted whole, shown by its first words, and found by an old short quote", () => {
+  const long = `${"가".repeat(QUOTE_SHOWN - 1)} ${"나".repeat(50)}`;
+  const said = line("1", long, 5);
+  const whole = quoteOf(said);
+  expect(whole.text).toBe(long);
+  const cut = `${"가".repeat(QUOTE_SHOWN - 1)}…`;
+  expect(openingOf(whole)).toBe("가".repeat(QUOTE_SHOWN - 1));
+  expect(quotedLine([said], { ...whole, text: cut })?.id).toBe("1");
 });
 
 test("a quote finds the last line it was made from", () => {

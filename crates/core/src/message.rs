@@ -140,8 +140,9 @@ impl Content {
     }
 }
 
-/// An earlier message that new words answer: who said it, when, where, and how it began. Only its first
-/// [`Quote::KEPT`] characters are kept, enough to tell which message it was.
+/// An earlier message that new words answer: who said it, when, where, and its words. It is kept
+/// whole, since the conversation that answers it may not hold it, but for one longer than
+/// [`Quote::KEPT`] characters, which ends in an ellipsis there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
     by: Speaker,
@@ -159,7 +160,7 @@ pub enum Speaker {
 
 impl Quote {
     /// How many characters of the quoted words are kept.
-    pub const KEPT: usize = 300;
+    pub const KEPT: usize = 20_000;
 
     pub fn new(by: Speaker, text: &str, at: Option<SystemTime>) -> Self {
         let text = text.trim();

@@ -109,7 +109,7 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         .child(
             div()
                 .text_color(theme.muted)
-                .child(line(quote.text.clone())),
+                .child(line(quote.opening().to_owned())),
         )
 }
 
