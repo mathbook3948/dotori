@@ -5,6 +5,7 @@ export type Drawer = {
   readonly read: (name: string) => string | null;
   readonly write: (name: string, words: string) => void;
   readonly forget: (name: string) => void;
+  readonly clear?: () => void;
 };
 
 export type Shelf = {

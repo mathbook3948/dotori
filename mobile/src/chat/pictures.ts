@@ -1,7 +1,17 @@
+import { isImage } from "../attach/names";
 import type { SentFile } from "../link/link";
+import { tokens } from "../theme.gen";
 import type { Draft, Seen } from "./store";
 
 export const CLOSER = 2.5;
+
+export function shownWidth(ratio: number): number {
+  return Math.min(
+    tokens.size["attachment-sent-wide"],
+    Math.max(tokens.size.attachment, tokens.size["attachment-sent"] * ratio),
+  );
+}
+
 const BESIDE_FROM = 48;
 const LEAVE_FROM = 96;
 
@@ -61,7 +71,9 @@ export function seenAmong(
 ): readonly Seen[] {
   return files.flatMap((file) => {
     const uri = pictures.get(file.id);
-    return uri === undefined ? [] : [{ id: file.id, name: file.name, uri }];
+    return uri === undefined || !isImage(file.name)
+      ? []
+      : [{ id: file.id, name: file.name, uri }];
   });
 }
 

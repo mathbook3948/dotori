@@ -24,6 +24,7 @@ function testLink() {
     decide: () => false,
     retry: () => false,
     stopJob: () => false,
+    readFile: () => false,
     answerForm: () => false,
     watchScreen: () => false,
     nextFrame: () => false,

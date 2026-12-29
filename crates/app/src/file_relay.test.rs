@@ -259,3 +259,38 @@ fn a_name_is_read_from_a_path_of_any_system() {
     assert_eq!(name_in("/home/me/a.txt"), "a.txt");
     assert_eq!(name_in("a.txt"), "a.txt");
 }
+
+#[tokio::test]
+async fn a_phone_reads_a_sent_file_in_pieces_here_and_through_another_pc_and_nothing_else() {
+    let (a, b) = pair("phone").await;
+    let sent = b.folder.join("shot.png");
+    let other = b.folder.join("secret.txt");
+    std::fs::write(&sent, many_bytes()).expect("written");
+    std::fs::write(&other, b"key").expect("written");
+    say_with(&b, &sent).await;
+    let path = sent.to_string_lossy().into_owned();
+
+    for pc in [&b, &a] {
+        let mut whole = Vec::new();
+        loop {
+            let at = whole.len() as u64;
+            let piece = Arc::clone(&pc.relay)
+                .read(path.clone(), at)
+                .await
+                .expect("a piece");
+            assert_eq!(piece.size, many_bytes().len() as u64);
+            whole.extend(piece.bytes);
+            if whole.len() as u64 == piece.size {
+                break;
+            }
+        }
+        assert_eq!(whole, many_bytes());
+    }
+    assert_eq!(
+        Arc::clone(&b.relay)
+            .read(other.to_string_lossy().into_owned(), 0)
+            .await,
+        None,
+        "a file on this PC nobody sent stays unread"
+    );
+}

@@ -1,3 +1,4 @@
+import { sizeOf } from "../attach/names";
 import { inOrder } from "../arranging/order";
 import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
@@ -74,7 +75,11 @@ import {
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
   SAMPLE_FORM_LATER,
+  SAMPLE_FILES,
+  SAMPLE_FILES_ASK,
+  SAMPLE_FILES_TEXT,
   SAMPLE_GOT,
+  SAMPLE_CHART,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
   SAMPLE_LONG,
@@ -775,7 +780,10 @@ export function fakeLink(
           tell({ kind: "ask", ask: run.card });
           return;
         }
-        if (files.length > 0) {
+        if (text === SAMPLE_FILES_ASK) {
+          const said = SAMPLE_FILES_TEXT;
+          broadcast("assistant", said, plainBlocks(said), null, SAMPLE_FILES);
+        } else if (files.length > 0) {
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
@@ -1271,6 +1279,21 @@ export function fakeLink(
           );
           tell({ kind: "working", busy: false });
         }, REPLY_DELAY_MS);
+      }, REPLY_DELAY_MS);
+      return true;
+    },
+    readFile(path, at) {
+      const picture = path.endsWith(".png");
+      const data = picture ? SAMPLE_CHART : "JVBERi0xLjc=";
+      setTimeout(() => {
+        tell({
+          kind: "piece",
+          path,
+          at,
+          size: sizeOf(data),
+          modified: 1,
+          data,
+        });
       }, REPLY_DELAY_MS);
       return true;
     },

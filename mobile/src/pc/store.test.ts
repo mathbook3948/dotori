@@ -35,6 +35,10 @@ function testLink() {
       said.push(`stop:${id}`);
       return true;
     },
+    readFile(path, at) {
+      said.push(`read:${path}:${String(at)}`);
+      return true;
+    },
     answerForm(id) {
       said.push(`fill:${String(id)}`);
       return true;

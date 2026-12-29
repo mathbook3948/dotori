@@ -500,6 +500,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
+                Some(FromWindow::ReadFile { path, at }) => {
+                    if !on_this_pc && let Some(seeking) = hub.seeking.get() {
+                        sought::answer_piece(Arc::clone(seeking), path, at, own_out.clone());
+                    }
+                    continue;
+                }
                 Some(FromWindow::Watched { watched, topic }) => {
                     watching.set_watched(watched, topic);
                     continue;

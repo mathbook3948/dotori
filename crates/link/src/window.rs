@@ -126,6 +126,14 @@ pub enum FromWindow {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         whole: bool,
     },
+    /// Asks for the piece from byte `at` of the file a line names at `path`, as
+    /// [`ToWindow::FilePiece`]. It is for a window on another device, such as a phone, which
+    /// cannot open a path on a PC.
+    ReadFile {
+        path: String,
+        #[serde(default)]
+        at: u64,
+    },
     /// Whether the owner can see the conversation in this window now: it is in front and shows
     /// the conversation. Sent whenever it changes and again after each connect. It is not the
     /// owner's words to the agent.
@@ -1001,6 +1009,16 @@ pub enum ToWindow {
         at: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         elsewhere: bool,
+    },
+    /// The piece from byte `at` of the file a line names at `path`, whose whole size is `size`:
+    /// `data` in Base64, or nothing when the file is gone or its PC is off.
+    FilePiece {
+        path: String,
+        at: u64,
+        size: u64,
+        modified_ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
     },
     /// This PC took the message a window named `id`. Only that window gets it.
     Taken { id: String },

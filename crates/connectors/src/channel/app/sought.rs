@@ -4,6 +4,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use dotori_core::BoxFuture;
 use dotori_link::window::ToWindow;
 use tokio::sync::mpsc;
@@ -18,11 +20,23 @@ pub enum Sought {
     Gone,
 }
 
+/// A piece of a file, with what tells whether the next piece is of the same file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilePiece {
+    pub size: u64,
+    pub modified_ms: u64,
+    pub bytes: Vec<u8>,
+}
+
 /// Finds files that were sent in the conversation from any of the owner's PCs.
 pub trait Seeking: Send + Sync + 'static {
     /// Finds the file a line names at `path`, and brings it here when `whole` is set or it is
     /// small.
     fn seek(self: Arc<Self>, path: String, whole: bool) -> BoxFuture<'static, Sought>;
+
+    /// Reads a piece of the file a line names at `path` from byte `at`, or nothing when no
+    /// reachable PC has sent such a file.
+    fn read(self: Arc<Self>, path: String, at: u64) -> BoxFuture<'static, Option<FilePiece>>;
 }
 
 impl fmt::Debug for dyn Seeking {
@@ -48,6 +62,29 @@ pub(super) fn answer(
             path,
             at,
             elsewhere,
+        }) {
+            let _ = out.send(line);
+        }
+    });
+}
+
+pub(super) fn answer_piece(
+    seeking: Arc<dyn Seeking>,
+    path: String,
+    at: u64,
+    out: mpsc::UnboundedSender<String>,
+) {
+    tokio::spawn(async move {
+        let piece = seeking.read(path.clone(), at).await;
+        let (size, modified_ms) = piece
+            .as_ref()
+            .map_or((0, 0), |piece| (piece.size, piece.modified_ms));
+        if let Ok(line) = serde_json::to_string(&ToWindow::FilePiece {
+            path,
+            at,
+            size,
+            modified_ms,
+            data: piece.map(|piece| BASE64.encode(piece.bytes)),
         }) {
             let _ = out.send(line);
         }

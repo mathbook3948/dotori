@@ -366,6 +366,7 @@ export function connectionStore(
       decide: (id, ok) => current?.decide(id, ok) ?? false,
       retry: (topic) => current?.retry(topic) ?? false,
       stopJob: (id) => current?.stopJob(id) ?? false,
+      readFile: (path, at) => current?.readFile(path, at) ?? false,
       answerForm: (id, values) => current?.answerForm(id, values) ?? false,
       watchScreen: () => current?.watchScreen() ?? false,
       nextFrame: () => current?.nextFrame() ?? false,

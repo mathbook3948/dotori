@@ -1800,6 +1800,7 @@ pub use kept::ChangeConnector;
 pub use kept::Keeping;
 pub use screen::ScreenDoor;
 pub use serving::LINE_LONGEST;
+pub use sought::FilePiece;
 pub use sought::Seeking;
 pub use sought::Sought;
 
