@@ -8,6 +8,7 @@ use dotori_core::carried::carried;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
+use dotori_core::conversation::ThreadRef;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
@@ -27,7 +28,13 @@ use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
-const SAID: &str = "Queued for delivery. A failure arrives as a message of its own.";
+/// The thread may not be the one the model wrote, because the app can send words elsewhere.
+fn queued(thread: ThreadRef) -> String {
+    format!(
+        "Queued for delivery to thread {}. A failure arrives as a message of its own.",
+        thread.get()
+    )
+}
 const RESULT_ARRIVES: &str = "The result arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
 const NOTHING_NEW: &str = "Nothing new has happened.";
@@ -405,7 +412,7 @@ impl Builder {
                     done.push(Outcome {
                         id: id.clone(),
                         from: None,
-                        text: String::from(SAID),
+                        text: queued(*thread),
                         failed: false,
                     });
                     let mut input =

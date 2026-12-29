@@ -8,6 +8,8 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::tool::ToolCall;
+use dotori_core::tool::ToolCallId;
 
 use super::*;
 
@@ -103,6 +105,27 @@ fn an_answer_after_a_sub_session_goes_to_the_request_and_not_the_channels_own_wi
 #[test]
 fn an_answer_to_a_thread_the_channel_never_heard_from_goes_to_the_request() {
     let conversation = [heard(0, TOPIC, "req:t2:t1:2")];
+
+    assert_eq!(settled(&conversation, vec![says(1)]), [0]);
+}
+
+#[test]
+fn words_beside_a_call_stay_in_the_channel() {
+    let look = Action::UseTool(ToolCall {
+        id: ToolCallId::new("a"),
+        name: String::from("read_page"),
+        input: String::from("{}"),
+    });
+    for beside in [look, Action::Delegate(job())] {
+        let conversation = [heard(1, APP, "t1"), heard(0, TOPIC, "req:t2:t1:2")];
+
+        assert_eq!(settled(&conversation, vec![says(1), beside]), [1]);
+    }
+}
+
+#[test]
+fn an_open_request_gets_the_words_that_end_it_when_the_owner_spoke_last() {
+    let conversation = [heard(0, TOPIC, REQUEST), heard(1, APP, "t1")];
 
     assert_eq!(settled(&conversation, vec![says(1)]), [0]);
 }
