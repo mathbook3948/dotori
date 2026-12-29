@@ -71,6 +71,7 @@ mod memory_search;
 mod notices;
 mod os_files;
 mod outbound;
+mod own_work;
 mod past;
 mod pc_store;
 mod peers;

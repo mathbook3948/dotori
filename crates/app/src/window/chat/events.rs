@@ -178,6 +178,7 @@ impl ChatView {
             topic_add_focus: cx.focus_handle(),
             topic_input: cx.new(|cx| TextInput::new(words().chat.new_topic_name, cx)),
             hovered_topic: None,
+            topic_drag: None,
             topic_remove: None,
             pending_reveal: None,
             pending_found: None,
@@ -204,6 +205,7 @@ impl ChatView {
                 self.copied = None;
                 self.hovered = None;
                 self.hovered_topic = None;
+                self.topic_drag = None;
                 self.leaving.clear();
                 self.turned = None;
                 self.decided.clear();
@@ -245,6 +247,7 @@ impl ChatView {
                 self.busy = false;
                 self.working_shown = false;
                 self.hovered_topic = None;
+                self.topic_drag = None;
                 if self.reset_topic_adding(cx) || self.topic_remove.take().is_some() {
                     self.focus_composer = true;
                 }
@@ -308,6 +311,7 @@ impl ChatView {
             ToWindow::Topics {
                 list,
                 default_unread,
+                ..
             } => {
                 self.topics = list;
                 self.default_unread = default_unread;

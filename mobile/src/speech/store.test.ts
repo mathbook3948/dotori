@@ -54,6 +54,7 @@ function heard() {
     openTopic: () => false,
     addTopic: () => false,
     removeTopic: () => false,
+    arrangeTopics: () => false,
     close() {},
   };
   return { link, send: (event: LinkEvent) => receive?.(event) };
