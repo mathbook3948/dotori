@@ -388,3 +388,24 @@ fn connectors_listed_round_trips_with_all_item_kinds_and_notes() {
     let back: ToWindow = serde_json::from_value(value).expect("listed back");
     assert_eq!(back, listed);
 }
+
+#[test]
+fn an_unanswered_ask_travels_in_the_words_a_phone_reads() {
+    for (page, line) in [
+        (
+            AskedPage::Settings {
+                part: SettingsPart::General,
+            },
+            r#"{"kind":"unanswered","page":"settings","part":"general"}"#,
+        ),
+        (AskedPage::Vault, r#"{"kind":"unanswered","page":"vault"}"#),
+        (
+            AskedPage::Connectors,
+            r#"{"kind":"unanswered","page":"connectors"}"#,
+        ),
+    ] {
+        let said = ToWindow::Unanswered { page };
+        assert_eq!(serde_json::to_string(&said).expect("json"), line);
+        assert_eq!(serde_json::from_str::<ToWindow>(line).expect("read"), said);
+    }
+}

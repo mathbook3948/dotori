@@ -2240,3 +2240,22 @@ test("a kept conversation that cannot be read leaves the phone to start without 
   expect(await pairing.kept()).toEqual([HER_PC]);
   expect(pairing.recall()).toBeNull();
 });
+
+test("an ask the PC failed to answer names the page it was for, and one it does not know is passed over", () => {
+  const heard = (page: object) =>
+    heardEvent(JSON.stringify({ kind: "unanswered", ...page }), "1", read);
+  expect(heard({ page: "settings", part: "general" })).toEqual({
+    kind: "unanswered",
+    page: { page: "settings", part: "general" },
+  });
+  expect(heard({ page: "vault" })).toEqual({
+    kind: "unanswered",
+    page: { page: "vault" },
+  });
+  expect(heard({ page: "connectors" })).toEqual({
+    kind: "unanswered",
+    page: { page: "connectors" },
+  });
+  expect(heard({ page: "settings", part: "nope" })).toBeNull();
+  expect(heard({ page: "later" })).toBeNull();
+});

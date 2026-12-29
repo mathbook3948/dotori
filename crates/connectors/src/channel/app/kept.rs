@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use dotori_link::window::AskedPage;
 use dotori_link::window::ConnectorList;
 use dotori_link::window::FactPage;
 use dotori_link::window::Finds;
@@ -221,6 +222,35 @@ pub(super) enum Asked {
     },
 }
 
+impl Asked {
+    fn page(&self) -> Option<AskedPage> {
+        match self {
+            Self::Vault
+            | Self::ChangeSecret { .. }
+            | Self::ForgetSecret { .. }
+            | Self::ChangeSite { .. }
+            | Self::UnlinkSite { .. } => Some(AskedPage::Vault),
+            Self::Connectors
+            | Self::AddConnector(_)
+            | Self::ChangeConnector(_)
+            | Self::RemoveConnector { .. }
+            | Self::SetScriptConnectorAsk { .. }
+            | Self::RemoveScriptConnector { .. } => Some(AskedPage::Connectors),
+            Self::Glance
+            | Self::Routines
+            | Self::Turn { .. }
+            | Self::Remove { .. }
+            | Self::Skills
+            | Self::Skill { .. }
+            | Self::RemoveSkill { .. }
+            | Self::Memory { .. }
+            | Self::Fact { .. }
+            | Self::Usage { .. }
+            | Self::Past { .. } => None,
+        }
+    }
+}
+
 /// The search one window on another device runs. A search can take long, so it runs beside the
 /// line, and a new one ends the one before it.
 pub(super) struct Finding {
@@ -326,8 +356,9 @@ impl OpenParts {
         let sent = {
             let _turn = self.turn.lock().await;
             let sent = worked(keeping, page).await;
-            if let Some(page) = &sent {
-                send(&self.out, page);
+            match &sent {
+                Some(page) => send(&self.out, page),
+                None => unanswered(&self.out, AskedPage::Settings { part }),
             }
             sent
         };
@@ -495,6 +526,12 @@ async fn follow(
     }
 }
 
+fn unanswered(out: &mpsc::UnboundedSender<String>, page: AskedPage) {
+    if let Ok(line) = serde_json::to_string(&ToWindow::Unanswered { page }) {
+        let _ = out.send(line);
+    }
+}
+
 fn send(out: &mpsc::UnboundedSender<String>, page: &SettingsPage) {
     if let Ok(line) = serde_json::to_string(&ToWindow::SettingsShown { page: page.clone() }) {
         let _ = out.send(line);
@@ -517,6 +554,7 @@ pub(super) async fn answer(
     asked: Asked,
     out: &mpsc::UnboundedSender<String>,
 ) {
+    let page = asked.page();
     let keeping = Arc::clone(keeping);
     let said = tokio::task::spawn_blocking(move || match asked {
         Asked::Glance => ToWindow::Glanced {
@@ -597,9 +635,16 @@ pub(super) async fn answer(
         },
     })
     .await;
-    if let Ok(said) = said
-        && let Ok(line) = serde_json::to_string(&said)
-    {
-        let _ = out.send(line);
+    match said {
+        Ok(said) => {
+            if let Ok(line) = serde_json::to_string(&said) {
+                let _ = out.send(line);
+            }
+        }
+        Err(_) => {
+            if let Some(page) = page {
+                unanswered(out, page);
+            }
+        }
     }
 }

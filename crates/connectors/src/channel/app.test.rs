@@ -12,6 +12,7 @@ use dotori_link::hex;
 use dotori_link::notice::Preview;
 use dotori_link::notice::Pusher;
 use dotori_link::seal;
+use dotori_link::window::AskedPage;
 use dotori_link::window::Carried;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
@@ -2117,6 +2118,8 @@ async fn a_window_on_this_pc_does_not_watch_the_screen_through_dotori() {
     );
 }
 
+const BREAKS: &str = "breaks";
+
 struct Shelf {
     glance: Glance,
     routines: std::sync::Mutex<RoutineList>,
@@ -2304,6 +2307,7 @@ impl Keeping for Shelf {
         value: &str,
         _: Option<&str>,
     ) -> SettingsPage {
+        assert_ne!(row, BREAKS);
         SettingsPage {
             part,
             title: String::from("General"),
@@ -2362,7 +2366,8 @@ impl Keeping for Shelf {
         self.vault()
     }
 
-    fn forget_secret(&self, _: &str) -> dotori_link::window::VaultList {
+    fn forget_secret(&self, name: &str) -> dotori_link::window::VaultList {
+        assert_ne!(name, BREAKS);
         self.vault()
     }
 
@@ -2472,6 +2477,7 @@ impl Keeping for Shelf {
     }
 
     fn remove_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
+        assert_ne!(name, BREAKS);
         let mut list = self.connectors();
         list.items.retain(|item| match item {
             dotori_link::window::ConnectorItem::Mcp { name: kept, .. } => kept != name,
@@ -2794,6 +2800,53 @@ async fn a_phone_opens_a_settings_part_and_hears_it_again_after_a_change() {
 
     assert_eq!(page.part, SettingsPart::General);
     assert_eq!(page.rows[0].id, "assistant");
+}
+
+#[tokio::test]
+async fn a_phone_hears_which_ask_this_pc_failed_to_answer_and_the_next_one_is_answered() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    let part = SettingsPart::General;
+
+    assert!(window.say(&FromWindow::SetSetting {
+        part,
+        row: String::from(BREAKS),
+        value: String::new(),
+        was: None,
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Settings { part }
+        })
+    );
+    assert!(window.say(&FromWindow::Settings { part }));
+    assert!(matches!(
+        heard(&window).await,
+        Some(ToWindow::SettingsShown { .. })
+    ));
+
+    assert!(window.say(&FromWindow::ForgetSecret {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Vault
+        })
+    );
+    assert!(window.say(&FromWindow::RemoveConnector {
+        name: String::from(BREAKS),
+    }));
+    assert_eq!(
+        heard(&window).await,
+        Some(ToWindow::Unanswered {
+            page: AskedPage::Connectors
+        })
+    );
 }
 
 #[tokio::test]

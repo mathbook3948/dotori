@@ -386,6 +386,7 @@ impl ChatView {
             | ToWindow::SettingsShown { .. }
             | ToWindow::VaultListed { .. }
             | ToWindow::ConnectorsListed { .. }
+            | ToWindow::Unanswered { .. }
             | ToWindow::Persona { .. }
             | ToWindow::Pcs { .. }
             | ToWindow::JobNow { .. }
