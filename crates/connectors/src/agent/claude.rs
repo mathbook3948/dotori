@@ -19,6 +19,7 @@ use super::launch::tail;
 use super::steps;
 use super::wire::Ended;
 use super::wire::Stop;
+use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
 
@@ -76,7 +77,7 @@ impl Session {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let mut turn = Turn;
+        let mut turn = Turn::default();
         let content: Vec<Value> = prompt
             .iter()
             .map(|piece| match piece {
@@ -104,20 +105,28 @@ impl Session {
             }
             match message.get("type").and_then(Value::as_str) {
                 Some("control_request") => {
-                    answer(wire, &mut turn, asker, self, &message).await?;
+                    answer(wire, asker, self, &message).await?;
                 }
                 Some("result") => return result(&agent, &message, wire.stopping()),
-                Some("assistant") => heard(asker, &message),
+                Some("assistant") => turn.called(asker, &message),
+                Some("user") => turn.returned(&message),
                 _ => {}
             }
         }
     }
 }
 
-struct Turn;
+#[derive(Default)]
+struct Turn {
+    tools: Tools,
+}
 
 impl Stop for Turn {
-    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+    fn working(&self) -> bool {
+        self.tools.any()
+    }
+
+    async fn stuck<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -133,7 +142,6 @@ impl Stop for Turn {
 
 async fn answer<L, W>(
     wire: &mut Wire<L, W>,
-    turn: &mut Turn,
     asker: &dyn Asker,
     session: &Session,
     message: &Value,
@@ -150,15 +158,10 @@ where
         && request.get("server_name").and_then(Value::as_str) == Some(SERVER)
     {
         let body = request.get("message").unwrap_or(&Value::Null).to_string();
-        let reply = match wire.within(turn, server.answer(body.as_bytes())).await? {
-            Some(Some(reply)) => reply,
-            Some(None) => json!({ "jsonrpc": "2.0", "id": 0, "result": {} }),
-            None => json!({
-                "jsonrpc": "2.0",
-                "id": request.pointer("/message/id").cloned().unwrap_or_default(),
-                "error": { "code": -32000, "message": "The session ran out of time." },
-            }),
-        };
+        let reply = server
+            .answer(body.as_bytes())
+            .await
+            .unwrap_or_else(|| json!({ "jsonrpc": "2.0", "id": 0, "result": {} }));
         return wire
             .send(json!({
                 "type": "control_response",
@@ -196,13 +199,13 @@ where
             input: Some(input.clone()),
             paths: text("blocked_path").into_iter().collect(),
         };
-        wire.within(turn, asker.allow(ask)).await?
+        wire.owing(asker.allow(ask)).await?
     };
     let decision = match allowed {
         Some(true) => json!({ "behavior": "allow", "updatedInput": input }),
         Some(false) => json!({ "behavior": "deny", "message": "The owner declined." }),
         None => {
-            json!({ "behavior": "deny", "message": "The sub-session ran out of time.", "interrupt": true })
+            json!({ "behavior": "deny", "message": "The sub-session is being stopped.", "interrupt": true })
         }
     };
     wire.send(json!({
@@ -219,18 +222,30 @@ fn is_dotori_mcp_tool(tool: &str) -> bool {
         .is_some_and(|name| !name.is_empty())
 }
 
-fn heard(asker: &dyn Asker, message: &Value) {
-    let blocks = message
+fn blocks<'a>(message: &'a Value, kind: &'static str) -> impl Iterator<Item = &'a Value> {
+    message
         .pointer("/message/content")
-        .and_then(Value::as_array);
-    for block in blocks.into_iter().flatten() {
-        if block.get("type").and_then(Value::as_str) != Some("tool_use") {
-            continue;
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(move |block| block.get("type").and_then(Value::as_str) == Some(kind))
+}
+
+impl Turn {
+    fn called(&mut self, asker: &dyn Asker, message: &Value) {
+        for block in blocks(message, "tool_use") {
+            self.tools.started(block.get("id"));
+            let name = block.get("name").and_then(Value::as_str).unwrap_or("");
+            let input = block.get("input").unwrap_or(&Value::Null);
+            if let Some(step) = steps::of_claude(name, input) {
+                asker.step(step);
+            }
         }
-        let name = block.get("name").and_then(Value::as_str).unwrap_or("");
-        let input = block.get("input").unwrap_or(&Value::Null);
-        if let Some(step) = steps::of_claude(name, input) {
-            asker.step(step);
+    }
+
+    fn returned(&mut self, message: &Value) {
+        for block in blocks(message, "tool_result") {
+            self.tools.ended(block.get("tool_use_id"));
         }
     }
 }
@@ -244,7 +259,7 @@ fn result(agent: &str, message: &Value, stopping: bool) -> Result<String, Ended>
     let failed = message.get("is_error").and_then(Value::as_bool) == Some(true);
     let kind = message.get("subtype").and_then(Value::as_str);
     if stopping && (failed || text.is_empty()) {
-        return Err(Ended::Late);
+        return Err(Ended::Stuck);
     }
     if failed || !matches!(kind, Some("success") | None) {
         return Err(Ended::Failed(match (text, kind) {

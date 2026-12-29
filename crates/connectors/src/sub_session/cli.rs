@@ -25,12 +25,10 @@ use crate::agent::Opening;
 use crate::agent::PermissionAsk;
 use crate::agent::launch::Launch;
 use crate::agent::launch::protocol_model;
-use crate::agent::launch::tail;
 use crate::agent::launch::work_arguments;
 use crate::sandbox::Sandbox;
 
-/// Runs each sub-session as one run of a coding agent in `folder`: one non-interactive command,
-/// or one conversation over the agent's own protocol for an agent that has one.
+/// Runs each sub-session as one conversation with a coding agent over the agent's own protocol.
 pub struct CliRunner {
     pub agent: CodingAgent,
     pub program: PathBuf,
@@ -43,7 +41,9 @@ pub struct CliRunner {
     /// The sandbox the agent runs in where this PC has one, which hides dotori's folder.
     pub sandbox: Option<Arc<Sandbox>>,
     pub mcp: Option<Arc<dyn McpServer>>,
-    pub limit: Duration,
+    /// How long the agent may say nothing, with no tool of its own at work, before it is stuck
+    /// and ended. An agent at work runs for as long as it takes.
+    pub silence: Duration,
     /// Environment variables the coding agent must not see, such as tokens of servers only the
     /// main session may reach.
     pub hidden_env: Vec<String>,
@@ -84,13 +84,6 @@ impl CliRunner {
             .into());
         }
         let protocol = self.agent.protocol();
-        if spec.session.is_some() && protocol.is_none() {
-            return Ok(SubSessionOutcome::Failed(format!(
-                "{} cannot resume a previous session",
-                self.agent.program()
-            ))
-            .into());
-        }
         let folder = match working_folder(&self.private, spec.folder.as_deref()) {
             Ok(folder) => folder,
             Err(refused) => return Ok(SubSessionOutcome::Failed(refused).into()),
@@ -111,7 +104,7 @@ impl CliRunner {
         };
         let model = self.model.as_deref();
         let resume = spec.session.as_deref();
-        let mut arguments = work_arguments(
+        let arguments = work_arguments(
             self.agent,
             SUB_SESSION_SYSTEM,
             address.as_ref(),
@@ -119,10 +112,6 @@ impl CliRunner {
             resume,
             self.skip_permissions,
         );
-        if protocol.is_none() {
-            arguments.push(String::from("--"));
-            arguments.push(brief.clone());
-        }
         let mut running = Launch {
             agent: self.agent,
             program: &self.program,
@@ -136,9 +125,6 @@ impl CliRunner {
         }
         .start()
         .await?;
-        let Some(protocol) = protocol else {
-            return Ok(self.once(running.output(self.limit).await?).into());
-        };
         let Some((reader, writer)) = running.talk() else {
             return Ok(
                 SubSessionOutcome::Failed(String::from("the agent has no input or output")).into(),
@@ -163,10 +149,9 @@ impl CliRunner {
             },
             brief,
             asker: &asking,
-            limit: self.limit,
+            silence: self.silence,
         };
-        let answer = job.run(protocol, reader, writer).await;
-        let mut reply = job.reply(answer);
+        let mut reply = job.run(protocol, reader, writer).await;
         if let SubSessionOutcome::Failed(why) = reply.outcome {
             reply.outcome = SubSessionOutcome::Failed(running.failed(why).await);
         }
@@ -174,31 +159,6 @@ impl CliRunner {
             reply.session = None;
         }
         Ok(reply)
-    }
-
-    fn once(&self, output: std::process::Output) -> SubSessionOutcome {
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let shown = if stderr.trim().is_empty() {
-                stdout
-            } else {
-                stderr
-            };
-            return SubSessionOutcome::Failed(format!(
-                "{} ended with {}: {}",
-                self.agent.program(),
-                output.status,
-                tail(shown.trim())
-            ));
-        }
-        let text = String::from_utf8_lossy(&output.stdout);
-        let text = text.trim();
-        if text.is_empty() {
-            SubSessionOutcome::Failed(format!("{} gave no final answer", self.agent.program()))
-        } else {
-            SubSessionOutcome::Finished(text.to_owned())
-        }
     }
 }
 

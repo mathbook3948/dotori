@@ -19,8 +19,17 @@ use super::McpAddress;
 use super::Opening;
 use super::PermissionAsk;
 
-/// What a fake agent says back to each message it reads.
+/// What a fake agent says back to each message it reads, with a [`pause`] where it is silent and
+/// [`LEAVES`] where it ends.
 pub(crate) type Answer = Box<dyn FnMut(&Value) -> Vec<Value> + Send>;
+
+/// Has a fake agent say nothing for `minutes` before what it says next.
+pub(crate) fn pause(minutes: u64) -> Value {
+    Value::from(minutes)
+}
+
+/// Has a fake agent end.
+pub(crate) const LEAVES: Value = Value::Null;
 
 /// An approver that answers `allow` and keeps what it was asked.
 pub(crate) struct Recorded {
@@ -78,7 +87,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) approver: &'a dyn Asker,
     pub(crate) mcp: Option<&'a McpAddress>,
     pub(crate) model: Option<&'a str>,
-    pub(crate) limit: Duration,
+    pub(crate) silence: Duration,
 }
 
 /// Runs a conversation with a fake agent that answers with `answer`, and gives the outcome and
@@ -119,6 +128,7 @@ pub(crate) async fn talk_reply(
         Protocol::Acp => super::CodingAgent::Antigravity,
         Protocol::Claude => super::CodingAgent::ClaudeCode,
         Protocol::Codex => super::CodingAgent::Codex,
+        Protocol::Pi => super::CodingAgent::Pi,
     };
     talk_reply_as(kind, setup, resume, answer).await
 }
@@ -150,6 +160,13 @@ async fn talk_reply_with(
             let message: Value = serde_json::from_str(&line).expect("json");
             kept.lock().expect("unpoisoned").push(message.clone());
             for said in answer(&message) {
+                if said == LEAVES {
+                    return;
+                }
+                if let Some(minutes) = said.as_u64() {
+                    tokio::time::sleep(Duration::from_secs(minutes * 60)).await;
+                    continue;
+                }
                 let mut line = said.to_string();
                 line.push('\n');
                 if theirs_write.write_all(line.as_bytes()).await.is_err() {
@@ -173,12 +190,11 @@ async fn talk_reply_with(
         },
         brief: String::from("# Tidy\n\nTidy the folder."),
         asker: setup.approver,
-        limit: setup.limit,
+        silence: setup.silence,
     };
-    let answered = job
+    let reply = job
         .run(setup.protocol, BufReader::new(ours_read), ours_write)
         .await;
-    let reply = job.reply(answered);
     agent.abort();
     let heard = heard.lock().expect("unpoisoned").clone();
     (reply, heard)

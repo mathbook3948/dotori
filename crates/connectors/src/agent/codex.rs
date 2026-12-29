@@ -20,6 +20,7 @@ use super::steps;
 use super::wire::Ended;
 use super::wire::Listener;
 use super::wire::Stop;
+use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
 
@@ -189,7 +190,7 @@ impl Session {
             .and_then(Value::as_str)
             .map(str::to_owned);
         if wire.stopping() {
-            thread.late(wire).await?;
+            thread.stuck(wire).await?;
         }
         wire.serve(&mut thread).await?;
         let turn = thread.ended.take().unwrap_or_default();
@@ -201,7 +202,7 @@ impl Session {
                 .or_else(|| thread.last.take())
                 .map(|text| text.trim().to_owned())
                 .unwrap_or_default()),
-            Some("interrupted") if wire.stopping() => Err(Ended::Late),
+            Some("interrupted") if wire.stopping() => Err(Ended::Stuck),
             Some("failed") => {
                 let why = turn
                     .pointer("/error/message")
@@ -223,6 +224,7 @@ struct Thread<'a> {
     last: Option<String>,
     answer: Option<String>,
     ended: Option<Value>,
+    tools: Tools,
 }
 
 impl<'a> Thread<'a> {
@@ -235,6 +237,7 @@ impl<'a> Thread<'a> {
             last: None,
             answer: None,
             ended: None,
+            tools: Tools::default(),
         }
     }
 
@@ -248,13 +251,14 @@ impl<'a> Thread<'a> {
             } else {
                 self.last = Some(text);
             }
-        } else if kind.ends_with("ToolCall") || TOOLS.contains(&kind) {
+        } else if is_tool(kind) {
+            self.tools.ended(item.get("id"));
             self.last = None;
         }
     }
 
     async fn ask<L, W>(
-        &mut self,
+        &self,
         wire: &mut Wire<L, W>,
         ask: PermissionAsk,
     ) -> Result<Option<bool>, Ended>
@@ -262,8 +266,7 @@ impl<'a> Thread<'a> {
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let asker = self.asker;
-        wire.within(self, asker.allow(ask)).await
+        wire.owing(self.asker.allow(ask)).await
     }
 }
 
@@ -281,7 +284,15 @@ impl Listener for Thread<'_> {
             match method {
                 "item/completed" if ours => self.completed(&params["item"]),
                 "item/started" if ours => {
-                    if let Some(step) = steps::of_codex(&params["item"]) {
+                    let item = &params["item"];
+                    if item
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .is_some_and(is_tool)
+                    {
+                        self.tools.started(item.get("id"));
+                    }
+                    if let Some(step) = steps::of_codex(item) {
                         self.asker.step(step);
                     }
                 }
@@ -306,9 +317,7 @@ impl Listener for Thread<'_> {
                     },
                 })
                 .to_string();
-                let reply: Option<Option<Value>> =
-                    wire.within(self, server.answer(call.as_bytes())).await?;
-                tool_answer(reply.flatten())
+                tool_answer(server.answer(call.as_bytes()).await)
             }
             "item/commandExecution/requestApproval" => {
                 let ask = PermissionAsk {
@@ -407,8 +416,16 @@ impl Listener for Thread<'_> {
     }
 }
 
+fn is_tool(kind: &str) -> bool {
+    kind.ends_with("ToolCall") || TOOLS.contains(&kind)
+}
+
 impl Stop for Thread<'_> {
-    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+    fn working(&self) -> bool {
+        self.tools.any()
+    }
+
+    async fn stuck<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -417,7 +434,7 @@ impl Stop for Thread<'_> {
             return if self.id.is_some() {
                 Ok(())
             } else {
-                Err(Ended::Late)
+                Err(Ended::Stuck)
             };
         };
         wire.request(

@@ -1,6 +1,7 @@
 //! A JSON-RPC conversation with a coding agent over its standard input and output, one message a
-//! line, that winds down at a deadline when it has one.
+//! line, that ends an agent gone silent when it was told how long a silence to take.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -13,6 +14,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::time;
 use tokio::time::Instant;
 
+use super::Protocol;
+
+const LOOK_EVERY: Duration = Duration::from_secs(60);
 const WIND_DOWN: Duration = Duration::from_secs(5);
 const LINE_LIMIT: usize = 8 << 20;
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
@@ -22,7 +26,8 @@ pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
 /// Why a conversation ended early.
 pub(crate) enum Ended {
     Failed(String),
-    Late,
+    /// The agent said nothing for longer than it may, with no tool of its own at work.
+    Stuck,
 }
 
 impl From<String> for Ended {
@@ -37,11 +42,37 @@ pub(crate) struct Refused {
     pub(crate) message: String,
 }
 
-/// What asks the agent to stop once the deadline passed.
+/// The tool calls the agent started and has not ended, by the ids it gave them.
+#[derive(Debug, Default)]
+pub(crate) struct Tools(HashSet<String>);
+
+impl Tools {
+    pub(crate) fn started(&mut self, id: Option<&Value>) {
+        if let Some(id) = id.and_then(Value::as_str) {
+            self.0.insert(id.to_owned());
+        }
+    }
+
+    pub(crate) fn ended(&mut self, id: Option<&Value>) {
+        if let Some(id) = id.and_then(Value::as_str) {
+            self.0.remove(id);
+        }
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
+
+/// What tells an agent at work from a stuck one, and asks a stuck one to stop.
 pub(crate) trait Stop {
+    /// Whether a tool of the agent runs. A build or a test may say nothing for hours, and the
+    /// agent itself ends one that takes too long, so its silence then does not count.
+    fn working(&self) -> bool;
+
     /// Asks the agent to stop. The agent then has a little while to wind down before the
-    /// conversation ends as late.
-    async fn late<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
+    /// conversation ends as stuck.
+    async fn stuck<L, W>(&mut self, wire: &mut Wire<L, W>) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin;
@@ -67,10 +98,10 @@ pub(crate) struct Wire<L, W> {
     reader: L,
     line: Vec<u8>,
     writer: W,
-    tagged: bool,
+    protocol: Protocol,
     next: u64,
-    deadline: Option<Instant>,
-    stopping: bool,
+    silence: Option<Duration>,
+    stopping: Option<Instant>,
 }
 
 impl<L, W> Wire<L, W>
@@ -78,31 +109,32 @@ where
     L: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    /// A conversation with `agent` that reads `reader` and writes `writer` until `limit` passes,
-    /// or for as long as it lasts without one. A `tagged` one names its version in every message,
-    /// as JSON-RPC 2.0 asks.
+    /// A conversation with `agent` that reads `reader` and writes `writer` for as long as it
+    /// lasts. With a `silence`, an agent that says nothing for that long while no tool of its own
+    /// runs is stuck, and is asked to stop. The silence is counted in short looks, so the hours a
+    /// PC slept through count as one.
     pub(crate) fn new(
         agent: &str,
         reader: L,
         writer: W,
-        tagged: bool,
-        limit: Option<Duration>,
+        protocol: Protocol,
+        silence: Option<Duration>,
     ) -> Self {
         Self {
             agent: agent.to_owned(),
             reader,
             line: Vec::new(),
             writer,
-            tagged,
+            protocol,
             next: 0,
-            deadline: limit.map(|limit| Instant::now() + limit),
-            stopping: false,
+            silence,
+            stopping: None,
         }
     }
 
-    /// Whether the deadline passed and the agent was asked to stop.
+    /// Whether the agent was stuck and asked to stop.
     pub(crate) fn stopping(&self) -> bool {
-        self.stopping
+        self.stopping.is_some()
     }
 
     /// Sends a request and waits for its answer, handing everything else the agent says to
@@ -149,21 +181,19 @@ where
         Ok(())
     }
 
-    /// Waits for `asked`, or for the deadline, when it asks the agent to stop and gives `None`.
-    pub(crate) async fn within<T>(
+    /// Waits for `answer`, which the agent waits for too, for as long as it takes. Gives `None`
+    /// when the agent was already asked to stop, and fails once the agent ended.
+    pub(crate) async fn owing<T>(
         &mut self,
-        listener: &mut impl Stop,
-        asked: impl Future<Output = T>,
+        answer: impl Future<Output = T>,
     ) -> Result<Option<T>, Ended> {
-        if self.stopping {
+        if self.stopping() {
             return Ok(None);
         }
         tokio::select! {
-            answer = asked => Ok(Some(answer)),
-            () = passed(self.deadline) => {
-                self.give_notice(listener).await?;
-                Ok(None)
-            }
+            biased;
+            answer = answer => Ok(Some(answer)),
+            () = gone(&mut self.reader) => Err(self.gone()),
         }
     }
 
@@ -202,28 +232,41 @@ where
         .await
     }
 
-    /// The next message from the agent, asking it to stop through `listener` once the deadline
-    /// passed.
+    /// The next message from the agent, asking it to stop through `listener` once it is stuck.
     pub(crate) async fn receive(&mut self, listener: &mut impl Stop) -> Result<Value, Ended> {
+        let mut silent = Duration::ZERO;
         loop {
+            let allowed = self
+                .silence
+                .filter(|_| !self.stopping() && !listener.working());
+            let look = allowed.map(|allowed| LOOK_EVERY.min(allowed.saturating_sub(silent)));
             let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
             let read = tokio::select! {
                 read = read_capped(&mut self.reader, &mut self.line, room) => read,
-                () = passed(self.deadline) => {
-                    self.give_notice(listener).await?;
+                () = passed(self.stopping) => return Err(Ended::Stuck),
+                () = elapsed(look) => {
+                    silent += look.unwrap_or_default();
+                    if allowed.is_some_and(|allowed| silent >= allowed) {
+                        self.stopping = Some(Instant::now() + WIND_DOWN);
+                        listener.stuck(self).await?;
+                    }
                     continue;
                 }
             };
+            silent = Duration::ZERO;
             let agent = &self.agent;
             let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
             if self.line.last() != Some(&b'\n') {
                 if read == 0 {
-                    return Err(Ended::Failed(format!("{agent} ended before it answered")));
+                    return Err(self.gone());
                 }
                 if self.line.len() > LINE_LIMIT {
-                    return Err(Ended::Failed(format!(
-                        "{agent} sent a message over {LINE_LIMIT} bytes"
-                    )));
+                    if self.protocol != Protocol::Pi {
+                        return Err(Ended::Failed(format!(
+                            "{agent} sent a message over {LINE_LIMIT} bytes"
+                        )));
+                    }
+                    self.line.clear();
                 }
                 continue;
             }
@@ -234,18 +277,16 @@ where
         }
     }
 
-    async fn give_notice(&mut self, listener: &mut impl Stop) -> Result<(), Ended> {
-        if self.stopping {
-            return Err(Ended::Late);
+    fn gone(&self) -> Ended {
+        if self.stopping() {
+            return Ended::Stuck;
         }
-        self.stopping = true;
-        self.deadline = Some(Instant::now() + WIND_DOWN);
-        listener.late(self).await
+        Ended::Failed(format!("{} ended before it answered", self.agent))
     }
 
     /// Sends one message as it is.
     pub(crate) async fn send(&mut self, mut message: Value) -> Result<(), Ended> {
-        if self.tagged {
+        if self.protocol == Protocol::Acp {
             message["jsonrpc"] = json!("2.0");
         }
         let mut line = message.to_string();
@@ -280,9 +321,29 @@ async fn passed(deadline: Option<Instant>) {
     }
 }
 
+async fn elapsed(look: Option<Duration>) {
+    match look {
+        Some(look) => time::sleep(look).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn gone<L>(reader: &mut L)
+where
+    L: AsyncBufRead + Unpin,
+{
+    if reader.fill_buf().await.is_ok_and(|said| !said.is_empty()) {
+        std::future::pending::<()>().await;
+    }
+}
+
 async fn read_capped<L>(reader: &mut L, line: &mut Vec<u8>, room: u64) -> std::io::Result<usize>
 where
     L: AsyncBufRead + Unpin,
 {
     reader.take(room).read_until(b'\n', line).await
 }
+
+#[cfg(test)]
+#[path = "wire.test.rs"]
+mod tests;

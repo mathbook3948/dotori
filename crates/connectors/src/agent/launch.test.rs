@@ -25,6 +25,10 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
     let at = |flag: &str| arguments.iter().position(|argument| argument == flag);
     let mode = at("--permission-mode").expect("a mode");
     assert_eq!(arguments[mode + 1], "auto");
+    assert!(
+        at("--include-partial-messages").is_some(),
+        "Claude Code tells of an answer as it comes, so a long one is not taken for silence"
+    );
     let prompts = at("--permission-prompt-tool").expect("permission prompts");
     assert_eq!(arguments[prompts + 1], "stdio");
     let input = at("--input-format").expect("an input format");
@@ -74,13 +78,13 @@ fn claude_passes_resume_when_continuing_a_session() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn claude_waits_for_dotoris_tools_instead_of_moving_them_to_the_background() {
+async fn claude_waits_for_dotoris_tools_and_long_commands_in_the_foreground() {
     let folder = chat_folder("waits");
     std::fs::create_dir_all(&folder).expect("made");
     let script = folder.join("fake-claude");
     dotori_testing::program(
         &script,
-        "#!/bin/sh\nprintf '%s' \"$CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS\"\n",
+        "#!/bin/sh\nprintf '%s %s' \"$CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS\" \"$BASH_MAX_TIMEOUT_MS\"\n",
     );
     let said = |agent: CodingAgent| {
         let launch = Launch {
@@ -95,18 +99,15 @@ async fn claude_waits_for_dotoris_tools_instead_of_moving_them_to_the_background
             env: Vec::new(),
         };
         async move {
-            let output = launch
-                .start()
-                .await
-                .expect("started")
-                .output(Duration::from_secs(10))
-                .await
-                .expect("ran");
-            String::from_utf8(output.stdout).expect("text")
+            let mut running = launch.start().await.expect("started");
+            let (mut reader, _writer) = running.talk().expect("an output");
+            let mut said = String::new();
+            reader.read_to_string(&mut said).await.expect("text");
+            said
         }
     };
-    assert_eq!(said(CodingAgent::ClaudeCode).await, "0");
-    assert_eq!(said(CodingAgent::Pi).await, "");
+    assert_eq!(said(CodingAgent::ClaudeCode).await, "0 86400000");
+    assert_eq!(said(CodingAgent::Pi).await, " ");
     let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
@@ -219,9 +220,9 @@ fn antigravity_has_no_folder_of_its_own_to_point_at() {
 }
 
 #[test]
-fn pi_prints_one_shot_with_dotoris_instructions() {
+fn pi_serves_its_rpc_mode_with_dotoris_instructions() {
     let arguments = work_arguments(CodingAgent::Pi, SYSTEM, None, None, None, false);
-    assert!(arguments.contains(&String::from("--print")));
+    assert_eq!(arguments[..2], ["--mode", "rpc"]);
     assert!(arguments.contains(&String::from("--no-session")));
     assert!(arguments.contains(&String::from("--no-approve")));
     let at = arguments

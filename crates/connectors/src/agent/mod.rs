@@ -1,5 +1,5 @@
 //! Coding agents dotori talks to over their own protocols: Claude Code's stream-json, Codex's
-//! app-server, and the Agent Client Protocol. Sub-sessions hand one brief to a session here.
+//! app-server, Pi's RPC mode, and the Agent Client Protocol. Sub-sessions hand one brief to a session here.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -23,6 +23,7 @@ mod claude;
 mod codex;
 #[cfg(test)]
 pub(crate) mod fake;
+mod pi;
 mod steps;
 mod wire;
 
@@ -86,13 +87,13 @@ impl CodingAgent {
         }
     }
 
-    /// The protocol the agent is talked to over, or `None` for one that only runs once.
-    pub(crate) fn protocol(self) -> Option<Protocol> {
+    /// The protocol the agent is talked to over.
+    pub(crate) fn protocol(self) -> Protocol {
         match self {
-            Self::ClaudeCode => Some(Protocol::Claude),
-            Self::Codex => Some(Protocol::Codex),
-            Self::OpenCode | Self::Gemini | Self::Antigravity => Some(Protocol::Acp),
-            Self::Pi => None,
+            Self::ClaudeCode => Protocol::Claude,
+            Self::Codex => Protocol::Codex,
+            Self::OpenCode | Self::Gemini | Self::Antigravity => Protocol::Acp,
+            Self::Pi => Protocol::Pi,
         }
     }
 
@@ -110,6 +111,7 @@ pub(crate) enum Protocol {
     Acp,
     Claude,
     Codex,
+    Pi,
 }
 
 /// What a coding agent asks leave to do, as the agent words it.
@@ -181,6 +183,7 @@ pub(crate) enum Session {
     Acp(acp::Session),
     Claude(claude::Session),
     Codex(codex::Session),
+    Pi(pi::Session),
 }
 
 impl Session {
@@ -198,6 +201,7 @@ impl Session {
             Protocol::Acp => Self::Acp(acp::Session::open(wire, opening, asker).await?),
             Protocol::Claude => Self::Claude(claude::Session::open(wire, opening).await?),
             Protocol::Codex => Self::Codex(codex::Session::open(wire, opening, asker).await?),
+            Protocol::Pi => Self::Pi(pi::Session::open(opening)?),
         })
     }
 
@@ -206,6 +210,7 @@ impl Session {
             Self::Acp(session) => session.id(),
             Self::Claude(session) => session.id(),
             Self::Codex(session) => session.id(),
+            Self::Pi(_) => None,
         }
     }
 
@@ -225,56 +230,68 @@ impl Session {
             Self::Acp(session) => session.prompt(wire, prompt, asker).await,
             Self::Claude(session) => session.prompt(wire, prompt, asker).await,
             Self::Codex(session) => session.prompt(wire, prompt, asker).await,
+            Self::Pi(session) => session.prompt(wire, prompt).await,
         }
     }
 }
 
-/// One brief handed to an agent, answered within a time limit.
+/// One brief handed to an agent, which may work on it for as long as it takes.
 pub(crate) struct Job<'a> {
     pub(crate) opening: Opening<'a>,
     pub(crate) brief: String,
     pub(crate) asker: &'a dyn Asker,
-    pub(crate) limit: Duration,
+    /// How long the agent may say nothing, with no tool of its own at work, before it is stuck.
+    pub(crate) silence: Duration,
 }
 
 impl Job<'_> {
     /// Opens a session over `protocol` with the agent that reads `writer` and writes `reader`,
-    /// hands it the brief, and gives its answer along with the agent's session id if one was seen.
+    /// hands it the brief, and gives its answer. A session that finished or got stuck can be
+    /// resumed, so its id comes along when the agent gave one.
     pub(crate) async fn run<R, W>(
         &self,
         protocol: Protocol,
         reader: R,
         writer: W,
-    ) -> Result<(String, Option<String>), Ended>
+    ) -> SubSessionReply
     where
         R: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
     {
-        let tagged = protocol == Protocol::Acp;
         let agent = self.opening.agent.program();
-        let mut wire = Wire::new(agent, reader, writer, tagged, Some(self.limit));
-        let mut session = Session::open(protocol, &mut wire, &self.opening, self.asker).await?;
+        let mut wire = Wire::new(agent, reader, writer, protocol, Some(self.silence));
+        let mut session = match Session::open(protocol, &mut wire, &self.opening, self.asker).await
+        {
+            Ok(session) => session,
+            Err(ended) => return SubSessionOutcome::Failed(self.why(ended)).into(),
+        };
         let brief = [Piece::Text(self.brief.clone())];
-        let answer = session.prompt(&mut wire, &brief, self.asker).await?;
-        if answer.is_empty() {
-            return Err(Ended::Failed(format!("{agent} gave no final answer")));
+        let answer = session.prompt(&mut wire, &brief, self.asker).await;
+        let id = || session.id().map(str::to_owned);
+        match answer {
+            Ok(text) if text.is_empty() => {
+                SubSessionOutcome::Failed(format!("{agent} gave no final answer")).into()
+            }
+            Ok(text) => SubSessionReply {
+                outcome: SubSessionOutcome::Finished(text),
+                session: id(),
+            },
+            Err(ended) => SubSessionReply {
+                session: matches!(ended, Ended::Stuck).then(id).flatten(),
+                outcome: SubSessionOutcome::Failed(self.why(ended)),
+            },
         }
-        Ok((answer, session.id().map(str::to_owned)))
     }
 
-    /// The outcome and resumable session id of a run that gave `answer`.
-    pub(crate) fn reply(&self, answer: Result<(String, Option<String>), Ended>) -> SubSessionReply {
-        match answer {
-            Ok((text, session)) => SubSessionReply {
-                outcome: SubSessionOutcome::Finished(text),
-                session,
-            },
-            Err(Ended::Failed(why)) => SubSessionOutcome::Failed(why).into(),
-            Err(Ended::Late) => SubSessionOutcome::Failed(format!(
-                "the sub-session did not finish in {:?}",
-                self.limit
-            ))
-            .into(),
+    fn why(&self, ended: Ended) -> String {
+        match ended {
+            Ended::Failed(why) => why,
+            Ended::Stuck => format!(
+                "{} got stuck: it said nothing for {} minutes while no tool of its own ran, so \
+                 dotori ended it. What it did until then stands",
+                self.opening.agent.program(),
+                self.silence.as_secs() / 60
+            ),
         }
     }
 }

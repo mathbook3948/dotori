@@ -43,6 +43,7 @@ fn fake(protocol: Protocol, mut answer: Answer) -> (Live, Arc<Mutex<Vec<Value>>>
         Protocol::Claude => CodingAgent::ClaudeCode,
         Protocol::Codex => CodingAgent::Codex,
         Protocol::Acp => CodingAgent::Gemini,
+        Protocol::Pi => CodingAgent::Pi,
     };
     let opened = Opened {
         files: None,

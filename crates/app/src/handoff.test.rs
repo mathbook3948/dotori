@@ -400,7 +400,7 @@ async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() 
         },
         sandbox: None,
         mcp: None,
-        limit: Duration::from_secs(60),
+        silence: Duration::from_secs(60),
         hidden_env: Vec::new(),
         approver: Arc::new(Allow),
         steps: Arc::new(()),

@@ -20,7 +20,7 @@ use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::tools;
 
-const SUB_SESSION_LIMIT: Duration = Duration::from_secs(60 * 60);
+const STUCK_AFTER: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug)]
 struct Provider {
@@ -88,7 +88,7 @@ impl Providers {
                 .shared
                 .clone()
                 .map(|shared| shared as Arc<dyn McpServer>),
-            limit: SUB_SESSION_LIMIT,
+            silence: STUCK_AFTER,
             hidden_env: self.hidden_env.clone(),
             approver: Arc::clone(&self.approver),
             steps: self.delegated.steps(&spec),
