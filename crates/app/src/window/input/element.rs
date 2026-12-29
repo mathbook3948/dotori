@@ -41,7 +41,6 @@ pub(super) struct TextElement {
     pub(super) input: Entity<TextInput>,
 }
 
-#[derive(Clone)]
 pub(super) struct Shaped {
     pub(super) lines: Vec<WrappedLine>,
     pub(super) starts: Vec<usize>,
@@ -165,14 +164,6 @@ pub(super) struct PrepaintState {
     selection: Vec<PaintQuad>,
     shift: Pixels,
     cut: Option<Shaped>,
-}
-
-impl IntoElement for TextElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for TextElement {

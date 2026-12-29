@@ -112,7 +112,7 @@ fn escape_turns_the_modal_down(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         window.activate_window();
         let focus = view.read(cx).modal.focus_handle();
-        window.focus(&focus);
+        window.focus(&focus, cx);
     });
     cx.run_until_parked();
 
@@ -129,7 +129,7 @@ fn tab_stays_on_the_modal_buttons(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         window.activate_window();
         let focus = view.read(cx).modal.focus_handle();
-        window.focus(&focus);
+        window.focus(&focus, cx);
     });
     cx.run_until_parked();
 

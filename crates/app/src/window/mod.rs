@@ -61,7 +61,6 @@ use std::time::Duration;
 use gpui::AnyWindowHandle;
 use gpui::App;
 use gpui::AppContext;
-use gpui::Application;
 use gpui::BorrowAppContext;
 use gpui::Bounds;
 use gpui::Entity;
@@ -69,6 +68,7 @@ use gpui::Focusable;
 use gpui::Global;
 use gpui::KeyBinding;
 use gpui::SharedString;
+use gpui::Task;
 use gpui::TitlebarOptions;
 use gpui::Window;
 use gpui::WindowBackgroundAppearance;
@@ -186,33 +186,31 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
     identity::choose(Identity::read(&settings_path));
     let failed = Rc::new(RefCell::new(None));
     let failure = Rc::clone(&failed);
-    let application = Application::new().with_assets(Assets);
+    let application = gpui_platform::application().with_assets(Assets);
     let reopening = home.clone();
     application.on_reopen(move |cx| {
-        show(reopened(&reopening), cx);
+        show(reopened(&reopening), cx).detach();
     });
     application.run(move |cx: &mut App| {
-        let failed = failure;
         app_icon::show_in_dock();
         let fonts = FONT_FILES.iter().map(|file| Cow::Borrowed(*file)).collect();
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             eprintln!("dotori: the windows write in the system font: {error}");
         }
-        cx.bind_keys(input::bindings());
-        cx.bind_keys(chat::bindings());
+        cx.bind_keys(input::bindings(cx));
+        cx.bind_keys(chat::bindings(cx));
         focus::install(cx);
         password::install(cx);
-        cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
-        cx.set_global(Windows::new(home, app_icon::show_on, Dial::DAEMON));
-        if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
-            *failed.borrow_mut() = Some(error);
-            cx.quit();
-            return;
-        }
+        cx.bind_keys([
+            KeyBinding::load("secondary-q", Box::new(Quit), None, false, None, cx)
+                .expect("a key spelled right"),
+        ]);
+        cx.set_global(Windows::new(home, app_icon::show_on, Dial::DAEMON, failure));
+        show(which, cx).detach();
         cx.spawn(async move |cx| {
             while let Some(ask) = asks.recv().await {
                 let which = ask.which;
-                let shown = cx.update(|cx| show(which, cx)).unwrap_or(Shown::Closing);
+                let shown = cx.update(|cx| show(which, cx)).await;
                 ask.answer(shown);
             }
         })
@@ -225,7 +223,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         .detach();
         follow_look(settings_path.clone(), seen, cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if closed(cx) {
                 cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
             }
@@ -248,17 +246,11 @@ fn reopened(home: &Home) -> Which {
 
 /// Shows the window of `which` in this process: brings it to the front if it is open, or else
 /// opens it. Once the last window has closed the process is ending, and it opens none.
-pub(crate) fn show(which: Which, cx: &mut App) -> Shown {
+pub(crate) fn show(which: Which, cx: &mut App) -> Task<Shown> {
     if !cx.has_global::<Windows>() {
-        return Shown::Failed;
+        return Task::ready(Shown::Failed);
     }
-    match cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
-        Ok(shown) => shown,
-        Err(error) => {
-            eprintln!("dotori: cannot open a window: {error}");
-            Shown::Failed
-        }
-    }
+    cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx))
 }
 
 fn closed(cx: &mut App) -> bool {
@@ -301,6 +293,8 @@ impl Dial {
 struct Windows {
     home: Home,
     open: HashMap<Kind, AnyWindowHandle>,
+    opening: HashMap<Kind, Which>,
+    failure: Rc<RefCell<Option<String>>>,
     dress: fn(&Window),
     dial: Dial,
     closing: bool,
@@ -311,11 +305,18 @@ struct Windows {
 impl Global for Windows {}
 
 impl Windows {
-    fn new(home: Home, dress: fn(&Window), dial: Dial) -> Self {
+    fn new(
+        home: Home,
+        dress: fn(&Window),
+        dial: Dial,
+        failure: Rc<RefCell<Option<String>>>,
+    ) -> Self {
         Self {
             places: Places::new(PcStore::new(&home)),
             home,
             open: HashMap::new(),
+            opening: HashMap::new(),
+            failure,
             dress,
             dial,
             closing: false,
@@ -332,17 +333,46 @@ impl Windows {
             }
             open
         });
-        self.closing = left.is_empty();
+        self.closing = left.is_empty() && self.opening.is_empty();
         self.closing
     }
 
-    fn show(&mut self, which: Which, cx: &mut App) -> Result<Shown, String> {
+    fn has(&self, kind: Kind) -> bool {
+        self.open.contains_key(&kind) || self.opening.contains_key(&kind)
+    }
+
+    fn show(&mut self, which: Which, cx: &mut App) -> Task<Shown> {
         if self.closing {
-            return Ok(Shown::Closing);
+            return Task::ready(Shown::Closing);
         }
         let unseen = std::env::var_os(UNSEEN_VARIABLE).is_some();
         let kind = which.window();
-        let raised = self.open.get(&kind).is_some_and(|handle| {
+        if self.raise(which, unseen, cx) {
+            return Task::ready(Shown::Yes);
+        }
+        if let Some(wanted) = self.opening.get_mut(&kind) {
+            if which == Which::Settings {
+                *wanted = which;
+            }
+            return Task::ready(Shown::Yes);
+        }
+        let opening = match self.open_window(which, unseen, cx) {
+            Ok(opening) => opening,
+            Err(error) => return Task::ready(self.failed(error, cx)),
+        };
+        self.opening.insert(kind, which);
+        cx.spawn(async move |cx| {
+            let opened = opening.await;
+            cx.update(|cx| {
+                cx.update_global(|windows: &mut Windows, cx| {
+                    windows.opened(which, unseen, opened, cx)
+                })
+            })
+        })
+    }
+
+    fn raise(&self, which: Which, unseen: bool, cx: &mut App) -> bool {
+        self.open.get(&which.window()).is_some_and(|handle| {
             handle
                 .update(cx, |root, window, cx| {
                     if which == Which::Settings
@@ -356,11 +386,22 @@ impl Windows {
                     }
                 })
                 .is_ok()
-        });
-        if raised {
-            return Ok(Shown::Yes);
-        }
-        let handle = self.open_window(which, unseen, cx)?;
+        })
+    }
+
+    fn opened(
+        &mut self,
+        which: Which,
+        unseen: bool,
+        opened: gpui::Result<AnyWindowHandle>,
+        cx: &mut App,
+    ) -> Shown {
+        let kind = which.window();
+        let wanted = self.opening.remove(&kind).unwrap_or(which);
+        let handle = match opened {
+            Ok(handle) => handle,
+            Err(error) => return self.failed(error.to_string(), cx),
+        };
         if !unseen && let Ok(bounds) = handle.update(cx, |_, window, _| window.window_bounds()) {
             self.places.opened(kind, bounds);
         }
@@ -368,7 +409,19 @@ impl Windows {
         if !unseen {
             cx.activate(true);
         }
-        Ok(Shown::Yes)
+        if wanted != which {
+            self.raise(wanted, unseen, cx);
+        }
+        Shown::Yes
+    }
+
+    fn failed(&mut self, error: String, cx: &mut App) -> Shown {
+        eprintln!("dotori: cannot open a window: {error}");
+        if cx.windows().is_empty() && self.opening.is_empty() {
+            *self.failure.borrow_mut() = Some(error);
+            cx.quit();
+        }
+        Shown::Failed
     }
 
     fn open_window(
@@ -376,7 +429,7 @@ impl Windows {
         which: Which,
         unseen: bool,
         cx: &mut App,
-    ) -> Result<AnyWindowHandle, String> {
+    ) -> Result<Task<gpui::Result<AnyWindowHandle>>, String> {
         let home = self.home.clone();
         let dress = self.dress;
         let dial = self.dial;
@@ -415,24 +468,25 @@ impl Windows {
             app_id: Some(String::from("dotori")),
             ..WindowOptions::default()
         };
-        let opened = match kind {
-            Kind::Chat => cx
-                .open_window(options, |window, cx| {
+        Ok(match kind {
+            Kind::Chat => {
+                let opening = cx.open_window(options, move |window, cx| {
                     let view = cx.new(|cx| {
                         let link = (dial.link)(home.clone());
                         let screen = (dial.screen)(home.clone());
                         chat_view(home, link, screen, which == Which::Settings, window, cx)
                     });
-                    window.focus(&view.read(cx).focus_handle(cx));
+                    window.focus(&view.read(cx).focus_handle(cx), cx);
                     follow_place(kind, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
-                })
-                .map(AnyWindowHandle::from),
+                });
+                cx.spawn(async move |_| opening.await.map(AnyWindowHandle::from))
+            }
             Kind::Onboarding => {
                 let settings = crate::settings::Settings::load(&home.settings())?;
                 let home_lock = home.lock();
-                cx.open_window(options, |window, cx| {
+                let opening = cx.open_window(options, move |window, cx| {
                     let view = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                             .detach();
@@ -443,18 +497,18 @@ impl Windows {
                         let _ = closing.update(cx, |view, cx| view.save_on_close(cx));
                         true
                     });
-                    window.focus(&view.read(cx).focus_handle(cx));
+                    window.focus(&view.read(cx).focus_handle(cx), cx);
                     follow_place(kind, unseen, maximized, &view, window, cx);
                     dress(window);
                     view
-                })
-                .map(|handle| {
-                    close_with_dotori(home_lock, handle, cx);
-                    AnyWindowHandle::from(handle)
+                });
+                cx.spawn(async move |cx| {
+                    let handle = opening.await?;
+                    cx.update(|cx| close_with_dotori(home_lock, handle, cx));
+                    Ok(AnyWindowHandle::from(handle))
                 })
             }
-        };
-        opened.map_err(|error| error.to_string())
+        })
     }
 }
 
@@ -480,8 +534,8 @@ pub(crate) fn turn_to_chat(window: &mut Window, cx: &mut App) {
         window.remove_window();
         return;
     }
-    if cx.global::<Windows>().open.contains_key(&Kind::Chat) {
-        show(Which::Chat, cx);
+    if cx.global::<Windows>().has(Kind::Chat) {
+        show(Which::Chat, cx).detach();
         window.remove_window();
         return;
     }
@@ -503,7 +557,7 @@ fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App
         if windows.open.get(&Kind::Onboarding) != Some(&handle) {
             return None;
         }
-        if windows.open.contains_key(&Kind::Chat) {
+        if windows.has(Kind::Chat) {
             return Some(false);
         }
         windows.open.remove(&Kind::Onboarding);
@@ -513,7 +567,7 @@ fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App
     match swap {
         None => return,
         Some(false) => {
-            show(Which::Chat, cx);
+            show(Which::Chat, cx).detach();
             window.remove_window();
             return;
         }
@@ -529,7 +583,7 @@ fn swap_to_chat(reached: (Link, link::Update), window: &mut Window, cx: &mut App
         view
     });
     window.set_window_title(&identity::name());
-    window.focus(&view.read(cx).focus_handle(cx));
+    window.focus(&view.read(cx).focus_handle(cx), cx);
     let bounds = window.window_bounds();
     cx.update_global(|windows: &mut Windows, _| {
         windows.places.moved(Kind::Chat, bounds);
@@ -573,7 +627,7 @@ fn moved(which: Kind, bounds: WindowBounds, cx: &mut App) {
     if settle {
         cx.spawn(async |cx| {
             cx.background_executor().timer(PLACE_SETTLES).await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 cx.update_global(|windows: &mut Windows, _| {
                     windows.settling = false;
                     windows.places.save_all();
@@ -627,7 +681,7 @@ fn close_with_dotori(lock: PathBuf, handle: WindowHandle<SettingsView>, cx: &mut
             };
             if dotori_stopped(&mut seen, held) {
                 let _ = handle.update(cx, |view, _, cx| view.save_all(cx));
-                let _ = cx.update(|cx| cx.quit());
+                cx.update(|cx| cx.quit());
                 return;
             }
         }
@@ -690,10 +744,7 @@ fn follow_look(settings: PathBuf, mut seen: Option<i64>, cx: &mut App) {
                 theme::choose(&name, look);
                 language::choose(speaking);
             }
-            let refreshed = cx.update(|cx| cx.refresh_windows());
-            if refreshed.is_err() {
-                return;
-            }
+            cx.update(|cx| cx.refresh_windows());
         }
     })
     .detach();

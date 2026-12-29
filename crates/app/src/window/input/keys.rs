@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui::Action;
-use gpui::DummyKeyboardMapper;
+use gpui::App;
 use gpui::KeyBinding;
 use gpui::KeyBindingContextPredicate;
 
@@ -171,27 +171,20 @@ pub(super) fn keymap(keys: Keys) -> Keymap {
 }
 
 /// The keys every text field answers on `keys`'s platform, as its own text fields do there.
-pub(crate) fn bindings_for(keys: Keys) -> Vec<KeyBinding> {
+pub(crate) fn bindings_for(keys: Keys, cx: &App) -> Vec<KeyBinding> {
     let field = KeyBindingContextPredicate::parse("TextInput")
         .ok()
         .map(Rc::new);
     keymap(keys)
         .into_iter()
         .map(|(key, action)| {
-            KeyBinding::load(
-                key,
-                action,
-                field.clone(),
-                false,
-                None,
-                &DummyKeyboardMapper,
-            )
-            .expect("a key the table spells right")
+            KeyBinding::load(key, action, field.clone(), false, None, cx)
+                .expect("a key the table spells right")
         })
         .collect()
 }
 
 /// The keys every text field answers to on this platform.
-pub(crate) fn bindings() -> Vec<KeyBinding> {
-    bindings_for(Keys::HERE)
+pub(crate) fn bindings(cx: &App) -> Vec<KeyBinding> {
+    bindings_for(Keys::HERE, cx)
 }

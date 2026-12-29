@@ -487,7 +487,7 @@ impl TextInput {
                 cx.listener(|input, _, window, cx| {
                     cx.stop_propagation();
                     input.revealed = !input.revealed;
-                    window.focus(&input.focus_handle);
+                    window.focus(&input.focus_handle, cx);
                     cx.notify();
                 }),
             )

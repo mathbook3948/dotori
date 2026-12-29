@@ -39,12 +39,14 @@ fn soft(theme: &Theme, lift: f32) -> Vec<BoxShadow> {
             offset: point(px(0.), px(1.)),
             blur_radius: px(2.),
             spread_radius: px(0.),
+            inset: false,
         },
         BoxShadow {
             color: shade(far),
             offset: point(px(0.), px(4. * lift)),
             blur_radius: px(14. * lift),
             spread_radius: px(0.),
+            inset: false,
         },
     ]
 }

@@ -249,14 +249,6 @@ struct Table {
     shown: Option<AnyElement>,
 }
 
-impl IntoElement for Table {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Table {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -329,7 +321,7 @@ impl Element for Table {
                 let shell = shell.children(cells.into_iter().enumerate().map(|(column, cell)| {
                     let (before, after) = pad(column);
                     cell.flex_basis(px(0.))
-                        .flex_grow()
+                        .flex_grow(1.)
                         .min_w(px(least[column]))
                         .max_w(px(wide[column]))
                         .pl(px(before))

@@ -23,7 +23,7 @@ use gpui::ObjectFit;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::RenderImage;
-use gpui::ScrollWheelEvent;
+use gpui::ScrollEvent;
 use gpui::Size;
 use gpui::Task;
 use gpui::Transformation;
@@ -341,7 +341,7 @@ impl PictureView {
     }
 
     fn down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         match self.placed(window) {
             Some((_, placed)) if placed.contains(&event.position) => {
                 self.held = Some(Held {
@@ -390,14 +390,14 @@ impl PictureView {
         }
     }
 
-    fn wheel(&mut self, event: &ScrollWheelEvent, window: &Window, cx: &mut Context<Self>) {
+    fn wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let Some(natural) = self.natural(window) else {
             return;
         };
         let delta = event.delta.pixel_delta(px(LINE));
         let turned = !event.delta.precise();
-        let look = if turned || event.modifiers.secondary() || event.modifiers.control {
+        let look = if turned || event.modifiers.secondary(cx) || event.modifiers.control {
             let by = (f32::from(delta.y) / 240.).exp();
             self.look.zoomed(by, event.position, natural, self.room)
         } else {
@@ -534,7 +534,7 @@ impl PictureView {
 impl Render for PictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focus.contains_focused(window, cx) {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         for picture in self.spent.drain(..) {
             let _ = window.drop_image(picture);
@@ -590,9 +590,9 @@ impl Render for PictureView {
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseUpEvent, window, cx| view.up(event, window, cx)),
             )
-            .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
-                view.wheel(event, window, cx)
-            }))
+            .on_scroll(
+                cx.listener(|view, event: &ScrollEvent, window, cx| view.wheel(event, window, cx)),
+            )
             .child(div().absolute().inset_0().bg(theme.scrim).animate(
                 "picture-scrim",
                 MESSAGE_ENTER.animation(),

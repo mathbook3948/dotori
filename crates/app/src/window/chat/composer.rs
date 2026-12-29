@@ -153,7 +153,7 @@ impl ChatView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, _, window, cx| {
-                            window.focus(&focus);
+                            window.focus(&focus, cx);
                             cx.stop_propagation();
                             if view.selection.clear() {
                                 cx.notify();

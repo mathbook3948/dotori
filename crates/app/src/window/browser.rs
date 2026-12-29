@@ -4,6 +4,7 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Focusable;
 use gpui::SharedString;
+use gpui::Task;
 use gpui::TitlebarOptions;
 use gpui::Window;
 use gpui::WindowBounds;
@@ -49,26 +50,51 @@ impl Render for BrowserWindow {
     }
 }
 
-/// Shows the browser window, opening it if it is not open, and hands the browser to the owner
-/// when `take` is set. The window going away, however it closes, tells dotori the owner is done.
-pub(crate) fn show(
-    open: Option<WindowHandle<BrowserWindow>>,
+/// Where the browser window stands. An opening window comes a frame later, and dropping the
+/// state while it opens cancels it.
+#[derive(Default)]
+pub(crate) enum Browser {
+    #[default]
+    Closed,
+    Opening {
+        _until_open: Task<()>,
+    },
+    Open(WindowHandle<BrowserWindow>),
+}
+
+impl Browser {
+    pub(crate) fn window(&self) -> Option<WindowHandle<BrowserWindow>> {
+        match self {
+            Browser::Open(open) => Some(*open),
+            Browser::Closed | Browser::Opening { .. } => None,
+        }
+    }
+}
+
+/// Brings the open browser window to the front, and hands the browser to the owner when `take`
+/// is set. False when the window is gone.
+pub(crate) fn raise(
+    open: WindowHandle<BrowserWindow>,
     screen: &Entity<ScreenView>,
     take: bool,
     cx: &mut App,
-) -> Option<WindowHandle<BrowserWindow>> {
-    if let Some(open) = open
-        && open
-            .update(cx, |_, window, cx| {
-                window.activate_window();
-                if take {
-                    screen.update(cx, |screen, cx| screen.take_over(window, cx));
-                }
-            })
-            .is_ok()
-    {
-        return Some(open);
-    }
+) -> bool {
+    open.update(cx, |_, window, cx| {
+        window.activate_window();
+        if take {
+            screen.update(cx, |screen, cx| screen.take_over(window, cx));
+        }
+    })
+    .is_ok()
+}
+
+/// Opens the browser window, and hands the browser to the owner when `take` is set. The window
+/// going away, however it closes, tells dotori the owner is done.
+pub(crate) fn open(
+    screen: &Entity<ScreenView>,
+    take: bool,
+    cx: &mut App,
+) -> Task<gpui::Result<WindowHandle<BrowserWindow>>> {
     let bounds = Bounds::centered(None, size(px(1040.), px(720.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -83,11 +109,11 @@ pub(crate) fn show(
         ..WindowOptions::default()
     };
     let screen = screen.clone();
-    cx.open_window(options, |window, cx| {
+    cx.open_window(options, move |window, cx| {
         if take {
             screen.update(cx, |screen, cx| screen.take_over(window, cx));
         }
-        window.focus(&screen.focus_handle(cx));
+        window.focus(&screen.focus_handle(cx), cx);
         cx.new(|cx| {
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
@@ -101,7 +127,6 @@ pub(crate) fn show(
             }
         })
     })
-    .ok()
 }
 
 fn browser_title() -> String {

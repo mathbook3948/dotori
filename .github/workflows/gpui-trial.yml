@@ -1,0 +1,83 @@
+name: gpui-trial
+on:
+  push:
+    branches: [claude/project-thread-4jyqu4]
+    paths: [".github/workflows/gpui-trial.yml"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        gpui: [new, old]
+    name: ${{ matrix.gpui }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.gpui == 'old' && '08bc471' || github.sha }}
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust cargo-nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: gpui-trial-${{ matrix.gpui }}
+          cache-on-failure: true
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: test -d /Applications/Xcode_26.3.app && echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV" || ls /Applications | grep Xcode
+      - name: Build
+        shell: bash
+        run: |
+          s=$SECONDS
+          cargo build --release -p dotori --locked
+          echo "RESULT release build $((SECONDS-s)) s"
+          ls -l target/release/dotori target/release/dotori.exe 2>/dev/null | awk '{print "RESULT binary", $5, $9}'
+      - name: Start on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($n in 1..5) {
+            $env:DOTORI_HOME = "$env:RUNNER_TEMP\home$n"; $env:DOTORI_TEST_WITHOUT_KEYCHAIN = "1"
+            New-Item -ItemType Directory $env:DOTORI_HOME | Out-Null
+            $w = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process target\release\dotori.exe -PassThru
+            while ($w.Elapsed.TotalSeconds -lt 30 -and -not (Get-Process dotori -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) { Start-Sleep -Milliseconds 20 }
+            $ms = $w.ElapsedMilliseconds
+            Start-Sleep 10
+            Get-Process dotori -ErrorAction SilentlyContinue | ForEach-Object { "RESULT start $n window after $ms ms, pid $($_.Id) window $($_.MainWindowHandle -ne 0) working set $([math]::Round($_.WorkingSet64/1MB)) MB private $([math]::Round($_.PrivateMemorySize64/1MB)) MB" }
+            Get-Process dotori -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+      - name: Start on a Mac
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for n in 1 2 3; do
+            export DOTORI_HOME="$RUNNER_TEMP/home$n" DOTORI_TEST_WITHOUT_KEYCHAIN=1; mkdir -p "$DOTORI_HOME"
+            target/release/dotori > out$n.log 2>&1 &
+            sleep 12
+            ps -axo pid,rss,command | grep '[r]elease/dotori' | awk -v n=$n '{print "RESULT start " n " " int($2/1024) " MB " $3 " " $4}'
+            pkill -f release/dotori || true; sleep 2; head -5 out$n.log
+          done
+          mkdir carried; cp LICENSE-MIT LICENSE-APACHE carried/
+          .github/scripts/mac-image.sh v0.0.0 target/release && .github/scripts/mac-starts.sh dotori-v0.0.0-macos-arm64.dmg && echo "RESULT bundle starts"
+      - name: Window tests
+        if: matrix.gpui == 'new' && !cancelled()
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "false"
+        run: cargo nextest run -p dotori --profile window --locked --no-fail-fast
+      - name: Lints
+        if: matrix.gpui == 'new' && !cancelled()
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "false"
+        run: rustup component add clippy; cargo clippy -p dotori -p dotori-native --all-targets --locked -- -D warnings

@@ -15,6 +15,7 @@ use crate::link::Link;
 use crate::link::Update;
 use crate::screen_link::ScreenLink;
 use crate::window::Title;
+use crate::window::browser::Browser;
 use crate::window::feed::Feed;
 use crate::window::fold::Folding;
 use crate::window::head::Head;
@@ -52,7 +53,7 @@ impl ChatView {
             view.keep_pasted(pasted.0.clone(), cx)
         });
         let closed = cx.entity().downgrade();
-        cx.on_window_closed(move |cx| {
+        cx.on_window_closed(move |cx, _| {
             let closed = closed.clone();
             cx.spawn(async move |cx| {
                 let _ = closed.update(cx, |view, cx| view.screen_changed(cx));
@@ -140,7 +141,7 @@ impl ChatView {
             working,
             head,
             loading,
-            browser: None,
+            browser: Browser::Closed,
             card: CardKey::default(),
             card_picture: None,
             preview_at: None,
