@@ -18,12 +18,15 @@ pub(crate) fn rgba(side: u32) -> Vec<u8> {
     tray(side).into_raw()
 }
 
+const MENU_BAR_SHARE: f32 = 16. / 22.;
+
 fn tray(side: u32) -> RgbaImage {
-    image(in_logo_colors(|colors| art::acorn(side, colors)), side)
+    image(in_logo_colors(|colors| art::acorn(side, 1., colors)), side)
 }
 
-/// The acorn in black alone, `side` pixels square, as rows of RGBA. macOS draws a template from
-/// its shape alone, white on a dark or tinted menu bar and black on a light one.
+/// The acorn in black alone, centered at 16 points inside macOS's 22-point menu bar canvas,
+/// `side` pixels square, as rows of RGBA. macOS draws a template from its shape alone, white on a
+/// dark or tinted menu bar and black on a light one.
 pub(crate) fn template_rgba(side: u32) -> Vec<u8> {
     template(side).into_raw()
 }
@@ -35,7 +38,7 @@ fn template(side: u32) -> RgbaImage {
         nut: black,
         tile: black,
     };
-    image(art::acorn(side, colors), side)
+    image(art::acorn(side, MENU_BAR_SHARE, colors), side)
 }
 
 fn icon(side: u32) -> RgbaImage {
