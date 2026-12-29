@@ -33,7 +33,6 @@ use gpui::prelude::*;
 use gpui::svg;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::window::compose;
 use crate::window::icons::EYE_ICON;
 use crate::window::icons::EYE_OFF_ICON;
 use crate::window::line::Elide;
@@ -289,7 +288,10 @@ impl TextInput {
         }
     }
 
-    fn follow_focus(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn keep_plain_keys(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.masked {
+            return;
+        }
         if self.watching.is_empty() {
             let focus = self.focus_handle.clone();
             self.watching = vec![
@@ -297,29 +299,14 @@ impl TextInput {
                     input.keep_plain_keys(true, window, cx)
                 }),
                 cx.on_blur(&focus, window, |input, window, cx| {
-                    input.settle(window, cx);
                     input.keep_plain_keys(false, window, cx)
                 }),
             ];
-        }
-        self.keep_plain_keys(held, window, cx);
-    }
-
-    fn keep_plain_keys(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.masked {
-            return;
         }
         if !held {
             self.plain_keys = None;
         } else if self.plain_keys.is_none() {
             self.plain_keys = plain_keys(window, cx);
-        }
-    }
-
-    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.marked_range.take().is_some() {
-            compose::forget(window, cx);
-            cx.notify();
         }
     }
 
@@ -572,7 +559,3 @@ mod mouse;
 #[cfg(test)]
 #[path = "input.test.rs"]
 mod tests;
-
-#[cfg(all(test, target_os = "windows"))]
-#[path = "input/typed.test.rs"]
-mod typed_tests;

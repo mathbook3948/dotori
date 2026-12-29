@@ -327,7 +327,7 @@ impl Element for TextElement {
         );
         let shown = focus_handle.is_focused(window) && window.is_window_active();
         self.input
-            .update(cx, |input, cx| input.follow_focus(shown, window, cx));
+            .update(cx, |input, cx| input.keep_plain_keys(shown, window, cx));
         let Some(shaped) = prepaint.shaped.take() else {
             return;
         };

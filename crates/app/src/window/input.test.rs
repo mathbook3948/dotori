@@ -802,63 +802,6 @@ fn a_password_field_takes_plain_keys_only_while_it_holds_the_focus(cx: &mut Test
     assert_eq!(plain(cx), 0, "a field out of the window takes nothing");
 }
 
-thread_local! {
-    static FORGOTTEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[gpui::test]
-fn a_field_left_in_the_middle_of_a_syllable_keeps_it_and_answers_every_key_again(
-    cx: &mut TestAppContext,
-) {
-    FORGOTTEN.set(0);
-    cx.update(|cx| {
-        cx.bind_keys(bindings());
-        cx.set_global(compose::Forgetting(|_| {
-            FORGOTTEN.set(FORGOTTEN.get() + 1);
-        }));
-    });
-    let (view, cx) = cx.add_window_view(|_, cx| Fields {
-        password: Some(cx.new(|cx| TextInput::masked("", cx))),
-        name: cx.new(|cx| TextInput::new("", cx)),
-    });
-    let (password, name) = view.read_with(cx, |view, _| {
-        (view.password.clone().expect("a field"), view.name.clone())
-    });
-    let focus = |field: &Entity<TextInput>, cx: &mut gpui::VisualTestContext| {
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.focus(&field.focus_handle(cx));
-        });
-        cx.run_until_parked();
-    };
-    let compose = |text: &str, cx: &mut gpui::VisualTestContext| {
-        name.update_in(cx, |input, window, cx| {
-            input.replace_and_mark_text_in_range(None, text, None, window, cx);
-        });
-    };
-    focus(&name, cx);
-    compose("새", cx);
-    focus(&password, cx);
-    assert_eq!(text(&name, cx), "새");
-    assert!(!name.read_with(cx, |input, _| input.composing()));
-    assert_eq!(FORGOTTEN.get(), 1, "the input method lets go of it too");
-
-    focus(&name, cx);
-    compose("로", cx);
-    assert_eq!(text(&name, cx), "새로", "the next syllable goes after it");
-    cx.deactivate_window();
-    cx.update(|window, _| window.activate_window());
-    cx.simulate_keystrokes("backspace");
-    assert_eq!(
-        text(&name, cx),
-        "새",
-        "a key after coming back works at once"
-    );
-
-    focus(&password, cx);
-    assert_eq!(FORGOTTEN.get(), 2, "nothing is left to let go of");
-}
-
 #[gpui::test]
 fn dropping_a_focused_password_field_gives_the_keys_back(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::window::password::PasswordKeys(plain_keys_counted)));
