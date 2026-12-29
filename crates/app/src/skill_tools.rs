@@ -6,7 +6,8 @@
 //! files of the skill as they would be, checked as a skill and against the vault's secrets, and
 //! for `fetch_skill` fetched now. That draft, and nothing the model sent, goes to the card and is
 //! what the tool saves once the owner allows it. A skill that changed since the card was shown is
-//! not saved over.
+//! not saved over. An edit instead makes its changes in the skill as it is by then, so two edits
+//! that waited at once are both kept, and it fails when a part it changes is no longer there.
 
 use std::sync::Arc;
 
@@ -25,9 +26,13 @@ use dotori_mcp::routine::Web;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::MAIN;
+use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
+use serde::Serializer;
 use serde_json::Value;
 use serde_json::json;
 
@@ -35,6 +40,7 @@ use crate::skill_import;
 use crate::skill_import::Fetched;
 use crate::skill_import::Source;
 use crate::skill_secrets;
+use crate::skill_secrets::Secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
 
@@ -62,12 +68,36 @@ pub(crate) struct Change {
     pub(crate) shown: Shown,
 }
 
-/// The one part `edit_skill` changes.
+/// One part `edit_skill` changes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Edit {
     pub(crate) file: String,
     pub(crate) old: String,
     pub(crate) new: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum KeptEdits {
+    None,
+    One(Edit),
+    Many(Vec<Edit>),
+}
+
+fn read_edits<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Edit>, D::Error> {
+    Ok(match KeptEdits::deserialize(from)? {
+        KeptEdits::None => Vec::new(),
+        KeptEdits::One(edit) => vec![edit],
+        KeptEdits::Many(edits) => edits,
+    })
+}
+
+fn write_edits<S: Serializer>(edits: &[Edit], to: S) -> Result<S::Ok, S::Error> {
+    match edits {
+        [] => to.serialize_none(),
+        [edit] => edit.serialize(to),
+        edits => edits.serialize(to),
+    }
 }
 
 /// What a call to one of the tools would do, as the card shows it and as the tool does it.
@@ -83,7 +113,15 @@ pub(crate) struct Draft {
     pub(crate) source: Option<String>,
     pub(crate) changes: Vec<Change>,
     pub(crate) skipped: Vec<String>,
-    pub(crate) edit: Option<Edit>,
+    /// The parts `edit_skill` changes, in order. One part is written on its own rather than as a
+    /// list, the way an older dotori on a linked PC reads it and kept it on cards that wait.
+    #[serde(
+        rename = "edit",
+        default,
+        deserialize_with = "read_edits",
+        serialize_with = "write_edits"
+    )]
+    pub(crate) edits: Vec<Edit>,
     /// The origin the skill is bound to, if it is bound to one.
     pub(crate) origin: Option<String>,
 }
@@ -159,6 +197,79 @@ fn replaced(text: &str, old: &str, new: &str, file: &str) -> Result<String, Stri
     }
 }
 
+fn edits_in(input: &Value) -> Result<Vec<Edit>, String> {
+    let changes = input
+        .get("changes")
+        .and_then(Value::as_array)
+        .filter(|changes| !changes.is_empty())
+        .ok_or("`changes` is required: list each part to change")?;
+    changes
+        .iter()
+        .map(|change| {
+            let file = change
+                .get("file")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|file| !file.is_empty())
+                .unwrap_or(MAIN);
+            Ok(Edit {
+                file: file.to_owned(),
+                old: field(change, "old")?.to_owned(),
+                new: field(change, "new")?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn change(name: &str, files: &mut Vec<Entry>, edit: &Edit) -> Result<(), String> {
+    let Edit { file, old, new } = edit;
+    let Some(entry) = files.iter_mut().find(|entry| entry.path == *file) else {
+        if old.is_empty() && file != MAIN && skills::is_path(file) {
+            files.push(Entry {
+                path: file.clone(),
+                text: replaced("", old, new, file)?,
+            });
+            return Ok(());
+        }
+        return Err(format!(
+            "the skill `{name}` has no file `{file}`; it has: {}",
+            files
+                .iter()
+                .map(|entry| entry.path.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    };
+    let text = replaced(&entry.text, old, new, file)?;
+    if text == entry.text {
+        return Err(String::from("that would change nothing"));
+    }
+    entry.text = text;
+    Ok(())
+}
+
+fn edited(before: &Skill, edits: &[Edit], secrets: &Secrets) -> Result<Skill, String> {
+    if edits.is_empty() {
+        return Err(String::from("this edit names no part to change"));
+    }
+    let mut files = before.files.clone();
+    for (n, edit) in edits.iter().enumerate() {
+        change(&before.name, &mut files, edit).map_err(|why| match edits.len() {
+            1 => why,
+            all => format!("change {} of {all}: {why}", n + 1),
+        })?;
+    }
+    let after = skills::parse(&before.name, files)?;
+    skill_secrets::check_against(secrets, &after.files)?;
+    if after.origin != before.origin {
+        return Err(String::from(
+            "a skill's `dotori-origin` is the site its page was opened on, so it cannot be \
+             added, changed or taken out here",
+        ));
+    }
+    Ok(after)
+}
+
 /// What the skills folder and the vault say, which a draft is made from and checked against.
 pub(crate) struct Shelf {
     pub(crate) skills: Arc<Skills>,
@@ -185,7 +296,7 @@ impl Shelf {
             source: None,
             changes: Vec::new(),
             skipped: Vec::new(),
-            edit: None,
+            edits: Vec::new(),
             origin: skill.origin.clone(),
         }
     }
@@ -221,55 +332,39 @@ impl Shelf {
 
     fn edit(&self, input: &Value) -> Result<Draft, String> {
         let name = field(input, "name")?.trim();
-        let (old, new) = (field(input, "old")?, field(input, "new")?);
-        let file = input
-            .get("file")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|file| !file.is_empty())
-            .unwrap_or(MAIN);
+        let edits = edits_in(input)?;
         let before = self.there(name)?;
-        let current = match before.file(file) {
-            Some(text) => text.to_owned(),
-            None if old.is_empty() && file != MAIN && skills::is_path(file) => String::new(),
-            None => {
-                return Err(format!(
-                    "the skill `{name}` has no file `{file}`; it has: {}",
-                    before
-                        .files
-                        .iter()
-                        .map(|entry| entry.path.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
-        };
-        let text = replaced(&current, old, new, file)?;
-        if text == current {
-            return Err(String::from("that would change nothing"));
-        }
-        let mut files = before.files.clone();
-        match files.iter_mut().find(|entry| entry.path == file) {
-            Some(entry) => entry.text = text,
-            None => files.push(Entry {
-                path: file.to_owned(),
-                text,
-            }),
-        }
-        let after = self.ready(name, files)?;
-        if after.origin != before.origin {
-            return Err(String::from(
-                "a skill's `dotori-origin` is the site its page was opened on, so it cannot be \
-                 added, changed or taken out here",
-            ));
-        }
+        let secrets = skill_secrets::read(&self.vault)?;
+        let after = edited(&before, &edits, &secrets)?;
         let mut draft = Self::drafted(&after, Some(skills::fingerprint(&before.files)));
-        draft.edit = Some(Edit {
-            file: file.to_owned(),
-            old: old.to_owned(),
-            new: new.to_owned(),
-        });
+        draft.edits = edits;
         Ok(draft)
+    }
+
+    fn save_edit(&self, draft: &Draft, now_ms: i64) -> Result<(), Refusal> {
+        let secrets = skill_secrets::read(&self.vault)?;
+        self.skills.change(&draft.name, now_ms, |current| {
+            let moved = |why: &str| {
+                Refusal::new(
+                    Trouble::Changed,
+                    format!(
+                        "the skill `{}` is not as it was when the owner was shown it, and this \
+                         edit no longer fits it, so nothing was saved: {why}",
+                        draft.name
+                    ),
+                )
+            };
+            if current.origin != draft.origin {
+                return Err(moved("it is bound to another site now"));
+            }
+            edited(current, &draft.edits, &secrets).map_err(|why| {
+                if draft.base.as_deref() == Some(&skills::fingerprint(&current.files)) {
+                    Refusal::from(why)
+                } else {
+                    moved(&why)
+                }
+            })
+        })
     }
 
     fn remove(&self, input: &Value) -> Result<Draft, String> {
@@ -333,14 +428,18 @@ impl Shelf {
             self.skills.drop_skill(&draft.name, base, now)?;
             return Ok(format!("Removed the skill {}.", draft.name));
         }
-        let skill = self.ready(&draft.name, draft.files.clone())?;
-        if tool != EDIT && skill.origin.is_some() {
-            return Err(String::from("a skill made here cannot be bound to a site"));
+        if tool == EDIT {
+            self.save_edit(draft, now)?;
+        } else {
+            let skill = self.ready(&draft.name, draft.files.clone())?;
+            if skill.origin.is_some() {
+                return Err(String::from("a skill made here cannot be bound to a site"));
+            }
+            if tool == ADD && draft.base.is_some() {
+                return Err(String::from("a new skill replaces nothing"));
+            }
+            self.skills.keep(&skill, draft.base.as_deref(), now)?;
         }
-        if tool == ADD && draft.base.is_some() {
-            return Err(String::from("a new skill replaces nothing"));
-        }
-        self.skills.keep(&skill, draft.base.as_deref(), now)?;
         Ok(Told::happened(format!("Saved the skill {}.", draft.name))
             .next("Load it with read_skill when it fits.")
             .text())
@@ -393,18 +492,19 @@ impl Tool for SkillTool {
                 "allow it."
             ),
             EDIT => concat!(
-                "Changes one part of a skill: a lasting improvement to how you do something, or a ",
-                "correction from the owner. Give the skill's `name`, the exact part to change as ",
-                "`old` and what it becomes as `new`. `old` must be in the file exactly once, so ",
-                "give enough words around it. Leave `new` empty to remove that part. Leave `old` ",
-                "empty to add `new` at the end of the file. `file` is SKILL.md unless you name ",
-                "another file of the skill, such as references/login.md, which is made when it is ",
-                "not there and `old` is empty. SKILL.md starts with front matter that must stay ",
-                "valid. Never put a secret or personal data in a skill: write \"log in with the ",
-                "vault account\" instead. It works on any skill, but the `dotori-origin` in the ",
-                "front matter cannot be added, changed or taken out. The owner sees the old and ",
-                "the new text and decides in the chat window, and nothing is saved until they ",
-                "allow it."
+                "Changes a skill: a lasting improvement to how you do something, or a correction ",
+                "from the owner. Give the skill's `name` and, in `changes`, every part to change: ",
+                "the exact part as `old` and what it becomes as `new`. Put all you want to change ",
+                "in the skill in one call, since the owner answers a card for each call. The ",
+                "changes are made in order, and either all or none are saved. `old` must be in the ",
+                "file exactly once, so give enough words around it. Leave `new` empty to remove ",
+                "that part. Leave `old` empty to add `new` at the end of the file. `file` is ",
+                "SKILL.md unless you name another file of the skill, such as references/login.md, ",
+                "which is made when it is not there and `old` is empty. SKILL.md starts with front ",
+                "matter that must stay valid. Never put a secret or personal data in a skill: ",
+                "write \"log in with the vault account\" instead. It works on any skill, but the ",
+                "`dotori-origin` in the front matter cannot be added, changed or taken out. The ",
+                "owner decides in the chat window, and nothing is saved until they allow it."
             ),
             REMOVE => concat!(
                 "Removes a skill, when the owner asks, or when it is wrong and edit_skill cannot ",
@@ -438,11 +538,21 @@ impl Tool for SkillTool {
                 "type": "object",
                 "properties": {
                     "name": { "type": "string" },
-                    "file": { "type": "string", "description": "A file of the skill, such as references/login.md. SKILL.md when left out." },
-                    "old": { "type": "string", "description": "The part to change, exactly as written and once in the file. Empty to add `new` at the end." },
-                    "new": { "type": "string", "description": "What it becomes. Empty to remove the part." }
+                    "changes": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file": { "type": "string", "description": "A file of the skill, such as references/login.md. SKILL.md when left out." },
+                                "old": { "type": "string", "description": "The part to change, exactly as written and once in the file. Empty to add `new` at the end." },
+                                "new": { "type": "string", "description": "What it becomes. Empty to remove the part." }
+                            },
+                            "required": ["old", "new"]
+                        }
+                    }
                 },
-                "required": ["name", "old", "new"]
+                "required": ["name", "changes"]
             }),
             REMOVE => json!({
                 "type": "object",

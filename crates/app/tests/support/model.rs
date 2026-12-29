@@ -473,8 +473,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     "edit_skill",
                     json!({
                         "name": skill()["name"],
-                        "old": "3. 영수증을 하나씩 붙여요.",
-                        "new": "3. 영수증을 PDF로 하나씩 붙여요.\n4. 제출을 누르고 접수 번호를 주인에게 알려요."
+                        "changes": [{
+                            "old": "3. 영수증을 하나씩 붙여요.",
+                            "new": "3. 영수증을 PDF로 하나씩 붙여요.\n4. 제출을 누르고 접수 번호를 주인에게 알려요."
+                        }]
                     }),
                 );
             }

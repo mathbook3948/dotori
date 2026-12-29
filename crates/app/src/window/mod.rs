@@ -44,6 +44,7 @@ mod skeleton;
 mod skill_card;
 mod skills;
 mod spaced;
+mod stall;
 mod surface;
 mod table;
 mod theme;
@@ -203,6 +204,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         focus::install(cx);
         password::install(cx);
         compose::install(cx);
+        stall::install(&home);
         cx.bind_keys([
             KeyBinding::load("secondary-q", Box::new(Quit), None, false, None, cx)
                 .expect("a key spelled right"),

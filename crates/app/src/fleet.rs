@@ -1,7 +1,10 @@
 //! The sub-session providers the main session may name: this PC's and the linked PCs'. Each PC
 //! tells the others only each provider's id, label and kind, and whether it can carry the main
 //! conversation, when they link and when either changes. Accounts, sign-ins, models and commands
-//! stay with the PC. What another PC told is kept only while it stays linked.
+//! stay with the PC. What another PC told is listed only while it is linked.
+//!
+//! Only one of two PCs may notice that they lost each other and linked again, as when the other
+//! still holds a line that is gone. So the one that notices asks the other to tell it back.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,6 +32,8 @@ use crate::settings::RunnerKind;
 const PROVIDERS: &str = "providers";
 const CARRIES: &str = "carries";
 const BOUND_LOGINS: &str = "bound_logins";
+const ANSWERS_AGAIN: &str = "answers_again";
+const TELL_BACK: &str = "tell_back";
 
 /// A provider as the PCs tell each other of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +68,7 @@ struct Told {
     listed: Vec<Listed>,
     carries: bool,
     bound_logins: usize,
+    answers_again: bool,
 }
 
 impl Default for Told {
@@ -71,6 +77,7 @@ impl Default for Told {
             listed: Vec::new(),
             carries: true,
             bound_logins: 0,
+            answers_again: true,
         }
     }
 }
@@ -136,8 +143,9 @@ impl Fleet {
         match heard.message.get("kind").and_then(Value::as_str) {
             Some("linked") => {
                 if let Some(linked) = self.linked.get() {
-                    let own = self.own.lock().expect("unpoisoned");
-                    linked.hub.send(&heard.public_key, message(&own));
+                    let mut asking = message(&self.own.lock().expect("unpoisoned"));
+                    asking[TELL_BACK] = Value::Bool(true);
+                    linked.hub.send(&heard.public_key, asking);
                 }
                 false
             }
@@ -153,6 +161,11 @@ impl Fleet {
                     .and_then(Value::as_u64)
                     .and_then(|count| usize::try_from(count).ok())
                     .unwrap_or(0);
+                let answers_again = heard
+                    .message
+                    .get(ANSWERS_AGAIN)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let listed = heard
                     .message
                     .get(PROVIDERS)
@@ -170,12 +183,28 @@ impl Fleet {
                         listed,
                         carries,
                         bound_logins,
+                        answers_again,
                     },
                 );
+                let asked = heard.message.get(TELL_BACK).and_then(Value::as_bool);
+                if let Some(linked) = self.linked.get().filter(|_| asked == Some(true)) {
+                    let own = message(&self.own.lock().expect("unpoisoned"));
+                    linked.hub.send(&heard.public_key, own);
+                }
                 true
             }
             _ => false,
         }
+    }
+
+    /// Whether the PC with `key` answers a word about a job again when it hears it again, so the
+    /// word may be repeated until its answer comes. A dotori up to 0.1.14 does not say so.
+    pub(crate) fn answers_again(&self, key: &str) -> bool {
+        self.others
+            .lock()
+            .expect("unpoisoned")
+            .get(key)
+            .is_some_and(|told| told.answers_again)
     }
 
     fn linked_others(&self) -> Vec<(String, Told)> {
@@ -188,8 +217,26 @@ impl Fleet {
             .into_iter()
             .map(|(key, _)| key)
             .collect();
+        let others = self.others.lock().expect("unpoisoned");
+        others
+            .iter()
+            .filter(|(key, _)| now.contains(key))
+            .map(|(key, told)| (key.clone(), told.clone()))
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn forget_others(&self) {
+        self.others.lock().expect("unpoisoned").clear();
+    }
+
+    fn others_known(&self) -> Vec<(String, Told)> {
+        let Some(linked) = self.linked.get() else {
+            return Vec::new();
+        };
+        let approved = linked.hub.approved();
         let mut others = self.others.lock().expect("unpoisoned");
-        others.retain(|key, _| now.contains(key));
+        others.retain(|key, _| approved.contains(key));
         others
             .iter()
             .map(|(key, told)| (key.clone(), told.clone()))
@@ -209,43 +256,37 @@ impl Fleet {
     /// PC that has any, wherever the main session runs; while several PCs have providers it runs
     /// nowhere, since the main session moves between PCs and which one runs it is the owner's
     /// matter. An id two PCs both tell of runs nowhere.
+    /// A PC that is not linked now is named only when no linked one fits, as it may link again
+    /// while it is offered the job.
     pub(crate) fn place(&self, provider: Option<&str>) -> Place {
-        let own = self.own.lock().expect("unpoisoned").listed.clone();
-        let Some(id) = provider else {
-            let mut having: Vec<Place> = self
-                .linked_others()
-                .into_iter()
-                .filter(|(_, told)| !told.listed.is_empty())
-                .map(|(key, _)| Place::There(key))
-                .collect();
-            if !own.is_empty() {
-                having.insert(0, Place::Here);
-            }
-            return match having.len() {
-                1 => having.remove(0),
-                0 => Place::Nowhere(String::from(
-                    "no PC has a sub-session provider; the owner adds one in the settings window",
-                )),
-                _ => Place::Nowhere(String::from(
-                    "more than one PC has sub-session providers, so name one by its id from list_providers",
-                )),
-            };
+        let own = self.own.lock().expect("unpoisoned").clone();
+        let has = |told: &Told| match provider {
+            Some(id) => told.listed.iter().any(|listed| listed.id == id),
+            None => !told.listed.is_empty(),
         };
-        let mut found: Vec<Place> = Vec::new();
-        if own.iter().any(|listed| listed.id == id) {
-            found.push(Place::Here);
+        let there = |others: Vec<(String, Told)>| {
+            let having = others.into_iter().filter(|(_, told)| has(told));
+            having.map(|(key, _)| Place::There(key)).collect()
+        };
+        let mut found: Vec<Place> = there(self.linked_others());
+        if has(&own) {
+            found.insert(0, Place::Here);
         }
-        for (key, told) in self.linked_others() {
-            if told.listed.iter().any(|listed| listed.id == id) {
-                found.push(Place::There(key));
-            }
+        if found.is_empty() {
+            found = there(self.others_known());
         }
-        match found.len() {
-            1 => found.remove(0),
-            0 => Place::Nowhere(format!(
+        match (found.len(), provider) {
+            (1, _) => found.remove(0),
+            (0, None) => Place::Nowhere(String::from(
+                "no PC has a sub-session provider; the owner adds one in the settings window",
+            )),
+            (0, Some(id)) => Place::Nowhere(format!(
                 "no linked PC has a provider with the id `{id}`; call list_providers for the ones there are now"
             )),
-            _ => Place::Nowhere(format!(
+            (_, None) => Place::Nowhere(String::from(
+                "more than one PC has sub-session providers, so name one by its id from list_providers",
+            )),
+            (_, Some(id)) => Place::Nowhere(format!(
                 "more than one PC claims the provider id `{id}`, so it runs nowhere"
             )),
         }
@@ -313,6 +354,7 @@ fn message(own: &Told) -> Value {
         PROVIDERS: own.listed,
         CARRIES: own.carries,
         BOUND_LOGINS: own.bound_logins,
+        ANSWERS_AGAIN: own.answers_again,
     })
 }
 

@@ -1150,3 +1150,61 @@ async fn a_hub_started_with_a_prebound_listener_accepts_peers_on_that_socket() {
     .expect("joined");
     assert_eq!(joined.device, "a");
 }
+
+async fn freezing_proxy(to: String, frozen: watch::Receiver<bool>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address").to_string();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            if *frozen.borrow() {
+                continue;
+            }
+            let mut there = TcpStream::connect(&to).await.expect("connected");
+            let mut frozen = frozen.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut there) => return,
+                    _ = frozen.wait_for(|frozen| *frozen) => {}
+                }
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+    address
+}
+
+#[tokio::test]
+async fn an_answer_reaches_a_pc_that_lost_the_line_this_pc_still_holds() {
+    let (middle, one, two) = (pc("middle", true), pc("one", true), pc("two", false));
+    let [
+        (_middle_hub, _middle_heard),
+        (one_hub, mut one_heard),
+        (two_hub, mut two_heard),
+    ] = chain(&middle, &one, &two).await;
+    let one_key = hex(&one.config.identity.public);
+    let two_key = hex(&two.config.identity.public);
+    let (freeze, frozen) = watch::channel(false);
+    let one_address = one_hub.listening().expect("listening").to_string();
+    let proxied = freezing_proxy(one_address, frozen).await;
+    approve(one.config.keep.as_ref(), &two, None);
+    approve(two.config.keep.as_ref(), &one, Some(proxied));
+    until("one and two link", || {
+        one_hub.reached_directly(&two_key) && two_hub.reached_directly(&one_key)
+    })
+    .await;
+
+    freeze.send_replace(true);
+    one_hub.lines.lock().expect("unpoisoned").remove(&two_key);
+    one_hub.lines_changed();
+    until("one reaches two through the middle", || {
+        reaches(&one_hub, &two) && !one_hub.reached_directly(&two_key)
+    })
+    .await;
+    assert!(one_hub.send(&two_key, json!({ "kind": "asked" })));
+    heard_kind(&mut two_heard, "asked").await;
+    assert!(two_hub.send(&one_key, json!({ "kind": "answered" })));
+
+    let answered = heard_kind(&mut one_heard, "answered").await;
+
+    assert_eq!(answered.public_key, two_key);
+}
