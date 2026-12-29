@@ -1,30 +1,43 @@
 //! The conversation channels section inside the left menu drawer: switches between the default
 //! conversation and named channels, shows unread dots, opens a modal to create new channels, and
-//! reveals delete controls on row hover. Dragging a row to another place is in `topic_drag`.
+//! opens a menu for a channel from the button its row shows on hover. Dragging a row to
+//! another place is in `topic_drag`, and what the menu's instructions open in `topic_instructions`.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use dotori_link::window::FromWindow;
 use dotori_link::window::TopicInfo;
+use gpui::Bounds;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::Div;
 use gpui::ElementId;
 use gpui::Focusable;
 use gpui::FontWeight;
+use gpui::KeyDownEvent;
 use gpui::MouseButton;
+use gpui::MouseDownEvent;
+use gpui::Pixels;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::Window;
+use gpui::anchored;
+use gpui::canvas;
+use gpui::deferred;
 use gpui::div;
+use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
 
 use crate::identity;
+use crate::topics::DEFAULT_PLACE;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CHECK_ICON;
+use crate::window::icons::DOTS_ICON;
+use crate::window::icons::PENCIL_ICON;
 use crate::window::icons::PLUS_ICON;
 use crate::window::icons::TRASH_ICON;
 use crate::window::input::Submit;
@@ -32,11 +45,13 @@ use crate::window::line::line;
 use crate::window::modal;
 use crate::window::modal::Modal;
 use crate::window::parts::tip;
+use crate::window::reply;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::words::words;
 
 use super::ChatView;
+use super::EDGE;
 use super::LinkState;
 
 pub(super) const PAD: f32 = 8.;
@@ -48,6 +63,14 @@ const RIGHT_MARK: f32 = 12.;
 const ACTION_BUTTON: f32 = 22.;
 pub(super) const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
 pub(super) const MD: f32 = 8.;
+const MENU_GAP: f32 = 4.;
+
+/// The open menu of a channel (`None` is the main one): whose it is, and the button it hangs from.
+pub(super) struct TopicMenu {
+    id: Option<String>,
+    name: String,
+    button: Bounds<Pixels>,
+}
 
 impl ChatView {
     pub(super) fn active_topic_name(&self) -> Option<&str> {
@@ -77,6 +100,99 @@ impl ChatView {
         } else {
             false
         }
+    }
+
+    pub(super) fn leave_topic_rows(&mut self) {
+        self.hovered_topic = None;
+        self.topic_menu = None;
+    }
+
+    fn turn_topic_menu(&mut self, menu: TopicMenu, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .topic_menu
+            .as_ref()
+            .is_some_and(|open| open.id == menu.id)
+        {
+            self.close_topic_menu(window, cx);
+            return;
+        }
+        self.topic_menu = Some(menu);
+        window.focus(&self.menu_focus);
+        cx.notify();
+    }
+
+    fn close_topic_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.topic_menu.take().is_some() {
+            window.focus(&self.drawer_focus);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn topic_menu_shown(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let TopicMenu { id, name, button } = self.topic_menu.as_ref()?;
+        let button = *button;
+        let menu = reply::menu_card(theme, "topic-menu")
+            .track_focus(&self.menu_focus)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    view.close_topic_menu(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_down_out(
+                cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                    if !button.contains(&event.position) {
+                        view.close_topic_menu(window, cx);
+                    }
+                }),
+            )
+            .when(self.instructs, |menu| {
+                let (id, name) = (id.clone(), name.clone());
+                menu.child(
+                    reply::menu_row(
+                        theme,
+                        "topic-menu-instructions",
+                        PENCIL_ICON,
+                        words().settings.instructions_title,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(
+                        move |view, _: &ClickEvent, window, cx| {
+                            view.start_instructing(id.clone(), name.clone(), window, cx);
+                        },
+                    )),
+                )
+            })
+            .when_some(id.clone(), |menu, id| {
+                let name = name.clone();
+                menu.child(
+                    reply::menu_row(
+                        theme,
+                        "topic-menu-remove",
+                        TRASH_ICON,
+                        words().chat.remove_topic_confirm,
+                    )
+                    .in_tab_order(theme)
+                    .on_click(cx.listener(
+                        move |view, _: &ClickEvent, window, cx| {
+                            view.ask_remove_topic(id.clone(), name.clone(), window, cx);
+                        },
+                    )),
+                )
+            });
+        Some(
+            deferred(
+                anchored()
+                    .position(point(button.left(), button.bottom() + px(MENU_GAP)))
+                    .snap_to_window_with_margin(px(EDGE))
+                    .child(menu),
+            )
+            .with_priority(1),
+        )
     }
 
     fn select_topic(&mut self, target: Option<String>, cx: &mut Context<Self>) {
@@ -178,6 +294,7 @@ impl ChatView {
             field,
             (
                 all.cancel,
+                false,
                 Rc::new(cx.listener(|view, _, window, cx| view.cancel_add_topic(window, cx))),
             ),
             (
@@ -321,8 +438,12 @@ impl ChatView {
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
             .cursor_pointer()
-            .when(default_selected, |row| row.bg(theme.bubble))
-            .hover(|row| row.bg(theme.bubble))
+            .when(default_selected || self.channel_pointed_at(None), |row| {
+                row.bg(theme.bubble)
+            })
+            .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                view.point_at_channel(None, *over, cx);
+            }))
             .child(
                 div()
                     .debug_selector(|| String::from("topic-default-label"))
@@ -333,6 +454,7 @@ impl ChatView {
                     .text_color(theme.text)
                     .child(line(identity::name())),
             )
+            .children(self.more_button(None, identity::name(), theme, cx))
             .children(row_mark(
                 Some("topic-default-mark"),
                 default_selected,
@@ -378,47 +500,89 @@ impl ChatView {
             .child(divider)
     }
 
+    fn channel_menu_open(&self, id: Option<&str>) -> bool {
+        self.topic_menu
+            .as_ref()
+            .is_some_and(|menu| menu.id.as_deref() == id)
+    }
+
+    fn channel_pointed_at(&self, id: Option<&str>) -> bool {
+        self.channel_menu_open(id)
+            || self.hovered_topic.as_deref() == Some(id.unwrap_or(DEFAULT_PLACE))
+    }
+
+    fn point_at_channel(&mut self, id: Option<&str>, over: bool, cx: &mut Context<Self>) {
+        let place = id.unwrap_or(DEFAULT_PLACE);
+        if over != (self.hovered_topic.as_deref() == Some(place)) {
+            self.hovered_topic = over.then(|| place.to_owned());
+            cx.notify();
+        }
+    }
+
+    fn more_button(
+        &self,
+        id: Option<&str>,
+        name: String,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        if !self.channel_pointed_at(id) || id.is_none() && !self.instructs {
+            return None;
+        }
+        let opened = self.channel_menu_open(id);
+        let selector = format!("topic-more-{}", id.unwrap_or(DEFAULT_PLACE));
+        let id = id.map(str::to_owned);
+        let drawn = Rc::new(Cell::new(Bounds::default()));
+        let note = Rc::clone(&drawn);
+        let button = div()
+            .id(ElementId::from(SharedString::from(selector.clone())))
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .size(px(ACTION_BUTTON))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .relative()
+            .when(opened, |button| button.bg(theme.selection))
+            .hover(|button| button.bg(theme.selection))
+            .when(!opened, |button| {
+                button.tooltip(tip(vec![SharedString::new_static(words().chat.topic_more)]))
+            })
+            .child(
+                canvas(move |bounds, _, _| note.set(bounds), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .child(
+                svg()
+                    .path(DOTS_ICON)
+                    .size(px(SMALL_ICON))
+                    .text_color(theme.muted),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                let menu = TopicMenu {
+                    id: id.clone(),
+                    name: name.clone(),
+                    button: drawn.get(),
+                };
+                view.turn_topic_menu(menu, window, cx);
+            }));
+        Some(button)
+    }
+
     fn topic_row(&self, topic: &TopicInfo, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let selected = self.topic.as_deref() == Some(topic.id.as_str());
         let unread = !selected && topic.unread;
-        let hovered = self.hovered_topic.as_deref() == Some(topic.id.as_str());
+        let hovered = self.channel_pointed_at(Some(&topic.id));
         let target_id = topic.id.clone();
         let hover_id = topic.id.clone();
-        let remove_id = topic.id.clone();
-        let remove_name = topic.name.clone();
         let selector = format!("topic-row-{}", topic.id);
-        let remove_selector = format!("topic-remove-{}", topic.id);
-        let remove_button = hovered.then(|| {
-            div()
-                .id(ElementId::from(SharedString::from(format!(
-                    "topic-remove-{}",
-                    topic.id
-                ))))
-                .debug_selector(move || remove_selector.clone())
-                .flex_none()
-                .size(px(ACTION_BUTTON))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|button| button.bg(theme.danger_soft))
-                .tooltip(tip(vec![SharedString::new_static(
-                    words().chat.remove_topic_confirm,
-                )]))
-                .child(
-                    svg()
-                        .path(TRASH_ICON)
-                        .size(px(SMALL_ICON))
-                        .text_color(theme.muted),
-                )
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    view.ask_remove_topic(remove_id.clone(), remove_name.clone(), window, cx);
-                }))
-        });
+        let more_button = self.more_button(Some(&topic.id), topic.name.clone(), theme, cx);
         let label_selector = format!("topic-row-label-{}", topic.id);
         div()
             .id(ElementId::from(SharedString::from(selector.clone())))
@@ -433,15 +597,7 @@ impl ChatView {
             .cursor_pointer()
             .when(selected || hovered, |row| row.bg(theme.bubble))
             .on_hover(cx.listener(move |view, over: &bool, _, cx| {
-                if *over {
-                    if view.hovered_topic.as_deref() != Some(hover_id.as_str()) {
-                        view.hovered_topic = Some(hover_id.clone());
-                        cx.notify();
-                    }
-                } else if view.hovered_topic.as_deref() == Some(hover_id.as_str()) {
-                    view.hovered_topic = None;
-                    cx.notify();
-                }
+                view.point_at_channel(Some(&hover_id), *over, cx);
             }))
             .child(
                 div()
@@ -453,7 +609,7 @@ impl ChatView {
                     .text_color(theme.text)
                     .child(line(topic.name.clone())),
             )
-            .children(remove_button)
+            .children(more_button)
             .children(row_mark(None, selected, unread, theme))
             .in_tab_order(theme)
             .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {

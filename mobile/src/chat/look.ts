@@ -36,6 +36,8 @@ export const PLATE = size.picture + spacing.sm;
 export const HEAD_TOP = spacing.md;
 export const MENU_WIDTH = 220;
 export const MENU_ROW = 44;
+const INSTRUCTIONS_TALL = 132;
+const INSTRUCTIONS_TALLEST = 264;
 export const PLACES_WIDTH = 304;
 export const PLACES_SHARE = 0.82;
 export const VEIL = 36;
@@ -1509,7 +1511,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
       backgroundColor: palette.primary,
     },
-    topicRemoveButton: {
+    topicMoreButton: {
       width: BUTTON,
       height: BUTTON,
       alignItems: "center",
@@ -1548,6 +1550,16 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette.canvas,
       outlineStyle: "solid",
       outlineWidth: 0,
+    },
+    topicInstructionsInput: {
+      minHeight: INSTRUCTIONS_TALL,
+      maxHeight: INSTRUCTIONS_TALLEST,
+      textAlignVertical: "top",
+    },
+    topicModalRefused: {
+      paddingTop: spacing.sm,
+      color: palette.danger,
+      ...typography.caption,
     },
     topicModalButtons: {
       flexDirection: "row",

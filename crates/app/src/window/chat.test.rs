@@ -6189,6 +6189,7 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                     preview: Some(String::from("로그인 화면 고치기를 끝냈어요")),
                     last_at: None,
                     unread: true,
+                    instructions: String::new(),
                 },
                 TopicInfo {
                     id: String::from("t2"),
@@ -6196,10 +6197,13 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                     preview: None,
                     last_at: None,
                     unread: false,
+                    instructions: String::new(),
                 },
             ],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6246,6 +6250,7 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                     preview: Some(String::from("로그인 화면 고치기를 끝냈어요")),
                     last_at: None,
                     unread: false,
+                    instructions: String::new(),
                 },
                 TopicInfo {
                     id: String::from("t2"),
@@ -6253,10 +6258,13 @@ fn topic_switcher_opens_switches_topics_and_sends_messages_in_active_topic(
                     preview: None,
                     last_at: None,
                     unread: false,
+                    instructions: String::new(),
                 },
             ],
             default_unread: true,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6351,9 +6359,12 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
                 preview: None,
                 last_at: None,
                 unread: false,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6413,9 +6424,12 @@ fn topic_add_handles_escape_length_limit_and_disconnect_safely(cx: &mut TestAppC
                 preview: None,
                 last_at: None,
                 unread: false,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6458,9 +6472,12 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
                 preview: Some(String::from("이 채널에서 그대로 따를게요.")),
                 last_at: Some(10),
                 unread: false,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6490,16 +6507,29 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     assert_eq!(work_label.left(), heading_bounds.left() + px(8.));
     assert_eq!(add_bounds.center().x, routines_bounds.right() - px(14.));
     assert_eq!(default_mark.center().x, add_bounds.center().x);
-    assert!(cx.debug_bounds("topic-remove-work").is_none());
+    assert!(cx.debug_bounds("topic-more-work").is_none());
 
     cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
     cx.run_until_parked();
-    let remove_bounds = cx
-        .debug_bounds("topic-remove-work")
-        .expect("remove button on hover");
-    assert_eq!(remove_bounds.center().x, add_bounds.center().x);
+    let more_bounds = cx
+        .debug_bounds("topic-more-work")
+        .expect("menu button on hover");
+    assert_eq!(more_bounds.center().x, add_bounds.center().x);
 
-    click(cx, "topic-remove-work");
+    click(cx, "topic-more-work");
+    view.read_with(cx, |view, _| assert!(view.topic_menu.is_some()));
+    click(cx, "topic-more-work");
+    view.read_with(cx, |view, _| assert!(view.topic_menu.is_none()));
+    click(cx, "topic-more-work");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.topic_menu.is_none());
+        assert!(view.drawer.is_some_and(|drawer| drawer.opens()));
+    });
+
+    click(cx, "topic-more-work");
+    click(cx, "topic-menu-remove");
     settle_drawer(cx);
     view.read_with(cx, |view, _| {
         assert!(view.drawer.is_none());
@@ -6519,6 +6549,119 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
     });
 }
 
+#[gpui::test]
+fn a_channels_own_instructions_are_written_from_its_menu(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    let topics = |instructions: &str| {
+        Update::Event(ToWindow::Topics {
+            list: vec![TopicInfo {
+                id: String::from("work"),
+                name: String::from("업무"),
+                preview: None,
+                last_at: None,
+                unread: false,
+                instructions: String::from(instructions),
+            }],
+            default_unread: false,
+            arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
+        })
+    };
+    let start = |cx: &mut VisualTestContext| {
+        open_drawer(cx);
+        let row = cx.debug_bounds("topic-row-work").expect("work row");
+        cx.simulate_mouse_move(row.center(), None, Modifiers::none());
+        cx.run_until_parked();
+        click(cx, "topic-more-work");
+        click(cx, "topic-menu-instructions");
+        settle_drawer(cx);
+    };
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(topics("존댓말로")).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 1 }))
+        .expect("sent");
+    cx.run_until_parked();
+    while wired.said.try_recv().is_ok() {}
+
+    start(cx);
+    cx.simulate_keystrokes("end enter");
+    cx.simulate_input("짧게");
+    cx.run_until_parked();
+
+    let scrim = cx
+        .debug_bounds("topic-instructions-scrim")
+        .expect("the scrim");
+    cx.simulate_click(scrim.origin + point(px(4.), px(4.)), Modifiers::none());
+    wired
+        .updates
+        .send(Update::Down(String::from("dotori closed the connection")))
+        .expect("sent");
+    cx.run_until_parked();
+    click(cx, "topic-instructions-submit");
+    view.read_with(cx, |view, cx| {
+        assert!(view.topic_instructing.is_some(), "what was typed stays");
+        assert_eq!(view.topic_instructions.read(cx).text(), "존댓말로\n짧게");
+    });
+    while let Ok(said) = wired.said.try_recv() {
+        assert!(!matches!(said, FromWindow::InstructTopic { .. }));
+    }
+
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(topics("존댓말로")).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 2 }))
+        .expect("sent");
+    cx.run_until_parked();
+    while wired.said.try_recv().is_ok() {}
+    click(cx, "topic-instructions-submit");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::InstructTopic {
+            id: Some(String::from("work")),
+            instructions: String::from("존댓말로\n짧게"),
+        })
+    );
+    view.read_with(cx, |view, _| assert!(view.topic_instructing.is_none()));
+
+    wired.updates.send(topics("존댓말로\n짧게")).expect("sent");
+    cx.run_until_parked();
+    start(cx);
+    cx.simulate_input(&"가".repeat(crate::instructions::MAX_LENGTH));
+    cx.run_until_parked();
+    click(cx, "topic-instructions-submit");
+    assert_eq!(wired.said.try_recv().ok(), None);
+    view.read_with(cx, |view, _| assert!(view.topic_instructing.is_some()));
+}
+
+#[gpui::test]
+fn the_main_channel_has_a_menu_with_its_instructions_and_no_removal(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    three_topics(cx, &wired);
+    while wired.said.try_recv().is_ok() {}
+    view.read_with(cx, |view, _| assert_eq!(view.topic, None));
+    let row = cx.debug_bounds("topic-default").expect("the open row");
+    cx.simulate_mouse_move(row.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    click(cx, "topic-more-default");
+    assert!(cx.debug_bounds("topic-menu-remove").is_none());
+    click(cx, "topic-menu-instructions");
+    settle_drawer(cx);
+    cx.simulate_input("짧게");
+    cx.run_until_parked();
+    click(cx, "topic-instructions-submit");
+    assert_eq!(
+        wired.said.try_recv().ok(),
+        Some(FromWindow::InstructTopic {
+            id: None,
+            instructions: String::from("짧게"),
+        })
+    );
+}
+
 fn three_topics(cx: &mut VisualTestContext, wired: &Wired) {
     wired.updates.send(Update::Connected).expect("sent");
     let list = ["a", "b", "c"]
@@ -6529,6 +6672,7 @@ fn three_topics(cx: &mut VisualTestContext, wired: &Wired) {
             preview: None,
             last_at: None,
             unread: false,
+            instructions: String::new(),
         })
         .collect();
     wired
@@ -6537,6 +6681,8 @@ fn three_topics(cx: &mut VisualTestContext, wired: &Wired) {
             list,
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6639,9 +6785,12 @@ fn reveal_with_topic_switches_to_that_topic(cx: &mut TestAppContext) {
                 preview: None,
                 last_at: None,
                 unread: true,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6704,9 +6853,12 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
                 preview: None,
                 last_at: None,
                 unread: false,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired
@@ -6720,7 +6872,8 @@ fn topic_remove_modal_cancels_cleanly_and_ignores_disconnected_clicks(cx: &mut T
     let work_bounds = cx.debug_bounds("topic-row-work").expect("work row");
     cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
     cx.run_until_parked();
-    click(cx, "topic-remove-work");
+    click(cx, "topic-more-work");
+    click(cx, "topic-menu-remove");
     settle_drawer(cx);
     view.read_with(cx, |view, _| assert!(view.topic_remove.is_some()));
 
@@ -6757,9 +6910,12 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
                 preview: None,
                 last_at: None,
                 unread: false,
+                instructions: String::new(),
             }],
             default_unread: false,
             arranges: true,
+            instructs: true,
+            default_instructions: String::new(),
         }))
         .expect("sent");
     wired

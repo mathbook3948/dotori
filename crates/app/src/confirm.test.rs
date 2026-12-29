@@ -73,6 +73,7 @@ fn judged(verdict: Option<&'static str>) -> (Asking, Arc<Counting>) {
             Arc::new(Answers(verdict)),
             Arc::new(crate::instructions::Attach::new(
                 folder.join("settings.sqlite3"),
+                crate::topics::Topics::new(folder.join("topics.sqlite3")),
             )),
             dotori_reach::Reach::here(None),
             folder,

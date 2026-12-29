@@ -129,7 +129,10 @@ fn judged_cards(verdict: &'static str) -> (CardAnswers, Arc<Judging>) {
     let topics = Topics::new(folder.join("topics.sqlite3"));
     let judge = Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,
-        Arc::new(Attach::new(folder.join("settings.sqlite3"))),
+        Arc::new(Attach::new(
+            folder.join("settings.sqlite3"),
+            Arc::clone(&topics),
+        )),
         dotori_reach::Reach::here(None),
         folder,
     );

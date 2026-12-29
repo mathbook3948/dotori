@@ -650,6 +650,8 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
       list: topicsOf(said),
       defaultUnread: field(said, "default_unread") === true,
       arranges: field(said, "arranges") === true,
+      instructs: field(said, "instructs") === true,
+      defaultInstructions: wordOrNull(said, "default_instructions") ?? "",
     };
   }
   if (field(said, "kind") === "topic") {
@@ -861,6 +863,17 @@ export function removeTopicLine(id: string): string {
   return JSON.stringify({ kind: "remove_topic", id });
 }
 
+export function instructTopicLine(
+  id: string | null,
+  instructions: string,
+): string {
+  return JSON.stringify({
+    kind: "instruct_topic",
+    ...(id === null ? {} : { id }),
+    instructions,
+  });
+}
+
 export function arrangeTopicsLine(ids: readonly string[]): string {
   return JSON.stringify({ kind: "arrange_topics", ids });
 }
@@ -881,6 +894,7 @@ function topicsOf(said: object): readonly TopicInfo[] {
         lastAt:
           typeof lastAt === "number" && Number.isFinite(lastAt) ? lastAt : null,
         unread: field(row, "unread") === true,
+        instructions: wordOrNull(row, "instructions") ?? "",
       },
     ];
   });
@@ -1921,6 +1935,9 @@ export function rustLink(
     },
     removeTopic(id) {
       return line.say(removeTopicLine(id));
+    },
+    instructTopic(id, instructions) {
+      return line.say(instructTopicLine(id, instructions));
     },
     arrangeTopics(ids) {
       return line.say(arrangeTopicsLine(ids));

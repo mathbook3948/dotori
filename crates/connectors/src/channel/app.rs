@@ -98,6 +98,8 @@ pub struct TopicMeta {
     pub created_ms: i64,
     /// Where the owner put it among the topics, or `None` while they have not placed it.
     pub place: Option<i64>,
+    /// What the owner told the assistant to keep in it, or empty.
+    pub instructions: String,
 }
 
 /// A topic action requested by a connected window.
@@ -113,6 +115,11 @@ pub enum TopicAction {
     /// Every topic in the order the owner put them in.
     Arrange {
         ids: Vec<String>,
+    },
+    /// What the owner wrote for the assistant to keep in a topic, or in the default conversation.
+    Instruct {
+        id: Option<String>,
+        instructions: String,
     },
 }
 
@@ -225,6 +232,7 @@ struct Work {
 
 #[derive(Debug, Default)]
 struct TopicsState {
+    default_instructions: String,
     initialized: bool,
     known: Vec<TopicMeta>,
     last: HashMap<Option<String>, (String, i64)>,
@@ -439,7 +447,7 @@ impl AppChannel {
         self.hub.sees(&topic.map(str::to_owned), line)
     }
 
-    /// Topic additions, removals and arrangements asked for by windows, from now on. Only the last caller hears.
+    /// What windows ask to change about topics, from now on. Only the last caller hears.
     pub fn topic_actions(&self) -> mpsc::UnboundedReceiver<TopicAction> {
         let (actions, heard) = mpsc::unbounded_channel();
         *self
@@ -458,6 +466,13 @@ impl AppChannel {
             .iter()
             .map(|meta| meta.id.clone())
             .collect()
+    }
+
+    /// Tells every window what the owner told the assistant to keep in the default conversation.
+    pub fn set_default_instructions(&self, instructions: String) {
+        let mut state = self.hub.topics_state();
+        state.default_instructions = instructions;
+        self.hub.broadcast_topics(&state);
     }
 
     /// Replaces the known named topics and broadcasts the updated list to every window. Any
@@ -1172,6 +1187,7 @@ impl Hub {
                     preview: last.map(|(text, _)| text.clone()),
                     last_at: last.map(|(_, at)| *at),
                     unread: state.unread.dots(Some(&meta.id)),
+                    instructions: meta.instructions.clone(),
                 }
             })
             .collect();
@@ -1179,6 +1195,8 @@ impl Hub {
             list,
             default_unread: state.unread.dots(None),
             arranges: true,
+            instructs: true,
+            default_instructions: state.default_instructions.clone(),
         };
         if let Ok(line) = serde_json::to_string(&event) {
             self.topics_line.send_if_modified(|kept| {

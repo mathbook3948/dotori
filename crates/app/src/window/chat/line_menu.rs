@@ -13,7 +13,6 @@ use gpui::Point;
 use gpui::Window;
 use gpui::anchored;
 use gpui::deferred;
-use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
@@ -30,7 +29,6 @@ use crate::window::icons::REPLY_ICON;
 use crate::window::motion::now;
 use crate::window::parts::COPIED_FOR;
 use crate::window::reply;
-use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
@@ -131,18 +129,8 @@ impl ChatView {
                     .position(at)
                     .snap_to_window_with_margin(px(EDGE))
                     .child(
-                        div()
-                            .id("line-menu")
-                            .debug_selector(|| String::from("line-menu"))
-                            .occlude()
+                        reply::menu_card(theme, "line-menu")
                             .track_focus(&self.menu_focus)
-                            .w(px(reply::MENU_WIDTH))
-                            .p(px(reply::MENU_EDGE))
-                            .flex()
-                            .flex_col()
-                            .rounded_lg()
-                            .card(theme)
-                            .text_color(theme.text)
                             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                                 if event.keystroke.key == "escape" {
                                     view.close_menu(window, cx);

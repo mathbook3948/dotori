@@ -25,6 +25,28 @@ function within(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(value, high));
 }
 
+export function menuPlace(
+  touch: Point,
+  menu: Size,
+  screen: { readonly width: number; readonly band: Band },
+): HeldPlace["menu"] {
+  const low = screen.band.top + EDGE;
+  const high = screen.band.bottom - EDGE;
+  const under = touch.y + GAP;
+  return {
+    left: within(
+      touch.x - menu.width / 2,
+      SIDE,
+      Math.max(SIDE, screen.width - SIDE - menu.width),
+    ),
+    top: within(
+      under + menu.height <= high ? under : touch.y - GAP - menu.height,
+      low,
+      Math.max(low, high - menu.height),
+    ),
+  };
+}
+
 export function heldPlace(
   held: { readonly frame: Frame; readonly touch: Point },
   side: "owner" | "assistant",
@@ -42,7 +64,6 @@ export function heldPlace(
   const grown = (tall - frame.height) / 2;
 
   if (tall + GAP + menu.height > high - low) {
-    const under = touch.y + GAP;
     return {
       band,
       lifts: false,
@@ -54,14 +75,7 @@ export function heldPlace(
             : frame.y,
         width: frame.width,
       },
-      menu: {
-        left: within(touch.x - menu.width / 2, SIDE, farLeft),
-        top: within(
-          under + menu.height <= high ? under : touch.y - GAP - menu.height,
-          low,
-          lowest,
-        ),
-      },
+      menu: menuPlace(touch, menu, screen),
     };
   }
 

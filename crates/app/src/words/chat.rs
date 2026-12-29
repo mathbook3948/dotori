@@ -310,6 +310,10 @@ pub(crate) struct Chat {
     pub(crate) new_topic_name: &'static str,
     /// The confirm button label when creating a new topic.
     pub(crate) create_topic: &'static str,
+    /// The button on a topic's row that opens its menu.
+    pub(crate) topic_more: &'static str,
+    /// The title of the card for a topic's own instructions, given its name.
+    pub(crate) topic_instructions: fn(&str) -> String,
     /// The confirmation modal title when deleting a topic.
     pub(crate) remove_topic_title: &'static str,
     /// The confirm button label when deleting a topic.
@@ -684,6 +688,8 @@ pub(crate) const KOREAN: Chat = Chat {
     new_topic: "새 채널",
     new_topic_name: "채널 이름",
     create_topic: "만들기",
+    topic_more: "더보기",
+    topic_instructions: |name| format!("{name} 채널 지침"),
     remove_topic_title: "이 채널을 삭제할까요?",
     remove_topic_confirm: "삭제",
     ended_without_words: "따로 남긴 말 없이 일이 끝났어요",
@@ -1072,6 +1078,8 @@ pub(crate) const ENGLISH: Chat = Chat {
     new_topic: "New channel",
     new_topic_name: "Channel name",
     create_topic: "Add",
+    topic_more: "More",
+    topic_instructions: |name| format!("Instructions for {name}"),
     remove_topic_title: "Delete this channel?",
     remove_topic_confirm: "Delete",
     ended_without_words: "The work ended without a message",

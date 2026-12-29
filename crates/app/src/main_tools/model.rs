@@ -60,7 +60,7 @@ pub(crate) struct MainModel {
 impl MainModel {
     async fn dressed(&self, mut request: ModelRequest) -> ModelRequest {
         request.context = joined([
-            self.instructions.context(),
+            self.instructions.context(request.topic.as_deref()),
             self.skills.index(),
             self.topics.context(request.topic.as_deref()),
         ]);

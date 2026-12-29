@@ -125,6 +125,8 @@ use header::head;
 use jiff::civil::Date;
 use page_card::CardKey;
 use topic_drag::TopicDrag;
+use topic_instructions::Instructing;
+use topic_menu::TopicMenu;
 
 const BOTTOM_SLACK: f32 = 8.;
 const TURN_SPACE: f32 = 36.;
@@ -243,10 +245,16 @@ pub(crate) struct ChatView {
     topic: Option<String>,
     topics: Vec<TopicInfo>,
     default_unread: bool,
+    default_instructions: String,
+    instructs: bool,
     topic_adding: bool,
     topic_add_focus: FocusHandle,
     topic_input: Entity<TextInput>,
     hovered_topic: Option<String>,
+    topic_menu: Option<TopicMenu>,
+    topic_instructing: Option<Instructing>,
+    topic_instructions: Entity<TextInput>,
+    topic_instructions_focus: FocusHandle,
     topic_drag: Option<TopicDrag>,
     topic_remove: Option<Modal>,
     pending_reveal: Option<(Option<String>, Spot)>,
@@ -460,8 +468,11 @@ impl ChatView {
 
     fn copy_selection(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
         if (self.input.read(cx).has_selection() && self.input.focus_handle(cx).is_focused(window))
-            || (self.topic_input.read(cx).has_selection()
-                && self.topic_input.focus_handle(cx).is_focused(window))
+            || [&self.topic_input, &self.topic_instructions]
+                .into_iter()
+                .any(|field| {
+                    field.read(cx).has_selection() && field.focus_handle(cx).is_focused(window)
+                })
         {
             return;
         }
@@ -619,7 +630,11 @@ impl Render for ChatView {
         self.report_watch(window);
         if self.focus_composer && self.showing == Showing::Chat {
             self.focus_composer = false;
-            window.focus(&self.input.focus_handle(cx));
+            let field = match self.topic_instructing {
+                Some(_) => &self.topic_instructions,
+                None => &self.input,
+            };
+            window.focus(&field.focus_handle(cx));
         }
         if self.focus_drawer && self.showing == Showing::Chat && !self.topic_adding {
             self.focus_drawer = false;
@@ -811,7 +826,9 @@ impl Render for ChatView {
             .children(strip)
             .child(body)
             .children(self.line_menu(&theme, cx))
+            .children(self.topic_menu_shown(&theme, cx))
             .children(self.topic_add_modal(&theme, cx))
+            .children(self.topic_instructions_modal(&theme, cx))
             .children(self.topic_remove_modal(&theme, window));
         frame.resizable(root).into_any_element()
     }
@@ -976,6 +993,7 @@ mod page_card;
 mod pages;
 mod tool_lines;
 mod topic_drag;
+mod topic_instructions;
 mod topic_menu;
 mod transcript;
 mod unfold;

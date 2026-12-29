@@ -132,7 +132,8 @@ function sheet(scheme: Scheme) {
       outlineWidth: 0,
     },
     sheetRoot: { ...grows },
-    sheetSpot: { ...StyleSheet.absoluteFill, justifyContent: "flex-end" },
+    sheetSpot: StyleSheet.absoluteFill,
+    sheetRoom: { flex: 1, justifyContent: "flex-end" },
     sheetGrip: {
       alignSelf: "center",
       width: GRIP_WIDE,

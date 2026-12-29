@@ -608,6 +608,7 @@ export type TopicInfo = {
   readonly preview: string | null;
   readonly lastAt: number | null;
   readonly unread: boolean;
+  readonly instructions: string;
 };
 
 export type AskedPage =
@@ -688,6 +689,8 @@ export type LinkEvent =
       readonly list: readonly TopicInfo[];
       readonly defaultUnread: boolean;
       readonly arranges?: boolean;
+      readonly instructs?: boolean;
+      readonly defaultInstructions?: string;
     }
   | { readonly kind: "topic"; readonly topic: string | null }
   | { readonly kind: "notice"; readonly preview: Preview }
@@ -777,6 +780,7 @@ export type Link = {
   readonly recall: (topic: string | null) => boolean;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => boolean;
+  readonly instructTopic: (id: string | null, instructions: string) => boolean;
   readonly arrangeTopics: (ids: readonly string[]) => boolean;
   readonly close: () => void;
 };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { LIFT, heldPlace, type HeldPlace, type Size } from "./held";
+import { LIFT, heldPlace, menuPlace, type HeldPlace, type Size } from "./held";
 
 const MENU: Size = { width: 220, height: 140 };
 const SCREEN = { width: 390, band: { top: 60, bottom: 810 } };
@@ -115,4 +115,15 @@ test("a bubble that fills the room alone comes wholly into it, the menu by the f
   expect(place.bubble.top).toBeGreaterThanOrEqual(SCREEN.band.top);
   expect(place.bubble.top + 700).toBeLessThanOrEqual(SCREEN.band.bottom);
   expect(inside(place)).toBe(true);
+});
+
+test("a menu opens under the press, above it when there is no room, and inside the screen", () => {
+  const menu = { width: 220, height: 96 };
+  const screen = { width: 400, band: { top: 50, bottom: 800 } };
+  const under = menuPlace({ x: 200, y: 300 }, menu, screen);
+  expect(under.left).toBe(90);
+  expect(under.top).toBeGreaterThan(300);
+  const over = menuPlace({ x: 390, y: 780 }, menu, screen);
+  expect(over.left + menu.width).toBeLessThan(400);
+  expect(over.top + menu.height).toBeLessThan(780);
 });

@@ -254,6 +254,94 @@ fn a_pc_with_an_older_dotori_shares_topics_and_leaves_the_order_alone() {
     assert_eq!(shown(&topics), ["c", "a", "b"]);
 }
 
+fn instructed(topics: &Topics, id: &str) -> String {
+    let listed = topics.list().expect("listed");
+    let shown = listed
+        .iter()
+        .find(|topic| topic.id == id)
+        .map(|topic| topic.instructions.clone())
+        .unwrap_or_default();
+    assert_eq!(topics.instructions(Some(id)).expect("read"), shown);
+    shown
+}
+
+#[test]
+fn a_topic_keeps_its_own_instructions_until_they_are_emptied_or_it_is_removed() {
+    let path = scratch();
+    let topics = Topics::new(path.clone());
+    let dev = topics.add("개발", 100).expect("added").id;
+
+    assert!(
+        topics
+            .instruct(Some(&dev), " 영어로 답해 줘\n", 200)
+            .expect("kept")
+    );
+    assert!(
+        !topics
+            .instruct(Some(&dev), "영어로 답해 줘", 300)
+            .expect("same")
+    );
+    let long = "가".repeat(instructions::MAX_LENGTH + 1);
+    assert!(topics.instruct(Some(&dev), &long, 300).is_err());
+    assert!(
+        !topics
+            .instruct(Some("unknown"), "답해 줘", 300)
+            .expect("no topic")
+    );
+    drop(topics);
+
+    let topics = Topics::new(path);
+    assert_eq!(instructed(&topics, &dev), "영어로 답해 줘");
+    assert!(topics.instruct(Some(&dev), "", 400).expect("emptied"));
+    assert_eq!(instructed(&topics, &dev), "");
+
+    topics.instruct(Some(&dev), "다시", 500).expect("kept");
+    topics.remove(&dev, 600).expect("removed");
+    assert!(topics.shared().expect("shared").instructions.is_empty());
+}
+
+#[test]
+fn linked_pcs_settle_on_the_later_instructions_whatever_became_of_the_topics_row() {
+    let (one, two) = (Topics::new(scratch()), Topics::new(scratch()));
+    let dev = one.add("개발", 100).expect("added").id;
+    one.instruct(Some(&dev), "하나", 200).expect("kept");
+    assert!(two.take(one.shared().expect("shared")).expect("took"));
+    assert_eq!(instructed(&two, &dev), "하나");
+
+    two.instruct(Some(&dev), "둘", 150)
+        .expect("kept with a slow clock");
+    assert!(!two.take(one.shared().expect("shared")).expect("took"));
+    assert!(one.take(two.shared().expect("shared")).expect("took"));
+    assert_eq!(instructed(&one, &dev), "둘");
+
+    let from_older = json!({ "kind": PEER_KIND, "topics": one.shared().expect("shared").topics });
+    let from_older = Shared::heard(&from_older).expect("heard");
+    assert!(!one.take(from_older).expect("took"));
+    assert_eq!(instructed(&one, &dev), "둘");
+
+    two.instruct(Some(&dev), "", 900).expect("emptied");
+    assert!(one.take(two.shared().expect("shared")).expect("took"));
+    assert_eq!(instructed(&one, &dev), "");
+
+    two.instruct(None, "메인", 940).expect("kept");
+    assert!(one.take(two.shared().expect("shared")).expect("took"));
+    assert_eq!(one.instructions(None).expect("read"), "메인");
+    two.instruct(None, "", 945).expect("emptied");
+    assert!(one.take(two.shared().expect("shared")).expect("took"));
+    assert_eq!(one.instructions(None).expect("read"), "");
+
+    two.instruct(Some(&dev), "셋", 950).expect("kept");
+    let before = two.shared().expect("shared");
+    one.remove(&dev, 1000).expect("removed");
+    assert!(
+        !one.take(before).expect("took"),
+        "a removed topic keeps none"
+    );
+    assert!(two.take(one.shared().expect("shared")).expect("took"));
+    let left = two.shared().expect("shared").instructions;
+    assert!(left.iter().all(|kept| kept.id == DEFAULT_PLACE));
+}
+
 #[test]
 fn every_older_format_moves_to_this_one() {
     let formats = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/topics");

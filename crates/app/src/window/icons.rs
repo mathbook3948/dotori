@@ -78,6 +78,7 @@ impl AssetSource for Assets {
             SharedString::new_static(HOUSE_ICON),
             SharedString::new_static(CARD_ICON),
             SharedString::new_static(MORE_ICON),
+            SharedString::new_static(DOTS_ICON),
         ])
     }
 }
@@ -158,6 +159,8 @@ pub(crate) const HOUSE_ICON: &str = "icons/house.svg";
 pub(crate) const CARD_ICON: &str = "icons/card.svg";
 /// Three dots in a circle, for what fits nowhere else.
 pub(crate) const MORE_ICON: &str = "icons/more.svg";
+/// Three dots in a row, for the button that opens a row's menu.
+pub(crate) const DOTS_ICON: &str = "icons/dots.svg";
 /// The mark of KakaoTalk, for the Kakao PlayMCP connector.
 pub(crate) const KAKAO_ICON: &str = "icons/kakaotalk.svg";
 /// The mark of Notion, for the connector of the same name.
@@ -268,7 +271,7 @@ pub(crate) const SKILL_ICON: &str = "icons/skill.svg";
 pub(crate) const MENU_ICON: &str = "icons/menu.svg";
 /// An arrow turning back, for answering a line of the conversation.
 pub(crate) const REPLY_ICON: &str = "icons/reply.svg";
-const ICONS: [(&str, &str); 77] = [
+const ICONS: [(&str, &str); 78] = [
     (
         BUILDING_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-2v18"/><path d="M12 9l8 2v10"/><path d="M3 21h18"/><path d="M8 8v.01M8 12v.01M8 16v.01M16 14v.01M16 17v.01"/></svg>"#,
@@ -340,6 +343,10 @@ const ICONS: [(&str, &str); 77] = [
     (
         CARD_ICON,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18M6.5 15h3"/></svg>"#,
+    ),
+    (
+        DOTS_ICON,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="4" stroke-linecap="round"><path d="M4 12h.01M12 12h.01M20 12h.01"/></svg>"#,
     ),
     (
         MORE_ICON,

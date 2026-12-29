@@ -274,6 +274,7 @@ function channelInfo(channel: From): TopicInfo {
     preview: null,
     lastAt: null,
     unread: false,
+    instructions: "",
   };
 }
 
@@ -426,6 +427,7 @@ export function fakeLink(
     pc.channels === 0 ? [] : SAMPLE_CHANNELS.map(channelInfo);
   let topic: string | null = null;
   let nextTopic = 0;
+  let defaultInstructions = "";
 
   function tell(event: LinkEvent) {
     if (REMEMBERED.has(event.kind)) {
@@ -442,6 +444,8 @@ export function fakeLink(
       list: topics,
       defaultUnread: false,
       arranges: true,
+      instructs: true,
+      defaultInstructions,
     });
   }
 
@@ -1181,10 +1185,7 @@ export function fakeLink(
       }
       nextTopic += 1;
       const id = `topic-${String(nextTopic)}`;
-      topics = [
-        ...topics,
-        { id, name: trimmed, preview: null, lastAt: null, unread: false },
-      ];
+      topics = [...topics, channelInfo({ topic: id, name: trimmed })];
       setTimeout(() => {
         tellTopics();
         showTopic(id);
@@ -1199,6 +1200,14 @@ export function fakeLink(
           showTopic(null);
         }
       }, REPLY_DELAY_MS);
+      return true;
+    },
+    instructTopic(id, instructions) {
+      defaultInstructions = id === null ? instructions : defaultInstructions;
+      topics = topics.map((item) =>
+        item.id === id ? { ...item, instructions } : item,
+      );
+      setTimeout(tellTopics, REPLY_DELAY_MS);
       return true;
     },
     arrangeTopics(ids) {

@@ -2112,7 +2112,7 @@ test("a long address or a long name in a table stays inside the reply", async ()
   }
 });
 
-test("the topic add, default checkmark, and remove icons line up on the right edge", async () => {
+test("the topic add and menu icons of every channel line up on the right edge", async () => {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await settledBox(page.getByTestId("places"));
@@ -2128,16 +2128,17 @@ test("the topic add, default checkmark, and remove icons line up on the right ed
   await page.getByTestId("menu").click();
   await settledBox(page.getByTestId("places"));
   await page.getByTestId("topic-default-mark").waitFor();
-  await page.getByTestId("topic-remove-topic-1").waitFor();
+  await page.getByTestId("topic-more-default").waitFor();
+  await page.getByTestId("topic-more-topic-1").waitFor();
   const find = await settledBox(page.getByTestId("place-find"));
   const add = await settledBox(page.getByTestId("topic-add"));
-  const mark = await settledBox(page.getByTestId("topic-default-mark"));
-  const remove = await settledBox(page.getByTestId("topic-remove-topic-1"));
+  const main = await settledBox(page.getByTestId("topic-more-default"));
+  const more = await settledBox(page.getByTestId("topic-more-topic-1"));
   const center = (box: { readonly x: number; readonly width: number }) =>
     box.x + box.width / 2;
   expect(Math.abs(center(add) - center(find))).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(center(mark) - center(add))).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(center(remove) - center(add))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(center(main) - center(add))).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(center(more) - center(add))).toBeLessThanOrEqual(0.5);
 }, 15_000);
 
 async function pagesOpened(page: Page): Promise<readonly string[]> {
@@ -2170,3 +2171,48 @@ test("a link in a message opens its page on a tap, and holding it only opens the
   await page.getByTestId("link").getByText(SAMPLE_LINK_ADDRESS).last().click();
   await expect.poll(() => pages.slice(2)).toEqual([SAMPLE_LINK_ADDRESS]);
 });
+
+test("a channel's own instructions are written from its menu, and typed text stays until it is saved or canceled", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?channels=2", { scheme: "light", scale: 1 });
+  const start = async () => {
+    await page.getByTestId("topic-more-trip").click();
+    await page.getByTestId("topic-menu-instructions").click();
+    await settledBox(page.getByTestId("topic-instructions-sheet"));
+  };
+  const input = page.getByTestId("topic-instructions-input");
+  await page.getByTestId("menu").click();
+  await settledBox(page.getByTestId("places"));
+  await page.getByTestId("topic-more-default").click();
+  await page.getByTestId("topic-menu-instructions").waitFor();
+  expect(await page.getByTestId("topic-menu-remove").count()).toBe(0);
+  await page.getByTestId("topic-menu-away").click();
+  await page.getByTestId("topic-menu").waitFor({ state: "detached" });
+
+  await start();
+  await input.fill("짧게 답해 줘");
+  await page.getByTestId("sheet-away").click({ position: { x: 20, y: 20 } });
+  await page.getByTestId("topic-instructions-submit").click();
+  await input.waitFor({ state: "detached" });
+
+  await start();
+  expect(await input.inputValue()).toBe("짧게 답해 줘");
+  await input.fill("가".repeat(2001));
+  await page.getByTestId("topic-instructions-refused").waitFor();
+  expect(await page.getByTestId("topic-instructions-submit").isDisabled()).toBe(
+    true,
+  );
+  await page.getByTestId("topic-instructions-cancel").click();
+  await input.waitFor({ state: "detached" });
+
+  await start();
+  await page.getByTestId("sheet-away").click({ position: { x: 20, y: 20 } });
+  await input.waitFor({ state: "detached" });
+
+  await page.getByTestId("topic-more-trip").click();
+  await page.getByTestId("topic-menu-remove").click();
+  await page.getByTestId("topic-remove-yes").click();
+  await page.getByTestId("topic-row-trip").waitFor({ state: "detached" });
+}, 20_000);
