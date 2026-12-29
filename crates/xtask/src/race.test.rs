@@ -15,6 +15,7 @@ struct Fake {
     cancelled: Vec<u64>,
     silent: usize,
     refused: usize,
+    uncancellable: usize,
 }
 
 impl Fake {
@@ -49,6 +50,7 @@ impl GitHub for Fake {
                         "unmanned" | "works" => ("in_progress", Value::Null),
                         "skipped" => ("completed", json!("success")),
                         "starves" | "dropped" => ("completed", json!("cancelled")),
+                        "starves as failed" => ("completed", json!("failure")),
                         ended => ("completed", json!(ended)),
                     };
                     json!({"id": run, "status": status, "conclusion": conclusion, "display_title": format!("check on x for 5-1 {run}")})
@@ -63,19 +65,27 @@ impl GitHub for Fake {
             .next()
             .and_then(|id| id.parse().ok())
             .ok_or_else(|| format!("unexpected request: {path}"))?;
+        if path.ends_with(&format!("/runs/{run}")) {
+            let status = match self.shown(run) {
+                "waits" => "queued",
+                "unmanned" | "works" => "in_progress",
+                _ => "completed",
+            };
+            return Ok(json!({"status": status}));
+        }
         if path.ends_with("/jobs") {
             let (conclusion, runner) = match self.shown(run) {
                 "works" => (Value::Null, 7),
                 "unmanned" => (Value::Null, 0),
                 "skipped" => (json!("skipped"), 0),
-                "starves" | "dropped" => (json!("cancelled"), 0),
+                "starves" | "starves as failed" | "dropped" => (json!("cancelled"), 0),
                 ended => (json!(ended), 7),
             };
             return Ok(
                 json!({"jobs": [{"id": run, "conclusion": conclusion, "runner_id": runner}]}),
             );
         }
-        Ok(if self.shown(run) == "starves" {
+        Ok(if self.shown(run).starts_with("starves") {
             json!([{"message": NO_RUNNER}])
         } else {
             json!([{"message": "The operation was canceled."}])
@@ -95,6 +105,10 @@ impl GitHub for Fake {
             self.started
                 .push(body["inputs"]["label"].as_str().unwrap_or_default().into());
             return Ok(json!({"workflow_run_id": self.started.len()}));
+        }
+        if self.uncancellable > 0 {
+            self.uncancellable -= 1;
+            return Err("Cannot cancel a workflow run that has not been queued yet.".into());
         }
         let run = path
             .trim_end_matches("/cancel")
@@ -174,6 +188,18 @@ fn a_label_github_found_no_runner_for_is_asked_again() {
 }
 
 #[test]
+fn a_run_that_failed_only_for_want_of_a_runner_is_asked_again() {
+    let mut github = Fake::new(&[
+        (1, &["starves as failed"]),
+        (2, &["waits"]),
+        (3, &["waits", "waits", "works", "success"]),
+    ]);
+
+    assert_eq!(ran(&mut github), finished("one", 3, true));
+    assert_eq!(github.started, ["one", "two", "one"]);
+}
+
+#[test]
 fn nothing_passes_when_a_person_cancels_a_run() {
     let mut waiting = Fake::new(&[(1, &["waits", "dropped"]), (2, &["waits"])]);
     let mut working = Fake::new(&[(1, &["works", "dropped"]), (2, &["waits"])]);
@@ -237,7 +263,47 @@ fn stopping_cancels_only_the_unfinished_runs_of_the_same_asker() {
     let mut github = Fake::new(&[(1, &["works"]), (2, &["success"]), (3, &["waits"])]);
     github.started = vec![String::new(); 3];
 
-    assert_eq!(stop(&mut github, REPO, "5-1"), Ok(()));
-    assert_eq!(stop(&mut github, REPO, "5"), Ok(()));
+    assert_eq!(stop(&mut github, REPO, "5-1", |_| {}), Ok(()));
+    assert_eq!(stop(&mut github, REPO, "5", |_| {}), Ok(()));
     assert_eq!(github.cancelled, [1, 3]);
+}
+
+#[test]
+fn a_run_github_refuses_to_cancel_is_cancelled_while_the_kept_one_works() {
+    let mut github = Fake::new(&[
+        (1, &["works", "works", "works", "success"]),
+        (2, &["waits", "waits", "works"]),
+    ]);
+    github.uncancellable = 2;
+
+    assert_eq!(ran(&mut github), finished("one", 1, true));
+    assert_eq!(github.cancelled, [2]);
+}
+
+#[test]
+fn a_run_that_ended_on_its_own_is_not_cancelled_again() {
+    let mut github = Fake::new(&[
+        (1, &["works", "works", "works", "works", "success"]),
+        (2, &["waits", "dropped"]),
+    ]);
+    github.uncancellable = 9;
+
+    assert_eq!(ran(&mut github), finished("one", 1, true));
+    assert_eq!(github.uncancellable, 6);
+    assert!(github.cancelled.is_empty());
+}
+
+#[test]
+fn stopping_tries_a_refused_run_again_but_not_forever() {
+    let mut briefly = Fake::new(&[(1, &["waits"])]);
+    briefly.started = vec![String::new()];
+    briefly.uncancellable = 2;
+    let mut always = Fake::new(&[(1, &["waits"])]);
+    always.started = vec![String::new()];
+    always.uncancellable = usize::MAX;
+
+    assert_eq!(stop(&mut briefly, REPO, "5-1", |_| {}), Ok(()));
+    assert_eq!(briefly.cancelled, [1]);
+    assert_eq!(stop(&mut always, REPO, "5-1", |_| {}), Ok(()));
+    assert!(always.cancelled.is_empty());
 }

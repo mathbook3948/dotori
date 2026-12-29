@@ -30,8 +30,13 @@ const MOBILE_JS_EXTERNAL: [&str; 3] = [
     "guards/mobile-deps.txt",
     "guards/mobile-entries.txt",
 ];
-const ALL_MOBILE_ROOT_FILES: [&str; 3] =
-    ["Cargo.toml", "mise.toml", ".github/workflows/mobile.yml"];
+const ALL_MOBILE_ROOT_FILES: [&str; 5] = [
+    "Cargo.toml",
+    "mise.toml",
+    ".github/actions/ios/action.yml",
+    ".github/workflows/mac.yml",
+    ".github/workflows/mobile.yml",
+];
 const TEST_PC_PREFIXES: [&str; 2] = [
     "crates/connectors/src/peer/",
     "crates/connectors/src/channel/app/",
