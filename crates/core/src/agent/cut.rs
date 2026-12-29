@@ -7,6 +7,8 @@ use crate::sub_session::SubSessionOutcome;
 use crate::tool::Told;
 use crate::tool::ToolCall;
 use crate::tool::ToolCallId;
+use crate::tool::ToolError;
+use crate::tool::ToolOutput;
 use crate::tool::Toolbox;
 
 /// What the model reads for a call dotori stopped in the middle of.
@@ -98,17 +100,21 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
             Entry::ModelFailed { .. } => return false,
             Entry::DeliveryFailed { detail, .. } => detail == MOVED,
             Entry::SubSessionReturned { outcome, .. } => !closed_before(outcome),
-            Entry::ToolReturned { call, result } => reply
-                .and_then(|(_, actions, _)| {
+            Entry::ToolReturned { call, result } => {
+                let made = reply.and_then(|(_, actions, _)| {
                     actions
                         .iter()
                         .filter_map(called)
                         .find(|made| made.id == *call)
-                })
-                .is_some_and(|made| match result {
-                    Ok(output) => !output.waits_for_owner && !toolbox.waits_for_owner(made),
-                    Err(error) => error.detail != CLOSED_BEFORE,
-                }),
+                });
+                match (made, result) {
+                    (Some(made), Ok(output)) => {
+                        !output.waits_for_owner && !toolbox.waits_for_owner(made)
+                    }
+                    (Some(_), Err(error)) => error.detail != CLOSED_BEFORE,
+                    (None, result) => !is_cut_off(result) && was_cut_off(conversation, call),
+                }
+            }
             _ => false,
         };
         if owed {
@@ -151,7 +157,17 @@ pub(crate) fn still_unknown(conversation: &[Entry], call: &ToolCallId) -> bool {
         Entry::ToolReturned { call: done, result } if done == call => Some(result),
         _ => None,
     });
-    matches!((results.next(), results.next()), (Some(Err(error)), None) if error.detail == CUT_OFF_CALL)
+    matches!((results.next(), results.next()), (Some(result), None) if is_cut_off(result))
+}
+
+fn is_cut_off(result: &Result<ToolOutput, ToolError>) -> bool {
+    matches!(result, Err(error) if error.detail == CUT_OFF_CALL)
+}
+
+fn was_cut_off(conversation: &[Entry], call: &ToolCallId) -> bool {
+    conversation.iter().any(
+        |entry| matches!(entry, Entry::ToolReturned { call: done, result } if done == call && is_cut_off(result)),
+    )
 }
 
 const CUTS: usize = 3;

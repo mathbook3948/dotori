@@ -107,7 +107,10 @@ pub fn record_held(home: &Path) -> Vec<rusqlite::Connection> {
 
 pub fn recorded(home: &Path) -> Vec<String> {
     let mut texts = Vec::new();
-    for file in std::fs::read_dir(home.join("data").join("record")).expect("a record") {
+    let Ok(files) = std::fs::read_dir(home.join("data").join("record")) else {
+        return texts;
+    };
+    for file in files {
         let file = file.expect("a file").path();
         if file.extension().and_then(|extension| extension.to_str()) != Some("sqlite3") {
             continue;

@@ -1233,7 +1233,7 @@ async fn a_turn_cut_off_while_a_command_ran_goes_on_after_a_restart_and_runs_it_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_command_ended() {
     let first = home("cut-off-first");
-    let (ran, command) = counted(&first, 1);
+    let (ran, command) = counted(&first, 10);
     let model = model::start(Script {
         command,
         purpose: String::from("확인 문구를 써요"),
@@ -1275,7 +1275,9 @@ async fn a_turn_cut_off_by_a_move_goes_on_on_the_other_pc_which_hears_how_the_co
 
     there.reply(model::UNKNOWN).await;
     signal(&running, "-CONT");
-    there.reply(model::CAME_LATE).await;
+    // The first PC may take the main session back before the result is copied, and then it tells
+    // the owner itself how its command ended.
+    there.reply_among(&[model::CAME_LATE, model::RAN]).await;
     assert_eq!(times(&ran), 1);
 }
 

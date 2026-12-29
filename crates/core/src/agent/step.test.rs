@@ -1597,6 +1597,34 @@ fn what_the_pc_that_ran_a_cut_off_call_says_later_reaches_the_model_once() {
 }
 
 #[test]
+fn what_a_cut_off_call_came_to_reaches_the_model_when_dotori_starts_again_before_it_could() {
+    let mut h = Harness::new();
+    h.owner_says("send the mail");
+    h.model_answers(vec![use_tool("t1")]);
+    let mut there = h.restarted();
+    there.model_answers(Vec::new());
+    let mut conversation = there
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    conversation.push(Entry::ToolReturned {
+        call: ToolCallId::new("t1"),
+        result: Ok(ToolOutput::from("sent")),
+    });
+
+    let mut back = Harness::resumed(conversation.into_iter().map(|e| (e, true)).collect());
+    back.goes_on();
+
+    assert_eq!(tool_results(back.the_model_call()), vec!["t1", "t1"]);
+
+    back.model_answers(Vec::new());
+
+    assert!(back.restarted().model_calls().is_empty());
+}
+
+#[test]
 fn a_turn_that_only_asked_the_owner_does_not_go_on_by_itself() {
     let mut h = Harness::new();
     h.owner_says("buy it");
