@@ -19,6 +19,8 @@ impl Global for Kept {}
 
 pub(crate) fn install(cx: &mut App) {
     cx.set_global(Forgetting(from_os));
+    cx.intercept_keystrokes(|_, _, cx| cx.default_global::<Kept>().0 = None)
+        .detach();
 }
 
 /// Has the input method of `window` forget the letter it composes, for a field that keeps it as
@@ -30,8 +32,8 @@ pub(crate) fn forget(text: String, window: &Window, cx: &mut App) {
     }
 }
 
-/// Whether `text` from the input method is the letter a field already kept, come late. Any text
-/// ends the wait for it.
+/// Whether `text` from the input method is the letter a field already kept, come late. It comes
+/// before the owner's next key, so any key ends the wait for it, as does any text.
 pub(crate) fn came_late(text: &str, cx: &mut App) -> bool {
     !text.is_empty() && cx.default_global::<Kept>().0.take().as_deref() == Some(text)
 }
