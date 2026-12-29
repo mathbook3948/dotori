@@ -454,6 +454,7 @@ fn editing_skill<'a>(
     cx.update(|_, cx| {
         cx.bind_keys(crate::window::input::bindings_for(
             crate::window::input::Keys::Pc,
+            cx,
         ))
     });
     click(cx, "skill-expense-report");

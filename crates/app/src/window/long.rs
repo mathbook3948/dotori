@@ -12,7 +12,6 @@ use gpui::Element;
 use gpui::ElementId;
 use gpui::GlobalElementId;
 use gpui::InspectorElementId;
-use gpui::IntoElement;
 use gpui::LayoutId;
 use gpui::Pixels;
 use gpui::SharedString;
@@ -178,14 +177,6 @@ fn fitting(line: &str) -> usize {
 struct Rows {
     rows: Unseen,
     shown: Vec<AnyElement>,
-}
-
-impl IntoElement for Rows {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for Rows {

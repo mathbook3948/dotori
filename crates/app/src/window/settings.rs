@@ -799,13 +799,13 @@ impl Render for SettingsView {
         if let Some(ask) = &self.ask
             && !ask.focus_handle().contains_focused(window, cx)
         {
-            window.focus(&ask.focus_handle());
+            window.focus(&ask.focus_handle(), cx);
         }
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
             return self
                 .walk_view(step, &theme, window, cx)
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+                .on_mouse_down(MouseButton::Left, |_, window, cx| window.blur(cx))
                 .keyboard_root()
                 .into_any_element();
         }
@@ -849,7 +849,7 @@ impl Render for SettingsView {
             })
             .flatten();
         div()
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
+            .on_mouse_down(MouseButton::Left, |_, window, cx| window.blur(cx))
             .keyboard_root()
             .relative()
             .flex()

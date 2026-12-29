@@ -186,8 +186,8 @@ note: |
   A test moves GPUI's clock with `cx.executor().advance_clock(..)`, so a movement read from it
   lands on the same frame on any machine. A movement read from `Instant::now()` depends on how
   fast the machine runs, and its tests sleep and lose the race on a busy runner. Take
-  `motion::now(cx)` and measure with `now.saturating_duration_since(began)`. Move an element
-  with `Animate::animate`, which reads the same clock, instead of GPUI's `with_animation`.
+  `motion::now(cx)` and measure with `now.saturating_duration_since(began)`. GPUI's own
+  `with_animation` reads the same clock.
 files:
   - crates/app/src/window/**/*.rs
 ignores:
@@ -197,7 +197,6 @@ rule:
     - pattern: Instant::now()
     - pattern: std::time::Instant::now()
     - pattern: $X.elapsed()
-    - pattern: $X.with_animation($$$)
 ---
 id: window-tests-move-the-clock
 language: rust

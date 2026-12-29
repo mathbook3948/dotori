@@ -49,8 +49,8 @@ use gpui::MouseUpEvent;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::ScrollDelta;
+use gpui::ScrollEvent;
 use gpui::ScrollHandle;
-use gpui::ScrollWheelEvent;
 use gpui::Stateful;
 use gpui::Style;
 use gpui::StyleRefinement;
@@ -193,7 +193,7 @@ impl Scrolled for ListState {
 
     fn scroll_by(&self, by: Pixels) -> Pixels {
         let before = self.scroll_px_offset_for_scrollbar().y;
-        let below = self.max_offset_for_scrollbar().height + before;
+        let below = self.max_offset_for_scrollbar().y + before;
         ListState::scroll_by(self, -by.max(-below.max(px(0.))));
         self.scroll_px_offset_for_scrollbar().y - before
     }
@@ -201,7 +201,7 @@ impl Scrolled for ListState {
     fn span(&self) -> Option<(f32, f32)> {
         let view = self.viewport_bounds();
         let count = self.item_count();
-        if count == 0 || self.max_offset_for_scrollbar().height <= px(0.) {
+        if count == 0 || self.max_offset_for_scrollbar().y <= px(0.) {
             return None;
         }
         let top = self.logical_scroll_top();
@@ -472,7 +472,7 @@ impl<S: Scrolled> Wheel<S> {
             move |_, _, window, _| {
                 let wheel = wheel.clone();
                 let view = window.current_view();
-                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture
                         || !matches!(event.delta, ScrollDelta::Lines(_))
                         || !wheel.scroll.bounds().contains(&event.position)
@@ -647,14 +647,6 @@ pub(crate) fn sideways(id: impl Into<ElementId>, wheel: &Wheel<Sideways>) -> Sta
 
 struct BarRoom {
     needs: Pixels,
-}
-
-impl IntoElement for BarRoom {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for BarRoom {

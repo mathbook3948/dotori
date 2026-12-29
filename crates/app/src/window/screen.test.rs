@@ -62,7 +62,7 @@ fn enter_reaches_the_page_the_owner_holds_and_a_letter_is_left_to_typing(
 ) {
     crate::words::speak(crate::language::Language::Korean);
     cx.update(|cx| {
-        cx.bind_keys(crate::window::input::bindings());
+        cx.bind_keys(crate::window::input::bindings(cx));
         crate::window::focus::install(cx);
     });
     let (seen_tx, seen) = mpsc::unbounded_channel();
@@ -72,7 +72,7 @@ fn enter_reaches_the_page_the_owner_holds_and_a_letter_is_left_to_typing(
         .send(Seen::State(json!({ "mode": "owner" })))
         .expect("sent");
     cx.run_until_parked();
-    cx.update(|window, cx| window.focus(&view.read(cx).focus));
+    cx.update(|window, cx| window.focus(&view.read(cx).focus.clone(), cx));
     cx.run_until_parked();
     while sent.try_recv().is_ok() {}
 

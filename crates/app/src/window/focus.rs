@@ -65,7 +65,7 @@ thread_local! {
     static RUNG: Cell<usize> = const { Cell::new(0) };
 }
 
-fn way(stroke: &Keystroke) -> Option<fn(&mut Window)> {
+fn way(stroke: &Keystroke) -> Option<fn(&mut Window, &mut App)> {
     let held = stroke.modifiers;
     if stroke.key != "tab" || held.control || held.alt || held.platform || held.function {
         return None;
@@ -77,11 +77,11 @@ fn way(stroke: &Keystroke) -> Option<fn(&mut Window)> {
     })
 }
 
-fn within(holder: &FocusHandle, go: fn(&mut Window), window: &mut Window, cx: &App) {
+fn within(holder: &FocusHandle, go: fn(&mut Window, &mut App), window: &mut Window, cx: &mut App) {
     let start = window.focused(cx);
     let mut first = None;
     loop {
-        go(window);
+        go(window, cx);
         if holder.contains_focused(window, cx) {
             return;
         }
@@ -93,8 +93,8 @@ fn within(holder: &FocusHandle, go: fn(&mut Window), window: &mut Window, cx: &A
         }
     }
     match start {
-        Some(start) => window.focus(&start),
-        None => window.focus(holder),
+        Some(start) => window.focus(&start, cx),
+        None => window.focus(holder, cx),
     }
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn install(cx: &mut App) {
         };
         if event.action.is_none() {
             set_keyed(window, true);
-            go(window);
+            go(window, cx);
             cx.stop_propagation();
         }
     })

@@ -372,7 +372,7 @@ impl FindView {
 impl Render for FindView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.focus.contains_focused(window, cx) {
-            window.focus(&self.input.focus_handle(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
         }
         self.look_further(cx);
         let theme = Theme::of(window);

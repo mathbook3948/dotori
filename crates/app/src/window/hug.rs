@@ -115,14 +115,6 @@ impl Styled for Hug {
     }
 }
 
-impl IntoElement for Hug {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Hug {
     type RequestLayoutState = Laid;
     type PrepaintState = ();
@@ -257,14 +249,6 @@ pub(crate) fn placed(element: impl IntoElement) -> Placed {
 /// See [`placed`].
 pub(crate) struct Placed {
     child: AnyElement,
-}
-
-impl IntoElement for Placed {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for Placed {

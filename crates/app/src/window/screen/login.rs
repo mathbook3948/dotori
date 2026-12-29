@@ -79,7 +79,7 @@ impl ScreenView {
                         .cursor_text()
                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                             if let Some(input) = &target {
-                                window.focus(&input.focus_handle(cx));
+                                window.focus(&input.focus_handle(cx), cx);
                             }
                             cx.stop_propagation();
                         })
@@ -175,7 +175,7 @@ impl ScreenView {
                                 field("login-name", words().screen.login_name, name).on_action(
                                     move |_: &Submit, window, cx| {
                                         if let Some(next) = &next {
-                                            window.focus(&next.focus_handle(cx));
+                                            window.focus(&next.focus_handle(cx), cx);
                                         }
                                     },
                                 ),
@@ -290,7 +290,7 @@ impl ScreenView {
         self.asked_login = None;
         self.login = None;
         if self.mode == Mode::Owner {
-            window.focus(&self.focus);
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
