@@ -2,6 +2,7 @@ name: ime-probe
 on:
   push:
     branches: [claude/project-thread-vi5fnj]
+    paths: [probe/drive.ps1]
 permissions:
   contents: read
 jobs:

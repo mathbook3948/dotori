@@ -16,7 +16,8 @@ const FOLDER: &str = if cfg!(debug_assertions) {
 
 /// The folder that holds every dotori file, split by what each is: the owner's data, which the
 /// owner's PCs copy to each other record by record, this PC's own store, the browser, the coding
-/// agents' folders, what is fetched again when lost, and the locks of running processes.
+/// agents' folders, what is fetched again when lost, the locks of running processes, and reports
+/// of what went wrong.
 #[derive(Clone, Debug)]
 pub(crate) struct Home {
     pub(crate) root: PathBuf,
@@ -238,6 +239,11 @@ impl Home {
     /// The lock the process that holds the windows keeps while any window is open.
     pub(crate) fn windows_lock(&self) -> PathBuf {
         self.run().join("windows.lock")
+    }
+
+    /// Where the windows were each time they stopped answering, for whoever looks into it.
+    pub(crate) fn stalls(&self) -> PathBuf {
+        self.root.join("reports").join("stalls.txt")
     }
 }
 
