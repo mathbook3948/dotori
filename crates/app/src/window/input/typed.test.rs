@@ -107,6 +107,7 @@ fn typed_into(read_field: usize, steps: &'static [Step<'static>]) -> String {
     let kept = Rc::clone(&read);
     gpui_platform::application().run(move |cx| {
         cx.bind_keys(bindings(cx));
+        crate::window::focus::install(cx);
         crate::window::password::install(cx);
         crate::window::compose::install(cx);
         let opening = open(cx);
@@ -261,4 +262,11 @@ fn a_syllable_left_by_a_click_stays_once() {
 fn a_syllable_left_by_a_click_is_not_written_where_the_owner_clicked() {
     let steps = &[Step::Press(b"\x15TO"), Step::Click(2), Step::Press(b"FH ")];
     assert_eq!(typed_into(2, steps), "로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_syllable_left_by_tab_is_not_written_in_the_next_field() {
+    let steps = &[Step::GoTo(2), Step::Press(b"\x15TO\x09FH ")];
+    assert_eq!(typed_into(0, steps), "로 ");
 }
