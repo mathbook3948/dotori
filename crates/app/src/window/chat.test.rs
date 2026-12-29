@@ -6614,6 +6614,8 @@ fn topic_switcher_removes_topic_after_hover_and_modal_confirmation(cx: &mut Test
         assert!(view.drawer.is_some_and(|drawer| drawer.opens()));
     });
 
+    cx.simulate_mouse_move(work_bounds.center(), None, Modifiers::none());
+    cx.run_until_parked();
     click(cx, "topic-more-work");
     click(cx, "topic-menu-remove");
     settle_drawer(cx);
