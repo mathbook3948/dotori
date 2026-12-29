@@ -288,7 +288,7 @@ async fn a_card_the_window_still_shows_is_not_shown_twice() {
     let mut pc = pc(&store, HERE);
     let id = pc.asks(SEND).await;
 
-    pc.asking.let_go();
+    pc.asking.let_go().await;
     assert!(!pc.asking.cards_wait());
     pc.asking.restore().await;
 
@@ -399,7 +399,7 @@ async fn a_card_moves_with_the_main_session_but_a_command_for_the_first_pc_does_
     let mut here = pc(&first, HERE);
     let mail = here.asks(SEND).await;
     let command = here.asks(RUN_SHELL).await;
-    here.asking.let_go();
+    here.asking.let_go().await;
     assert!(here.asking.pass_on(THERE).await);
     copied(&first, &other, HERE).await;
 
@@ -549,7 +549,7 @@ async fn a_card_comes_back_to_the_pc_that_passed_it_on_only_when_it_is_passed_ba
     let (first, other) = (store(HERE), store(THERE));
     let mut here = pc(&first, HERE);
     let id = here.asks(SEND).await;
-    here.asking.let_go();
+    here.asking.let_go().await;
     here.asking.pass_on(THERE).await;
     copied(&first, &other, HERE).await;
     let there = pc(&other, THERE);
@@ -561,11 +561,114 @@ async fn a_card_comes_back_to_the_pc_that_passed_it_on_only_when_it_is_passed_ba
 
     here.asking.restore().await;
     here.reached.store(false, Ordering::SeqCst);
-    there.asking.let_go();
+    there.asking.let_go().await;
     assert!(there.asking.pass_on(HERE).await);
     copied(&other, &first, THERE).await;
     here.decides(id, true).await;
 
     assert!(here.hears().await.text.ends_with("sent"));
     assert_eq!(here.ran.inputs().len(), 1);
+}
+
+async fn apart(ask: ToolCall, by: Option<By>) -> (Pc, Pc, u64) {
+    let mut here = pc(&store(HERE), HERE);
+    let there = pc(&store(THERE), THERE);
+    there.asking.restore().await;
+    let id = match by {
+        Some(by) => {
+            let card = asked_card(here.asking.next_id(), &ask, &by, None);
+            let id = card.card;
+            here.asking.keep_asked(None, card).await;
+            id
+        }
+        None => here.asks(&ask.name).await,
+    };
+    (here, there, id)
+}
+
+async fn links(here: &Pc, there: &Pc) {
+    here.main.store(false, Ordering::SeqCst);
+    here.asking.let_go().await;
+    here.asking.pass_on(THERE).await;
+    arrives(here, there).await;
+}
+
+async fn arrives(here: &Pc, there: &Pc) {
+    for step in copied(&here.store, &there.store, HERE).await {
+        there.asking.arrived(step);
+    }
+}
+
+#[tokio::test]
+async fn a_card_shown_while_both_pcs_ran_the_main_session_waits_where_it_goes_on() {
+    let (here, mut there, id) = apart(call(SEND), None).await;
+
+    links(&here, &there).await;
+    arrives(&here, &there).await;
+    assert_eq!(there.card().await, id);
+    there.decides(id, true).await;
+
+    assert!(there.hears().await.text.ends_with("sent"));
+    assert_eq!(there.ran.inputs().len(), 1);
+    assert!(matches!(there.line().await, ToWindow::Decided { .. }));
+    assert!(there.heard.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_before_the_record_of_its_card_waits_for_it() {
+    let (here, mut there, id) = apart(call(SEND), None).await;
+    let shown = call(SEND);
+    let face = crate::asked::face(&shown.name, &shown.input);
+    there.app.ask(None, id, shown.name, shown.input, face);
+    assert_eq!(there.card().await, id);
+
+    tokio::join!(there.decides(id, true), async {
+        time::sleep(Duration::from_millis(100)).await;
+        links(&here, &there).await;
+    });
+
+    assert!(there.hears().await.text.ends_with("sent"));
+    assert_eq!(there.ran.inputs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_form_shown_while_both_pcs_ran_the_main_session_is_filled_in_where_it_goes_on() {
+    let form = ToolCall {
+        name: String::from(forms::ADD),
+        input: String::from(r#"{"what":"secret","name":"todoist","hosts":["api.todoist.com"]}"#),
+        ..call(SEND)
+    };
+    let (here, mut there, id) = apart(form, Some(By::Form)).await;
+
+    links(&here, &there).await;
+    assert!(matches!(there.line().await, ToWindow::Form { id: shown, .. } if shown == id));
+    let typed = [(String::from("value"), dotori_secret::Secret::from("tok-1"))];
+    forms::filled(
+        &there.asking,
+        &there.forms,
+        None,
+        (id, Some(typed.into())),
+        false,
+    )
+    .await;
+
+    assert_eq!(there.hears().await.id, id);
+}
+
+#[tokio::test]
+async fn a_card_answered_before_the_pcs_linked_again_does_not_wait() {
+    let (mut here, mut there, id) = apart(call(SEND), None).await;
+    let asked = copied(&here.store, &there.store, HERE).await;
+    here.decides(id, false).await;
+    here.hears().await;
+
+    for step in asked {
+        there.asking.arrived(step);
+    }
+    links(&here, &there).await;
+
+    assert_eq!(there.hears().await.text, DECLINED);
+    assert!(!matches!(there.line().await, ToWindow::Ask { .. }));
+    assert!(!there.asking.cards_wait());
+    assert!(there.ran.inputs().is_empty());
 }

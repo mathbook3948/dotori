@@ -20,14 +20,18 @@ use crate::main_session::Route;
 /// form waiting for it. One filled in while no main session takes it waits for the next.
 pub(super) async fn fill_forms(
     mut typed: mpsc::UnboundedReceiver<(Filled, bool)>,
+    asking: Arc<Asking>,
     forms: Arc<Forms>,
     linked: Option<Linked>,
-    takes: Takes,
 ) {
-    let mut takes = Early::new(takes);
+    let mut takes = Early::new(Takes::new(&asking, linked.as_ref()));
     while let Some(ready) = takes.next(&mut typed, linked.as_ref()).await {
         for (filled, passed_on) in ready {
-            forms::filled(&forms, linked.as_ref(), filled, passed_on);
+            let (asking, forms) = (Arc::clone(&asking), Arc::clone(&forms));
+            let linked = linked.clone();
+            tokio::spawn(async move {
+                forms::filled(&asking, &forms, linked.as_ref(), filled, passed_on).await;
+            });
         }
     }
 }
@@ -62,14 +66,13 @@ impl<T> Early<T> {
     }
 }
 
-/// Whether the main session here, or on another PC, takes what the owner answers.
-pub(super) struct Takes {
+struct Takes {
     here: watch::Receiver<bool>,
     main: Option<watch::Receiver<Option<String>>>,
 }
 
 impl Takes {
-    pub(super) fn new(asking: &Asking, linked: Option<&Linked>) -> Self {
+    fn new(asking: &Asking, linked: Option<&Linked>) -> Self {
         Self {
             here: asking.ready(),
             main: linked.and_then(|linked| linked.keeper.watch(MAIN_JOB)),
