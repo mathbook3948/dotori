@@ -261,7 +261,7 @@ impl SettingsView {
                 self.forward = true;
                 self.note = None;
                 if next == Step::Key {
-                    window.focus(&self.api_key.focus_handle(cx));
+                    window.focus(&self.api_key.focus_handle(cx), cx);
                 }
             }
             None => self.begin_chat(window, cx),

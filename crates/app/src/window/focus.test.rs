@@ -47,7 +47,7 @@ fn form(cx: &mut TestAppContext) -> (Entity<Form>, &mut VisualTestContext) {
     cx.update(|window, cx| {
         window.activate_window();
         let first = view.read(cx).fields[0].focus_handle(cx);
-        window.focus(&first);
+        window.focus(&first, cx);
     });
     cx.run_until_parked();
     (view, cx)
@@ -120,7 +120,7 @@ fn a_ring_shows_only_while_the_keys_moved_the_focus(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_starts_at_the_first_stop_when_nothing_has_the_focus(cx: &mut TestAppContext) {
     let (view, cx) = form(cx);
-    cx.update(|window, _| window.blur());
+    cx.update(|window, cx| window.blur(cx));
     cx.run_until_parked();
 
     cx.simulate_keystrokes("tab");
@@ -189,7 +189,8 @@ fn what_holds_the_focus_around_controls_rings_none_of_them(cx: &mut TestAppConte
     cx.update(|window, cx| {
         window.activate_window();
         set_keyed(window, true);
-        window.focus(&view.read(cx).holder);
+        let holder = view.read(cx).holder.clone();
+        window.focus(&holder, cx);
     });
     cx.run_until_parked();
 

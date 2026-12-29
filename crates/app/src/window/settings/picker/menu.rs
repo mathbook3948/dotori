@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use gpui::Anchor;
 use gpui::AnyElement;
 use gpui::Bounds;
-use gpui::Corner;
 use gpui::Div;
 use gpui::Focusable;
 use gpui::FontWeight;
@@ -188,7 +188,7 @@ impl SettingsView {
                     })
                     .child(shown_line(theme, &picker))
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        window.focus(&focus);
+                        window.focus(&focus, cx);
                         cx.stop_propagation();
                     })
                     .into_any_element()
@@ -290,12 +290,12 @@ impl SettingsView {
             bounds.bottom() + px(GAP) + tall <= window.viewport_size().height - px(WINDOW_EDGE);
         let (corner, at) = if below {
             (
-                Corner::TopLeft,
+                Anchor::TopLeft,
                 point(bounds.left(), bounds.bottom() + px(GAP)),
             )
         } else {
             (
-                Corner::BottomLeft,
+                Anchor::BottomLeft,
                 point(bounds.left(), bounds.top() - px(GAP)),
             )
         };
@@ -470,12 +470,12 @@ impl SettingsView {
             bounds.bottom() + px(GAP) + tall <= window.viewport_size().height - px(WINDOW_EDGE);
         let (corner, at) = if below {
             (
-                Corner::TopLeft,
+                Anchor::TopLeft,
                 point(bounds.left(), bounds.bottom() + px(GAP)),
             )
         } else {
             (
-                Corner::BottomLeft,
+                Anchor::BottomLeft,
                 point(bounds.left(), bounds.top() - px(GAP)),
             )
         };

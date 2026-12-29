@@ -63,7 +63,7 @@ impl Render for Listed {
 }
 
 fn turn(cx: &mut VisualTestContext, delta: ScrollDelta) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(100.), px(100.)),
         delta,
         modifiers: Modifiers::none(),
@@ -158,8 +158,8 @@ fn a_glide_stops_at_the_end_of_the_part(cx: &mut TestAppContext) {
     }
     settle(&wheel, cx);
 
-    assert_eq!(wheel.offset().y, -wheel.max_offset().height);
-    assert!(wheel.max_offset().height > px(0.));
+    assert_eq!(wheel.offset().y, -wheel.max_offset().y);
+    assert!(wheel.max_offset().y > px(0.));
 }
 
 #[gpui::test]
@@ -276,7 +276,7 @@ fn a_bar_takes_a_part_from_end_to_end_where_the_pointer_drags_it(cx: &mut TestAp
 
     press(cx, 398.);
     assert!(wheel.held());
-    assert_eq!(wheel.offset().y, -wheel.max_offset().height);
+    assert_eq!(wheel.offset().y, -wheel.max_offset().y);
 
     drag(cx, 2.);
     assert_eq!(wheel.offset().y, px(0.));
@@ -347,7 +347,7 @@ fn a_bar_lies_over_children_that_reach_the_edge(cx: &mut TestAppContext) {
     press(cx, 398.);
 
     assert!(wheel.held(), "the rows under the bar do not take the press");
-    assert_eq!(wheel.offset().y, -wheel.max_offset().height);
+    assert_eq!(wheel.offset().y, -wheel.max_offset().y);
 }
 
 struct Fitting {
@@ -381,7 +381,7 @@ fn a_part_whose_children_fit_does_not_scroll_and_shows_no_bar(cx: &mut TestAppCo
     for (n, wheel) in wheels.iter().enumerate() {
         if n % 2 == 0 {
             assert_eq!(
-                wheel.max_offset().height,
+                wheel.max_offset().y,
                 px(0.),
                 "part {n} without padding at {:?} reaches past its children",
                 wheel.bounds()

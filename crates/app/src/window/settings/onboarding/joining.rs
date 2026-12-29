@@ -83,7 +83,7 @@ impl SettingsView {
         });
         let address = cx.new(|cx| TextInput::new(words.address_placeholder, cx));
         cx.observe(&code, |_, _, cx| cx.notify()).detach();
-        window.focus(&code.focus_handle(cx));
+        window.focus(&code.focus_handle(cx), cx);
         self.join = Some(JoinScreen {
             code,
             address,

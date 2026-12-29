@@ -283,7 +283,7 @@ impl ChatView {
                 cx,
             )
             .on_action(move |_: &Submit, window, cx| match &next {
-                Some(next) => window.focus(&next.focus_handle(cx)),
+                Some(next) => window.focus(&next.focus_handle(cx), cx),
                 None => {
                     let _ = me.update(cx, |view, cx| view.send_form(id, true, cx));
                 }

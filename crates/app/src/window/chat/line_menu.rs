@@ -61,13 +61,13 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         self.menu = Some((n, at));
-        window.focus(&self.menu_focus);
+        window.focus(&self.menu_focus, cx);
         cx.notify();
     }
 
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
-            window.focus(&self.input.focus_handle(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
             cx.notify();
         }
     }
@@ -79,7 +79,7 @@ impl ChatView {
 
     pub(super) fn stop_replying(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.replying = None;
-        window.focus(&self.input.focus_handle(cx));
+        window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
 

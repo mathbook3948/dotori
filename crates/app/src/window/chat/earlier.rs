@@ -206,7 +206,7 @@ impl ChatView {
             }
         }
         if let Some(find) = &self.find {
-            window.focus(&find.focus_handle(cx));
+            window.focus(&find.focus_handle(cx), cx);
         }
         self.turn_to(Showing::Find, cx);
     }

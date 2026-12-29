@@ -53,7 +53,7 @@ impl ChatView {
             view.keep_pasted(pasted.0.clone(), cx)
         });
         let closed = cx.entity().downgrade();
-        cx.on_window_closed(move |cx| {
+        cx.on_window_closed(move |cx, _| {
             let closed = closed.clone();
             cx.spawn(async move |cx| {
                 let _ = closed.update(cx, |view, cx| view.screen_changed(cx));
@@ -80,7 +80,7 @@ impl ChatView {
         let pump = cx.spawn(async move |view, cx| {
             while let Some(update) = updates.recv().await {
                 if update == Update::Gone {
-                    let _ = cx.update(|cx| cx.quit());
+                    cx.update(|cx| cx.quit());
                     return;
                 }
                 let applied = view.update(cx, |view, cx| {
@@ -142,7 +142,7 @@ impl ChatView {
             working,
             head,
             loading,
-            browser: None,
+            browser: Default::default(),
             card: CardKey::default(),
             card_picture: None,
             preview_at: None,

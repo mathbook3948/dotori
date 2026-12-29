@@ -483,11 +483,11 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
     cx.run_until_parked();
     let memory = view.read_with(cx, |view, _| view.memory.clone());
 
-    cx.update(|_, cx| cx.bind_keys(crate::window::input::bindings()));
+    cx.update(|_, cx| cx.bind_keys(crate::window::input::bindings(cx)));
     cx.update(|window, cx| {
         window.activate_window();
         let query = memory.read(cx).query.clone();
-        window.focus(&query.focus_handle(cx));
+        window.focus(&query.focus_handle(cx), cx);
     });
     cx.simulate_input("부산");
     cx.simulate_keystrokes("enter");

@@ -10,7 +10,6 @@ use gpui::ListOffset;
 use gpui::ListState;
 use gpui::Pixels;
 use gpui::Point;
-use gpui::Size;
 use gpui::px;
 
 const MARGIN: f32 = 800.;
@@ -214,7 +213,7 @@ impl Feed {
         self.list.scroll_px_offset_for_scrollbar()
     }
 
-    pub(crate) fn max_offset(&self) -> Size<Pixels> {
+    pub(crate) fn max_offset(&self) -> Point<Pixels> {
         self.list.max_offset_for_scrollbar()
     }
 

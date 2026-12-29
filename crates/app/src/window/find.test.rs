@@ -14,7 +14,7 @@ use crate::words::speak;
 fn open(record: PathBuf, cx: &mut TestAppContext) -> (Entity<FindView>, &mut VisualTestContext) {
     speak(Language::Korean);
     cx.update(|cx| {
-        cx.bind_keys(crate::window::input::bindings());
+        cx.bind_keys(crate::window::input::bindings(cx));
         crate::window::focus::install(cx);
     });
     cx.add_window_view(|_, cx| FindView::new(record, cx))
