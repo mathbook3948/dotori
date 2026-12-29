@@ -230,3 +230,39 @@ async fn a_word_a_cue_shares_with_a_message_brings_its_fact_nearer() {
     assert!((score(&["버스"]) - 1.0).abs() < 1e-6);
     assert!((score(&["우산"]) - 1.0 - WORDED).abs() < 1e-6);
 }
+
+#[tokio::test]
+async fn cues_go_unused_once_another_version_changes_the_text_and_leaves_them() {
+    let memory = never_downloaded();
+    let home = memory.add_fact(fact("춘천에 산다")).await.expect("added");
+    let texts = ["우산 챙겨?", "오늘 추워?", "근처 맛집"];
+    let waiting = memory.facts_without_cues(10).await.expect("read");
+    memory
+        .keep_cues(
+            waiting
+                .into_iter()
+                .map(|fact| (fact, cues(&texts)))
+                .collect(),
+        )
+        .await
+        .expect("kept");
+    let near: &[f32] = &[1.0, 0.0];
+    let far: &[f32] = &[0.0, 1.0];
+    give_vectors(&memory, &home, far, &texts.map(|text| (text, near)));
+    assert_eq!(attached(&memory, "비 와?", near), ["춘천에 산다"]);
+
+    memory
+        .lock()
+        .graph
+        .as_ref()
+        .expect("a graph")
+        .execute(
+            "MATCH (f:Fact {id: $id}) SET f.text = '원주에 산다'",
+            &Parameters::from([("id", Value::from(home.as_str()))]),
+        )
+        .expect("changed");
+
+    assert_eq!(attached(&memory, "비 와?", near), Vec::<String>::new());
+    let waiting = memory.facts_without_cues(10).await.expect("read");
+    assert_eq!(waiting.len(), 1);
+}

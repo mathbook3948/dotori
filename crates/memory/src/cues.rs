@@ -1,7 +1,7 @@
 //! What the owner may say when a fact is needed: a message often needs a fact it shares no words
 //! with, so the model writes a few such messages for each fact once, in the background, and a
-//! message is compared with them too. They are kept with their fact, erased with it, and written
-//! again when its text changes. Nobody is shown them.
+//! message is compared with them too. They are kept with their fact and the text it had, erased with
+//! it, and unused and written again once its text differs. Nobody is shown them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +26,7 @@ const NEAREST: usize = 3;
 const SHARE: f64 = 0.5;
 const LED_LESS: f64 = 0.05;
 const WORDED: f64 = 0.1;
+const STEPS: f32 = 127.0;
 
 /// A fact whose cues wait for vectors.
 #[derive(Clone, Debug)]
@@ -36,8 +37,9 @@ pub(crate) struct Cued {
 }
 
 impl Memory {
-    /// Up to `count` facts that hold and have no cues yet, newest first. There are none where
-    /// cues are not used: without an embedding measured to tell how near a fact must be.
+    /// Up to `count` facts that hold and have no cues for their text yet, newest first. There are
+    /// none where cues are not used, without an embedding measured to tell how near a fact must
+    /// be, and none on a PC that could not keep them.
     pub async fn facts_without_cues(
         self: &Arc<Self>,
         count: u64,
@@ -52,14 +54,19 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
+            let writes = memory.writes(&state.part);
             let Some(graph) = memory.caught_up(&mut state)? else {
                 return Ok(Vec::new());
             };
+            if !writes {
+                return Ok(Vec::new());
+            }
             let found = graph.execute(
                 concat!(
                     "MATCH (f:Fact) WHERE ",
                     graph::live!(),
-                    " AND f.cues IS NULL RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
+                    " AND (f.cues IS NULL OR f.cued_text IS NULL OR f.cued_text <> f.text) \
+                     RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
                 ),
                 &Parameters::from([("count", graph::count_value(count)), graph::now()]),
             )?;
@@ -97,8 +104,8 @@ impl Memory {
             let mut tx = graph.begin_write()?;
             tx.execute(
                 "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) WHERE f.text = row.text \
-                 SET f.cues = row.cues, f.cued_words = row.words, f.cue_vectors = NULL, \
-                 f.cue_model = NULL",
+                 SET f.cues = row.cues, f.cued_text = row.text, f.cued_words = row.words, \
+                 f.cue_vectors = NULL, f.cue_model = NULL",
                 &Parameters::from([("rows", Value::List(rows))]),
             )
             .map_err(fail)?;
@@ -121,30 +128,29 @@ pub(crate) fn cued_words(analyzer: &Analyzer, fact: &str, cues: &[String]) -> Va
     Value::from(words.join(" "))
 }
 
+// A message reads the vectors of every fact, so each number takes one byte.
 fn packed(vectors: &[Vec<f32>]) -> Value {
     Value::Bytes(
         vectors
             .iter()
             .flatten()
-            .flat_map(|number| number.to_le_bytes())
+            .map(|number| (number.clamp(-1.0, 1.0) * STEPS).round() as i8 as u8)
             .collect(),
     )
 }
 
 fn likeness(packed: &[u8], wanted: &[f32]) -> f64 {
-    packed
-        .as_chunks()
-        .0
+    let sum: f32 = packed
         .iter()
         .zip(wanted)
-        .map(|(number, wanted)| f32::from_le_bytes(*number) * wanted)
-        .sum::<f32>()
-        .into()
+        .map(|(number, wanted)| f32::from(*number as i8) * wanted)
+        .sum();
+    f64::from(sum / STEPS)
 }
 
 fn blended(packed: &[u8], wanted: &[f32]) -> Option<f64> {
     let mut each = packed
-        .chunks_exact(size_of_val(wanted).max(1))
+        .chunks_exact(wanted.len().max(1))
         .map(|vector| likeness(vector, wanted));
     let fact = each.next()?;
     let mut near: Vec<f64> = each.collect();
@@ -162,7 +168,7 @@ impl Graph {
         count: i64,
     ) -> Result<Vec<Cued>, String> {
         let found = self.execute(
-            "MATCH (f:Fact) WHERE f.cues IS NOT NULL AND size(f.cues) > 0 \
+            "MATCH (f:Fact) WHERE f.cued_text = f.text AND size(f.cues) > 0 \
              AND (f.cue_model IS NULL OR f.cue_model <> $model) \
              RETURN f.id, f.text, f.cues ORDER BY f.id LIMIT $count",
             &Parameters::from([("model", Value::from(model)), ("count", Value::from(count))]),
@@ -190,7 +196,7 @@ impl Graph {
         vectors: &[Vec<f32>],
     ) -> Result<(), String> {
         self.execute(
-            "MATCH (f:Fact {id: $id}) WHERE f.cues = $cues \
+            "MATCH (f:Fact {id: $id}) WHERE f.cues = $cues AND f.cued_text = f.text \
              SET f.cue_vectors = $vectors, f.cue_model = $model",
             &Parameters::from([
                 ("id", Value::from(cued.id.as_str())),
@@ -215,7 +221,7 @@ impl Graph {
             concat!(
                 "MATCH (f:Fact) WHERE ",
                 graph::live!(),
-                " AND f.cue_model = $model RETURN f.id, f.cue_vectors"
+                " AND f.cue_model = $model AND f.cued_text = f.text RETURN f.id, f.cue_vectors"
             ),
             &Parameters::from([
                 ("model", Value::from(meanings.model.as_str())),
