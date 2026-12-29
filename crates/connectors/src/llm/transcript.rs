@@ -28,7 +28,6 @@ use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 
-/// The thread may not be the one the model wrote, because the app can send words elsewhere.
 fn queued(thread: ThreadRef) -> String {
     format!(
         "Queued for delivery to thread {}. A failure arrives as a message of its own.",
