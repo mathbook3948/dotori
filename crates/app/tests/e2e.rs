@@ -31,6 +31,7 @@ use support::home::home;
 use support::home::instructions;
 use support::home::keep;
 use support::home::part;
+#[cfg(unix)]
 use support::home::record_held;
 use support::home::recorded;
 use support::home::routines_named;
