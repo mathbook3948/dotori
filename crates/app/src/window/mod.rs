@@ -43,6 +43,7 @@ mod skeleton;
 mod skill_card;
 mod skills;
 mod spaced;
+mod stall;
 mod surface;
 mod table;
 mod theme;
@@ -202,6 +203,7 @@ pub(crate) fn run(home: Home, which: Which) -> Result<(), String> {
         cx.bind_keys(chat::bindings());
         focus::install(cx);
         password::install(cx);
+        stall::install(&home);
         cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
         cx.set_global(Windows::new(home, app_icon::show_on, Dial::DAEMON));
         if let Err(error) = cx.update_global(|windows: &mut Windows, cx| windows.show(which, cx)) {
