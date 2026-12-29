@@ -1011,3 +1011,32 @@ fn a_password_field_takes_dead_keys_and_refuses_what_an_input_method_writes(
     cx.simulate_input("1");
     assert_eq!(text(&input, cx), "pwê's1");
 }
+
+#[gpui::test]
+fn a_field_of_several_lines_keeps_its_text_clear_of_its_scroll_bar(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    let drawn = |lines: usize, cx: &mut gpui::VisualTestContext| {
+        input.update(cx, |input, cx| {
+            input.set_text(&vec!["a"; lines].join("\n"), cx)
+        });
+        cx.run_until_parked();
+        input.read_with(cx, |input, _| {
+            let text = input.last_bounds.expect("drawn");
+            (text, input.scroll.bounds(), input.scroll.max_offset().y)
+        })
+    };
+
+    let (short, _, past) = drawn(1, cx);
+    assert_eq!(past, Pixels::ZERO, "one line fits");
+    let (long, part, past) = drawn(40, cx);
+    assert!(past > Pixels::ZERO, "forty lines scroll");
+
+    assert!(
+        long.right() <= part.right() - px(BAR_TRACK),
+        "{long:?} ends before the bar in {part:?}"
+    );
+    assert_eq!(
+        short.size.width, long.size.width,
+        "the text wraps at the same place once the bar shows"
+    );
+}

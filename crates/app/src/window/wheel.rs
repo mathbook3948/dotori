@@ -71,7 +71,9 @@ use crate::window::tokens::BAR_WIDTH;
 use gpui::px;
 
 const BAR_INSET: f32 = 4.;
-const BAR_TRACK: f32 = 14.;
+/// How much of a part's far edge its bar runs in. A part whose children reach that edge leaves them
+/// this much room there whether or not they overflow, so the bar neither covers nor moves them.
+pub(crate) const BAR_TRACK: f32 = 14.;
 pub(crate) const ROUNDING_SLACK: Pixels = px(1.);
 const SMALLEST_STEP: Pixels = px(1.);
 
