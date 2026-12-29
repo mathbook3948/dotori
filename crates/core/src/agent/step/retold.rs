@@ -11,11 +11,16 @@ pub(super) const RETOLD: &str = "not sent, because the owner has already read mo
                                  nothing when there is nothing to add";
 
 const SAME_WORDS_LETTERS: usize = 8;
+const SHORT_LETTERS: usize = 30;
 
 /// Whether `content`, which the default conversation is about to say to `to`, mostly repeats
 /// what topics answered since the last words from anyone else. The owner has read those answers
 /// wherever `app` shows the conversation. Only the first try after an answer counts, so words the
-/// model stands by go out.
+/// model stands by go out, and so do words too short to be a burden twice.
+///
+/// Words count as the same from eight letters in a row: a few Korean words, and more than common
+/// English ones share by chance with a long answer. Half is what a retelling with a line of its
+/// own added still reaches, and a view that only names things from the answer does not.
 pub(super) fn retells(
     conversation: &[Entry],
     app: &ChannelId,
@@ -61,6 +66,9 @@ fn mostly_in(text: &str, answers: &[&str]) -> bool {
         .flat_map(|answer| answer.windows(SAME_WORDS_LETTERS))
         .collect();
     let text = letters(text);
+    if text.len() < SHORT_LETTERS {
+        return false;
+    }
     let mut covered = 0;
     let mut end = 0;
     for (start, run) in text.windows(SAME_WORDS_LETTERS).enumerate() {
@@ -69,7 +77,7 @@ fn mostly_in(text: &str, answers: &[&str]) -> bool {
             end = start + SAME_WORDS_LETTERS;
         }
     }
-    covered > 0 && covered * 2 >= text.len()
+    covered * 2 >= text.len()
 }
 
 fn letters(text: &str) -> Vec<char> {

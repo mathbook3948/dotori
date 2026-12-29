@@ -3383,3 +3383,20 @@ fn a_short_korean_retelling_is_held_back_and_a_view_on_it_is_not() {
         assert_eq!(h.deliveries().is_empty(), held, "{text}");
     }
 }
+
+#[test]
+fn a_short_line_that_repeats_an_answer_goes_out() {
+    let mut h = Harness::new();
+    h.owner_says("book Sea House");
+    let main = h.thread_of("book Sea House");
+    h.model_answers(Vec::new());
+    topic_answers(&mut h, "Sea House is booked. The number is AB12345678.");
+    h.effects.clear();
+
+    h.model_answers(vec![say(main, "Booked. The number is AB12345678.")]);
+
+    assert_eq!(
+        texts(&h.deliveries()),
+        ["Booked. The number is AB12345678."]
+    );
+}
