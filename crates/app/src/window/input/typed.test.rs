@@ -24,7 +24,7 @@ foreach ($key in $env:KEYS.Split(' ')) {
 "#;
 
 struct Page {
-    fields: [Entity<TextInput>; 2],
+    fields: [Entity<TextInput>; 3],
 }
 
 enum Step<'a> {
@@ -44,6 +44,7 @@ fn open(cx: &mut App) -> Task<gpui::Result<WindowHandle<Page>>> {
         let fields = [
             cx.new(|cx| TextInput::multiline("", cx)),
             cx.new(|cx| TextInput::masked("", cx)),
+            cx.new(|cx| TextInput::new("", cx)),
         ];
         window.focus(&fields[0].focus_handle(cx), cx);
         window.activate_window();
@@ -180,4 +181,26 @@ fn korean_goes_on_after_a_password_was_typed() {
         Step::Press(b"FH "),
     ]);
     assert_eq!(text, "새로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_syllable_left_for_another_field_stays_once() {
+    let text = typed(&[
+        Step::Press(b"\x15TO"),
+        Step::GoTo(2),
+        Step::GoTo(0),
+        Step::Press(b"FH "),
+    ]);
+    assert_eq!(text, "새로 ");
+}
+
+#[test]
+#[ignore = "needs the Korean input method of Windows and the keyboard; see docs/engineering/testing.md"]
+fn a_syllable_left_behind_is_not_written_in_the_next_field() {
+    let text = typed_into(
+        2,
+        &[Step::Press(b"\x15TO"), Step::GoTo(2), Step::Press(b"FH ")],
+    );
+    assert_eq!(text, "로 ");
 }
