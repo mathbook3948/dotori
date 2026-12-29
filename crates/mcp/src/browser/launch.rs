@@ -339,7 +339,7 @@ pub(crate) fn plain_agent(agent: &str) -> Value {
 pub(super) type Process = tokio::process::Child;
 
 #[cfg(not(windows))]
-fn start(
+pub(super) fn start(
     executable: &Path,
     args: Vec<OsString>,
     hidden: &[String],
@@ -394,7 +394,7 @@ impl Process {
         self.wait().await.map(drop)
     }
 
-    async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+    pub(super) async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
         loop {
             if let Some(status) = self.0.try_wait()? {
                 return Ok(status);
@@ -405,7 +405,7 @@ impl Process {
 }
 
 #[cfg(windows)]
-fn start(
+pub(super) fn start(
     executable: &Path,
     args: Vec<OsString>,
     hidden: &[String],
@@ -425,7 +425,7 @@ fn start(
     ))
 }
 
-fn ended_at_once(
+pub(super) fn ended_at_once(
     status: Option<std::process::ExitStatus>,
     said: &[String],
     chrome_helps: bool,
@@ -718,7 +718,7 @@ impl Browser {
     }
 }
 
-async fn first_page(cdp: &Cdp) -> Result<String, String> {
+pub(super) async fn first_page(cdp: &Cdp) -> Result<String, String> {
     let targets = cdp.send("Target.getTargets", json!({}), None).await?;
     let existing = targets
         .get("targetInfos")
@@ -740,14 +740,14 @@ async fn first_page(cdp: &Cdp) -> Result<String, String> {
     }
 }
 
-async fn end(child: &mut Process, cdp: &Cdp) {
+pub(super) async fn end(child: &mut Process, cdp: &Cdp) {
     let _ = cdp.send("Browser.close", json!({}), None).await;
     if time::timeout(CLOSE_WAIT, child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
 }
 
-fn text_at(value: &Value, key: &str) -> Result<String, String> {
+pub(super) fn text_at(value: &Value, key: &str) -> Result<String, String> {
     value
         .get(key)
         .and_then(Value::as_str)
