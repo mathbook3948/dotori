@@ -128,7 +128,6 @@ pub(crate) fn cued_words(analyzer: &Analyzer, fact: &str, cues: &[String]) -> Va
     Value::from(words.join(" "))
 }
 
-// A message reads the vectors of every fact, so each number takes one byte.
 fn packed(vectors: &[Vec<f32>]) -> Value {
     Value::Bytes(
         vectors
