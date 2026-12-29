@@ -22,20 +22,31 @@ public static class W {
  public static void Click(int x,int y){ SetCursorPos(x,y); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); }
  public static void Front(IntPtr w){ keybd_event(0x12,0,0,UIntPtr.Zero); SetForegroundWindow(w); keybd_event(0x12,0,2,UIntPtr.Zero); }
  public static long Ping(IntPtr w,uint t){ var c=System.Diagnostics.Stopwatch.StartNew(); IntPtr r; IntPtr ok=SendMessageTimeout(w,0,IntPtr.Zero,IntPtr.Zero,0,t,out r); return ok==IntPtr.Zero?-c.ElapsedMilliseconds:c.ElapsedMilliseconds; }
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
+ public static void Close(IntPtr w){ PostMessage(w,0x10,IntPtr.Zero,IntPtr.Zero); }
  public static void Shot(string p){ Add(p); }
  static void Add(string p){ var b=new System.Drawing.Bitmap(1280,900); using(var g=System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(0,0,0,0,b.Size); b.Save(p); }
 }
 "@
 New-Item -ItemType Directory -Force $Out | Out-Null
-$app = Start-Process $Exe -ArgumentList window -PassThru -RedirectStandardError "$Out\window.err"
-$win = [IntPtr]::Zero
-foreach ($i in 1..100) { $win = [W]::Find($app.Id); if ($win -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 200 }
-if ($win -eq [IntPtr]::Zero) { throw 'no window' }
+$script:app = $null; $script:win = [IntPtr]::Zero; $script:round = 0
+function Open-Window {
+  $script:round++
+  $script:app = Start-Process $Exe -ArgumentList window -PassThru -RedirectStandardError "$Out\window-$round.err"
+  $null = $app.Handle
+  $script:win = [IntPtr]::Zero
+  foreach ($i in 1..400) { $script:win = [W]::Find($app.Id); if ($win -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 25 }
+  if ($win -eq [IntPtr]::Zero) { throw "no window in round $round" }
+  [W]::Front($win)
+}
+function Modules($name) {
+  $app.Refresh(); $app.Modules | ForEach-Object FileName | Out-File "$Out\modules-$name.txt"
+  $inputs = $app.Modules | Where-Object { $_.FileName -match 'InputMethod|IMK|IME|textinput|msctf' } | ForEach-Object FileName
+  "modules $name $($app.Modules.Count): $($inputs -join ' ')"
+}
 $other = Start-Process notepad -PassThru; Start-Sleep 3
 $otherWin = [W]::Find($other.Id)
-[W]::Front($win); Start-Sleep 1
-try { [W]::Shot("$Out\start.png") } catch { "shot: $_" }
-# Watches from its own process, so a stuck typist does not stop it.
+Open-Window
 $random = [Random]::new($Seed)
 $korean = 'TOFH','EKF','ZJVLSMS','RKSKEK','TKWLSDMF','DHSMF','WNTPDY','RUFRHK','DLFWJD','QKF'
 $english = 'pc','api','ok','css','mac','pdf','usb'
@@ -57,8 +68,17 @@ function Check {
   return $true
 }
 function Letters($word) { foreach ($c in $word.ToUpper().ToCharArray()) { [W]::Key([byte][char]$c); Start-Sleep -Milliseconds $random.Next(5, $script:pace) } }
+$opened = Get-Date
 while (((Get-Date) - $began).TotalSeconds -lt $Seconds) {
   $steps++
+  if ($steps -eq 1) { [W]::Shot("$Out\start.png"); Modules 'start' }
+  if ($steps -eq 60) { Modules 'typed' }
+  if (((Get-Date) - $opened).TotalSeconds -gt 45) {
+    "round $round closes at step $steps"
+    [W]::Close($win)
+    if (-not $app.WaitForExit(8000)) { Dump 'did not close in 8 s'; Stop-Process -Id $app.Id -Force; Start-Sleep 1 }
+    Open-Window; $opened = Get-Date
+  }
   $script:pace = 20, 60, 130 | Get-Random
   if ([W]::GetForegroundWindow() -ne $win) { [W]::Front($win) }
   switch ($random.Next(0, 16)) {
@@ -75,7 +95,7 @@ while (((Get-Date) - $began).TotalSeconds -lt $Seconds) {
   }
   $said = @(Check); $said | Where-Object { $_ -is [string] }
   if ($said[-1] -eq $false) { break }
-  if ($steps % 150 -eq 0) { try { [W]::Shot("$Out\step-$steps.png") } catch {} }
+  if ($steps % 100 -eq 0) { try { [W]::Shot("$Out\step-$steps.png") } catch {} }
 }
 try { [W]::Shot("$Out\end.png") } catch {}
 "steps $steps, worst $worst ms, hangs $hangs, exited $($app.HasExited)"

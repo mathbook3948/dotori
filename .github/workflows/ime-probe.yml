@@ -6,11 +6,15 @@ permissions:
   contents: read
 jobs:
   hang:
-    name: hang ${{ matrix.app }}
+    name: hang ${{ matrix.app }} ${{ matrix.seed }}
     strategy:
       fail-fast: false
       matrix:
-        app: [released, branch]
+        include:
+          - {app: released, seed: 1}
+          - {app: released, seed: 2}
+          - {app: released, seed: 3}
+          - {app: branch, seed: 1}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -29,14 +33,26 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: false
+      - id: model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: probe/demo_model.exe
+          key: probe-demo-model-1
       - name: Build and install the input method
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $korean = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
-          cargo build -p dotori --bin dotori --example demo_model --locked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process pwsh -ArgumentList '-NoProfile', '-Command', "Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0'; Set-Content '$env:RUNNER_TEMP\korean.done' ok"
+          if (-not (Test-Path probe/demo_model.exe)) {
+            cargo build -p dotori --example demo_model --locked
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item target/debug/examples/demo_model.exe probe/demo_model.exe
+          }
+          if ('${{ matrix.app }}' -eq 'branch') {
+            cargo build -p dotori --bin dotori --locked
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           $exe = "$PWD\target\debug\dotori.exe"
           if ('${{ matrix.app }}' -eq 'released') {
             gh release download v0.1.14 --pattern '*setup.exe' --dir "$env:RUNNER_TEMP\setup"
@@ -48,16 +64,13 @@ jobs:
             "released time stamp {0:x} stack {1:x}" -f [BitConverter]::ToUInt32($bytes, $at + 8), [BitConverter]::ToUInt64($bytes, $at + 24 + 72)
           }
           "EXE=$exe" >> $env:GITHUB_ENV
-          Wait-Job $korean | Receive-Job
-          Set-WinUserLanguageList ko-KR -Force
-          Test-Path 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
       - name: Start the fake model and dotori
         shell: pwsh
         run: |
           $h = "$env:RUNNER_TEMP\home"; New-Item -ItemType Directory -Force "$h\data" | Out-Null
           "DOTORI_HOME=$h" >> $env:GITHUB_ENV; $env:DOTORI_HOME = $h
           "DOTORI_FAKE_MODEL_LOG=$h\said.jsonl" >> $env:GITHUB_ENV; $env:DOTORI_FAKE_MODEL_LOG = "$h\said.jsonl"
-          Start-Process "$PWD\target\debug\examples\demo_model.exe" -ArgumentList "$h\model.port"
+          Start-Process "$PWD\probe\demo_model.exe" -ArgumentList "$h\model.port"
           while (-not (Test-Path "$h\model.port")) { Start-Sleep 1 }; Start-Sleep 1
           $py = (Get-Content .agents/skills/gpui-design/demo.sh -Raw) -replace '(?s).*<<''EOF''\r?\n(.*?)\r?\nEOF.*', '$1'
           Set-Content "$h\seed.py" $py
@@ -65,18 +78,32 @@ jobs:
           Start-Process $env:EXE -ArgumentList '--tray' -RedirectStandardError "$h\dotori.err"
           Start-Sleep 12
           Get-Process dotori | Format-Table Id, StartTime
-      - name: Type
+      - if: steps.model.outputs.cache-hit != 'true' && matrix.seed == 1 && matrix.app == 'released'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: probe/demo_model.exe
+          key: probe-demo-model-1
+      - name: Try the script in English
+        shell: powershell
+        run: ./probe/drive.ps1 -Exe $env:EXE -Out "$env:RUNNER_TEMP\out\english" -Seconds 100 -Seed 9
+      - name: Wait for the input method
         shell: pwsh
-        run: ./probe/drive.ps1 -Exe $env:EXE -Out "$env:RUNNER_TEMP\out" -Seconds 600
+        run: |
+          while (-not (Test-Path "$env:RUNNER_TEMP\korean.done")) { Start-Sleep 5 }
+          Set-WinUserLanguageList ko-KR -Force
+      - name: Type
+        shell: powershell
+        run: ./probe/drive.ps1 -Exe $env:EXE -Out "$env:RUNNER_TEMP\out" -Seconds 900 -Seed ${{ matrix.seed }}
       - name: Read
         if: always()
         shell: pwsh
         run: |
-          Get-Content "$env:RUNNER_TEMP\out\*.err", "$env:DOTORI_HOME\*.err" -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\out\*.err" -ErrorAction SilentlyContinue | Sort-Object -Unique
+          Get-Content "$env:DOTORI_HOME\*.err" -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP\out\stack-*.txt" -ErrorAction SilentlyContinue | Select-Object -First 400
           Get-Content "$env:DOTORI_HOME\said.jsonl" -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Last 30
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hang-${{ matrix.app }}
+          name: hang-${{ matrix.app }}-${{ matrix.seed }}
           path: ${{ runner.temp }}/out
