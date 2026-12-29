@@ -341,10 +341,6 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
     assert!(minji.trusted);
     assert_eq!(found.len(), 2);
     assert!(
-        found.iter().filter(|account| account.trusted).count() == 1,
-        "one account of a site logs in without asking at a time"
-    );
-    assert!(
         found
             .iter()
             .all(|account| account.id.as_deref() != Some("minji.example@mail.com"))
@@ -380,6 +376,49 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
             false
         ),
         Err(Unchanged::Gone)
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn trusting_one_account_of_a_site_leaves_the_others_trusted() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    accounts
+        .keep(&Account {
+            trusted: true,
+            ..coupang()
+        })
+        .expect("kept");
+    accounts.keep(&second()).expect("kept");
+    let family = sites(&accounts.vault)
+        .expect("sites")
+        .into_iter()
+        .find(|site| site.id.as_deref() == Some("family@mail.com"))
+        .expect("the second account");
+
+    change(
+        &accounts.vault,
+        &family.name,
+        "쿠팡",
+        "family@mail.com",
+        "",
+        true,
+    )
+    .expect("changed");
+
+    let trusted: Vec<Option<String>> = sites(&accounts.vault)
+        .expect("sites")
+        .into_iter()
+        .filter(|site| site.trusted)
+        .map(|site| site.id)
+        .collect();
+    assert_eq!(
+        trusted,
+        [
+            Some(String::from("family@mail.com")),
+            Some(String::from("minji.example@mail.com"))
+        ]
     );
     let _ = std::fs::remove_dir_all(folder);
 }

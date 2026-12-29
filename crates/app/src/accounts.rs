@@ -232,7 +232,7 @@ pub(crate) enum Unchanged {
 /// it empty, and without asking when it is `trusted`, and gives its site the name `label`, which
 /// every account of the site shares. Here and on the linked PCs it stays one account: the copies
 /// kept for its old id leave the vault. Like the browser, it trusts only an account with the page
-/// it was let on, and only one account of a site at a time.
+/// it was let on. Trusting it leaves the site's other accounts as they were.
 pub(crate) fn change(
     vault: &Vault,
     name: &str,
@@ -274,10 +274,9 @@ pub(crate) fn change(
         }
         if kept.id == chosen.id {
             vault.remove(&copy, now_ms()).map_err(Unchanged::Vault)?;
-        } else if kept.site != label || (account.trusted && kept.trusted) {
+        } else if kept.site != label {
             let kept = Account {
                 site: label.clone(),
-                trusted: kept.trusted && !account.trusted,
                 ..kept
             };
             let text = serde_json::to_string(&kept).map_err(|error| error.to_string());
