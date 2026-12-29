@@ -35,10 +35,7 @@ impl Outbox {
             std::process::id(),
             MADE.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut folder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
-        folder.create(&path)?;
+        create_private(&path)?;
         Ok(Self(path))
     }
 
@@ -128,19 +125,36 @@ fn keep(from: &Path, work: &Path, run: &str, name: &str, room: u64) -> io::Resul
     })
 }
 
+#[cfg(unix)]
+fn create_private(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
+#[cfg(unix)]
+fn same_file(opened: &File, there: &std::fs::Metadata) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let held = opened.metadata()?;
+    Ok(held.nlink() == 1 && (held.dev(), held.ino()) == (there.dev(), there.ino()))
+}
+
+#[cfg(not(unix))]
+fn same_file(opened: &File, there: &std::fs::Metadata) -> io::Result<bool> {
+    let held = opened.metadata()?;
+    Ok(held.len() == there.len() && held.modified()? == there.modified()?)
+}
+
 fn plain(path: &Path) -> io::Result<File> {
     let opened = dotori_reach::installed()
         .open(path)
         .map_err(io::Error::other)?;
     let there = std::fs::symlink_metadata(path)?;
-    let mut plain = there.is_file();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let held = opened.metadata()?;
-        plain &= held.nlink() == 1 && (held.dev(), held.ino()) == (there.dev(), there.ino());
-    }
-    if plain {
+    if there.is_file() && same_file(&opened, &there)? {
         Ok(opened)
     } else {
         Err(io::Error::other("it is a link to another file"))
