@@ -1587,11 +1587,15 @@ async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
 }
 
 /// Makes the PC at `home` run jobs with a stand-in for Claude Code that finishes each at once
-/// and writes down in the file it gives that it ran.
+/// and writes down that it ran in `ran` in the folder it gives. That folder is beside `home`, as
+/// the sandbox a job runs in hides `home` itself.
 #[cfg(unix)]
 fn runs_jobs(home: &Path) -> PathBuf {
-    let ran = home.join("agent-ran");
-    let agent = home.join("agent.sh");
+    let beside = home.with_extension("agent");
+    let _ = std::fs::remove_dir_all(&beside);
+    std::fs::create_dir_all(&beside).expect("a folder for the agent");
+    let ran = beside.join("ran");
+    let agent = beside.join("agent.sh");
     let script = format!(
         "#!/bin/sh\n\
          if [ \"$1\" = --version ]; then echo '2.1.0 (Claude Code)'; exit; fi\n\
@@ -1616,7 +1620,7 @@ fn runs_jobs(home: &Path) -> PathBuf {
             "command": agent,
         }] }),
     );
-    ran
+    beside
 }
 
 #[cfg(unix)]
@@ -1649,7 +1653,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     let runner = home("cut-runner");
     settings(&runner, model);
     drop_model(&runner);
-    let ran = runs_jobs(&runner);
+    let agent = runs_jobs(&runner);
     let _runner_running = Running {
         daemon: steady_daemon(&runner),
         home: runner.clone(),
@@ -1693,6 +1697,7 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     window.reply(model::HANDED_BACK).await;
 
     assert!(ended.finished, "{:?}", outcomes(&main));
-    let runs = std::fs::read_to_string(&ran).expect("the agent ran");
+    let runs = std::fs::read_to_string(agent.join("ran")).expect("the agent ran");
     assert_eq!(runs.lines().count(), 1, "it ran once");
+    let _ = std::fs::remove_dir_all(&agent);
 }
