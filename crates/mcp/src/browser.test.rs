@@ -3330,6 +3330,34 @@ async fn a_checks_fill_login_fails_at_once_when_the_owner_would_have_to_pick() {
     .expect_err("refused");
     assert!(elsewhere.contains("trusted for this page"), "{elsewhere}");
 
+    for (id, password) in [
+        ("me@example.com", "first-pass"),
+        ("family@example.com", "second-pass"),
+    ] {
+        accounts
+            .keep(&card::Account {
+                trusted: true,
+                ..account(id, password)
+            })
+            .expect("trusted here");
+    }
+    let unnamed = time::timeout(
+        Duration::from_secs(10),
+        window.call_in(
+            check_tab(),
+            FILL_LOGIN,
+            json!({ "id": 1, "password": 2, "submit": 4 }),
+        ),
+    )
+    .await
+    .expect("no waiting for the owner")
+    .expect("joined")
+    .expect_err("refused");
+    assert!(
+        unnamed.contains("several kept accounts") && unnamed.contains("`account`"),
+        "{unnamed}"
+    );
+
     assert_eq!(
         window
             .in_page_of(&check_tab(), "document.getElementById('word').value")
@@ -3918,6 +3946,51 @@ async fn a_trusted_account_asks_on_another_page_and_when_two_are_trusted() {
         json!(["me", "family"]),
         "two trusted accounts ask"
     );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn accounts_trusted_on_pages_of_their_own_each_log_in_there_without_asking() {
+    let accounts = Arc::new(KeptHere::default());
+    for (id, password, page) in [
+        ("me@example.com", "first-pass", "/login"),
+        ("family@example.com", "second-pass", "/other"),
+    ] {
+        accounts
+            .keep(&card::Account {
+                trusted: true,
+                page: Some(String::from(page)),
+                ..account(id, password)
+            })
+            .expect("kept");
+    }
+    let window = watched(
+        &[("/login", LOGIN), ("/other", LOGIN)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+
+    for (page, said) in [
+        ("https://shop.test/login", "got me@example.com 10 false"),
+        ("https://shop.test/other", "got family@example.com 11 false"),
+    ] {
+        read_in_check(&window, page).await;
+        window
+            .call_in(
+                check_tab(),
+                FILL_LOGIN,
+                json!({ "id": 1, "password": 2, "submit": 4 }),
+            )
+            .await
+            .expect("joined")
+            .expect("logged in without asking");
+        assert_eq!(
+            window
+                .in_page_of(&check_tab(), "document.getElementById('said').textContent")
+                .await,
+            said
+        );
+    }
 }
 
 #[test]

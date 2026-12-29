@@ -531,10 +531,14 @@ impl Browser {
         let Some(password) = spec.password else {
             return self.type_id(tab, &card, &spec, &kept).await;
         };
-        let on_its_page = |account: &&Account| account.page.as_deref() == Some(card.path.as_str());
-        let trusted: Vec<&Account> = kept.iter().filter(|account| account.trusted).collect();
+        let trusted: Vec<&Account> = kept
+            .iter()
+            .filter(|account| {
+                account.trusted && account.page.as_deref() == Some(card.path.as_str())
+            })
+            .collect();
         let (account, asked) = match trusted.as_slice() {
-            [one] if on_its_page(one) => ((*one).clone(), false),
+            [one] => ((*one).clone(), false),
             _ => match pick {
                 Pick::Owner => match self
                     .pick_account((id, ticket_of(&arguments)), &card, &kept, &*accounts)
@@ -1001,19 +1005,23 @@ fn still_sealed() -> String {
 }
 
 fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
-    let why = if trusted.len() > 1 {
-        "several kept accounts are marked as trusted and no `account` named one"
+    let (why, next) = if trusted.len() > 1 {
+        (
+            "several kept accounts are marked as trusted for this page and no `account` named one",
+            "Give fill_login the `account`, the id of the one the owner wants.",
+        )
     } else {
-        "no one kept account is marked as trusted for this page"
+        (
+            "no one kept account is marked as trusted for this page",
+            "Leave fill_login out of the check and have the routine's task call it after the check \
+             returns: then the owner picks the account, or marks one as trusted for this page.",
+        )
     };
     Told::happened(format!(
         "{why} on {origin}, so the login in a check filled nothing, and nobody is there to ask while \
          a check runs"
     ))
-    .next(
-        "Leave fill_login out of the check and have the routine's task call it after the check \
-         returns: then the owner picks the account, or marks one as trusted for this page.",
-    )
+    .next(next)
     .text()
 }
 
