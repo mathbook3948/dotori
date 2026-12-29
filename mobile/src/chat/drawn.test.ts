@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Run, Word } from "../link/link";
 import { plainBlocks } from "../link/blocks";
-import { SAMPLE_BLOCKS } from "../link/sample";
-import { drawnOf, isOneLine, type Written } from "./drawn";
+import {
+  SAMPLE_BLOCKS,
+  SAMPLE_LINK_BLOCKS,
+  SAMPLE_LINK_PAGE,
+  sampleTyped,
+} from "../link/sample";
+import { drawnOf, isOneLine, typedOf, type Written } from "./drawn";
 import { keptTogether } from "./keep";
 
 test("words are drawn with the spaces between them", () => {
@@ -19,6 +24,7 @@ test("words are drawn with the spaces between them", () => {
             bold: false,
             italic: false,
             strike: false,
+            link: null,
           },
           {
             id: "0.1",
@@ -26,6 +32,7 @@ test("words are drawn with the spaces between them", () => {
             bold: false,
             italic: false,
             strike: false,
+            link: null,
           },
           {
             id: "0.2",
@@ -33,6 +40,7 @@ test("words are drawn with the spaces between them", () => {
             bold: false,
             italic: false,
             strike: false,
+            link: null,
           },
           {
             id: "0.2.0",
@@ -40,6 +48,7 @@ test("words are drawn with the spaces between them", () => {
             bold: false,
             italic: false,
             strike: false,
+            link: null,
           },
         ],
       },
@@ -48,7 +57,7 @@ test("words are drawn with the spaces between them", () => {
 });
 
 function run(text: string, code = false): Run {
-  return { text, bold: false, italic: false, strike: false, code };
+  return { text, bold: false, italic: false, strike: false, code, link: null };
 }
 
 function units(words: readonly Word[]): string[] {
@@ -124,6 +133,7 @@ test("a line without code flows as text, and a table's head row is bold", () => 
     bold: false,
     italic: true,
     strike: false,
+    link: null,
   });
   const report = drawn[5];
   expect(
@@ -134,6 +144,7 @@ test("a line without code flows as text, and a table's head row is bold", () => 
     bold: false,
     italic: false,
     strike: true,
+    link: null,
   });
   const table = drawn[7];
   const rows = table?.kind === "table" ? table.rows : [];
@@ -156,6 +167,7 @@ test("a row with fewer cells than the head is filled with empty ones", () => {
               italic: false,
               strike: false,
               code: false,
+              link: null,
             },
           ],
         ],
@@ -171,6 +183,7 @@ test("a row with fewer cells than the head is filled with empty ones", () => {
                 italic: false,
                 strike: false,
                 code: false,
+                link: null,
               },
             ],
           ],
@@ -198,6 +211,7 @@ function sharesIn(...rows: readonly string[][]): readonly number[] {
           italic: false,
           strike: false,
           code: false,
+          link: null,
         },
       ]),
     ),
@@ -246,4 +260,28 @@ test("one paragraph is one line, and a list, a table or code is not", () => {
   expect(isOneLine(plainBlocks("네, 했어요."))).toBe(true);
   expect(isOneLine(SAMPLE_BLOCKS)).toBe(false);
   expect(isOneLine([{ kind: "code", lines: ["a"] }])).toBe(false);
+});
+
+test("a link runs through the spaces between its own words and no further", () => {
+  const [, , item] = drawnOf(SAMPLE_LINK_BLOCKS);
+  const pieces = piecesIn(item?.kind === "item" ? item.written : null);
+  const linked = pieces.filter((piece) => piece.link !== null);
+  expect(linked.map((piece) => piece.link)).toEqual(
+    linked.map(() => SAMPLE_LINK_PAGE),
+  );
+  expect(linked.map((piece) => piece.text).join("")).toBe(
+    keptTogether("메뉴와 예약 안내"),
+  );
+});
+
+test("a typed message keeps every letter, and only its addresses are links", () => {
+  const text = ` 봐\t **이거** ${SAMPLE_LINK_PAGE}\n\n끝 `;
+  const pieces = typedOf(text, sampleTyped(text));
+  expect(pieces.map((piece) => piece.text).join("")).toBe(keptTogether(text));
+  expect(pieces.map((piece) => piece.link)).toEqual([
+    null,
+    SAMPLE_LINK_PAGE,
+    null,
+  ]);
+  expect(typedOf("안녕", sampleTyped("안녕"))).toHaveLength(1);
 });

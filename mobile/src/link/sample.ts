@@ -42,8 +42,23 @@ function run(
   code = false,
   italic = false,
   strike = false,
+  link: string | null = null,
 ): Run {
-  return { text, bold, italic, strike, code };
+  return { text, bold, italic, strike, code, link };
+}
+
+function addressed(text: string): Run {
+  const link = text.startsWith("https://") ? text : null;
+  return run(text, false, false, false, false, link);
+}
+
+export function sampleTyped(text: string): Block[] {
+  return text.split("\n").map((line) => ({
+    kind: "line",
+    words: line
+      .split(" ")
+      .map((word) => (word === "" ? [] : [addressed(word)])),
+  }));
 }
 
 function plain(text: string): Word[] {
@@ -1232,13 +1247,70 @@ export const SAMPLE_PAST_NEWEST: readonly PastLine[] = SAMPLE_PAST.flatMap(
   },
 );
 
+export const SAMPLE_LINK_ASK = "링크 샘플";
+export const SAMPLE_LINK_PAGE = "https://example.com/menu";
+export const SAMPLE_LINK_ADDRESS = "https://example.com/cafe/seoul";
+export const SAMPLE_LINK_CODE = "https://example.com/v2";
+
+function linked(text: string, link: string, code = false): Word[] {
+  const parts = code ? [text] : text.split(" ");
+  return parts.map((word) => [run(word, false, code, false, false, link)]);
+}
+
+export const SAMPLE_LINK_TEXT = [
+  "치과 근처에서 갈 만한 곳이에요.",
+  "",
+  `- **도토리 식당**: [메뉴와 예약 안내](${SAMPLE_LINK_PAGE}) 페이지에서 예약할 수 있어요.`,
+  `- **숲길 카페**: ${SAMPLE_LINK_ADDRESS} 에 영업시간이 있어요.`,
+  `- 앱은 [\`v2.4.1\`](${SAMPLE_LINK_CODE}) 이상이면 돼요.`,
+].join("\n");
+
+export const SAMPLE_LINK_BLOCKS: readonly Block[] = [
+  { kind: "line", words: plain("치과 근처에서 갈 만한 곳이에요.") },
+  { kind: "gap" },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      [run("도토리", true)],
+      [run("식당", true), run(":")],
+      ...linked("메뉴와 예약 안내", SAMPLE_LINK_PAGE),
+      ...plain("페이지에서 예약할 수 있어요."),
+    ],
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      [run("숲길", true)],
+      [run("카페", true), run(":")],
+      ...linked(SAMPLE_LINK_ADDRESS, SAMPLE_LINK_ADDRESS),
+      ...plain("에 영업시간이 있어요."),
+    ],
+  },
+  {
+    kind: "item",
+    depth: 0,
+    mark: "•",
+    words: [
+      ...plain("앱은"),
+      ...linked("v2.4.1", SAMPLE_LINK_CODE, true),
+      ...plain("이상이면 돼요."),
+    ],
+  },
+];
+
 export const SAMPLE_CODE_ASK = "코드 샘플";
 
 function coded(text: string): Word[] {
   return text.split(/ (?=(?:[^`]*`[^`]*`)*[^`]*$)/u).map((word) =>
     word
       .split("`")
-      .map((part, at) => run(part, false, at % 2 === 1))
+      .map((part, at) =>
+        at % 2 === 1 ? run(part, false, true) : addressed(part),
+      )
       .filter((part) => part.text !== ""),
   );
 }

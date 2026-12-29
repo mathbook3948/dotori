@@ -227,7 +227,10 @@ function cameOf(face: unknown, read: Read): Came | null {
   const told = Array.isArray(outputs) ? outputs.map(outputOf) : [];
   const came: Came = {
     note: noteOf(field(face, "note")),
-    body: typeof body === "string" && body.trim() !== "" ? read(body) : [],
+    body:
+      typeof body === "string" && body.trim() !== ""
+        ? read(body, "assistant")
+        : [],
     outputs: told.filter((output) => output !== null),
   };
   const empty =
@@ -348,7 +351,7 @@ const CARDS: ReadonlySet<unknown> = new Set([
   "ran",
 ]);
 
-export type Read = (text: string) => readonly Block[];
+export type Read = (text: string, speaker: Line["speaker"]) => readonly Block[];
 
 const DECISION = "decision";
 const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
@@ -437,7 +440,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     },
     text: told,
     files: filesOf(field(said, "files")),
-    blocks: read(told),
+    blocks: read(told, who === "dotori" ? "assistant" : "owner"),
     at: time(field(said, "at")),
     quote: null,
   };
@@ -463,7 +466,7 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     origin: null,
     text,
     files: filesOf(field(said, "files")),
-    blocks: read(text),
+    blocks: read(text, speaker),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
@@ -1674,7 +1677,7 @@ function skillPageOf(said: unknown, read: Read): SkillPage | null {
     name,
     description: wordOf(said, "description"),
     site: wordOrNull(said, "site"),
-    body: read(text),
+    body: read(text, "assistant"),
     text,
     base,
     files: listed(said, "files").map((file, n, all) => ({
@@ -1931,6 +1934,7 @@ export type RustCalls = {
     addresses: string[],
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
+  readonly typed: (text: string) => string;
   readonly newSeal: () => string;
   readonly sealWords: (
     seal: string,
@@ -1972,7 +1976,8 @@ export function rustPairing(
 ): Pairing {
   let made: Promise<Device> | null = null;
   let shelf = NO_SHELF;
-  const read: Read = (text) => blocksOf(calls.blocks(text));
+  const read: Read = (text, speaker) =>
+    blocksOf(speaker === "owner" ? calls.typed(text) : calls.blocks(text));
 
   async function sealFor(name: string): Promise<string> {
     const written = sealOf(await vault.read(name));

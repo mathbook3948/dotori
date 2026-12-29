@@ -115,6 +115,10 @@ import {
   SAMPLE_CODE_ASK,
   SAMPLE_CODE_BLOCKS,
   SAMPLE_CODE_TEXT,
+  SAMPLE_LINK_ASK,
+  SAMPLE_LINK_BLOCKS,
+  SAMPLE_LINK_TEXT,
+  sampleTyped,
   SAMPLE_WRAP_ASK,
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
@@ -680,7 +684,7 @@ export function fakeLink(
           })),
         });
       }
-      broadcast("owner", text, plainBlocks(text), quote, files);
+      broadcast("owner", text, sampleTyped(text), quote, files);
       tell({ kind: "working", busy: true });
       if (text === SAMPLE_THINK) {
         return true;
@@ -740,10 +744,12 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_TEXT, SAMPLE_BLOCKS, null);
         } else if (text === SAMPLE_CODE_ASK) {
           broadcast("assistant", SAMPLE_CODE_TEXT, SAMPLE_CODE_BLOCKS, null);
+        } else if (text === SAMPLE_LINK_ASK) {
+          broadcast("assistant", SAMPLE_LINK_TEXT, SAMPLE_LINK_BLOCKS, null);
         } else if (text === SAMPLE_WRAP_ASK) {
           broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {
-          broadcast("assistant", `${text}?`, plainBlocks(`${text}?`), null);
+          broadcast("assistant", `${text}?`, sampleTyped(`${text}?`), null);
         }
         tell({ kind: "working", busy: false });
       }, REPLY_DELAY_MS);

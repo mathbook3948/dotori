@@ -53,6 +53,14 @@ fn code(text: &str) -> Run {
     }
 }
 
+fn link(text: &str, page: &str) -> Run {
+    Run {
+        text: text.to_owned(),
+        link: Some(page.to_owned()),
+        ..Run::default()
+    }
+}
+
 #[test]
 fn a_reply_with_a_list_is_split_into_its_lines_and_items() {
     let shown =
@@ -601,6 +609,7 @@ fn nested_bold_italic_underscore_and_strikethrough_combine_cleanly() {
                 italic: false,
                 strike: true,
                 code: false,
+                link: None,
             }],
             vec![Run {
                 text: String::from("취소"),
@@ -608,6 +617,7 @@ fn nested_bold_italic_underscore_and_strikethrough_combine_cleanly() {
                 italic: false,
                 strike: true,
                 code: false,
+                link: None,
             }],
         ]
     );
@@ -629,5 +639,143 @@ fn nested_bold_italic_underscore_and_strikethrough_combine_cleanly() {
                 vec![plain("제목")],
             ]),
         ]
+    );
+}
+
+#[test]
+fn a_named_link_leads_to_its_address_from_each_of_its_words() {
+    let page = "https://example.com/menu_(new)?a=1&b=2";
+    assert_eq!(
+        words(&format!("[메뉴 **안내** `v2`]({page})에서 봐요")),
+        [
+            vec![link("메뉴", page)],
+            vec![Run {
+                bold: true,
+                ..link("안내", page)
+            }],
+            vec![
+                Run {
+                    code: true,
+                    ..link("v2", page)
+                },
+                plain("에서")
+            ],
+            vec![plain("봐요")],
+        ]
+    );
+    assert_eq!(
+        words("**[예약](https://example.com \"안내\")**, <https://example.com/a>"),
+        [
+            vec![
+                Run {
+                    bold: true,
+                    ..link("예약", "https://example.com")
+                },
+                plain(",")
+            ],
+            vec![link("https://example.com/a", "https://example.com/a")],
+        ]
+    );
+}
+
+#[test]
+fn an_address_in_a_sentence_ends_where_the_sentence_goes_on() {
+    for (written, address) in [
+        ("https://example.com/a에서", "https://example.com/a"),
+        ("(https://example.com/a).", "https://example.com/a"),
+        ("https://example.com/a_(b),", "https://example.com/a_(b)"),
+        ("**https://example.com/a_b_c**", "https://example.com/a_b_c"),
+        ("~~https://example.com/~me~~", "https://example.com/~me"),
+        ("주소는https://example.com:8443", "https://example.com:8443"),
+        (
+            "https://example.com/wiki/도토리?",
+            "https://example.com/wiki/도토리",
+        ),
+        ("https://example.com/a。", "https://example.com/a"),
+    ] {
+        let read = words(written);
+        let links: Vec<&Run> = read
+            .iter()
+            .flatten()
+            .filter(|run| run.link.is_some())
+            .collect();
+        assert_eq!(links.len(), 1, "{written}");
+        assert_eq!(links[0].text, address, "{written}");
+        assert_eq!(links[0].link.as_deref(), Some(address), "{written}");
+    }
+}
+
+#[test]
+fn what_is_not_a_safe_web_page_stays_as_written() {
+    for written in [
+        "[메뉴](http://example.com)",
+        "[메뉴](javascript:alert(1))",
+        "[메뉴](file:///etc/passwd)",
+        "[메뉴](https://bank.example@example.com)",
+        "https://bank.example@example.com/",
+        "[메뉴](https://)",
+        "[](https:///a)",
+        "https://",
+        "xhttps://example.com",
+        "[메뉴] (메모)",
+        "[메뉴](",
+        "[1] 각주",
+        "`https://example.com`",
+    ] {
+        let read = words(written);
+        assert!(
+            read.iter().flatten().all(|run| run.link.is_none()),
+            "{written}: {read:?}"
+        );
+        let text: Vec<String> = read
+            .iter()
+            .map(|word| word.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(text.join(" "), written.replace('`', ""), "{written}");
+    }
+}
+
+#[test]
+fn a_link_that_names_another_address_shows_where_it_leads() {
+    assert_eq!(
+        words("[https://bank.example](https://example.com)"),
+        [vec![
+            plain("["),
+            link("https://bank.example", "https://bank.example"),
+            plain("]("),
+            link("https://example.com", "https://example.com"),
+            plain(")"),
+        ]]
+    );
+    assert_eq!(
+        words("[https://example.com](https://example.com)"),
+        [vec![link("https://example.com", "https://example.com")]]
+    );
+}
+
+#[test]
+fn a_typed_message_keeps_its_marks_and_links_only_its_addresses() {
+    let page = "https://example.com";
+    assert_eq!(
+        typed("**봐**  [a](https://example.com)\n\nb"),
+        [
+            vec![
+                vec![plain("**봐**")],
+                vec![],
+                vec![plain("[a]("), link(page, page), plain(")")]
+            ],
+            vec![vec![]],
+            vec![vec![plain("b")]],
+        ]
+    );
+}
+
+#[test]
+fn plain_words_spell_out_where_a_named_link_leads() {
+    assert_eq!(
+        super::plain(&words(
+            "[지도 **보기**](https://example.com/1), https://example.com/2 끝"
+        )),
+        "지도 보기 (https://example.com/1), https://example.com/2 끝"
     );
 }

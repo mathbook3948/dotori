@@ -238,6 +238,7 @@ function stubCalls(fail: unknown = null) {
           })
         : Promise.reject(fail),
     blocks: () => "[]",
+    typed: () => "[]",
     newSeal() {
       sealed += 1;
       return `${String(sealed).repeat(43)}=`;

@@ -534,6 +534,15 @@ pub(crate) fn prose(text: &str) -> Div {
 
 /// [`prose`] whose words `pen` draws, so the owner can select them, when there is one.
 pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
+    prose_by(text, |word, joint, spaced| match pen {
+        Some(pen) => pen.word(word, joint, spaced),
+        None => div().min_w_0().child(SharedString::from(word)),
+    })
+}
+
+/// [`prose`] whose words `draw` draws, each given what parts it from the word before it and
+/// whether another follows on its line.
+pub(crate) fn prose_by(text: &str, draw: impl Fn(String, Joint, bool) -> Div) -> Div {
     div()
         .flex()
         .flex_col()
@@ -546,20 +555,15 @@ pub(crate) fn prose_in(text: &str, pen: Option<&Pen>) -> Div {
             let last = words.len().saturating_sub(1);
             spaced::words()
                 .children(words.into_iter().enumerate().map(|(n, word)| {
-                    placed(match pen {
-                        Some(pen) => {
-                            let joint = if n == 0 { Joint::Newline } else { Joint::Space };
-                            pen.word(word, joint, n < last)
-                        }
-                        None => div().min_w_0().child(SharedString::from(word)),
-                    })
+                    let joint = if n == 0 { Joint::Newline } else { Joint::Space };
+                    placed(draw(word, joint, n < last))
                 }))
                 .into_any_element()
         }))
 }
 
-/// A link to a page outside the windows, which opens in the system's browser. It reads in `text`
-/// with a line under it, so it stands out of `muted` words around it.
+/// A link to a page outside the windows, which opens in the system's browser. It reads in `link`
+/// with a line under it.
 pub(crate) fn link(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -573,7 +577,7 @@ pub(crate) fn link(
         .id(id)
         .debug_selector(move || selector.to_string())
         .rounded_sm()
-        .text_color(theme.text)
+        .text_color(theme.link)
         .underline()
         .cursor_pointer()
         .hover(|link| link.bg(theme.bubble))

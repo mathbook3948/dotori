@@ -1,5 +1,5 @@
 //! The light Markdown dotori writes in: headings, lists, bold, italic, strikethrough, inline code,
-//! fenced code and tables. Anything else is text as written. The chat window draws these blocks,
+//! fenced code, tables and links. Anything else is text as written. The chat window draws these blocks,
 //! and each chat channel sends them in its app's own Markdown.
 
 use std::mem;
@@ -13,6 +13,9 @@ pub struct Run {
     pub italic: bool,
     pub strike: bool,
     pub code: bool,
+    /// The web page the stretch leads to. Always an `https` address with a plain host, never one
+    /// with a user name in it.
+    pub link: Option<String>,
 }
 
 /// What a space separates. Empty when spaces follow each other, so their width is kept.
@@ -296,13 +299,38 @@ fn cut(line: &str, most: usize, measure: Measure) -> Vec<String> {
     cuts
 }
 
-/// A line's words as plain text, without their marks.
+/// A line's words as plain text, without their marks. A link whose words are not its address is
+/// followed by the address in parentheses, since plain text leads nowhere by itself.
 pub fn plain(words: &[Word]) -> String {
-    words
-        .iter()
-        .map(|word| word.iter().map(|run| run.text.as_str()).collect::<String>())
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut text = String::new();
+    let mut open: Option<(&str, usize)> = None;
+    for (n, word) in words.iter().enumerate() {
+        let first = word.first().and_then(|run| run.link.as_deref());
+        if n > 0 {
+            if first.is_none() || first != open.map(|(link, _)| link) {
+                spell_out(&mut text, open.take());
+            }
+            text.push(' ');
+        }
+        for run in word {
+            let link = run.link.as_deref();
+            if link != open.map(|(link, _)| link) {
+                spell_out(&mut text, open.take());
+                open = link.map(|link| (link, text.len()));
+            }
+            text.push_str(&run.text);
+        }
+    }
+    spell_out(&mut text, open);
+    text
+}
+
+fn spell_out(text: &mut String, link: Option<(&str, usize)>) {
+    if let Some((link, from)) = link
+        && &text[from..] != link
+    {
+        text.push_str(&format!(" ({link})"));
+    }
 }
 
 fn table_at(lines: &[String]) -> Option<(Block, usize)> {
@@ -429,25 +457,75 @@ fn block(line: &str) -> Block {
     Block::Line(words(line.trim_end()))
 }
 
+/// Splits a message a person typed into its lines, whose words keep every mark as typed. Only the
+/// addresses in them are links.
+pub fn typed(text: &str) -> Vec<Vec<Word>> {
+    text.split('\n')
+        .map(|line| {
+            line.trim_end_matches('\r')
+                .replace('\t', "    ")
+                .split(' ')
+                .map(addresses)
+                .collect()
+        })
+        .collect()
+}
+
+/// A word a person typed, parted where an address in it starts and ends.
+pub fn addresses(word: &str) -> Word {
+    let mut runs = Word::new();
+    let mut from = 0;
+    let mut at = 0;
+    while at < word.len() {
+        if let Some(address) = address_at(word, at) {
+            if from < at {
+                runs.push(Run {
+                    text: word[from..at].to_owned(),
+                    ..Run::default()
+                });
+            }
+            runs.push(Run {
+                text: address.to_owned(),
+                link: Some(address.to_owned()),
+                ..Run::default()
+            });
+            at += address.len();
+            from = at;
+        } else {
+            at += word[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    if from < word.len() {
+        runs.push(Run {
+            text: word[from..].to_owned(),
+            ..Run::default()
+        });
+    }
+    runs
+}
+
 /// Splits a line at its spaces into words, reading `**bold**`, `__bold__`, `*italic*`, `_italic_`,
-/// `~~strikethrough~~`, and `` `code` `` marks. Code keeps its spaces inside one word. A mark
-/// without its pair is left as written.
+/// `~~strikethrough~~`, and `` `code` `` marks, `[words](address)` and `<address>` links, and bare
+/// addresses. Code keeps its spaces inside one word. A mark without its pair is left as written,
+/// and so is a link whose words name another address than the one it leads to.
 pub fn words(line: &str) -> Vec<Word> {
-    let mut parts = parts_of(line);
+    let mut parts = Vec::new();
+    read_parts(&mut parts, line, None);
     let (opens, closes) = match_delims(&mut parts);
     emit_words(&parts, &opens, &closes)
 }
 
 #[derive(Debug)]
 enum Part {
-    Text(String),
-    Code(String),
+    Text(String, Option<String>),
+    Code(String, Option<String>),
     Delim {
         ch: char,
         orig: usize,
         rem: usize,
         can_open: bool,
         can_close: bool,
+        link: Option<String>,
     },
 }
 
@@ -458,11 +536,24 @@ struct StyleCounts {
     strike: usize,
 }
 
-fn parts_of(line: &str) -> Vec<Part> {
-    let mut parts = Vec::new();
+fn read_parts(parts: &mut Vec<Part>, line: &str, link: Option<&str>) {
     let mut i = 0;
     let bytes = line.as_bytes();
+    let named = line.contains("](");
+    let link_owned = || link.map(str::to_owned);
     while i < line.len() {
+        if link.is_none() {
+            if let Some((said, address, next)) = link_at(line, i, named) {
+                read_parts(parts, said, Some(address));
+                i = next;
+                continue;
+            }
+            if let Some(address) = address_at(line, i) {
+                push_text(parts, address, Some(address));
+                i += address.len();
+                continue;
+            }
+        }
         match bytes[i] {
             b'`' => {
                 let n = bytes[i..].iter().take_while(|&&b| b == b'`').count();
@@ -475,10 +566,10 @@ fn parts_of(line: &str) -> Vec<Part> {
                     {
                         inner = &inner[1..inner.len() - 1];
                     }
-                    parts.push(Part::Code(inner.to_owned()));
+                    parts.push(Part::Code(inner.to_owned(), link_owned()));
                     i = next_i;
                 } else {
-                    push_text(&mut parts, &line[i..i + n]);
+                    push_text(parts, &line[i..i + n], link);
                     i += n;
                 }
             }
@@ -494,22 +585,135 @@ fn parts_of(line: &str) -> Vec<Part> {
                         rem: n,
                         can_open,
                         can_close,
+                        link: link_owned(),
                     });
                 } else {
-                    push_text(&mut parts, &line[i..i + n]);
+                    push_text(parts, &line[i..i + n], link);
                 }
                 i += n;
             }
             _ => {
-                let start = i;
-                while i < line.len() && !matches!(bytes[i], b'`' | b'*' | b'_' | b'~') {
-                    i += 1;
-                }
-                push_text(&mut parts, &line[start..i]);
+                let len = line[i..].chars().next().map_or(1, char::len_utf8);
+                push_text(parts, &line[i..i + len], link);
+                i += len;
             }
         }
     }
-    parts
+}
+
+fn link_at(line: &str, at: usize, named: bool) -> Option<(&str, &str, usize)> {
+    let rest = &line[at..];
+    if rest.starts_with('<') {
+        address_at(line, at + 1)?;
+        let address = whole_address(&rest[1..rest.find('>')?])?;
+        return Some((address, address, at + address.len() + 2));
+    }
+    if !named || !rest.starts_with('[') || line[..at].ends_with('!') {
+        return None;
+    }
+    let said_end = closing(rest, '[', ']')?;
+    let said = &rest[1..said_end];
+    let target = &rest[said_end + 1..];
+    if said.trim().is_empty() || !target.starts_with('(') {
+        return None;
+    }
+    let target_end = closing(target, '(', ')')?;
+    let inside = target[1..target_end].trim();
+    let (address, title) = inside.split_once(' ').unwrap_or((inside, ""));
+    let title = title.trim();
+    let quoted = |mark: char| title.len() > 1 && title.starts_with(mark) && title.ends_with(mark);
+    if !title.is_empty() && !quoted('"') && !quoted('\'') {
+        return None;
+    }
+    let address = address
+        .strip_prefix('<')
+        .and_then(|address| address.strip_suffix('>'))
+        .unwrap_or(address);
+    let address = whole_address(address)?;
+    if said.contains("://") && said.trim() != address {
+        return None;
+    }
+    Some((said, address, at + said_end + 1 + target_end + 1))
+}
+
+fn closing(text: &str, open: char, close: char) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut code = false;
+    for (at, char) in text.char_indices() {
+        match char {
+            '`' => code = !code,
+            _ if code => {}
+            char if char == open => depth += 1,
+            char if char == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn whole_address(text: &str) -> Option<&str> {
+    let clean = !text
+        .chars()
+        .any(|char| char.is_whitespace() || char.is_control() || "<>\"`\\".contains(char));
+    (clean && has_plain_host(text)).then_some(text)
+}
+
+fn address_at(line: &str, at: usize) -> Option<&str> {
+    let rest = &line[at..];
+    let before = line[..at].chars().next_back();
+    if !rest.get(..SCHEME.len())?.eq_ignore_ascii_case(SCHEME)
+        || before.is_some_and(|char| char.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+    let mut end = rest.len();
+    let mut last = ' ';
+    for (at, char) in rest.char_indices() {
+        let goes_on = if char.is_ascii() {
+            char.is_ascii_graphic() && !"<>\"`\\^{}|*[]".contains(char)
+        } else {
+            char.is_alphanumeric() && !last.is_ascii_alphanumeric()
+        };
+        if !goes_on || rest[at..].starts_with("~~") {
+            end = at;
+            break;
+        }
+        last = char;
+    }
+    let mut address = &rest[..end];
+    while let Some(last) = address.chars().next_back() {
+        let unpaired = last == ')' && address.matches(')').count() > address.matches('(').count();
+        if !".,;:!?'_~(".contains(last) && !unpaired {
+            break;
+        }
+        address = &address[..address.len() - 1];
+    }
+    has_plain_host(address).then_some(address)
+}
+
+fn has_plain_host(address: &str) -> bool {
+    let Some(rest) = address
+        .get(..SCHEME.len())
+        .filter(|scheme| scheme.eq_ignore_ascii_case(SCHEME))
+        .map(|_| &address[SCHEME.len()..])
+    else {
+        return false;
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (host, port) = match rest[..end].split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (&rest[..end], None),
+    };
+    let plain = host.starts_with(char::is_alphanumeric)
+        && host
+            .chars()
+            .all(|char| char.is_alphanumeric() || char == '.' || char == '-');
+    plain && port.is_none_or(|port| port.parse::<u16>().is_ok())
 }
 
 fn find_closing_ticks(line: &str, from: usize, want: usize) -> Option<(usize, usize)> {
@@ -550,11 +754,10 @@ fn delim_flanking(
     }
 }
 
-fn push_text(parts: &mut Vec<Part>, text: &str) {
-    if let Some(Part::Text(last)) = parts.last_mut() {
-        last.push_str(text);
-    } else {
-        parts.push(Part::Text(text.to_owned()));
+fn push_text(parts: &mut Vec<Part>, text: &str, link: Option<&str>) {
+    match parts.last_mut() {
+        Some(Part::Text(last, leads)) if leads.as_deref() == link => last.push_str(text),
+        _ => parts.push(Part::Text(text.to_owned(), link.map(str::to_owned))),
     }
 }
 
@@ -568,6 +771,7 @@ fn match_delims(parts: &mut [Part]) -> (Vec<StyleCounts>, Vec<StyleCounts>) {
             rem: close_rem,
             can_open: close_open,
             can_close: true,
+            ..
         } = parts[close_idx]
         {
             if close_rem == 0 {
@@ -580,6 +784,7 @@ fn match_delims(parts: &mut [Part]) -> (Vec<StyleCounts>, Vec<StyleCounts>) {
                     rem: open_rem,
                     can_open: true,
                     can_close: open_close,
+                    ..
                 } = parts[idx]
                 else {
                     return false;
@@ -648,8 +853,8 @@ fn match_delims(parts: &mut [Part]) -> (Vec<StyleCounts>, Vec<StyleCounts>) {
 
 fn has_content(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
-        Part::Text(text) => !text.is_empty(),
-        Part::Code(_) => true,
+        Part::Text(text, _) => !text.is_empty(),
+        Part::Code(..) => true,
         Part::Delim { rem, .. } => *rem > 0,
     })
 }
@@ -662,8 +867,8 @@ fn emit_words(parts: &[Part], opens: &[StyleCounts], closes: &[StyleCounts]) -> 
         active.italic -= closes[idx].italic;
         active.strike -= closes[idx].strike;
         match part {
-            Part::Text(text) => push_styled(&mut words, text, active),
-            Part::Code(code) => {
+            Part::Text(text, link) => push_styled(&mut words, text, active, link.as_deref()),
+            Part::Code(code, link) => {
                 let word = words.last_mut().expect("a word is always open");
                 word.push(Run {
                     text: code.clone(),
@@ -671,12 +876,13 @@ fn emit_words(parts: &[Part], opens: &[StyleCounts], closes: &[StyleCounts]) -> 
                     italic: false,
                     strike: false,
                     code: true,
+                    link: link.clone(),
                 });
             }
-            Part::Delim { ch, rem, .. } => {
+            Part::Delim { ch, rem, link, .. } => {
                 if *rem > 0 {
                     let literal: String = std::iter::repeat_n(*ch, *rem).collect();
-                    push_styled(&mut words, &literal, active);
+                    push_styled(&mut words, &literal, active, link.as_deref());
                 }
             }
         }
@@ -687,7 +893,7 @@ fn emit_words(parts: &[Part], opens: &[StyleCounts], closes: &[StyleCounts]) -> 
     words
 }
 
-fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts) {
+fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts, link: Option<&str>) {
     let bold = active.bold > 0;
     let italic = active.italic > 0;
     let strike = active.strike > 0;
@@ -702,7 +908,8 @@ fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts) {
                 if !run.code
                     && run.bold == bold
                     && run.italic == italic
-                    && run.strike == strike =>
+                    && run.strike == strike
+                    && run.link.as_deref() == link =>
             {
                 run.text.push(c);
             }
@@ -712,6 +919,7 @@ fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts) {
                 italic,
                 strike,
                 code: false,
+                link: link.map(str::to_owned),
             }),
         }
     }
@@ -719,6 +927,7 @@ fn push_styled(words: &mut Vec<Word>, text: &str, active: StyleCounts) {
 
 const MAX_DEPTH: usize = 3;
 const FENCE: &str = "```";
+const SCHEME: &str = "https://";
 
 #[cfg(test)]
 #[path = "markdown.test.rs"]

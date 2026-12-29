@@ -1323,6 +1323,9 @@ function sheet(scheme: Scheme) {
     bold: { fontWeight: 700 },
     italic: { fontStyle: "italic" },
     strike: { textDecorationLine: "line-through" },
+    linkColor: { color: palette.link },
+    link: { textDecorationLine: "underline" },
+    linkStruck: { textDecorationLine: "underline line-through" },
     units: {
       ...unitRow,
       flexShrink: 1,

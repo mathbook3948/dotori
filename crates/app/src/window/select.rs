@@ -359,6 +359,11 @@ impl Selection {
         self.0.borrow().dragging
     }
 
+    /// Whether any word is selected.
+    pub(crate) fn holds_words(&self) -> bool {
+        self.0.borrow().ends().is_some()
+    }
+
     /// Lets the selection go. Says whether there was one.
     pub(crate) fn clear(&self) -> bool {
         let mut state = self.0.borrow_mut();
@@ -468,6 +473,16 @@ impl Pen {
     /// for words on a fill the conversation's mark would not show on.
     pub(crate) fn mark_with(&self, color: Hsla) {
         self.marked.set(Some(color));
+    }
+
+    /// The selection whose words this pen draws.
+    pub(crate) fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// The conversation's line this pen draws, and which piece of it comes next.
+    pub(crate) fn place(&self) -> (usize, usize) {
+        (self.line, self.next.get())
     }
 
     /// A piece of text that `joint` separates from the piece before it. When `spaced`, the row
