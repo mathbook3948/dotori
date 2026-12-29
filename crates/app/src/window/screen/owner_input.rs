@@ -13,7 +13,7 @@ use gpui::MouseButton;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::ScrollDelta;
-use gpui::ScrollWheelEvent;
+use gpui::ScrollEvent;
 use gpui::UTF16Selection;
 use gpui::Window;
 use gpui::px;
@@ -221,12 +221,7 @@ impl ScreenView {
         cx.stop_propagation();
     }
 
-    pub(super) fn wheel(
-        &mut self,
-        event: &ScrollWheelEvent,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) {
+    pub(super) fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, _: &mut Context<Self>) {
         if self.mode != Mode::Owner {
             return;
         }

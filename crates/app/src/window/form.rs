@@ -82,7 +82,7 @@ pub(super) fn row_roomy(
     least: f32,
     notes: impl IntoIterator<Item = Note>,
 ) -> Div {
-    let part = div().flex_grow().flex_basis(px(least)).child(part);
+    let part = div().flex_grow(1.).flex_basis(px(least)).child(part);
     fitted(theme, label, part, notes)
 }
 

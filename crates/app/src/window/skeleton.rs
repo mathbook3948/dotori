@@ -2,6 +2,7 @@
 //! background, such as the name a model goes by.
 
 use gpui::Animation;
+use gpui::AnimationExt;
 use gpui::Div;
 use gpui::ElementId;
 use gpui::IntoElement;
@@ -9,7 +10,6 @@ use gpui::Rgba;
 use gpui::div;
 use gpui::prelude::*;
 
-use crate::window::motion::Animate;
 use crate::window::motion::SKELETON;
 use crate::window::theme::Theme;
 use gpui::px;
@@ -104,7 +104,7 @@ fn bar(fill: Rgba, width: f32, height: f32) -> Div {
 /// Breathes `shape` the way every skeleton does, for a placeholder that is not a bar, such as
 /// an empty tile where a picture will go.
 pub(crate) fn breathing(id: impl Into<ElementId>, shape: Div) -> impl IntoElement {
-    shape.animate(
+    shape.with_animation(
         id,
         Animation::new(SKELETON.duration)
             .repeat()

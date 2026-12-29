@@ -9,11 +9,6 @@ use gpui::App;
 use gpui::ease_in_out;
 use gpui::ease_out_quint;
 
-mod animated;
-
-pub(crate) use animated::Animate;
-pub(crate) use animated::Animated;
-
 /// The time movements are measured by: the clock GPUI keeps, which a test moves by hand, so a
 /// movement never depends on how fast the machine runs.
 pub(crate) fn now(cx: &App) -> Instant {

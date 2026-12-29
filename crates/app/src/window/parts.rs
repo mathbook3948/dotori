@@ -5,6 +5,8 @@ use std::time::Duration;
 use dotori_http::WebAddress;
 use dotori_http::WebPage;
 use gpui::Animation;
+use gpui::AnimationElement;
+use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -47,8 +49,6 @@ use crate::window::line::Shortened;
 use crate::window::line::line;
 use crate::window::line::whole_width;
 use crate::window::modal;
-use crate::window::motion::Animate;
-use crate::window::motion::Animated;
 use crate::window::motion::CROSS_FADE;
 use crate::window::motion::SPIN;
 use crate::window::motion::WORKING;
@@ -147,12 +147,12 @@ pub(crate) fn copy_mark(
         .relative()
         .flex_none()
         .size(px(size))
-        .child(mark(!copied).absolute().top_0().left_0().animate(
+        .child(mark(!copied).absolute().top_0().left_0().with_animation(
             key("going"),
             CROSS_FADE.animation(),
             move |mark, t| mark.opacity(1. - t).with_transformation(turning(1. - t)),
         ))
-        .child(mark(copied).absolute().top_0().left_0().animate(
+        .child(mark(copied).absolute().top_0().left_0().with_animation(
             key("coming"),
             CROSS_FADE.animation(),
             move |mark, t| mark.opacity(t).with_transformation(turning(t)),
@@ -507,7 +507,7 @@ pub(crate) fn link_line(
 pub(crate) fn thinking(
     color: impl Into<gpui::Hsla>,
     id: impl Into<gpui::ElementId>,
-) -> Animated<Div> {
+) -> AnimationElement<Div> {
     div()
         .flex()
         .items_center()
@@ -519,7 +519,7 @@ pub(crate) fn thinking(
                 .h(px(6.))
                 .text_color(color.into()),
         )
-        .animate(
+        .with_animation(
             id,
             WORKING.animation().repeat().with_easing(|t| t),
             |dots, progress| dots.opacity(breath(progress)),
@@ -839,7 +839,7 @@ pub(crate) fn spinner(theme: &Theme, side: f32, id: impl Into<ElementId>) -> imp
         .path(SPINNER_ICON)
         .size(px(side))
         .text_color(theme.muted)
-        .animate(
+        .with_animation(
             id,
             Animation::new(SPIN.duration)
                 .repeat()

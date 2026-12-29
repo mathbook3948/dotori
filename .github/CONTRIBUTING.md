@@ -18,7 +18,7 @@ dotori uses [mise](https://mise.jdx.dev) to pin the Rust toolchain and the check
 2. On Linux, install the libraries that GPUI builds against.
 
 	```bash
-	sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev
+	sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev
 	```
 
 3. In the repository, install the pinned tools. This also turns on the Git hooks. The `commit-msg` hook checks the commit subject, the `pre-commit` hook checks dependency licenses when you stage a change to `Cargo.toml`, `Cargo.lock`, or `deny.toml`, and the `pre-push` hook runs `mise run quick`.

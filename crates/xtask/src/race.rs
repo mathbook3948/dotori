@@ -10,6 +10,10 @@
 //! GitHub refuses to cancel some runs that still wait and starts them later all the same, so a
 //! refused run is cancelled again while the kept one works, and a run that starts after that ends
 //! itself in its first step.
+//!
+//! GitHub ends a run before it writes down why, so a run that ended without a runner and without a
+//! reason is looked at again, and its label is asked for again when no reason comes. It counts as
+//! failed only when a job that began its work failed.
 
 use std::io::Write as _;
 use std::time::Duration;
@@ -19,6 +23,7 @@ use serde_json::json;
 
 use crate::publish::Gh;
 use crate::publish::GitHub;
+use crate::requeue::noted;
 use crate::requeue::starved;
 
 const WORKFLOW: &str = "mac.yml";
@@ -29,6 +34,11 @@ const START_TRIES: u32 = 4;
 const STOP_TRIES: u32 = 6;
 const STOP_AGAIN_AFTER: Duration = Duration::from_secs(10);
 const GIVES_UP_AFTER: Duration = Duration::from_hours(4);
+const UNEXPLAINED_LOOKS: u32 = 5;
+const SOMEONE_CANCELLED_IT: &str = "was canceled by";
+
+/// How a race that ended for want of a runner says so, which `xtask requeue` reads.
+pub const NO_RUNNER_CAME: &str = "no runner came for any label";
 
 /// What the runs are started with.
 #[derive(Debug)]
@@ -48,12 +58,14 @@ enum Standing {
     Failed,
     Starved,
     Cancelled,
+    Unexplained,
 }
 
 #[derive(Debug)]
 struct Ticket {
     label: String,
     run: u64,
+    unexplained: u32,
 }
 
 /// The run that did the work, and whether it passed.
@@ -109,6 +121,7 @@ fn dispatch(github: &mut impl GitHub, race: &Race, label: &str) -> Result<Ticket
     Ok(Ticket {
         label: label.to_owned(),
         run,
+        unexplained: 0,
     })
 }
 
@@ -154,31 +167,48 @@ fn standing(github: &mut impl GitHub, repo: &str, run: &Value) -> Result<Standin
             Standing::Waiting
         });
     }
-    match run["conclusion"].as_str() {
-        Some("success") => {
-            let worked = jobs
-                .iter()
-                .filter(on_a_runner)
-                .any(|job| job["conclusion"] == "success");
-            Ok(if worked {
-                Standing::Passed
-            } else {
-                Standing::Failed
-            })
+    let began: Vec<&Value> = jobs
+        .iter()
+        .filter(|job| {
+            on_a_runner(job)
+                || job["steps"]
+                    .as_array()
+                    .is_some_and(|steps| !steps.is_empty())
+        })
+        .collect();
+    let ended_as = |conclusion: &str| began.iter().any(|job| job["conclusion"] == conclusion);
+    if ended_as("failure") || ended_as("timed_out") {
+        return Ok(Standing::Failed);
+    }
+    if run["conclusion"] == "success" {
+        let worked = jobs
+            .iter()
+            .filter(on_a_runner)
+            .any(|job| job["conclusion"] == "success");
+        return Ok(if worked {
+            Standing::Passed
+        } else {
+            Standing::Failed
+        });
+    }
+    if began.iter().any(|job| job["conclusion"].is_null()) {
+        return Ok(Standing::Working);
+    }
+    if ended_as("cancelled") {
+        return Ok(Standing::Cancelled);
+    }
+    if !began.is_empty() {
+        return Ok(Standing::Failed);
+    }
+    for job in jobs {
+        if starved(github, repo, job)? {
+            return Ok(Standing::Starved);
         }
-        ended => {
-            for job in jobs {
-                if starved(github, repo, job)? {
-                    return Ok(Standing::Starved);
-                }
-            }
-            Ok(if ended == Some("cancelled") {
-                Standing::Cancelled
-            } else {
-                Standing::Failed
-            })
+        if job["conclusion"] == "cancelled" && noted(github, repo, job, SOMEONE_CANCELLED_IT)? {
+            return Ok(Standing::Cancelled);
         }
     }
+    Ok(Standing::Unexplained)
 }
 
 fn standings(
@@ -217,7 +247,7 @@ pub fn race(
     loop {
         if !kept && waited >= GIVES_UP_AFTER {
             return Err(format!(
-                "no runner came in {} hours",
+                "{NO_RUNNER_CAME} in {} hours",
                 GIVES_UP_AFTER.as_secs() / 3600
             ));
         }
@@ -225,7 +255,7 @@ pub fn race(
         pause(rest);
         waited += rest;
         late.retain(|run| !cancel(github, &race.repo, *run));
-        let seen = match standings(github, &race.repo, &tickets) {
+        let mut seen = match standings(github, &race.repo, &tickets) {
             Ok(seen) => seen,
             Err(error) => {
                 unanswered += 1;
@@ -237,6 +267,16 @@ pub fn race(
             }
         };
         unanswered = 0;
+        for (ticket, standing) in tickets.iter_mut().zip(&mut seen) {
+            if *standing != Standing::Unexplained {
+                ticket.unexplained = 0;
+                continue;
+            }
+            ticket.unexplained += 1;
+            if ticket.unexplained >= UNEXPLAINED_LOOKS {
+                *standing = Standing::Starved;
+            }
+        }
         if !kept
             && let Some(first) = seen.iter().position(|standing| {
                 matches!(
@@ -262,7 +302,7 @@ pub fn race(
                 Standing::Cancelled | Standing::Starved => {
                     return Err(format!("run {} was cancelled at its work", tickets[0].run));
                 }
-                Standing::Waiting | Standing::Working => continue,
+                Standing::Waiting | Standing::Working | Standing::Unexplained => continue,
             }
         }
         for (ticket, standing) in tickets.iter_mut().zip(seen) {
@@ -346,7 +386,8 @@ pub fn run(labels: &[String]) -> Result<Vec<String>, Box<dyn std::error::Error>>
         asked_by: asked_by()?,
         inputs: serde_json::from_str(&variable("INPUTS")?)?,
     };
-    let done = race(&mut Gh, &asked, std::thread::sleep)?;
+    let done = race(&mut Gh, &asked, std::thread::sleep)
+        .inspect_err(|error| println!("::error::{error}"))?;
     let link = format!(
         "{}/{}/actions/runs/{}",
         variable("GITHUB_SERVER_URL")?,

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -14,6 +15,8 @@ use dotori_link::window::JobNow;
 use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
 use dotori_link::window::TopicInfo;
+use gpui::Action;
+use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -35,6 +38,7 @@ use gpui::GlobalElementId;
 use gpui::Hsla;
 use gpui::InspectorElementId;
 use gpui::KeyBinding;
+use gpui::KeyBindingContextPredicate;
 use gpui::LayoutId;
 use gpui::ListState;
 use gpui::MouseButton;
@@ -45,7 +49,7 @@ use gpui::Pixels;
 use gpui::Point;
 use gpui::Position;
 use gpui::RenderImage;
-use gpui::ScrollWheelEvent;
+use gpui::ScrollEvent;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::Style;
@@ -54,7 +58,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::WindowHandle;
 use gpui::actions;
 use gpui::div;
 use gpui::list;
@@ -75,7 +78,7 @@ use crate::when::marks;
 use crate::when::today;
 use crate::window::Title;
 use crate::window::attach;
-use crate::window::browser::BrowserWindow;
+use crate::window::browser::Browser;
 use crate::window::chrome::Frame;
 use crate::window::chrome::TOP_HEIGHT;
 use crate::window::feed::Feed;
@@ -90,7 +93,6 @@ use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::modal::Modal;
-use crate::window::motion::Animate;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
@@ -147,10 +149,16 @@ actions!(chat, [Find]);
 
 /// The keys of the chat window: copying what the owner selected in the conversation, and
 /// searching it.
-pub(crate) fn bindings() -> Vec<KeyBinding> {
+pub(crate) fn bindings(cx: &App) -> Vec<KeyBinding> {
+    let chat = KeyBindingContextPredicate::parse(CHAT_KEYS)
+        .ok()
+        .map(Rc::new);
+    let bound = |key, action| {
+        KeyBinding::load(key, action, chat.clone(), false, None, cx).expect("a key spelled right")
+    };
     vec![
-        KeyBinding::new("secondary-c", Copy, Some(CHAT_KEYS)),
-        KeyBinding::new("secondary-f", Find, Some(CHAT_KEYS)),
+        bound("secondary-c", Box::new(Copy) as Box<dyn Action>),
+        bound("secondary-f", Box::new(Find)),
     ]
 }
 
@@ -205,7 +213,7 @@ pub(crate) struct ChatView {
     working: Entity<WorkingView>,
     head: Entity<Head>,
     loading: Entity<Head>,
-    browser: Option<WindowHandle<BrowserWindow>>,
+    browser: Browser,
     card: CardKey,
     card_picture: Option<usize>,
     preview_at: Option<Instant>,
@@ -490,7 +498,7 @@ impl ChatView {
                     cx.notify();
                 }),
             )
-            .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|view, event: &ScrollEvent, window, cx| {
                 let moved = event.delta.pixel_delta(window.line_height()).y;
                 if view.earlier.is_some() {
                     if moved < px(0.) && view.earlier.as_ref().is_some_and(Earlier::ended) {
@@ -620,11 +628,11 @@ impl Render for ChatView {
         self.report_watch(window);
         if self.focus_composer && self.showing == Showing::Chat {
             self.focus_composer = false;
-            window.focus(&self.input.focus_handle(cx));
+            window.focus(&self.input.focus_handle(cx), cx);
         }
         if self.focus_drawer && self.showing == Showing::Chat && !self.topic_adding {
             self.focus_drawer = false;
-            window.focus(&self.drawer_focus);
+            window.focus(&self.drawer_focus, cx);
         }
         let theme = Theme::of(window);
         self.look_at_sent(cx);
@@ -874,7 +882,7 @@ impl Render for WorkingView {
                     .raised(&theme)
                     .child(thinking(theme.muted, "working-dots")),
             )
-            .animate("working", MESSAGE_ENTER.animation(), entering)
+            .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
 }
 
@@ -889,14 +897,6 @@ impl WorkingSlot {
             list,
             child: working.into_any_element(),
         }
-    }
-}
-
-impl IntoElement for WorkingSlot {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

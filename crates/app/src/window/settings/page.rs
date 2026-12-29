@@ -210,7 +210,7 @@ impl SettingsView {
             .and_then(|at| self.scroll.bounds_for_item(at * 2))
             .map(|part| {
                 let top = self.scroll.bounds().top() - part.top() + px(PANE_TOP);
-                top.clamp(-self.scroll.max_offset().height, px(0.))
+                top.clamp(-self.scroll.max_offset().y, px(0.))
             });
         let Some(to) = to else {
             self.glide = None;

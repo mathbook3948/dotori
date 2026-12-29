@@ -2,6 +2,12 @@ use gpui::px;
 
 use super::*;
 
+fn asked(which: Which, cx: &mut gpui::TestAppContext) -> Shown {
+    let showing = cx.update(|cx| show(which, cx));
+    cx.run_until_parked();
+    cx.foreground_executor().block_test(showing)
+}
+
 #[test]
 fn a_window_closes_once_dotori_it_saw_running_stops() {
     let mut seen = false;
@@ -30,9 +36,9 @@ fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     let home = Home { root: root.clone() };
 
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}, QUIET));
-        show(Which::Chat, cx);
-        show(Which::Chat, cx);
+        cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default()));
+        show(Which::Chat, cx).detach();
+        show(Which::Chat, cx).detach();
     });
     cx.run_until_parked();
 
@@ -64,17 +70,49 @@ fn the_settings_open_in_the_chat_window_rather_than_a_window_of_their_own(
     };
 
     cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}, QUIET));
-        show(Which::Chat, cx);
+        cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default()));
+        show(Which::Chat, cx).detach();
     });
     cx.run_until_parked();
     assert!(!settings_shown(cx), "the chat opens on the conversation");
 
-    cx.update(|cx| show(Which::Settings, cx));
-    cx.run_until_parked();
+    assert_eq!(asked(Which::Settings, cx), Shown::Yes);
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     assert!(settings_shown(cx), "the chat window turned to its settings");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[gpui::test]
+fn the_settings_asked_for_while_the_chat_still_opens_show_once_it_opens(
+    cx: &mut gpui::TestAppContext,
+) {
+    let root = std::env::temp_dir().join(format!("dotori-settings-early-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let home = Home { root: root.clone() };
+    let (chat, settings) = cx.update(|cx| {
+        cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default()));
+        (show(Which::Chat, cx), show(Which::Settings, cx))
+    });
+    cx.run_until_parked();
+
+    assert_eq!(cx.foreground_executor().block_test(chat), Shown::Yes);
+    assert_eq!(cx.foreground_executor().block_test(settings), Shown::Yes);
+    let settings_shown = cx.update(|cx| {
+        let window = cx.windows()[0];
+        assert_eq!(cx.windows().len(), 1);
+        window
+            .update(cx, |root, _, cx| {
+                root.downcast::<ChatView>()
+                    .expect("the chat")
+                    .read(cx)
+                    .settings
+                    .is_some()
+            })
+            .expect("the window is open")
+    });
+    assert!(settings_shown, "the chat window turned to its settings");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -84,11 +122,8 @@ fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestApp
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a folder");
     let home = Home { root: root.clone() };
-    cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}, QUIET));
-        assert_eq!(show(Which::Chat, cx), Shown::Yes);
-    });
-    cx.run_until_parked();
+    cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default())));
+    assert_eq!(asked(Which::Chat, cx), Shown::Yes);
 
     let window = cx.update(|cx| cx.windows()[0]);
     window
@@ -96,11 +131,9 @@ fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestApp
         .expect("the chat is open");
     cx.run_until_parked();
 
-    cx.update(|cx| {
-        assert!(closed(cx), "no window is left");
-        assert_eq!(show(Which::Settings, cx), Shown::Closing);
-        assert!(cx.windows().is_empty(), "the ending process opened nothing");
-    });
+    cx.update(|cx| assert!(closed(cx), "no window is left"));
+    assert_eq!(asked(Which::Settings, cx), Shown::Closing);
+    cx.update(|cx| assert!(cx.windows().is_empty(), "the ending process opened nothing"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -151,8 +184,7 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
     let home = Home { root: root.clone() };
     let resized = size(px(1100.), px(760.));
     let open = |which: Which, cx: &mut gpui::TestAppContext| {
-        cx.update(|cx| assert_eq!(show(which, cx), Shown::Yes));
-        cx.run_until_parked();
+        assert_eq!(asked(which, cx), Shown::Yes);
         cx.update(|cx| cx.global::<Windows>().open[&which.window()])
     };
     let size_of = |handle: AnyWindowHandle, cx: &mut gpui::TestAppContext| {
@@ -160,7 +192,7 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
             .update(cx, |_, window, _| window.window_bounds().get_bounds().size)
             .expect("open")
     };
-    cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET)));
+    cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default())));
 
     let chat = open(Which::Chat, cx);
     let onboarding = open(Which::Onboarding, cx);
@@ -206,11 +238,8 @@ fn onboarding_open(name: &str, cx: &mut gpui::TestAppContext) -> (PathBuf, AnyWi
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a folder");
     let home = Home { root: root.clone() };
-    cx.update(|cx| {
-        cx.set_global(Windows::new(home, |_| {}, QUIET));
-        assert_eq!(show(Which::Onboarding, cx), Shown::Yes);
-    });
-    cx.run_until_parked();
+    cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default())));
+    assert_eq!(asked(Which::Onboarding, cx), Shown::Yes);
     let handle = cx.update(|cx| cx.global::<Windows>().open[&Kind::Onboarding]);
     (root, handle)
 }
@@ -234,7 +263,7 @@ fn a_finished_onboarding_window_becomes_the_chat_window(cx: &mut gpui::TestAppCo
         .update(cx, |root, _, _| root.downcast::<ChatView>().is_ok())
         .expect("the window stays open");
     assert!(shown, "the window shows the chat");
-    cx.update(|cx| assert_eq!(show(Which::Chat, cx), Shown::Yes));
+    assert_eq!(asked(Which::Chat, cx), Shown::Yes);
     assert_eq!(
         cx.update(|cx| cx.windows().len()),
         1,
@@ -246,8 +275,7 @@ fn a_finished_onboarding_window_becomes_the_chat_window(cx: &mut gpui::TestAppCo
 #[gpui::test]
 fn a_chat_already_open_takes_over_from_the_finished_onboarding(cx: &mut gpui::TestAppContext) {
     let (root, onboarding) = onboarding_open("onboarded-beside", cx);
-    cx.update(|cx| assert_eq!(show(Which::Chat, cx), Shown::Yes));
-    cx.run_until_parked();
+    assert_eq!(asked(Which::Chat, cx), Shown::Yes);
     let chat = cx.update(|cx| cx.global::<Windows>().open[&Kind::Chat]);
 
     onboarding

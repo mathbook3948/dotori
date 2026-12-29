@@ -10,12 +10,12 @@ use gpui::ElementId;
 use gpui::GlobalElementId;
 use gpui::Hsla;
 use gpui::InspectorElementId;
-use gpui::IntoElement;
 use gpui::LayoutId;
 use gpui::Pixels;
 use gpui::ShapedLine;
 use gpui::SharedString;
 use gpui::Style;
+use gpui::TextAlign;
 use gpui::TextRun;
 use gpui::TextStyle;
 use gpui::Window;
@@ -124,14 +124,6 @@ impl Line {
     }
 }
 
-impl IntoElement for Line {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Line {
     type RequestLayoutState = ();
     type PrepaintState = Option<(ShapedLine, Pixels)>;
@@ -215,9 +207,11 @@ impl Element for Line {
     ) {
         if let Some((shown, height)) = shown.take() {
             shown
-                .paint_background(bounds.origin, height, window, cx)
+                .paint_background(bounds.origin, height, TextAlign::Left, None, window, cx)
                 .ok();
-            shown.paint(bounds.origin, height, window, cx).ok();
+            shown
+                .paint(bounds.origin, height, TextAlign::Left, None, window, cx)
+                .ok();
         }
     }
 }

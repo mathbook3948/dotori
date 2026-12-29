@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use gpui::AnimationExt;
 use gpui::Div;
 use gpui::FontWeight;
 use gpui::div;
@@ -32,7 +33,6 @@ use super::super::SettingsView;
 use super::super::Step;
 use super::CARD;
 use super::arriving;
-use crate::window::motion::Animate;
 
 const GREET_FIRST: u64 = 400;
 const GREET_EVERY: u64 = 1200;
@@ -98,7 +98,7 @@ impl SettingsView {
                 .rounded_2xl()
                 .bg(theme.canvas)
                 .child(dots)
-                .animate(
+                .with_animation(
                     ("greet-think", n),
                     MESSAGE_ENTER.between(
                         Duration::from_millis(thinks),
@@ -196,7 +196,7 @@ impl SettingsView {
                     .justify_center()
                     .pl(px(64.))
                     .pr(px(24.))
-                    .child(div().child(self.greeting_picture.clone()).animate(
+                    .child(div().child(self.greeting_picture.clone()).with_animation(
                         "greet-picture",
                         GREET.animation(),
                         |tile, shown| tile.opacity(shown).relative().top(px(-14. * (1. - shown))),

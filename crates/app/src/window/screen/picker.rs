@@ -146,7 +146,7 @@ impl ScreenView {
                             MouseButton::Left,
                             cx.listener(|view, _, window, cx| {
                                 if let Some(typed) = &view.typed {
-                                    window.focus(&typed.focus_handle(cx));
+                                    window.focus(&typed.focus_handle(cx), cx);
                                 }
                                 cx.stop_propagation();
                             }),
@@ -266,7 +266,7 @@ impl ScreenView {
                             MouseButton::Left,
                             cx.listener(|view, _, window, cx| {
                                 if let Some(typed) = &view.typed {
-                                    window.focus(&typed.focus_handle(cx));
+                                    window.focus(&typed.focus_handle(cx), cx);
                                 }
                                 cx.stop_propagation();
                             }),
