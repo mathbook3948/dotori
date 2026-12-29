@@ -16,6 +16,7 @@ colors:
       selection: "#CA711A40"
       owner: "#F0A85C"
       on-owner: "#1D1B19"
+      link: "#1A5FCC"
       ok: "#2F7A4A"
       ok-soft: "#E3EFE6"
       warn: "#96601F"
@@ -36,6 +37,7 @@ colors:
       selection: "#BD670D55"
       owner: "#BD670D"
       on-owner: "#F3EEE8"
+      link: "#78ABFF"
       ok: "#5CBF7E"
       ok-soft: "#263828"
       warn: "#E0A458"
@@ -57,6 +59,7 @@ colors:
       selection: "#2F6FEB40"
       owner: "#2F6FEB"
       on-owner: "#FFFFFF"
+      link: "#1A5FCC"
       ok: "#1B7540"
       ok-soft: "#DFEDE5"
       warn: "#A0590C"
@@ -77,6 +80,7 @@ colors:
       selection: "#2D72F955"
       owner: "#2D72F9"
       on-owner: "#E7EAEE"
+      link: "#78ABFF"
       ok: "#3FB871"
       ok-soft: "#193227"
       warn: "#E0A458"
@@ -98,6 +102,7 @@ colors:
       selection: "#1E1C1940"
       owner: "#1E1C19"
       on-owner: "#FFFFFF"
+      link: "#1A5FCC"
       ok: "#2A7349"
       ok-soft: "#E1ECE6"
       warn: "#98560F"
@@ -118,6 +123,7 @@ colors:
       selection: "#ECE9E255"
       owner: "#ECE9E2"
       on-owner: "#1E1D1A"
+      link: "#78ABFF"
       ok: "#58B47E"
       ok-soft: "#223428"
       warn: "#D9A25A"
@@ -139,6 +145,7 @@ colors:
       selection: "#2E6B5240"
       owner: "#2E6B52"
       on-owner: "#FFFFFF"
+      link: "#1A5FCC"
       ok: "#2A7349"
       ok-soft: "#E1ECE6"
       warn: "#9B5A0D"
@@ -159,6 +166,7 @@ colors:
       selection: "#3D876555"
       owner: "#3D8765"
       on-owner: "#E3EBE5"
+      link: "#78ABFF"
       ok: "#5FBF85"
       ok-soft: "#1F3628"
       warn: "#DDA35A"
@@ -180,6 +188,7 @@ colors:
       selection: "#5A4ED640"
       owner: "#5A4ED6"
       on-owner: "#FFFFFF"
+      link: "#1A5FCC"
       ok: "#1B7540"
       ok-soft: "#DFECE5"
       warn: "#9C560C"
@@ -200,6 +209,7 @@ colors:
       selection: "#7061FA55"
       owner: "#7061FA"
       on-owner: "#E7E6F4"
+      link: "#78ABFF"
       ok: "#4CC285"
       ok-soft: "#1D3432"
       warn: "#E3A65B"
@@ -407,6 +417,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 - The owner picks a theme in the settings window and every window changes at once. Each theme has a light and a dark set, chosen by the system look or by the owner. Acorn is the default.
 - `canvas` is the window background. `surface` is anything that sits on it, such as a card or a button. A field on a card takes `canvas`. `raised` is a window's top bar and the composer area.
 - The owner's message is filled with `owner` and its words are `on-owner`. The two are chosen as a pair in each theme and look, so the owner's side reads apart from dotori's at a glance and the fill is as bright as its words allow: a bright orange under dark words in light acorn, a deep fill under white words elsewhere. The words stand at least 3.5:1 from the fill, and the fill shows on `canvas`. Words selected in it are marked at the strength of `selection` in whichever of `text` and `surface` lifts them further off the fill, or in their own color where that mark would not show on the fill, since `selection` would not show there.
+- `link` is the blue of words that open a web page, on `canvas`, `surface` and `bubble`. On the owner's message a link keeps `on-owner`, since blue would not read on every fill.
 - `bubble` is a neutral shade of the canvas for quiet fills that must show on `surface`, such as code in dotori's words.
 - The main button is the `text` color filled in, with `canvas` words. Each screen has at most one, for the action the owner most likely takes next.
 - `primary` colors small marks only, such as a check by a chosen item, list bullets, the caret and the ring of a control the keys reached. A mark drawn on `primary` would not stand out in every theme, so a filled mark such as a ticked checkbox takes the main button's colors. It never fills a large area or a button, and it is never text.
@@ -533,7 +544,7 @@ These parts are shared by every window. Build a screen from them before making a
 
 - **Field**: a `canvas` fill on a `surface` card with at most one `caption` line under it. A field that holds the focus shows its caret and no line around it. A field the owner must fix is ringed in `danger` with one `danger` line under it.
 - **Value field**: an address, a code or a command the owner takes elsewhere sits on one line in a read-only field, code in the fixed-width font, with icon buttons inside it at its right, copy and open for an address, named in a tooltip rather than in words.
-- **Link**: a page outside the windows that words name is a link in `text` with a line under it, opening in the system's browser. It stays on one line with the words it touches, such as a particle after it.
+- **Link**: a page outside the windows that words name is a link in `link` with a line under it, opening in the system's browser. In the conversation, an address reads as one too, dotori's or a person's, and only an `https` address is a link. A link the windows name stays on one line with the words it touches, such as a particle after it.
 - **List row**: a title over one `muted` `caption` line that carries its facts, with the row's control at its right edge and a `line` between rows.
 - **Checkbox and radio button**: `bubble` when clear. A ticked checkbox takes the main button's colors, and a chosen radio button a `primary` ring.
 - **Card with a meaning**: `warn-soft` when it waits for the owner and `danger-soft` when something failed.

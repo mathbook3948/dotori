@@ -14,6 +14,7 @@ export type Run = {
   readonly italic: boolean;
   readonly strike: boolean;
   readonly code: boolean;
+  readonly link: string | null;
 };
 
 export type Word = readonly Run[];

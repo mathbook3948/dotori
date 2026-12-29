@@ -26,6 +26,10 @@ import {
   SAMPLE_JOB_TOLD,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
+  SAMPLE_LINK_ADDRESS,
+  SAMPLE_LINK_ASK,
+  SAMPLE_LINK_CODE,
+  SAMPLE_LINK_PAGE,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -2088,3 +2092,34 @@ test("the topic add, default checkmark, and remove icons line up on the right ed
   expect(Math.abs(center(mark) - center(add))).toBeLessThanOrEqual(0.5);
   expect(Math.abs(center(remove) - center(add))).toBeLessThanOrEqual(0.5);
 }, 15_000);
+
+async function pagesOpened(page: Page): Promise<readonly string[]> {
+  const pages: string[] = [];
+  await page.route("https://example.com/**", (route) => {
+    pages.push(route.request().url());
+    return route.fulfill({ status: 204 });
+  });
+  return pages;
+}
+
+test("a link in a message opens its page on a tap, and holding it only opens the menu", async () => {
+  const page = await opened("light");
+  const pages = await pagesOpened(page);
+  await say(page, SAMPLE_LINK_ASK);
+  const links = page.getByTestId("said").last().getByTestId("link");
+  await links.first().waitFor();
+  await links.first().click();
+  await expect.poll(() => pages).toEqual([SAMPLE_LINK_PAGE]);
+  await links.last().click();
+  await expect.poll(() => pages).toEqual([SAMPLE_LINK_PAGE, SAMPLE_LINK_CODE]);
+
+  await links.first().hover();
+  await page.mouse.down();
+  await page.getByTestId("line-menu").waitFor();
+  await page.mouse.up();
+  await page.getByTestId("scrim").click({ position: { x: 5, y: 5 } });
+  await page.getByTestId("line-menu").waitFor({ state: "detached" });
+  await say(page, `${SAMPLE_LINK_ADDRESS} 여기야`);
+  await page.getByTestId("link").getByText(SAMPLE_LINK_ADDRESS).last().click();
+  await expect.poll(() => pages.slice(2)).toEqual([SAMPLE_LINK_ADDRESS]);
+});

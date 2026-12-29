@@ -348,7 +348,10 @@ const CARDS: ReadonlySet<unknown> = new Set([
   "ran",
 ]);
 
-export type Read = (text: string) => readonly Block[];
+export type Read = (
+  text: string,
+  speaker?: Line["speaker"],
+) => readonly Block[];
 
 const DECISION = "decision";
 const DELIVERY = /^<routine_delivery>([a-z]+)<\/routine_delivery>\n?/;
@@ -437,7 +440,7 @@ function elsewhereOf(said: object, id: string, read: Read): Line | null {
     },
     text: told,
     files: filesOf(field(said, "files")),
-    blocks: read(told),
+    blocks: read(told, who === "dotori" ? "assistant" : "owner"),
     at: time(field(said, "at")),
     quote: null,
   };
@@ -463,7 +466,7 @@ function lineOf(said: object, id: string, read: Read): Line | null {
     origin: null,
     text,
     files: filesOf(field(said, "files")),
-    blocks: read(text),
+    blocks: read(text, speaker),
     at: time(field(said, "at")),
     quote: heardQuote(field(said, "quote")),
   };
@@ -1946,6 +1949,7 @@ export type RustCalls = {
     addresses: string[],
   ) => Promise<WindowLine>;
   readonly blocks: (text: string) => string;
+  readonly typed: (text: string) => string;
   readonly newSeal: () => string;
   readonly sealWords: (
     seal: string,
@@ -1987,7 +1991,8 @@ export function rustPairing(
 ): Pairing {
   let made: Promise<Device> | null = null;
   let shelf = NO_SHELF;
-  const read: Read = (text) => blocksOf(calls.blocks(text));
+  const read: Read = (text, speaker) =>
+    blocksOf(speaker === "owner" ? calls.typed(text) : calls.blocks(text));
 
   async function sealFor(name: string): Promise<string> {
     const written = sealOf(await vault.read(name));

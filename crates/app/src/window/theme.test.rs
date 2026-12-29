@@ -90,6 +90,23 @@ fn a_primary_mark_shows_on_the_canvas_and_on_a_card_in_every_theme_and_look() {
 }
 
 #[test]
+fn a_link_reads_wherever_words_stand_in_every_theme_and_look() {
+    let contrast = crate::window::figure::contrast;
+    for (name, light, dark) in THEMES {
+        for (look, theme) in [("light", light), ("dark", dark)] {
+            for (under, ground) in [
+                ("surface", theme.surface),
+                ("canvas", theme.canvas),
+                ("bubble", theme.bubble),
+            ] {
+                let reads = contrast(theme.link, ground);
+                assert!(reads >= 4.5, "{name} {look} link on {under}: {reads}");
+            }
+        }
+    }
+}
+
+#[test]
 fn code_in_dotoris_words_shows_on_its_bubble_and_reads_in_every_theme_and_look() {
     for (name, light, dark) in THEMES {
         for (look, theme) in [("light", light), ("dark", dark)] {

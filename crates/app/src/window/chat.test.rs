@@ -1475,6 +1475,68 @@ fn a_code_blocks_copy_button_copies_that_block_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_link_in_the_conversation_opens_its_page_and_a_drag_over_it_only_selects(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("이거 봐 https://example.com/typed"),
+        reply(
+            "[메뉴 안내](https://example.com/menu)에서 봤어요. [서버](http://localhost:3000/a) [파일](file:///old)",
+        ),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let bounds = |cx: &mut VisualTestContext, word: &str| {
+        view.read_with(cx, |view, _| view.selection.bounds_of(word))
+            .unwrap_or_else(|| panic!("{word} is drawn"))
+    };
+    let none = Modifiers::none();
+
+    let word = bounds(cx, "안내");
+    cx.simulate_mouse_down(word.origin + point(px(1.), px(2.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(
+        word.bottom_right() - point(px(1.), px(2.)),
+        MouseButton::Left,
+        none,
+    );
+    cx.simulate_mouse_up(
+        word.bottom_right() - point(px(1.), px(2.)),
+        MouseButton::Left,
+        none,
+    );
+    assert_eq!(
+        cx.opened_url(),
+        None,
+        "a drag inside a link selects its words"
+    );
+
+    let particle = bounds(cx, "에서");
+    cx.simulate_click(particle.center(), none);
+    assert_eq!(
+        cx.opened_url(),
+        None,
+        "the particle after a link is no link"
+    );
+
+    for (word, page) in [
+        ("메뉴", "https://example.com/menu"),
+        ("https://example.com/typed", "https://example.com/typed"),
+        ("안내", "https://example.com/menu"),
+        ("서버", "http://localhost:3000/a"),
+    ] {
+        let shown = bounds(cx, word);
+        cx.simulate_click(shown.center(), none);
+        assert_eq!(cx.opened_url().as_deref(), Some(page), "{word}");
+    }
+    bounds(cx, "[파일](file:///old)");
+}
+
+#[gpui::test]
 fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     let at = 1_765_000_000_000;
