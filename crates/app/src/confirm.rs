@@ -393,6 +393,7 @@ pub(crate) struct Asking {
     passed: Notify,
     running: Mutex<HashSet<u64>>,
     abroad: Mutex<HashMap<u64, Outcome>>,
+    taken_up: Mutex<HashSet<u64>>,
 }
 
 impl Asking {
@@ -425,6 +426,7 @@ impl Asking {
             passed: Notify::new(),
             running: Mutex::default(),
             abroad: Mutex::default(),
+            taken_up: Mutex::default(),
         }
     }
 
@@ -1147,6 +1149,7 @@ pub(crate) async fn decided(
         }
         return;
     }
+    asking.comes(decision.id).await;
     if let Some(outcome) = asking.settle(decision).await {
         asking.tell(outcomes, outcome).await;
     }

@@ -756,9 +756,9 @@ pub(crate) async fn serve(
     tokio::spawn(asked::pass_fills(app.fills(), fill_tx.clone()));
     tokio::spawn(asked::fill_forms(
         fills,
+        Arc::clone(&asking),
         Arc::clone(&forms),
         linked.clone(),
-        asked::Takes::new(&asking, linked.as_ref()),
     ));
     {
         let linked = linked.clone();
@@ -1052,27 +1052,19 @@ pub(crate) async fn serve(
                 }
             }
         }
-        asking.let_go();
+        asking.let_go().await;
         for outcome in decision.unheard().await {
             asking.keep_outcome(&outcome).await;
         }
         desktops.forget_allowed();
         match ended {
-            Ended::Stopped(stopped) => {
-                if let Some(linked) = &linked
-                    && let reached = linked.hub.linked()
-                    && let Some((next, _)) = reached.first()
-                {
-                    asking.pass_on(next).await;
-                    if let Some(copies) = &copied {
-                        let _ = time::timeout(RECORD_STORED, copies.stored_by(&reached)).await;
-                    }
-                }
-                break stopped;
-            }
+            Ended::Stopped(stopped) => break stopped,
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
+    if let Some(linked) = &linked {
+        pass_cards_on(linked, &asking, copied.as_deref()).await;
+    }
     if let Err(error) = store.close_door(&door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
     }
@@ -1087,6 +1079,22 @@ pub(crate) async fn serve(
         );
     }
     stopped
+}
+
+async fn pass_cards_on(linked: &Linked, asking: &Asking, copies: Option<&Copies>) {
+    let reached = linked.hub.linked();
+    let main = linked.main_pc();
+    let next = reached
+        .iter()
+        .find(|(key, _)| main.as_ref() == Some(key))
+        .or(reached.first());
+    let Some((next, _)) = next else {
+        return;
+    };
+    asking.pass_on(next).await;
+    if let Some(copies) = copies {
+        let _ = time::timeout(RECORD_STORED, copies.stored_by(&reached)).await;
+    }
 }
 
 async fn answers_next(linked: Option<&Linked>, caught: Option<&Caught>) {

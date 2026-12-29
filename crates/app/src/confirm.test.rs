@@ -535,7 +535,7 @@ async fn a_calls_status_says_whether_it_waits_and_what_came_of_it() {
     assert_eq!(asking.status(id), Status::Decided(true));
     assert_eq!(asking.status(id + 1), Status::Lapsed);
     asking.run(call("mail__send")).await.expect("waits");
-    asking.let_go();
+    asking.let_go().await;
     assert_eq!(asking.status(id + 1), Status::Lapsed);
 }
 

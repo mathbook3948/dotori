@@ -154,10 +154,17 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
 
     let pcs = a_hub.linked();
     assert_eq!(pcs.len(), 1);
+    let (b_key, _) = &pcs[0];
+    a_copies.ask(b_key, || {
+        a_copies.holds(b_key, a_marks.clone(), false);
+        true
+    });
+    announced.append(vec![failed("a3")]).await.expect("a3");
+    until_holds(&b.store, &["a1", "b1", "a2", "a3"]).await;
     time::timeout(Duration::from_secs(10), a_copies.stored_by(&pcs))
         .await
         .expect("b said that it holds everything");
-    a.store.append(vec![failed("unsent")]).await.expect("a3");
+    a.store.append(vec![failed("unsent")]).await.expect("a4");
     let unsent = time::timeout(Duration::from_millis(300), a_copies.stored_by(&pcs)).await;
     assert!(unsent.is_err(), "b does not hold the newest record");
 

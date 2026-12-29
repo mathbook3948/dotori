@@ -35,7 +35,7 @@ type Marks = BTreeMap<String, String>;
 #[derive(Debug, Default)]
 struct Other {
     marks: Marks,
-    waiting: bool,
+    asked_by: Option<u64>,
     stuck: bool,
 }
 
@@ -126,16 +126,7 @@ impl Copies {
                         heard.device
                     );
                 }
-                self.others.lock().expect("unpoisoned").insert(
-                    heard.public_key.clone(),
-                    Other {
-                        marks,
-                        waiting: false,
-                        stuck,
-                    },
-                );
-                self.wake.notify_one();
-                self.told.send_replace(());
+                self.holds(&heard.public_key, marks, stuck);
                 true
             }
             Some("records") => {
@@ -190,6 +181,19 @@ impl Copies {
             }
             _ => false,
         }
+    }
+
+    fn holds(&self, key: &str, marks: Marks, stuck: bool) {
+        self.others.lock().expect("unpoisoned").insert(
+            key.to_owned(),
+            Other {
+                marks,
+                asked_by: None,
+                stuck,
+            },
+        );
+        self.wake.notify_one();
+        self.told.send_replace(());
     }
 
     /// Tells every linked PC to forget what the owner asked this PC to forget.
@@ -266,7 +270,10 @@ impl Copies {
             .lock()
             .expect("unpoisoned")
             .iter()
-            .filter(|(_, other)| !other.waiting && !other.stuck)
+            .filter(|(key, other)| {
+                let way = self.hub.line_of(key);
+                way.is_some() && way != other.asked_by && !other.stuck
+            })
             .map(|(key, other)| (key.clone(), other.marks.clone()))
             .collect();
         for (key, theirs) in ready {
@@ -292,16 +299,22 @@ impl Copies {
             if rows.is_empty() {
                 continue;
             }
-            if self
-                .hub
-                .send(&key, json!({ "kind": "records", "rows": rows }))
-            {
-                if let Some(other) = self.others.lock().expect("unpoisoned").get_mut(&key) {
-                    other.waiting = true;
-                }
-            } else {
-                self.others.lock().expect("unpoisoned").remove(&key);
+            self.ask(&key, || {
+                self.hub
+                    .send(&key, json!({ "kind": "records", "rows": rows }))
+            });
+        }
+    }
+
+    fn ask(&self, key: &str, send: impl FnOnce() -> bool) {
+        let note = |asked| {
+            if let Some(other) = self.others.lock().expect("unpoisoned").get_mut(key) {
+                other.asked_by = asked;
             }
+        };
+        note(self.hub.line_of(key));
+        if !send() {
+            note(None);
         }
     }
 }

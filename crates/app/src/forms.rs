@@ -27,6 +27,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::oneshot;
 
+use crate::confirm::Asking;
 use crate::connector_add;
 use crate::connector_add::Draft;
 use crate::connector_add::Refused;
@@ -174,16 +175,21 @@ impl Forms {
             let _ = waiting.send(typed);
             return;
         }
-        let ours = self
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&id);
-        if !ours && let Some((topic, form)) = self.app.waiting_form(id) {
+        if !self.knows(id)
+            && let Some((topic, form)) = self.app.waiting_form(id)
+        {
             let said = crate::asked::form_came(&form, &Closed::Lapsed);
             self.app
                 .form_closed(topic.as_deref(), id, Closed::Lapsed, said);
         }
+    }
+
+    /// Whether the main session here has shown the card `id`.
+    pub(crate) fn knows(&self, id: u64) -> bool {
+        self.shown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&id)
     }
 
     /// Shows the card the model asked for as the card `id`, and says what came of it once the
@@ -341,7 +347,13 @@ pub(crate) enum Answer {
 /// Takes what the owner typed on a form card. The PC that runs the main session holds the card,
 /// so another PC passes on what was typed in its own windows over the encrypted link, but never
 /// what was passed on to it already.
-pub(crate) fn filled(forms: &Forms, linked: Option<&Linked>, filled: Filled, passed_on: bool) {
+pub(crate) async fn filled(
+    asking: &Asking,
+    forms: &Forms,
+    linked: Option<&Linked>,
+    filled: Filled,
+    passed_on: bool,
+) {
     match linked {
         Some(linked) if !linked.runs_main() => {
             if !passed_on && let Some(main) = linked.main_pc() {
@@ -351,7 +363,10 @@ pub(crate) fn filled(forms: &Forms, linked: Option<&Linked>, filled: Filled, pas
                     .send(&main, json!({ "kind": FILL, "id": id, "values": values }));
             }
         }
-        _ => forms.fill(filled),
+        _ => {
+            asking.comes(filled.0).await;
+            forms.fill(filled);
+        }
     }
 }
 

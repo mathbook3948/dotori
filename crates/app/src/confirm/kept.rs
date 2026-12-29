@@ -46,6 +46,9 @@ const END_ARRIVES: Duration = Duration::from_secs(30);
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 const PASS_ARRIVES: Duration = Duration::from_secs(15);
 const PASS_LOOK_EVERY: Duration = Duration::from_millis(500);
+const REST_ARRIVES: Duration = Duration::from_millis(500);
+const CARD_ARRIVES: Duration = Duration::from_secs(5);
+const CARD_LOOK_EVERY: Duration = Duration::from_millis(50);
 
 /// How every message about a card that closed without the owner's answer begins.
 pub(crate) const CLOSED: &str = "The card for this call closed before the owner answered it";
@@ -348,7 +351,11 @@ impl Asking {
     /// Stops waiting for the owner here, as the main session ends here. Kept cards stay as they
     /// are in the windows and the chat rooms, for the next main session to take up. The others
     /// lapse.
-    pub(crate) fn let_go(&self) {
+    pub(crate) async fn let_go(&self) {
+        if self.book.get().is_some() {
+            self.ready.send_replace(false);
+        }
+        let _turns = self.turns.lock().await;
         let kept: Vec<u64> = {
             let mut waiting = self
                 .waiting
@@ -366,9 +373,12 @@ impl Asking {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
+        self.taken_up
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
         self.rooms.let_go(&kept);
         if let Some(book) = self.book.get() {
-            self.ready.send_replace(false);
             book.forms.let_go();
         }
         self.rooms.lapse_calls();
@@ -382,59 +392,119 @@ impl Asking {
         };
         let _turns = self.turns.lock().await;
         for (id, card) in book.known().await {
-            if card.told || self.is_running(id) {
-                continue;
-            }
-            let Some((asked, topic, here)) = card.asked else {
-                continue;
-            };
-            let end = |text: String| Outcome {
-                id,
-                call: (asked.by != By::Form.kept().0).then(|| asked.call.id.clone()),
-                tool: asked.call.name.clone(),
-                text,
-                topic: topic.clone(),
-            };
-            match (card.answered, card.done) {
-                (_, Some(text)) => self.came(book, end(text)),
-                (Some((false, _)), None) => self.came(book, end(String::from(DECLINED))),
-                (Some((true, true)), None) => self.came(book, end(String::from(UNKNOWN))),
-                (Some((true, false)), None) => self.await_end(end(String::from(UNKNOWN)), None),
-                (None, None) => {
-                    let by = By::read(&asked.by, asked.with.as_deref());
-                    let runs = match by {
-                        Some(By::Form) => {
-                            self.fill_again(book, topic, asked);
-                            continue;
-                        }
-                        Some(By::Screen)
-                            if !here
-                                && OWNER_TOOLS.contains(&asked.call.name.as_str())
-                                && asked.pc.as_deref().is_some_and(&book.reached) =>
-                        {
-                            self.await_end(end(went_away()), asked.pc);
-                            continue;
-                        }
-                        Some(By::Tools)
-                            if !here && COMMANDS.contains(&asked.call.name.as_str()) =>
-                        {
-                            self.close(book, end(left_behind()));
-                            continue;
-                        }
-                        Some(By::Tools) => Some(Arc::clone(&self.inner)),
-                        Some(By::Screen) | None => None,
-                        Some(by) => (book.runs)(by, topic.clone()).await,
-                    };
-                    let Some(runs) = runs else {
-                        self.close(book, end(went_away()));
-                        continue;
-                    };
-                    self.wait_again(book, topic, asked, card.asked_ms, runs, &card.posted)
-                        .await;
-                }
-            }
+            self.take_up(book, id, card).await;
         }
         self.ready.send_replace(true);
+    }
+
+    async fn take_up_late(self: Arc<Self>, id: u64) {
+        let Some(book) = self.book.get() else {
+            return;
+        };
+        time::sleep(REST_ARRIVES).await;
+        let _turns = self.turns.lock().await;
+        if !*self.ready.borrow() {
+            return;
+        }
+        if let Some(card) = book.known().await.remove(&id)
+            && card.asked.as_ref().is_some_and(|(_, _, here)| !here)
+        {
+            self.take_up(book, id, card).await;
+        }
+    }
+
+    async fn take_up(self: &Arc<Self>, book: &Book, id: u64, card: Known) {
+        if card.told || self.is_running(id) {
+            return;
+        }
+        let Some((asked, topic, here)) = card.asked else {
+            return;
+        };
+        if !self.take_up_once(id) {
+            return;
+        }
+        let end = |text: String| Outcome {
+            id,
+            call: (asked.by != By::Form.kept().0).then(|| asked.call.id.clone()),
+            tool: asked.call.name.clone(),
+            text,
+            topic: topic.clone(),
+        };
+        match (card.answered, card.done) {
+            (_, Some(text)) => self.came(book, end(text)),
+            (Some((false, _)), None) => self.came(book, end(String::from(DECLINED))),
+            (Some((true, true)), None) => self.came(book, end(String::from(UNKNOWN))),
+            (Some((true, false)), None) => self.await_end(end(String::from(UNKNOWN)), None),
+            (None, None) => {
+                let by = By::read(&asked.by, asked.with.as_deref());
+                let runs = match by {
+                    Some(By::Form) => {
+                        self.fill_again(book, topic, asked);
+                        return;
+                    }
+                    Some(By::Screen)
+                        if !here
+                            && OWNER_TOOLS.contains(&asked.call.name.as_str())
+                            && asked.pc.as_deref().is_some_and(&book.reached) =>
+                    {
+                        self.await_end(end(went_away()), asked.pc);
+                        return;
+                    }
+                    Some(By::Tools) if !here && COMMANDS.contains(&asked.call.name.as_str()) => {
+                        self.close(book, end(left_behind()));
+                        return;
+                    }
+                    Some(By::Tools) => Some(Arc::clone(&self.inner)),
+                    Some(By::Screen) | None => None,
+                    Some(by) => (book.runs)(by, topic.clone()).await,
+                };
+                let Some(runs) = runs else {
+                    self.close(book, end(went_away()));
+                    return;
+                };
+                self.wait_again(book, topic, asked, card.asked_ms, runs, &card.posted)
+                    .await;
+            }
+        }
+    }
+
+    fn take_up_once(&self, id: u64) -> bool {
+        self.taken_up
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id)
+    }
+
+    /// Waits a little for the card `id` when the windows show it and its record is not here yet,
+    /// as right after another PC that showed it links again.
+    pub(crate) async fn comes(&self, id: u64) {
+        let Some(book) = self.book.get() else {
+            return;
+        };
+        let is_coming = || {
+            if self.app.waiting_form(id).is_some() {
+                return !book.forms.knows(id);
+            }
+            self.app.shows_card(id) && !self.has_taken_up(id) && !self.waits_on(id)
+        };
+        let by = time::Instant::now() + CARD_ARRIVES;
+        while is_coming() && time::Instant::now() < by {
+            time::sleep(CARD_LOOK_EVERY).await;
+        }
+    }
+
+    fn has_taken_up(&self, id: u64) -> bool {
+        self.taken_up
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&id)
+    }
+
+    fn waits_on(&self, id: u64) -> bool {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(&id)
     }
 
     /// Lets the PC with the key `to` run the calls of the cards that still wait, instead of this
@@ -628,6 +698,10 @@ impl Asking {
     pub(crate) fn arrived(self: &Arc<Self>, step: CardStep) {
         if matches!(step, CardStep::Passed { .. }) {
             self.passed.notify_one();
+            return;
+        }
+        if let CardStep::Asked(asked) = step {
+            tokio::spawn(Arc::clone(self).take_up_late(asked.card));
             return;
         }
         if !self.book.get().is_some_and(|book| (book.main)()) {

@@ -1281,6 +1281,16 @@ struct CutOff {
 }
 
 #[cfg(unix)]
+fn lets_main_go(home: &Path) {
+    keep(home, "first_run", "joined");
+    add_part(
+        home,
+        "model",
+        &serde_json::json!({ "provider": "anthropic", "model": "no-key-in-e2e" }),
+    );
+}
+
+#[cfg(unix)]
 impl CutOff {
     async fn by_a_move(name: &str) -> Self {
         let first = home(&format!("{name}-first"));
@@ -1331,12 +1341,7 @@ impl CutOff {
         .await;
 
         let model = part(&first.home, "model").expect("a model");
-        keep(&first.home, "first_run", "joined");
-        add_part(
-            &first.home,
-            "model",
-            &serde_json::json!({ "provider": "anthropic", "model": "no-key-in-e2e" }),
-        );
+        lets_main_go(&first.home);
         there.reply(model::UNKNOWN).await;
         Self {
             first,
@@ -1534,17 +1539,23 @@ async fn a_card_waits_on_the_pc_that_runs_the_main_session_next() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_where_the_main_session_goes_when_its_pc_quits() {
-    a_card_outlives_its_pc("cards-quit", None).await;
+    a_card_outlives_its_pc("cards-quit", None, false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_goes_on_also_when_its_pc_quits_right_after_the_main_session_left_it() {
+    a_card_outlives_its_pc("cards-left", None, true).await;
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_on_also_when_the_next_pc_stores_its_record_late() {
-    a_card_outlives_its_pc("cards-late", Some(Duration::from_millis(2500))).await;
+    a_card_outlives_its_pc("cards-late", Some(Duration::from_millis(2500)), false).await;
 }
 
 #[cfg(unix)]
-async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>) {
+async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>, moved_before: bool) {
     let first = home(name);
     let model = model::start(Script {
         think: Duration::from_millis(50),
@@ -1606,6 +1617,10 @@ async fn a_card_outlives_its_pc(name: &str, stored_after: Option<Duration>) {
             time::sleep(after).await;
             drop(held);
         });
+    }
+    if moved_before {
+        lets_main_go(&first);
+        until("the first PC lets go", || !holds_main(&first)).await;
     }
     signal(&running, "-TERM");
     running.daemon.wait().await.expect("ended");
