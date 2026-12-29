@@ -88,6 +88,7 @@ export type AskRow = {
 export type Ask = {
   readonly id: number;
   readonly title: string;
+  readonly settled: string;
   readonly rows: readonly AskRow[];
   readonly cut: boolean;
   readonly answerable: boolean;
@@ -105,6 +106,7 @@ export type Output = {
 
 export type Came = {
   readonly note: Note | null;
+  readonly said: string;
   readonly body: readonly Block[];
   readonly outputs: readonly Output[];
 };

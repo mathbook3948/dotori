@@ -485,6 +485,7 @@ function ask(id: number, answerable = true): Ask {
   return {
     id,
     title: "이 작업을 실행할까요?",
+    settled: "작업 실행",
     rows: [{ id: "0:도구", label: "도구", value: "mail send", code: false }],
     cut: false,
     answerable,
@@ -533,6 +534,7 @@ test("an allowed card keeps what came of it, as the PC words it", () => {
   const unsubscribe = store.subscribe(() => {});
   const came: Came = {
     note: null,
+    said: "",
     body: [],
     outputs: [{ id: "0:결과", label: "결과", text: "dotori" }],
   };
@@ -983,6 +985,20 @@ test("a job opens in its sheet and closes", () => {
   expect(store.snapshot().opened).toBe("j1");
   store.closeJob("j1");
   expect(store.snapshot().opened).toBeNull();
+});
+
+test("a long text opens on its own page and closes, also while the talk comes again", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const leave = store.subscribe(() => {});
+  const long = { title: "결과", text: "walnut", code: true };
+  store.unfold(long);
+  send({ kind: "again" });
+  send({ kind: "live", at: null });
+  expect(store.snapshot().unfolded).toEqual(long);
+  store.fold();
+  expect(store.snapshot().unfolded).toBeNull();
+  leave();
 });
 
 test("a stop that a PC never answers brings the stop button back", async () => {

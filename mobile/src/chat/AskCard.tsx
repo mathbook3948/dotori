@@ -1,10 +1,13 @@
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import type { AskRow } from "../link/link";
 import type { Scheme } from "../theme";
 import { words } from "../words";
 import { CameView } from "./CameView";
 import { keptTogether } from "./keep";
+import { firstRows } from "./long";
+import { LongText, WholeText } from "./LongText";
 import type { Sheet } from "./look";
 import { moving } from "./motion";
 import type { Asking } from "./store";
@@ -29,13 +32,13 @@ export function AskCard({
         card.fresh ? moving.entering : null,
       ]}
     >
-      <Text style={styles.askTitle}>{keptTogether(ask.title)}</Text>
+      <Text style={styles.askTitle}>
+        {keptTogether(open ? ask.title : ask.settled)}
+      </Text>
       {ask.rows.map((row) => (
         <View key={row.id} style={styles.askRow}>
           <Text style={styles.askLabel}>{row.label}</Text>
-          <Text style={row.code ? styles.askCode : styles.askValue}>
-            {row.code ? row.value : keptTogether(row.value)}
-          </Text>
+          <Value row={row} whole={open} styles={styles} scheme={scheme} />
         </View>
       ))}
       {ask.cut ? (
@@ -43,6 +46,40 @@ export function AskCard({
       ) : null}
       <Ending card={card} styles={styles} scheme={scheme} />
     </Animated.View>
+  );
+}
+
+function Value({
+  row,
+  whole,
+  styles,
+  scheme,
+}: {
+  readonly row: AskRow;
+  readonly whole: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const look = row.code ? "askCode" : "askValue";
+  const shown = firstRows(row.value);
+  if (shown === null) {
+    return (
+      <Text style={styles[look]}>
+        {row.code ? row.value : keptTogether(row.value)}
+      </Text>
+    );
+  }
+  return whole ? (
+    <WholeText text={row.value} look={look} styles={styles} />
+  ) : (
+    <LongText
+      title={row.label}
+      text={row.value}
+      shown={shown}
+      look={look}
+      styles={styles}
+      scheme={scheme}
+    />
   );
 }
 
@@ -80,7 +117,12 @@ function Ending({
   }
   if (answer === "done") {
     return came === null ? null : (
-      <CameView came={came} styles={styles} scheme={scheme} />
+      <CameView
+        title={ask.settled}
+        came={came}
+        styles={styles}
+        scheme={scheme}
+      />
     );
   }
   if (answer !== "waiting") {

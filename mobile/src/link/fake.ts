@@ -3,7 +3,9 @@ import type { ScreenState } from "../browser/screen";
 import { plainBlocks } from "./blocks";
 import {
   ROUTINE,
+  type Ask,
   type Block,
+  type Came,
   type ConnectorList,
   type From,
   type Line,
@@ -75,6 +77,10 @@ import {
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_SENT,
+  SAMPLE_LONG,
+  SAMPLE_LONG_ASK,
+  SAMPLE_LONG_CAME,
+  SAMPLE_LONG_SAID,
   SAMPLE_SHELL,
   SAMPLE_SHELL_ASK,
   SAMPLE_SHELL_CAME,
@@ -188,6 +194,27 @@ export const PLAIN_PC: FakePc = {
   keeps: 0,
   hops: null,
 };
+
+const RUNS: readonly {
+  readonly asked: string;
+  readonly card: Ask;
+  readonly came: Came | null;
+  readonly said: string;
+}[] = [
+  { asked: SAMPLE_CARD_ASK, card: SAMPLE_CARD, came: null, said: SAMPLE_SENT },
+  {
+    asked: SAMPLE_SHELL_ASK,
+    card: SAMPLE_SHELL,
+    came: SAMPLE_SHELL_CAME,
+    said: SAMPLE_SHELL_SAID,
+  },
+  {
+    asked: SAMPLE_LONG_ASK,
+    card: SAMPLE_LONG,
+    came: SAMPLE_LONG_CAME,
+    said: SAMPLE_LONG_SAID,
+  },
+];
 
 const HOPS: readonly (string | null)[] = [SAMPLE_CHANNEL.topic, null];
 
@@ -738,14 +765,10 @@ export function fakeLink(
           tell({ kind: "working", busy: false });
           return;
         }
-        if (text === SAMPLE_CARD_ASK) {
-          waiting.add(SAMPLE_CARD.id);
-          tell({ kind: "ask", ask: SAMPLE_CARD });
-          return;
-        }
-        if (text === SAMPLE_SHELL_ASK) {
-          waiting.add(SAMPLE_SHELL.id);
-          tell({ kind: "ask", ask: SAMPLE_SHELL });
+        const run = RUNS.find((one) => one.asked === text);
+        if (run !== undefined) {
+          waiting.add(run.card.id);
+          tell({ kind: "ask", ask: run.card });
           return;
         }
         if (files.length > 0) {
@@ -784,10 +807,10 @@ export function fakeLink(
           tell({ kind: "working", busy: false });
           return;
         }
-        const shell = id === SAMPLE_SHELL.id;
-        const said = shell ? SAMPLE_SHELL_SAID : SAMPLE_SENT;
+        const run = RUNS.find((one) => one.card.id === id);
+        const said = run?.said ?? SAMPLE_SENT;
         setTimeout(() => {
-          tell({ kind: "ran", id, came: shell ? SAMPLE_SHELL_CAME : null });
+          tell({ kind: "ran", id, came: run?.came ?? null });
           broadcast("assistant", said, plainBlocks(said), null);
           tell({ kind: "working", busy: false });
         }, REPLY_DELAY_MS);

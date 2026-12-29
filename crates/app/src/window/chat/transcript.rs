@@ -434,7 +434,7 @@ impl ChatView {
             ToWindow::Ask {
                 id, tool, input, ..
             } => (
-                self.ask_card(theme, (*id, tool, input), &pen, cx)
+                self.ask_card(theme, n, (*id, tool, input), &pen, cx)
                     .into_element(),
                 Some(Hover {
                     copy: match self.decided.get(id) {

@@ -299,7 +299,7 @@ impl Selection {
             line,
             marked: Cell::new(None),
             next: Cell::new(0),
-            drawn: RefCell::new(Vec::new()),
+            drawn: Rc::default(),
         }
     }
 
@@ -465,7 +465,61 @@ pub(crate) struct Pen {
     line: usize,
     marked: Cell<Option<Hsla>>,
     next: Cell<usize>,
-    drawn: RefCell<Vec<Piece>>,
+    drawn: Rc<RefCell<Vec<Piece>>>,
+}
+
+/// Pieces a pen took its place for and has not drawn. The owner can select and copy them all,
+/// while only those in sight are ever laid out.
+pub(crate) struct Unseen {
+    selection: Selection,
+    line: usize,
+    first: usize,
+    texts: Vec<SharedString>,
+    marked: Option<Hsla>,
+    drawn: Rc<RefCell<Vec<Piece>>>,
+}
+
+impl Unseen {
+    pub(crate) fn count(&self) -> usize {
+        self.texts.len()
+    }
+
+    /// The piece `n` of these, to be drawn in this frame.
+    pub(crate) fn draw(&self, n: usize) -> StyledText {
+        let key = Key {
+            line: self.line,
+            piece: self.first + n,
+        };
+        let text = self.texts[n].clone();
+        let state = self.selection.0.borrow();
+        let marked = state.marked_in(key, &text);
+        let color = self.marked.or(state.marked);
+        let styled = highlighted(&state, &text, marked, color);
+        self.drawn.borrow_mut().push(Piece {
+            key,
+            text,
+            layout: styled.layout().clone(),
+        });
+        styled
+    }
+}
+
+fn highlighted(
+    state: &State,
+    text: &SharedString,
+    marked: Option<Range<usize>>,
+    color: Option<Hsla>,
+) -> StyledText {
+    let marks = joined(state.sought.places(text).into_iter().chain(marked));
+    StyledText::new(text.clone()).with_highlights(marks.into_iter().filter_map(|range| {
+        Some((
+            range,
+            HighlightStyle {
+                background_color: Some(color?),
+                ..HighlightStyle::default()
+            },
+        ))
+    }))
 }
 
 impl Pen {
@@ -501,21 +555,11 @@ impl Pen {
         let goes_on = state.ends().is_some_and(|(_, end)| end.key > key);
         let through = spaced && goes_on && range == Some(0..len);
         let color = self.marked.get().or(state.marked);
-        let marks = if through {
-            Vec::new()
+        let styled = if through {
+            StyledText::new(text.clone())
         } else {
-            joined(state.sought.places(&text).into_iter().chain(range))
+            highlighted(&state, &text, range, color)
         };
-        let marked = marks.into_iter().filter_map(|range| {
-            Some((
-                range,
-                HighlightStyle {
-                    background_color: Some(color?),
-                    ..HighlightStyle::default()
-                },
-            ))
-        });
-        let styled = StyledText::new(text.clone()).with_highlights(marked);
         state.written.entry(self.line).or_default().push(Written {
             text: text.clone(),
             joint,
@@ -540,6 +584,33 @@ impl Pen {
         )
     }
 
+    /// Takes the place of `pieces`, each with what separates it from the one before it, so they can
+    /// be drawn once it is known which of them are in sight.
+    pub(crate) fn unseen(&self, pieces: impl IntoIterator<Item = (SharedString, Joint)>) -> Unseen {
+        let first = self.next.get();
+        let mut state = self.selection.0.borrow_mut();
+        let written = state.written.entry(self.line).or_default();
+        let texts: Vec<SharedString> = pieces
+            .into_iter()
+            .map(|(text, joint)| {
+                written.push(Written {
+                    text: text.clone(),
+                    joint,
+                });
+                text
+            })
+            .collect();
+        self.next.set(first + texts.len());
+        Unseen {
+            selection: self.selection.clone(),
+            line: self.line,
+            first,
+            texts,
+            marked: self.marked.get(),
+            drawn: Rc::clone(&self.drawn),
+        }
+    }
+
     /// The line's row, whose words the mouse finds once the row is drawn. A row only measured
     /// and never drawn leaves the words of the last frame in place.
     pub(crate) fn seal(self, row: impl IntoElement) -> Div {
@@ -549,10 +620,9 @@ impl Pen {
             drawn,
             ..
         } = self;
-        let pieces = drawn.into_inner();
         div().relative().child(row).child(
             canvas(
-                move |_, _, _| selection.0.borrow_mut().show(line, pieces),
+                move |_, _, _| selection.0.borrow_mut().show(line, drawn.take()),
                 |_, _, _, _| {},
             )
             .absolute()
