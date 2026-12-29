@@ -123,6 +123,7 @@ async fn say_with(pc: &Pc, path: &Path) {
                 }],
                 answered: 0,
                 trace: None,
+                more: false,
             },
             topic: None,
         }])
