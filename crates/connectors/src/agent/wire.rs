@@ -21,6 +21,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(60);
 const WIND_DOWN: Duration = Duration::from_secs(5);
 const PI_ANSWER: &[u8] = br#"{"type":"message_end","message":{"role":"assistant""#;
 const LINE_LIMIT: usize = 8 << 20;
+const HELD_LIMIT: usize = LINE_LIMIT;
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const ANSWER_LIMIT: usize = 1 << 20;
 pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
@@ -187,7 +188,7 @@ where
 
     /// Waits for `answer`, which the agent waits for too, for as long as it takes. Gives `None`
     /// when the agent was already asked to stop, and fails once the agent ended. What the agent
-    /// says meanwhile is held for [`Wire::receive`].
+    /// says meanwhile is held for [`Wire::receive`], up to a limit past which it is left unread.
     pub(crate) async fn owing<T>(
         &mut self,
         answer: impl Future<Output = T>,
@@ -196,11 +197,16 @@ where
             return Ok(None);
         }
         let mut answer = std::pin::pin!(answer);
+        let mut held = 0;
         loop {
             tokio::select! {
                 biased;
                 answer = &mut answer => return Ok(Some(answer)),
-                message = self.read() => self.held.push_back(message?),
+                message = self.read(), if held < HELD_LIMIT => {
+                    let (message, size) = message?;
+                    held += size;
+                    self.held.push_back(message);
+                }
             }
         }
     }
@@ -253,7 +259,7 @@ where
             let look = allowed.map(|allowed| LOOK_EVERY.min(allowed.saturating_sub(silent)));
             let stopping = self.stopping;
             tokio::select! {
-                message = self.read() => return message,
+                message = self.read() => return message.map(|(message, _)| message),
                 () = passed(stopping) => return Err(Ended::Stuck),
                 () = elapsed(look) => {
                     silent += look.unwrap_or_default();
@@ -266,7 +272,7 @@ where
         }
     }
 
-    async fn read(&mut self) -> Result<Value, Ended> {
+    async fn read(&mut self) -> Result<(Value, usize), Ended> {
         loop {
             let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
             let read = read_capped(&mut self.reader, &mut self.line, room).await;
@@ -288,7 +294,7 @@ where
             }
             let line = std::mem::take(&mut self.line);
             if let Ok(message @ Value::Object(_)) = serde_json::from_slice::<Value>(&line) {
-                return Ok(message);
+                return Ok((message, line.len()));
             }
         }
     }
