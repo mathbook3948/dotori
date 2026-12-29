@@ -29,8 +29,9 @@ pub(crate) fn plain_keys(window: &Window, cx: &App) -> Option<PlainKeys> {
 
 fn from_os(window: &Window) -> Option<PlainKeys> {
     // ast-grep-ignore
-    // GPUI panics when asked for an X11 window's handle, and only Windows and macOS have the call.
-    if !cfg!(any(target_os = "windows", target_os = "macos")) {
+    // GPUI panics when asked for an X11 window's handle. On Windows and Wayland GPUI itself sets the
+    // input method aside for a field that refuses it, which `accepts_text_input` answers.
+    if !cfg!(target_os = "macos") {
         return None;
     }
     use raw_window_handle::HasWindowHandle;

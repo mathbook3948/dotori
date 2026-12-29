@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-        gpui: [old]
+        os: [macos-latest]
+        gpui: [new]
     name: ${{ matrix.gpui }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120

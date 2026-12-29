@@ -803,6 +803,27 @@ fn a_password_field_takes_plain_keys_only_while_it_holds_the_focus(cx: &mut Test
 }
 
 #[gpui::test]
+fn only_a_password_field_asks_for_no_input_method_yet_takes_the_keys(cx: &mut TestAppContext) {
+    for (masked, composes) in [(false, true), (true, false)] {
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let view = if masked {
+                TextInput::masked("", cx)
+            } else {
+                TextInput::new("", cx)
+            };
+            window.focus(&view.focus_handle(cx), cx);
+            view
+        });
+        cx.simulate_input("so1");
+
+        let accepts =
+            cx.update(|window, cx| view.update(cx, |view, cx| view.accepts_text_input(window, cx)));
+        assert_eq!(accepts, composes);
+        assert_eq!(view.read_with(cx, |view, _| view.text().to_owned()), "so1");
+    }
+}
+
+#[gpui::test]
 fn dropping_a_focused_password_field_gives_the_keys_back(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::window::password::PasswordKeys(plain_keys_counted)));
     let (view, cx) = cx.add_window_view(|_, cx| Wide {

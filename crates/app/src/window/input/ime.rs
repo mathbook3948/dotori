@@ -133,6 +133,10 @@ impl EntityInputHandler for TextInput {
         cx.notify();
     }
 
+    fn accepts_text_input(&self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
+        !self.masked
+    }
+
     fn bounds_for_range(
         &mut self,
         range_utf16: Range<usize>,

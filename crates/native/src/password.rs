@@ -20,8 +20,8 @@ thread_local! {
 }
 
 impl PasswordTyping {
-    /// Plain keys in `window` from now on, where the OS has an input method to set aside: on
-    /// Windows and macOS. Elsewhere the guard does nothing. It must be called on the thread that
+    /// Plain keys in `window` from now on, where the app has to set the input method aside
+    /// itself: on macOS. Elsewhere the guard does nothing. It must be called on the thread that
     /// runs the window.
     pub fn begin(window: RawWindowHandle) -> Result<Self, String> {
         let Some(window) = Window::of(window)? else {
@@ -61,36 +61,6 @@ impl Drop for PasswordTyping {
         if last {
             window.plain_keys(false);
         }
-    }
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug)]
-struct Window(windows::Win32::Foundation::HWND);
-
-#[cfg(target_os = "windows")]
-impl Window {
-    fn of(handle: RawWindowHandle) -> Result<Option<Self>, String> {
-        let RawWindowHandle::Win32(handle) = handle else {
-            return Err(String::from("not a Win32 window"));
-        };
-        Ok(Some(Self(windows::Win32::Foundation::HWND(
-            handle.hwnd.get() as *mut _,
-        ))))
-    }
-
-    fn key(&self) -> usize {
-        self.0.0 as usize
-    }
-
-    fn plain_keys(&self, on: bool) {
-        use windows::Win32::UI::Input::Ime::HIMC;
-        use windows::Win32::UI::Input::Ime::IACE_DEFAULT;
-        use windows::Win32::UI::Input::Ime::ImmAssociateContextEx;
-        let flags = if on { 0 } else { IACE_DEFAULT };
-        // ast-grep-ignore
-        // SAFETY: the call takes no pointers and fails harmlessly for a window that is gone.
-        let _ = unsafe { ImmAssociateContextEx(self.0, HIMC::default(), flags) };
     }
 }
 
@@ -151,11 +121,11 @@ impl Window {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 #[derive(Debug)]
 enum Window {}
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 impl Window {
     fn of(_: RawWindowHandle) -> Result<Option<Self>, String> {
         Ok(None)
