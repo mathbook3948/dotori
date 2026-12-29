@@ -25,4 +25,3 @@ missing_debug_implementations = "warn"
 [profile.dev.package."*"]
 debug = "line-tables-only"
 opt-level = 3
-

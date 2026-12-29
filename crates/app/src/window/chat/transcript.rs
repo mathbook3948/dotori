@@ -10,6 +10,7 @@ use dotori_link::room::Thread;
 use dotori_link::window::ToWindow;
 use dotori_mcp::browser::OWNER_TOOLS;
 use dotori_mcp::card::Shown;
+use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -63,7 +64,6 @@ use super::entering;
 use super::form_card;
 use super::tool_lines::Hover;
 use super::tool_lines::failure_line;
-use crate::window::motion::Animate;
 use crate::window::motion::now;
 
 fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
@@ -298,12 +298,12 @@ impl ChatView {
             .children(copy)
             .children(time);
         Some(if shown {
-            row.animate(("meta", n), HOVER.animation(), |meta, t| {
+            row.with_animation(("meta", n), HOVER.animation(), |meta, t| {
                 meta.opacity(t).top(px(RISE * (1. - t)))
             })
             .into_any_element()
         } else {
-            row.animate(("meta-leaving", n), HOVER.animation(), |meta, t| {
+            row.with_animation(("meta-leaving", n), HOVER.animation(), |meta, t| {
                 meta.opacity(1. - t)
             })
             .into_any_element()

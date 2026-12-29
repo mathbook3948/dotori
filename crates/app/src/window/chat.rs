@@ -16,6 +16,7 @@ use dotori_link::window::Spot;
 use dotori_link::window::ToWindow;
 use dotori_link::window::TopicInfo;
 use gpui::Action;
+use gpui::AnimationExt;
 use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
@@ -92,7 +93,6 @@ use crate::window::input::TextInput;
 use crate::window::kept::Kept;
 use crate::window::kept::KeptView;
 use crate::window::modal::Modal;
-use crate::window::motion::Animate;
 use crate::window::motion::Fold;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
@@ -879,7 +879,7 @@ impl Render for WorkingView {
                     .raised(&theme)
                     .child(thinking(theme.muted, "working-dots")),
             )
-            .animate("working", MESSAGE_ENTER.animation(), entering)
+            .with_animation("working", MESSAGE_ENTER.animation(), entering)
     }
 }
 

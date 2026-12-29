@@ -1,5 +1,6 @@
 //! Shared field parts: text fields, switches, segments and buttons.
 
+use gpui::AnimationExt;
 use gpui::App;
 use gpui::Context;
 use gpui::Div;
@@ -28,7 +29,6 @@ use crate::window::tokens::FIELD_RADIUS;
 
 use super::SettingsView;
 use super::general::choice_widths;
-use crate::window::motion::Animate;
 
 pub(in crate::window) fn switch(
     theme: &Theme,
@@ -62,7 +62,7 @@ pub(in crate::window) fn switch(
     let inner = div().relative().size_full();
     let inner = match flipped {
         Some(moved) => inner
-            .animate(("flip", moved), SWITCH.animation(), move |inner, t| {
+            .with_animation(("flip", moved), SWITCH.animation(), move |inner, t| {
                 drawn(inner, (1. - to) + (2. * to - 1.) * t)
             })
             .into_any_element(),
@@ -305,7 +305,7 @@ impl SettingsView {
             Some((from, moved)) => {
                 let (from_left, from_width) = place(from);
                 thumb
-                    .animate((switch, moved), SWITCH.animation(), move |thumb, t| {
+                    .with_animation((switch, moved), SWITCH.animation(), move |thumb, t| {
                         thumb
                             .left(relative(from_left + (left - from_left) * t))
                             .w(relative(from_width + (width - from_width) * t))

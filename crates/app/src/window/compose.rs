@@ -1,5 +1,5 @@
-//! The letter an input method is still composing, such as a Korean syllable: every key that
-//! changes it reaches the input method, and none is left behind in a field the owner left.
+//! The letter an input method is still composing, such as a Korean syllable: none is left behind
+//! in a field the owner left.
 
 use gpui::App;
 use gpui::Global;
@@ -18,20 +18,13 @@ pub(crate) fn install(cx: &mut App) {
 /// Has the input method of `window` forget the letter it composes, for a field that keeps the
 /// letter as it stands.
 pub(crate) fn forget(window: &Window, cx: &App) {
-    if std::env::var_os("TRIAL_NO_SETTLE").is_some() {
-        return;
-    }
     if let Some(forgetting) = cx.try_global::<Forgetting>() {
         (forgetting.0)(window);
     }
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn from_os(window: &Window) {
-    // ast-grep-ignore
-    // GPUI panics when asked for an X11 window's handle, and only Windows and macOS have the call.
-    if !cfg!(any(target_os = "windows", target_os = "macos")) {
-        return;
-    }
     use raw_window_handle::HasWindowHandle;
     let forgotten = HasWindowHandle::window_handle(window)
         .map_err(|error| error.to_string())
@@ -40,3 +33,6 @@ fn from_os(window: &Window) {
         eprintln!("dotori: a letter still being composed may show twice: {error}");
     }
 }
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn from_os(_: &Window) {}

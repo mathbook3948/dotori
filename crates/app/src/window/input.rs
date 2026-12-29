@@ -317,7 +317,7 @@ impl TextInput {
     }
 
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::env::var_os("TRIAL_NO_SETTLE").is_none() && self.marked_range.take().is_some() {
+        if self.marked_range.take().is_some() {
             compose::forget(window, cx);
             cx.notify();
         }

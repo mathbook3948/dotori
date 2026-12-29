@@ -6,8 +6,10 @@
 
 pub mod desktop;
 mod group;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod input_method;
 pub mod notice;
+#[cfg(target_os = "macos")]
 mod password;
 #[cfg(target_os = "windows")]
 mod pipes;
@@ -15,12 +17,13 @@ mod programs;
 
 pub use group::Group;
 pub use group::spawn_grouped;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use input_method::forget_composition;
-pub use input_method::hand_keys_to_input_method;
 pub use programs::find_program;
 pub use programs::read_search_path_soon;
 pub use programs::search_folders;
 
+#[cfg(target_os = "macos")]
 pub use password::PasswordTyping;
 #[cfg(target_os = "windows")]
 pub use pipes::PipedChild;

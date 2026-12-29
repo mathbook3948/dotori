@@ -6,6 +6,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use gpui::AnimationExt;
 use gpui::App;
 use gpui::Bounds;
 use gpui::ClickEvent;
@@ -47,7 +48,6 @@ use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::MINUS_ICON;
 use crate::window::icons::OPEN_ICON;
 use crate::window::icons::PLUS_ICON;
-use crate::window::motion::Animate;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::parts::ICON_BUTTON_ICON;
@@ -565,7 +565,7 @@ impl Render for PictureView {
                             .when(fits, |picture| picture.rounded_lg())
                             .object_fit(ObjectFit::Fill),
                     )
-                    .animate("picture", MESSAGE_ENTER.animation(), move |picture, t| {
+                    .with_animation("picture", MESSAGE_ENTER.animation(), move |picture, t| {
                         picture.opacity(t).top(top + px(RISE * (1. - t)))
                     })
             });
@@ -593,7 +593,7 @@ impl Render for PictureView {
             .on_scroll(
                 cx.listener(|view, event: &ScrollEvent, window, cx| view.wheel(event, window, cx)),
             )
-            .child(div().absolute().inset_0().bg(theme.scrim).animate(
+            .child(div().absolute().inset_0().bg(theme.scrim).with_animation(
                 "picture-scrim",
                 MESSAGE_ENTER.animation(),
                 |scrim, t| scrim.opacity(t),
