@@ -672,3 +672,37 @@ async fn a_card_answered_before_the_pcs_linked_again_does_not_wait() {
     assert!(!there.asking.cards_wait());
     assert!(there.ran.inputs().is_empty());
 }
+
+#[tokio::test]
+async fn a_card_taken_up_while_its_first_pc_still_waits_runs_once_where_the_owner_answers_first() {
+    let (mut here, mut there, id) = apart(call(SEND), None).await;
+    arrives(&here, &there).await;
+    assert_eq!(there.card().await, id);
+    assert!(here.asking.cards_wait() && there.asking.cards_wait());
+
+    here.decides(id, true).await;
+    here.hears().await;
+    arrives(&here, &there).await;
+    there.decides(id, true).await;
+
+    assert!(!there.asking.cards_wait());
+    assert_eq!(here.ran.inputs().len(), 1);
+    assert!(there.ran.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_card_taken_up_while_its_first_pc_still_waits_runs_only_once_that_pc_passed_it_on() {
+    let (here, mut there, id) = apart(call(SEND), None).await;
+    arrives(&here, &there).await;
+    assert_eq!(there.card().await, id);
+
+    tokio::join!(there.decides(id, true), async {
+        time::sleep(Duration::from_millis(1200)).await;
+        assert!(there.ran.inputs().is_empty(), "the first PC may run it");
+        links(&here, &there).await;
+    });
+
+    assert!(there.hears().await.text.ends_with("sent"));
+    assert_eq!(there.ran.inputs().len(), 1);
+    assert!(here.ran.inputs().is_empty());
+}
