@@ -105,6 +105,13 @@ pub enum Entry {
     /// A step of a card that asks the owner to allow a call. It is only in the record, so that a
     /// card outlives the dotori that showed it, and never in a conversation the model reads.
     Card(CardStep),
+    /// The facts from memory the heard message `message` got when the model first read it, by
+    /// their ids, and none when no fact was near enough. It is only in the record, so that what
+    /// was attached can be looked into, and never in a conversation the model reads.
+    Recalled {
+        message: MessageRef,
+        facts: Vec<String>,
+    },
 }
 
 /// What happened to the card `card`.

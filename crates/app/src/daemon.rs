@@ -331,16 +331,17 @@ pub(crate) async fn serve(
     let own_work = Arc::new(OwnWork::default());
     let topics = Topics::of(&home);
     let silent_ends = Arc::new(SilentEnds::default());
+    let recall = Arc::new(Recall::new(
+        recall::nearest(Arc::clone(&memory)),
+        recall::ready(Arc::clone(&memory)),
+    ));
     let model: Arc<dyn Model> = Arc::new(MainModel {
         model: Arc::clone(&live_model) as Arc<dyn Model>,
         turn: Arc::clone(&turn),
         instructions,
         skills: Arc::clone(&skills),
         topics: Arc::clone(&topics),
-        recall: Arc::new(Recall::new(
-            recall::nearest(Arc::clone(&memory)),
-            recall::ready(Arc::clone(&memory)),
-        )),
+        recall: Arc::clone(&recall),
         routines: Arc::clone(&routines),
         activity: Arc::clone(&activity),
         fleet: Arc::clone(&fleet),
@@ -695,6 +696,7 @@ pub(crate) async fn serve(
         store: records,
         activity: Arc::clone(&activity),
     });
+    recall.keep_in(Arc::clone(&records));
     let files = FileRelay::new(Places {
         work: home.work(),
         record: home.record(),

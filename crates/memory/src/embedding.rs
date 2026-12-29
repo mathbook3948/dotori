@@ -27,14 +27,16 @@ pub(crate) enum Use {
 }
 
 /// How near in meaning a fact must be to a message to be attached to it, as the cosine
-/// similarity one model gives: `alone` when only its meaning is near, `worded` when the words of
-/// the message find the fact too. Each model spreads its similarities its own way, so the two
-/// are measured for each model with the cases under `fixtures/attach`, and measured again when a
-/// model changes.
+/// similarity one model gives. `alone` is for the message by itself, `worded` for the message by
+/// itself when its words find the fact too, and `led` for the message with what leads to it,
+/// which finds the facts a short follow-up means but strays more. Each model spreads its
+/// similarities its own way, so all are measured for each model with the cases under
+/// `fixtures/attach`, and measured again when a model changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Near {
     pub(crate) alone: f64,
     pub(crate) worded: f64,
+    pub(crate) led: f64,
 }
 
 /// An embedding API in the OpenAI `/embeddings` shape. Turning it on sends recorded text there.

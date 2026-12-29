@@ -44,11 +44,12 @@ impl Set {
             .iter()
             .chain(&self.ended)
             .map(|fact| (fact.text.as_str(), Use::Record))
-            .chain(
-                self.cases
-                    .iter()
-                    .map(|case| (case.query.as_str(), Use::Query)),
-            )
+            .chain(self.cases.iter().flat_map(|case| {
+                [
+                    (case.query.as_str(), Use::Query),
+                    (case.said.as_str(), Use::Query),
+                ]
+            }))
             .collect()
     }
 }
@@ -184,8 +185,13 @@ async fn score(language: &str, near: Option<Near>) -> Score {
     let (mut found, mut asked, mut unrelated, mut unasked, mut quiet) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let mut shown: HashMap<&str, HashSet<String>> = HashMap::new();
     for case in &set.cases {
-        let meaning = memory.meaning_of(&case.query).await.expect("an embedding");
-        let wanted = meaning.wanted.expect("a vector");
+        let led = memory.meaning_of(&case.query).await.expect("an embedding");
+        let alone = memory.meaning_of(&case.said).await.expect("an embedding");
+        let meanings = facts::Meanings {
+            model: led.model,
+            led: led.wanted.expect("a vector"),
+            alone: alone.wanted.expect("a vector"),
+        };
         let before = case
             .conversation
             .as_deref()
@@ -193,14 +199,7 @@ async fn score(language: &str, near: Option<Near>) -> Score {
             .cloned()
             .unwrap_or_default();
         let attached: Vec<String> = memory
-            .near_facts(
-                &mut memory.lock(),
-                &case.said,
-                &meaning.model,
-                &wanted,
-                ATTACHED,
-                near,
-            )
+            .near_facts(&mut memory.lock(), &case.said, &meanings, ATTACHED, near)
             .expect("searched")
             .into_iter()
             .map(|fact| {

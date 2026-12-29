@@ -96,7 +96,10 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
             &[("title", &spec.title)],
             &clip(&spec.brief),
         )],
-        Entry::Summarized { .. } | Entry::Unsent { .. } | Entry::Card(_) => Vec::new(),
+        Entry::Summarized { .. }
+        | Entry::Unsent { .. }
+        | Entry::Card(_)
+        | Entry::Recalled { .. } => Vec::new(),
         other => vec![note(other, zone)],
     }
 }

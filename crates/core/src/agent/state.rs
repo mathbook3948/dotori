@@ -107,7 +107,7 @@ impl AgentState {
         let mut grouped: BTreeMap<Option<String>, Vec<(Entry, bool)>> = BTreeMap::new();
         grouped.insert(None, Vec::new());
         for (topic, entry, mine) in marked {
-            if matches!(entry, Entry::Card(_)) {
+            if matches!(entry, Entry::Card(_) | Entry::Recalled { .. }) {
                 continue;
             }
             if let Entry::Heard { message, .. } = &entry {

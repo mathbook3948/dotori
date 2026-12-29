@@ -68,7 +68,12 @@ impl MainModel {
         request.time_zone = zone.iana_name().map(str::to_owned);
         request.attached = self
             .recall
-            .attach(request.topic.as_deref(), &request.conversation, &zone)
+            .attach(
+                request.topic.as_deref(),
+                &request.conversation,
+                self.model.room(),
+                &zone,
+            )
             .await;
         request.attached.extend(answers::notes(
             request.topic.as_deref(),
