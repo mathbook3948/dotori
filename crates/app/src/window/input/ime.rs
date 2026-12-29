@@ -67,9 +67,10 @@ impl EntityInputHandler for TextInput {
         &mut self,
         range_utf16: Option<Range<usize>>,
         new_text: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        eprintln!("LOG field {} writes {new_text:?} marked {:?}", self.focus_handle.is_focused(window), self.marked_range);
         if self.locked || self.refuses(new_text) {
             return;
         }
@@ -94,9 +95,10 @@ impl EntityInputHandler for TextInput {
         range_utf16: Option<Range<usize>>,
         new_text: &str,
         new_selected_range_utf16: Option<Range<usize>>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        eprintln!("LOG field {} marks {new_text:?} marked {:?}", self.focus_handle.is_focused(window), self.marked_range);
         if self.locked {
             return;
         }

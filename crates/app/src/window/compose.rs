@@ -18,6 +18,18 @@ pub(crate) fn install(cx: &mut App) {
 /// Has the input method of `window` forget the letter it composes, for a field that keeps the
 /// letter as it stands.
 pub(crate) fn forget(window: &Window, cx: &App) {
+    if std::env::var("TRIAL_FORGET").is_ok_and(|how| how.contains("later")) {
+        let handle = window.window_handle();
+        cx.spawn(async move |cx| {
+            let raw = handle.update(cx, |_, window, _| {
+                use raw_window_handle::HasWindowHandle;
+                HasWindowHandle::window_handle(window).map(|h| h.as_raw()).ok()
+            });
+            #[cfg(target_os = "windows")]
+            if let Ok(Some(raw)) = raw { let _ = dotori_native::forget_composition(raw); }
+        }).detach();
+        return;
+    }
     if let Some(forgetting) = cx.try_global::<Forgetting>() {
         (forgetting.0)(window);
     }

@@ -1,0 +1,50 @@
+name: typed-trial
+on:
+  push:
+    branches: [claude/project-thread-4jyqu4]
+    paths: [".github/workflows/typed-trial.yml"]
+permissions:
+  contents: read
+jobs:
+  typed:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust cargo-nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: typed-trial
+          cache-on-failure: true
+      - shell: pwsh
+        run: |
+          $korean = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
+          cargo nextest run -p dotori --profile window --locked --run-ignored all --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Wait-Job $korean | Receive-Job
+          Set-WinUserLanguageList ko-KR -Force
+      - name: Variants
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          foreach ($ime in "new", "old") {
+            if ($ime -eq "old") {
+              $k = 'HKCU:\Software\Microsoft\Input\TSF\Tsf3Override\{A028AE76-01B1-46C2-99C4-ACD9858AE02F}'
+              New-Item -Force $k | Out-Null
+              Set-ItemProperty $k NoTsf3Override2 1 -Type DWord
+            }
+            foreach ($how in "cancel", "empty cancel", "empty complete", "nothing", "complete", "later cancel", "later empty cancel", "later complete") {
+              echo "#### $ime IME, $how"
+              $env:TRIAL_FORGET = $how
+              cargo nextest run -p dotori --profile window --locked --run-ignored only --no-fail-fast --no-capture -E 'test(/typed_tests::a_syllable_left/)' --test-threads 1 2>&1 | Select-String "LOG|PASS|FAIL" | % { $_.Line }
+            }
+          }
+          exit 0

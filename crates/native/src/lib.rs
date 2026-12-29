@@ -19,6 +19,8 @@ pub use group::Group;
 pub use group::spawn_grouped;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use input_method::forget_composition;
+#[cfg(target_os = "windows")]
+pub use input_method::log_messages;
 pub use programs::find_program;
 pub use programs::read_search_path_soon;
 pub use programs::search_folders;
