@@ -75,6 +75,7 @@ const RELATED_EACH: u64 = 5;
 const RELATED: usize = 30;
 const ENTITIES: usize = 30;
 const MOST_FACTS: usize = 20;
+const MOST_KEPT: usize = 60;
 const MOST_ENDED: usize = 3;
 const MOST_BATCHES: usize = 10;
 const TRIES_ALONE: u32 = 3;
@@ -906,6 +907,13 @@ impl Found {
 
     fn settle(self, known: usize) -> Vec<Extracted> {
         let mut found: Vec<Extracted> = self.facts.into_iter().map(|(_, fact)| fact).collect();
+        if found.len() > MOST_KEPT {
+            eprintln!(
+                "dotori: memory extraction keeps {MOST_KEPT} of {} facts from one batch",
+                found.len()
+            );
+            found.truncate(MOST_KEPT);
+        }
         let ended: HashSet<&str> = found
             .iter()
             .filter_map(|found| found.replaces.as_deref())

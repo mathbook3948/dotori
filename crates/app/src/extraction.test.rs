@@ -688,6 +688,42 @@ fn letters_are_stray_only_when_nothing_shown_has_them() {
 }
 
 #[test]
+fn a_flood_of_facts_from_one_batch_is_cut() {
+    let facts: Vec<Value> = (0..MOST_KEPT + 5)
+        .map(|n| json!({ "text": format!("사실 {n}"), "scope": "life", "evidence": ["m1"] }))
+        .collect();
+    let answer = json!({ "facts": facts }).to_string();
+
+    let found = decide(&answer, &batch_of_one(), &[], &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), MOST_KEPT);
+}
+
+#[tokio::test]
+async fn a_provider_that_goes_away_before_the_second_answer_leaves_the_batch_unread() {
+    let mut setup = Setup::new();
+    setup.owner("나 누리상사 다녀").await;
+    setup.owner("다음 주에 여권 신청할 거야").await;
+    let model = Scripted::new(|request| {
+        if request.input.contains("<again>") {
+            return Err(ModelError {
+                failure: Failure::Unreachable,
+                ..ModelError::other("gone")
+            });
+        }
+        Ok(json!({ "messages": [{ "id": "m1", "facts": [] }] }).to_string())
+    });
+
+    assert!(setup.extraction(&model).batch().await.is_err());
+
+    assert_eq!(
+        setup.unread().await,
+        2,
+        "no message is counted as read unheard"
+    );
+}
+
+#[test]
 fn only_what_the_owner_stated_is_kept() {
     let answer = json!({ "facts": [
         { "text": "고양이를 키운다", "scope": "life", "evidence": ["m1"] },
