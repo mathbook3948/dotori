@@ -44,7 +44,10 @@ use tokio::time::Instant;
 
 use crate::confirm::DECISION;
 use crate::fact_style;
+use crate::fact_style::KEPT_SCOPE;
+use crate::fact_style::SCOPES;
 use crate::fact_style::owner_unnamed;
+use crate::fact_style::scope_meaning;
 use crate::greeting::GREETING;
 use crate::instructions::escape;
 use crate::instructions::one_line;
@@ -69,8 +72,6 @@ const QUERY_LENGTH: usize = 500;
 const RELATED_EACH: u64 = 5;
 const RELATED: usize = 30;
 const ENTITIES: usize = 30;
-const KEPT_SCOPE: &str = "life";
-const SCOPES: [&str; 3] = [KEPT_SCOPE, "task", "dotori"];
 const MOST_FACTS: usize = 20;
 const MOST_ENDED: usize = 3;
 const MOST_BATCHES: usize = 10;
@@ -101,7 +102,9 @@ How to write
     "
 - Write every fact in {language}.
 - Turn relative times into dates against the time of the owner's message: write a date such as 2026-12-24, never next Friday.
-- `scope`: `life` for a lasting fact of the owner's life; `task` for what holds only for the work at hand, such as which mails to clear now or what dotori just did; `dotori` for how dotori should talk or work, such as its tone, what to call the owner, or when and where to send a briefing, which instructions and routines keep. Only `life` facts are kept.
+- `scope`: ",
+    scope_meaning!(),
+    ". Only `life` facts are kept.
 - `evidence`: the ids of the owner's messages that state the fact.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
 - `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict.

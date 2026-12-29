@@ -21,6 +21,9 @@ use super::facts::now_ms;
 use super::graph;
 use super::graph::fail;
 
+const LAPSES_ALWAYS: i64 = 3;
+const LAPSES_ONE_IN: i64 = 3;
+
 /// What tidying does with the facts it compared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tidying {
@@ -30,6 +33,8 @@ pub struct Tidying {
     pub changes: Vec<(String, String)>,
     /// The facts that hold only until a set time, each with that time.
     pub passes: Vec<(String, i64)>,
+    /// The facts not worth keeping, which end now unless the owner asked to remember them.
+    pub lapses: Vec<String>,
 }
 
 impl Memory {
@@ -115,12 +120,14 @@ impl Memory {
     }
 
     /// Has each fact kept in `tidying` absorb the facts listed with it, ends each older fact for
-    /// the newer one that changed it, gives the facts that pass the time they hold until, and
-    /// marks every fact in `tidied` as compared in the tidying round `round`, all in one write.
-    /// Every fact merged or changed must still hold, and an older fact must not have become true
-    /// after the newer one. A newer fact may end more than one. A fact the owner kept, or one that
-    /// would pass before it became true, gets no end. [`Self::end_passed_facts`] ends a fact once
-    /// its time passes.
+    /// the newer one that changed it, gives the facts that pass the time they hold until, ends
+    /// those that lapse, and marks every fact in `tidied` as compared in the tidying round
+    /// `round`, all in one write. Every fact merged or changed must still hold, and an older fact
+    /// must not have become true after the newer one. A newer fact may end more than one. A fact
+    /// the owner kept, or one that would pass before it became true, gets no end. Neither does one
+    /// that lapses when the owner asked to remember it or a fact it absorbed, or when the round already ended a third of the
+    /// extracted facts it compared: a model that finds so many not worth keeping misjudges them.
+    /// [`Self::end_passed_facts`] ends a fact once its time passes.
     pub async fn tidy_facts(
         self: &Arc<Self>,
         round: i64,
@@ -151,6 +158,9 @@ impl Memory {
                     ]),
                 )
                 .map_err(fail)?;
+            }
+            for id in &tidying.lapses {
+                lapse(&mut tx, id, round, at)?;
             }
             tx.execute(
                 "UNWIND $ids AS id MATCH (f:Fact {id: id}) SET f.tidied = $round",
@@ -332,6 +342,44 @@ fn end(tx: &mut WriteTransaction<'_>, newer: &str, older: &str) -> Result<(), St
         "MATCH (n:Fact {id: $newer}), (o:Fact {id: $older}) \
          INSERT (n)-[:SUPERSEDES {tidying: true}]->(o) SET o.valid_to_ms = n.valid_from_ms",
         &pair,
+    )
+    .map_err(fail)?;
+    Ok(())
+}
+
+fn lapse(tx: &mut WriteTransaction<'_>, id: &str, round: i64, at: i64) -> Result<(), String> {
+    let compared = tx
+        .execute(
+            "MATCH (f:Fact {source: 'extracted'}) WHERE f.tidied = $round OR f.lapsed = $round \
+             RETURN count(f), count(CASE WHEN f.lapsed = $round THEN 1 END)",
+            &Parameters::from([("round", round)]),
+        )
+        .map_err(fail)?;
+    let count = |column: usize| {
+        compared
+            .rows()
+            .first()
+            .and_then(|row| graph::int(&row[column]))
+            .unwrap_or_default()
+    };
+    let (compared, lapsed) = (count(0) + 1, count(1) + 1);
+    if lapsed > LAPSES_ALWAYS && lapsed * LAPSES_ONE_IN > compared {
+        eprintln!(
+            "dotori: memory tidying keeps a fact it would end, since it ended {} of {compared}",
+            lapsed - 1
+        );
+        return Ok(());
+    }
+    tx.execute(
+        "MATCH (f:Fact {id: $id}) WHERE f.valid_to_ms IS NULL \
+         AND f.lasting IS NULL AND f.valid_from_ms < $at \
+         AND NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact {source: 'told'}) } \
+         SET f.ends_ms = $at, f.valid_to_ms = $at, f.lapsed = $round",
+        &Parameters::from([
+            ("id", Value::from(id)),
+            ("at", Value::from(at)),
+            ("round", Value::from(round)),
+        ]),
     )
     .map_err(fail)?;
     Ok(())
