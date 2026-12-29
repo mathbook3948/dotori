@@ -4976,7 +4976,8 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
     right_click(cx, "line-1");
     click(cx, "menu-reply");
     view.read_with(cx, |view, _| {
-        let quote = QuoteForm::new(SpeakerForm::Dotori, "오늘은 맑아요", 0);
+        let quote = QuoteForm::new(SpeakerForm::Dotori, "오늘은 맑아요", 0)
+            .from_place("routine", "아침 브리핑");
         assert_eq!(view.replying.as_ref(), Some(&quote));
         assert_eq!(
             crate::window::reply::quoted_line(&view.lines, &quote),
@@ -4986,32 +4987,60 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
 }
 
 #[gpui::test]
-fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppContext) {
+fn a_right_click_answers_what_was_said_in_other_channels(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
+    let told = |channel: &str, place: &str, text: &str| ToWindow::Traffic {
+        channel: String::from(channel),
+        place: String::from(place),
+        who: String::from("dotori"),
+        text: String::from(text),
+        at: 0,
+        files: Vec::new(),
+        before_card: false,
+    };
     for update in [
         Update::Connected,
-        owner("우유 사기"),
-        Update::Event(ToWindow::Traffic {
-            channel: String::from("slack"),
-            place: String::from("C1"),
-            who: String::from("민아"),
-            text: String::from("안녕"),
-            at: 0,
-            files: Vec::new(),
-            before_card: false,
+        Update::Event(told("slack", "C1", "회의는 3시예요")),
+        Update::Event(ToWindow::From {
+            topic: String::from("t1"),
+            name: String::from("개발"),
+            line: Box::new(told("topic", "req:default:t1:1", "버그를 고쳤어요")),
         }),
+        Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
     cx.run_until_parked();
 
-    right_click(cx, "line-1");
-    view.read_with(cx, |view, _| {
+    for (line, text, channel, place) in [
+        ("line-0", "회의는 3시예요", "slack", "C1"),
+        ("line-1", "버그를 고쳤어요", "topic", "reply:t1"),
+    ] {
+        right_click(cx, line);
+        click(cx, "menu-reply");
+        type_and_send(&view, cx, "알겠어");
+        let quote = QuoteForm::new(SpeakerForm::Dotori, text, 0).from_place(channel, place);
         assert_eq!(
-            view.menu, None,
-            "another channel's line is not answered here"
+            wired.said.try_recv().ok(),
+            Some(FromWindow::Say {
+                text: String::from("알겠어"),
+                files: Vec::new(),
+                carried: Vec::new(),
+                quote: Some(quote),
+                id: None,
+                topic: None,
+            })
         );
-    });
+    }
+}
+
+#[gpui::test]
+fn the_owner_answers_their_own_message_and_can_stop_answering(cx: &mut TestAppContext) {
+    let (view, cx, mut wired) = open(cx);
+    for update in [Update::Connected, owner("우유 사기")] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
 
     right_click(cx, "line-0");
     click(cx, "menu-reply");

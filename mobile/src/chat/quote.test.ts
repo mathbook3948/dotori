@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Line } from "../link/link";
-import { QUOTE_KEPT, quotable, quoteOf, quotedLine } from "./quote";
+import {
+  openingOf,
+  QUOTE_KEPT,
+  QUOTE_SHOWN,
+  quotable,
+  quoteOf,
+  quotedLine,
+} from "./quote";
 
 function line(id: string, text: string, at: number): Line {
   return {
@@ -15,7 +22,7 @@ function line(id: string, text: string, at: number): Line {
   };
 }
 
-test("a quote keeps the first words of a long line, as the PC does", () => {
+test("a very long line is cut where the PC cuts it", () => {
   const long = `${"가".repeat(QUOTE_KEPT - 1)} ${"나".repeat(10)}`;
   expect(quoteOf(line("1", `  ${long}  `, 3))).toEqual({
     by: "assistant",
@@ -25,6 +32,16 @@ test("a quote keeps the first words of a long line, as the PC does", () => {
   expect(quoteOf(line("1", " short ", 3)).text).toBe("short");
   expect(quoteOf(line("1", "\u0085a\u00a0b\u0085", 3)).text).toBe("a\u00a0b");
   expect(quoteOf(line("1", "\ufeffa\ufeff", 3)).text).toBe("\ufeffa\ufeff");
+});
+
+test("a long line is quoted whole, shown by its first words, and found by an old short quote", () => {
+  const long = `${"가".repeat(QUOTE_SHOWN - 1)} ${"나".repeat(50)}`;
+  const said = line("1", long, 5);
+  const whole = quoteOf(said);
+  expect(whole.text).toBe(long);
+  const cut = `${"가".repeat(QUOTE_SHOWN - 1)}…`;
+  expect(openingOf(whole)).toBe("가".repeat(QUOTE_SHOWN - 1));
+  expect(quotedLine([said], { ...whole, text: cut })?.id).toBe("1");
 });
 
 test("a quote finds the last line it was made from", () => {
@@ -45,31 +62,38 @@ test("files sent alone are quoted by their names, as the PC does", () => {
   );
 });
 
-test("a routine's words are answered here, and another app's in that app", () => {
+test("anything said is answered, wherever it was said", () => {
   const said = line("1", "hi", 1);
   const from = (channel: string) => ({
     ...said,
     origin: { channel, place: "C1", alsoTo: null },
   });
-  expect(quotable(said)).toBe(true);
-  expect(quotable(from("routine"))).toBe(true);
-  expect(quotable(from("slack"))).toBe(false);
+  expect(quoteOf(said)).toEqual({ by: "assistant", text: "hi", at: 1 });
+  for (const channel of ["routine", "slack", "discord"]) {
+    expect(quotable(from(channel))).toBe(true);
+    expect(quoteOf(from(channel)).saidIn).toEqual({ channel, place: "C1" });
+  }
+  expect(quoteOf({ ...from("slack"), speaker: "owner" }).by).toBe("owner");
   expect(quotable(line("1", " ", 1))).toBe(false);
 });
 
-test("a channel's words shown here are not answered here", () => {
-  const here = {
-    id: "1",
-    speaker: "assistant",
-    origin: null,
-    text: "checked it",
-    files: [],
-    blocks: [],
-    at: 1,
-    quote: null,
-  } as const;
+test("what another topic passed here is quoted as the assistant's", () => {
+  const passed: Line = {
+    ...line("1", "ship it", 1),
+    speaker: "owner",
+    origin: { channel: "topic", place: "req:work:default:1", alsoTo: null },
+  };
+  expect(quoteOf(passed).by).toBe("assistant");
+});
+
+test("a topic's words shown here are quoted with that topic", () => {
+  const here: Line = {
+    ...line("1", "checked it", 1),
+    from: { topic: "work", name: "업무" },
+  };
   expect(quotable(here)).toBe(true);
-  expect(quotable({ ...here, from: { topic: "work", name: "업무" } })).toBe(
-    false,
-  );
+  expect(quoteOf(here).saidIn).toEqual({
+    channel: "topic",
+    place: "reply:work",
+  });
 });
