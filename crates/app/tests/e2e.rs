@@ -30,6 +30,7 @@ use support::home::chosen_now;
 use support::home::home;
 use support::home::instructions;
 use support::home::keep;
+#[cfg(unix)]
 use support::home::kept;
 use support::home::part;
 #[cfg(unix)]
