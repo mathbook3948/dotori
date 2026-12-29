@@ -6,6 +6,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -73,6 +74,7 @@ fn returned() -> Entry {
         spec: job(),
         outcome: SubSessionOutcome::Finished(String::from("result")),
         session: None,
+        files: ResultFiles::default(),
     }
 }
 

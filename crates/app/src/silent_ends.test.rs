@@ -6,6 +6,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
@@ -139,6 +140,7 @@ fn words_beside_a_job_handed_off_are_not_its_answer() {
             spec: job,
             outcome: SubSessionOutcome::Finished(String::from("결과")),
             session: None,
+            files: ResultFiles::default(),
         },
         acted(vec![]),
     ];
