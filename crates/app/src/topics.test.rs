@@ -323,6 +323,15 @@ fn linked_pcs_settle_on_the_later_instructions_whatever_became_of_the_topics_row
     assert!(one.take(two.shared().expect("shared")).expect("took"));
     assert_eq!(instructed(&one, &dev), "");
 
+    let mut overlong = two.shared().expect("shared");
+    overlong.instructions = vec![TopicInstructions {
+        id: dev.clone(),
+        instructions: "가".repeat(instructions::MAX_LENGTH + 1),
+        changed_ms: 930,
+    }];
+    assert!(!one.take(overlong).expect("took"));
+    assert_eq!(instructed(&one, &dev), "");
+
     two.instruct(None, "메인", 940).expect("kept");
     assert!(one.take(two.shared().expect("shared")).expect("took"));
     assert_eq!(one.instructions(None).expect("read"), "메인");

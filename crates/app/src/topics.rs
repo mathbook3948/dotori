@@ -602,7 +602,8 @@ fn take_instructions(
     let wins = instructions_of(connection, &theirs.id)?.is_none_or(|ours| {
         (theirs.changed_ms, &theirs.instructions) > (ours.changed_ms, &ours.instructions)
     });
-    if !wins || !takes_instructions(connection, &theirs.id)? {
+    let fits = instructions::checked(&theirs.instructions).is_ok();
+    if !wins || !fits || !takes_instructions(connection, &theirs.id)? {
         return Ok(false);
     }
     keep_instructions(connection, theirs)?;

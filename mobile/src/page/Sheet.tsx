@@ -54,9 +54,7 @@ export function Sheet({
   }
 
   function leave() {
-    if (!holds) {
-      sheet.leave(id, onClose);
-    }
+    sheet.leave(id, onClose);
   }
 
   const how = {
@@ -91,7 +89,7 @@ export function Sheet({
           testID="sheet-away"
           label={words.jobClose}
           shown={shown}
-          onPress={leave}
+          onPress={holds ? raise : leave}
         />
         <Animated.View
           style={[styles.sheetSpot, slid]}
