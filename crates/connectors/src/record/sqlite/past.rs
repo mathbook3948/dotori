@@ -295,8 +295,16 @@ impl Past {
     }
 
     /// Whether the file at `path` went with something the owner or dotori said from the PC whose
-    /// records name it `device` and that the owner calls `name`.
-    pub fn sent_from(&self, device: &str, name: &str, path: &str) -> Result<bool, RecordError> {
+    /// records name it `device` and that the owner calls `name`. Two PCs can have one name, so a
+    /// file told apart by it alone must also still have the size and the time it was sent with,
+    /// which `now` gives as it is on this PC.
+    pub fn sent_from(
+        &self,
+        device: &str,
+        name: &str,
+        path: &str,
+        now: (u64, u64),
+    ) -> Result<bool, RecordError> {
         let written = serde_json::to_string(path).map_err(fail)?;
         for year in self.years.iter().rev() {
             let mut query = year
@@ -316,7 +324,10 @@ impl Past {
                     .into_iter()
                     .flat_map(Content::attachments)
                     .any(|file| {
-                        file.path == path && file.pc.as_deref().map_or(here, |pc| pc == name)
+                        file.path == path
+                            && file.pc.as_deref().map_or(here, |pc| {
+                                pc == name && (file.size, file.modified_ms) == now
+                            })
                     });
                 if sent {
                     return Ok(true);

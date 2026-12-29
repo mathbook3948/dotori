@@ -114,7 +114,7 @@ impl Drop for Outbox {
 }
 
 fn keep(from: &Path, work: &Path, run: &str, name: &str, room: u64) -> io::Result<ResultFile> {
-    let from = File::open(from)?;
+    let from = plain(from)?;
     let modified = from.metadata()?.modified().ok();
     let mut partial = Partial::new(work, run, name)?;
     let size = io::copy(&mut from.take(room + 1), &mut partial)?;
@@ -126,6 +126,25 @@ fn keep(from: &Path, work: &Path, run: &str, name: &str, room: u64) -> io::Resul
         name: name.to_owned(),
         size,
     })
+}
+
+fn plain(path: &Path) -> io::Result<File> {
+    let opened = dotori_reach::installed()
+        .open(path)
+        .map_err(io::Error::other)?;
+    let there = std::fs::symlink_metadata(path)?;
+    let mut plain = there.is_file();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let held = opened.metadata()?;
+        plain &= held.nlink() == 1 && (held.dev(), held.ino()) == (there.dev(), there.ino());
+    }
+    if plain {
+        Ok(opened)
+    } else {
+        Err(io::Error::other("it is a link to another file"))
+    }
 }
 
 #[cfg(test)]

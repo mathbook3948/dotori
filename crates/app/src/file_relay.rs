@@ -48,6 +48,7 @@ const ASK: &str = "file_ask";
 const PIECE: &str = "file_piece";
 const PIECE_MOST: u64 = 1 << 20;
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
+const PROBE_WAIT: Duration = Duration::from_secs(5);
 const TRIES: usize = 4;
 const RETRY: Duration = Duration::from_secs(2);
 const RECORD_LAG: [Duration; 3] = [
@@ -264,7 +265,7 @@ impl FileRelay {
             if tried > 0 {
                 time::sleep(RETRY).await;
             }
-            match self.ask_once(pc, wanted, at, most).await {
+            match self.ask_once(pc, wanted, (at, most), ANSWER_WAIT).await {
                 Err(NotGiven::Silent) => {}
                 answered => return answered,
             }
@@ -276,8 +277,8 @@ impl FileRelay {
         &self,
         pc: &str,
         wanted: &Wanted,
-        at: u64,
-        most: u64,
+        (at, most): (u64, u64),
+        wait: Duration,
     ) -> Result<Piece, NotGiven> {
         let linked = self.linked.get().ok_or(NotGiven::Silent)?;
         let ask = self.next.fetch_add(1, Ordering::Relaxed);
@@ -291,7 +292,7 @@ impl FileRelay {
             json!({ "kind": ASK, "ask": ask, "file": wanted, "at": at, "most": most }),
         );
         let piece = if sent {
-            time::timeout(ANSWER_WAIT, answered).await.ok()
+            time::timeout(wait, answered).await.ok()
         } else {
             None
         };
@@ -324,11 +325,13 @@ impl FileRelay {
             return Some(known.clone());
         }
         let place = Path::new(path);
-        if !place.is_absolute() || !place.is_file() {
+        if !place.is_absolute() {
             return None;
         }
+        let meta = place.metadata().ok().filter(std::fs::Metadata::is_file)?;
+        let now = (meta.len(), modified_ms(&meta));
         let sent = Past::open(&self.places.record)
-            .and_then(|past| past.sent_from(&self.places.device, &self.places.name, path))
+            .and_then(|past| past.sent_from(&self.places.device, &self.places.name, path, now))
             .unwrap_or(false);
         sent.then(|| {
             self.given
@@ -341,23 +344,26 @@ impl FileRelay {
 
     async fn who_has(
         self: &Arc<Self>,
-        linked: &Linked,
+        pcs: Vec<String>,
         wanted: &Wanted,
-    ) -> Result<String, NotGiven> {
+    ) -> Result<String, Vec<String>> {
         let mut asked = JoinSet::new();
-        for (pc, _) in linked.hub.linked() {
+        for pc in pcs {
             let (relay, wanted) = (Arc::clone(self), wanted.clone());
-            asked.spawn(async move { relay.ask_once(&pc, &wanted, 0, 0).await.map(|_| pc) });
+            asked.spawn(async move {
+                let answer = relay.ask_once(&pc, &wanted, (0, 0), PROBE_WAIT).await;
+                (pc, answer.map(|_| ()))
+            });
         }
-        let mut why = NotGiven::Silent;
+        let mut without = Vec::new();
         while let Some(answered) = asked.join_next().await {
             match answered {
-                Ok(Ok(pc)) => return Ok(pc),
-                Ok(Err(NotGiven::Gone)) => why = NotGiven::Gone,
+                Ok((pc, Ok(()))) => return Ok(pc),
+                Ok((pc, Err(NotGiven::Gone))) => without.push(pc),
                 _ => {}
             }
         }
-        Err(why)
+        Err(without)
     }
 
     async fn find(self: Arc<Self>, path: String, whole: bool) -> Sought {
@@ -368,16 +374,21 @@ impl FileRelay {
             return Sought::Gone;
         };
         let wanted = Wanted::Sent(path.clone());
-        let mut has = self.who_has(linked, &wanted).await;
-        for wait in RECORD_LAG {
-            if has != Err(NotGiven::Gone) {
-                break;
-            }
+        let mut has = None;
+        let mut pcs = linked.hub.linked().into_iter().map(|(pc, _)| pc).collect();
+        for wait in std::iter::once(Duration::ZERO).chain(RECORD_LAG) {
             time::sleep(wait).await;
-            has = self.who_has(linked, &wanted).await;
+            match self.who_has(pcs, &wanted).await {
+                Ok(pc) => {
+                    has = Some(pc);
+                    break;
+                }
+                Err(without) if without.is_empty() => break,
+                Err(without) => pcs = without,
+            }
         }
         let name = received::safe_name(name_in(&path));
-        let Ok(pc) = has else {
+        let Some(pc) = has else {
             let kept = linked
                 .hub
                 .approved()

@@ -158,8 +158,9 @@ async fn only_a_file_sent_from_this_pc_counts_as_sent_from_it() {
         .await
         .expect("kept");
     let past = Past::open(&folder).expect("opened");
-    let sent =
-        |device: &str, name: &str, path: &str| past.sent_from(device, name, path).expect("read");
+    let sent = |device: &str, name: &str, path: &str| {
+        past.sent_from(device, name, path, (1, 1)).expect("read")
+    };
 
     assert!(sent("pc-1", "Desk", "/a/그림 1.png"));
     assert!(
@@ -168,5 +169,11 @@ async fn only_a_file_sent_from_this_pc_counts_as_sent_from_it() {
     );
     assert!(sent("pc-2", "Laptop", "/a/theirs.png"));
     assert!(!sent("pc-1", "Desk", "/a/theirs.png"));
+    assert!(
+        !past
+            .sent_from("pc-3", "Laptop", "/a/theirs.png", (2, 1))
+            .expect("read"),
+        "another PC of the same name has another file there"
+    );
     assert!(!sent("pc-1", "Desk", "/a/named.txt"), "words are no file");
 }

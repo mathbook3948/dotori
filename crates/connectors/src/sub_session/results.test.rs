@@ -38,9 +38,12 @@ fn a_link_put_in_the_folder_is_not_followed() {
     std::fs::write(&secret, b"key").expect("written");
     let outbox = Outbox::new().expect("made");
     std::os::unix::fs::symlink(&secret, outbox.path().join("a.txt")).expect("linked");
+    std::fs::hard_link(&secret, outbox.path().join("b.txt")).expect("linked");
+    assert!(plain(&outbox.path().join("a.txt")).is_err());
     let files = outbox.collect(&work, "job-1");
-    assert!(files.kept.is_empty());
-    assert_eq!(files.missed.len(), 1);
+    assert!(files.kept.is_empty(), "{files:?}");
+    assert_eq!(files.missed.len(), 2);
+    assert!(received::path(&work, "job-1", "a.txt").is_some_and(|kept| !kept.exists()));
 }
 
 #[test]

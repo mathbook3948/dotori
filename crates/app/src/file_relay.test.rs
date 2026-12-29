@@ -181,7 +181,11 @@ async fn a_window_gets_only_a_file_sent_in_the_conversation_and_keeps_it_when_th
     assert!(b.relay.sent_from_here(&path(&other)).is_none());
     let head = |wanted: String| {
         let (relay, pc) = (Arc::clone(&a.relay), b.linked.own.clone());
-        async move { relay.ask_once(&pc, &Wanted::Sent(wanted), 0, 0).await }
+        async move {
+            relay
+                .ask_once(&pc, &Wanted::Sent(wanted), (0, 0), PROBE_WAIT)
+                .await
+        }
     };
     assert!(head(path(&sent)).await.is_ok());
     assert_eq!(head(path(&other)).await.err(), Some(NotGiven::Gone));
