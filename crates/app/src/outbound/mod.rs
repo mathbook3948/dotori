@@ -3,7 +3,8 @@
 //! it runs. Afterwards rules settle what they can: an address a page or a person gave whole, that
 //! site's front page, a search and a page script that only reads run at once. The judge settles
 //! the rest. It is also what keeps two topics from talking to each other without end, so after
-//! many words passed on with nobody else speaking, none goes out unjudged. The owner is never
+//! many words passed on for the same words of the owner, none goes out unjudged, and after far
+//! more none goes out at all. The owner is never
 //! asked here: a stopped act goes back to the assistant with the reason.
 
 mod script;
@@ -23,8 +24,10 @@ use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
+use dotori_core::id::ExternalMessageId;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
+use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::sub_session::SubSessionSpec;
@@ -51,12 +54,16 @@ pub(crate) const FETCH_URL: &str = "fetch_url";
 const DELEGATE: &str = "delegate";
 const SEND_FILES: &str = "send_files";
 const UNJUDGED_PASSES: usize = 20;
+const MOST_PASSES: usize = 100;
+
+type Asked = (ChannelId, ExternalMessageId);
 
 #[derive(Default)]
 struct Carried {
     outside: bool,
     outside_since_owner: bool,
     passed_on: usize,
+    asked: HashSet<Asked>,
     seen: Seen,
     shared: HashMap<ThreadRef, Room>,
 }
@@ -97,9 +104,15 @@ impl Outbound {
         }
     }
 
-    /// The assistant is asked what to do with `conversation` in `topic`.
+    /// The assistant is asked what to do with `conversation` in `topic`. How often it passed words
+    /// on outlives a summary that took those calls out of the conversation.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
-        held(&self.carried).insert(topic.map(str::to_owned), Carried::of(conversation));
+        let mut carried = held(&self.carried);
+        let before = carried.remove(&topic.map(str::to_owned));
+        carried.insert(
+            topic.map(str::to_owned),
+            Carried::of(conversation).going_on_from(before),
+        );
     }
 
     /// Decides on the jobs and files among `actions`, which the assistant chose in `topic` and
@@ -148,13 +161,28 @@ impl Outbound {
         if self.carries(&topic, |held| held.lets(call)).unwrap_or(true) {
             return None;
         }
-        let must_be_judged = call.name == topics::SAY
-            && self.carries(&topic, |held| held.passed_on >= UNJUDGED_PASSES) == Some(true);
-        if must_be_judged {
+        let passes = match call.name == topics::SAY {
+            true => self.passes_on(&topic),
+            false => 0,
+        };
+        if passes > MOST_PASSES {
+            return Some(String::from(
+                "words went back and forth between the channels very many times since the owner \
+                 last asked for something.",
+            ));
+        }
+        if passes > UNJUDGED_PASSES {
             self.judge.review_or_stop(&topic, call, described).await
         } else {
             self.judge.review(&topic, call, described).await
         }
+    }
+
+    fn passes_on(&self, topic: &Option<String>) -> usize {
+        held(&self.carried).get_mut(topic).map_or(0, |held| {
+            held.passed_on += 1;
+            held.passed_on
+        })
     }
 
     /// Why the job `id` does not start, or `None` when it does.
@@ -214,7 +242,9 @@ impl Carried {
                     if main_tools::is_decision(message) {
                         continue;
                     }
-                    if message.address.channel.as_str() != topics::TOPIC {
+                    if let Some(asked) = asked_by(message)
+                        && carried.asked.insert(asked)
+                    {
                         carried.passed_on = 0;
                     }
                     let owner = message.sender.role == Role::Owner;
@@ -265,6 +295,16 @@ impl Carried {
             }
         }
         carried
+    }
+
+    fn going_on_from(mut self, before: Option<Self>) -> Self {
+        if let Some(before) = before {
+            if self.asked.is_subset(&before.asked) {
+                self.passed_on = self.passed_on.max(before.passed_on);
+            }
+            self.asked.extend(before.asked);
+        }
+        self
     }
 
     fn lets(&self, call: &ToolCall) -> bool {
@@ -326,6 +366,18 @@ impl Toolbox for Checked {
                 None => self.rest.run(call).await,
             }
         })
+    }
+}
+
+fn asked_by(message: &Message) -> Option<Asked> {
+    match message.sender.role {
+        Role::Owner | Role::Routine => Some((message.address.channel.clone(), message.id.clone())),
+        Role::Dotori => message
+            .content
+            .owner_said()
+            .last()
+            .map(|said| (said.channel.clone(), said.message.clone())),
+        Role::Other => None,
     }
 }
 
