@@ -130,6 +130,14 @@ test("saying names the line it answers the way the PC reads it", () => {
     text: "yes",
     quote: { by: "dotori", text: "ready?", at: 4 },
   });
+  const saidIn = { channel: "slack", place: "C1" };
+  expect(
+    JSON.parse(sayLine("yes", { by: "assistant", text: "hi", at: 4, saidIn })),
+  ).toEqual({
+    kind: "say",
+    text: "yes",
+    quote: { by: "dotori", text: "hi", at: 4, said_in: saidIn },
+  });
 });
 
 test("the PC starting over reads as again, its catching up as live, and other window news is passed", () => {

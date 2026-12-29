@@ -45,31 +45,38 @@ test("files sent alone are quoted by their names, as the PC does", () => {
   );
 });
 
-test("a routine's words are answered here, and another app's in that app", () => {
+test("anything said is answered, wherever it was said", () => {
   const said = line("1", "hi", 1);
   const from = (channel: string) => ({
     ...said,
     origin: { channel, place: "C1", alsoTo: null },
   });
-  expect(quotable(said)).toBe(true);
-  expect(quotable(from("routine"))).toBe(true);
-  expect(quotable(from("slack"))).toBe(false);
+  expect(quoteOf(said)).toEqual({ by: "assistant", text: "hi", at: 1 });
+  for (const channel of ["routine", "slack", "discord"]) {
+    expect(quotable(from(channel))).toBe(true);
+    expect(quoteOf(from(channel)).saidIn).toEqual({ channel, place: "C1" });
+  }
+  expect(quoteOf({ ...from("slack"), speaker: "owner" }).by).toBe("owner");
   expect(quotable(line("1", " ", 1))).toBe(false);
 });
 
-test("a channel's words shown here are not answered here", () => {
-  const here = {
-    id: "1",
-    speaker: "assistant",
-    origin: null,
-    text: "checked it",
-    files: [],
-    blocks: [],
-    at: 1,
-    quote: null,
-  } as const;
+test("what another topic passed here is quoted as the assistant's", () => {
+  const passed: Line = {
+    ...line("1", "ship it", 1),
+    speaker: "owner",
+    origin: { channel: "topic", place: "req:work:default:1", alsoTo: null },
+  };
+  expect(quoteOf(passed).by).toBe("assistant");
+});
+
+test("a topic's words shown here are quoted with that topic", () => {
+  const here: Line = {
+    ...line("1", "checked it", 1),
+    from: { topic: "work", name: "업무" },
+  };
   expect(quotable(here)).toBe(true);
-  expect(quotable({ ...here, from: { topic: "work", name: "업무" } })).toBe(
-    false,
-  );
+  expect(quoteOf(here).saidIn).toEqual({
+    channel: "topic",
+    place: "reply:work",
+  });
 });

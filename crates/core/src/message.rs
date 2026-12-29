@@ -140,13 +140,14 @@ impl Content {
     }
 }
 
-/// An earlier message that new words answer: who said it, when, and how it began. Only its first
+/// An earlier message that new words answer: who said it, when, where, and how it began. Only its first
 /// [`Quote::KEPT`] characters are kept, enough to tell which message it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
     by: Speaker,
     text: String,
     at: Option<SystemTime>,
+    said_in: Option<Address>,
 }
 
 /// Who said a quoted message.
@@ -166,11 +167,31 @@ impl Quote {
             Some((end, _)) => format!("{}…", text[..end].trim_end()),
             None => text.to_owned(),
         };
-        Self { by, text, at }
+        Self {
+            by,
+            text,
+            at,
+            said_in: None,
+        }
+    }
+
+    /// The same quote of a message said at `address`, somewhere else than the conversation that
+    /// answers it.
+    #[must_use]
+    pub fn said_in(self, address: Option<Address>) -> Self {
+        Self {
+            said_in: address,
+            ..self
+        }
     }
 
     pub fn by(&self) -> Speaker {
         self.by
+    }
+
+    /// Where the message was said, or `None` for one of the conversation that answers it.
+    pub fn address(&self) -> Option<&Address> {
+        self.said_in.as_ref()
     }
 
     pub fn text(&self) -> &str {

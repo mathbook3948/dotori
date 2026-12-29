@@ -474,6 +474,37 @@ fn a_message_that_answers_an_earlier_one_quotes_it_first() {
 }
 
 #[test]
+fn a_quote_of_another_channel_says_where_it_was_said() {
+    let mut answering = heard(1, "그거 미뤄 줘");
+    if let Entry::Heard { message, .. } = &mut answering {
+        let quote = Quote::new(Speaker::Assistant, "회의는 3시예요", None).said_in(Some(Address {
+            channel: ChannelId::parse("slack").expect("valid"),
+            place: Place::new("C1/2.3"),
+        }));
+        message.content = message.content.clone().quoting(Some(quote));
+    }
+
+    let turns = build(
+        &[answering],
+        &[],
+        &Files::default(),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(
+        notes(&turns[0])[0],
+        "<message thread=\"1\" channel=\"app\" place=\"main\" from=\"Me\" role=\"owner\">\n\
+         <replying_to from=\"you\" channel=\"slack\" place=\"C1/2.3\">\n\
+         회의는 3시예요\n\
+         </replying_to>\n\
+         그거 미뤄 줘\n\
+         </message>"
+    );
+}
+
+#[test]
 fn a_message_says_who_can_read_its_room() {
     let rooms = [
         (Audience::Owner, "only the owner"),

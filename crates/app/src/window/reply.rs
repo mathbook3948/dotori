@@ -16,7 +16,8 @@ use gpui::svg;
 
 use crate::identity;
 use crate::past::text_of;
-use crate::routines::ROUTINE;
+use crate::topics;
+use crate::topics::TOPIC;
 use crate::window::icons::REPLY_ICON;
 use crate::window::line::line;
 use crate::window::theme::Theme;
@@ -30,23 +31,33 @@ pub(super) const MENU_EDGE: f32 = 4.;
 pub(super) const MENU_WIDTH: f32 = 160.;
 const ICON: f32 = 14.;
 
-/// What answering line `line` quotes: the owner's words, dotori's reply or what a routine said,
-/// never a card, a tool line or the traffic of a channel that is answered there. A message of files
-/// alone is quoted by their names.
+/// What answering line `line` quotes: anything said in the conversation, here or in another
+/// channel, never a card or a tool line. A message of files alone is quoted by their names.
 pub(super) fn quote_of(line: &ToWindow) -> Option<QuoteForm> {
     let text = text_of(line)?;
-    let (by, files, at) = match line {
-        ToWindow::Owner { files, at, .. } => (SpeakerForm::Owner, files.as_slice(), *at),
-        ToWindow::Reply { files, at, .. } => (SpeakerForm::Dotori, files.as_slice(), *at),
-        ToWindow::Traffic { channel, at, .. } if channel == ROUTINE => {
-            (SpeakerForm::Dotori, &[][..], *at)
-        }
+    let (by, files, at, said_in) = match line.itself() {
+        ToWindow::Owner { files, at, .. } => (SpeakerForm::Owner, files, *at, None),
+        ToWindow::Reply { files, at, .. } => (SpeakerForm::Dotori, files, *at, None),
         ToWindow::Traffic {
-            channel, who, at, ..
-        } if channel == crate::topics::TOPIC && who == "dotori" => {
-            (SpeakerForm::Dotori, &[][..], *at)
+            channel,
+            place,
+            who,
+            files,
+            at,
+            ..
+        } => {
+            let by = if who == "dotori" || channel == TOPIC {
+                SpeakerForm::Dotori
+            } else {
+                SpeakerForm::Owner
+            };
+            (by, files, *at, Some((channel.as_str(), place.clone())))
         }
         _ => return None,
+    };
+    let said_in = match line {
+        ToWindow::From { topic, .. } => Some((TOPIC, topics::reply_place(topic))),
+        _ => said_in,
     };
     let said = if text.trim().is_empty() {
         files
@@ -57,14 +68,21 @@ pub(super) fn quote_of(line: &ToWindow) -> Option<QuoteForm> {
     } else {
         text.to_owned()
     };
-    (!said.trim().is_empty()).then(|| QuoteForm::new(by, &said, at))
+    if said.trim().is_empty() {
+        return None;
+    }
+    let quote = QuoteForm::new(by, &said, at);
+    Some(match said_in {
+        Some((channel, place)) => quote.from_place(channel, &place),
+        None => quote,
+    })
 }
 
 /// The last of `lines` that `quote` quotes.
 pub(super) fn quoted_line(lines: &[ToWindow], quote: &QuoteForm) -> Option<usize> {
     lines
         .iter()
-        .rposition(|line| quote_of(line).as_ref() == Some(quote))
+        .rposition(|line| quote_of(line).is_some_and(|made| made.quotes_same(quote)))
 }
 
 fn speaker(by: SpeakerForm) -> SharedString {

@@ -1,4 +1,4 @@
-import { ROUTINE, TOPIC, type Line, type Quote } from "../link/link";
+import { TOPIC, type Line, type Quote } from "../link/link";
 
 export const QUOTE_KEPT = 300;
 
@@ -11,11 +11,16 @@ function saidOf(line: Line): string {
 }
 
 export function quotable(line: Line): boolean {
-  const here =
-    line.origin === null ||
-    line.origin.channel === ROUTINE ||
-    (line.origin.channel === TOPIC && line.speaker === "assistant");
-  return here && line.from === undefined && saidOf(line) !== "";
+  return saidOf(line) !== "";
+}
+
+function placeOf({ from, origin }: Line): Quote["saidIn"] {
+  if (from !== undefined) {
+    return { channel: TOPIC, place: `reply:${from.topic}` };
+  }
+  return origin === null
+    ? undefined
+    : { channel: origin.channel, place: origin.place };
 }
 
 export function quoteOf(line: Line): Quote {
@@ -24,7 +29,9 @@ export function quoteOf(line: Line): Quote {
     said.length > QUOTE_KEPT
       ? `${said.slice(0, QUOTE_KEPT).join("").replace(END_SPACE, "")}…`
       : said.join("");
-  return { by: line.speaker, text, at: line.at };
+  const by = line.origin?.channel === TOPIC ? "assistant" : line.speaker;
+  const saidIn = placeOf(line);
+  return { by, text, at: line.at, ...(saidIn === undefined ? {} : { saidIn }) };
 }
 
 export function quotedLine(

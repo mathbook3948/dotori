@@ -31,7 +31,7 @@ fn traffic(channel: &str, who: &str, text: &str) -> ToWindow {
 }
 
 #[test]
-fn what_is_said_here_is_answered_and_other_channels_are_not() {
+fn anything_said_is_answered_wherever_it_was_said() {
     assert_eq!(
         quote_of(&owner("내일 몇 시야?", 5)),
         Some(QuoteForm::new(SpeakerForm::Owner, "내일 몇 시야?", 5))
@@ -40,18 +40,57 @@ fn what_is_said_here_is_answered_and_other_channels_are_not() {
         quote_of(&reply("9시예요", 6)),
         Some(QuoteForm::new(SpeakerForm::Dotori, "9시예요", 6))
     );
-    assert_eq!(quote_of(&traffic("slack", "민아", "hi")), None);
-    assert_eq!(quote_of(&traffic("slack", "dotori", "hi")), None);
+    assert_eq!(
+        quote_of(&traffic("slack", "유노", "hi")),
+        Some(QuoteForm::new(SpeakerForm::Owner, "hi", 7).from_place("slack", "C1"))
+    );
+    assert_eq!(
+        quote_of(&traffic("discord", "dotori", "hi")),
+        Some(QuoteForm::new(SpeakerForm::Dotori, "hi", 7).from_place("discord", "C1"))
+    );
     assert_eq!(
         quote_of(&traffic(
             "routine",
             "dotori",
             "<routine_delivery>chat</routine_delivery>\n맑아요"
         )),
-        Some(QuoteForm::new(SpeakerForm::Dotori, "맑아요", 7))
+        Some(QuoteForm::new(SpeakerForm::Dotori, "맑아요", 7).from_place("routine", "C1"))
     );
     assert_eq!(quote_of(&traffic("routine", "routine", "날씨 확인")), None);
     assert_eq!(quote_of(&traffic("decision", "owner", "ok")), None);
+}
+
+#[test]
+fn what_another_topic_passed_here_is_quoted_as_dotoris_not_the_owners() {
+    assert_eq!(
+        quote_of(&traffic("topic", "topic:개발", "배포해 줘")).map(|quote| quote.by),
+        Some(SpeakerForm::Dotori)
+    );
+}
+
+#[test]
+fn a_line_shown_here_of_another_topic_is_quoted_with_that_topic() {
+    let from = |line: ToWindow| ToWindow::From {
+        topic: String::from("t1"),
+        name: String::from("개발"),
+        line: Box::new(line),
+    };
+    let quote = |text: &str, at: i64| {
+        Some(QuoteForm::new(SpeakerForm::Dotori, text, at).from_place("topic", "reply:t1"))
+    };
+    assert_eq!(quote_of(&from(reply("고쳤어요", 6))), quote("고쳤어요", 6));
+    assert_eq!(
+        quote_of(&from(traffic("topic", "dotori", "다 됐어요"))),
+        quote("다 됐어요", 7)
+    );
+    assert_eq!(quote_of(&from(ToWindow::Retried)), None);
+}
+
+#[test]
+fn a_quote_kept_before_it_said_where_still_finds_its_line() {
+    let lines = vec![traffic("slack", "dotori", "hi")];
+    let kept = QuoteForm::new(SpeakerForm::Dotori, "hi", 7);
+    assert_eq!(quoted_line(&lines, &kept), Some(0));
 }
 
 #[test]

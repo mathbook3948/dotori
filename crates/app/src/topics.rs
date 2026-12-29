@@ -609,6 +609,14 @@ pub(crate) fn is_reply_place(place: &str) -> bool {
     matches!(TopicPlace::parse(place), Some(TopicPlace::Reply { .. }))
 }
 
+/// The place of what the topic `id` answers in another conversation.
+pub(crate) fn reply_place(id: &str) -> String {
+    TopicPlace::Reply {
+        from: Some(id.to_owned()),
+    }
+    .encode()
+}
+
 /// The display label carried in a `topic` channel sender name, stripping the `topic:` tag.
 pub(crate) fn sender_label(who: &str) -> Option<&str> {
     who.strip_prefix(SENDER_PREFIX)

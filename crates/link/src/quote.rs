@@ -4,19 +4,32 @@
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use dotori_core::id::ChannelId;
+use dotori_core::message::Address;
+use dotori_core::message::Place;
 use dotori_core::message::Quote;
 use dotori_core::message::Speaker;
 use serde::Deserialize;
 use serde::Serialize;
 
 /// The earlier message the owner answers: who said it, its first words, and `at`, when it was
-/// shown in milliseconds since the Unix epoch, or 0 when that is not known.
+/// shown in milliseconds since the Unix epoch, or 0 when that is not known. `said_in` is where it
+/// was said, when that is not the conversation that answers it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct QuoteForm {
     pub by: SpeakerForm,
     pub text: String,
     #[serde(default)]
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_in: Option<SaidInForm>,
+}
+
+/// The channel and place a quoted message was said in, as the model is told of a message there.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SaidInForm {
+    pub channel: String,
+    pub place: String,
 }
 
 /// Who said a quoted message.
@@ -40,6 +53,10 @@ impl QuoteForm {
                 .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
                 .and_then(|since| i64::try_from(since.as_millis()).ok())
                 .unwrap_or(0),
+            said_in: quote.address().map(|address| SaidInForm {
+                channel: address.channel.as_str().to_owned(),
+                place: address.place.as_str().to_owned(),
+            }),
         }
     }
 
@@ -56,6 +73,12 @@ impl QuoteForm {
             &self.text,
             at,
         )
+        .said_in(self.said_in.and_then(|said_in| {
+            Some(Address {
+                channel: ChannelId::parse(&said_in.channel).ok()?,
+                place: Place::new(said_in.place),
+            })
+        }))
     }
 
     /// The quote of the message `by` said, `text`, shown at `at`, with only its first words kept.
@@ -65,9 +88,28 @@ impl QuoteForm {
                 by,
                 text: text.to_owned(),
                 at,
+                said_in: None,
             }
             .into_quote(),
         )
+    }
+
+    /// The same quote of a message said at `place` of `channel`.
+    #[must_use]
+    pub fn from_place(self, channel: &str, place: &str) -> Self {
+        Self {
+            said_in: Some(SaidInForm {
+                channel: channel.to_owned(),
+                place: place.to_owned(),
+            }),
+            ..self
+        }
+    }
+
+    /// Whether both quote the same message. A quote kept by an earlier dotori does not say where
+    /// its message was said.
+    pub fn quotes_same(&self, other: &Self) -> bool {
+        (self.by, &self.text, self.at) == (other.by, &other.text, other.at)
     }
 }
 
