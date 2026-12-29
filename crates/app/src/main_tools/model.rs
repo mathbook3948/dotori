@@ -13,6 +13,7 @@ use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
 
+use crate::answer_place;
 use crate::answers;
 use crate::desktop::Heed;
 use crate::extraction::Activity;
@@ -38,7 +39,7 @@ fn joined(parts: [Option<String>; 3]) -> Option<String> {
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
 /// instructions and topics after the system prompt, attaches related memory to each message, says
 /// of each topic's answer whether the owner has read it, reads routines in the owner's time zone,
-/// and tells extraction when it works.
+/// sends a channel's answer to the one who asked, and tells extraction when it works.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
     pub(crate) turn: Arc<OwnerTurn>,
@@ -95,6 +96,9 @@ impl Model for MainModel {
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
+                if let Some(conversation) = &conversation {
+                    answer_place::settle(conversation, &mut reply.actions);
+                }
                 self.judge.acts(topic.as_deref(), &reply.actions);
                 self.own_work
                     .acts(topic.as_deref(), made, &reply.actions, self.fleet.any());

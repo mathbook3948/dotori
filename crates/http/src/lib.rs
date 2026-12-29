@@ -9,6 +9,7 @@ use reqwest::ClientBuilder;
 use reqwest::redirect::Policy;
 
 pub use address::WebAddress;
+pub use address::WebPage;
 
 /// A client for requests that may carry a credential. A redirect comes back as the answer
 /// instead of being followed.

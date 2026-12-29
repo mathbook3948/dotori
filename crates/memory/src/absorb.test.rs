@@ -647,3 +647,125 @@ async fn a_fact_said_again_after_its_day_passed_is_kept_as_a_new_one() {
     memory.end_passed_facts(now_ms()).await.expect("swept");
     assert_eq!(memory.overview().expect("counted").live_facts, 1);
 }
+
+#[tokio::test]
+async fn a_fact_not_worth_keeping_ends_until_the_owner_brings_it_back() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("파일 이름은 바꿨어"))],
+    );
+    let memory = memory(config);
+    let done = memory
+        .add_fact(fact("파일 이름을 바꿨다", "r0001"))
+        .await
+        .expect("added");
+    let lapsing = Tidying {
+        lapses: vec![done.clone()],
+        ..Tidying::default()
+    };
+    memory
+        .tidy_facts(1, vec![done.clone()], lapsing.clone())
+        .await
+        .expect("tidied");
+    let ended = memory.fact_detail(&done).expect("read").expect("there");
+    assert!(ended.passed && ended.fact.valid_to_ms.is_some());
+
+    assert!(memory.split_fact(&done).expect("brought back"));
+    memory
+        .tidy_facts(2, vec![done.clone()], lapsing)
+        .await
+        .expect("tidied");
+    let kept = memory.fact_detail(&done).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None, "the owner kept it");
+}
+
+#[tokio::test]
+async fn a_fact_the_owner_asked_to_remember_never_lapses() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("공구는 창고에 있어"))],
+    );
+    let memory = memory(config);
+    let told = memory
+        .add_fact(NewFact {
+            source: FactSource::Told,
+            ..fact("공구는 창고에 있다", "r0001")
+        })
+        .await
+        .expect("added");
+    let found = memory
+        .add_fact(fact("공구는 집 뒤 창고에 있다", "r0001"))
+        .await
+        .expect("added");
+    memory
+        .tidy_facts(
+            1,
+            vec![told.clone()],
+            Tidying {
+                lapses: vec![told.clone()],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+    let kept = memory.fact_detail(&told).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None);
+
+    memory
+        .tidy_facts(
+            1,
+            vec![found.clone()],
+            Tidying {
+                merges: vec![(found.clone(), vec![told])],
+                lapses: vec![found.clone()],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+    let kept = memory.fact_detail(&found).expect("read").expect("there");
+    assert_eq!(kept.fact.valid_to_ms, None, "it holds what the owner told");
+}
+
+#[tokio::test]
+async fn a_round_that_finds_most_facts_not_worth_keeping_ends_only_a_few() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("이것저것 말했어"))],
+    );
+    let memory = memory(config);
+    let mut ids = Vec::new();
+    for n in 0..12 {
+        ids.push(
+            memory
+                .add_fact(fact(&format!("{n}번째 화분은 창가에 둔다"), "r0001"))
+                .await
+                .expect("added"),
+        );
+    }
+    let holding = || {
+        ids.iter()
+            .filter(|id| {
+                let detail = memory.fact_detail(id).expect("read").expect("there");
+                detail.fact.valid_to_ms.is_none()
+            })
+            .count()
+    };
+    for id in &ids {
+        memory
+            .tidy_facts(
+                1,
+                vec![id.clone()],
+                Tidying {
+                    lapses: vec![id.clone()],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("tidied");
+    }
+    assert_eq!(holding(), 8, "a third of the twelve ended");
+}

@@ -8,6 +8,7 @@ export type Piece = {
   readonly bold: boolean;
   readonly italic: boolean;
   readonly strike: boolean;
+  readonly link: string | null;
 };
 
 export type Part =
@@ -20,6 +21,7 @@ export type Part =
       readonly id: string;
       readonly kind: "code";
       readonly text: string;
+      readonly link: string | null;
       readonly opens: boolean;
       readonly closes: boolean;
     };
@@ -87,7 +89,13 @@ function pieceOf(run: Run, id: string, bold: boolean): Piece {
     bold: bold || run.bold,
     italic: run.italic,
     strike: run.strike,
+    link: run.link,
   };
+}
+
+function throughLink(before: Word | undefined, after: Word): string | null {
+  const link = before?.at(-1)?.link ?? null;
+  return link === (after[0]?.link ?? null) ? link : null;
 }
 
 function piecesOf(words: readonly Word[], id: string, bold: boolean): Piece[] {
@@ -102,6 +110,7 @@ function piecesOf(words: readonly Word[], id: string, bold: boolean): Piece[] {
             bold: false,
             italic: false,
             strike: false,
+            link: throughLink(words[at - 1], word),
           },
           ...runs,
         ];
@@ -112,12 +121,13 @@ function stretchesOf(code: string): readonly string[] {
   return (code.match(CODE_STRETCH) ?? []).filter((stretch) => stretch !== "");
 }
 
-function codeParts(code: string, id: string): Part[] {
+function codeParts(code: string, link: string | null, id: string): Part[] {
   const stretches = stretchesOf(code);
   return stretches.map((stretch, n) => ({
     id: `${id}.${n}`,
     kind: "code",
     text: stretch.replace(/\s/gu, HELD_SPACE),
+    link,
     opens: n === 0,
     closes: n === stretches.length - 1,
   }));
@@ -146,7 +156,7 @@ function unitOf(id: string, parts: readonly Part[], spaced: boolean): Unit {
 function unitsOf(word: Word, id: string, bold: boolean, last: boolean): Unit[] {
   const parts = word.flatMap((run, n): Part[] =>
     run.code
-      ? codeParts(run.text, `${id}.${n}`)
+      ? codeParts(run.text, run.link, `${id}.${n}`)
       : [
           {
             id: `${id}.${n}`,
@@ -203,6 +213,49 @@ function rowOf(
       written: writtenOf(cells[n] ?? [], `${id}.${n}`, head),
     })),
   };
+}
+
+function typedPiece(text: string, link: string | null, at: number): Piece[] {
+  return text === ""
+    ? []
+    : [
+        {
+          id: String(at),
+          text: keptTogether(text),
+          bold: false,
+          italic: false,
+          strike: false,
+          link,
+        },
+      ];
+}
+
+export function typedOf(text: string, blocks: readonly Block[]): Piece[] {
+  const links = blocks.flatMap((block) =>
+    block.kind === "line"
+      ? block.words.flatMap((word) => word.flatMap((run) => run.link ?? []))
+      : [],
+  );
+  const { pieces, from } = links.reduce<{
+    readonly pieces: readonly Piece[];
+    readonly from: number;
+  }>(
+    ({ pieces, from }, link) => {
+      const at = text.indexOf(link, from);
+      return at < 0
+        ? { pieces, from }
+        : {
+            pieces: [
+              ...pieces,
+              ...typedPiece(text.slice(from, at), null, from),
+              ...typedPiece(link, link, at),
+            ],
+            from: at + link.length,
+          };
+    },
+    { pieces: [], from: 0 },
+  );
+  return [...pieces, ...typedPiece(text.slice(from), null, from)];
 }
 
 const WIDE_LETTER =

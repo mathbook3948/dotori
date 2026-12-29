@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use dotori_link::window::ToWindow;
+use gpui::App;
 use gpui::ClickEvent;
 use gpui::Context;
 use gpui::FontWeight;
@@ -189,7 +190,7 @@ impl ChatView {
         };
     }
 
-    pub(super) fn step_follow(&mut self, now: Instant) -> bool {
+    pub(super) fn step_follow(&mut self, now: Instant, cx: &App) -> bool {
         if self.earlier.is_some() {
             return false;
         }
@@ -202,6 +203,7 @@ impl ChatView {
                 if self.scroll.laid_out()
                     && !self.wheel.gliding()
                     && self.jump.is_none()
+                    && !self.long_open.moving(cx)
                     && self.below() <= px(0.5)
                 {
                     self.follow = Follow::Kept;

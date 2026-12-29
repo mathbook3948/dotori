@@ -96,7 +96,7 @@ enum Answer {
 type Face = (String, Vec<(String, String)>, Vec<String>);
 
 fn call_face(id: u64, tool: &str, input: &str) -> (Face, Vec<(Button, Answer)>) {
-    let face = asked::face(tool, input);
+    let face = asked::short_face(tool, input);
     let (notes, choices) = if face.answerable {
         (
             Vec::new(),

@@ -16,7 +16,13 @@ use crate::main_tools::MAX_LENGTH;
 
 /// The way facts are written now. Raise it when the way changes, and extraction writes every
 /// older fact again.
-pub(crate) const STYLE: i64 = 1;
+pub(crate) const STYLE: i64 = 2;
+const OWNER_UNNAMED: i64 = 1;
+const LEADS: [&str; 6] = ["in", "at", "on", "for", "of", "the"];
+const PARTICLES: [&str; 16] = [
+    "", "의", "에", "에서", "은", "는", "이", "가", "을", "를", "와", "과", "로", "으로", "에게",
+    "한테",
+];
 
 macro_rules! owner_unnamed {
     () => {
@@ -27,6 +33,33 @@ macro_rules! owner_unnamed {
     };
 }
 pub(crate) use owner_unnamed;
+
+macro_rules! reads_alone {
+    () => {
+        "A fact reads alone, without the conversation or any other fact: its sentence names the \
+         person, place, thing or work it is about, such as which contest an entry is for or which \
+         shop a rule holds in."
+    };
+}
+pub(crate) use reads_alone;
+
+/// The scope of a fact memory keeps, among [`SCOPES`].
+pub(crate) const KEPT_SCOPE: &str = "life";
+/// What a fact may be for. Extraction keeps only those of [`KEPT_SCOPE`], and tidying ends the
+/// others it finds among the facts extraction kept before.
+pub(crate) const SCOPES: [&str; 3] = [KEPT_SCOPE, "task", "dotori"];
+
+macro_rules! scope_meaning {
+    () => {
+        "`life` for what still tells something about the owner or their life once the work talked \
+         about is over, and for plans they have for a day; `task` for what matters only to one \
+         piece of work, as it goes on or as its history, such as which mails to clear now, what \
+         was done, tried, fixed or decided against along the way, or a count from that day; \
+         `dotori` for how dotori should talk or work, such as its tone, what to call the owner, \
+         or when and where to send a briefing, which instructions and routines keep"
+    };
+}
+pub(crate) use scope_meaning;
 
 pub(crate) const TOOL: &str = "edit_facts";
 pub(crate) const AT_ONCE: u64 = 20;
@@ -47,10 +80,14 @@ The way
 - ",
     owner_unnamed!(),
     "
+- ",
+    reads_alone!(),
+    "
 
 How to write
-- Keep the fact's language, meaning, dates and every other word as they are. Change only how \
-     it names the owner.
+- Keep the fact's language, meaning, dates, numbers and every other word as they are. Change \
+     only how it names the owner, and add only a name it lacks, taken from its about and \
+     mentions lists.
 - `unlinked`: the names in the fact's about and mentions lists that are the owner.
 - Leave out a fact that already follows the way."
 );
@@ -121,8 +158,10 @@ struct Item {
     unlinked: Vec<String>,
 }
 
-/// The facts the model wrote again. An item that names no fact shown or has no text is
-/// dropped, and its fact stays as it is.
+/// The facts the model wrote again. An item that names no fact shown, has no text or loses a
+/// number is dropped, and its fact stays as it is. So does a fact that already left the owner
+/// unnamed, unless the new text is the old one, word for word, with only names it is linked to
+/// put in, each with at most a plain particle after it or a word such as "for the" before it.
 pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's reworded facts do not read: {error}"))?;
@@ -142,6 +181,11 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
         if text.is_empty() || text.chars().count() > MAX_LENGTH {
             continue;
         }
+        if !keeps_numbers(&old.fact.text, &text)
+            || (old.style >= OWNER_UNNAMED && !only_adds_names(old, &text))
+        {
+            continue;
+        }
         let unlinked = item
             .unlinked
             .iter()
@@ -150,6 +194,7 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
             .collect();
         reworded.entry(old.fact.id.clone()).or_insert(Reworded {
             id: old.fact.id.clone(),
+            was: old.fact.text.clone(),
             text,
             unlinked,
         });
@@ -157,6 +202,40 @@ pub(crate) fn decide(answer: &str, old: &[OldFact]) -> Result<Vec<Reworded>, Str
     let mut reworded: Vec<Reworded> = reworded.into_values().collect();
     reworded.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(reworded)
+}
+
+fn keeps_numbers(old: &str, new: &str) -> bool {
+    let numbers = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_ascii_digit())
+            .filter(|number| !number.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let kept = numbers(new);
+    numbers(old).iter().all(|number| kept.contains(number))
+}
+
+fn only_adds_names(old: &OldFact, new: &str) -> bool {
+    let mut kept = old.fact.text.split_whitespace().peekable();
+    let mut added: Vec<Vec<&str>> = vec![Vec::new()];
+    for word in new.split_whitespace() {
+        if kept.next_if_eq(&word).is_some() {
+            added.push(Vec::new());
+        } else if let Some(run) = added.last_mut() {
+            run.push(word);
+        }
+    }
+    added.retain(|run| !run.is_empty());
+    kept.next().is_none()
+        && !added.is_empty()
+        && added.iter().all(|run| {
+            let lead = run.iter().take_while(|word| LEADS.contains(word)).count();
+            let run = run[lead..].join(" ");
+            old.fact.about.iter().chain(&old.mentions).any(|name| {
+                run.strip_prefix(name.as_str())
+                    .is_some_and(|after| PARTICLES.contains(&after))
+            })
+        })
 }
 
 #[cfg(test)]

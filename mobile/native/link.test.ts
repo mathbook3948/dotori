@@ -9,12 +9,22 @@ import {
   openNotice,
   openWords,
   sealWords,
+  typed,
 } from "../ffi/index";
 import { PC } from "../ffi/pc";
 import { blocksOf } from "../src/link/blocks";
 import type { KnownPc, Line, Link, LinkEvent } from "../src/link/link";
 import { rustPairing, type RustCalls } from "../src/link/rust";
-import { SAMPLE_BLOCKS, SAMPLE_TEXT } from "../src/link/sample";
+import {
+  SAMPLE_BLOCKS,
+  SAMPLE_CODE_BLOCKS,
+  SAMPLE_CODE_TEXT,
+  SAMPLE_LINK_BLOCKS,
+  SAMPLE_LINK_PAGE,
+  SAMPLE_LINK_TEXT,
+  SAMPLE_TEXT,
+  sampleTyped,
+} from "../src/link/sample";
 import { memoryDrawer } from "../src/link/shelf";
 import { memoryVault } from "../src/link/vault";
 import { quoteOf } from "../src/chat/quote";
@@ -29,6 +39,7 @@ const CALLS: RustCalls = {
   join,
   open,
   blocks,
+  typed,
   newSeal,
   sealWords,
   openWords,
@@ -213,6 +224,10 @@ test(
 
 test("the web build's sample reply has the blocks Rust reads from it", () => {
   expect(blocksOf(blocks(SAMPLE_TEXT))).toEqual([...SAMPLE_BLOCKS]);
+  expect(blocksOf(blocks(SAMPLE_CODE_TEXT))).toEqual([...SAMPLE_CODE_BLOCKS]);
+  expect(blocksOf(blocks(SAMPLE_LINK_TEXT))).toEqual([...SAMPLE_LINK_BLOCKS]);
+  const typing = `**봐** ${SAMPLE_LINK_PAGE}\n끝`;
+  expect(blocksOf(typed(typing))).toEqual(sampleTyped(typing));
 });
 
 test("a notice another implementation sealed opens through the phone's Rust", () => {

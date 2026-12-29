@@ -198,6 +198,7 @@ pub(crate) struct ChatView {
     unfolded: HashMap<u64, Instant>,
     jobs: HashMap<String, JobNow>,
     jobs_open: Folding<()>,
+    long_open: Folding<()>,
     jobs_stopping: HashSet<String>,
     ticking: Option<Task<()>>,
     failed_elsewhere: HashMap<String, usize>,
@@ -639,7 +640,7 @@ impl Render for ChatView {
         let now = now(cx);
         self.entered
             .retain(|_, at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
-        let following = self.step_follow(now);
+        let following = self.step_follow(now, cx);
         let jumping = self.step_jump(now);
         self.keep_ticking(cx);
         let unfolding = self
@@ -648,6 +649,7 @@ impl Render for ChatView {
             .chain(self.failure_open.as_ref().map(|(_, at)| at))
             .any(|at| MESSAGE_ENTER.moving(now.saturating_duration_since(*at)));
         self.jobs_open.settle(window, cx);
+        self.long_open.settle(window, cx);
         if following || jumping || unfolding || !self.entered.is_empty() {
             window.request_animation_frame();
         }
@@ -976,6 +978,7 @@ mod tool_lines;
 mod topic_drag;
 mod topic_menu;
 mod transcript;
+mod unfold;
 mod watch;
 
 #[cfg(test)]

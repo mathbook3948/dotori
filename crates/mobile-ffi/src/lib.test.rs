@@ -220,7 +220,7 @@ fn a_reply_crosses_as_the_blocks_a_window_draws() {
         "# Plan\n\n- **one** *two* ~~three~~ `a`\n\n```\nx\n```\n| A | B |\n|:-|-:|\n| 1 | 2 |",
     )))
     .expect("json");
-    let run = |text: &str, bold: bool, italic: bool, strike: bool, code: bool| json!({ "text": text, "bold": bold, "italic": italic, "strike": strike, "code": code });
+    let run = |text: &str, bold: bool, italic: bool, strike: bool, code: bool| json!({ "text": text, "bold": bold, "italic": italic, "strike": strike, "code": code, "link": null });
     assert_eq!(
         read,
         json!([
@@ -246,6 +246,29 @@ fn a_reply_crosses_as_the_blocks_a_window_draws() {
                 "rows": [[[[run("1", false, false, false, false)]], [[run("2", false, false, false, false)]]]],
             },
         ])
+    );
+}
+
+#[test]
+fn a_link_crosses_with_the_page_it_leads_to() {
+    let links = |read: String| -> Vec<Value> {
+        let read: Value = serde_json::from_str(&read).expect("json");
+        read[0]["words"]
+            .as_array()
+            .expect("words")
+            .iter()
+            .map(|word| json!([word[0]["text"], word[0]["link"]]))
+            .collect()
+    };
+    let page = "https://example.com";
+    let text = "[Menu](https://example.com) **https://example.com**";
+    assert_eq!(
+        links(blocks(String::from(text))),
+        [json!(["Menu", page]), json!([page, page])]
+    );
+    assert_eq!(
+        links(typed(String::from("**a** https://example.com"))),
+        [json!(["**a**", null]), json!([page, page])]
     );
 }
 

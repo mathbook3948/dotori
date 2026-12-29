@@ -18,6 +18,7 @@ mod icons;
 mod input;
 mod kept;
 mod line;
+mod long;
 mod memory;
 mod modal;
 mod motion;

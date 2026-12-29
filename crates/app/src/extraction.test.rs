@@ -1025,12 +1025,12 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     let mut setup = Setup::new();
     let said = setup.owner("내 강아지 이름은 보리야").await;
     let mut ids = Vec::new();
-    for n in 0..4 {
+    for name in ["보리", "콩이", "두부", "호두"] {
         ids.push(
             setup
                 .memory
                 .add_fact(NewFact {
-                    text: format!("주인의 강아지 {n}"),
+                    text: format!("주인의 강아지 {name}"),
                     valid_from_ms: 0,
                     source: FactSource::Told,
                     about: Vec::new(),
@@ -1044,7 +1044,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     }
     ids.sort();
     let model = Scripted::new(|request| {
-        Ok(if request.input.contains("주인의 강아지 0") {
+        Ok(if request.input.contains("주인의 강아지 보리") {
             String::from("not json")
         } else {
             let shown = request.input.matches("<fact id=").count();
@@ -1056,7 +1056,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
     });
     let extraction = setup.extraction(&model);
     let first = setup.memory.facts(&ids[..1]).expect("read")[0].text.clone();
-    assert_eq!(first, "주인의 강아지 0");
+    assert_eq!(first, "주인의 강아지 보리");
 
     for _ in 0..4 {
         assert!(extraction.reword().await.is_err());
@@ -1078,7 +1078,7 @@ async fn rewording_that_keeps_failing_narrows_until_only_its_first_fact_is_left_
         .into_iter()
         .map(|fact| fact.text)
         .collect();
-    assert_eq!(texts, ["주인의 강아지 0", "강아지", "강아지", "강아지"]);
+    assert_eq!(texts, ["주인의 강아지 보리", "강아지", "강아지", "강아지"]);
     assert!(!extraction.reword().await.expect("done"));
 }
 
@@ -1477,6 +1477,42 @@ async fn a_plan_tidying_dated_ends_once_its_day_passed() {
         .expect("there");
     assert!(passed.passed);
     assert!(passed.fact.valid_to_ms.is_some());
+}
+
+#[tokio::test]
+async fn tidying_ends_a_fact_kept_before_that_is_only_about_one_piece_of_work() {
+    let mut setup = Setup::new();
+    let said = setup.owner("로고 후보 세 개는 접고 다시 찾자").await;
+    let done = setup
+        .memory
+        .add_fact(NewFact {
+            text: String::from("로고 후보 세 개는 접었다"),
+            valid_from_ms: 1_000,
+            source: FactSource::Extracted,
+            about: Vec::new(),
+            mentions: Vec::new(),
+            evidence: vec![said],
+            style: fact_style::STYLE,
+        })
+        .await
+        .expect("added");
+    let model = Scripted::new(|request| {
+        Ok(if request.tool.name.as_str() == tidy::TOOL {
+            json!({ "merges": [], "changes": [], "passes": [], "scope": "task" }).to_string()
+        } else {
+            nothing(request).to_string()
+        })
+    });
+    let extraction = setup.extraction(&model);
+
+    while extraction.step().await.expect("stepped") {}
+
+    let ended = setup
+        .memory
+        .fact_detail(&done)
+        .expect("read")
+        .expect("there");
+    assert!(ended.passed && ended.fact.valid_to_ms.is_some());
 }
 
 #[tokio::test]

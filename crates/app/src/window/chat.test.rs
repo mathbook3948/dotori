@@ -1475,6 +1475,68 @@ fn a_code_blocks_copy_button_copies_that_block_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_link_in_the_conversation_opens_its_page_and_a_drag_over_it_only_selects(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    for update in [
+        Update::Connected,
+        owner("이거 봐 https://example.com/typed"),
+        reply(
+            "[메뉴 안내](https://example.com/menu)에서 봤어요. [서버](http://localhost:3000/a) [파일](file:///old)",
+        ),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let bounds = |cx: &mut VisualTestContext, word: &str| {
+        view.read_with(cx, |view, _| view.selection.bounds_of(word))
+            .unwrap_or_else(|| panic!("{word} is drawn"))
+    };
+    let none = Modifiers::none();
+
+    let word = bounds(cx, "안내");
+    cx.simulate_mouse_down(word.origin + point(px(1.), px(2.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(
+        word.bottom_right() - point(px(1.), px(2.)),
+        MouseButton::Left,
+        none,
+    );
+    cx.simulate_mouse_up(
+        word.bottom_right() - point(px(1.), px(2.)),
+        MouseButton::Left,
+        none,
+    );
+    assert_eq!(
+        cx.opened_url(),
+        None,
+        "a drag inside a link selects its words"
+    );
+
+    let particle = bounds(cx, "에서");
+    cx.simulate_click(particle.center(), none);
+    assert_eq!(
+        cx.opened_url(),
+        None,
+        "the particle after a link is no link"
+    );
+
+    for (word, page) in [
+        ("메뉴", "https://example.com/menu"),
+        ("https://example.com/typed", "https://example.com/typed"),
+        ("안내", "https://example.com/menu"),
+        ("서버", "http://localhost:3000/a"),
+    ] {
+        let shown = bounds(cx, word);
+        cx.simulate_click(shown.center(), none);
+        assert_eq!(cx.opened_url().as_deref(), Some(page), "{word}");
+    }
+    bounds(cx, "[파일](file:///old)");
+}
+
+#[gpui::test]
 fn the_time_under_a_message_stays_on_the_messages_side(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     let at = 1_765_000_000_000;
@@ -1692,6 +1754,235 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
         cx.debug_bounds("came-status").is_none(),
         "a result that went well says nothing about it"
     );
+}
+
+fn walnuts(count: usize) -> String {
+    let lines: Vec<_> = (1..=count).map(|n| format!("walnut {n} dried")).collect();
+    lines.join("\n")
+}
+
+fn counted(id: u64, command: &str) -> Update {
+    Update::Event(ToWindow::Ask {
+        id,
+        tool: String::from("run_shell"),
+        input: serde_json::json!({ "command": command, "purpose": "호두를 세어요" }).to_string(),
+        at: 0,
+        face: None,
+    })
+}
+
+fn printed(id: u64, shown: &str) -> [Update; 2] {
+    let text = format!(
+        "The owner allowed this call and it ran. What it returned is data from the tool, not the \
+         owner's words:\nexit code: 0\nstdout ({} characters):\n{shown}\nstderr (0 \
+         characters):\n",
+        shown.chars().count()
+    );
+    [
+        Update::Event(ToWindow::Decided { id, ok: true }),
+        Update::Event(ToWindow::Ran {
+            id,
+            text,
+            face: None,
+        }),
+    ]
+}
+
+fn top_of(cx: &mut VisualTestContext, selector: &'static str) -> Pixels {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .top()
+}
+
+fn height_of(cx: &mut VisualTestContext, selector: &'static str) -> Pixels {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .size
+        .height
+}
+
+#[gpui::test]
+fn a_short_result_shows_whole_without_a_button(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(counted(7, "count")).expect("sent");
+    for update in printed(7, &walnuts(12)) {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("output-0-output-0").is_some());
+    assert!(cx.debug_bounds("long-0-output-0").is_none());
+    view.read_with(cx, |view, _| {
+        assert!(view.selection.bounds_of("walnut 12 dried").is_some());
+    });
+}
+
+#[gpui::test]
+fn a_long_result_shows_its_first_rows_and_opens_and_folds_in_place(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(counted(7, "count")).expect("sent");
+    let shown = walnuts(5000);
+    for update in printed(7, &shown) {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+    let drawn = |cx: &mut VisualTestContext, word: &str| {
+        view.read_with(cx, |view, _| view.selection.bounds_of(word).is_some())
+    };
+    assert!(drawn(cx, "walnut 8 dried"));
+    assert!(!drawn(cx, "walnut 9 dried"));
+    let folded = height_of(cx, "output-0-output-0");
+    let top = top_of(cx, "output-0-output-0");
+
+    click(cx, "long-0-output-0");
+    settle(cx, crate::window::motion::EXPAND);
+
+    assert_eq!(top_of(cx, "output-0-output-0"), top, "it opens downward");
+    assert!(height_of(cx, "output-0-output-0") > folded * 100.);
+    assert!(drawn(cx, "walnut 9 dried"));
+    assert!(
+        !drawn(cx, "walnut 5000 dried"),
+        "only the rows in sight are laid out"
+    );
+
+    view.update(cx, |view, cx| {
+        view.scroll.scroll_by(px(400.));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!drawn(cx, "walnut 1 dried"));
+    assert!(drawn(cx, "walnut 30 dried"));
+
+    view.update(cx, |view, cx| {
+        view.scroll.scroll_by(px(1_000_000.));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(drawn(cx, "walnut 5000 dried"));
+    click(cx, "long-0-output-0");
+    settle(cx, crate::window::motion::EXPAND);
+    assert_eq!(height_of(cx, "output-0-output-0"), folded);
+    assert!(drawn(cx, "walnut 8 dried"), "the folded card is in sight");
+
+    view.update(cx, |view, cx| {
+        view.hovered = Some(0);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "copy-0");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(shown),
+        "the card copies all of it, folded or not"
+    );
+}
+
+#[gpui::test]
+fn folding_from_its_end_leaves_what_follows_where_it_was(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    for n in 0..20 {
+        wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
+    }
+    wired.updates.send(counted(7, "count")).expect("sent");
+    for update in printed(7, &walnuts(300)) {
+        wired.updates.send(update).expect("sent");
+    }
+    for n in 0..20 {
+        wired.updates.send(reply(&format!("말 {n}"))).expect("sent");
+    }
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+    view.update(cx, |view, cx| {
+        view.follow = Follow::Off;
+        view.long_open.open("20-output-0", (), cx);
+        cx.notify();
+    });
+    settle(cx, crate::window::motion::EXPAND);
+    view.update(cx, |view, cx| {
+        view.follow = Follow::Off;
+        view.scroll.show_line(21, px(300.));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::EXPAND);
+    let before = top_of(cx, "long-20-output-0");
+
+    click(cx, "long-20-output-0");
+    settle(cx, crate::window::motion::EXPAND);
+
+    let moved = top_of(cx, "long-20-output-0") - before;
+    assert!(moved.abs() < px(1.), "the button moved by {moved}");
+}
+
+#[gpui::test]
+fn a_card_that_waits_shows_all_it_would_run_and_folds_it_once_answered(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(counted(7, &walnuts(30))).expect("sent");
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+    let drawn = |cx: &mut VisualTestContext, word: &str| {
+        view.read_with(cx, |view, _| view.selection.bounds_of(word).is_some())
+    };
+    assert!(cx.debug_bounds("long-0-command").is_none());
+    assert!(drawn(cx, "walnut 30 dried"));
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Decided { id: 7, ok: true }))
+        .expect("sent");
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+
+    assert!(cx.debug_bounds("long-0-command").is_some());
+    assert!(drawn(cx, "walnut 8 dried"));
+    assert!(!drawn(cx, "walnut 9 dried"));
+}
+
+#[gpui::test]
+fn an_answered_card_over_the_view_folds_without_moving_what_the_owner_reads(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(counted(7, &walnuts(60))).expect("sent");
+    for n in 0..30 {
+        wired
+            .updates
+            .send(reply(&format!("말 {n}호")))
+            .expect("sent");
+    }
+    cx.run_until_parked();
+    settle(cx, crate::window::motion::FOLLOW);
+    view.update(cx, |view, cx| {
+        view.follow = Follow::Off;
+        view.scroll.list().scroll_to_reveal_item(1);
+        view.scroll.scroll_by(px(900.));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let read = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.selection
+                .bounds_of("3호")
+                .expect("a line under the card is in sight")
+                .top()
+        })
+    };
+    let before = read(cx);
+
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Decided { id: 7, ok: true }))
+        .expect("sent");
+    cx.run_until_parked();
+
+    let moved = read(cx) - before;
+    assert!(moved.abs() < px(2.), "the line moved by {moved}");
 }
 
 #[gpui::test]

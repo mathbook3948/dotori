@@ -9,6 +9,7 @@ import {
   open,
   openWords,
   sealWords,
+  typed,
 } from "dotori-link";
 import { FAKE_PC, fakePairing, type FakePc } from "./fake";
 import { fileDrawer } from "./files";
@@ -114,7 +115,7 @@ if (sampling) {
 export const pairing =
   sample === null
     ? rustPairing(
-        { newDevice, join, open, blocks, newSeal, sealWords, openWords },
+        { newDevice, join, open, blocks, typed, newSeal, sealWords, openWords },
         secureVault,
         fileDrawer,
         deviceName ?? modelName ?? "Phone",

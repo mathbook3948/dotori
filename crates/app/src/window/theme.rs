@@ -21,6 +21,7 @@ pub(crate) struct Theme {
     pub(crate) selection: Rgba,
     pub(crate) owner: Rgba,
     pub(crate) on_owner: Rgba,
+    pub(crate) link: Rgba,
     pub(crate) ok: Rgba,
     pub(crate) ok_soft: Rgba,
     pub(crate) warn: Rgba,
