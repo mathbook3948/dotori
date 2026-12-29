@@ -21,6 +21,7 @@ compile_error!("only a Linux server runs dotori without its windows");
 
 mod about;
 mod accounts;
+mod answer_place;
 mod asked;
 #[cfg(feature = "window")]
 mod autostart;
