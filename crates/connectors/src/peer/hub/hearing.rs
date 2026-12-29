@@ -175,13 +175,10 @@ impl Hub {
             .map(|(key, by)| {
                 let number = match lines.get(&key) {
                     Some(id) if by == key => *id,
-                    _ => reached
-                        .get(&key)
-                        .filter(|way| way.by == by && !lines.contains_key(&key))
-                        .map_or_else(
-                            || self.next.fetch_add(1, Ordering::SeqCst),
-                            |way| way.number,
-                        ),
+                    _ => reached.get(&key).filter(|way| way.by == by).map_or_else(
+                        || self.next.fetch_add(1, Ordering::SeqCst),
+                        |way| way.number,
+                    ),
                 };
                 (key, Way { by, number })
             })

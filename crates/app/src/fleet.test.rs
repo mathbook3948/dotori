@@ -112,6 +112,7 @@ fn a_list_another_pc_sent_is_kept_and_a_broken_entry_is_skipped() {
             listed: vec![listed("work-id", "Work")],
             carries: true,
             bound_logins: 0,
+            answers_again: false,
         })
     );
 }
@@ -142,7 +143,9 @@ fn a_pc_that_cannot_carry_the_conversation_says_so_and_one_that_says_nothing_can
     assert_eq!(others["home-pc"].bound_logins, 1);
     assert!(others["old-pc"].carries);
     assert_eq!(others["old-pc"].bound_logins, 0);
+    assert!(!others["old-pc"].answers_again);
     let sent = message(&fleet.own.lock().expect("unpoisoned"));
     assert_eq!(sent["carries"], false);
     assert_eq!(sent["bound_logins"], 2);
+    assert_eq!(sent["answers_again"], true);
 }
