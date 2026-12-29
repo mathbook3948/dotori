@@ -11,6 +11,7 @@
 //! refused run is cancelled again while the kept one works, and a run that starts after that ends
 //! itself in its first step.
 
+use std::io::Write as _;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -287,10 +288,11 @@ fn finish(ticket: &Ticket, standing: Standing) -> Finish {
     }
 }
 
-/// Cancels every unfinished run that `asked_by` started.
+/// Cancels every unfinished run that `asked_by` started for `work`.
 pub fn stop(
     github: &mut impl GitHub,
     repo: &str,
+    work: &str,
     asked_by: &str,
     mut pause: impl FnMut(Duration),
 ) -> Result<(), String> {
@@ -298,9 +300,10 @@ pub fn stop(
         .iter()
         .filter(|run| {
             run["status"] != "completed"
-                && run["display_title"]
-                    .as_str()
-                    .is_some_and(|title| title.split(' ').any(|word| word == asked_by))
+                && run["display_title"].as_str().is_some_and(|title| {
+                    title.starts_with(&format!("{work} on "))
+                        && title.ends_with(&format!(" for {asked_by}"))
+                })
         })
         .filter_map(|run| run["id"].as_u64())
         .collect();
@@ -331,7 +334,7 @@ fn asked_by() -> Result<String, String> {
 }
 
 /// `xtask race <label>...`: does the work the `INPUTS` variable names on the first runner that
-/// comes.
+/// comes, and gives the step the output `run`, the id of the run that did it.
 pub fn run(labels: &[String]) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     if labels.is_empty() {
         return Err("usage: xtask race <label>...".into());
@@ -350,6 +353,13 @@ pub fn run(labels: &[String]) -> Result<Vec<String>, Box<dyn std::error::Error>>
         asked.repo,
         done.run
     );
+    if let Ok(path) = std::env::var("GITHUB_OUTPUT") {
+        let mut outputs = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)?;
+        writeln!(outputs, "run={}", done.run)?;
+    }
     if done.passed {
         println!("::notice::passed on {}: {link}", done.label);
         Ok(Vec::new())
@@ -359,11 +369,13 @@ pub fn run(labels: &[String]) -> Result<Vec<String>, Box<dyn std::error::Error>>
     }
 }
 
-/// `xtask race-stop`: cancels the runs a race of this run left behind.
-pub fn stop_run() -> Result<Vec<String>, Box<dyn std::error::Error>> {
+/// `xtask race-stop <work>`: cancels the runs this run's race for `<work>` left behind.
+pub fn stop_run(work: Option<String>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let work = work.ok_or("usage: xtask race-stop <work>")?;
     stop(
         &mut Gh,
         &variable("GITHUB_REPOSITORY")?,
+        &work,
         &asked_by()?,
         std::thread::sleep,
     )?;
