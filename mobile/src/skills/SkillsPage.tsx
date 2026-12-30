@@ -3,18 +3,18 @@ import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { FlatList, Image, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
-import { PageHead } from "../chat/PageHead";
+import { iconOf, initialOf } from "../entries/filter";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
+import { Page } from "../page/Page";
+import { Failed, WrongFoot } from "../page/Wrong";
 import { tick } from "../feel";
-import type { Hinted, SiteIcon, SkillList, SkillRow } from "../link/link";
+import type { SiteIcon, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { filled, words } from "../words";
-import { iconOf } from "./store";
 import { SKILL } from "./where";
 import { skills } from ".";
 
@@ -26,12 +26,7 @@ export function SkillsPage() {
     skills.snapshot,
   );
   return (
-    <SafeAreaView
-      testID="skills"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
-      <PageHead title={words.skills} />
+    <Page testID="skills" title={words.skills} aboveEdge>
       <Arrived
         value={list}
         render={(arrived) => (
@@ -43,7 +38,7 @@ export function SkillsPage() {
           />
         )}
       />
-    </SafeAreaView>
+    </Page>
   );
 }
 
@@ -66,7 +61,7 @@ function Listed({
         title={list.empty.title}
         hint={list.empty.hint}
       >
-        <Failed failed={list.failed} styles={styles} />
+        <Failed testID="skills-failed" failed={list.failed} />
       </EmptyPart>
     );
   }
@@ -87,41 +82,12 @@ function Listed({
         ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
         style={styles.pageCard}
       />
-      <View style={styles.pageFoot}>
-        {list.broken.map((broken) => (
-          <Broken key={broken.id} broken={broken} styles={styles} />
-        ))}
-        <Failed failed={list.failed} styles={styles} />
-      </View>
-    </View>
-  );
-}
-
-function Broken({
-  broken,
-  styles,
-}: {
-  readonly broken: Hinted;
-  readonly styles: Sheet;
-}) {
-  return (
-    <View testID="skill-broken" style={styles.pageWrong}>
-      <Text style={styles.pageWrongTitle}>{broken.title}</Text>
-      <Text style={styles.pageWrongHint}>{keptTogether(broken.hint)}</Text>
-    </View>
-  );
-}
-
-function Failed({
-  failed,
-  styles,
-}: {
-  readonly failed: string | null;
-  readonly styles: Sheet;
-}) {
-  return failed === null ? null : (
-    <View testID="skills-failed" style={styles.pageWrong}>
-      <Text style={styles.pageWrongTitle}>{keptTogether(failed)}</Text>
+      <WrongFoot
+        broken={list.broken}
+        brokenID="skill-broken"
+        failed={list.failed}
+        failedID="skills-failed"
+      />
     </View>
   );
 }
@@ -221,9 +187,4 @@ export function SiteMark({
       )}
     </View>
   );
-}
-
-function initialOf(site: string): string {
-  const [first] = Array.from(site);
-  return (first ?? "?").toUpperCase();
 }

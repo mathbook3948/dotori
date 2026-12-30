@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import type {} from "../link/link";
 import { quietLink } from "../link/quiet";
 import { holdLines, letGoLine, moveLine, type ScreenState } from "./screen";
 import { asksOwner, browserStore, FRAME_EVERY_MS } from "./store";

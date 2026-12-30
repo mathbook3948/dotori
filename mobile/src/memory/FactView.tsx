@@ -1,17 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
-import { GlassButton } from "../chat/GlassButton";
-import { PageHead } from "../chat/PageHead";
-import { Arrived } from "../page/Arrived";
-import { Confirm } from "../page/Confirm";
-import { EmptyCard } from "../page/Empty";
+import { ItemPage } from "../page/ItemPage";
 import { useListEnd, useHeadRoom } from "../page/end";
-import { lift, tick } from "../feel";
+import { tick } from "../feel";
 import type { Around, FactPage, Heard } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
@@ -23,71 +18,32 @@ export function FactView() {
     id?: string;
     asking?: string;
   }>();
-  return <Fact id={id} initialAsking={asking !== undefined} />;
-}
-
-function Fact({
-  id,
-  initialAsking,
-}: {
-  readonly id: string;
-  readonly initialAsking: boolean;
-}) {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const { facts } = useSyncExternalStore(memory.subscribe, memory.snapshot);
-  const [asking, setAsking] = useState(initialAsking);
-  const router = useRouter();
   const shown = facts[id] ?? null;
-  const page = shown?.page ?? null;
-
-  function ask() {
-    lift();
-    setAsking(true);
-  }
-
-  function forget(fact: string) {
-    memory.forget(fact);
-    router.back();
-  }
 
   return (
-    <SafeAreaView testID="fact-page" edges={["top"]} style={styles.screen}>
-      <PageHead title={words.memory}>
-        {page === null ? null : (
-          <GlassButton
-            testID="fact-forget"
-            label={words.forgetFact}
-            icon="trash-outline"
-            scheme={scheme}
-            onPress={ask}
-          />
-        )}
-      </PageHead>
-      {asking && page !== null ? (
-        <Confirm
-          testID="fact-forget"
-          ask={words.asks.forgetFact}
-          onYes={() => forget(page.id)}
-          onClose={() => setAsking(false)}
-        />
-      ) : null}
-      {shown?.gone === true ? (
-        <EmptyCard testID="fact-gone" said={words.factGone} />
-      ) : (
-        <Arrived
-          value={page}
-          render={(arrived) => (
-            <Opened
-              page={arrived}
-              flat={asking}
-              styles={styles}
-              scheme={scheme}
-            />
-          )}
-        />
+    <ItemPage
+      testID="fact-page"
+      title={words.memory}
+      item={shown?.page ?? null}
+      gone={{
+        testID: "fact-gone",
+        said: words.factGone,
+        now: shown?.gone === true,
+      }}
+      removing={{
+        testID: "fact-forget",
+        label: words.forgetFact,
+        ask: "forgetFact",
+        run: (page) => memory.forget(page.id),
+      }}
+      initialAsking={asking !== undefined}
+      render={(page, flat) => (
+        <Opened page={page} flat={flat} styles={styles} scheme={scheme} />
       )}
-    </SafeAreaView>
+    />
   );
 }
 

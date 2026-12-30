@@ -1,15 +1,14 @@
 import { useRef, useSyncExternalStore } from "react";
 import { FlatList } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ChatLine } from "../chat/ChatLine";
 import { dayName, daysOf } from "../chat/days";
 import { KEEPS_PLACE, sheets } from "../chat/look";
-import { PageHead } from "../chat/PageHead";
 import { chat } from "../chat";
 import type { PastLine } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { useHeadRoom, useListEnd } from "../page/end";
+import { Page } from "../page/Page";
 import { placed, useScheme } from "../theme";
 import { arrivedPast, soughtLine, type Opened } from "./store";
 import { find } from ".";
@@ -18,21 +17,19 @@ const NO_PICTURES: ReadonlyMap<string, string> = new Map();
 const SOUGHT_AT = 0.3;
 
 export function PastPage() {
-  const scheme = useScheme();
-  const styles = sheets[scheme];
   const { opened } = useSyncExternalStore(find.subscribe, find.snapshot);
   const sought = opened === null ? null : soughtLine(opened);
   const found = opened?.lines.find((said) => said.line.id === sought) ?? null;
 
   return (
-    <SafeAreaView testID="past" edges={["top"]} style={styles.screen}>
-      <PageHead
-        title={
-          found === null || found.line.at <= 0
-            ? ""
-            : dayName(new Date(found.line.at), new Date())
-        }
-      />
+    <Page
+      testID="past"
+      title={
+        found === null || found.line.at <= 0
+          ? ""
+          : dayName(new Date(found.line.at), new Date())
+      }
+    >
       <Arrived
         value={arrivedPast(opened)}
         render={(arrived) =>
@@ -43,7 +40,7 @@ export function PastPage() {
           )
         }
       />
-    </SafeAreaView>
+    </Page>
   );
 }
 
