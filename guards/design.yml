@@ -237,3 +237,16 @@ rule:
       has:
         field: function
         regex: ^(hug|reply_bubble)$
+---
+id: rows-never-align-by-baseline
+language: rust
+severity: error
+message: GPUI's layout knows no text baseline and aligns the bottoms of the boxes instead, so words of two sizes sit at different heights. Give both the same line height and start them at the same edge, or center them.
+note: |
+  GPUI centers a line of text in its line height, so two sizes in boxes of one line height share a center.
+files:
+  - crates/app/src/window/**/*.rs
+rule:
+  any:
+    - pattern: $X.items_baseline()
+    - pattern: $X.self_baseline()

@@ -99,3 +99,10 @@ valid:
 invalid:
   - 'fn shown(theme: &Theme) -> Div { div().flex().flex_col().rounded_xl().bg(theme.surface) }'
   - 'fn shown(theme: &Theme) -> Div { div().px_4().rounded(px(12.)).bg(theme.warn_soft).lifted(theme) }'
+---
+id: rows-never-align-by-baseline
+valid:
+  - "fn row() -> Div { div().flex().items_start() }"
+invalid:
+  - "fn row() -> Div { div().flex().items_baseline() }"
+  - "fn row() -> Div { div().self_baseline() }"

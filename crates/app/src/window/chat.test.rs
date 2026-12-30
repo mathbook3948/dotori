@@ -6330,6 +6330,38 @@ async fn a_job_card_shows_the_pc_beside_its_title_without_growing(cx: &mut TestA
 }
 
 #[gpui::test]
+async fn a_job_cards_pc_is_centered_on_its_title(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from("날씨 조사"),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+            ran: Some(JobRan {
+                pc: String::from("WORK-PC"),
+                agent: String::from("codex"),
+                provider: String::from("Codex"),
+                model: None,
+            }),
+        }))
+        .expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let title = cx.debug_bounds("job-title-job-1").expect("the title");
+    let pc = cx.debug_bounds("job-pc-job-1").expect("the PC");
+    assert_eq!(pc.center().y, title.center().y);
+}
+
+#[gpui::test]
 async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
