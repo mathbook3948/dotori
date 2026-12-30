@@ -77,7 +77,7 @@ async fn the_main_pc_refreshes_logins_only_while_no_older_pc_does() {
     .expect("joined");
     let new = start(new_config, &[MAIN_JOB]).await;
     let store = PcStore::new(&Home {
-        root: std::env::temp_dir().join(format!("dotori-refresher-{}", new.own)),
+        root: dotori_testing::place("refresher"),
     });
     let mut main = new.keeper.watch(MAIN_JOB).expect("watched");
     let mut browser = new.keeper.watch(OLD_BROWSER_JOB).expect("watched");
