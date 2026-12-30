@@ -63,6 +63,7 @@ use crate::judge;
 use crate::judge::Verdict;
 use crate::language;
 use crate::language::Language;
+use crate::on_demand;
 use crate::room_reading;
 use crate::room_reading::RoomReading;
 use crate::routines;
@@ -77,7 +78,7 @@ pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
 pub(crate) const TOPIC: &str = "topic";
 const WRITTEN_WAIT: Duration = Duration::from_secs(30);
 const LIST_ROUTINES: &str = "list_routines";
-const LIST_VAULT: &str = "list_vault";
+pub(crate) const LIST_VAULT: &str = "list_vault";
 const OWN_TOOLS: [&str; 10] = [
     READ_MEMORY,
     EDIT_MEMORY,
@@ -91,7 +92,13 @@ const OWN_TOOLS: [&str; 10] = [
     routines::REMOVE,
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
-const SAYS_ONLY_ITS_OWN: [&str; 3] = [FORGET, STOP_JOB, SAY_TO_JOB];
+const SAYS_ONLY_ITS_OWN: [&str; 5] = [
+    FORGET,
+    STOP_JOB,
+    SAY_TO_JOB,
+    on_demand::READ,
+    on_demand::CALL,
+];
 const JUDGED_AFTER_OUTSIDE: [&str; 2] = [ADD_FACT, EDIT_MEMORY];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
 const OWN_CONNECTOR_TOOLS: [&str; 6] = connector_changes::TOOLS;
