@@ -32,10 +32,10 @@ use crate::window::tokens::QUOTE_LEAST;
 use crate::words::of;
 use crate::words::speak;
 
-struct Said(mpsc::UnboundedReceiver<FromWindow>);
+pub(super) struct Said(mpsc::UnboundedReceiver<FromWindow>);
 
 impl Said {
-    fn try_recv(&mut self) -> Result<FromWindow, mpsc::error::TryRecvError> {
+    pub(super) fn try_recv(&mut self) -> Result<FromWindow, mpsc::error::TryRecvError> {
         loop {
             match self.0.try_recv()? {
                 FromWindow::Watched { .. } => continue,
@@ -55,14 +55,14 @@ impl Said {
     }
 }
 
-struct Wired {
-    updates: mpsc::UnboundedSender<Update>,
-    said: Said,
-    shown: mpsc::UnboundedSender<crate::screen_link::Seen>,
+pub(super) struct Wired {
+    pub(super) updates: mpsc::UnboundedSender<Update>,
+    pub(super) said: Said,
+    pub(super) shown: mpsc::UnboundedSender<crate::screen_link::Seen>,
     browser: mpsc::UnboundedReceiver<serde_json::Value>,
 }
 
-fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
+pub(super) fn open(cx: &mut TestAppContext) -> (Entity<ChatView>, &mut VisualTestContext, Wired) {
     let (updates_tx, updates) = mpsc::unbounded_channel();
     let (say, said) = mpsc::unbounded_channel();
     let (shown, seen) = mpsc::unbounded_channel();
@@ -1420,8 +1420,8 @@ fn pressing_outside_the_composer_takes_its_focus_away_and_pressing_it_gives_it_b
 fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut TestAppContext) {
     let (view, cx) = open_at_home(cx, "strip");
     let composer = cx
-        .debug_bounds("send")
-        .expect("the send button is drawn in the composer");
+        .debug_bounds("dictate")
+        .expect("the microphone is drawn in place of sending");
     cx.simulate_click(
         composer.center() - point(px(200.), px(0.)),
         Modifiers::none(),

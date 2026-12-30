@@ -22,7 +22,7 @@ impl TextInput {
         }
     }
 
-    fn restore(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+    pub(super) fn restore(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
         self.content = snapshot.content;
         self.selected_range = snapshot.selected_range;
         self.selection_reversed = snapshot.selection_reversed;

@@ -36,6 +36,7 @@ use super::LinkState;
 use super::Rows;
 use super::Showing;
 use super::WorkingView;
+use super::dictation::Dictating;
 use super::form_card::FormCard;
 use super::page_card::CardKey;
 use crate::window::motion::now;
@@ -52,6 +53,7 @@ impl ChatView {
         let pasted = cx.subscribe(&input, |view, _, pasted: &PastedPicture, cx| {
             view.keep_pasted(pasted.0.clone(), cx)
         });
+        let typed = cx.observe(&input, |view, _, cx| view.composer_changed(cx));
         let closed = cx.entity().downgrade();
         cx.on_window_closed(move |cx, _| {
             let closed = closed.clone();
@@ -196,6 +198,9 @@ impl ChatView {
             looking: None,
             finding: None,
             earlier: None,
+            ears: None,
+            dictating: Dictating::Off,
+            _typed: typed,
         }
     }
 

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
+- Dictate in the PC chat: press the microphone that stands in the send button's place while nothing is written, and your words appear as you speak. Press it again to stop, then send them yourself. Speech is heard on this PC, with a model of about 40 MB downloaded on first use.
 
 ## 0.1.18
 
