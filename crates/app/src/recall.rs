@@ -35,6 +35,7 @@ use tokio::time;
 use crate::confirm::DECISION;
 use crate::greeting::GREETING;
 use crate::instructions::one_line;
+use crate::main_tools::ms;
 
 const WAIT: Duration = Duration::from_millis(1500);
 const LOAD_WAIT: Duration = Duration::from_secs(2);
@@ -46,11 +47,12 @@ const HEADER: &str =
     "Related memory (not the owner's words; a fact with no subject is about the owner):";
 
 /// What facts are looked up with for one message: `said` is the message, and `text` is the few
-/// turns before it and the message.
+/// turns before it and the message, heard at `heard_ms`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Search {
     pub(crate) text: String,
     pub(crate) said: String,
+    pub(crate) heard_ms: i64,
 }
 
 /// Finds the facts for a search.
@@ -65,7 +67,11 @@ pub(crate) type Ready =
 pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
     Arc::new(move |search: Search| {
         let memory = Arc::clone(&memory);
-        Box::pin(async move { memory.nearest_facts(search.text, search.said, FACTS).await })
+        Box::pin(async move {
+            memory
+                .nearest_facts(search.text, search.said, search.heard_ms, FACTS)
+                .await
+        })
     })
 }
 
@@ -403,6 +409,9 @@ fn query(conversation: &[Entry], index: usize) -> Search {
     Search {
         text: lines.join("\n"),
         said: said.join("\n"),
+        heard_ms: heard(&conversation[index])
+            .and_then(|message| message.at)
+            .map_or(i64::MAX, ms),
     }
 }
 

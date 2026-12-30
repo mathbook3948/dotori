@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
+use std::time::UNIX_EPOCH;
 
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::conversation::ThreadRef;
@@ -183,6 +184,10 @@ async fn a_new_message_gets_the_nearest_facts_marked_as_memory() {
 async fn the_search_text_is_the_last_few_turns_and_the_message() {
     let asked = Asked::answering(Ok(Vec::new()));
     let recall = asked.recall();
+    let mut newest = owner("m4", "새 말");
+    if let Entry::Heard { message, .. } = &mut newest {
+        message.at = Some(UNIX_EPOCH + Duration::from_millis(1500));
+    }
     let conversation = [
         owner("m1", "가장 오래된 말"),
         said(1, "첫 답"),
@@ -190,7 +195,7 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
         said(3, "둘째\n답"),
         owner("m3", "셋째 말"),
         said(5, "셋째 답"),
-        owner("m4", "새 말"),
+        newest,
     ];
 
     recall
@@ -208,6 +213,7 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
         [Search {
             text: String::from("둘째 말\n둘째 답\n셋째 말\n셋째 답\n새 말"),
             said: String::from("새 말"),
+            heard_ms: 1500,
         }]
     );
 }
