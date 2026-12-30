@@ -141,6 +141,10 @@ fn the_model_is_shown_its_earlier_call_the_way_it_makes_one() {
         actions: vec![
             Action::UseTool(taken(CALL, &given)),
             Action::UseTool(call("read_file", &json!({}))),
+            Action::UseTool(ToolCall {
+                input: String::from("{"),
+                ..call("save_routine", &json!({}))
+            }),
         ],
         answered: 0,
         trace: None,
@@ -150,8 +154,13 @@ fn the_model_is_shown_its_earlier_call_the_way_it_makes_one() {
     let [Entry::Acted { actions, .. }] = &conversation else {
         panic!("still a reply");
     };
-    let [Action::UseTool(rare), Action::UseTool(direct)] = actions.as_slice() else {
-        panic!("still two calls");
+    let [
+        Action::UseTool(rare),
+        Action::UseTool(direct),
+        Action::UseTool(broken),
+    ] = actions.as_slice()
+    else {
+        panic!("still three calls");
     };
     assert_eq!(rare.name, CALL);
     assert_eq!(
@@ -159,4 +168,8 @@ fn the_model_is_shown_its_earlier_call_the_way_it_makes_one() {
         given
     );
     assert_eq!(*direct, call("read_file", &json!({})));
+    assert_eq!(
+        *broken,
+        call(CALL, &json!({ "name": "save_routine", "input": "{" }))
+    );
 }

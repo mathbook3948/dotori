@@ -3,7 +3,10 @@
 //! which gives the rest as text, and are called through `call_tool`. What a request lists then
 //! stays the same through a conversation, so any provider can go on reading its prompt cache.
 //!
-//! Only the model sees it that way. dotori takes each call as one to the tool itself as soon as
+//! What `read_tools` says counts as dotori's own words, so the description of a tool told there
+//! never holds text from outside, such as the name of a connector or of a skill.
+//!
+//! Only the model calls them that way. dotori takes each call as one to the tool itself as soon as
 //! the model makes it, so cards, the judge and the record know nothing of `call_tool`.
 
 use std::sync::Arc;
@@ -128,8 +131,9 @@ pub(crate) fn wrapped(conversation: &mut [Entry]) {
 fn wrap(action: &mut Action) {
     if let Action::UseTool(call) = action
         && is_on_demand(&call.name)
-        && let Ok(input) = serde_json::from_str::<Value>(&call.input)
     {
+        let input =
+            serde_json::from_str(&call.input).unwrap_or_else(|_| Value::String(call.input.clone()));
         call.input = json!({ "name": call.name, "input": input }).to_string();
         call.name = CALL.to_owned();
     }
@@ -140,7 +144,8 @@ fn read_spec(rare: &[ToolSpec]) -> ToolSpec {
         "Tells what the tools below do and what input each takes. They are yours like the others: \
          when one fits, use it, and never say you cannot do what it is for. Read a tool here \
          before you first call it with call_tool, with the others you will need for the same \
-         work, and not again while what you read is still in this conversation.",
+         work, and not again while what you read is still in this conversation. Where a \
+         result or another tool names one of them, call it with call_tool too.",
     );
     for group in &GROUPS {
         let there: Vec<&str> = group
