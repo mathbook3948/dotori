@@ -571,12 +571,20 @@ export type JobEnd = {
   readonly stopped?: boolean;
 };
 
+export type JobRan = {
+  readonly pc: string;
+  readonly agent: string;
+  readonly provider: string;
+  readonly model: string | null;
+};
+
 export type Job = {
   readonly id: string;
   readonly title: string;
   readonly brief: string;
   readonly at: number;
   readonly ended: JobEnd | null;
+  readonly ran: JobRan | null;
 };
 
 export type JobStep = {
@@ -591,6 +599,7 @@ export type JobNow = {
   readonly steps: readonly JobStep[];
   readonly count: number;
   readonly ended: JobEnd | null;
+  readonly ran: JobRan | null;
 };
 
 export type Failure =

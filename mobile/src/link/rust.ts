@@ -26,6 +26,7 @@ import {
   FormField,
   Hinted,
   Job,
+  JobRan,
   JobEnd,
   JobNow,
   JobStep,
@@ -550,6 +551,21 @@ function endOf(ended: unknown): JobEnd | null {
     : null;
 }
 
+function ranOf(ran: unknown): JobRan | null {
+  if (typeof ran !== "object" || ran === null) {
+    return null;
+  }
+  const pc = field(ran, "pc");
+  const agent = field(ran, "agent");
+  const provider = field(ran, "provider");
+  const model = field(ran, "model");
+  return typeof pc === "string" &&
+    typeof agent === "string" &&
+    typeof provider === "string"
+    ? { pc, agent, provider, model: typeof model === "string" ? model : null }
+    : null;
+}
+
 function jobOf(said: object): Job | null {
   const id = field(said, "id");
   const title = field(said, "title");
@@ -561,6 +577,7 @@ function jobOf(said: object): Job | null {
         brief: typeof brief === "string" ? brief.trim() : "",
         at: time(field(said, "at")),
         ended: endOf(field(said, "ended")),
+        ran: ranOf(field(said, "ran")),
       }
     : null;
 }
@@ -601,6 +618,7 @@ function jobNowOf(now: unknown): JobNow | null {
     })),
     count: first + read.length,
     ended: endOf(field(now, "ended")),
+    ran: ranOf(field(now, "ran")),
   };
 }
 

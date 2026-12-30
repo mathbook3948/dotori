@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use dotori_core::conversation::Action;
 use dotori_core::message::Audience;
 use dotori_core::message::Role;
+use dotori_core::sub_session::Ran;
 
 use super::*;
 use crate::fleet::Listed;
@@ -80,11 +81,20 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
         }],
         missed: Vec::new(),
     };
+    let ran = Ran {
+        pc: String::from("work"),
+        agent: String::from("claude-code"),
+        provider: String::from("Claude Code"),
+        model: Some(String::from("sonnet")),
+    };
     let sent = message(
         &resumed,
-        &SubSessionOutcome::Failed(String::from("no disk")),
-        Some("sess-2"),
-        &files,
+        &SubSessionReply {
+            outcome: SubSessionOutcome::Failed(String::from("no disk")),
+            session: Some(String::from("sess-2")),
+            files: files.clone(),
+            ran: Some(ran.clone()),
+        },
     );
 
     let (
@@ -93,6 +103,7 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
             outcome: heard_outcome,
             session: heard_session,
             files: heard_files,
+            ran: heard_ran,
         },
     ) = heard(&sent).expect("a result");
 
@@ -100,6 +111,7 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
     assert!(matches!(heard_outcome, SubSessionOutcome::Failed(text) if text == "no disk"));
     assert_eq!(heard_session.as_deref(), Some("sess-2"));
     assert_eq!(heard_files, files);
+    assert_eq!(heard_ran, Some(ran));
     assert!(heard(&json!({ "kind": "linked" })).is_none());
 }
 
@@ -617,6 +629,7 @@ mod linked {
                     outcome: SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)),
                     session: Some(format!("sess-{}", self.0)),
                     files: ResultFiles::default(),
+                    ran: None,
                 }
             })
         }
@@ -1237,10 +1250,10 @@ mod linked {
         );
         assert_eq!(goings(&a).await[1].1, Going::NotStarted);
 
-        a.runner
-            .handoff
-            .delegated
-            .settled(&told, &SubSessionOutcome::Finished(String::from("done")));
+        a.runner.handoff.delegated.settled(
+            &told,
+            &SubSessionOutcome::Finished(String::from("done")).into(),
+        );
         assert_eq!(goings(&a).await[0].1, Going::OutOfReach(None));
         agent.shutdown().await;
         assert!(a.runner.handoff.open_jobs().await.is_none(), "it stopped");
@@ -1280,6 +1293,7 @@ mod linked {
             outcome: done.clone(),
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         };
         let asking = Arc::new(Asking::new(
             crate::settings::Asked::default(),
@@ -1395,8 +1409,15 @@ mod linked {
                 .is_some_and(|now| now.ended.is_none())
         })
         .await;
+        let known = Ran {
+            pc: String::from("work"),
+            agent: String::from("codex"),
+            provider: String::from("Codex"),
+            model: None,
+        };
+        b.runner.handoff.delegated.taken(&job, &known);
         let stopping = a.runner.handoff.stop("job-far").await;
-        let (spec, SubSessionReply { outcome, .. }) =
+        let (spec, SubSessionReply { outcome, ran, .. }) =
             time::timeout(Duration::from_secs(30), a.returned.recv())
                 .await
                 .expect("the result comes back in time")
@@ -1408,6 +1429,7 @@ mod linked {
             matches!(outcome, SubSessionOutcome::Stopped(_)),
             "{outcome:?}"
         );
+        assert_eq!(ran, Some(known), "a stopped job still tells what ran it");
         assert!(dropped.load(Ordering::SeqCst), "the work on b ended");
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);

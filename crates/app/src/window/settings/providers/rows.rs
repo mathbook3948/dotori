@@ -17,13 +17,8 @@ use crate::settings::RunnerKind;
 use crate::window::focus::TabStopExt;
 use crate::window::fold::Folded;
 use crate::window::form;
-use crate::window::icons::ANTIGRAVITY_ICON;
-use crate::window::icons::CLAUDE_ICON;
 use crate::window::icons::CLOSE_ICON;
-use crate::window::icons::CODEX_ICON;
-use crate::window::icons::GEMINI_ICON;
-use crate::window::icons::OPENCODE_ICON;
-use crate::window::icons::PI_ICON;
+use crate::window::icons::agent_icon;
 use crate::window::line::line;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
@@ -61,17 +56,6 @@ pub(super) fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
         RunnerKind::OpenCode | RunnerKind::Pi => "provider/model",
         RunnerKind::Gemini => "pro",
         RunnerKind::Antigravity => "model",
-    }
-}
-
-fn provider_icon(kind: RunnerKind) -> &'static str {
-    match kind {
-        RunnerKind::ClaudeCode => CLAUDE_ICON,
-        RunnerKind::Codex => CODEX_ICON,
-        RunnerKind::OpenCode => OPENCODE_ICON,
-        RunnerKind::Pi => PI_ICON,
-        RunnerKind::Gemini => GEMINI_ICON,
-        RunnerKind::Antigravity => ANTIGRAVITY_ICON,
     }
 }
 
@@ -184,7 +168,7 @@ impl SettingsView {
             vec![
                 table::named(
                     theme,
-                    &Mark::Icon(provider_icon(kind)),
+                    &Mark::Icon(agent_icon(kind)),
                     &label,
                     model.as_ref().map(SharedString::as_str),
                 ),
@@ -217,7 +201,7 @@ impl SettingsView {
             .gap_3()
             .px_4()
             .py_2p5()
-            .child(mark_tile(theme, &Mark::Icon(provider_icon(form.kind))))
+            .child(mark_tile(theme, &Mark::Icon(agent_icon(form.kind))))
             .child(
                 div()
                     .flex()
@@ -282,7 +266,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::ClaudeCode, None, cx);
                 },
             )
-            .with_icon(CLAUDE_ICON)
+            .with_icon(agent_icon(RunnerKind::ClaudeCode))
             .with_detail(words.runner_about_claude),
             picker::Action::new(
                 "provider-preset-codex",
@@ -291,7 +275,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::Codex, None, cx);
                 },
             )
-            .with_icon(CODEX_ICON)
+            .with_icon(agent_icon(RunnerKind::Codex))
             .with_detail(words.runner_about_codex),
             picker::Action::new(
                 "provider-preset-opencode",
@@ -300,7 +284,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::OpenCode, None, cx);
                 },
             )
-            .with_icon(OPENCODE_ICON)
+            .with_icon(agent_icon(RunnerKind::OpenCode))
             .with_detail(words.runner_about_opencode),
             picker::Action::new(
                 "provider-preset-pi",
@@ -309,7 +293,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::Pi, None, cx);
                 },
             )
-            .with_icon(PI_ICON)
+            .with_icon(agent_icon(RunnerKind::Pi))
             .with_detail(words.runner_about_pi),
             picker::Action::new(
                 "provider-preset-gemini",
@@ -318,7 +302,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::Gemini, None, cx);
                 },
             )
-            .with_icon(GEMINI_ICON)
+            .with_icon(agent_icon(RunnerKind::Gemini))
             .with_detail(words.runner_about_gemini),
             picker::Action::new(
                 "provider-preset-antigravity",
@@ -327,7 +311,7 @@ impl SettingsView {
                     view.begin_provider(RunnerKind::Antigravity, None, cx);
                 },
             )
-            .with_icon(ANTIGRAVITY_ICON)
+            .with_icon(agent_icon(RunnerKind::Antigravity))
             .with_detail(words.runner_about_antigravity),
         ];
         let menu = (self.open_picker == Some("provider-add"))

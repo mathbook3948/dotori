@@ -11,12 +11,15 @@ use std::sync::OnceLock;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::clock::now_ms;
+use dotori_core::sub_session::Ran;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::Steps;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_link::window::JobEnd;
 use dotori_link::window::JobNow;
+use dotori_link::window::JobRan;
 use dotori_link::window::JobStep;
 use serde_json::Value;
 use serde_json::json;
@@ -101,6 +104,11 @@ impl Delegated {
         self.change(id, Some(now), |_| {});
     }
 
+    /// Tells where the job `spec` runs here and what runs it.
+    pub(crate) fn taken(&self, spec: &SubSessionSpec, ran: &Ran) {
+        self.change(spec.card_id(), None, |now| now.ran = Some(JobRan::of(ran)));
+    }
+
     /// What hears the steps of the job `spec`, which runs here.
     pub(crate) fn steps(self: &Arc<Self>, spec: &SubSessionSpec) -> Arc<dyn Steps> {
         Arc::new(Heeding {
@@ -126,7 +134,7 @@ impl Delegated {
 
     /// Ends the job `spec` as its outcome reached this PC, wherever it ran, unless it already
     /// ended. A job on a PC that quit or unlinked ends this way too, with the outcome that says so.
-    pub(crate) fn settled(&self, spec: &SubSessionSpec, outcome: &SubSessionOutcome) {
+    pub(crate) fn settled(&self, spec: &SubSessionSpec, reply: &SubSessionReply) {
         let Some(app) = self.app.get() else {
             return;
         };
@@ -145,7 +153,8 @@ impl Delegated {
             ..JobNow::default()
         });
         let at = at.max(now.started);
-        now.ended = Some(end(at, outcome));
+        now.ended = Some(end(at, &reply.outcome));
+        now.ran = now.ran.or_else(|| reply.ran.as_ref().map(JobRan::of));
         let mut last_at = self.last_at.lock().expect("unpoisoned");
         let entry = last_at.entry(id.to_owned()).or_insert(0);
         *entry = (*entry).max(at);

@@ -152,6 +152,7 @@ function sheet(scheme: Scheme) {
     jobMark: { marginTop: spacing.ring },
     jobWords: { flex: 1, gap: spacing.xs },
     jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
+    jobPc: { color: palette.muted, ...typography.small, fontWeight: 400 },
     jobSaid: { color: palette.muted, ...typography.small },
     jobFailed: { color: palette.danger, ...typography.small },
     jobSheetHead: {
@@ -171,6 +172,8 @@ function sheet(scheme: Scheme) {
       paddingBottom: spacing.xl,
     },
     jobSheetPart: { marginTop: spacing.xl, gap: spacing.sm },
+    jobSheetAgent: { marginBottom: spacing.xl, gap: spacing.xs },
+    jobAgent: { color: palette.text, ...typography.small },
     jobSheetLabel: {
       color: palette.muted,
       ...typography.caption,

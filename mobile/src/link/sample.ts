@@ -30,6 +30,7 @@ import type {
   UsageReport,
   VaultList,
   Word,
+  JobRan,
 } from "./link";
 import { encoded } from "../attach/base64";
 import { plainBlocks } from "./blocks";
@@ -1161,6 +1162,13 @@ export const SAMPLE_JOB_TITLE = "이번 주 날씨 정리";
 
 export const SAMPLE_JOB_BRIEF =
   "이번 주 서울 날씨를 검색해서 요일별로 최고 기온, 최저 기온, 비 소식을 정리해 줘. 출처는 기상청을 먼저 보고, 결과는 표 하나로 돌려줘.";
+
+export const SAMPLE_JOB_RAN: JobRan = {
+  pc: "맥북",
+  agent: "claude-code",
+  provider: "Claude Code",
+  model: "claude-sonnet-5-6",
+};
 
 export const SAMPLE_JOB_TOLD = "맡겼어요. 다 되면 알려 드릴게요.";
 

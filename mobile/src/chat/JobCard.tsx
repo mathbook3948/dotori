@@ -5,10 +5,11 @@ import Animated from "react-native-reanimated";
 import { tick } from "../feel";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
-import { going } from "./jobs";
+import { going, ranOf } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { moving } from "./motion";
+import { AgentMark } from "./AgentMark";
 import { JobSaid } from "./JobSaid";
 import type { Handed } from "./store";
 import { chat } from ".";
@@ -34,6 +35,8 @@ export function JobCard({
     stoppingJobs.has(card.job.id),
   );
 
+  const ran = ranOf(card.job, jobs.get(card.job.id));
+
   function open() {
     tick();
     chat.openJob(card.job.id);
@@ -56,14 +59,19 @@ export function JobCard({
         style={styles.jobOpen}
       >
         <View style={styles.jobMark}>
-          <Ionicons
-            name="git-branch-outline"
+          <AgentMark
+            agent={ran?.agent ?? null}
             size={ICON_SMALL}
             color={palette.muted}
           />
         </View>
         <View style={styles.jobWords}>
-          <Text style={styles.jobTitle}>{keptTogether(card.job.title)}</Text>
+          <Text style={styles.jobTitle}>
+            {keptTogether(card.job.title)}
+            {ran === null ? null : (
+              <Text testID="job-pc" style={styles.jobPc}>{`  ${ran.pc}`}</Text>
+            )}
+          </Text>
           <JobSaid
             testID="job-said"
             said={now.said}

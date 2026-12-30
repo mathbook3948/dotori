@@ -39,6 +39,7 @@ import {
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_STEP_MS,
+  SAMPLE_JOB_RAN,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
   SAMPLE_JOB_TOLD,
@@ -588,6 +589,7 @@ export function fakeLink(
         brief: SAMPLE_JOB_BRIEF,
         at: started,
         ended: null,
+        ran: null,
       },
     });
     broadcast("assistant", SAMPLE_JOB_TOLD, plainBlocks(SAMPLE_JOB_TOLD), null);
@@ -628,6 +630,7 @@ export function fakeLink(
             ended === null
               ? null
               : { at: ended, finished: true, stopped: false },
+          ran: SAMPLE_JOB_RAN,
         },
       });
     };
@@ -1330,6 +1333,7 @@ export function fakeLink(
             steps: stopped.steps.slice(0, stopped.shown),
             count: stopped.shown,
             ended: { at: Date.now(), finished: false, stopped: true },
+            ran: SAMPLE_JOB_RAN,
           },
         });
       }, REPLY_DELAY_MS);

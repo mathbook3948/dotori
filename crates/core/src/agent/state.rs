@@ -150,6 +150,7 @@ impl AgentState {
                     outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                     session: None,
                     files: ResultFiles::default(),
+                    ran: None,
                 });
             }
             state.topics.insert(topic, ts);

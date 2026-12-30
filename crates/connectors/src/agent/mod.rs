@@ -277,11 +277,13 @@ impl Job<'_> {
                 outcome: SubSessionOutcome::Finished(text),
                 session: id(),
                 files: ResultFiles::default(),
+                ran: None,
             },
             Err(ended) => SubSessionReply {
                 session: matches!(ended, Ended::Stuck).then(id).flatten(),
                 outcome: SubSessionOutcome::Failed(self.why(ended)),
                 files: ResultFiles::default(),
+                ran: None,
             },
         }
     }
