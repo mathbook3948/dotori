@@ -312,15 +312,19 @@ fn run_reply(
         }
     }
     let calls = reply.actions.iter().any(|action| called(action).is_some());
-    let more = reply.more
-        && !calls
-        && !went_on_enough_since_it_heard(&state.topic_mut(topic).conversation);
+    let conversation = &state.topic_mut(topic).conversation;
+    let repeats = only_repeats(conversation, &reply.actions);
+    let more = reply.more && !calls && !repeats && !went_on_enough_since_it_heard(conversation);
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
         trace: reply.trace,
         more,
     });
+    if repeats {
+        let held = mem::take(&mut reply.actions);
+        settle(state, topic, held, Err(REPEATED));
+    }
     let (mut effects, waiting, held) = run_actions(state, topic, reply.actions, answered, beside);
     if !waiting.is_empty() {
         state.topic_mut(topic).phase = Phase::UsingTools {
@@ -370,11 +374,31 @@ fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
         >= MOST_TIMES_GOING_ON
 }
 
+fn only_repeats(conversation: &[Entry], actions: &[Action]) -> bool {
+    let going_on = conversation
+        .iter()
+        .rev()
+        .find(|entry| matches!(entry, Entry::Acted { .. } | Entry::Heard { .. }))
+        .is_some_and(|entry| matches!(entry, Entry::Acted { more: true, .. }));
+    going_on
+        && !actions.is_empty()
+        && actions.iter().all(|action| {
+            matches!(action, Action::Say { .. })
+                && said_since_it_heard(conversation).any(|earlier| earlier == action)
+        })
+}
+
 fn worth_asking(conversation: &[Entry], text: &str) -> bool {
     if !text.chars().any(char::is_alphanumeric) {
         return false;
     }
-    let mut said = conversation
+    !said_since_it_heard(conversation).any(
+        |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
+    )
+}
+
+fn said_since_it_heard(conversation: &[Entry]) -> impl Iterator<Item = &Action> {
+    conversation
         .iter()
         .rev()
         .take_while(|entry| !matches!(entry, Entry::Heard { .. }))
@@ -382,10 +406,7 @@ fn worth_asking(conversation: &[Entry], text: &str) -> bool {
             Entry::Acted { actions, .. } => Some(actions),
             _ => None,
         })
-        .flatten();
-    !said.any(
-        |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
-    )
+        .flatten()
 }
 
 fn on_retry(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
@@ -639,6 +660,7 @@ fn on_returned_late(
 
 const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \
                       not be true";
+const REPEATED: &str = "not sent again, because these very words already went out";
 const ASKED: &str = "held back until the calls beside it were done, and one waits for the \
                      owner's answer on a card, so it may not be true yet";
 

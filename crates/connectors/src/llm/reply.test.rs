@@ -282,10 +282,47 @@ fn a_model_whose_call_was_turned_down_is_called_again_to_make_it_right() {
 }
 
 #[test]
-fn words_from_a_model_that_leaves_done_out_go_out_and_end_its_turn() {
-    let decided = decide(vec![call("a", SAY, r#"{"thread":1,"text":"hi"}"#)]);
+fn words_that_leave_done_out_go_out_and_are_not_taken_for_the_last() {
+    let left_out = || call("a", SAY, r#"{"thread":1,"text":"the first of three"}"#);
+    let decided = decide(vec![left_out()]);
 
     assert_eq!(decided.actions.len(), 1);
     assert!(decided.rejected.is_empty());
-    assert!(!decided.more);
+    assert!(decided.more);
+
+    let hand_off = call("d", DELEGATE, r#"{"title":"Build","brief":"Build it."}"#);
+    let decided = decide(vec![left_out(), hand_off]);
+    assert!(!decided.more, "it waits for the job");
+}
+
+#[test]
+fn done_is_put_on_a_say_that_leaves_it_out() {
+    let cases = [
+        (
+            r#"[{"type":"reasoning","id":"r"},{"type":"function_call","call_id":"a","name":"say","arguments":"{\"thread\":0,\"text\":\"hi\"}"}]"#,
+            r#"[{"type":"reasoning","id":"r"},{"type":"function_call","call_id":"a","name":"say","arguments":"{\"thread\":0,\"text\":\"hi\",\"done\":true}"}]"#,
+        ),
+        (
+            r#"{"role":"assistant","reasoning_content":"hm","tool_calls":[{"id":"a","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hi\"}"}},{"id":"b","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"so\"}"}}]}"#,
+            r#"{"role":"assistant","reasoning_content":"hm","tool_calls":[{"id":"a","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hi\",\"done\":true}"}},{"id":"b","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"so\",\"done\":true}"}}]}"#,
+        ),
+    ];
+    for (written, shown) in cases {
+        let raw = RawValue::from_string(String::from(written)).expect("json");
+        assert_eq!(with_done(raw, true).get(), shown);
+    }
+}
+
+#[test]
+fn a_reply_that_leaves_nothing_out_or_carries_bound_thinking_is_kept_to_the_letter() {
+    for written in [
+        r#"[ {"type":"thinking","thinking":"hm","signature":"s"}, {"type":"tool_use", "name":"say", "input":{"text":"hi"}} ]"#,
+        r#"[ {"type":"tool_use", "name":"say", "input":{"text":"hi", "done":false}} ]"#,
+        r#"[ {"type":"tool_use", "name":"read_file", "input":{"path":"a"}} ]"#,
+        r#"{ "role":"assistant", "content":"hi" }"#,
+        r#"{ "tool_calls":[{"function":{"name":"say", "arguments":"not json"}}] }"#,
+    ] {
+        let raw = RawValue::from_string(String::from(written)).expect("json");
+        assert_eq!(with_done(raw, true).get(), written);
+    }
 }
