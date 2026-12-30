@@ -3560,16 +3560,18 @@ fn a_model_that_never_says_it_is_done_is_stopped_until_it_hears_something() {
 }
 
 #[test]
-fn a_model_that_only_repeats_itself_is_not_called_for_more() {
+fn a_model_that_goes_on_only_to_repeat_itself_is_done_and_the_repeat_stays_unsent() {
     let mut h = Harness::new();
     h.owner_says("hello");
     let thread = h.thread_of("hello");
     h.model_says_there_is_more(vec![say(thread, "hi")]);
-    assert_eq!(h.model_calls().len(), 1);
+    assert_eq!(texts(&h.deliveries()), ["hi"]);
 
     h.model_says_there_is_more(vec![say(thread, "hi")]);
 
+    assert!(h.deliveries().is_empty());
     assert!(h.model_calls().is_empty());
+    assert!(h.restarted().model_calls().is_empty(), "nothing is owed");
 }
 
 #[test]

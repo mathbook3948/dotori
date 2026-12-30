@@ -311,12 +311,15 @@ fn run_reply(
             spec.topic = topic.clone();
         }
     }
-    let calls = reply.actions.iter().any(|action| called(action).is_some());
     let conversation = &state.topic_mut(topic).conversation;
-    let more = reply.more
-        && !calls
-        && !only_repeats(conversation, &reply.actions)
-        && !went_on_enough_since_it_heard(conversation);
+    let mut more = reply.more;
+    if only_repeats(conversation, &reply.actions) {
+        reply.actions.clear();
+        reply.trace = None;
+        more = false;
+    }
+    let calls = reply.actions.iter().any(|action| called(action).is_some());
+    let more = more && !calls && !went_on_enough_since_it_heard(conversation);
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
@@ -373,12 +376,17 @@ fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
 }
 
 fn only_repeats(conversation: &[Entry], actions: &[Action]) -> bool {
-    let mut says = actions
+    let going_on = conversation
         .iter()
-        .filter(|action| matches!(action, Action::Say { .. }))
-        .peekable();
-    says.peek().is_some()
-        && says.all(|say| said_since_it_heard(conversation).any(|earlier| earlier == say))
+        .rev()
+        .find(|entry| matches!(entry, Entry::Acted { .. } | Entry::Heard { .. }))
+        .is_some_and(|entry| matches!(entry, Entry::Acted { more: true, .. }));
+    going_on
+        && !actions.is_empty()
+        && actions.iter().all(|action| {
+            matches!(action, Action::Say { .. })
+                && said_since_it_heard(conversation).any(|earlier| earlier == action)
+        })
 }
 
 fn worth_asking(conversation: &[Entry], text: &str) -> bool {

@@ -283,7 +283,7 @@ fn a_call_without_a_result_gets_one_so_the_transcript_stays_valid() {
 
 #[test]
 fn a_trace_from_the_same_provider_is_replayed_with_its_ids_and_rejections() {
-    let raw = r#"[{"type":"thinking","thinking":"hm","signature":"s"},{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":0,"text":"hi","done":true}},{"type":"tool_use","id":"toolu_b","name":"say","input":{"done":true}}]"#;
+    let raw = r#"[{"type":"thinking","thinking":"hm","signature":"s"},{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":0,"text":"hi"}},{"type":"tool_use","id":"toolu_b","name":"say","input":{}}]"#;
     let conversation = vec![
         heard(0, "go"),
         acted(
@@ -319,7 +319,8 @@ fn a_trace_from_the_same_provider_is_replayed_with_its_ids_and_rejections() {
 
 #[test]
 fn words_the_app_sent_elsewhere_are_replayed_with_the_thread_they_went_to() {
-    let raw = r#"[{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":1,"text":"hi","done":true}}]"#;
+    let raw =
+        r#"[{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":1,"text":"hi"}}]"#;
     let conversation = vec![
         heard(0, "go"),
         acted(
@@ -348,13 +349,12 @@ fn words_the_app_sent_elsewhere_are_replayed_with_the_thread_they_went_to() {
 
 #[test]
 fn a_say_that_left_done_out_is_replayed_with_whether_it_went_on() {
-    let raw =
-        r#"[{"type":"tool_use","id":"toolu_a","name":"say","input":{"thread":0,"text":"one"}}]"#;
+    let raw = r#"{"tool_calls":[{"id":"call_a","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"one\"}"}}]}"#;
     for went_on in [false, true] {
         let mut said = acted(
             1,
             vec![say(0, "one")],
-            Some(trace("anthropic", raw, &["toolu_a"], &[])),
+            Some(trace("openai-compatible", raw, &["call_a"], &[])),
         );
         if let Entry::Acted { more, .. } = &mut said {
             *more = went_on;
@@ -364,7 +364,7 @@ fn a_say_that_left_done_out_is_replayed_with_whether_it_went_on() {
             &[heard(0, "three ideas please"), said],
             &[],
             &Files::default(),
-            "anthropic",
+            "openai-compatible",
             &TimeZone::UTC,
             Room::DEFAULT,
         );
@@ -374,9 +374,35 @@ fn a_say_that_left_done_out_is_replayed_with_whether_it_went_on() {
         };
         let shown: serde_json::Value =
             serde_json::from_str(said.raw.as_ref().expect("raw").get()).expect("json");
-        assert_eq!(shown[0]["input"]["done"], !went_on);
+        let arguments = shown["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .expect("arguments");
+        assert!(arguments.ends_with(&format!(r#""done":{}}}"#, !went_on)));
         assert_eq!(results(&turns[2])[0].1.contains(CALLED_AGAIN), went_on);
     }
+}
+
+#[test]
+fn a_coding_agent_that_has_more_to_say_is_not_told_it_is_called_again() {
+    let mut said = acted(
+        1,
+        vec![say(0, "one")],
+        Some(trace("agent", "null", &["agent-a"], &[])),
+    );
+    if let Entry::Acted { more, .. } = &mut said {
+        *more = true;
+    }
+
+    let turns = build(
+        &[heard(0, "three ideas please"), said],
+        &[],
+        &Files::default(),
+        "agent",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(results(&turns[2])[0].1, queued(ThreadRef::new(0)));
 }
 
 #[test]

@@ -405,6 +405,7 @@ impl Builder {
             .filter(|trace| trace.provider == provider)
             .and_then(|trace| serde_json::from_str::<Trace>(&trace.data).ok())
             .filter(|trace| trace.ids.len() == actions.len());
+        let called_again = !done_talking && !trace.as_ref().is_some_and(Trace::of_an_agent);
         let mut calls = Vec::new();
         let mut done = Vec::new();
         for (k, action) in actions.iter().enumerate() {
@@ -422,10 +423,10 @@ impl Builder {
                     done.push(Outcome {
                         id: id.clone(),
                         from: None,
-                        text: if done_talking {
-                            queued(*thread)
-                        } else {
+                        text: if called_again {
                             format!("{} {CALLED_AGAIN}", queued(*thread))
+                        } else {
+                            queued(*thread)
                         },
                         failed: false,
                     });

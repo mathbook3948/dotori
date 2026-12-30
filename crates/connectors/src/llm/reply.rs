@@ -44,6 +44,13 @@ pub(crate) struct Trace {
     pub(crate) rejected: Vec<Rejected>,
 }
 
+impl Trace {
+    /// A coding agent keeps its own words and goes on by itself, so its trace holds none.
+    pub(crate) fn of_an_agent(&self) -> bool {
+        self.raw.get() == "null"
+    }
+}
+
 /// The reply split into what core runs and what was turned down, in the provider's order. Words
 /// that leave `done` out are not taken for the last ones, unless a call beside them already tells
 /// what the model waits for.
@@ -182,7 +189,8 @@ fn parse<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T, String> {
 
 /// `raw`, a reply as its provider wrote it, with `done` put on each `say` that leaves it out. A
 /// model copies the shape of its own earlier calls, so one shown without `done` teaches it to leave
-/// `done` out again.
+/// `done` out again. Anthropic's replies are left as they are, as an edited call costs the thinking
+/// before it.
 pub(crate) fn with_done(raw: Box<RawValue>, done: bool) -> Box<RawValue> {
     let Ok(mut reply) = serde_json::from_str::<Value>(raw.get()) else {
         return raw;
@@ -198,13 +206,9 @@ fn fill_done(value: &mut Value, done: bool) -> bool {
         Value::Array(items) => items
             .iter_mut()
             .fold(false, |filled, item| fill_done(item, done) | filled),
-        Value::Object(fields) if fields.get("name").is_some_and(|name| name == SAY) => {
-            ["input", "arguments"].iter().any(|key| {
-                fields
-                    .get_mut(*key)
-                    .is_some_and(|input| fill_input(input, done))
-            })
-        }
+        Value::Object(fields) if fields.get("name").is_some_and(|name| name == SAY) => fields
+            .get_mut("arguments")
+            .is_some_and(|arguments| fill_arguments(arguments, done)),
         Value::Object(fields) => ["tool_calls", "function"].iter().any(|key| {
             fields
                 .get_mut(*key)
@@ -214,21 +218,15 @@ fn fill_done(value: &mut Value, done: bool) -> bool {
     }
 }
 
-fn fill_input(input: &mut Value, done: bool) -> bool {
-    match input {
-        Value::Object(fields) if !fields.contains_key("done") => {
+fn fill_arguments(arguments: &mut Value, done: bool) -> bool {
+    let Value::String(text) = arguments else {
+        return false;
+    };
+    match serde_json::from_str(text) {
+        Ok(Value::Object(mut fields)) if !fields.contains_key("done") => {
             fields.insert(String::from("done"), Value::Bool(done));
+            *text = Value::Object(fields).to_string();
             true
-        }
-        Value::String(text) => {
-            let Ok(mut written @ Value::Object(_)) = serde_json::from_str(text) else {
-                return false;
-            };
-            let filled = fill_input(&mut written, done);
-            if filled {
-                *text = written.to_string();
-            }
-            filled
         }
         _ => false,
     }
