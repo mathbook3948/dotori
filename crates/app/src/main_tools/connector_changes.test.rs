@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -84,7 +83,6 @@ impl Web for StaticWeb {
 }
 
 struct Harness {
-    dir: PathBuf,
     home: Home,
     tools: ConnectorTools,
     vault: Arc<Vault>,
@@ -156,7 +154,6 @@ fn harness(tag: &str) -> Harness {
     let owner = OwnerTurn::default();
     owner.heard(None, &[owner_entry(Role::Owner)]);
     Harness {
-        dir,
         home,
         tools,
         vault,
@@ -551,7 +548,7 @@ async fn edit_connector_rejects_non_string_code() {
 async fn read_connector_rejects_symlink() {
     let h = harness("sc-read-symlink");
     std::fs::create_dir_all(h.tools.connectors.folder()).expect("dir");
-    let secret_outside = h.dir.join("vault.key");
+    let secret_outside = h.home.root.join("vault.key");
     std::fs::write(&secret_outside, "SECRET_KEY_BYTES").expect("write");
     std::os::unix::fs::symlink(&secret_outside, h.tools.connectors.folder().join("leak.js"))
         .expect("symlink");

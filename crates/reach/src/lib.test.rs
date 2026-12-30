@@ -1,7 +1,6 @@
 use super::*;
 
 struct Pc {
-    base: PathBuf,
     home: PathBuf,
     dotori: PathBuf,
     reach: Reach,
@@ -54,7 +53,6 @@ impl Pc {
             &bases,
         );
         Self {
-            base,
             home,
             dotori,
             reach,
@@ -143,7 +141,7 @@ fn a_link_to_credentials_is_followed_and_refused() {
 #[test]
 fn a_secret_folder_reached_through_a_linked_home_is_refused() {
     let pc = Pc::new();
-    let elsewhere = pc.base.join("elsewhere");
+    let elsewhere = dotori_testing::place("reach-elsewhere");
     std::os::unix::fs::symlink(&pc.home, &elsewhere).expect("linked");
     let refused = pc
         .reach
