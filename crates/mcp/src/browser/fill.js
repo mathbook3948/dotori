@@ -33,8 +33,8 @@ function (command, arg, ...els) {
     return fields().filter((el) => before.get(el) !== prop(el, 'value') && (before.has(el) || prop(el, 'value')));
   }
   if (command === 'check') {
-    if (location.protocol !== 'https:' || !location.host) return { error: 'this page is at ' + location.origin + ', and dotori shows cards and fills logins only on https pages' };
-    if (navigator.serviceWorker && navigator.serviceWorker.controller) return { error: 'a service worker runs this page, so dotori fills nothing on it' };
+    if (!['http:', 'https:'].includes(location.protocol) || !location.host) return { error: 'this page is at ' + location.protocol + ', not on a website, so dotori shows no card and fills nothing on it', by_owner: true };
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) return { error: 'a service worker runs this page, so dotori fills nothing on it', by_owner: true };
     const checks = [];
     const sent = [];
     for (let n = 0; n < arg.roles.length; n++) {
@@ -64,7 +64,7 @@ function (command, arg, ...els) {
     }
     const formOf = (el) => (['input', 'textarea', 'select', 'button'].includes(el.tagName.toLowerCase()) ? prop(el, 'form') || null : null);
     const forms = new Set(sent.map(({ el }) => formOf(el)));
-    if (forms.size > 1) return { error: 'the fields and the button are not in one form on the page' };
+    if (forms.size > 1) return { error: 'the fields and the button are not in one form on the page', by_owner: true };
     const form = sent.length ? formOf(sent[0].el) : null;
     if (form) {
       let action = prop(form, 'action');
@@ -72,7 +72,7 @@ function (command, arg, ...els) {
         if (role !== 'submit' || !['button', 'input'].includes(el.tagName.toLowerCase())) continue;
         if (has(el, 'formaction')) action = prop(el, 'formAction');
       }
-      if (originOf(action) !== location.origin) return { error: 'the form sends what is typed to another site than this page' };
+      if (originOf(action) !== location.origin) return { error: 'the form sends what is typed to another site than this page', by_owner: true };
     }
     const secret = sent.find(({ role }) => role === 'secret');
     const named = (scope) => {

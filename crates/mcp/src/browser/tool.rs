@@ -467,7 +467,7 @@ impl Tool for BrowserTool {
             Action::Fill => {
                 "Shows the owner a card in the chat window to fill fields of the page open in your \
                  browser, such as a login, a one-time code or a password reset, and to press its \
-                 button or one of its links. Only on an https page that no evaluate of yours ran on since \
+                 button or one of its links. Only on a page that no evaluate of yours ran on since \
                  it loaded; clicks and typing are fine. Name its elements by their \
                  [n]; a secret field must be a password field. You cannot put values in the card, \
                  and what the owner types goes to the page, never to you. On a login card (one \

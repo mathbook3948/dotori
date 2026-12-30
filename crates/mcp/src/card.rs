@@ -748,11 +748,19 @@ pub trait Accounts: Send + Sync + fmt::Debug {
 }
 
 /// Whether a card may be shown on, or an account kept for or filled into, a page at `origin`:
-/// only a page sent over HTTPS, with a host.
+/// only a page of a website. An account goes only into the exact origin it was kept for, so one
+/// kept over HTTPS never goes out over HTTP.
 pub(crate) fn keepable(origin: &str) -> bool {
-    origin
-        .strip_prefix("https://")
+    ["https://", "http://"]
+        .iter()
+        .find_map(|scheme| origin.strip_prefix(scheme))
         .is_some_and(|host| !host.is_empty() && !host.contains('/'))
+}
+
+/// `origin` as the owner reads it: the host alone for a page sent over HTTPS, and the whole
+/// address for one that is not.
+pub fn address(origin: &str) -> &str {
+    origin.strip_prefix("https://").unwrap_or(origin)
 }
 
 /// An id as a card shows it, short enough to read at a glance: the part of an email address
