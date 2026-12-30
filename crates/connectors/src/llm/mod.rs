@@ -133,3 +133,7 @@ impl fmt::Display for ConnectorError {
 }
 
 impl Error for ConnectorError {}
+
+#[cfg(test)]
+#[path = "thinking.test.rs"]
+mod thinking_tests;
