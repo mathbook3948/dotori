@@ -141,8 +141,8 @@ pub fn working_folder(private: &Private, asked: Option<&str>) -> Result<Workplac
         "dotori keeps its own files there"
     } else if system(&folder) {
         "it belongs to the system"
-    } else if Reach::here(None).file(&folder).is_err() {
-        "keys, tokens or logins are kept there"
+    } else if Reach::here(None).secret_within(&folder) {
+        "keys, tokens or logins are kept in it"
     } else {
         return Ok(asked(folder));
     };

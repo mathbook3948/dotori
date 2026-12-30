@@ -40,6 +40,18 @@ impl Window {
         }
     }
 
+    /// Notes that the window shows the document `loader`, unless Chrome already told which one it
+    /// shows, which may be newer.
+    pub(super) fn starts_with(&self, loader: &str) {
+        self.loader.send_if_modified(|now| {
+            let unknown = now.is_none();
+            if unknown {
+                *now = Some(loader.to_owned());
+            }
+            unknown
+        });
+    }
+
     /// A window a page opened, whose main frame Chrome names after its target.
     pub(super) fn popup(target: String, session: String) -> Self {
         let frame = target.clone();
@@ -261,6 +273,15 @@ impl OpenTab {
         newest
     }
 
+    fn documents(&self) -> Vec<String> {
+        let popups = self.popups.lock().expect("unpoisoned");
+        popups
+            .iter()
+            .chain([&self.own])
+            .filter_map(|window| window.loader.borrow().clone())
+            .collect()
+    }
+
     fn current(&self) -> Option<String> {
         self.window().loader.borrow().clone()
     }
@@ -370,6 +391,14 @@ impl Tabs {
             found.by_session.retain(|_, each| !Arc::ptr_eq(each, &open));
         }
         Some(open)
+    }
+
+    /// The documents open now, in every tab and the windows they opened.
+    pub(super) fn documents(&self) -> HashSet<String> {
+        self.all()
+            .iter()
+            .flat_map(|open| open.documents())
+            .collect()
     }
 
     pub(super) fn all(&self) -> Vec<Arc<OpenTab>> {

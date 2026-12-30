@@ -302,10 +302,11 @@ impl Browser {
                         ));
                     }
                     if secret {
-                        self.hidden
-                            .lock()
-                            .expect("unpoisoned")
-                            .add(value.expose(), card.once.contains(&at));
+                        page.window.starts_with(&loader);
+                        self.hidden.lock().expect("unpoisoned").add(
+                            value.expose(),
+                            card.once.contains(&at).then_some(loader.as_str()),
+                        );
                         let mut marks = page.tab.marks.lock().expect("unpoisoned");
                         marks.sealed.insert(loader.clone());
                         marks

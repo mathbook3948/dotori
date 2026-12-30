@@ -62,6 +62,7 @@ type Asked = (ChannelId, ExternalMessageId);
 struct Carried {
     outside: bool,
     outside_since_owner: bool,
+    summarized: bool,
     passed_on: usize,
     asked: HashSet<Asked>,
     seen: Seen,
@@ -101,7 +102,8 @@ impl Outbound {
     }
 
     /// The assistant is asked what to do with `conversation` in `topic`. How often it passed words
-    /// on and the addresses it saw outlive a summary that took them out of the conversation.
+    /// on, the addresses it saw and whether it held outside text outlive a summary that took them
+    /// out of the conversation.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
         let mut carried = locked(&self.carried);
         let before = carried.remove(&topic.map(str::to_owned));
@@ -286,7 +288,10 @@ impl Carried {
                     carried.outside = true;
                     carried.outside_since_owner = true;
                 }
-                Entry::Summarized { .. } => carried.outside_since_owner = true,
+                Entry::Summarized { .. } => {
+                    carried.summarized = true;
+                    carried.outside_since_owner = true;
+                }
                 _ => {}
             }
         }
@@ -298,6 +303,7 @@ impl Carried {
             if self.asked.is_subset(&before.asked) {
                 self.passed_on = self.passed_on.max(before.passed_on);
             }
+            self.outside |= self.summarized && before.outside;
             self.asked.extend(before.asked);
             self.seen.also(before.seen);
         }

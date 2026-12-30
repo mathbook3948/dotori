@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn a_password_is_taken_out_and_the_rest_of_the_result_stays() {
     let mut hidden = Hidden::default();
-    hidden.add("hunter22!", false);
-    hidden.add("admin", false);
+    hidden.add("hunter22!", None);
+    hidden.add("admin", None);
 
     assert_eq!(
         hidden.masked("you typed hunter22! and hunter22!x"),
@@ -30,7 +30,7 @@ fn a_password_is_taken_out_and_the_rest_of_the_result_stays() {
 #[test]
 fn values_that_overlap_are_taken_out_as_one() {
     let mut hidden = Hidden::default();
-    hidden.add("first-pass", false);
+    hidden.add("first-pass", None);
     let hidden = hidden.with(&[Secret::new(String::from("pass-second"))]);
 
     assert_eq!(
@@ -40,13 +40,22 @@ fn values_that_overlap_are_taken_out_as_one() {
 }
 
 #[test]
-fn a_code_is_hidden_only_until_it_is_spent_and_a_password_stays_hidden() {
+fn a_code_is_hidden_only_while_its_page_is_open_and_a_password_stays_hidden() {
     let mut hidden = Hidden::default();
-    hidden.add("2026", true);
-    hidden.add("hunter22!", false);
+    hidden.add("2026", Some("verify"));
+    hidden.add("hunter22!", None);
     assert!(hidden.holds("your code 2026"));
 
-    hidden.spend_codes();
+    hidden.spend_codes(&HashSet::from([
+        String::from("verify"),
+        String::from("other"),
+    ]));
+    assert!(
+        hidden.holds("your code 2026"),
+        "the page it was typed into is still open"
+    );
+
+    hidden.spend_codes(&HashSet::from([String::from("other")]));
 
     assert_eq!(hidden.masked("2026-12-30"), "2026-12-30");
     assert!(hidden.holds("hunter22!"));
@@ -55,9 +64,9 @@ fn a_code_is_hidden_only_until_it_is_spent_and_a_password_stays_hidden() {
 #[test]
 fn an_address_holds_a_password_however_a_form_wrote_it() {
     let mut hidden = Hidden::default();
-    hidden.add("my pass*word", false);
-    hidden.add("admin", false);
-    hidden.add("123456", true);
+    hidden.add("my pass*word", None);
+    hidden.add("admin", None);
+    hidden.add("123456", Some("verify"));
 
     let holds = |url: &str| hidden.in_address(url);
 

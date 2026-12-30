@@ -431,11 +431,15 @@ impl Browser {
     }
 
     async fn spend_codes(&self, page: &Page<'_>) {
-        if let Ok((_, loader)) = page.document().await
-            && !page.marked(&loader).sealed
-        {
-            self.hidden.lock().expect("unpoisoned").spend_codes();
+        let shown = page.document().await;
+        let mut open = page.running.tabs.documents();
+        if let Ok((_, loader)) = shown {
+            if let Some(before) = page.window.loader.borrow().as_ref() {
+                open.remove(before);
+            }
+            open.insert(loader);
         }
+        self.hidden.lock().expect("unpoisoned").spend_codes(&open);
     }
 
     async fn close_others(&self, page: &Page<'_>) -> Result<bool, String> {

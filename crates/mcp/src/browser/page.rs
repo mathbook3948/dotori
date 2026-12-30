@@ -594,13 +594,7 @@ pub(super) async fn follow_popup(
         .pointer("/frameTree/frame/loaderId")
         .and_then(Value::as_str)
     {
-        window.loader.send_if_modified(|now| {
-            let unknown = now.is_none();
-            if unknown {
-                *now = Some(loader.to_owned());
-            }
-            unknown
-        });
+        window.starts_with(loader);
     }
     open.chooser.lock().expect("unpoisoned").take();
     if !open.shown.load(Ordering::SeqCst) {

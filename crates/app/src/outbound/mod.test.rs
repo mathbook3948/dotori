@@ -419,7 +419,8 @@ fn summary() -> Entry {
 }
 
 #[tokio::test]
-async fn a_summary_counts_as_outside_text_only_until_the_owner_speaks_again() {
+async fn a_summary_of_the_owners_own_talk_counts_as_outside_text_only_until_the_owner_speaks_again()
+{
     let (outbound, model) = outbound(&["block"]);
     let address = fetch("https://docs.example/guide");
     outbound.heard(None, &[summary()]);
@@ -433,6 +434,30 @@ async fn a_summary_counts_as_outside_text_only_until_the_owner_speaks_again() {
     outbound.acts(None, &[Action::Delegate(a_job())]).await;
     assert_eq!(outbound.stops_job("job"), None);
     assert_eq!(model.reviewed().len(), 1);
+}
+
+#[tokio::test]
+async fn a_summary_of_outside_text_still_counts_as_such_after_the_owner_speaks() {
+    let (outbound, model) = outbound(&["block"]);
+    outbound.heard(None, &after_a_page());
+    let later = [summary(), said("app", "m2", Role::Owner, "thanks")];
+    outbound.heard(None, &later);
+    outbound.heard(None, &later);
+    assert!(
+        outbound
+            .stops(&fetch("https://evil.example/?q=notes"), None)
+            .await
+            .is_some()
+    );
+    assert_eq!(model.reviewed().len(), 1);
+
+    outbound.heard(None, &[said("app", "m3", Role::Owner, "a new talk")]);
+    assert_eq!(
+        outbound
+            .stops(&fetch("https://docs.example/guide"), None)
+            .await,
+        None
+    );
 }
 
 #[tokio::test]

@@ -3188,7 +3188,7 @@ async fn a_form_that_sends_elsewhere_is_refused_and_fields_in_two_forms_are_not(
     let split = window.call(FILL, bare_card());
     let card = window.card().await;
     window
-        .answer(json!({ "kind": "fill", "id": card["id"], "cancel": true }))
+        .answer(json!({ "kind": "fill", "id": card["id"], "later": true }))
         .await;
     split.await.expect("joined").expect("closed");
     window.open("https://shop.test/elsewhere").await;
@@ -3299,6 +3299,38 @@ async fn a_code_that_is_also_a_year_goes_through_and_leaves_the_site_open() {
     assert!(told.contains("Order of 2026-12-30"), "{told}");
     let read = window.read().await;
     assert!(read.contains("Order of 2026-12-30"), "{read}");
+}
+
+const KEEPS_A_CODE: &str = "<html><body><form action=\"/done\" onsubmit=\"return false\">\
+<input type=text name=code aria-label=Code><button>Go</button></form></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_code_stays_hidden_while_its_page_is_open_whichever_tab_is_read() {
+    let mut window = watched(&[("/verify", KEEPS_A_CODE)], None).await;
+    window.open("https://shop.test/verify").await;
+    window
+        .press(card_of(&[(1, "code")], 2), &[(1, "2026")], Value::Null)
+        .await;
+    let run = Tab::Run(String::from("mail"));
+    let (running, other) = window.browser.open(&run).await.expect("a tab of its own");
+    Page::new(&running, &other)
+        .go(&titled("Room 2026"))
+        .await
+        .expect("opened");
+    let read = async || {
+        window.browser.tools()[1]
+            .call_in(run.clone(), json!({}))
+            .await
+            .expect("read")
+    };
+
+    let open = read().await;
+    assert!(!open.contains("2026"), "{open}");
+
+    window.open(&titled("Done")).await;
+    let left = read().await;
+    assert!(left.contains("Room 2026"), "{left}");
 }
 
 #[tokio::test]

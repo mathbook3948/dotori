@@ -319,6 +319,14 @@ impl Reach {
         Ok(real)
     }
 
+    /// Whether a place that holds credentials is there on this PC at `folder` or somewhere in it.
+    pub fn secret_within(&self, folder: &Path) -> bool {
+        let real = followed(folder, &mut HOPS.clone());
+        self.secrets().iter().any(|secret| {
+            secret.holds(&real) || secret.at.starts_with(&real) || same_within(&secret.at, &real)
+        })
+    }
+
     /// Checks the file `opened` from `real` where it really is, in case a link changed between
     /// the check and the opening.
     pub fn held(&self, opened: &File, real: &Path, shown: &Path) -> Result<(), String> {

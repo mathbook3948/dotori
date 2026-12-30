@@ -1,5 +1,6 @@
 //! Keeping what the owner typed into cards out of what the model reads back.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ const MASK: &str = "[hidden by dotori]";
 #[derive(Clone, PartialEq, Eq)]
 struct Kept {
     value: Secret<String>,
-    once: bool,
+    once_in: Option<String>,
 }
 
 /// The passwords and codes dotori typed into pages and keeps. The model never reads one: it is
@@ -32,12 +33,15 @@ impl fmt::Debug for Hidden {
 }
 
 impl Hidden {
-    /// Keeps `value` from now on, and the way it reads inside an address. One that works `once`
-    /// is kept until [`Self::spend_codes`]. A value short enough to be part of other words and
+    /// Keeps `value` from now on, and the way it reads inside an address. A code that
+    /// works once is kept while the document `once_in` it was typed into is open. A value short enough to be part of other words and
     /// numbers counts only where it stands on its own.
-    pub(crate) fn add(&mut self, value: &str, once: bool) {
+    pub(crate) fn add(&mut self, value: &str, once_in: Option<&str>) {
         for value in forms(value) {
-            let kept = Kept { value, once };
+            let kept = Kept {
+                value,
+                once_in: once_in.map(str::to_owned),
+            };
             if !self.values.contains(&kept) {
                 if self.values.len() == HIDDEN_KEPT {
                     self.values.remove(0);
@@ -51,14 +55,21 @@ impl Hidden {
     pub(crate) fn with(&self, more: &[Secret<String>]) -> Self {
         let mut with = self.clone();
         for value in more.iter().flat_map(|value| forms(value.expose())) {
-            with.values.push(Kept { value, once: false });
+            with.values.push(Kept {
+                value,
+                once_in: None,
+            });
         }
         with
     }
 
-    /// Forgets the codes that work once.
-    pub(crate) fn spend_codes(&mut self) {
-        self.values.retain(|kept| !kept.once);
+    /// Forgets the codes that work once whose document is not among those `open`.
+    pub(crate) fn spend_codes(&mut self, open: &HashSet<String>) {
+        self.values.retain(|kept| {
+            kept.once_in
+                .as_ref()
+                .is_none_or(|typed| open.contains(typed))
+        });
     }
 
     /// Whether `text` holds a password or code.
@@ -100,14 +111,17 @@ impl Hidden {
                     .collect()
             })
             .unwrap_or_default();
-        self.values.iter().filter(|kept| !kept.once).any(|kept| {
-            let value = kept.value.expose().as_str();
-            if is_short(value) {
-                query.iter().any(|part| part == value)
-            } else {
-                url.contains(value) || query.iter().any(|part| part.contains(value))
-            }
-        })
+        self.values
+            .iter()
+            .filter(|kept| kept.once_in.is_none())
+            .any(|kept| {
+                let value = kept.value.expose().as_str();
+                if is_short(value) {
+                    query.iter().any(|part| part == value)
+                } else {
+                    url.contains(value) || query.iter().any(|part| part.contains(value))
+                }
+            })
     }
 }
 
