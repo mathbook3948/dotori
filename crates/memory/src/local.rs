@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
 
 use dotori_pinned::Pinned;
 use rten::NodeId;
@@ -153,6 +154,7 @@ pub(crate) struct Local {
 #[derive(Default)]
 struct Held {
     loaded: Option<Arc<Loaded>>,
+    whole: Option<[SystemTime; 2]>,
     used: Option<Instant>,
     sweeping: bool,
 }
@@ -359,11 +361,29 @@ fn loaded(held: &Mutex<Held>, model: &Model, folder: &Path) -> Result<Arc<Loaded
     let mut held = lock(held);
     let loaded = match &held.loaded {
         Some(loaded) => Arc::clone(loaded),
-        None => Arc::new(load(model, folder)?),
+        None => {
+            let written = written(model, folder)?;
+            if held.whole != Some(written) {
+                for source in [&model.weights, &model.tokenizer] {
+                    source.pinned.verify(&folder.join(source.path), WHAT)?;
+                }
+                held.whole = Some(written);
+            }
+            Arc::new(load(model, folder)?)
+        }
     };
     held.loaded = Some(Arc::clone(&loaded));
     held.used = Some(Instant::now());
     Ok(loaded)
+}
+
+fn written(model: &Model, folder: &Path) -> Result<[SystemTime; 2], String> {
+    let written = |source: &Source| {
+        std::fs::metadata(folder.join(source.path))
+            .and_then(|file| file.modified())
+            .map_err(|error| format!("the embedding model cannot be read: {error}"))
+    };
+    Ok([written(&model.weights)?, written(&model.tokenizer)?])
 }
 
 impl Loaded {
@@ -445,9 +465,6 @@ fn by_text(error: impl std::fmt::Display) -> Refused {
 }
 
 fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
-    for source in [&model.weights, &model.tokenizer] {
-        source.pinned.verify(&folder.join(source.path), WHAT)?;
-    }
     let graph = rten::Model::load_file(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
     let inputs = graph
