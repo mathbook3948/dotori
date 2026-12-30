@@ -96,6 +96,15 @@ async fn each_question_finds_the_record_that_answers_it() {
                 .map(|(found, _)| found);
             assert_eq!(nearest, Some(at), "{model:?}: {}", questions[at]);
         }
+        let long = records.join("\n").repeat(20);
+        let made = local
+            .embed_records(std::slice::from_ref(&long))
+            .await
+            .expect("pieces");
+        let last = made[0].len() - 1;
+        let piece = local.piece(&long, last).expect("the last piece");
+        assert!(last > 0 && long.ends_with(piece.lines().last().expect("a line")));
+        assert_eq!(local.piece(&long, last + 1), None);
     }
 }
 

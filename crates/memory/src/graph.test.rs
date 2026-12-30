@@ -201,19 +201,19 @@ fn a_record_is_found_by_whichever_of_its_pieces_is_nearest_and_counts_once() {
         graph
             .nearest_records("a", &[0.0, 1.0, 0.0], 5)
             .expect("nearest"),
-        ["long", "short"]
+        [(String::from("long"), 1), (String::from("short"), 0)]
     );
     assert_eq!(
         graph
             .nearest_records("a", &[1.0, 0.0, 0.0], 5)
             .expect("nearest"),
-        ["long", "short"]
+        [(String::from("long"), 0), (String::from("short"), 0)]
     );
     assert_eq!(
         graph
             .nearest_records("a", &[0.0, 1.0, 0.0], 1)
             .expect("nearest"),
-        ["long"]
+        [(String::from("long"), 1)]
     );
     assert!(
         graph
@@ -315,6 +315,6 @@ fn a_graph_made_before_pieces_is_still_searched_by_meaning() {
 
     assert_eq!(
         graph.nearest_records("a", &[1.0, 0.0], 5).expect("nearest"),
-        ["r1"]
+        [(String::from("r1"), 0)]
     );
 }
