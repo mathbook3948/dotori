@@ -232,6 +232,48 @@ async fn a_word_a_cue_shares_with_a_message_brings_its_fact_nearer() {
 }
 
 #[tokio::test]
+async fn a_word_heard_all_the_time_brings_a_fact_less_near_than_a_rare_one() {
+    let memory = never_downloaded();
+    let home = memory.add_fact(fact("춘천에 산다")).await.expect("added");
+    let texts = ["우산 먼저 챙겨?", "오늘 추워?", "근처 맛집"];
+    let waiting = memory.facts_without_cues(10).await.expect("read");
+    memory
+        .keep_cues(
+            waiting
+                .into_iter()
+                .map(|fact| (fact, cues(&texts)))
+                .collect(),
+        )
+        .await
+        .expect("kept");
+    let near: &[f32] = &[1.0, 0.0];
+    give_vectors(&memory, &home, near, &texts.map(|text| (text, near)));
+    let state = memory.lock();
+    let graph = state.graph.as_ref().expect("a graph");
+    for seq in 0..20 {
+        graph
+            .execute(
+                "CREATE (:Record {id: $id, seq: $seq, kind: 'heard', words: '이거 먼저 하'})",
+                &Parameters::from([
+                    ("id", Value::from(format!("said{seq}"))),
+                    ("seq", Value::from(1000 + seq)),
+                ]),
+            )
+            .expect("heard");
+    }
+    let gain = |terms: &[&str]| {
+        graph
+            .cued_facts(&meanings(&model(&memory), near), &cues(terms))
+            .expect("scored")[&home]
+            - 1.0
+    };
+
+    assert!(gain(&["먼저"]) < WORDED / 10.0, "{}", gain(&["먼저"]));
+    assert!(gain(&["우산"]) > WORDED * 0.9, "{}", gain(&["우산"]));
+    assert!(gain(&["우산", "먼저"]) >= gain(&["우산"]));
+}
+
+#[tokio::test]
 async fn cues_go_unused_once_another_version_changes_the_text_and_leaves_them() {
     let memory = never_downloaded();
     let home = memory.add_fact(fact("춘천에 산다")).await.expect("added");
