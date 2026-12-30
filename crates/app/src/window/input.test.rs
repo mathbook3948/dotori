@@ -1040,3 +1040,43 @@ fn a_field_of_several_lines_keeps_its_text_clear_of_its_scroll_bar(cx: &mut Test
         "the text wraps at the same place once the bar shows"
     );
 }
+
+#[gpui::test]
+fn dictated_words_replace_themselves_apart_from_the_words_around_and_undo_as_one(
+    cx: &mut TestAppContext,
+) {
+    let (input, cx) = focused_field(cx);
+    let (content, range) = marked("내일|오후에");
+    let mut dictated = Dictated::default();
+    input.update(cx, |input, cx| {
+        input.set_text(&content, cx);
+        input.selected_range = range;
+        input.put_dictated(&mut dictated, "", cx);
+        assert_eq!(input.text(), "내일오후에");
+        input.put_dictated(&mut dictated, "새", cx);
+        input.put_dictated(&mut dictated, "세 시", cx);
+    });
+    let after = input.read_with(cx, |input, _| {
+        marks(input.text(), input.selected_range.clone())
+    });
+    assert_eq!(after, "내일 세 시 |오후에");
+
+    cx.simulate_keystrokes("secondary-z");
+    assert_eq!(text(&input, cx), "내일오후에");
+}
+
+#[gpui::test]
+fn dictated_words_next_to_spaces_add_none_and_can_be_taken_back(cx: &mut TestAppContext) {
+    let (input, cx) = focused_field(cx);
+    let (content, range) = marked("내일 | 오후에");
+    let mut dictated = Dictated::default();
+    input.update(cx, |input, cx| {
+        input.set_text(&content, cx);
+        input.selected_range = range;
+        input.put_dictated(&mut dictated, "세 시", cx);
+    });
+    assert_eq!(text(&input, cx), "내일 세 시 오후에");
+
+    input.update(cx, |input, cx| input.take_back(dictated, cx));
+    assert_eq!(text(&input, cx), "내일  오후에");
+}

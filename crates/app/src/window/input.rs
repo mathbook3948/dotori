@@ -186,6 +186,10 @@ pub(crate) struct PastedPicture(pub(crate) Image);
 
 impl EventEmitter<PastedPicture> for TextInput {}
 
+/// Where in the field the words being dictated are, once there are any.
+#[derive(Debug, Default)]
+pub(crate) struct Dictated(Option<Range<usize>>);
+
 impl TextInput {
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
         self.line_break(window, cx);
@@ -439,6 +443,51 @@ impl TextInput {
         self.selected_range = range.start + text.len()..range.start + text.len();
         self.marked_range.take();
         cx.notify();
+    }
+
+    /// Puts what the owner is dictating in place of what `dictated` put before, or of the
+    /// selection at first, a space apart from the words around it. All of it is one change to
+    /// undo.
+    pub(crate) fn put_dictated(
+        &mut self,
+        dictated: &mut Dictated,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if text.is_empty() && dictated.0.is_none() {
+            return;
+        }
+        let first = dictated.0.is_none();
+        let range = dictated
+            .0
+            .take()
+            .unwrap_or_else(|| self.selected_range.clone());
+        let apart = |next: Option<char>| {
+            let near = next.is_some_and(|next| !next.is_whitespace());
+            if near && !text.is_empty() { " " } else { "" }
+        };
+        let text = format!(
+            "{}{text}{}",
+            apart(self.content[..range.start].chars().next_back()),
+            apart(self.content[range.end..].chars().next()),
+        );
+        if first {
+            self.run = None;
+            self.record(&range, &text);
+        }
+        let start = range.start;
+        self.place(range, &text, cx);
+        self.run = None;
+        dictated.0 = Some(start..start + text.len());
+    }
+
+    /// Takes what `dictated` put back out, as if it had never been said.
+    pub(crate) fn take_back(&mut self, dictated: Dictated, cx: &mut Context<Self>) {
+        if dictated.0.is_some()
+            && let Some(before) = self.undo.pop()
+        {
+            self.restore(before, cx);
+        }
     }
 
     /// Puts the caret at the start of the text, with nothing selected.

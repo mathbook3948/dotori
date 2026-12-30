@@ -2,7 +2,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 
-const VENDORED_SKILLS: &str = ".agents/skills/";
+const VENDORED: [&str; 2] = [".agents/skills/", "vendor/"];
 
 const SPACED_BULLET: &str = " \u{2022} ";
 
@@ -69,10 +69,9 @@ pub fn run(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 
     let mut violations = Vec::new();
     let project_files = String::from_utf8(listing.stdout)?;
-    for path in project_files
-        .split('\0')
-        .filter(|path| !path.is_empty() && !path.starts_with(VENDORED_SKILLS))
-    {
+    for path in project_files.split('\0').filter(|path| {
+        !path.is_empty() && !VENDORED.iter().any(|vendored| path.starts_with(vendored))
+    }) {
         let Ok(bytes) = std::fs::read(workspace_root.join(path)) else {
             continue;
         };
