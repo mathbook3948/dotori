@@ -212,12 +212,13 @@ impl Graph {
     /// Every fact that has not ended and has cues with vectors, with how near it is to a
     /// message: by the fact and by the cues nearest to it, for the message alone or, a little
     /// less, with what leads to it. A fact whose words or cues share the message's `terms` gains
-    /// a little, and less for words common in what was heard lately. None are left out for being
-    /// far.
+    /// a little, and less for words common in what was heard lately before `heard_ms`, when the
+    /// message was. None are left out for being far.
     pub(crate) fn cued_facts(
         &self,
         meanings: &Meanings,
         terms: &[String],
+        heard_ms: i64,
     ) -> Result<HashMap<String, f64>, String> {
         let found = self.execute(
             concat!(
@@ -253,7 +254,7 @@ impl Graph {
         if worded.is_empty() {
             return Ok(near);
         }
-        let rarity = self.rarity(terms)?;
+        let rarity = self.rarity(terms, heard_ms)?;
         let mut rank = 0.0;
         for id in worded {
             let (Some(near), Some(Value::String(words))) = (near.get_mut(&id), words.get(&id))
@@ -272,11 +273,18 @@ impl Graph {
         Ok(near)
     }
 
-    fn rarity<'a>(&self, terms: &'a [String]) -> Result<HashMap<&'a str, f64>, String> {
+    fn rarity<'a>(
+        &self,
+        terms: &'a [String],
+        before_ms: i64,
+    ) -> Result<HashMap<&'a str, f64>, String> {
         let found = self.execute(
-            "MATCH (r:Record) WHERE r.kind = 'heard' RETURN r.words ORDER BY r.seq DESC \
-             LIMIT $count",
-            &Parameters::from([("count", Value::from(TALK))]),
+            "MATCH (r:Record) WHERE r.kind = 'heard' AND r.at_ms < $before RETURN r.words \
+             ORDER BY r.seq DESC LIMIT $count",
+            &Parameters::from([
+                ("before", Value::from(before_ms)),
+                ("count", Value::from(TALK)),
+            ]),
         )?;
         let mut said: HashMap<&str, f64> = terms.iter().map(|term| (term.as_str(), 0.0)).collect();
         let count = found.rows().len() as f64;

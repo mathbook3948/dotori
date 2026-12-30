@@ -216,7 +216,14 @@ async fn score(language: &str, near: Option<Near>, cued: bool) -> Score {
             .cloned()
             .unwrap_or_default();
         let attached: Vec<String> = memory
-            .near_facts(&mut memory.lock(), &case.said, &meanings, ATTACHED, near)
+            .near_facts(
+                &mut memory.lock(),
+                &case.said,
+                i64::MAX,
+                &meanings,
+                ATTACHED,
+                near,
+            )
             .expect("searched")
             .into_iter()
             .map(|fact| {

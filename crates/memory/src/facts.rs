@@ -345,7 +345,7 @@ impl Memory {
     }
 
     /// Finds at most `limit` facts that have not ended and are near enough in meaning to be
-    /// attached to the message `said`, nearest first. `query` is the message with what leads to
+    /// attached to the message `said`, heard at `heard_ms`, nearest first. `query` is the message with what leads to
     /// it. Where it is measured how near the embedding model puts a fact that matters, a fact is
     /// looked for by the message itself and by `query`, among its cues too once it has them, and
     /// one farther than that is left out.
@@ -356,6 +356,7 @@ impl Memory {
         self: &Arc<Self>,
         query: String,
         said: String,
+        heard_ms: i64,
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
         let near = self.embedder().and_then(|embedder| embedder.near());
@@ -379,7 +380,7 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            memory.near_facts(&mut state, &said, &meanings, limit, near)
+            memory.near_facts(&mut state, &said, heard_ms, &meanings, limit, near)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -389,6 +390,7 @@ impl Memory {
         &self,
         state: &mut State,
         said: &str,
+        heard_ms: i64,
         meanings: &Meanings,
         limit: u64,
         near: Option<Near>,
@@ -401,7 +403,7 @@ impl Memory {
             None => by_led,
             Some(near) => {
                 let terms = analyzer.terms(said);
-                let cued = graph.cued_facts(meanings, &terms)?;
+                let cued = graph.cued_facts(meanings, &terms, heard_ms)?;
                 let mut worded = if terms.is_empty() {
                     Vec::new()
                 } else {

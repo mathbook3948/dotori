@@ -62,6 +62,7 @@ fn attached(memory: &Memory, said: &str, vector: &[f32]) -> Vec<String> {
         .near_facts(
             &mut memory.lock(),
             said,
+            i64::MAX,
             &meanings(&model(memory), vector),
             5,
             Some(NEAR),
@@ -223,12 +224,43 @@ async fn a_word_a_cue_shares_with_a_message_brings_its_fact_nearer() {
     let graph = state.graph.as_ref().expect("a graph");
     let score = |terms: &[&str]| {
         graph
-            .cued_facts(&meanings(&model(&memory), near), &cues(terms))
+            .cued_facts(&meanings(&model(&memory), near), &cues(terms), i64::MAX)
             .expect("scored")[&home]
     };
 
     assert!((score(&["버스"]) - 1.0).abs() < 1e-6);
     assert!((score(&["우산"]) - 1.0 - WORDED).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn a_word_shared_in_another_case_brings_a_fact_as_near() {
+    let memory = never_downloaded();
+    let home = memory.add_fact(fact("서버에 산다")).await.expect("added");
+    let waiting = memory.facts_without_cues(10).await.expect("read");
+    memory
+        .keep_cues(
+            waiting
+                .into_iter()
+                .map(|fact| (fact, cues(&["Docker 켜 줘"])))
+                .collect(),
+        )
+        .await
+        .expect("kept");
+    let near: &[f32] = &[1.0, 0.0];
+    give_vectors(&memory, &home, near, &[("Docker 켜 줘", near)]);
+    let state = memory.lock();
+    let score = state
+        .graph
+        .as_ref()
+        .expect("a graph")
+        .cued_facts(
+            &meanings(&model(&memory), near),
+            &state.analyzer.terms("DOCKER"),
+            i64::MAX,
+        )
+        .expect("scored")[&home];
+
+    assert!((score - 1.0 - WORDED).abs() < 1e-6, "{score}");
 }
 
 #[tokio::test]
@@ -253,7 +285,8 @@ async fn a_word_heard_all_the_time_brings_a_fact_less_near_than_a_rare_one() {
     for seq in 0..20 {
         graph
             .execute(
-                "CREATE (:Record {id: $id, seq: $seq, kind: 'heard', words: '이거 먼저 하'})",
+                "CREATE (:Record {id: $id, seq: $seq, at_ms: $seq, kind: 'heard', \
+                 words: '이거 먼저 하'})",
                 &Parameters::from([
                     ("id", Value::from(format!("said{seq}"))),
                     ("seq", Value::from(1000 + seq)),
@@ -261,13 +294,16 @@ async fn a_word_heard_all_the_time_brings_a_fact_less_near_than_a_rare_one() {
             )
             .expect("heard");
     }
-    let gain = |terms: &[&str]| {
+    let gain_at = |terms: &[&str], heard_ms: i64| {
         graph
-            .cued_facts(&meanings(&model(&memory), near), &cues(terms))
+            .cued_facts(&meanings(&model(&memory), near), &cues(terms), heard_ms)
             .expect("scored")[&home]
             - 1.0
     };
+    let gain = |terms: &[&str]| gain_at(terms, 2000);
 
+    assert!((gain_at(&["먼저"], 1000) - WORDED).abs() < 1e-6);
+    assert!(gain_at(&["먼저"], 1001) < WORDED / 2.0);
     assert!(gain(&["먼저"]) < WORDED / 10.0, "{}", gain(&["먼저"]));
     assert!(gain(&["우산"]) > WORDED * 0.9, "{}", gain(&["우산"]));
     assert!(gain(&["우산", "먼저"]) >= gain(&["우산"]));
