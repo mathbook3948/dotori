@@ -5,8 +5,6 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -38,8 +36,6 @@ const TEXT_FILE_BUSY: i32 = if cfg!(unix) { 26 } else { -1 };
 const BUSY_TRIES: u32 = 20;
 const BUSY_WAIT: Duration = Duration::from_millis(50);
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 pub(crate) const PI_MCP_EXTENSION: &str = r#"export default function (pi) {
   const url = process.env.DOTORI_MCP_URL;
   const token = process.env.DOTORI_MCP_TOKEN;
@@ -65,6 +61,9 @@ pub(crate) struct Launch<'a> {
     /// Environment variables the agent must not see.
     pub(crate) hidden_env: &'a [String],
     pub(crate) mcp: Option<&'a McpAddress>,
+    /// What is added to the agent's own instructions, for an agent that reads it from a file. A
+    /// `.cmd` file, as npm installs an agent on Windows, takes no argument of more than one line.
+    pub(crate) instructions: Option<&'a str>,
     pub(crate) arguments: Vec<String>,
     /// Environment variables the agent is started with, on top of dotori's own.
     pub(crate) env: Vec<(&'static str, OsString)>,
@@ -103,14 +102,18 @@ impl Launch<'_> {
             Some(address) => configure_mcp(&mut command, self.agent, address)?,
             None => None,
         };
-        let mut arguments = self.arguments;
+        command.args(self.arguments);
         if let Some(extension) = &extension {
-            arguments.extend([
-                String::from("--extension"),
-                extension.0.display().to_string(),
-            ]);
+            command.arg("--extension").arg(&extension.0);
         }
-        command.args(arguments);
+        let instructions = match (instructions_flag(self.agent), self.instructions) {
+            (Some(flag), Some(text)) => {
+                let file = Removed::holding(text, "md")?;
+                command.arg(flag).arg(&file.0);
+                Some(file)
+            }
+            _ => None,
+        };
         let mut tries = 0;
         let child = loop {
             match dotori_native::spawn_async(&mut command) {
@@ -130,7 +133,7 @@ impl Launch<'_> {
             _tree: Tree(child.id()),
             child,
             said: None,
-            _extension: extension,
+            _files: [extension, instructions],
         })
     }
 }
@@ -140,7 +143,7 @@ pub(crate) struct Running {
     child: Child,
     _tree: Tree,
     said: Option<JoinHandle<String>>,
-    _extension: Option<Removed>,
+    _files: [Option<Removed>; 2],
 }
 
 impl Running {
@@ -184,6 +187,16 @@ impl Running {
 
 struct Removed(PathBuf);
 
+impl Removed {
+    fn holding(text: &str, extension: &str) -> Result<Self, String> {
+        let name = format!(
+            "dotori-sub-session-{}.{extension}",
+            uuid::Uuid::now_v7().simple()
+        );
+        private_file(&std::env::temp_dir(), &name, text).map(Self)
+    }
+}
+
 impl Drop for Removed {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -193,6 +206,17 @@ impl Drop for Removed {
 pub(crate) fn set_account(command: &mut Command, agent: CodingAgent, account: Option<&Path>) {
     if let (Some(account), Some(variable)) = (account, agent.account_variable()) {
         command.env(variable, account);
+    }
+}
+
+fn instructions_flag(agent: CodingAgent) -> Option<&'static str> {
+    match agent {
+        CodingAgent::ClaudeCode => Some("--append-system-prompt-file"),
+        CodingAgent::Pi => Some("--append-system-prompt"),
+        CodingAgent::Codex
+        | CodingAgent::OpenCode
+        | CodingAgent::Gemini
+        | CodingAgent::Antigravity => None,
     }
 }
 
@@ -210,14 +234,7 @@ fn configure_mcp(
     }
     command.env(URL_VARIABLE, &address.url);
     command.env(WAIT_VARIABLE, TOOL_WAIT.as_secs().to_string());
-    let path = std::env::temp_dir().join(format!(
-        "dotori-sub-session-{}-{}.ts",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, PI_MCP_EXTENSION)
-        .map_err(|error| format!("cannot make {}: {error}", path.display()))?;
-    Ok(Some(Removed(path)))
+    Removed::holding(PI_MCP_EXTENSION, "ts").map(Some)
 }
 
 fn wait_ms() -> u64 {
@@ -327,11 +344,10 @@ fn gemini_settings(folder: &Path, settings: &Value) -> Result<(&'static str, OsS
     Ok(("GEMINI_CLI_TRUST_WORKSPACE", OsString::from("true")))
 }
 
-/// The arguments that start `agent` to work on a job with `system` added to its instructions and
-/// `outbox` as one more folder it may write in.
+/// The arguments that start `agent` to work on a job with `outbox` as one more folder it may write
+/// in.
 pub(crate) fn work_arguments(
     agent: CodingAgent,
-    system: &str,
     address: Option<&McpAddress>,
     model: Option<&str>,
     resume: Option<&str>,
@@ -360,15 +376,7 @@ pub(crate) fn work_arguments(
             } else {
                 arguments.extend(["--permission-mode", "auto"].map(String::from));
             }
-            arguments.extend(
-                [
-                    "--disallowedTools",
-                    "WebFetch",
-                    "--append-system-prompt",
-                    system,
-                ]
-                .map(String::from),
-            );
+            arguments.extend(["--disallowedTools", "WebFetch"].map(String::from));
             arguments.push(format!("--add-dir={}", outbox.display()));
             if let Some(session) = resume {
                 arguments.push(format!("--resume={session}"));
@@ -417,17 +425,7 @@ pub(crate) fn work_arguments(
             }
         }
         CodingAgent::Pi => {
-            arguments.extend(
-                [
-                    "--mode",
-                    "rpc",
-                    "--no-session",
-                    "--no-approve",
-                    "--append-system-prompt",
-                    system,
-                ]
-                .map(String::from),
-            );
+            arguments.extend(["--mode", "rpc", "--no-session", "--no-approve"].map(String::from));
             if let Some(model) = model {
                 arguments.push(String::from("--model"));
                 arguments.push(model.to_owned());
