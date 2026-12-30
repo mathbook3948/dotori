@@ -42,15 +42,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = match &id {
-            None => self.default_instructions.clone(),
-            Some(id) => self
-                .topics
-                .iter()
-                .find(|topic| topic.id == *id)
-                .map(|topic| topic.instructions.clone())
-                .unwrap_or_default(),
-        };
+        let before = self.instructions_kept(id.as_deref()).to_owned();
         self.shut_drawer(cx);
         self.focus_composer = false;
         self.topic_instructions
@@ -58,6 +50,34 @@ impl ChatView {
         window.focus(&self.topic_instructions.focus_handle(cx), cx);
         self.topic_instructing = Some(Instructing { id, name, before });
         cx.notify();
+    }
+
+    fn instructions_kept(&self, id: Option<&str>) -> &str {
+        match id {
+            None => &self.default_instructions,
+            Some(id) => self
+                .topics
+                .iter()
+                .find(|topic| topic.id == id)
+                .map_or("", |topic| topic.instructions.as_str()),
+        }
+    }
+
+    /// Shows on the open card what its channel keeps now, unless the owner already wrote there.
+    /// What they wrote is put together with it when they save.
+    pub(super) fn follow_instructions(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &self.topic_instructing else {
+            return;
+        };
+        let kept = self.instructions_kept(open.id.as_deref()).to_owned();
+        if kept == open.before || self.topic_instructions.read(cx).text() != open.before {
+            return;
+        }
+        self.topic_instructions
+            .update(cx, |field, cx| field.set_text(&kept, cx));
+        if let Some(open) = &mut self.topic_instructing {
+            open.before = kept;
+        }
     }
 
     fn stop_instructing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -77,6 +97,7 @@ impl ChatView {
         if written != *before {
             let _ = self.say.send(FromWindow::InstructTopic {
                 id: id.clone(),
+                before: Some(before.clone()),
                 instructions: written,
             });
         }

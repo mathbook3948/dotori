@@ -159,10 +159,13 @@ pub enum FromWindow {
     ArrangeTopics { ids: Vec<String> },
     /// The owner wrote the `instructions` the assistant keeps in the topic `id` alone, or emptied
     /// them (`None` is the default conversation). Sent only when [`ToWindow::Topics`] says
-    /// `instructs`.
+    /// `instructs`. `before` is what was kept there when they began to write, so what changed
+    /// meanwhile stays; an older window does not say it.
     InstructTopic {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
         instructions: String,
     },
     /// How a window on another device, such as a phone, hears notifications: as lines while it

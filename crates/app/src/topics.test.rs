@@ -265,42 +265,73 @@ fn a_topic_keeps_its_own_instructions_until_they_are_emptied_or_it_is_removed() 
 
     assert!(
         topics
-            .instruct(Some(&dev), " 영어로 답해 줘\n", 200)
+            .instruct(Some(&dev), None, " 영어로 답해 줘\n", 200)
             .expect("kept")
     );
     assert!(
         !topics
-            .instruct(Some(&dev), "영어로 답해 줘", 300)
+            .instruct(Some(&dev), None, "영어로 답해 줘", 300)
             .expect("same")
     );
     let long = "가".repeat(instructions::MAX_LENGTH + 1);
-    assert!(topics.instruct(Some(&dev), &long, 300).is_err());
+    assert!(topics.instruct(Some(&dev), None, &long, 300).is_err());
     assert!(
         !topics
-            .instruct(Some("unknown"), "답해 줘", 300)
+            .instruct(Some("unknown"), None, "답해 줘", 300)
             .expect("no topic")
     );
     drop(topics);
 
     let topics = Topics::new(path);
     assert_eq!(instructed(&topics, &dev), "영어로 답해 줘");
-    assert!(topics.instruct(Some(&dev), "", 400).expect("emptied"));
+    assert!(topics.instruct(Some(&dev), None, "", 400).expect("emptied"));
     assert_eq!(instructed(&topics, &dev), "");
 
-    topics.instruct(Some(&dev), "다시", 500).expect("kept");
+    topics
+        .instruct(Some(&dev), None, "다시", 500)
+        .expect("kept");
     topics.remove(&dev, 600).expect("removed");
     assert!(topics.shared().expect("shared").instructions.is_empty());
+}
+
+#[test]
+fn what_the_owner_writes_keeps_what_changed_in_the_topic_since_they_began() {
+    let topics = Topics::new(scratch());
+    let dev = topics.add("개발", 100).expect("added").id;
+    let write = |base: Option<&str>, text: &str| {
+        topics.instruct(Some(&dev), base, text, 200).expect("kept");
+        instructed(&topics, &dev)
+    };
+
+    assert_eq!(write(Some(""), "영어로"), "영어로");
+    assert_eq!(write(Some(""), "짧게"), "짧게\n영어로");
+    let long = "가".repeat(instructions::MAX_LENGTH);
+    assert_eq!(write(Some("짧게"), &long), long, "too long together");
+    assert_eq!(write(None, "그대로"), "그대로", "from an older window");
+}
+
+#[test]
+fn a_name_two_topics_share_means_neither() {
+    let topics = Topics::new(scratch());
+    let one = topics.add("개발", 100).expect("added").id;
+    topics.add("개발", 200).expect("added");
+
+    assert!(topics.find("개발").is_err());
+    assert_eq!(
+        topics.find(&one).expect("found").map(|topic| topic.id),
+        Some(one)
+    );
 }
 
 #[test]
 fn linked_pcs_settle_on_the_later_instructions_whatever_became_of_the_topics_row() {
     let (one, two) = (Topics::new(scratch()), Topics::new(scratch()));
     let dev = one.add("개발", 100).expect("added").id;
-    one.instruct(Some(&dev), "하나", 200).expect("kept");
+    one.instruct(Some(&dev), None, "하나", 200).expect("kept");
     assert!(two.take(one.shared().expect("shared")).expect("took"));
     assert_eq!(instructed(&two, &dev), "하나");
 
-    two.instruct(Some(&dev), "둘", 150)
+    two.instruct(Some(&dev), None, "둘", 150)
         .expect("kept with a slow clock");
     assert!(!two.take(one.shared().expect("shared")).expect("took"));
     assert!(one.take(two.shared().expect("shared")).expect("took"));
@@ -311,7 +342,7 @@ fn linked_pcs_settle_on_the_later_instructions_whatever_became_of_the_topics_row
     assert!(!one.take(from_older).expect("took"));
     assert_eq!(instructed(&one, &dev), "둘");
 
-    two.instruct(Some(&dev), "", 900).expect("emptied");
+    two.instruct(Some(&dev), None, "", 900).expect("emptied");
     assert!(one.take(two.shared().expect("shared")).expect("took"));
     assert_eq!(instructed(&one, &dev), "");
 
@@ -324,14 +355,14 @@ fn linked_pcs_settle_on_the_later_instructions_whatever_became_of_the_topics_row
     assert!(!one.take(overlong).expect("took"));
     assert_eq!(instructed(&one, &dev), "");
 
-    two.instruct(None, "메인", 940).expect("kept");
+    two.instruct(None, None, "메인", 940).expect("kept");
     assert!(one.take(two.shared().expect("shared")).expect("took"));
     assert_eq!(one.instructions(None).expect("read"), "메인");
-    two.instruct(None, "", 945).expect("emptied");
+    two.instruct(None, None, "", 945).expect("emptied");
     assert!(one.take(two.shared().expect("shared")).expect("took"));
     assert_eq!(one.instructions(None).expect("read"), "");
 
-    two.instruct(Some(&dev), "셋", 950).expect("kept");
+    two.instruct(Some(&dev), None, "셋", 950).expect("kept");
     let before = two.shared().expect("shared");
     one.remove(&dev, 1000).expect("removed");
     assert!(

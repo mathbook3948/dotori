@@ -332,7 +332,12 @@ export function Places({
       {instructing === null ? null : (
         <InstructionsSheet
           target={instructing}
-          initialText={instructing.instructions}
+          kept={
+            instructing.id === null
+              ? defaultInstructions
+              : (topics.find((item) => item.id === instructing.id)
+                  ?.instructions ?? instructing.instructions)
+          }
           connected={connected}
           styles={styles}
           onClose={() => setInstructing(null)}

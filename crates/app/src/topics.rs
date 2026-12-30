@@ -55,6 +55,7 @@ use tokio::sync::mpsc;
 use crate::home::Home;
 use crate::identity;
 use crate::instructions;
+use crate::instructions::Refused;
 use crate::main_tools::OwnerTurn;
 use crate::routines::Routines;
 
@@ -336,37 +337,63 @@ impl Topics {
         Ok(arranged)
     }
 
-    /// Keeps `text` as what the assistant keeps in the active topic `here` alone (`None` is the
-    /// default conversation), or nothing when it is empty. Returns whether that changed.
+    /// Keeps `text`, which the owner wrote over `base`, as what the assistant keeps in the active
+    /// topic `here` alone (`None` is the default conversation), or nothing when it is empty. What
+    /// changed there since `base` stays. Without a `base`, `text` replaces all. Returns whether
+    /// the instructions changed.
     pub(crate) fn instruct(
         &self,
         here: Option<&str>,
+        base: Option<&str>,
         text: &str,
         now: i64,
     ) -> Result<bool, String> {
+        let done = self.change_instructions(here, now, |kept| {
+            instructions::rewritten(base.unwrap_or(kept), kept, text)
+        });
+        match done {
+            Err(Refused::NoTopic) => Ok(false),
+            done => done.map_err(|refused| refused.worded()),
+        }
+    }
+
+    /// Changes what the assistant keeps in the active topic `here` alone to what `work` makes of
+    /// it. Returns whether that changed.
+    pub(crate) fn change_instructions(
+        &self,
+        here: Option<&str>,
+        now: i64,
+        work: impl FnOnce(&str) -> Result<String, Refused>,
+    ) -> Result<bool, Refused> {
         let id = here.unwrap_or(DEFAULT_PLACE);
-        let text = instructions::checked(text).map_err(|refused| refused.worded())?;
-        let changed = self.held(|connection| {
-            versioned::immediate(connection, |connection| {
-                let kept = instructions_of(connection, id)?;
-                let same = kept.as_ref().map_or("", |kept| kept.instructions.as_str()) == text;
-                if same || !takes_instructions(connection, id)? {
-                    return Ok(false);
-                }
-                let changed_ms = kept.map_or(now, |kept| now.max(kept.changed_ms + 1));
-                keep_instructions(
-                    connection,
-                    &TopicInstructions {
-                        id: id.to_owned(),
-                        instructions: text,
-                        changed_ms,
-                    },
-                )?;
-                versioned::bump(connection)?;
-                Ok(true)
+        let changed = self
+            .held(|connection| {
+                versioned::immediate(connection, |connection| {
+                    if !takes_instructions(connection, id)? {
+                        return Ok(Err(Refused::NoTopic));
+                    }
+                    let kept = instructions_of(connection, id)?;
+                    let before = kept.as_ref().map_or("", |kept| kept.instructions.as_str());
+                    let instructions = match work(before) {
+                        Ok(next) if next == before => return Ok(Ok(false)),
+                        Ok(next) => next,
+                        Err(refused) => return Ok(Err(refused)),
+                    };
+                    let changed_ms = kept.map_or(now, |kept| now.max(kept.changed_ms + 1));
+                    keep_instructions(
+                        connection,
+                        &TopicInstructions {
+                            id: id.to_owned(),
+                            instructions,
+                            changed_ms,
+                        },
+                    )?;
+                    versioned::bump(connection)?;
+                    Ok(Ok(true))
+                })
+                .map_err(|error| error.to_string())
             })
-            .map_err(|error| error.to_string())
-        })?;
+            .map_err(Refused::Unsaved)??;
         if changed {
             self.changed.notify_one();
         }
@@ -390,13 +417,15 @@ impl Topics {
         if let Some(exact_id) = list.iter().find(|topic| topic.id == query) {
             return Ok(Some(exact_id.clone()));
         }
-        if let Some(exact_name) = list.iter().find(|topic| topic.name == query) {
-            return Ok(Some(exact_name.clone()));
-        }
+        let exact = list.iter().any(|topic| topic.name == query);
         let lowered = query.to_lowercase();
-        let mut matches = list
-            .into_iter()
-            .filter(|topic| topic.name.to_lowercase() == lowered);
+        let mut matches = list.into_iter().filter(|topic| {
+            if exact {
+                topic.name == query
+            } else {
+                topic.name.to_lowercase() == lowered
+            }
+        });
         let first = matches.next();
         if matches.next().is_some() {
             return Err(format!(
@@ -404,6 +433,21 @@ impl Topics {
             ));
         }
         Ok(first)
+    }
+
+    /// The active topic `query` means, by its id or name, and what the owner knows it as. The
+    /// default conversation has no id, and goes by `default` or the assistant's name.
+    pub(crate) fn target(&self, query: &str) -> Result<(Option<String>, String), String> {
+        let query = query.trim();
+        let assistant = identity::name();
+        if query == DEFAULT_PLACE {
+            return Ok((None, assistant));
+        }
+        match self.find(query)? {
+            Some(meta) => Ok((Some(meta.id), meta.name)),
+            None if query.eq_ignore_ascii_case(&assistant) => Ok((None, assistant)),
+            None => Err(format!("there is no topic `{query}`")),
+        }
     }
 
     /// What the model answering in `here` is told of the owner's topics after its system prompt,
@@ -694,7 +738,7 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
          not name the owner's channels.\n\
          - When the owner says which channel a kind of work goes to, keep that with \
-         edit_instructions, so it holds in every channel.{for_here}",
+         edit_instructions without `topic`, so it holds in every channel.{for_here}",
         names.join(", ")
     ))
 }
@@ -808,15 +852,17 @@ pub(crate) async fn handle_actions(
                 Ok(false) => {}
                 Err(error) => eprintln!("dotori: could not arrange topics: {error}"),
             },
-            TopicAction::Instruct { id, instructions } => {
-                match topics.instruct(id.as_deref(), &instructions, now_ms()) {
-                    Ok(true) => topics.sync_to(&app),
-                    Ok(false) => {}
-                    Err(error) => {
-                        eprintln!("dotori: a topic's instructions were not kept: {error}");
-                    }
+            TopicAction::Instruct {
+                id,
+                before,
+                instructions,
+            } => match topics.instruct(id.as_deref(), before.as_deref(), &instructions, now_ms()) {
+                Ok(true) => topics.sync_to(&app),
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("dotori: a topic's instructions were not kept: {error}");
                 }
-            }
+            },
         })
         .await;
     }
@@ -1049,8 +1095,8 @@ impl TopicTools {
                 description: String::from(
                     "Lists the owner's conversation channels in dotori (called `topics` in tool \
                      names and shown to the owner as channels / 채널), including the default \
-                     conversation and any named channels, and marks which one you are currently \
-                     answering in. Use it before `say_to_topic` or `read_topic` when you need \
+                     conversation and any named channels, with the instructions each has of its own, \
+                     and marks which one you are currently answering in. Use it before `say_to_topic` or `read_topic` when you need \
                      a channel's name or id.",
                 ),
                 input_schema: json!({
@@ -1190,25 +1236,34 @@ impl TopicTools {
                 }
                 let here = current_topic();
                 let topics = Arc::clone(&self.topics);
-                let list = tokio::task::spawn_blocking(move || topics.list())
-                    .await
-                    .map_err(|error| error.to_string())??;
+                let (list, own) = tokio::task::spawn_blocking(move || {
+                    Ok::<_, String>((topics.list()?, topics.instructions(None)?))
+                })
+                .await
+                .map_err(|error| error.to_string())??;
                 let items: Vec<Value> = list
                     .into_iter()
                     .map(|topic| {
-                        json!({
+                        let mut item = json!({
                             "id": topic.id,
                             "name": topic.name,
                             "current": here.as_deref() == Some(topic.id.as_str()),
-                        })
+                        });
+                        if !topic.instructions.is_empty() {
+                            item["instructions"] = Value::from(topic.instructions);
+                        }
+                        item
                     })
                     .collect();
-                Ok(json!({
+                let mut listed = json!({
                     "current": here,
                     "default_current": here.is_none(),
                     "topics": items,
-                })
-                .to_string())
+                });
+                if !own.is_empty() {
+                    listed["default_instructions"] = Value::from(own);
+                }
+                Ok(listed.to_string())
             }
             READ => {
                 if !owner_only {
@@ -1282,11 +1337,7 @@ impl TopicTools {
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .ok_or("`topic` is required")?;
-                let (target_id, target_name) = if query == DEFAULT_PLACE {
-                    (None, identity::name())
-                } else {
-                    resolve_target(&self.topics, query).await?
-                };
+                let (target_id, target_name) = resolve_target(&self.topics, query).await?;
                 let here = current_topic();
                 if here == target_id {
                     return Err(String::from(
@@ -1476,20 +1527,9 @@ async fn resolve_target(
 ) -> Result<(Option<String>, String), String> {
     let store = Arc::clone(topics);
     let owned = query.to_owned();
-    let found = tokio::task::spawn_blocking(move || store.find(&owned))
+    tokio::task::spawn_blocking(move || store.target(&owned))
         .await
-        .map_err(|error| error.to_string())??;
-    match found {
-        Some(meta) => Ok((Some(meta.id), meta.name)),
-        None => {
-            let assistant = identity::name();
-            if query.eq_ignore_ascii_case(&assistant) {
-                Ok((None, assistant))
-            } else {
-                Err(format!("there is no topic `{query}`"))
-            }
-        }
-    }
+        .map_err(|error| error.to_string())?
 }
 
 fn topic_page(

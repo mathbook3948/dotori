@@ -171,7 +171,7 @@ fn a_topics_own_instructions_follow_the_ones_for_every_topic_and_reach_no_other(
     let attach = Attach::new(path.clone(), Arc::clone(&topics));
 
     topics
-        .instruct(Some(&dev), "영어로 답해 줘", 3)
+        .instruct(Some(&dev), None, "영어로 답해 줘", 3)
         .expect("kept");
     let alone = attach.context(Some(&dev)).expect("told");
     assert!(alone.ends_with("\n영어로 답해 줘"));
@@ -186,7 +186,7 @@ fn a_topics_own_instructions_follow_the_ones_for_every_topic_and_reach_no_other(
         Some(format!("{everywhere}\n\n{alone}"))
     );
 
-    topics.instruct(None, "짧게", 4).expect("kept");
+    topics.instruct(None, None, "짧게", 4).expect("kept");
     let main = attach.context(None).expect("told");
     assert!(main.starts_with(&everywhere) && main.ends_with("\n짧게"));
     assert_eq!(attach.context(Some(&trip)), Some(everywhere));
