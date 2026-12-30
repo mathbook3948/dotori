@@ -626,6 +626,14 @@ fn every_message_of_a_long_part_shows_its_nearest_fact() {
 }
 
 #[test]
+fn a_short_part_shows_as_many_known_facts_as_a_long_one() {
+    assert_eq!(most_each(1), 30);
+    assert_eq!(most_each(2), 15);
+    assert_eq!(most_each(6), 5);
+    assert_eq!(most_each(100), 5);
+}
+
+#[test]
 fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
     assert!(!ends_too_many(1, 1), "one change always goes through");
     assert!(!ends_too_many(2, 4));

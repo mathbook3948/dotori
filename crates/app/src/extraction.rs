@@ -76,7 +76,7 @@ const RESULT_LENGTH: usize = 300;
 const QUERY_LENGTH: usize = 500;
 const LOOKED_BACK: i64 = 300;
 const EARLIER_LINES: usize = 6;
-const RELATED_EACH: u64 = 5;
+const RELATED_EACH: usize = 5;
 const RELATED: usize = 30;
 const ENTITIES: usize = 30;
 const MOST_FACTS: usize = 20;
@@ -129,7 +129,7 @@ How to write
 - `said`: `stated` when the owner stated or plainly confirmed the fact, `asked` when they only asked or wondered about it, and `unsure` when they guessed or were not sure. Only `stated` facts are kept.
 - `evidence`: the ids of the owner's other messages that state the fact too. Give a fact once, in the entry of the message that states it most fully.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
-- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict, and always when they do, also when it is about work: memory would go on saying the old date or place.
+- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. The new fact takes the place of the whole known one, so write it in full, with all of the known fact that still holds, such as the place when only the day moved. Replace only a fact the owner's words contradict, and always when they do, also when it is about work: memory would go on saying the old date or place.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
 - `about`: the ids of the entities the fact is about, as the conversation means it, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, give every message an empty list."
@@ -504,8 +504,10 @@ impl Extraction {
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
         let mut each: Vec<Vec<FoundFact>> = Vec::new();
-        for query in batch.lookups() {
-            let found = match self.memory.search_holding_facts(query, RELATED_EACH).await {
+        let lookups = batch.lookups();
+        let each_most = most_each(lookups.len());
+        for query in lookups {
+            let found = match self.memory.search_holding_facts(query, each_most).await {
                 Ok(found) => found,
                 Err(error) => {
                     eprintln!(
@@ -518,6 +520,11 @@ impl Extraction {
         }
         nearest_of_each(each)
     }
+}
+
+fn most_each(lookups: usize) -> u64 {
+    let share = RELATED.checked_div(lookups).unwrap_or_default();
+    share.max(RELATED_EACH) as u64
 }
 
 fn nearest_of_each(each: Vec<Vec<FoundFact>>) -> Vec<FoundFact> {

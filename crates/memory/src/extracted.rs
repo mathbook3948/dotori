@@ -81,8 +81,9 @@ impl Memory {
         .map_err(|error| error.to_string())?
     }
 
-    /// The messages and answers among the `count` records that came before `id` and that
-    /// extraction has read already, oldest first.
+    /// The messages and answers said before the record `id` that extraction has read already,
+    /// oldest first, among the `count` records that arrived before it. A record of another PC can
+    /// arrive after later ones.
     pub async fn read_before(
         self: &Arc<Self>,
         id: String,
@@ -95,18 +96,19 @@ impl Memory {
                 return Ok(Vec::new());
             };
             let place = graph.execute(
-                "MATCH (r:Record {id: $id}) RETURN r.seq",
+                "MATCH (r:Record {id: $id}) RETURN r.seq, r.at_ms",
                 &Parameters::from([("id", id)]),
             )?;
-            let Some(seq) = place.rows().first().and_then(|row| int(&row[0])) else {
+            let place = place.rows().first();
+            let Some((seq, at_ms)) = place.and_then(|row| int(&row[0]).zip(int(&row[1]))) else {
                 return Ok(Vec::new());
             };
             let found = graph.execute(
-                "MATCH (r:Record) WHERE r.seq >= $from AND r.seq < $seq AND r.extracted = true \
-                 AND r.kind IN ['heard', 'acted'] \
+                "MATCH (r:Record) WHERE r.seq >= $from AND r.seq < $seq AND r.at_ms <= $at \
+                 AND r.extracted = true AND r.kind IN ['heard', 'acted'] \
                  RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text, r.pc, r.topic \
                  ORDER BY r.at_ms, r.seq",
-                &Parameters::from([("from", seq - count), ("seq", seq)]),
+                &Parameters::from([("from", seq - count), ("seq", seq), ("at", at_ms)]),
             )?;
             Ok(lines(&found))
         })

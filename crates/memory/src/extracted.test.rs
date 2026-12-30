@@ -161,6 +161,32 @@ async fn the_messages_read_before_one_come_with_the_channel_they_belong_to() {
 }
 
 #[tokio::test]
+async fn what_was_said_after_a_record_that_arrived_late_is_not_before_it() {
+    let config = config();
+    said(
+        &config,
+        &[
+            ("a", 1_000, "owner", "점심은 김밥이야"),
+            ("c", 3_000, "owner", "발표는 31일이야"),
+            ("b", 2_000, "owner", "그거 비빔밥으로 바꿨어"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    memory
+        .keep_extracted(all(&["a", "c"]), Vec::new())
+        .await
+        .expect("kept");
+
+    let before = memory
+        .read_before(String::from("b"), 10)
+        .await
+        .expect("read");
+
+    assert_eq!(ids(&before), ["a"]);
+}
+
+#[tokio::test]
 async fn a_fact_rests_only_on_the_owners_words_that_are_still_in_memory() {
     let config = config();
     said(
