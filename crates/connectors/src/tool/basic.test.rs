@@ -383,20 +383,18 @@ async fn a_device_is_not_read_and_a_command_left_running_does_not_hold_the_answe
     let device = run(&tools, READ_FILE, json!({ "path": "/dev/zero" })).await;
     assert!(device.expect_err("refused").contains("not a file"));
 
-    let started = std::time::Instant::now();
     let left = run(
         &tools,
         RUN_SHELL,
-        json!({ "command": "sleep 20 & echo started" }),
+        json!({ "command": "sleep 60 & echo started" }),
     )
     .await
     .expect("ran");
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
     assert!(left.starts_with("exit code: 0"), "{left}");
+    assert!(
+        left.contains("(something the command left running still writes here)"),
+        "held until the sleep ended: {left}"
+    );
 
     let loud = run(
         &tools,

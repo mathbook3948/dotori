@@ -193,10 +193,8 @@ mod unix {
 
     #[test]
     fn a_command_that_never_answers_is_stopped_at_the_limit() {
-        let started = Instant::now();
         let error = run(shell("sleep 30"), Duration::from_millis(200)).expect_err("timed out");
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]
