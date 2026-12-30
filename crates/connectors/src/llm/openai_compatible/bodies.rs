@@ -24,6 +24,9 @@ use super::Extras;
 use super::OpenAiCompatibleConfig;
 use super::PARALLEL;
 use super::PROVIDER;
+use super::REASONING;
+use super::REASONING_CONTENT;
+use super::REASONING_DETAILS;
 
 pub(super) fn body(
     config: &OpenAiCompatibleConfig,
@@ -182,9 +185,9 @@ struct Echo {
 impl Echo {
     fn take_reasoning(&mut self) -> Option<(&'static str, Value)> {
         [
-            ("reasoning_details", self.reasoning_details.take()),
-            ("reasoning_content", self.reasoning_content.take()),
-            ("reasoning", self.reasoning.take()),
+            (REASONING_DETAILS, self.reasoning_details.take()),
+            (REASONING_CONTENT, self.reasoning_content.take()),
+            (REASONING, self.reasoning.take()),
         ]
         .into_iter()
         .find_map(|(name, value)| Some((name, value.filter(|value| !is_empty(value))?)))

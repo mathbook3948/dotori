@@ -483,16 +483,27 @@ async fn a_server_that_turns_down_the_thinking_is_asked_again_without_it_from_th
 }
 
 #[test]
-fn a_refused_effort_is_not_taken_for_refused_thinking() {
-    let refused = |detail: &str| ModelError::other(String::from(detail));
-    assert!(
-        ALL.without_refused(&refused("reasoning_effort is not supported"))
-            .is_none()
-    );
-    assert!(
-        ALL.without_refused(&refused("unknown field reasoning_details"))
-            .is_some_and(|left| !left.reasoning && left.parallel && left.cache_control)
-    );
+fn only_a_refusal_that_names_the_thinking_field_turns_it_off() {
+    let left = |detail: &str| ALL.without_refused(&ModelError::other(String::from(detail)));
+    for detail in [
+        "unknown field reasoning_details",
+        "messages.2.reasoning_content: Extra inputs are not permitted",
+        "property 'reasoning' is unsupported",
+        r#"{"error":{"message":"Unknown name \"reasoning\" at messages[2]"}}"#,
+    ] {
+        assert!(
+            left(detail).is_some_and(|left| !left.reasoning && left.parallel && left.cache_control),
+            "{detail}"
+        );
+    }
+    for detail in [
+        "reasoning_effort is not supported",
+        "Unsupported parameter: 'reasoning_effort'",
+        "the prompt and its reasoning tokens are too long",
+        "deepseek-reasoning is overloaded",
+    ] {
+        assert!(left(detail).is_none(), "{detail}");
+    }
 }
 
 #[test]

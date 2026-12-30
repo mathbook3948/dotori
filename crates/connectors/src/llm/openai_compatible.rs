@@ -31,6 +31,8 @@ use crate::llm::listing;
 const PROVIDER: &str = "openai-compatible";
 const PARALLEL: &str = "parallel_tool_calls";
 const CACHE_CONTROL: &str = "cache_control";
+const REASONING_DETAILS: &str = "reasoning_details";
+const REASONING_CONTENT: &str = "reasoning_content";
 const REASONING: &str = "reasoning";
 const EFFORT: &str = "reasoning_effort";
 const CACHE: Duration = Duration::from_secs(5 * 60);
@@ -97,11 +99,21 @@ impl Extras {
             parallel: self.parallel && !refused(PARALLEL),
             cache_control: self.cache_control && !refused(CACHE_CONTROL),
             reasoning: self.reasoning
-                && !(error.failure == Failure::Other
-                    && error.detail.replace(EFFORT, "").contains(REASONING)),
+                && !(error.failure == Failure::Other && names_thinking(&error.detail)),
         };
         (left != self).then_some(left)
     }
+}
+
+fn names_thinking(detail: &str) -> bool {
+    let quote = |letter: Option<char>| letter.is_some_and(|letter| "'\"`\\".contains(letter));
+    detail.contains(REASONING_DETAILS)
+        || detail.contains(REASONING_CONTENT)
+        || detail.match_indices(REASONING).any(|(at, name)| {
+            let before = detail[..at].chars().next_back();
+            (quote(before) || before == Some('.'))
+                && quote(detail[at + name.len()..].chars().next())
+        })
 }
 
 impl OpenAiCompatible {
