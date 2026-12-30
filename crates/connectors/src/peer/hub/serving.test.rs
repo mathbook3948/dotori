@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use super::*;
 use crate::peer::hub::Door;
+use crate::peer::hub::Doorway;
 use crate::peer::hub::HubConfig;
 use crate::peer::hub::Keep;
 use crate::peer::hub::KeptInMemory;
@@ -267,4 +269,36 @@ async fn a_port_open_only_to_browsers_takes_no_line_of_dotori_itself() {
         page: Some(pc.folder.path().join("web")),
     });
     assert!(dialed().await.is_ok());
+}
+
+#[tokio::test]
+async fn one_address_holds_only_so_many_connections_of_browsers() {
+    let pc = Pc::start(true, true).await;
+    let mut held = Vec::new();
+    for _ in 0..BROWSING_FROM_ONE {
+        let mut stream = TcpStream::connect(pc.at).await.expect("connected");
+        stream.write_all(b"GET / HTTP/1.1\r\n").await.expect("sent");
+        held.push(stream);
+    }
+    time::timeout(Duration::from_secs(5), async {
+        while !pc.get("/", "").await.is_empty() {}
+        held.clear();
+        while pc.get("/", "").await.is_empty() {}
+    })
+    .await
+    .expect("refused while full, and let in once there is room");
+}
+
+#[test]
+fn a_doorway_counts_all_addresses_together_and_each_alone() {
+    let doorway = Doorway::new(3, 2);
+    let one = IpAddr::from([10, 0, 0, 1]);
+    let other = IpAddr::from([10, 0, 0, 2]);
+    let first = doorway.enter(one).expect("room");
+    let _second = doorway.enter(one).expect("room");
+    assert!(doorway.enter(one).is_none());
+    let _third = doorway.enter(other).expect("room");
+    assert!(doorway.enter(other).is_none());
+    drop(first);
+    assert!(doorway.enter(one).is_some());
 }

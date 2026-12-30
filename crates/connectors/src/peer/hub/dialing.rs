@@ -203,7 +203,9 @@ impl Hub {
             let door = self.door.borrow().clone();
             let from = from.ip();
             if door.page.is_none() {
-                self.greet_a_line(stream, from);
+                if door.lines {
+                    self.greet_a_line(stream, from);
+                }
                 continue;
             }
             let Some(turn) = arriving.enter(from) else {
