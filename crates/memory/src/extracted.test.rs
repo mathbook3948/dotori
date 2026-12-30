@@ -57,7 +57,7 @@ fn found(text: &str, evidence: &[&str], replaces: Option<&str>) -> Extracted {
     }
 }
 
-fn ids(unread: &[Unread]) -> Vec<&str> {
+fn ids(unread: &[RecordLine]) -> Vec<&str> {
     unread.iter().map(|record| record.id.as_str()).collect()
 }
 
@@ -114,6 +114,50 @@ async fn an_unread_message_names_the_pc_it_was_typed_on() {
 
     let pcs: Vec<Option<&str>> = unread.iter().map(|record| record.pc.as_deref()).collect();
     assert_eq!(pcs, [None, Some("desktop-17qec5d")]);
+}
+
+#[tokio::test]
+async fn the_messages_read_before_one_come_with_the_channel_they_belong_to() {
+    let config = config();
+    said(&config, &[("a", 1_000, "owner", "엄마 생일은 5월 3일이야")]);
+    let record = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
+    record
+        .execute(
+            "INSERT INTO records (id, device, at_ms, kind, channel, place, role, text, line) \
+             VALUES ('b', 'pc', 2000, 'heard', 'app', 'work', 'owner', '회의는 3시야', ?1)",
+            [r#"{"at_ms":2000,"topic":"work","entry":{"kind":"heard"}}"#],
+        )
+        .expect("inserted");
+    record
+        .execute("INSERT INTO arrived (id) VALUES ('b')", [])
+        .expect("arrived");
+    said(
+        &config,
+        &[
+            ("c", 3_000, "owner", "고마워"),
+            ("d", 4_000, "owner", "그거 4일이야"),
+        ],
+    );
+    let memory = memory(config);
+    memory.unextracted(10).await.expect("caught up");
+    memory
+        .keep_extracted(all(&["a", "b"]), Vec::new())
+        .await
+        .expect("kept");
+
+    let before = memory
+        .read_before(String::from("d"), 10)
+        .await
+        .expect("read");
+
+    assert_eq!(ids(&before), ["a", "b"], "c is not read yet");
+    assert_eq!(before[0].topic, None);
+    assert_eq!(before[1].topic.as_deref(), Some("work"));
+    let near = memory
+        .read_before(String::from("d"), 2)
+        .await
+        .expect("read");
+    assert_eq!(ids(&near), ["b"]);
 }
 
 #[tokio::test]

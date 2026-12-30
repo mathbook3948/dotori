@@ -64,7 +64,7 @@ pub use eval::Method;
 pub use eval::Report;
 pub use eval::Score;
 pub use extracted::Extracted;
-pub use extracted::Unread;
+pub use extracted::RecordLine;
 pub use facts::EntityName;
 pub use facts::Evidence;
 pub use facts::FactDetail;

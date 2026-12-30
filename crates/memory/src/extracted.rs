@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rhizodb::Parameters;
+use rhizodb::QueryResult;
 
 use super::Memory;
 use super::alias::EntityCard;
@@ -16,9 +17,9 @@ use super::graph::fail;
 use super::graph::int;
 use super::graph::text;
 
-/// A record extraction has not read yet.
+/// A record as extraction reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unread {
+pub struct RecordLine {
     pub id: String,
     pub at_ms: i64,
     /// What the record holds, such as `heard` for a message or `acted` for what dotori did.
@@ -29,6 +30,8 @@ pub struct Unread {
     pub text: Option<String>,
     /// The PC the owner typed it on, for a message from a chat window.
     pub pc: Option<String>,
+    /// The channel dotori keeps apart that it belongs to, or none for the main conversation.
+    pub topic: Option<String>,
 }
 
 /// A fact extraction found, and the fact it replaces, if any.
@@ -38,9 +41,28 @@ pub struct Extracted {
     pub fact: NewFact,
 }
 
+fn lines(found: &QueryResult) -> Vec<RecordLine> {
+    found
+        .rows()
+        .iter()
+        .filter_map(|row| {
+            Some(RecordLine {
+                id: text(&row[0])?,
+                at_ms: int(&row[1])?,
+                kind: text(&row[2])?,
+                channel: text(&row[3]),
+                role: text(&row[4]),
+                text: text(&row[5]),
+                pc: text(&row[6]),
+                topic: text(&row[7]),
+            })
+        })
+        .collect()
+}
+
 impl Memory {
     /// The oldest `count` records extraction has not read yet, oldest first.
-    pub async fn unextracted(self: &Arc<Self>, count: u64) -> Result<Vec<Unread>, String> {
+    pub async fn unextracted(self: &Arc<Self>, count: u64) -> Result<Vec<RecordLine>, String> {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
@@ -49,25 +71,44 @@ impl Memory {
             };
             let found = graph.execute(
                 "MATCH (r:Record) WHERE r.extracted = false \
-                 RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text, r.pc \
+                 RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text, r.pc, r.topic \
                  ORDER BY r.at_ms, r.seq LIMIT $count",
                 &Parameters::from([("count", graph::count_value(count))]),
             )?;
-            Ok(found
-                .rows()
-                .iter()
-                .filter_map(|row| {
-                    Some(Unread {
-                        id: text(&row[0])?,
-                        at_ms: int(&row[1])?,
-                        kind: text(&row[2])?,
-                        channel: text(&row[3]),
-                        role: text(&row[4]),
-                        text: text(&row[5]),
-                        pc: text(&row[6]),
-                    })
-                })
-                .collect())
+            Ok(lines(&found))
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+
+    /// The messages and answers among the `count` records that came before `id` and that
+    /// extraction has read already, oldest first.
+    pub async fn read_before(
+        self: &Arc<Self>,
+        id: String,
+        count: i64,
+    ) -> Result<Vec<RecordLine>, String> {
+        let memory = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut state = memory.lock();
+            let Some(graph) = memory.caught_up(&mut state)? else {
+                return Ok(Vec::new());
+            };
+            let place = graph.execute(
+                "MATCH (r:Record {id: $id}) RETURN r.seq",
+                &Parameters::from([("id", id)]),
+            )?;
+            let Some(seq) = place.rows().first().and_then(|row| int(&row[0])) else {
+                return Ok(Vec::new());
+            };
+            let found = graph.execute(
+                "MATCH (r:Record) WHERE r.seq >= $from AND r.seq < $seq AND r.extracted = true \
+                 AND r.kind IN ['heard', 'acted'] \
+                 RETURN r.id, r.at_ms, r.kind, r.channel, r.role, r.text, r.pc, r.topic \
+                 ORDER BY r.at_ms, r.seq",
+                &Parameters::from([("from", seq - count), ("seq", seq)]),
+            )?;
+            Ok(lines(&found))
         })
         .await
         .map_err(|error| error.to_string())?

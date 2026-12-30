@@ -304,6 +304,7 @@ impl Graph {
                 ("sender_name", optional(record.sender_name.as_deref())),
                 ("role", optional(record.role.as_deref())),
                 ("pc", optional(record.pc.as_deref())),
+                ("topic", optional(record.topic.as_deref())),
             ]));
         }
         if !rows.is_empty() {
@@ -312,7 +313,7 @@ impl Graph {
                  r.seq = row.seq, r.text = row.text, r.words = row.words, r.at_ms = row.at_ms, \
                  r.kind = row.kind, r.channel = row.channel, r.place = row.place, \
                  r.sender_name = row.sender_name, r.role = row.role, r.pc = row.pc, \
-                 r.extracted = false",
+                 r.topic = row.topic, r.extracted = false",
                 &Parameters::from([("rows", Value::List(rows))]),
             )
             .map_err(fail)?;
