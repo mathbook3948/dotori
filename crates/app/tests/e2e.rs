@@ -1683,6 +1683,12 @@ async fn words_said_to_a_pc_that_just_lost_the_assistant_are_answered() {
 /// the sandbox a job runs in hides `home` itself.
 #[cfg(unix)]
 fn runs_jobs(home: &Path) -> PathBuf {
+    runs_jobs_after(home, "")
+}
+
+/// Like `runs_jobs`, with a stand-in that runs the shell lines `first` before it finishes a job.
+#[cfg(unix)]
+fn runs_jobs_after(home: &Path, first: &str) -> PathBuf {
     let beside = home.with_extension("agent");
     let _ = std::fs::remove_dir_all(&beside);
     std::fs::create_dir_all(&beside).expect("a folder for the agent");
@@ -1694,6 +1700,7 @@ fn runs_jobs(home: &Path) -> PathBuf {
          while read -r line; do\n\
          case $line in *'\"type\":\"user\"'*) ;; *) continue ;; esac\n\
          echo ran >> '{}'\n\
+         {first}\n\
          echo '{}'\n\
          done\n",
         ran.display(),
@@ -1713,6 +1720,63 @@ fn runs_jobs(home: &Path) -> PathBuf {
         }] }),
     );
     beside
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_hears_how_far_a_job_got_while_it_still_runs() {
+    let model = model::start(Script::default()).await;
+    let main = home("how-far");
+    settings(&main, model);
+    let go = main.with_extension("agent").join("go");
+    let step = serde_json::json!({
+        "type": "assistant",
+        "message": { "content": [{
+            "type": "tool_use", "id": "t1", "name": "Bash",
+            "input": { "command": "print-the-forecast" }
+        }] }
+    });
+    let agent = runs_jobs_after(
+        &main,
+        &format!(
+            "echo '{step}'; while [ ! -e '{}' ]; do sleep 0.1; done",
+            go.display()
+        ),
+    );
+    let _running = Running {
+        daemon: steady_daemon(&main),
+        home: main.clone(),
+    };
+    let mut window = Window::open(&main).await;
+    window.greeted().await;
+
+    window.say("이번 주 날씨 맡겨 줘").await;
+    window
+        .until("the job's first step", |event| match event {
+            ToWindow::JobNow { now } if now.count == 1 => Some(()),
+            _ => None,
+        })
+        .await;
+    window.say("지금 어디까지 됐어?").await;
+    let told = window
+        .until("how far it got", |event| match event {
+            ToWindow::Reply { text, .. } => text.strip_prefix(model::HOW_FAR).map(str::to_owned),
+            _ => None,
+        })
+        .await;
+    std::fs::write(&go, "").expect("the job may finish");
+    window.reply(model::HANDED_BACK).await;
+
+    let listed = told.lines().find(|line| line.starts_with('{'));
+    let told: serde_json::Value =
+        serde_json::from_str(listed.expect("a listing")).expect("the jobs");
+    let job = &told["jobs"][0];
+    assert_eq!(job["title"], model::HANDED_TITLE);
+    assert_eq!(job["channel"], "default");
+    assert_eq!(job["status"], "running");
+    assert_eq!(job["steps_so_far"], 1);
+    assert!(!told.to_string().contains("print-the-forecast"), "{told}");
+    let _ = std::fs::remove_dir_all(&agent);
 }
 
 #[cfg(unix)]

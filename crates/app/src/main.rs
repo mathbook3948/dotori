@@ -57,6 +57,7 @@ mod home;
 mod identity;
 mod idle;
 mod instructions;
+mod job_list;
 mod joining;
 mod judge;
 mod keychain;

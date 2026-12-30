@@ -47,6 +47,9 @@ pub const LIST_PROVIDERS: &str = "list_providers";
 /// The tool that stops a job still running, offered along with `list_providers`.
 pub const STOP_JOB: &str = "stop_job";
 
+/// The tool that tells how the jobs with no result yet go, offered along with `list_providers`.
+pub const LIST_JOBS: &str = "list_jobs";
+
 /// The only thing that flows back to the main session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubSessionOutcome {
@@ -170,6 +173,31 @@ pub fn open_here(marked: &[(Entry, bool)], pc: Option<&str>) -> Vec<SubSessionSp
                 }
             }
             Entry::SubSessionReturned { spec, .. } if spec.pc.is_some() || *mine => {
+                if let Some(index) = open.iter().position(|running| running == spec) {
+                    open.remove(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    open
+}
+
+/// The jobs handed out in `conversation` that have no result yet, whichever PC runs them, in the
+/// order they were handed out. A job that could not be continued never starts, so it is none.
+pub(crate) fn open_jobs(conversation: &[Entry]) -> Vec<SubSessionSpec> {
+    let mut open: Vec<SubSessionSpec> = Vec::new();
+    for entry in conversation {
+        match entry {
+            Entry::Acted { actions, .. } => {
+                open.extend(actions.iter().filter_map(|action| match action {
+                    Action::Delegate(spec) if spec.job.is_none() || spec.session.is_some() => {
+                        Some(spec.clone())
+                    }
+                    _ => None,
+                }));
+            }
+            Entry::SubSessionReturned { spec, .. } => {
                 if let Some(index) = open.iter().position(|running| running == spec) {
                     open.remove(index);
                 }
