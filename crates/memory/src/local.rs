@@ -355,9 +355,6 @@ fn let_queries_first(queries: &AtomicUsize) {
     }
 }
 
-/// The model, loaded once however many ask at the same time. It runs outside the lock, so texts
-/// asked about together are run together. Asking for it counts as using it, so it is not unloaded
-/// while it runs.
 fn loaded(held: &Mutex<Held>, model: &Model, folder: &Path) -> Result<Arc<Loaded>, Refused> {
     let mut held = lock(held);
     let loaded = match &held.loaded {
@@ -383,7 +380,6 @@ impl Loaded {
             .collect()
     }
 
-    /// The same vector as [`Self::vector`] sooner, on several cores.
     fn vector_at_once(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
         multithread_tract_scope(self.threads.clone(), || self.vector(text, pooling))
     }
