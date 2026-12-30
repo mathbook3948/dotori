@@ -17,12 +17,14 @@ test("the packages a build is made of are named once, by the folder they are in"
       "/node_modules/react/jsx-runtime.js",
       "/node_modules/@expo/ui/src/index.ts",
       "/node_modules/a/node_modules/b/b.js",
+      "\\node_modules\\expo\\src\\Expo.ts",
       "/src/Home.tsx",
       null,
     ]),
   ).toEqual([
     "/node_modules/@expo/ui",
     "/node_modules/a/node_modules/b",
+    "/node_modules/expo",
     "/node_modules/react",
   ]);
 });

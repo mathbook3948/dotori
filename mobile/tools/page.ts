@@ -68,7 +68,7 @@ const LICENSE = /^(licen[cs]e|notice)/i;
 export function packagesIn(sources: readonly unknown[]): readonly string[] {
   const found = sources
     .filter((source) => typeof source === "string")
-    .flatMap((source) => PACKAGE.exec(source)?.[0] ?? []);
+    .flatMap((source) => PACKAGE.exec(source.replaceAll("\\", "/"))?.[0] ?? []);
   return [...new Set(found)].toSorted();
 }
 
