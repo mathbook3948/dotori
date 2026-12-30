@@ -34,7 +34,7 @@ fn each_language_has_its_own_model() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn a_model_never_runs_on_amx() {
-    use tract_onnx::tract_core::tract_linalg::isa;
+    use tract_linalg::isa;
 
     choose_kernels();
     let kernels = isa::native();

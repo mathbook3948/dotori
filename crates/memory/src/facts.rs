@@ -359,16 +359,18 @@ impl Memory {
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
         let near = self.embedder().and_then(|embedder| embedder.near());
-        let Some(led) = self.meaning_of(&query).await else {
+        let (led, alone) = if near.is_some() && said != query {
+            tokio::join!(self.meaning_of(&query), self.meaning_of(&said))
+        } else {
+            let led = self.meaning_of(&query).await;
+            (led.clone(), led)
+        };
+        let (Some(led), Some(alone)) = (led, alone) else {
             return Ok(Vec::new());
         };
-        let alone = match near {
-            Some(_) if said != query => self.meaning_of(&said).await,
-            _ => Some(led.clone()),
-        };
-        let Some(alone) = alone.filter(|alone| alone.model == led.model) else {
+        if led.model != alone.model {
             return Ok(Vec::new());
-        };
+        }
         let meanings = Meanings {
             model: led.model,
             led: led.wanted?,
