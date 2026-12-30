@@ -393,26 +393,34 @@ fn spoken(entry: &Entry) -> Vec<&str> {
 }
 
 fn query(conversation: &[Entry], index: usize) -> Search {
-    let mut lines: Vec<String> = conversation[..index]
+    let earlier = conversation[..index]
         .iter()
         .rev()
-        .flat_map(|entry| spoken(entry).into_iter().rev())
-        .take(EARLIER)
-        .map(|text| clip(text, EARLIER_LENGTH))
-        .collect();
-    lines.reverse();
+        .flat_map(|entry| spoken(entry).into_iter().rev());
     let said: Vec<String> = spoken(&conversation[index])
         .into_iter()
         .map(|text| clip(text, MESSAGE_LENGTH))
         .collect();
-    lines.extend(said.iter().cloned());
+    let said = said.join("\n");
     Search {
-        text: lines.join("\n"),
-        said: said.join("\n"),
+        text: led(earlier, &said),
+        said,
         heard_ms: heard(&conversation[index])
             .and_then(|message| message.at)
             .map_or(i64::MAX, ms),
     }
+}
+
+/// `said` after the few lines before it, taken from `earlier`, which starts at the last one. A
+/// short message often leaves out what it is about, and those lines name it.
+pub(crate) fn led<'a>(earlier: impl Iterator<Item = &'a str>, said: &str) -> String {
+    let mut lines: Vec<String> = earlier
+        .take(EARLIER)
+        .map(|text| clip(text, EARLIER_LENGTH))
+        .collect();
+    lines.reverse();
+    lines.push(String::from(said));
+    lines.join("\n")
 }
 
 fn clip(text: &str, length: usize) -> String {

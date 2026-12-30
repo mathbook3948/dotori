@@ -418,6 +418,32 @@ async fn a_changed_fact_replaces_the_known_one() {
 }
 
 #[tokio::test]
+async fn a_message_that_leaves_out_what_changed_shows_the_fact_the_line_before_it_names() {
+    let mut setup = Setup::new();
+    setup.owner("도자기 공방 수업은 화요일이야").await;
+    let model = Scripted::new(|request| {
+        let facts = if request.input.contains("<fact id=\"f1\"") {
+            json!([{ "text": "도자기 공방 수업은 금요일이다", "scope": "life", "evidence": ["m1"], "replaces": "f1" }])
+        } else {
+            json!([{ "text": "도자기 공방 수업은 화요일이다", "scope": "life", "evidence": ["m1"] }])
+        };
+        Ok(json!({ "facts": facts }).to_string())
+    });
+    setup.extraction(&model).batch().await.expect("read");
+    setup.dotori("내일 도자기 공방 가시는 날이에요").await;
+    setup.owner("금요일로 바뀌었어").await;
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let facts = setup.facts("도자기 공방 수업").await;
+    let tuesday = facts
+        .iter()
+        .find(|fact| fact.text.contains("화요일"))
+        .expect("tuesday");
+    assert!(tuesday.valid_to_ms.is_some());
+}
+
+#[tokio::test]
 async fn a_fact_already_known_rests_on_the_new_message_too() {
     let mut setup = Setup::new();
     let first = setup.owner("나 커피는 아이스로 마셔").await;

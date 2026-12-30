@@ -62,6 +62,7 @@ use crate::main_tools::KINDS;
 use crate::main_tools::MAX_ABOUT;
 use crate::main_tools::MAX_LENGTH;
 use crate::main_tools::MAX_NAME;
+use crate::recall;
 use crate::routines::ROUTINE;
 use crate::routines::Routines;
 use crate::topics::TOPIC;
@@ -490,11 +491,7 @@ impl Extraction {
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
         let mut each: Vec<Vec<FoundFact>> = Vec::new();
-        for line in &batch.lines {
-            if !matches!(line.said, Said::Owner(_)) {
-                continue;
-            }
-            let query = line.text.chars().take(QUERY_LENGTH).collect();
+        for query in batch.lookups() {
             let found = match self.memory.search_holding_facts(query, RELATED_EACH).await {
                 Ok(found) => found,
                 Err(error) => {
@@ -510,8 +507,8 @@ impl Extraction {
     }
 }
 
-/// At most `RELATED` of the facts found for each message, the nearest of every message before
-/// the second of any, so a long part leaves no message without the facts it may change.
+/// At most `RELATED` of the facts each lookup found, the nearest of every lookup before the
+/// second of any, so a long part leaves no message without the facts it may change.
 fn nearest_of_each(each: Vec<Vec<FoundFact>>) -> Vec<FoundFact> {
     let mut known: Vec<FoundFact> = Vec::new();
     let mut each: Vec<_> = each.into_iter().map(Vec::into_iter).collect();
@@ -582,6 +579,29 @@ impl Batch {
             });
         }
         batch
+    }
+
+    /// What the known facts are looked up with: each of the owner's messages, and the same
+    /// message led by the lines before it.
+    fn lookups(&self) -> Vec<String> {
+        let mut lookups = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            if !matches!(line.said, Said::Owner(_)) {
+                continue;
+            }
+            let said: String = line.text.chars().take(QUERY_LENGTH).collect();
+            let earlier = self.lines[..index]
+                .iter()
+                .rev()
+                .filter(|line| !matches!(line.said, Said::Result))
+                .map(|line| line.text.as_str());
+            let led = recall::led(earlier, &said);
+            if led != said {
+                lookups.push(led);
+            }
+            lookups.push(said);
+        }
+        lookups
     }
 
     fn owner(&self, id: &str) -> Option<usize> {
