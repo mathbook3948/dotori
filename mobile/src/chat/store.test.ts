@@ -9,6 +9,7 @@ import {
   type LinkEvent,
   type Quote,
 } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { fakeLink } from "../link/fake";
 import { dayName } from "./days";
 import { going } from "./jobs";
@@ -53,7 +54,7 @@ function recordingLink() {
   const arrangedTopics: (readonly string[])[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
-  const link: Link = {
+  const { link } = quietLink({
     open(receive) {
       opened += 1;
       receiver = receive;
@@ -85,40 +86,6 @@ function recordingLink() {
       filled.push([id, values]);
       return true;
     },
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    readFile: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
     openTopic(topic) {
       openedTopics.push(topic);
       return true;
@@ -142,7 +109,7 @@ function recordingLink() {
     close() {
       receiver = null;
     },
-  };
+  });
   return {
     link,
     said,

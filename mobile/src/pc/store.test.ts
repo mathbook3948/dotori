@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent } from "../link/link";
+import type { LinkEvent } from "../link/link";
+import { quietLink } from "../link/quiet";
 import type { JoinFailure, Joined, Opened, Pairing, Pc } from "../link/pairing";
 import { connectionStore, draftStore, scanGate, stepStore } from "./store";
 
@@ -11,7 +12,7 @@ function testLink() {
   let heard = false;
   const said: string[] = [];
   let closed = false;
-  const link: Link = {
+  const { link } = quietLink({
     open(hear) {
       receive = hear;
       heard = true;
@@ -55,9 +56,6 @@ function testLink() {
       said.push(`screen:${line}`);
       return true;
     },
-    glance: () => false,
-    find: () => false,
-    past: () => false,
     routines() {
       said.push("routines");
       return true;
@@ -106,17 +104,6 @@ function testLink() {
       said.push(`set:${part}:${row}:${value}`);
       return true;
     },
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
     usage(span) {
       said.push(`usage:${span}`);
       return true;
@@ -129,7 +116,6 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.pusher ?? "none"}`);
       return true;
     },
-    recall: () => false,
     openTopic(topic) {
       said.push(`open-topic:${topic ?? "default"}`);
       return true;
@@ -153,7 +139,7 @@ function testLink() {
     close() {
       closed = true;
     },
-  };
+  });
   return {
     link,
     said,

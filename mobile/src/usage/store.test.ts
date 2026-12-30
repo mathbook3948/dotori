@@ -1,67 +1,17 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, UsageReport } from "../link/link";
+import type { UsageReport } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { usageStore } from "./store";
 
 function counting() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
+  const { link, send } = quietLink({
     usage(span) {
       said.push(span);
       return true;
     },
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, send };
 }
 
 function report(span: UsageReport["span"]): UsageReport {
