@@ -1150,6 +1150,37 @@ fn words_from_another_channel_come_as_dotoris_own_with_what_the_owner_said() {
 }
 
 #[test]
+fn only_the_owners_newest_words_stand_as_what_led_to_a_passed_on_message() {
+    let mut passed = heard(0, "Tell the owner how far the trip plan is.");
+    let Entry::Heard { message, .. } = &mut passed else {
+        unreachable!("just heard");
+    };
+    let said = |id: &str, text: &str| OwnerSaid {
+        channel: ChannelId::parse("app").expect("valid"),
+        message: ExternalMessageId::new(id),
+        text: String::from(text),
+        at: None,
+    };
+    message.content = message.content.clone().passing_on(vec![
+        said("m1", "I paid the water bill"),
+        said("m2", "The receipt came"),
+        said("m3", "How far is the trip plan?"),
+    ]);
+
+    let turns = built(&[passed]);
+    let note = notes(&turns[0])[0];
+    assert!(
+        note.contains(
+            "\n<owner_said_before>\nI paid the water bill\n</owner_said_before>\
+             \n<owner_said_before>\nThe receipt came\n</owner_said_before>\
+             \n<owner_said>\nHow far is the trip plan?\n</owner_said>\
+             \nTell the owner how far the trip plan is."
+        ),
+        "{note}"
+    );
+}
+
+#[test]
 fn a_message_names_when_it_was_heard_in_the_zone_given() {
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_123);
     let mut timed = heard(0, "now");

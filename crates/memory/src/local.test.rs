@@ -1,7 +1,7 @@
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()))
+    dotori_testing::place(name)
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
@@ -29,17 +29,6 @@ fn each_language_has_its_own_model() {
         Local::new(LocalModel::Korean, Path::new("m")).name(),
         Local::new(LocalModel::English, Path::new("m")).name()
     );
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn a_model_never_runs_on_amx() {
-    use tract_linalg::isa;
-
-    choose_kernels();
-    let kernels = isa::native();
-    assert!(!kernels.has(isa::Isa::X86_64AmxInt8), "{kernels:?}");
-    assert!(!kernels.has(isa::Isa::X86_64AmxBf16), "{kernels:?}");
 }
 
 #[tokio::test]
@@ -110,9 +99,9 @@ async fn each_question_finds_the_record_that_answers_it() {
     }
 }
 
-fn output(width: usize, rows: &[&[f32]]) -> Tensor {
+fn output(width: usize, rows: &[&[f32]]) -> Tensor<f32> {
     let values: Vec<f32> = rows.iter().flat_map(|row| row.iter().copied()).collect();
-    Tensor::from_shape(&[1, rows.len(), width], &values).expect("a tensor")
+    Tensor::from_data(&[1, rows.len(), width], values)
 }
 
 #[test]
@@ -121,7 +110,7 @@ fn a_text_the_model_gives_no_usable_vector_for_is_refused_by_that_text() {
     assert!(zero.by_text);
     let nan = pool(&output(2, &[&[f32::NAN, 1.0]]), Pooling::Mean).expect_err("nan");
     assert!(nan.by_text);
-    let flat = Tensor::from_shape(&[2, 2], &[1.0_f32; 4]).expect("a tensor");
+    let flat = Tensor::from_data(&[2, 2], vec![1.0_f32; 4]);
     assert!(pool(&flat, Pooling::First).expect_err("shape").by_text);
 }
 
@@ -155,7 +144,6 @@ async fn a_damaged_model_file_is_removed_so_the_next_prepare_downloads_it_again(
         .expect_err("damaged");
     assert!(refused.detail.contains("damaged"), "{}", refused.detail);
     assert!(!local.ready());
-    let _ = std::fs::remove_dir_all(&models);
 }
 
 #[test]

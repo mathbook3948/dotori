@@ -19,10 +19,14 @@ use crate::llm::transcript::Part;
 use crate::llm::transcript::Turn;
 
 use super::CACHE_CONTROL;
+use super::EFFORT;
 use super::Extras;
 use super::OpenAiCompatibleConfig;
 use super::PARALLEL;
 use super::PROVIDER;
+use super::REASONING;
+use super::REASONING_CONTENT;
+use super::REASONING_DETAILS;
 
 pub(super) fn body(
     config: &OpenAiCompatibleConfig,
@@ -68,7 +72,11 @@ fn body_of(
     let mut messages = vec![
         json!({ "role": "system", "content": reply::system(&config.system, request.context.as_deref()) }),
     ];
-    messages.extend(turns.into_iter().flat_map(turn_messages));
+    messages.extend(
+        turns
+            .into_iter()
+            .flat_map(|turn| turn_messages(turn, extras.reasoning)),
+    );
     let mut body = json!({
         "model": config.model,
         "messages": messages,
@@ -89,7 +97,7 @@ fn body_of(
         .map(str::trim)
         .filter(|effort| !effort.is_empty())
     {
-        body["reasoning_effort"] = json!(effort);
+        body[EFFORT] = json!(effort);
     }
     Ok(body)
 }
@@ -169,9 +177,28 @@ struct Echo {
     content: Option<Value>,
     refusal: Option<Value>,
     tool_calls: Option<Value>,
+    reasoning_details: Option<Value>,
+    reasoning_content: Option<Value>,
+    reasoning: Option<Value>,
 }
 
-fn turn_messages(turn: Turn) -> Vec<Value> {
+impl Echo {
+    fn take_reasoning(&mut self) -> Option<(&'static str, Value)> {
+        [
+            (REASONING_DETAILS, self.reasoning_details.take()),
+            (REASONING_CONTENT, self.reasoning_content.take()),
+            (REASONING, self.reasoning.take()),
+        ]
+        .into_iter()
+        .find_map(|(name, value)| Some((name, value.filter(|value| !is_empty(value))?)))
+    }
+}
+
+fn is_empty(value: &Value) -> bool {
+    value.as_str().is_some_and(str::is_empty) || value.as_array().is_some_and(Vec::is_empty)
+}
+
+fn turn_messages(turn: Turn, reasoning: bool) -> Vec<Value> {
     match turn {
         Turn::User(parts) => {
             let mut messages = Vec::new();
@@ -205,7 +232,10 @@ fn turn_messages(turn: Turn) -> Vec<Value> {
                 .and_then(|raw| serde_json::from_str::<Echo>(raw.get()).ok());
             let mut message = json!({ "role": "assistant", "content": Value::Null });
             match echo {
-                Some(echo) => {
+                Some(mut echo) => {
+                    if reasoning && let Some((name, thought)) = echo.take_reasoning() {
+                        message[name] = thought;
+                    }
                     let tool_calls = echo
                         .tool_calls
                         .filter(|calls| !calls.as_array().is_some_and(Vec::is_empty));

@@ -227,7 +227,7 @@ fn a_drawn_icon_is_kept_as_a_picture() {
 
 #[test]
 fn a_drawn_icon_never_draws_a_file_from_this_pc() {
-    let file = std::env::temp_dir().join(format!("dotori-site-icon-{}.svg", std::process::id()));
+    let file = dotori_testing::folder("site-icon").join("icon.svg");
     std::fs::write(
         &file,
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="red"/></svg>"#,
@@ -273,8 +273,7 @@ fn each_site_has_a_file_named_for_its_host() {
 
 #[tokio::test]
 async fn a_site_is_asked_from_a_blocking_task_of_a_running_program() {
-    let folder = std::env::temp_dir().join(format!("dotori-site-icons-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("site-icons");
     let source = site("https://localhost");
     let (at, asked) = (folder.clone(), source.clone());
     let changed = tokio::task::spawn_blocking(move || refresh(&at, &[asked]))
@@ -314,8 +313,7 @@ fn a_named_picture_is_read_only_from_https_or_inline() {
 
 #[test]
 fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
-    let folder = std::env::temp_dir().join(format!("dotori-site-icons-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("site-icons");
     let now = SystemTime::now();
     let origin = &site("https://example.com");
     assert!(is_due(&folder, origin, now), "never asked");
@@ -341,8 +339,7 @@ fn a_site_that_gave_no_icon_is_asked_again_after_a_week() {
 
 #[test]
 fn an_icon_goes_only_after_a_week_that_no_source_named_it() {
-    let folder = std::env::temp_dir().join(format!("dotori-icon-folder-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("icon-folder");
     let now = SystemTime::now();
     let used = site("https://used.example");
     let left = Source::Picture(String::from("https://a.example/old.png"));
@@ -373,8 +370,7 @@ fn an_icon_goes_only_after_a_week_that_no_source_named_it() {
 
 #[test]
 fn what_is_kept_for_a_source_says_whether_a_look_still_has_to_ask() {
-    let folder = std::env::temp_dir().join(format!("dotori-kept-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder");
+    let folder = dotori_testing::folder("kept");
     let given = Source::Site(String::from("https://given.example"));
     let none = Source::Site(String::from("https://none.example"));
     let unasked = Source::Site(String::from("https://unasked.example"));
@@ -389,7 +385,6 @@ fn what_is_kept_for_a_source_says_whether_a_look_still_has_to_ask() {
         "it gave none a moment ago"
     );
     assert_eq!(kept(&folder, &unasked), Kept::Due);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]

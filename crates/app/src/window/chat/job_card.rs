@@ -40,12 +40,12 @@ use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::card;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose_in;
+use crate::window::parts::titled;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
 use crate::words::words;
 
 const TICK: Duration = Duration::from_secs(1);
-const PC_WIDTH: f32 = 160.;
 
 /// What a job's card shows: how it goes now, as far as this window heard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,34 +227,12 @@ impl ChatView {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .debug_selector({
-                                        let id = id.to_owned();
-                                        move || format!("job-title-{id}")
-                                    })
-                                    .min_w_0()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(prose_in(title, Some(pen))),
-                            )
-                            .children(ran.map(|ran| {
-                                div()
-                                    .debug_selector({
-                                        let id = id.to_owned();
-                                        move || format!("job-pc-{id}")
-                                    })
-                                    .flex_none()
-                                    .max_w(px(PC_WIDTH))
-                                    .text_size(px(13.))
-                                    .text_color(theme.muted)
-                                    .child(line(ran.pc.clone()))
-                            })),
-                    )
+                    .child(titled(
+                        theme,
+                        ("job", id),
+                        prose_in(title, Some(pen)),
+                        ran.map(|ran| ran.pc.as_str()),
+                    ))
                     .child(
                         div()
                             .flex()

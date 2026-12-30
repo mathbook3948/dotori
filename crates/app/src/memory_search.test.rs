@@ -9,8 +9,7 @@ use super::*;
 
 #[tokio::test]
 async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
-    let folder = std::env::temp_dir().join(format!("dotori-memory-search-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("memory-search");
     let memory = Memory::new(MemoryConfig {
         record: folder.join("record"),
         graph: folder.join("graph.rhizodb"),
@@ -46,7 +45,6 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
             .is_err_and(|error| error.starts_with("memory search cannot reach dotori")),
         "{refused:?}"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

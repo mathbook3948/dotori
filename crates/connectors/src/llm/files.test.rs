@@ -19,10 +19,7 @@ use image::RgbaImage;
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dotori-files-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("dir");
-    dir
+    dotori_testing::folder(&format!("files-{name}"))
 }
 
 fn sent(paths: &[&Path]) -> Vec<Entry> {

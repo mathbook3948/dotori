@@ -17,6 +17,7 @@ hwpleaf = "0.2.1"
 pdfleaf = { version = "0.1.25", features = ["ocr"] }
 
 [dev-dependencies]
+dotori-testing = { path = "../testing" }
 zip = { version = "9.8.1", default-features = false }
 
 [lints]

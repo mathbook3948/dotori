@@ -88,6 +88,8 @@ struct DelegateInput {
     job: Option<String>,
 }
 
+/// Reads the calls of one reply. A reply that hands off a job is not to be called again for
+/// more words: the job's result calls the model, and until then it has nothing new to say.
 pub(crate) fn decide(uses: Vec<Use>) -> Decided {
     let mut decided = Decided::default();
     let only_says = uses.iter().all(|call| call.name == SAY);
@@ -108,7 +110,11 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
             }),
         }
     }
-    decided.more |= !decided.rejected.is_empty();
+    let hands_off = decided
+        .actions
+        .iter()
+        .any(|action| matches!(action, Action::Delegate(_)));
+    decided.more = (decided.more && !hands_off) || !decided.rejected.is_empty();
     decided
 }
 
@@ -257,7 +263,9 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                 "Send a message to a thread. This is the only way anyone sees what you write. \
                  Your turn ends with a message that is `done`. After one that is not, you are \
                  called again right away to send the rest, so never promise more in a message \
-                 that is `done`. \
+                 that is `done`. A reply that also hands off a job ends your turn as well, until \
+                 the job's result comes, so put everything you have to say or hand off now in \
+                 that one reply. \
                  When others can read the thread, keep the owner's private matters out of it and \
                  send them with `privately`, which goes to a room on the same channel that only \
                  the owner reads.",

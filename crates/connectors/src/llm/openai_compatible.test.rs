@@ -2,25 +2,13 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
-use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
-use dotori_core::id::ChannelId;
-use dotori_core::id::ExternalMessageId;
-use dotori_core::id::ExternalUserId;
-use dotori_core::llm::Branch;
 use dotori_core::llm::Tokens;
-use dotori_core::message::Address;
 use dotori_core::message::Content;
-use dotori_core::message::Message;
-use dotori_core::message::Place;
-use dotori_core::message::Role;
-use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
-use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
-use dotori_core::tool::ToolSpec;
 use serde_json::Value;
 use serde_json::json;
 
@@ -28,52 +16,22 @@ use crate::llm::BRANCH_SUMMARY;
 use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::files::Files;
 use crate::llm::mock;
+use crate::llm::samples::branched;
+use crate::llm::samples::heard;
+use crate::llm::samples::last_asked;
+use crate::llm::samples::nine_long_messages;
+use crate::llm::samples::request;
+use crate::llm::samples::summary_request;
+use crate::llm::samples::task_request;
 
 use super::*;
 
 const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
 
-fn heard(text: &str) -> Entry {
-    Entry::Heard {
-        thread: ThreadRef::new(0),
-        message: Message {
-            id: ExternalMessageId::new(text),
-            address: Address {
-                channel: ChannelId::parse("app").expect("valid"),
-                place: Place::new("main"),
-            },
-            sender: Sender {
-                id: ExternalUserId::new("me"),
-                name: String::from("Me"),
-                role: Role::Owner,
-            },
-            content: Content::parse(text).expect("non-empty"),
-            audience: None,
-            at: None,
-            host: None,
-            pc: None,
-        },
-    }
-}
-
-fn request(conversation: Vec<Entry>) -> ModelRequest {
-    ModelRequest {
-        conversation,
-        tools: vec![ToolSpec {
-            name: ToolName::own("read_file"),
-            description: String::from("Reads a file."),
-            input_schema: String::from(r#"{"type":"object"}"#),
-        }],
-        context: None,
-        attached: Vec::new(),
-        time_zone: None,
-        topic: None,
-    }
-}
-
 const ALL: Extras = Extras {
     parallel: true,
     cache_control: true,
+    reasoning: true,
 };
 
 fn config() -> OpenAiCompatibleConfig {
@@ -389,6 +347,122 @@ fn replayed(reply: &str) -> Value {
     sent(&config(), &request(conversation))["messages"][2].clone()
 }
 
+fn thought(fields: &str) -> String {
+    format!(
+        r#"{{"choices":[{{"message":{{"role":"assistant","content":null,{fields},"tool_calls":[{{"id":"call_1","type":"function","function":{{"name":"read_file","arguments":"{{}}"}}}}]}},"finish_reason":"tool_calls"}}]}}"#
+    )
+}
+
+#[test]
+fn a_reply_is_replayed_with_its_thinking_under_the_name_the_server_gave_it() {
+    let deepseek = replayed(&thought(r#""reasoning_content":"look first""#));
+    assert_eq!(deepseek["reasoning_content"], "look first");
+    assert_eq!(deepseek["tool_calls"][0]["id"], "call_1");
+
+    let plain = replayed(&thought(r#""reasoning":"look first""#));
+    assert_eq!(plain["reasoning"], "look first");
+    assert!(plain.get("reasoning_content").is_none());
+}
+
+#[test]
+fn thinking_given_under_several_names_goes_back_once() {
+    let message = replayed(&thought(
+        r#""reasoning":"look","reasoning_content":"look","reasoning_details":[{"type":"reasoning.encrypted","data":"x"}]"#,
+    ));
+    assert_eq!(message["reasoning_details"][0]["data"], "x");
+    assert!(message.get("reasoning").is_none());
+    assert!(message.get("reasoning_content").is_none());
+
+    let empty_details = replayed(&thought(
+        r#""reasoning_details":[],"reasoning_content":"look""#,
+    ));
+    assert_eq!(empty_details["reasoning_content"], "look");
+    assert!(empty_details.get("reasoning_details").is_none());
+}
+
+#[test]
+fn a_reply_without_thinking_is_replayed_without_it() {
+    for fields in [
+        r#""reasoning_content":null"#,
+        r#""reasoning_content":"""#,
+        r#""refusal":null"#,
+    ] {
+        assert!(
+            replayed(&thought(fields))
+                .get("reasoning_content")
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_turns_down_the_thinking_is_asked_again_without_it_from_then_on() {
+    let refused = r#"{"error":{"message":"messages.2: property 'reasoning_content' is unsupported","type":"invalid_request_error"}}"#;
+    let (base_url, mut requests) =
+        mock::serve(vec![(400, refused), (200, TOOL_REPLY), (200, TOOL_REPLY)]).await;
+    let mut connector = OpenAiCompatible::new(OpenAiCompatibleConfig::new(
+        format!("{base_url}/v1"),
+        "qwen",
+    ))
+    .expect("client");
+    connector.retry = Retry {
+        attempts: 1,
+        first_wait: Duration::from_millis(10),
+        max_wait: Duration::from_millis(10),
+    };
+    let reply = parse(&thought(r#""reasoning_content":"look first""#)).expect("parsed");
+    let conversation = vec![
+        heard("hi"),
+        Entry::Acted {
+            actions: reply.actions,
+            answered: 1,
+            trace: reply.trace,
+            more: false,
+        },
+        heard("next"),
+    ];
+
+    for _ in 0..2 {
+        connector
+            .complete(request(conversation.clone()))
+            .await
+            .expect("reply");
+    }
+
+    let mut shown = Vec::new();
+    for _ in 0..3 {
+        let captured = requests.recv().await.expect("request");
+        let body: Value = serde_json::from_str(&captured.body).expect("json");
+        assert_eq!(body["parallel_tool_calls"], true);
+        shown.push(body["messages"][2].get("reasoning_content").is_some());
+    }
+    assert_eq!(shown, [true, false, false]);
+}
+
+#[test]
+fn only_a_refusal_that_names_the_thinking_field_turns_it_off() {
+    let left = |detail: &str| ALL.without_refused(&ModelError::other(String::from(detail)));
+    for detail in [
+        "unknown field reasoning_details",
+        "messages.2.reasoning_content: Extra inputs are not permitted",
+        "property 'reasoning' is unsupported",
+        r#"{"error":{"message":"Unknown name \"reasoning\" at messages[2]"}}"#,
+    ] {
+        assert!(
+            left(detail).is_some_and(|left| !left.reasoning && left.parallel && left.cache_control),
+            "{detail}"
+        );
+    }
+    for detail in [
+        "reasoning_effort is not supported",
+        "Unsupported parameter: 'reasoning_effort'",
+        "the prompt and its reasoning tokens are too long",
+        "deepseek-reasoning is overloaded",
+    ] {
+        assert!(left(detail).is_none(), "{detail}");
+    }
+}
+
 #[test]
 fn a_reply_with_no_content_and_no_calls_is_replayed_with_empty_content() {
     let message = replayed(
@@ -530,15 +604,6 @@ fn arguments_given_as_an_object_are_accepted() {
 
 const SUMMARY_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"  Open requests\n- none  "},"finish_reason":"stop"}]}"#;
 
-fn summary_request() -> SummaryRequest {
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("hi")],
-        time_zone: None,
-        branch: None,
-    }
-}
-
 #[test]
 fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
     let mut config = config();
@@ -644,20 +709,6 @@ async fn summarize_posts_the_summary_request_to_chat_completions() {
     );
 }
 
-fn task_request() -> TaskRequest {
-    TaskRequest {
-        instructions: String::from("Find the facts."),
-        input: String::from("<conversation>hi</conversation>"),
-        tool: ToolSpec {
-            name: ToolName::own("add_facts"),
-            description: String::from("Records facts."),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
-            ),
-        },
-    }
-}
-
 #[test]
 fn a_task_request_has_its_own_prompt_and_forces_its_one_tool() {
     let body: Value =
@@ -704,12 +755,6 @@ async fn a_task_answers_with_the_arguments_of_its_tool_call() {
     );
 }
 
-fn nine_long_messages() -> Vec<Entry> {
-    (0..9)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
-        .collect()
-}
-
 #[test]
 fn a_context_window_makes_the_request_carry_less() {
     let conversation = nine_long_messages();
@@ -747,40 +792,6 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         OpenAiCompatible::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
     );
-}
-
-fn said_back(answered: usize) -> Entry {
-    Entry::Acted {
-        actions: vec![Action::Say {
-            thread: ThreadRef::new(0),
-            content: Content::parse(String::from("noted")).expect("words"),
-            privately: false,
-        }],
-        answered,
-        trace: None,
-        more: false,
-    }
-}
-
-fn last_asked() -> Vec<Entry> {
-    vec![heard("one"), said_back(1), heard("two")]
-}
-
-fn branched(kept: &str) -> SummaryRequest {
-    let mut conversation = last_asked();
-    conversation.push(said_back(3));
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("one")],
-        time_zone: None,
-        branch: Some(Branch {
-            request: request(conversation),
-            kept: MessageRef {
-                channel: ChannelId::parse("app").expect("valid"),
-                id: ExternalMessageId::new(kept),
-            },
-        }),
-    }
 }
 
 #[test]

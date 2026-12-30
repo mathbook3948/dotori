@@ -98,7 +98,7 @@ pub(crate) struct Chat {
     pub(crate) text_field: &'static str,
     /// Where an act on another app's window happens, given the PC's name when more than one PC
     /// is linked and the app's name, as the acts below take it.
-    pub(crate) act_in: fn(Option<&str>, &str) -> String,
+    pub(crate) act_in: fn(&str) -> String,
     /// What an act on another app's window does, given where and what the element is called.
     pub(crate) act_press: fn(&str, &str) -> String,
     pub(crate) act_double_click: fn(&str, &str) -> String,
@@ -480,10 +480,7 @@ pub(crate) const KOREAN: Chat = Chat {
     fact_about_field: "관련 대상",
     action_field: "작업",
     text_field: "입력할 내용",
-    act_in: |pc, app| match pc {
-        Some(pc) => format!("{pc}의 {app}에서"),
-        None => format!("{app}에서"),
-    },
+    act_in: |app| format!("{app}에서"),
     act_press: |place, called| format!("{place} '{called}' 클릭"),
     act_double_click: |place, called| format!("{place} '{called}' 더블클릭"),
     act_set_text: |place, called| format!("{place} '{called}'에 텍스트 입력"),
@@ -862,10 +859,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     fact_about_field: "About",
     action_field: "Action",
     text_field: "Text",
-    act_in: |pc, app| match pc {
-        Some(pc) => format!("in {app} on {pc}"),
-        None => format!("in {app}"),
-    },
+    act_in: |app| format!("in {app}"),
     act_press: |place, called| format!("Press \"{called}\" {place}"),
     act_double_click: |place, called| format!("Double-click \"{called}\" {place}"),
     act_set_text: |place, called| format!("Type in \"{called}\" {place}"),

@@ -27,11 +27,7 @@ fn a_tag_is_read_by_its_primary_subtag_in_any_case() {
 }
 
 fn home(name: &str) -> std::path::PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-language-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
-    folder
+    dotori_testing::folder(&format!("language-{name}"))
 }
 
 #[test]
@@ -58,8 +54,6 @@ fn settling_saves_a_language_where_none_is_kept_and_leaves_a_kept_one() {
         before,
         "nothing is written"
     );
-    let _ = std::fs::remove_dir_all(&folder);
-    let _ = std::fs::remove_dir_all(kept.parent().expect("folder"));
 }
 
 #[test]

@@ -123,6 +123,7 @@ impl CardAnswers {
                     "card": card.id.to_string(),
                     "channel": channel(&names, &card),
                     "tool": card.tool,
+                    "pc": card.pc,
                     "input": card.input.chars().take(INPUT_CHARS).collect::<String>(),
                     "input_cut": card.input.chars().count() > INPUT_CHARS,
                 })
@@ -163,6 +164,7 @@ impl CardAnswers {
             let shown = |card: &WaitingCard, each: usize| {
                 let mut shown = judge::shown(&card.tool, &card.input, each);
                 shown["channel"] = json!(channel(&names, card));
+                shown["pc"] = json!(card.pc);
                 shown
             };
             let others: Vec<Value> = cards

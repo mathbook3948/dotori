@@ -5,11 +5,7 @@ fn url(text: &str) -> Url {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-downloads-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
-    folder
+    dotori_testing::folder(&format!("downloads-{name}"))
 }
 
 #[test]

@@ -424,6 +424,7 @@ const ASKED = JSON.stringify({
     ],
     cut: false,
     answerable: true,
+    pc: "work",
   },
 });
 
@@ -445,18 +446,19 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
       ],
       cut: false,
       answerable: true,
+      pc: "work",
     },
   });
 });
 
-test("a card from a PC that names no settled title keeps the one it asked with", () => {
+test("a card from an older PC keeps the title it asked with and names no PC", () => {
   expect(
     heardEvent(
       '{"kind":"ask","id":7,"face":{"title":"asks","rows":[]}}',
       "1",
       read,
     ),
-  ).toMatchObject({ ask: { title: "asks", settled: "asks" } });
+  ).toMatchObject({ ask: { title: "asks", settled: "asks", pc: null } });
 });
 
 test("a card the PC did not word, or worded wrong, is passed over", () => {

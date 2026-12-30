@@ -441,10 +441,21 @@ impl ChatView {
                 None,
             ),
             ToWindow::Ask {
-                id, tool, input, ..
+                id,
+                tool,
+                input,
+                face,
+                ..
             } => (
-                self.ask_card(theme, n, (*id, tool, input), &pen, cx)
-                    .into_element(),
+                self.ask_card(
+                    theme,
+                    n,
+                    (*id, tool, input),
+                    face.as_ref().and_then(|face| face.pc.as_deref()),
+                    &pen,
+                    cx,
+                )
+                .into_element(),
                 Some(Hover {
                     copy: match self.decided.get(id) {
                         Some(Some(true)) => self
@@ -603,8 +614,9 @@ impl ChatView {
                         ("owner", n),
                         text,
                         Edge::End,
-                        owner_bubble(theme, text, pen),
+                        owner_bubble(theme, text, pen).debug_selector(move || format!("owner-{n}")),
                     )
+                    .at_least(px(if quote.is_some() { QUOTE_LEAST } else { 0. }))
                     .telling(&widest)
                     .max_w(relative(0.8)),
                 )

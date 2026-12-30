@@ -238,7 +238,7 @@ fn ask(id: u64, call: &str, tool: &str, seconds: i64) -> ToWindow {
     ToWindow::Ask {
         id,
         tool: tool.to_owned(),
-        face: Some(crate::asked::face(tool, &input)),
+        face: Some(crate::asked::face(tool, &input, None)),
         input,
         at: seconds * 1000,
     }
@@ -827,6 +827,7 @@ fn kept_card(seconds: u64, card: u64, call: &str, tool: &str) -> Vec<Record> {
         to: None,
         origin: None,
         pc: None,
+        runs_on: None,
     };
     vec![acted, kept(seconds, CardStep::Asked(asked)), returned]
 }
@@ -836,6 +837,25 @@ fn a_card_the_record_keeps_comes_back_waiting_under_its_id() {
     let records = kept_card(10, 70, "a", "mail__send");
 
     assert_eq!(lines(&records), [ask(70, "a", "mail__send", 10)]);
+}
+
+#[test]
+fn a_kept_card_comes_back_with_the_pc_its_call_was_to_run_on() {
+    let mut records = kept_card(10, 70, "a", "run_shell");
+    let Entry::Card(CardStep::Asked(asked)) = &mut records[1].entry else {
+        panic!("the card");
+    };
+    asked.runs_on = Some(String::from("work"));
+
+    let [
+        ToWindow::Ask {
+            face: Some(face), ..
+        },
+    ] = &lines(&records)[..]
+    else {
+        panic!("one card");
+    };
+    assert_eq!(face.pc.as_deref(), Some("work"));
 }
 
 #[test]
