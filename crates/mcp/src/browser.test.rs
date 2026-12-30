@@ -2001,6 +2001,68 @@ async fn a_server_on_this_pc_opens_and_works_when_asked_and_no_page_opens_one() 
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_an_opened_server_led_to_may_come_back_to_it_but_not_frame_it() {
+    let agents = Arc::default();
+    let page = |title: &str, body: &str| {
+        format!("<html><head><title>{title}</title></head><body>{body}</body></html>")
+    };
+    let app = vec![
+        (
+            String::from("/"),
+            page(
+                "App",
+                "<a href='https://shop.test/log-in'>Log in</a> <a href='https://shop.test/frames'>Out</a>\
+                 <iframe src=/part></iframe>",
+            ),
+        ),
+        (String::from("/part"), page("Part", "own part")),
+        (String::from("/framed"), page("Framed", "framed")),
+        (String::from("/callback"), page("Back", "logged in here")),
+    ];
+    let (app, asked) = serve_site(None, app, &agents).await;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let site = site(&[
+        (
+            "/log-in",
+            leak(format!("redirect:http://localhost:{app}/callback")),
+        ),
+        (
+            "/frames",
+            leak(page(
+                "Frames",
+                &format!("outside <iframe src='http://localhost:{app}/framed'></iframe>"),
+            )),
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+    let click = |name: &str| {
+        json!({ "code": format!(
+            "await page.goto('http://localhost:{app}/');\n\
+             await page.getByRole('link', {{ name: '{name}' }}).click();\n\
+             await page.waitForTimeout(1000);"
+        ) })
+    };
+
+    let back = tools[0].call(click("Log in")).await;
+    assert!(
+        back.as_ref()
+            .is_ok_and(|page| page.contains("logged in here")),
+        "a login elsewhere comes back to the server: {back:?}"
+    );
+    let out = tools[0].call(click("Out")).await;
+    assert!(
+        out.as_ref().is_ok_and(|page| page.contains("outside")),
+        "{out:?}"
+    );
+    let asked = asked.lock().expect("unpoisoned").clone();
+    assert!(asked.contains(&String::from("/part")), "{asked:?}");
+    assert!(!asked.contains(&String::from("/framed")), "{asked:?}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn dotoris_own_server_shows_the_browser_nothing() {
     let site = site(&[]).await;
     let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
