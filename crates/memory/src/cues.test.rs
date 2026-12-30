@@ -1,3 +1,4 @@
+use super::super::EntityName;
 use super::super::FactSource;
 use super::super::NewFact;
 use super::super::Reworded;
@@ -70,8 +71,11 @@ fn attached(memory: &Memory, said: &str, vector: &[f32]) -> Vec<String> {
     memory
         .near_facts(
             &mut memory.lock(),
-            said,
-            i64::MAX,
+            &facts::Message {
+                said,
+                heard_ms: i64::MAX,
+                talk: &[],
+            },
             &meanings(&model(memory), vector),
             5,
             Some(NEAR),
@@ -473,4 +477,48 @@ fn what_is_said_at_home_is_there_in_each_language_and_never_twice() {
         assert_eq!(once.len(), said.len());
         assert!(said.iter().all(|line| !line.trim().is_empty()));
     }
+}
+
+#[tokio::test]
+async fn of_two_facts_alike_the_one_the_conversation_is_about_comes_first() {
+    let memory = never_downloaded();
+    let near: &[f32] = &[0.6, 0.8];
+    for name in ["돛배", "노젓기"] {
+        let mut told = fact(&format!("{name} 머지 방식이 있다"));
+        told.about = vec![EntityName {
+            kind: String::from("project"),
+            name: name.to_owned(),
+        }];
+        let id = memory.add_fact(told).await.expect("added");
+        let waiting = memory.facts_without_cues(10).await.expect("read");
+        let given = waiting
+            .into_iter()
+            .map(|fact| foreseen(fact, &["합쳐 줘"]))
+            .collect();
+        memory.keep_cues(given).await.expect("kept");
+        give_vectors(&memory, &id, near, &[("합쳐 줘", near)]);
+    }
+    let first = |named: &str| {
+        let talk = [named, "평소대로 해"].map(|said| Line {
+            said: said.to_owned(),
+            facts: Vec::new(),
+        });
+        let found = memory
+            .near_facts(
+                &mut memory.lock(),
+                &facts::Message {
+                    said: "평소대로 해",
+                    heard_ms: i64::MAX,
+                    talk: &talk,
+                },
+                &meanings(&model(&memory), near),
+                1,
+                Some(NEAR),
+            )
+            .expect("searched");
+        found[0].text.clone()
+    };
+
+    assert_eq!(first("돛배 봐 줘"), "돛배 머지 방식이 있다");
+    assert_eq!(first("노젓기 봐 줘"), "노젓기 머지 방식이 있다");
 }

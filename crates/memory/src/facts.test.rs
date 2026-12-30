@@ -430,6 +430,7 @@ async fn a_fact_kept_before_the_background_job_first_runs_is_near_at_once() {
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             5,
         )
         .await
@@ -458,6 +459,7 @@ async fn the_nearest_facts_are_found_without_waiting_for_new_records_to_be_writt
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             5,
         )
         .await
@@ -517,6 +519,7 @@ async fn a_fact_kept_after_the_embedding_changes_leaves_the_old_vectors_to_the_b
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             5,
         )
         .await
@@ -554,6 +557,7 @@ async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             5,
         )
         .await
@@ -567,6 +571,7 @@ async fn the_nearest_facts_are_those_that_have_not_ended_closest_in_meaning() {
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             1,
         )
         .await
@@ -590,7 +595,13 @@ async fn without_an_embedding_no_fact_is_near() {
 
     assert_eq!(
         memory
-            .nearest_facts(String::from("미팅"), String::from("미팅"), i64::MAX, 5)
+            .nearest_facts(
+                String::from("미팅"),
+                String::from("미팅"),
+                i64::MAX,
+                Vec::new(),
+                5
+            )
             .await,
         Ok(Vec::new())
     );
@@ -617,6 +628,7 @@ async fn a_failing_embedding_fails_the_nearest_facts() {
                 String::from("거절 meeting"),
                 String::from("거절 meeting"),
                 i64::MAX,
+                Vec::new(),
                 5
             )
             .await
@@ -807,6 +819,7 @@ async fn a_fact_whose_time_passed_is_not_nearest_before_it_is_ended() {
             String::from("meeting"),
             String::from("meeting"),
             i64::MAX,
+            Vec::new(),
             5,
         )
         .await

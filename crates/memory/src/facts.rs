@@ -27,10 +27,20 @@ use super::graph::int;
 use super::graph::text;
 use super::local::Asking;
 use super::made;
+use super::talk::FARTHER;
+use super::talk::Line;
+use super::talk::NEARER;
 use super::vectors;
 use super::when;
 
 const WORDED: usize = 3;
+
+/// A message facts are looked for, and the last lines of its conversation up to it.
+pub(crate) struct Message<'a> {
+    pub(crate) said: &'a str,
+    pub(crate) heard_ms: i64,
+    pub(crate) talk: &'a [Line],
+}
 
 /// The vectors one model makes of a message with what leads to it, and of the message alone.
 #[derive(Debug)]
@@ -348,7 +358,8 @@ impl Memory {
     /// attached to the message `said`, heard at `heard_ms`, nearest first. `query` is the message with what leads to
     /// it. Where it is measured how near the embedding model puts a fact that matters, a fact is
     /// looked for by the message itself and by `query`, among its cues too once it has them, and
-    /// one farther than that is left out.
+    /// one farther than that is left out. A fact about what `talk` is about is nearer: the last lines
+    /// of the conversation, the message last.
     /// Elsewhere the facts nearest to `query` are all near enough. A fact whose time passed
     /// counts as ended before [`Self::end_passed_facts`] ends it. Finds none until the vectors of
     /// the embedding are ready.
@@ -357,6 +368,7 @@ impl Memory {
         query: String,
         said: String,
         heard_ms: i64,
+        talk: Vec<Line>,
         limit: u64,
     ) -> Result<Vec<FoundFact>, String> {
         let near = self.embedder().and_then(|embedder| embedder.near());
@@ -380,7 +392,12 @@ impl Memory {
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let mut state = memory.lock();
-            memory.near_facts(&mut state, &said, heard_ms, &meanings, limit, near)
+            let message = Message {
+                said: &said,
+                heard_ms,
+                talk: &talk,
+            };
+            memory.near_facts(&mut state, &message, &meanings, limit, near)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -389,8 +406,7 @@ impl Memory {
     pub(crate) fn near_facts(
         &self,
         state: &mut State,
-        said: &str,
-        heard_ms: i64,
+        message: &Message<'_>,
         meanings: &Meanings,
         limit: u64,
         near: Option<Near>,
@@ -402,8 +418,14 @@ impl Memory {
         let mut enough = match near {
             None => by_led,
             Some(near) => {
-                let terms = analyzer.terms(said);
-                let cued = graph.cued_facts(meanings, &terms, heard_ms, near.home_less)?;
+                let terms = analyzer.terms(message.said);
+                let mut cued =
+                    graph.cued_facts(meanings, &terms, message.heard_ms, near.home_less)?;
+                let about = graph.talked_about(analyzer, message.talk, message.heard_ms)?;
+                for (id, score) in &mut cued {
+                    let share = about.facts.get(id).copied().unwrap_or_default();
+                    *score += NEARER.mul_add(share, -FARTHER * about.anything);
+                }
                 let mut worded = if terms.is_empty() {
                     Vec::new()
                 } else {

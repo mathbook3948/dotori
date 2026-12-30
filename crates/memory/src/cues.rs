@@ -124,6 +124,7 @@ impl Memory {
                 "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) WHERE f.text = row.text \
                  AND f.cued_text = f.text AND size(f.cues) > 0 \
                  SET f.home = row.home, \
+                 f.home_vectors = CASE WHEN row.home THEN f.home_vectors ELSE NULL END, \
                  f.cue_model = CASE WHEN row.home THEN NULL ELSE f.cue_model END",
                 &rows,
             )
@@ -326,20 +327,10 @@ impl Graph {
         terms: &'a [String],
         before_ms: i64,
     ) -> Result<HashMap<&'a str, f64>, String> {
-        let found = self.execute(
-            "MATCH (r:Record) WHERE r.kind = 'heard' AND r.at_ms < $before RETURN r.words \
-             ORDER BY r.seq DESC LIMIT $count",
-            &Parameters::from([
-                ("before", Value::from(before_ms)),
-                ("count", Value::from(TALK)),
-            ]),
-        )?;
+        let heard = self.words_heard_before(before_ms)?;
         let mut said: HashMap<&str, f64> = terms.iter().map(|term| (term.as_str(), 0.0)).collect();
-        let count = found.rows().len() as f64;
-        for row in found.rows() {
-            let Value::String(words) = &row[0] else {
-                continue;
-            };
+        let count = heard.len() as f64;
+        for words in &heard {
             for word in words.split(' ').collect::<HashSet<_>>() {
                 if let Some(said) = said.get_mut(word) {
                     *said += 1.0;
@@ -351,9 +342,26 @@ impl Graph {
         }
         Ok(said)
     }
+
+    /// The words of each of the last messages heard before `before_ms`.
+    pub(crate) fn words_heard_before(&self, before_ms: i64) -> Result<Vec<String>, String> {
+        let found = self.execute(
+            "MATCH (r:Record) WHERE r.kind = 'heard' AND r.at_ms < $before RETURN r.words \
+             ORDER BY r.seq DESC LIMIT $count",
+            &Parameters::from([
+                ("before", Value::from(before_ms)),
+                ("count", Value::from(TALK)),
+            ]),
+        )?;
+        Ok(found
+            .rows()
+            .iter()
+            .map(|row| text(&row[0]).unwrap_or_default())
+            .collect())
+    }
 }
 
-fn rare(said: f64, count: f64) -> f64 {
+pub(crate) fn rare(said: f64, count: f64) -> f64 {
     ((count + 1.0) / (said + 0.5)).ln() / (2.0 * (count + 1.0)).ln()
 }
 
