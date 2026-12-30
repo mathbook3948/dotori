@@ -11,7 +11,7 @@ const HELLO: Pinned = Pinned {
 };
 
 fn folder(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dotori-pinned-{name}-{}", std::process::id()))
+    dotori_testing::place(&format!("pinned-{name}"))
 }
 
 async fn serving(body: &'static [u8]) -> String {
@@ -73,7 +73,6 @@ fn only_drafts_left_long_ago_by_another_download_of_the_file_are_dropped() {
         .collect();
     left.sort();
     assert_eq!(left, ["model.part.3", "tokenizer.part.2"]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[tokio::test]
@@ -93,7 +92,6 @@ async fn the_pinned_file_is_placed_and_another_is_left_out() {
         .expect_err("damaged");
     assert!(refused.contains("damaged"), "{refused}");
     assert!(!other.exists());
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -105,5 +103,4 @@ fn a_damaged_file_is_removed_when_verified() {
     assert!(HELLO.present(&path));
     assert!(HELLO.verify(&path, "a file").is_err());
     assert!(!path.exists());
-    let _ = std::fs::remove_dir_all(&folder);
 }

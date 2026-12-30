@@ -1933,6 +1933,7 @@ name = "dotori-document"
 version = "0.1.17"
 dependencies = [
  "docxleaf",
+ "dotori-testing",
  "hwpleaf",
  "pdfleaf",
  "zip",
@@ -2004,6 +2005,7 @@ dependencies = [
  "dotori-native",
  "dotori-pinned",
  "dotori-secret",
+ "dotori-testing",
  "lindera",
  "reqwest",
  "rhizodb",
@@ -2059,6 +2061,7 @@ name = "dotori-pinned"
 version = "0.1.17"
 dependencies = [
  "dotori-http",
+ "dotori-testing",
  "reqwest",
  "sha2",
  "tokio",
@@ -2068,6 +2071,7 @@ dependencies = [
 name = "dotori-reach"
 version = "0.1.17"
 dependencies = [
+ "dotori-testing",
  "rustix",
 ]
 

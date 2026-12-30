@@ -1,10 +1,7 @@
 use super::*;
 
 fn work(name: &str) -> PathBuf {
-    let work = std::env::temp_dir().join(format!("dotori-outbox-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).expect("made");
-    work
+    dotori_testing::folder(&format!("outbox-{name}"))
 }
 
 fn names(files: &ResultFiles) -> Vec<&str> {

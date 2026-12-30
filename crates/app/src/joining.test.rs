@@ -11,10 +11,9 @@ use super::*;
 use crate::settings::Settings;
 
 fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("dotori-joining-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    Home { root }
+    Home {
+        root: dotori_testing::folder(&format!("joining-{name}")),
+    }
 }
 
 fn reachable(home: &Home) -> bool {
@@ -53,7 +52,6 @@ async fn a_pc_that_joins_lets_the_others_reach_it_so_they_can_link_without_the_p
         .expect("joined");
 
     assert!(reachable(&joining));
-    let _ = std::fs::remove_dir_all(&joining.root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -73,5 +71,4 @@ async fn a_pc_that_fails_to_join_goes_back_to_not_being_reached() {
 
     assert!(joined.is_err());
     assert!(!reachable(&joining));
-    let _ = std::fs::remove_dir_all(&joining.root);
 }

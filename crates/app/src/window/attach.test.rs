@@ -18,8 +18,7 @@ fn a_picture_is_told_by_its_name() {
 
 #[test]
 fn a_small_thumbnail_is_the_middle_square_and_a_large_one_keeps_the_shape() {
-    let dir = std::env::temp_dir().join(format!("dotori-thumb-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = dotori_testing::folder("thumb");
     let wide = dir.join("wide.png");
     let mut picture = image::RgbaImage::from_pixel(300, 100, image::Rgba([0, 0, 255, 255]));
     for y in 0..100 {
@@ -82,8 +81,7 @@ fn held_sideways(path: &Path, width: u32, height: u32) {
 
 #[test]
 fn a_picture_its_camera_held_sideways_is_shown_upright() {
-    let dir = std::env::temp_dir().join(format!("dotori-held-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = dotori_testing::folder("held");
     let photo = dir.join("photo.jpg");
     held_sideways(&photo, 300, 100);
 
@@ -96,8 +94,7 @@ fn a_picture_its_camera_held_sideways_is_shown_upright() {
 
 #[test]
 fn a_picture_looked_at_large_is_scaled_down_to_the_most_a_side_may_be() {
-    let dir = std::env::temp_dir().join(format!("dotori-whole-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = dotori_testing::folder("whole");
     let wide = dir.join("wide.png");
     image::GrayImage::new(WHOLE_MOST * 2, 100)
         .save(&wide)
@@ -113,8 +110,7 @@ fn a_picture_looked_at_large_is_scaled_down_to_the_most_a_side_may_be() {
 
 #[test]
 fn a_picture_that_would_take_more_memory_than_allowed_is_not_decoded() {
-    let dir = std::env::temp_dir().join(format!("dotori-huge-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
+    let dir = dotori_testing::folder("huge");
     let huge = dir.join("huge.png");
     image::GrayImage::new(24_000, 24_000)
         .save(&huge)

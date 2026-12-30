@@ -1,15 +1,7 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn root() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root = std::env::temp_dir().join(format!("dotori-folder-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    root
+    dotori_testing::place("folder")
 }
 
 fn asked(path: &Path) -> Option<String> {
@@ -44,7 +36,6 @@ fn a_job_without_a_folder_works_in_a_new_folder_outside_dotori_that_goes_with_th
     );
     drop(place);
     assert!(!path.exists(), "the folder dotori made goes after the job");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
@@ -62,7 +53,6 @@ fn a_project_folder_and_a_folder_inside_the_work_folder_are_worked_in() {
 
     assert_eq!(there, Ok(project.canonicalize().expect("exists")));
     assert_eq!(inside, Ok(scratch.canonicalize().expect("exists")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -85,7 +75,6 @@ fn a_folder_that_is_not_on_this_pc_is_refused() {
             "{refused:?} gave {folder:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -112,7 +101,6 @@ fn hidden_folders_dotori_its_own_folders_home_and_the_root_are_refused() {
             "{refused:?} gave {folder:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -147,7 +135,6 @@ fn the_folders_of_the_system_are_refused() {
             "{refused:?} gave {folder:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

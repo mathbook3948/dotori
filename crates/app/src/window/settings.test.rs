@@ -136,9 +136,7 @@ fn opened<'a>(
 
 #[gpui::test]
 fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-look-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("look");
     let home = Home { root: root.clone() };
     let (_view, cx) = opened(&home, cx);
     click(cx, "section-general");
@@ -160,14 +158,11 @@ fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppCon
     let (index, look) = crate::window::theme::chosen();
     assert_eq!(crate::window::theme::names().nth(index), Some("forest"));
     assert_eq!(look, Look::Dark);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-keys-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("keys");
     let home = Home { root: root.clone() };
     let (view, cx) = opened(&home, cx);
 
@@ -185,15 +180,13 @@ fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext
         !file.contains("sk-ant-pasted"),
         "the key never reaches the settings file"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-provider-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("provider"),
+    };
     let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
@@ -203,7 +196,6 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     });
 
     assert!(view.read_with(cx, |view, cx| view.api_key.read(cx).text().is_empty()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn fill_provider(
@@ -229,7 +221,7 @@ fn fill_provider(
 
 #[gpui::test]
 fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers", json!({}));
+    let home = onboarding_home("providers", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -282,12 +274,11 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
     assert!(section.providers.is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-model-pick", json!({}));
+    let home = onboarding_home("providers-model-pick", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
@@ -319,12 +310,11 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
         Some("claude-sonnet-5-5-20260101"),
         "a name the list does not hold is kept as the owner typed it"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-model-row", json!({}));
+    let home = onboarding_home("providers-model-row", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
@@ -365,12 +355,11 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
         Awaited::Known(picked),
         "the row and the picker name the model alike"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-acp-presets", json!({}));
+    let home = onboarding_home("providers-acp-presets", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -395,12 +384,11 @@ fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut 
         .map(|provider| provider.kind)
         .collect();
     assert_eq!(kinds, [RunnerKind::Gemini, RunnerKind::Antigravity]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-model-waits", json!({}));
+    let home = onboarding_home("providers-model-waits", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -479,7 +467,6 @@ fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut
         Awaited::Known(SharedString::from("opus")),
         "with no names to read, the model shows as it was typed"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -557,7 +544,7 @@ fn a_runner_model_goes_by_its_agents_name_the_default_or_as_typed() {
 
 #[gpui::test]
 fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-model-search", json!({}));
+    let home = onboarding_home("providers-model-search", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = thirteen_models);
     cx.run_until_parked();
@@ -595,7 +582,6 @@ fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
             .to_owned()
     });
     assert_eq!(model, "opencode-go/model-3");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 const LONG_MODEL: &str = "A model whose name is far too long for the one line that a list of models gives each of them, however wide the window it is drawn in may be";
@@ -624,7 +610,7 @@ fn rest_on(cx: &mut VisualTestContext, selector: &'static str) {
 
 #[gpui::test]
 fn a_picker_explains_a_name_only_while_it_is_cut(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("picker-cut-names", json!({}));
+    let home = onboarding_home("picker-cut-names", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| {
         view.read_runner_models = a_short_and_a_long_model;
@@ -654,12 +640,11 @@ fn a_picker_explains_a_name_only_while_it_is_cut(cx: &mut TestAppContext) {
         tooltip.size.height > gpui::px(60.),
         "a name that wraps gets room for each of its lines: {tooltip:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_row_that_adds_a_runner_lines_up_with_the_runners(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "providers-add-row",
         json!({
             "sub_sessions": {
@@ -686,12 +671,11 @@ fn the_row_that_adds_a_runner_lines_up_with_the_runners(cx: &mut TestAppContext)
         add.origin.x, runner.origin.x,
         "the plus sits where the runners' marks sit"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "providers-spinner",
         json!({
             "sub_sessions": {
@@ -738,12 +722,11 @@ fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext)
         ready, loading,
         "the row does not grow when its words arrive"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runner_whose_agent_lists_no_models_only_offers_the_default(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-model-none", json!({}));
+    let home = onboarding_home("providers-model-none", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -769,12 +752,11 @@ fn a_runner_whose_agent_lists_no_models_only_offers_the_default(cx: &mut TestApp
             .to_owned()
     });
     assert!(model.is_empty(), "the default leaves the field empty");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-account", json!({}));
+    let home = onboarding_home("providers-account", json!({}));
     let account = home.account("claude-1");
     std::fs::create_dir_all(&account).expect("an account folder");
     PcStore::new(&home)
@@ -808,7 +790,6 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
     assert_eq!(section.providers[0].account.as_deref(), Some("claude-1"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn card_states(
@@ -824,7 +805,7 @@ fn card_states(
 
 #[gpui::test]
 fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-card-status", json!({}));
+    let home = onboarding_home("providers-card-status", json!({}));
     let account = home.account("claude-1");
     std::fs::create_dir_all(&account).expect("an account folder");
     PcStore::new(&home)
@@ -858,12 +839,11 @@ fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) 
         Some(vec![(None, ProviderStatus::Checking)]),
         "the default login is checked once another account is picked"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-unsaved", json!({}));
+    let home = onboarding_home("providers-unsaved", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -887,12 +867,11 @@ fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestA
     });
     assert!(!open);
     assert!(failed, "the failure is still told");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-cancel", json!({}));
+    let home = onboarding_home("providers-cancel", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -907,12 +886,11 @@ fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.unwrap_or_default();
     assert!(section.providers.is_empty(), "nothing was registered");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-dup", json!({}));
+    let home = onboarding_home("providers-dup", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -936,7 +914,6 @@ fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
             .get()
             .is_some_and(|form| form.bad_label && form.note.is_some())
     }));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -947,9 +924,7 @@ fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppConte
     use crate::character::Paint;
     use crate::character::Texture;
 
-    let root = std::env::temp_dir().join(format!("dotori-identity-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("identity");
     let home = Home { root: root.clone() };
     let (view, cx) = opened(&home, cx);
     let kept = || {
@@ -995,15 +970,13 @@ fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppConte
         !view.read_with(cx, |view, _| view.dressing),
         "the wardrobe closes"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_wardrobe_lists_the_parts_from_the_top_of_the_character_down(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-wardrobe-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("wardrobe"),
+    };
     let (_view, cx) = opened(&home, cx);
     click(cx, "avatar");
     cx.run_until_parked();
@@ -1024,7 +997,6 @@ fn the_wardrobe_lists_the_parts_from_the_top_of_the_character_down(cx: &mut Test
         rows.windows(2).all(|pair| pair[0] < pair[1]),
         "whole characters, then the top's paint, then the body's paint and pattern: {rows:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -1032,9 +1004,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     use dotori_mcp::card::Account;
     use dotori_mcp::card::Accounts;
 
-    let root = std::env::temp_dir().join(format!("dotori-sites-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("sites");
     let kept = accounts::VaultAccounts {
         vault: Arc::new(Vault::without_keychain(&root)),
     };
@@ -1103,16 +1073,14 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         .map(|account| account.id)
         .collect();
     assert_eq!(ids, [second.id]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
-fn onboarding_home(name: &str, settings: Value) -> (Home, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    let home = Home { root: root.clone() };
+fn onboarding_home(name: &str, settings: Value) -> Home {
+    let home = Home {
+        root: dotori_testing::folder(name),
+    };
     written(&home, settings);
-    (home, root)
+    home
 }
 
 fn written(home: &Home, settings: Value) {
@@ -1157,7 +1125,7 @@ fn key_absent() -> Value {
 fn onboarding_starts_at_the_greeting_and_holds_on_the_key_until_one_is_there(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("onboarding-key", key_absent());
+    let home = onboarding_home("onboarding-key", key_absent());
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1171,12 +1139,11 @@ fn onboarding_starts_at_the_greeting_and_holds_on_the_key_until_one_is_there(
     assert_eq!(walked(&view, cx), Some(Step::Key));
     let note = view.read_with(cx, |view, _| view.note.clone());
     assert!(matches!(note, Some(Note::Failed(error)) if error == words().settings.key_needed));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_openai_compatible_model_without_a_key_passes_the_key_step(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "onboarding-keyless",
         json!({
             "model": {
@@ -1196,12 +1163,11 @@ fn an_openai_compatible_model_without_a_key_passes_the_key_step(cx: &mut TestApp
     click(cx, "next");
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_key_step_takes_an_openai_key_and_a_model_it_lists(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-openai", json!({}));
+    let home = onboarding_home("onboarding-openai", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1228,12 +1194,12 @@ fn the_key_step_takes_an_openai_key_and_a_model_it_lists(cx: &mut TestAppContext
         panic!("an OpenAI model");
     };
     assert_eq!(model, "gpt-a");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-vault", json!({}));
+    let home = onboarding_home("onboarding-vault", json!({}));
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1265,12 +1231,12 @@ fn a_typed_key_is_kept_in_the_vault_and_the_walk_moves_on(cx: &mut TestAppContex
     assert!(view.read_with(cx, |view, _| view.note.is_none()));
     let file = settings_file(&root);
     assert!(!file.contains("sk-ant-walked"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_refused_key_holds_the_walk_and_is_not_kept(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-refused", json!({}));
+    let home = onboarding_home("onboarding-refused", json!({}));
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1293,12 +1259,11 @@ fn a_refused_key_holds_the_walk_and_is_not_kept(cx: &mut TestAppContext) {
             .expect("read"),
         None
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn back_goes_one_step_and_next_reaches_the_other_places(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-walk", json!({}));
+    let home = onboarding_home("onboarding-walk", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1311,12 +1276,11 @@ fn back_goes_one_step_and_next_reaches_the_other_places(cx: &mut TestAppContext)
     walk_to(&view, cx, Step::Look);
     click(cx, "next");
     assert_eq!(walked(&view, cx), Some(Step::Elsewhere));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_channel_turned_on_without_its_details_keeps_the_last_step(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-channel", json!({}));
+    let home = onboarding_home("onboarding-channel", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1330,12 +1294,11 @@ fn a_channel_turned_on_without_its_details_keeps_the_last_step(cx: &mut TestAppC
     assert!(view.read_with(cx, |view, _| {
         view.gaps.iter().any(|gap| gap.part == "telegram")
     }));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_channel_left_half_done_does_not_hold_an_earlier_step(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "onboarding-back",
         json!({
             "model": {
@@ -1361,7 +1324,6 @@ fn a_channel_left_half_done_does_not_hold_an_earlier_step(cx: &mut TestAppContex
     assert!(view.read_with(cx, |view, _| view.note.is_none()));
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.slack.is_none(), "the channel waits for its own step");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -1390,7 +1352,7 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
     use std::sync::atomic::Ordering;
 
     SANDBOX_RUNS.store(false, Ordering::SeqCst);
-    let (home, root) = onboarding_home("sandbox-step", json!({}));
+    let home = onboarding_home("sandbox-step", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1443,12 +1405,11 @@ fn a_pc_whose_sandbox_is_off_sets_it_up_as_the_last_step(cx: &mut TestAppContext
         Some(Step::Sandbox),
         "nothing takes another step"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("sandbox-checking", json!({}));
+    let home = onboarding_home("sandbox-checking", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1478,12 +1439,11 @@ fn the_other_places_wait_for_the_sandbox_check_before_ending(cx: &mut TestAppCon
 
     assert_eq!(walked(&view, cx), Some(Step::Elsewhere));
     assert_ne!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn commands_refused_at_the_first_check_get_the_sandbox_step(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("sandbox-blocked", json!({}));
+    let home = onboarding_home("sandbox-blocked", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1501,12 +1461,11 @@ fn commands_refused_at_the_first_check_get_the_sandbox_step(cx: &mut TestAppCont
     click(cx, "next");
 
     assert_eq!(walked(&view, cx), Some(Step::Sandbox));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("sandbox-later", json!({}));
+    let home = onboarding_home("sandbox-later", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1525,12 +1484,11 @@ fn the_sandbox_step_can_be_left_for_later(cx: &mut TestAppContext) {
     click(cx, "sandbox-later");
 
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("sandbox-on", json!({}));
+    let home = onboarding_home("sandbox-on", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1554,7 +1512,6 @@ fn a_pc_whose_sandbox_is_on_ends_at_the_other_places(cx: &mut TestAppContext) {
     click(cx, "next");
 
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 thread_local! {
@@ -1588,7 +1545,8 @@ fn key_typed(view: &Entity<SettingsView>, cx: &mut VisualTestContext, key: &str)
 
 #[gpui::test]
 fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("check-typed", json!({}));
+    let home = onboarding_home("check-typed", json!({}));
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1622,12 +1580,12 @@ fn the_key_that_was_checked_is_the_one_kept_whatever_changes_meanwhile(cx: &mut 
             .shown(),
         Some("sk-ant-checked")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn back_waits_for_the_check_and_an_answer_after_the_walk_moved_is_dropped(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("check-back", json!({}));
+    let home = onboarding_home("check-back", json!({}));
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1659,12 +1617,11 @@ fn back_waits_for_the_check_and_an_answer_after_the_walk_moved_is_dropped(cx: &m
         None
     );
     assert!(view.read_with(cx, |view, _| !view.checking()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("resume", json!({}));
+    let home = onboarding_home("resume", json!({}));
     first_run::write(&PcStore::new(&home), FirstRun::At(Step::Look)).expect("written");
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
@@ -1682,12 +1639,12 @@ fn onboarding_opens_again_at_the_step_left_unfinished(cx: &mut TestAppContext) {
     view.update(cx, |view, _| view.open_chat = |_, _| {});
     click(cx, "next");
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("tokens", json!({}));
+    let home = onboarding_home("tokens", json!({}));
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1763,12 +1720,11 @@ fn slack_turned_on_needs_its_tokens_and_a_channel_left_off_keeps_none(cx: &mut T
             .slack
             .is_some()
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "token-step",
         json!({
             "model": {
@@ -1778,6 +1734,7 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
             }
         }),
     );
+    let root = home.root.clone();
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1800,12 +1757,11 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
             .expect("read"),
         None
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_pages_a_channel_step_names_open_in_the_browser(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("step-links", model_here());
+    let home = onboarding_home("step-links", model_here());
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, cx| {
         view.section = Section::Messengers;
@@ -1830,12 +1786,11 @@ fn the_pages_a_channel_step_names_open_in_the_browser(cx: &mut TestAppContext) {
         Some("https://discord.com/developers/applications")
     );
     assert_eq!(telegram.as_deref(), Some("https://t.me/userinfobot"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_onboarding_shows_how_to_set_up_a_channel(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("onboarding-step-links", model_here());
+    let home = onboarding_home("onboarding-step-links", model_here());
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1847,7 +1802,6 @@ fn the_onboarding_shows_how_to_set_up_a_channel(cx: &mut TestAppContext) {
     click(cx, "telegram-step-0-link-0");
 
     assert_eq!(cx.opened_url().as_deref(), Some("https://t.me/BotFather"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn model_here() -> Value {
@@ -1928,7 +1882,7 @@ fn code_typed(view: &Entity<SettingsView>, cx: &mut VisualTestContext, code: &st
 fn a_pc_that_joins_another_opens_the_chat_at_once_without_waiting_for_its_settings(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("join", key_absent());
+    let home = onboarding_home("join", key_absent());
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -1945,12 +1899,11 @@ fn a_pc_that_joins_another_opens_the_chat_at_once_without_waiting_for_its_settin
 
     assert!(view.read_with(cx, |view, _| view.chat_opening));
     assert_eq!(first_run::read(&PcStore::new(&home)), FirstRun::Joined);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_code_that_does_not_read_stays_on_the_join_screen_and_says_why(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-unread", json!({}));
+    let home = onboarding_home("join-unread", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1969,12 +1922,11 @@ fn a_code_that_does_not_read_stays_on_the_join_screen_and_says_why(cx: &mut Test
             onboarding::Failure::Typed(crate::joining::Unjoinable::UnreadableCode)
         )))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_refused_join_says_so_and_back_returns_to_the_greeting(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-refused", json!({}));
+    let home = onboarding_home("join-refused", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -1994,12 +1946,11 @@ fn a_refused_join_says_so_and_back_returns_to_the_greeting(cx: &mut TestAppConte
     click(cx, "back");
     assert_eq!(joining(&view, cx), None);
     assert_eq!(walked(&view, cx), Some(Step::Welcome));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_join_that_failed_on_this_pc_says_so_instead_of_blaming_the_other(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-here", json!({}));
+    let home = onboarding_home("join-here", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -2018,7 +1969,6 @@ fn a_join_that_failed_on_this_pc_says_so_instead_of_blaming_the_other(cx: &mut T
             ))
         )))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn pc_named(view: &Entity<SettingsView>, cx: &mut VisualTestContext, name: &str) {
@@ -2028,7 +1978,7 @@ fn pc_named(view: &Entity<SettingsView>, cx: &mut VisualTestContext, name: &str)
 
 #[gpui::test]
 fn the_pc_name_typed_in_the_pcs_card_is_saved_without_turning_on_peers(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("pc-name", json!({}));
+    let home = onboarding_home("pc-name", json!({}));
     let (view, cx) = opened(&home, cx);
 
     pc_named(&view, cx, "서재");
@@ -2039,12 +1989,11 @@ fn the_pc_name_typed_in_the_pcs_card_is_saved_without_turning_on_peers(cx: &mut 
         saved.peers.is_none(),
         "naming this PC does not open it to others"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_empty_pc_name_goes_back_to_the_computer_name(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("pc-name-empty", json!({"pc": {"name": "서재"}}));
+    let home = onboarding_home("pc-name-empty", json!({"pc": {"name": "서재"}}));
     let (view, cx) = opened(&home, cx);
 
     pc_named(&view, cx, "");
@@ -2052,12 +2001,11 @@ fn an_empty_pc_name_goes_back_to_the_computer_name(cx: &mut TestAppContext) {
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.pc.is_none());
     assert_eq!(crate::peers::name(&saved), crate::peers::unnamed());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("sections", json!({}));
+    let home = onboarding_home("sections", json!({}));
     let (view, cx) = opened(&home, cx);
     assert_eq!(view.read_with(cx, |view, _| view.section), Section::Profile);
 
@@ -2077,12 +2025,11 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
         click(cx, selector);
         assert_eq!(view.read_with(cx, |view, _| view.section), section);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("leave", json!({}));
+    let home = onboarding_home("leave", json!({}));
     let (view, cx) = opened(&home, cx);
 
     type_and_leave(&view, cx, |view, _| view.name.clone(), "");
@@ -2104,7 +2051,6 @@ fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
             .as_deref(),
         Some("별")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn browser_file_in(root: &std::path::Path, name: &str) -> std::path::PathBuf {
@@ -2125,7 +2071,8 @@ fn saved_browser(home: &Home) -> Option<std::path::PathBuf> {
 fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("browser-path", json!({}));
+    let home = onboarding_home("browser-path", json!({}));
+    let root = home.root.clone();
     let browser = browser_file_in(&root.join("bin"), "chrome");
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
@@ -2143,12 +2090,12 @@ fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
 
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.browser.is_none(), "an empty path finds one instead");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("browser-quoted", json!({}));
+    let home = onboarding_home("browser-quoted", json!({}));
+    let root = home.root.clone();
     let browser = browser_file_in(&root.join("Program Files"), "chrome.exe");
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
@@ -2165,12 +2112,12 @@ fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppConte
         let shown = view.read(cx).browser_path.read(cx).text().to_owned();
         assert_eq!(shown, browser.display().to_string());
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("browser-missing", json!({}));
+    let home = onboarding_home("browser-missing", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
@@ -2199,13 +2146,11 @@ fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut 
 
     assert_eq!(saved_browser(&home), Some(browser));
     cx.update(|_, cx| assert!(view.read(cx).gaps.is_empty()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_mac_app_bundle_stands_for_the_program_inside_it() {
-    let root = std::env::temp_dir().join(format!("dotori-bundle-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = dotori_testing::place("bundle");
     let bundle = root.join("Google Chrome.app");
     let program = browser_file_in(&bundle.join("Contents").join("MacOS"), "Google Chrome");
 
@@ -2221,12 +2166,11 @@ fn a_mac_app_bundle_stands_for_the_program_inside_it() {
         browser_file("  'C:\\a b\\chrome.exe' "),
         "C:\\a b\\chrome.exe"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("switch", json!({}));
+    let home = onboarding_home("switch", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-messengers");
 
@@ -2256,14 +2200,13 @@ fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
             "the ring stays until Telegram is tried again"
         );
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 #[gpui::test]
 fn a_channel_turned_away_says_why_under_its_name_and_one_off_says_nothing(cx: &mut TestAppContext) {
     use dotori_connectors::channel::link::Block;
     use dotori_connectors::channel::link::Link as Connected;
 
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "channel-link",
         json!({ "discord": { "owner": "123456789012345678" } }),
     );
@@ -2286,12 +2229,11 @@ fn a_channel_turned_away_says_why_under_its_name_and_one_off_says_nothing(cx: &m
         view.read_with(cx, |view, _| view.channel_states.get("discord").copied()),
         Some(Connected::Blocked(Block::ContentIntent))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn closing_the_window_on_the_settings_saves_the_field_still_being_typed(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("close", json!({}));
+    let home = onboarding_home("close", json!({}));
     let (updates_tx, updates) = mpsc::unbounded_channel();
     let (say, _said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
@@ -2328,7 +2270,6 @@ fn closing_the_window_on_the_settings_saves_the_field_still_being_typed(cx: &mut
         Some("밤톨")
     );
     drop(updates_tx);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn named(names: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -2395,7 +2336,7 @@ fn typed_address(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> Str
 
 #[gpui::test]
 fn a_claude_address_is_saved_and_an_empty_one_goes_back_to_anthropics_own(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("claude-address", json!({}));
+    let home = onboarding_home("claude-address", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
@@ -2414,12 +2355,11 @@ fn a_claude_address_is_saved_and_an_empty_one_goes_back_to_anthropics_own(cx: &m
 
     type_and_leave(&view, cx, |view, _| view.base_url.clone(), "");
     assert_eq!(anthropic_address(&home), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("claude-address-tabs", json!({}));
+    let home = onboarding_home("claude-address-tabs", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
@@ -2447,12 +2387,11 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
     );
     click(cx, "openai-compatible");
     assert_eq!(typed_address(&view, cx), "http://127.0.0.1:1/v1");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("claude-picks", json!({}));
+    let home = onboarding_home("claude-picks", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -2493,12 +2432,11 @@ fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) 
         Some("high"),
         "picking high saves it, since the default is medium"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_openai_compatible_model_picks_and_clears_its_effort(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "compatible-effort",
         json!({
             "model": {
@@ -2533,12 +2471,11 @@ fn an_openai_compatible_model_picks_and_clears_its_effort(cx: &mut TestAppContex
         panic!("an OpenAI compatible model");
     };
     assert_eq!(effort, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn openai_effort_choices_exclude_max_and_stay_isolated_across_providers(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "openai-effort-isolation",
         json!({
             "model": {
@@ -2576,14 +2513,13 @@ fn openai_effort_choices_exclude_max_and_stay_isolated_across_providers(cx: &mut
         panic!("an OpenAI model");
     };
     assert_eq!(effort.as_deref(), Some("none"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_summary_model_is_picked_from_the_claude_models_and_haiku_is_the_default(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("summary-claude", json!({}));
+    let home = onboarding_home("summary-claude", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -2611,12 +2547,11 @@ fn the_summary_model_is_picked_from_the_claude_models_and_haiku_is_the_default(
         summary_model, None,
         "the default summary model leaves the setting unset"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "summary-served",
         json!({
             "model": {
@@ -2653,12 +2588,11 @@ fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut 
         summary_model, None,
         "following the chat model is no setting"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_click_outside_the_list_closes_it(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("picker-out", json!({}));
+    let home = onboarding_home("picker-out", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -2670,12 +2604,11 @@ fn a_click_outside_the_list_closes_it(cx: &mut TestAppContext) {
     click(cx, "anthropic");
 
     assert_eq!(view.read_with(cx, |view, _| view.open_picker), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "served",
         json!({
             "model": {
@@ -2697,7 +2630,6 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
         panic!("an OpenAI compatible model");
     };
     assert_eq!(model, "qwen3");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn compatible_model(home: &Home) -> (String, Option<String>) {
@@ -2719,7 +2651,7 @@ fn a_model_the_server_does_not_list_is_typed_beside_the_ones_it_does(cx: &mut Te
         ("typed-unlisted", unlisted),
         ("typed-asking", unanswered),
     ] {
-        let (home, root) = onboarding_home(
+        let home = onboarding_home(
             name,
             json!({
                 "model": {
@@ -2756,13 +2688,12 @@ fn a_model_the_server_does_not_list_is_typed_beside_the_ones_it_does(cx: &mut Te
             cx.debug_bounds("model-picker-skeleton").is_none(),
             "a typed name stands as it is while the server is asked"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
 #[gpui::test]
 fn a_first_model_is_typed_on_a_server_that_lists_none(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("typed-first", json!({}));
+    let home = onboarding_home("typed-first", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
@@ -2778,15 +2709,15 @@ fn a_first_model_is_typed_on_a_server_that_lists_none(cx: &mut TestAppContext) {
     type_and_leave(&view, cx, |view, _| view.model.clone(), "my-model");
 
     assert_eq!(compatible_model(&home), (String::from("my-model"), None));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_model_waits_for_its_name_while_the_provider_is_asked(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "served-waits",
         json!({ "model": { "provider": "anthropic", "model": "claude-later" } }),
     );
+    let root = home.root.clone();
     Vault::without_keychain(&root)
         .set(ANTHROPIC_KEY, "sk-ant-listed", 1)
         .expect("a key");
@@ -2803,12 +2734,11 @@ fn a_model_waits_for_its_name_while_the_provider_is_asked(cx: &mut TestAppContex
         cx.debug_bounds("model-picker-skeleton").is_some(),
         "the model waits for the provider's name for it"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_model_the_server_named_shows_without_waiting(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "served-named",
         json!({
             "model": {
@@ -2824,12 +2754,11 @@ fn a_model_the_server_named_shows_without_waiting(cx: &mut TestAppContext) {
     click(cx, "section-model");
 
     assert!(cx.debug_bounds("model-picker-skeleton").is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_server_that_lists_nothing_says_so(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "unserved",
         json!({
             "model": {
@@ -2846,12 +2775,11 @@ fn a_server_that_lists_nothing_says_so(cx: &mut TestAppContext) {
 
     let line = view.read_with(cx, |view, cx| view.served_line(cx));
     assert_eq!(line, Some((words().settings.models_failed, true)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_channel_turned_on_with_nothing_names_every_empty_field_at_once(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("all-gaps", json!({}));
+    let home = onboarding_home("all-gaps", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -2880,12 +2808,11 @@ fn a_channel_turned_on_with_nothing_names_every_empty_field_at_once(cx: &mut Tes
             )
         );
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn every_channel_turned_on_shows_what_it_lacks_at_once(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("every-gap", json!({}));
+    let home = onboarding_home("every-gap", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -2910,12 +2837,11 @@ fn every_channel_turned_on_shows_what_it_lacks_at_once(cx: &mut TestAppContext) 
         assert!(view.alarmed(&view.telegram_owner));
         assert!(!view.alarmed(&view.discord_owner));
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_claude_key_lists_the_models_it_may_use(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("claude-listed", json!({}));
+    let home = onboarding_home("claude-listed", json!({}));
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
@@ -2934,7 +2860,6 @@ fn a_claude_key_lists_the_models_it_may_use(cx: &mut TestAppContext) {
         panic!("a Claude model");
     };
     assert_eq!(model.as_deref(), Some("claude-opus-4-8"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn moved_while(
@@ -2954,7 +2879,7 @@ fn moved_while(
 
 #[gpui::test]
 fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "still",
         json!({
             "sub_sessions": {
@@ -3011,12 +2936,11 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
         "a runner the owner closes folds back in"
     );
     settle(cx);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_step_of_the_onboarding_slides_in_and_its_switches_stay_still(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("still-walk", json!({}));
+    let home = onboarding_home("still-walk", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) = cx
         .add_window_view(|window, cx| SettingsView::onboarding(home.clone(), settings, window, cx));
@@ -3032,12 +2956,11 @@ fn a_step_of_the_onboarding_slides_in_and_its_switches_stay_still(cx: &mut TestA
     let moved = moved_while(cx, |cx| click(cx, "next"));
     assert!(moved.contains(&"step"), "a step slides in: {moved:?}");
     assert!(!moved.contains(&"switch"), "no tab slides again: {moved:?}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("zone", json!({}));
+    let home = onboarding_home("zone", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
@@ -3059,12 +2982,11 @@ fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut 
     cx.simulate_input(words().common.follow_system);
     click(cx, "zone-picker-default");
     assert_eq!(zone(), None, "back to each PC's own");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("zone-keys", json!({}));
+    let home = onboarding_home("zone-keys", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     cx.update(|cx| cx.bind_keys(crate::window::input::bindings(cx)));
     let (view, cx) =
@@ -3098,12 +3020,11 @@ fn a_time_zone_is_found_by_its_korean_name_and_picked_with_the_keys(cx: &mut Tes
         Some("Asia/Seoul"),
         "escape picks nothing"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn enter_after_a_search_picks_the_first_time_zone_found(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("zone-first", json!({}));
+    let home = onboarding_home("zone-first", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     cx.update(|cx| cx.bind_keys(crate::window::input::bindings(cx)));
     let (view, cx) =
@@ -3122,12 +3043,11 @@ fn enter_after_a_search_picks_the_first_time_zone_found(cx: &mut TestAppContext)
 
     let zone = Routines::of(&home).zone_name().expect("read");
     assert_eq!(zone.as_deref(), Some(shown[1].value.as_str()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("language-keys", json!({}));
+    let home = onboarding_home("language-keys", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
@@ -3162,12 +3082,11 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
         speaking,
         "the other tests keep speaking what they spoke"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("language", json!({}));
+    let home = onboarding_home("language", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
@@ -3185,12 +3104,11 @@ fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
         cx.debug_bounds("language-picker-default").is_none(),
         "there is no choice to follow the system"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn going_to_any_part_opens_its_section_with_the_part_in_view(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("go-to", json!({}));
+    let home = onboarding_home("go-to", json!({}));
     let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(420.)));
     cx.run_until_parked();
@@ -3210,7 +3128,6 @@ fn going_to_any_part_opens_its_section_with_the_part_in_view(cx: &mut TestAppCon
             "{part:?} starts in view: {at:?} in {seen:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn glided(cx: &mut VisualTestContext) {
@@ -3226,7 +3143,7 @@ fn glided(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("glide", json!({}));
+    let home = onboarding_home("glide", json!({}));
     let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(420.)));
     cx.run_until_parked();
@@ -3248,7 +3165,6 @@ fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
         halfway > there && halfway < px(0.),
         "it passed between the top and the part: {halfway:?} then {there:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn claude_account_settings() -> Value {
@@ -3287,7 +3203,7 @@ fn keep_account(home: &Home, id: &str) {
 
 #[gpui::test]
 fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-edit-delete", claude_account_settings());
+    let home = onboarding_home("providers-edit-delete", claude_account_settings());
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -3319,12 +3235,11 @@ fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
         .map(|provider| provider.label)
         .collect();
     assert_eq!(labels, ["Work"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_runner_can_skip_permissions_and_pi_hides_the_switch(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "providers-skip-permissions",
         json!({
             "sub_sessions": {
@@ -3375,12 +3290,11 @@ fn a_runner_can_skip_permissions_and_pi_hides_the_switch(cx: &mut TestAppContext
     let providers = saved.sub_sessions.expect("providers").providers;
     assert!(providers[0].skip_permissions);
     assert!(!providers[1].skip_permissions);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-edit-remove", claude_account_settings());
+    let home = onboarding_home("providers-edit-remove", claude_account_settings());
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -3420,14 +3334,13 @@ fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppConte
         .map(|provider| provider.label)
         .collect();
     assert_eq!(labels, ["Claude 2"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "providers-edit-shift",
         json!({
             "sub_sessions": {
@@ -3466,12 +3379,11 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
         .map(|provider| provider.label)
         .collect();
     assert_eq!(labels, ["B", "C 2"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-account-remove", claude_account_settings());
+    let home = onboarding_home("providers-account-remove", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
 
@@ -3506,12 +3418,11 @@ fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) 
             .iter()
             .all(|provider| provider.account.is_none())
     }));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_account_turned_down_in_the_modal_is_kept(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-account-keep", claude_account_settings());
+    let home = onboarding_home("providers-account-keep", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
 
@@ -3533,12 +3444,11 @@ fn an_account_turned_down_in_the_modal_is_kept(cx: &mut TestAppContext) {
         .map(|provider| provider.account)
         .collect();
     assert!(accounts.contains(&Some(String::from("claude-1"))));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_default_account_can_be_signed_in_again(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-default-again", claude_account_settings());
+    let home = onboarding_home("providers-default-again", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
 
@@ -3556,12 +3466,11 @@ fn the_default_account_can_be_signed_in_again(cx: &mut TestAppContext) {
             .clone()
     });
     assert_eq!(account, None, "signing in again picks the default account");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_account_card_keeps_one_state_and_the_chosen_one_none(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-card-states", claude_account_settings());
+    let home = onboarding_home("providers-card-states", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
 
@@ -3588,12 +3497,11 @@ fn each_account_card_keeps_one_state_and_the_chosen_one_none(cx: &mut TestAppCon
         )],
         "the default card shows its last state once, and the chosen card is not kept"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-login-undone", claude_account_settings());
+    let home = onboarding_home("providers-login-undone", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
 
@@ -3622,12 +3530,11 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
             .and_then(|form| form.account.clone())
     });
     assert_eq!(account.as_deref(), Some("claude-1"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-login-twice", claude_account_settings());
+    let home = onboarding_home("providers-login-twice", claude_account_settings());
     keep_account(&home, "claude-1");
     let (view, cx) = opened(&home, cx);
     click(cx, "section-sub-sessions");
@@ -3656,12 +3563,12 @@ fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mu
             .and_then(|form| form.account.clone())
     });
     assert_eq!(account.as_deref(), Some("claude-1"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connectors", json!({}));
+    let home = onboarding_home("connectors", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
@@ -3723,7 +3630,6 @@ fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut Tes
         None,
         "the token leaves the vault with its connector"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn preset_named(name: &str) -> usize {
@@ -3753,7 +3659,8 @@ fn fill_connector(
 
 #[gpui::test]
 fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-twins", json!({}));
+    let home = onboarding_home("connector-twins", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
 
     fill_connector(&view, cx, "a-b", "first");
@@ -3768,12 +3675,11 @@ fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext)
     assert_eq!(saved.mcp.len(), 2);
     assert_eq!(token(0).shown(), Some("first"));
     assert_eq!(token(1).shown(), Some("second"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("invite", json!({"pc": {"name": "서재"}}));
+    let home = onboarding_home("invite", json!({"pc": {"name": "서재"}}));
     let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
 
@@ -3797,12 +3703,11 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
         code.addresses,
         crate::peers::offered(None, &crate::peers::reaches())
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("rechoose", json!({}));
+    let home = onboarding_home("rechoose", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     click(cx, "invite");
@@ -3821,14 +3726,13 @@ fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
     );
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied, second);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn reach_an_invite_turned_on_is_off_again_after_it_though_the_window_closed(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("invite-reach", json!({"peers": {"off": true}}));
+    let home = onboarding_home("invite-reach", json!({"peers": {"off": true}}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let reachable = |home: &Home| {
         Settings::load(&home.settings())
@@ -3853,12 +3757,11 @@ fn reach_an_invite_turned_on_is_off_again_after_it_though_the_window_closed(
 
     assert!(closed.is_some());
     assert!(!reachable(&home));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("joined", json!({}));
+    let home = onboarding_home("joined", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     click(cx, "invite");
@@ -3901,7 +3804,6 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
             Some(Ok(SharedString::from((words().pcs.joined)("거실"))))
         )
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
@@ -3917,7 +3819,8 @@ fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
 
 #[gpui::test]
 fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("search-local", json!({}));
+    let home = onboarding_home("search-local", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-model");
@@ -3930,12 +3833,12 @@ fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut
     let selector: &'static str = format!("search-model-{title}").leak();
     assert!(cx.debug_bounds(selector).is_some(), "{title} is drawn");
     assert_eq!(memory_of(&root), None, "looking saves nothing");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("search-api", json!({}));
+    let home = onboarding_home("search-api", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -3979,12 +3882,11 @@ fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppCo
         Some("text-embedding-3-small".to_owned()),
         "what was typed is kept"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-keeps",
         json!({
             "mcp": [
@@ -4001,6 +3903,7 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
             ]
         }),
     );
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     vault.set("connector:mine#1", "mine", 1).expect("kept");
     vault.set("connector:other#1", "other", 1).expect("kept");
@@ -4029,15 +3932,13 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
             .expect("read")
             .is_some()
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_the_vault(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-clears",
         json!({
             "mcp": [{
@@ -4053,6 +3954,7 @@ fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_t
             }]
         }),
     );
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     for name in [
         "connector:google#t",
@@ -4080,14 +3982,14 @@ fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_t
             .mcp
             .is_empty()
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("connector-leftover", json!({}));
+    let home = onboarding_home("connector-leftover", json!({}));
+    let root = home.root.clone();
     Vault::without_keychain(&root)
         .set("GITHUB_TOKEN", "someone else's", 1)
         .expect("kept");
@@ -4136,14 +4038,13 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
         Some("left from before"),
         "what the vault keeps for others stays"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_opened(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("connector-fresh", json!({}));
+    let home = onboarding_home("connector-fresh", json!({}));
     let (view, cx) = opened(&home, cx);
     written(
         &home,
@@ -4176,12 +4077,11 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
         Some("https://elsewhere.example/mcp")
     );
     assert_eq!(left[0].ask, Ask::Changes);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_ready_made_connector_that_can_act_for_the_owner_starts_judged(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-asks", json!({}));
+    let home = onboarding_home("connector-asks", json!({}));
     let (view, cx) = opened(&home, cx);
     let asks = |view: &Entity<SettingsView>, cx: &mut VisualTestContext, preset: Option<usize>| {
         view.update(cx, |view, cx| view.begin_connector(preset, cx));
@@ -4217,12 +4117,11 @@ fn a_ready_made_connector_that_can_act_for_the_owner_starts_judged(cx: &mut Test
         Ask::Never,
         "a connector of the owner's own"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "search-key",
         json!({
             "memory": {
@@ -4234,6 +4133,7 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
             }
         }),
     );
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     assert_eq!(
@@ -4263,12 +4163,11 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
     assert_eq!(saved.dimensions, Some(256), "dimensions are kept");
     let file = settings_file(&root);
     assert!(!file.contains("sk-embedding"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_join_screen_starts_with_the_copied_code(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("join-copied", json!({}));
+    let home = onboarding_home("join-copied", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -4283,14 +4182,13 @@ fn the_join_screen_starts_with_the_copied_code(cx: &mut TestAppContext) {
             .map(|join| join.code.read(cx).text().to_owned())
     });
     assert_eq!(typed, Some(a_code()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_answer(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("join-paste", json!({}));
+    let home = onboarding_home("join-paste", json!({}));
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
         cx.add_window_view(|window, cx| SettingsView::onboarding(home, settings, window, cx));
@@ -4315,12 +4213,11 @@ fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_ans
     });
     assert_eq!(typed, Some(a_code()));
     assert!(asks_address(&view, cx));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-search", json!({}));
+    let home = onboarding_home("connector-search", json!({}));
     let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
@@ -4348,12 +4245,11 @@ fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAp
             .is_none_or(|moved| moved.top() < first.top()),
         "the list scrolled"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("presets", json!({}));
+    let home = onboarding_home("presets", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
@@ -4368,12 +4264,11 @@ fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     });
     assert_eq!(name, "github");
     assert_eq!(address, "https://api.githubcopilot.com/mcp/");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-token", json!({}));
+    let home = onboarding_home("connector-token", json!({}));
     let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
@@ -4388,15 +4283,15 @@ fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut T
             .mcp
             .is_empty()
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "search-size",
         json!({"memory": {"embeddings": {"base_url": "http://127.0.0.1:1/v1", "model": "m"}}}),
     );
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let size = |root: &std::path::Path| {
@@ -4420,7 +4315,6 @@ fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) 
     type_and_leave(&view, cx, |view, _| view.embedding.dimensions.clone(), "");
     assert_eq!(size(&root), None, "an empty field lets the server choose");
     assert!(!view.read_with(cx, |view, _| view.alarmed(&view.embedding.dimensions)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn embedding_api() -> Value {
@@ -4442,7 +4336,8 @@ fn kept_in(root: &std::path::Path) -> Vec<String> {
 fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settings(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("prune-embedding", embedding_api());
+    let home = onboarding_home("prune-embedding", embedding_api());
+    let root = home.root.clone();
     keep(&root, &[EMBEDDING_KEY, "NOT_NAMED_BY_ANY_SETTING"]);
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
@@ -4468,18 +4363,16 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
         ["NOT_NAMED_BY_ANY_SETTING"],
         "only the key the old settings named is gone"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("picker-empty", json!({}));
+    let home = onboarding_home("picker-empty", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     assert!(view.read_with(cx, |view, _| view.picks_connector()));
-    let _ = std::fs::remove_dir_all(&root);
 
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "picker-hidden",
         json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp"}]}),
     );
@@ -4494,7 +4387,6 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
     click_at_end(&view, cx, "preset-github");
     assert!(view.read_with(cx, |view, _| !view.picks_connector()
         && view.connector_form.get().is_some()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -4515,7 +4407,7 @@ fn the_suggestions_leave_out_what_is_added_and_what_the_search_misses() {
 
 #[gpui::test]
 fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("reach", json!({}));
+    let home = onboarding_home("reach", json!({}));
     let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     let peers_on = || {
@@ -4537,12 +4429,12 @@ fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut Te
     click(cx, "revoke");
     assert!(store.invite().is_none(), "a revoked code cannot be used");
     assert!(!peers_on(), "this PC is closed again as before the code");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("prune-round-trip", embedding_api());
+    let home = onboarding_home("prune-round-trip", embedding_api());
+    let root = home.root.clone();
     keep(&root, &[EMBEDDING_KEY]);
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
@@ -4557,12 +4449,11 @@ fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
             .is_some()
     );
     assert_eq!(kept_in(&root), [EMBEDDING_KEY]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("reach-before", json!({"peers": {}}));
+    let home = onboarding_home("reach-before", json!({"peers": {}}));
     let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
 
@@ -4571,12 +4462,12 @@ fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppC
 
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.reachable().is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("prune-model", json!({}));
+    let home = onboarding_home("prune-model", json!({}));
+    let root = home.root.clone();
     keep(&root, &[ANTHROPIC_KEY]);
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
@@ -4607,12 +4498,11 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
         ModelSettings::OpenaiCompatible { .. }
     ));
     assert!(kept_in(&root).is_empty(), "{:?}", kept_in(&root));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("reach-failed", json!({}));
+    let home = onboarding_home("reach-failed", json!({}));
     std::fs::create_dir_all(home.pc()).expect("a folder where this PC's store goes");
     let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
@@ -4622,12 +4512,12 @@ fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
     let saved = Settings::load(&home.settings()).expect("saved");
     assert!(saved.reachable().is_none(), "nothing listens for no code");
     assert!(cx.read_from_clipboard().is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("server-key", json!({}));
+    let home = onboarding_home("server-key", json!({}));
+    let root = home.root.clone();
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
@@ -4656,12 +4546,12 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
             .shown(),
         Some("sk-server")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("openai-key", json!({}));
+    let home = onboarding_home("openai-key", json!({}));
+    let root = home.root.clone();
     let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
@@ -4693,12 +4583,11 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
             .shown(),
         Some("sk-openai")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("providers-kept", json!({}));
+    let home = onboarding_home("providers-kept", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let typed = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
@@ -4720,12 +4609,11 @@ fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut Tes
         [claude.as_str(), server.as_str(), openai.as_str()],
         ["", "http://a/v1", "http://b/v1"]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("search-motion", json!({}));
+    let home = onboarding_home("search-motion", json!({}));
     let (_view, cx) = opened(&home, cx);
 
     assert_eq!(
@@ -4738,7 +4626,6 @@ fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContex
         ["switch"],
         "the tab the owner picks slides"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -4778,7 +4665,7 @@ fn the_local_model_is_the_one_for_the_language() {
 
 #[gpui::test]
 fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("capacity", json!({}));
+    let home = onboarding_home("capacity", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -4795,12 +4682,11 @@ fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
     };
     assert_eq!(context_window, Some(400_000));
     assert_eq!(max_tokens, Some(8_000));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("form-scroll", json!({}));
+    let home = onboarding_home("form-scroll", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     click_at_end(&view, cx, "connector-own");
@@ -4817,14 +4703,13 @@ fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
         let max = view.read_with(cx, |view, _| view.scroll.max_offset());
         assert_eq!(max.y, px(0.), "program scroll at {width}");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("form-wide", json!({}));
+    let home = onboarding_home("form-wide", json!({}));
     let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(1600.), px(900.)));
     cx.run_until_parked();
@@ -4876,12 +4761,11 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
         asks.left() >= part.left() && asks.right() <= part.right(),
         "the ask picker {asks:?} stays inside the section {part:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("capacity-unpinned", model_here());
+    let home = onboarding_home("capacity-unpinned", model_here());
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -4903,12 +4787,11 @@ fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppCont
     };
     assert_eq!(base_url, "http://127.0.0.1:2/v1");
     assert_eq!((max_tokens, context_window), (None, None));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_anthropic_reply_limit_typed_as_the_default_is_not_kept(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("capacity-default", json!({}));
+    let home = onboarding_home("capacity-default", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -4919,12 +4802,11 @@ fn an_anthropic_reply_limit_typed_as_the_default_is_not_kept(cx: &mut TestAppCon
         panic!("the provider is still Anthropic");
     };
     assert_eq!(max_tokens, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "capacity-providers",
         json!({
             "model": {
@@ -4955,7 +4837,6 @@ fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), (String::from("200000"), String::from("8000")));
     click(cx, "openai-compatible");
     assert_eq!(shown(cx), (String::from("32000"), String::from("4000")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -4966,7 +4847,7 @@ fn a_capacity_that_is_not_a_sane_whole_number_is_refused(cx: &mut TestAppContext
         ("negative", "-5"),
         ("huge", "4000000000"),
     ] {
-        let (home, root) = onboarding_home(&format!("capacity-bad-{name}"), json!({}));
+        let home = onboarding_home(&format!("capacity-bad-{name}"), json!({}));
         let settings = Settings::load(&home.settings()).expect("loaded");
         let (view, cx) =
             cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
@@ -4983,13 +4864,12 @@ fn a_capacity_that_is_not_a_sane_whole_number_is_refused(cx: &mut TestAppContext
             view.read_with(cx, |view, _| view.alarmed(&view.context_window)),
             "{typed} marks the field"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
 #[gpui::test]
 fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("capacity-over", model_here());
+    let home = onboarding_home("capacity-over", model_here());
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -5015,12 +4895,11 @@ fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppConte
     };
     assert_eq!(max_tokens, Some(2000));
     assert!(!view.read_with(cx, |view, _| view.alarmed(&view.max_tokens)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("capacity-others", json!({}));
+    let home = onboarding_home("capacity-others", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "lots");
@@ -5042,12 +4921,11 @@ fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext)
         panic!("the provider is still Anthropic");
     };
     assert_eq!(context_window, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_owner_sets_the_summary_context_window_and_invalid_input_alarms_it(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("summary-capacity", json!({}));
+    let home = onboarding_home("summary-capacity", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
@@ -5113,12 +4991,11 @@ fn the_owner_sets_the_summary_context_window_and_invalid_input_alarms_it(cx: &mu
     };
     assert_eq!(summary_context_window, None);
     assert!(!view.read_with(cx, |view, _| view.alarmed(&view.summary_context_window)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_provider_keeps_its_own_summary_context_window(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "summary-capacity-providers",
         json!({
             "model": {
@@ -5149,12 +5026,11 @@ fn each_provider_keeps_its_own_summary_context_window(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), "150000");
     click(cx, "openai-compatible");
     assert_eq!(shown(cx), "64000");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn context_window_placeholders_follow_the_chosen_models(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("summary-capacity-placeholders", json!({}));
+    let home = onboarding_home("summary-capacity-placeholders", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let placeholders = |cx: &mut VisualTestContext| {
@@ -5200,7 +5076,6 @@ fn context_window_placeholders_follow_the_chosen_models(cx: &mut TestAppContext)
         placeholders(cx),
         (String::from("100000"), String::from("256000"))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -5245,7 +5120,7 @@ fn shown_instructions(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -
 
 #[gpui::test]
 fn the_owner_writes_the_instructions_in_one_field_in_the_profile(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "instructions",
         json!({"instructions": ["존댓말로 답해 줘"]}),
     );
@@ -5266,14 +5141,13 @@ fn the_owner_writes_the_instructions_in_one_field_in_the_profile(cx: &mut TestAp
         shown_instructions(&view, cx),
         "존댓말로 답해 줘\n답은 짧게 해 줘"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("instruction-enter", json!({}));
+    let home = onboarding_home("instruction-enter", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
 
@@ -5292,12 +5166,11 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
 
     assert_eq!(instructions_of(&home), "첫 줄\n둘째 줄");
     assert_eq!(shown_instructions(&view, cx), "첫 줄\n둘째 줄");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("instruction-long", json!({}));
+    let home = onboarding_home("instruction-long", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
     let long = "가".repeat(crate::instructions::MAX_LENGTH + 1);
@@ -5316,14 +5189,13 @@ fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext)
     });
     assert!(refused.is_some(), "the card says why it was not kept");
     assert_eq!(typed, long, "the owner's words stay to be fixed");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("instruction-leave", json!({}));
+    let home = onboarding_home("instruction-leave", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
@@ -5334,12 +5206,11 @@ fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
         view.save_all(cx);
     });
     assert_eq!(instructions_of(&home), "나를 민수 님이라고 불러 줘");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn instructions_changed_elsewhere_show_in_the_open_settings(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("instructions-elsewhere", json!({}));
+    let home = onboarding_home("instructions-elsewhere", json!({}));
     let (view, cx) = opened(&home, cx);
 
     crate::instructions::edit(&home.settings(), "", "존댓말로 답해 줘").expect("added");
@@ -5358,12 +5229,11 @@ fn instructions_changed_elsewhere_show_in_the_open_settings(cx: &mut TestAppCont
         "존댓말로 답해 줘",
         "the field shows what the main session or another PC kept"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("instructions-typing", json!({}));
+    let home = onboarding_home("instructions-typing", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
     cx.update(|window, _| window.activate_window());
@@ -5394,7 +5264,6 @@ fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAp
         "내가 적는 중\n다른 곳에서 더한 지침",
         "leaving keeps what was added elsewhere too"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn signed_in_credential(token: &str) -> Credential {
@@ -5414,7 +5283,7 @@ fn signed_in_credential(token: &str) -> Credential {
 
 #[gpui::test]
 fn a_connector_that_wants_a_login_offers_one_and_waits_for_the_browser(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-login",
         json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
     );
@@ -5441,12 +5310,11 @@ fn a_connector_that_wants_a_login_offers_one_and_waits_for_the_browser(cx: &mut 
         view.read_with(cx, |view, _| view.connector_login.is_some()),
         "a cancelled login can start again"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-states",
         json!({ "mcp": [
             { "name": "notes", "url": "https://notes.example/mcp" },
@@ -5479,12 +5347,11 @@ fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestApp
         "a program that failed offers no login"
     );
     assert_eq!(view.read_with(cx, |view, _| view.connector_states.len()), 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-signed-in",
         json!({ "mcp": [{
             "name": "notes",
@@ -5492,6 +5359,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
             "login": "connector:notes#old"
         }] }),
     );
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     vault
         .set(
@@ -5556,7 +5424,6 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
         None,
         "removing the connector lets its login go"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn signing(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> bool {
@@ -5569,7 +5436,8 @@ fn signing(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-signs-first", json!({}));
+    let home = onboarding_home("connector-signs-first", json!({}));
+    let root = home.root.clone();
     let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     let nothing_kept = |cx: &mut VisualTestContext| {
@@ -5647,14 +5515,13 @@ fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestApp
         Some(String::from("ownwork"))
     );
     assert!(view.read_with(cx, |view, _| view.connector_form.get().is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("connector-add-client-id", json!({}));
+    let home = onboarding_home("connector-add-client-id", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
@@ -5700,12 +5567,11 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     assert_eq!(saved.mcp[0].client_id.as_deref(), Some("registered"));
     assert_eq!(saved.mcp[0].client_secret_name, None);
     assert!(saved.mcp[0].login.is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-no-sign-in", json!({}));
+    let home = onboarding_home("connector-no-sign-in", json!({}));
     let (view, cx) = opened(&home, cx);
 
     fill_connector(&view, cx, "notes", "secret");
@@ -5730,14 +5596,13 @@ fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut Test
         ["notes", "files"]
     );
     assert!(saved.mcp.iter().all(|server| server.login.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-parts-card",
         json!({ "mcp": [{
             "name": "google",
@@ -5809,12 +5674,11 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
         view.read_with(cx, |view, _| view.connector_states.is_empty()),
         "removing it clears the states of every part"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-client-id",
         json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
     );
@@ -5843,14 +5707,13 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
         view.read_with(cx, |view, _| view.connector_login.is_none()),
         "the next answer for the row replaces the ask"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connectors_tile_waits_while_its_icon_is_looked_up_and_a_letter_shows_only_after(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-icon-waits",
         json!({"mcp": [{"name": "plain", "url": "https://plain.example/mcp"}]}),
     );
@@ -5890,14 +5753,13 @@ fn a_connectors_tile_waits_while_its_icon_is_looked_up_and_a_letter_shows_only_a
         Mark::Letter(String::from("P")),
         "a look that cannot keep what it finds leaves the letter it showed, never the skeleton again"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a_letter(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "connector-icons",
         json!({"mcp": [
             {"name": "ownwork", "url": "https://ownwork.example/mcp"},
@@ -5905,6 +5767,7 @@ fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a
             {"name": "local", "command": "run-local"},
         ]}),
     );
+    let root = home.root.clone();
     PcStore::new(&home)
         .keep_connector_states(
             Relayer::Daemon,
@@ -5959,14 +5822,13 @@ fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a
             Mark::Letter(String::from("L")),
         ]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_while(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("connector-copy", json!({}));
+    let home = onboarding_home("connector-copy", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     fill_connector(&view, cx, "ownwork", "");
@@ -6005,12 +5867,12 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
         (false, true),
         "the check turns back into the copy mark"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-edit", json!({}));
+    let home = onboarding_home("connector-edit", json!({}));
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     vault
         .set("connector:notes#00", "notes-secret", 1)
@@ -6095,12 +5957,11 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         None,
         "the replaced token leaves the vault"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("connector-edit-taken", json!({}));
+    let home = onboarding_home("connector-edit-taken", json!({}));
     let kept = ["notes", "memo"].map(|name| RelaySettings {
         name: String::from(name),
         url: Some(format!("https://{name}.example/mcp")),
@@ -6124,7 +5985,6 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
 
     assert_eq!(Settings::load(&home.settings()).expect("loaded").mcp, kept);
     assert!(view.read_with(cx, |view, _| view.connector_bad == Some(ConnectorBad::Name)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -6132,7 +5992,8 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
     use dotori_mcp::card::Account;
     use dotori_mcp::card::Accounts;
 
-    let (home, root) = onboarding_home("vault-search", json!({}));
+    let home = onboarding_home("vault-search", json!({}));
+    let root = home.root.clone();
     let vault = Arc::new(Vault::without_keychain(&root));
     secrets::keep(
         &vault,
@@ -6210,7 +6071,6 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         "a site by its host"
     );
     assert!(shown("없는것", cx).is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -6220,7 +6080,8 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     use dotori_mcp::card::Account;
     use dotori_mcp::card::Accounts;
 
-    let (home, root) = onboarding_home("vault-edit", json!({}));
+    let home = onboarding_home("vault-edit", json!({}));
+    let root = home.root.clone();
     let vault = Arc::new(Vault::without_keychain(&root));
     secrets::keep(
         &vault,
@@ -6392,12 +6253,12 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     let shown = view.read_with(cx, |view, _| view.sites.clone());
     assert_eq!(shown[0].id.as_deref(), Some("minji@mail.com"));
     assert_eq!(shown[0].site, "장보기 쿠팡");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("vault-edit-hosts", json!({}));
+    let home = onboarding_home("vault-edit-hosts", json!({}));
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     secrets::keep(
         &vault,
@@ -6434,12 +6295,12 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
             .hosts,
         ["api.todoist.com"]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("fold-rows", json!({}));
+    let home = onboarding_home("fold-rows", json!({}));
+    let root = home.root.clone();
     let vault = Vault::without_keychain(&root);
     secrets::keep(
         &vault,
@@ -6492,14 +6353,13 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         });
         assert!(gone, "{row} is dropped once shut");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("providers-fold-remove", claude_account_settings());
+    let home = onboarding_home("providers-fold-remove", claude_account_settings());
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
@@ -6519,12 +6379,11 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
         "the runner left keeps its own open form, not the removed one's"
     );
     settle(cx);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("login", json!({}));
+    let home = onboarding_home("login", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
     assert!(view.read_with(cx, |view, _| view.starts_at_login));
@@ -6536,12 +6395,11 @@ fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
     click(cx, LOGIN_SWITCH);
     assert!(view.read_with(cx, |view, _| view.starts_at_login));
     assert_eq!(PcStore::new(&home).starts_at_login(), Ok(true));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn safe_commands_run_at_once_until_the_owner_turns_the_switch_off(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("commands", json!({}));
+    let home = onboarding_home("commands", json!({}));
     let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
     let asks = |home: &Home| {
@@ -6558,12 +6416,11 @@ fn safe_commands_run_at_once_until_the_owner_turns_the_switch_off(cx: &mut TestA
     click(cx, COMMANDS_SWITCH);
     assert!(!view.read_with(cx, |view, _| view.commands_ask));
     assert!(!asks(&home));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("login-elsewhere", json!({}));
+    let home = onboarding_home("login-elsewhere", json!({}));
     let (view, cx) = opened(&home, cx);
 
     PcStore::new(&home)
@@ -6572,12 +6429,11 @@ fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestA
     click(cx, "section-general");
 
     assert!(!view.read_with(cx, |view, _| view.starts_at_login));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("about", json!({}));
+    let home = onboarding_home("about", json!({}));
     let (view, cx) = opened(&home, cx);
 
     click(cx, "section-about");
@@ -6588,7 +6444,6 @@ fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("about-issues").is_some());
     assert!(cx.debug_bounds("about-home").is_some());
     assert!(cx.debug_bounds("about-home-open").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn newer_release(installer: bool) -> Release {
@@ -6608,7 +6463,7 @@ fn newer_release(installer: bool) -> Release {
 
 #[gpui::test]
 fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("about-newer", json!({}));
+    let home = onboarding_home("about-newer", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
@@ -6638,7 +6493,6 @@ fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
         50
     );
     assert!(cx.debug_bounds("about-update-filled").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -6652,7 +6506,7 @@ fn the_update_button_fills_as_far_as_the_download_got() {
 #[gpui::test]
 fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &mut TestAppContext) {
     static OPENED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
-    let (home, root) = onboarding_home("about-by-hand", json!({}));
+    let home = onboarding_home("about-by-hand", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
@@ -6673,13 +6527,12 @@ fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &m
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(true), Fetch::Ready)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let (home, root) = onboarding_home("about-once", json!({}));
+    let home = onboarding_home("about-once", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| {
@@ -6700,12 +6553,11 @@ fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
         Newer::Latest
     );
     assert!(cx.debug_bounds("about-update").is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("about-failed", json!({}));
+    let home = onboarding_home("about-failed", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
@@ -6721,12 +6573,11 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(true), Fetch::Failed)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("about-unverified", json!({}));
+    let home = onboarding_home("about-unverified", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
@@ -6747,12 +6598,11 @@ fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut T
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(true), Fetch::Failed)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("about-page", json!({}));
+    let home = onboarding_home("about-page", json!({}));
     let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(false)));
@@ -6772,12 +6622,11 @@ fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext)
         view.read_with(cx, |view, _| view.newer.clone()),
         Newer::Out(newer_release(false), Fetch::Ready)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("usage-section", json!({}));
+    let home = onboarding_home("usage-section", json!({}));
     let usage = crate::usage::Usage::of(&home);
     let now = dotori_core::clock::now_ms();
     let tokens = dotori_core::llm::Tokens {
@@ -6823,13 +6672,12 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
     };
     assert_eq!(models(&today), [(String::from("claude-sonnet-5-6"), 244)]);
     assert_eq!(models(&all).len(), 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     use dotori_link::window::UsageSpan;
-    let (home, root) = onboarding_home("usage-phone", json!({}));
+    let home = onboarding_home("usage-phone", json!({}));
     let usage = crate::usage::Usage::of(&home);
     let zone = jiff::tz::TimeZone::UTC;
     let empty = usage_worded(&usage, &zone, UsageSpan::Today);
@@ -6861,12 +6709,11 @@ fn a_phone_reads_the_usage_worded_as_the_section_shows_it() {
     assert_eq!(week.models.rows.len(), 1);
     assert_eq!(week.models.rows[0].name, "claude-sonnet-5-6");
     assert_eq!(week.works.rows[0].name, words().usage.reply);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_registered_coding_agent_is_picked_to_carry_the_conversation(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home(
+    let home = onboarding_home(
         "chat-agent",
         json!({
             "sub_sessions": {
@@ -6895,14 +6742,14 @@ fn a_registered_coding_agent_is_picked_to_carry_the_conversation(cx: &mut TestAp
     click(cx, "chat-picker-default");
     let saved = Settings::load(&home.settings()).expect("saved");
     assert_eq!(saved.chat_agent, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = onboarding_home("onboarding-kept-key", key_absent());
+    let home = onboarding_home("onboarding-kept-key", key_absent());
+    let root = home.root.clone();
     keep(&root, &[ANTHROPIC_KEY]);
     let settings = Settings::load(&home.settings()).expect("loaded");
     let (view, cx) =
@@ -6922,12 +6769,12 @@ fn the_key_step_never_puts_a_saved_key_back_in_its_field_and_goes_on_with_it(
 
     assert_eq!(walked(&view, cx), Some(Step::Look));
     assert_eq!(shown(&view, cx), "");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &mut TestAppContext) {
-    let (home, root) = onboarding_home("script-connector-ui", json!({}));
+    let home = onboarding_home("script-connector-ui", json!({}));
+    let root = home.root.clone();
     let connectors = crate::script_connectors::ScriptConnectors::of(&home);
     let meta = crate::script_connectors::ConnectorMeta {
         name: String::from("imap"),
@@ -6986,5 +6833,4 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
         !crate::grants::connector_granted(&vault, &draft.grant_name()).expect("checked"),
         "removing script connector from settings should clear its vault grant"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

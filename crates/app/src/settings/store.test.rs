@@ -9,9 +9,7 @@ fn every_older_format_moves_to_this_one() {
 
 #[test]
 fn a_connector_that_asked_every_time_still_does_after_the_move() {
-    let folder = std::env::temp_dir().join(format!("dotori-settings-asks-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("settings-asks");
     let path = folder.join("settings.sqlite3");
     let old = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/settings/store/1.sql"),
@@ -42,15 +40,11 @@ fn a_connector_that_asked_every_time_still_does_after_the_move() {
             ("c", super::super::Ask::Never)
         ]
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
 fn the_agent_one_pc_chose_for_the_conversation_becomes_every_pcs_choice() {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-settings-chat-agent-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("settings-chat-agent");
     let path = folder.join("settings.sqlite3");
     let old = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("formats/settings/store/2.sql"),
@@ -86,5 +80,4 @@ fn the_agent_one_pc_chose_for_the_conversation_becomes_every_pcs_choice() {
         Some(&1_700_000_000_000),
         "the choice keeps the time it was made, so the latest choice of any PC wins"
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }

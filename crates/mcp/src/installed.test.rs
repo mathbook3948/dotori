@@ -1,16 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn scratch() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("dotori-installed-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    dotori_testing::place("installed")
 }
 
 #[test]
@@ -24,7 +17,6 @@ fn a_browser_is_taken_only_where_one_is_really_installed() {
     assert_eq!(pick([missing.clone(), there.clone()]), Some(there));
     assert_eq!(pick([missing]), None);
     assert_eq!(pick(Vec::new()), None);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -33,7 +25,6 @@ fn a_folder_is_not_a_browser() {
     std::fs::create_dir_all(folder.join("chrome.exe")).expect("made");
 
     assert_eq!(pick([folder.join("chrome.exe")]), None);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -50,7 +41,6 @@ fn chrome_is_taken_before_edge_and_each_keeps_its_own_kind() {
     let only_edge = first(vec![folder.join("none")], vec![edge.clone()]).expect("found");
     assert_eq!((only_edge.executable, only_edge.kind), (edge, Kind::Edge));
     assert_eq!(first(vec![folder.join("none")], Vec::new()), None);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]

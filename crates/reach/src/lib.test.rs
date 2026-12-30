@@ -1,9 +1,4 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use super::*;
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 struct Pc {
     base: PathBuf,
@@ -14,10 +9,7 @@ struct Pc {
 
 impl Pc {
     fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let base = std::env::temp_dir().join(format!("dotori-reach-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).expect("made");
+        let base = dotori_testing::folder("reach");
         let base = base.canonicalize().expect("real");
         let home = base.join("home");
         let dotori = home.join(".dotori");
@@ -67,12 +59,6 @@ impl Pc {
             dotori,
             reach,
         }
-    }
-}
-
-impl Drop for Pc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.base);
     }
 }
 

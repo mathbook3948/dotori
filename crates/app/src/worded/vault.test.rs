@@ -1,7 +1,4 @@
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use dotori_link::window::VaultField;
 use dotori_link::window::VaultItem;
@@ -13,23 +10,10 @@ use super::*;
 use crate::accounts::VaultAccounts;
 use crate::vault::Vault;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-struct TempFolder(PathBuf);
-
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn test_vault() -> (TempFolder, Arc<Vault>) {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-worded-vault-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let vault = Arc::new(Vault::without_keychain(&folder));
-    (TempFolder(folder), vault)
+fn test_vault() -> Arc<Vault> {
+    Arc::new(Vault::without_keychain(&dotori_testing::place(
+        "worded-vault",
+    )))
 }
 
 fn keep_site(vault: &Arc<Vault>, site: &str, origin: &str, id: Option<&str>, page: Option<&str>) {
@@ -52,7 +36,7 @@ fn keep_site(vault: &Arc<Vault>, site: &str, origin: &str, id: Option<&str>, pag
 
 #[test]
 fn lists_secrets_and_sites_and_edits_each_like_pc_vault() {
-    let (_dir, vault) = test_vault();
+    let vault = test_vault();
     secrets::keep(
         &vault,
         "todoist",

@@ -1,11 +1,6 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use crate::home::Home;
 
 use super::*;
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn screen(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
@@ -18,27 +13,6 @@ fn window(x: f32, y: f32, width: f32, height: f32) -> WindowPlace {
         width,
         height,
         maximized: false,
-    }
-}
-
-struct Scratch(Home);
-
-impl Scratch {
-    fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!("dotori-place-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        Self(Home { root })
-    }
-
-    fn store(&self) -> PcStore {
-        PcStore::new(&self.0)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0.root);
     }
 }
 
@@ -106,8 +80,10 @@ fn a_window_is_kept_as_left_when_no_screen_is_known() {
 
 #[test]
 fn a_maximized_window_keeps_the_bounds_it_had_before_and_whether_it_is_maximized() {
-    let scratch = Scratch::new();
-    let mut places = Places::new(scratch.store());
+    let home = Home {
+        root: dotori_testing::place("place"),
+    };
+    let mut places = Places::new(PcStore::new(&home));
     let before = screen(200., 100., 1000., 700.);
     let full = screen(0., 0., 1920., 1080.);
 
@@ -123,8 +99,10 @@ fn a_maximized_window_keeps_the_bounds_it_had_before_and_whether_it_is_maximized
 
 #[test]
 fn a_full_screen_window_keeps_what_it_had_before() {
-    let scratch = Scratch::new();
-    let mut places = Places::new(scratch.store());
+    let home = Home {
+        root: dotori_testing::place("place"),
+    };
+    let mut places = Places::new(PcStore::new(&home));
     let before = screen(200., 100., 1000., 700.);
     let full = screen(0., 0., 1920., 1080.);
 
@@ -141,8 +119,10 @@ fn a_full_screen_window_keeps_what_it_had_before() {
 
 #[test]
 fn only_a_window_that_moved_is_written_and_each_under_its_own_name() {
-    let scratch = Scratch::new();
-    let mut places = Places::new(scratch.store());
+    let home = Home {
+        root: dotori_testing::place("place"),
+    };
+    let mut places = Places::new(PcStore::new(&home));
     let full = screen(0., 0., 1920., 1080.);
     let chat = screen(40., 40., 900., 640.);
 
@@ -155,7 +135,7 @@ fn only_a_window_that_moved_is_written_and_each_under_its_own_name() {
     );
     places.save_all();
 
-    let store = scratch.store();
+    let store = PcStore::new(&home);
     assert_eq!(
         store.window_place("chat").expect("read"),
         Some(place_of(chat, false))
@@ -165,12 +145,13 @@ fn only_a_window_that_moved_is_written_and_each_under_its_own_name() {
 
 #[test]
 fn a_window_opens_where_it_was_left_even_when_a_screen_since_moved() {
-    let scratch = Scratch::new();
-    scratch
-        .store()
+    let home = Home {
+        root: dotori_testing::place("place"),
+    };
+    PcStore::new(&home)
         .keep_window_place("onboarding", window(2500., 300., 900., 640.))
         .expect("kept");
-    let mut places = Places::new(scratch.store());
+    let mut places = Places::new(PcStore::new(&home));
 
     assert_eq!(
         places.opening(Kind::Onboarding, &[screen(0., 0., 1920., 1080.)]),

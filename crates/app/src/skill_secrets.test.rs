@@ -1,19 +1,11 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use serde_json::json;
 
 use super::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn vault() -> Vault {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root: PathBuf =
-        std::env::temp_dir().join(format!("dotori-skill-secrets-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
+    let root: PathBuf = dotori_testing::folder("skill-secrets");
     Vault::without_keychain(&root)
 }
 
@@ -180,11 +172,7 @@ fn a_value_too_short_to_tell_from_words_is_never_looked_for_and_a_short_one_only
 
 #[test]
 fn a_vault_that_cannot_be_read_refuses_instead_of_passing() {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root: PathBuf =
-        std::env::temp_dir().join(format!("dotori-skill-secrets-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
+    let root: PathBuf = dotori_testing::folder("skill-secrets");
     std::fs::create_dir_all(root.join("data")).expect("a folder");
     std::fs::write(
         root.join("data").join("vault.sqlite3"),

@@ -127,9 +127,7 @@ fn the_room_follows_the_model_swapped_in() {
 
 #[test]
 fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none() {
-    let root = std::env::temp_dir().join(format!("dotori-live-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("live");
     let vault = Vault::without_keychain(&root);
     let parse = |parts: Value| serde_json::from_value::<Settings>(parts).expect("settings");
 
@@ -148,7 +146,6 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
         .map(|(before, _)| before.0)
         .collect();
     assert_eq!(differ, [TELEGRAM]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 struct Idle;
@@ -176,9 +173,7 @@ fn named_desk() -> Value {
 }
 
 fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) -> Followed {
-    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder(name);
     let home = Home { root };
     kept_at(&home.settings(), settings());
     let reloads = Arc::clone(reloads);
@@ -330,7 +325,6 @@ fn a_pc_that_joined_another_finishes_first_run_once_what_it_took_makes_a_model()
         false,
     );
     assert_eq!(first_run::read(&store), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&joined.home.root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -384,7 +378,6 @@ async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_too
         time::sleep(Duration::from_millis(100)).await;
         waited += Duration::from_millis(100);
     }
-    let _ = std::fs::remove_dir_all(&joined.home.root);
 }
 
 #[test]

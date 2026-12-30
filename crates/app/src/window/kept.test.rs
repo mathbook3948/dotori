@@ -30,11 +30,10 @@ fn moved_while(
     crate::window::motion::seen::take()
 }
 
-fn a_home(name: &str) -> (Home, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("dotori-kept-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    (Home { root: root.clone() }, root)
+fn a_home(name: &str) -> Home {
+    Home {
+        root: dotori_testing::folder(&format!("kept-{name}")),
+    }
 }
 
 type Said = mpsc::UnboundedReceiver<FromWindow>;
@@ -54,7 +53,7 @@ fn opened(
 
 #[gpui::test]
 fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppContext) {
-    let (home, root) = a_home("memory-open");
+    let home = a_home("memory-open");
     let (view, cx, _said) = opened(cx, home, Kept::Memory);
 
     assert!(view.read_with(cx, |view, _| view.memory.is_some()));
@@ -64,7 +63,6 @@ fn the_memory_page_shows_the_facts_with_no_list_of_sections(cx: &mut TestAppCont
         cx.debug_bounds("section-general").is_none(),
         "the page lists no settings"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -75,7 +73,7 @@ fn the_close_button_sits_as_far_from_the_cards_right_edge_as_the_name_from_its_l
         ("close-memory", Kept::Memory),
         ("close-routines", Kept::Routines),
     ] {
-        let (home, root) = a_home(name);
+        let home = a_home(name);
         let (_view, cx, _said) = opened(cx, home, page);
 
         let card = cx.debug_bounds("kept-card").expect("the card is drawn");
@@ -90,13 +88,12 @@ fn the_close_button_sits_as_far_from_the_cards_right_edge_as_the_name_from_its_l
             px(PANE_EDGE),
             "{name}: the close mark keeps the same edge as the name"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
 #[gpui::test]
 fn a_press_outside_the_card_or_escape_closes_it(cx: &mut TestAppContext) {
-    let (home, root) = a_home("close-outside");
+    let home = a_home("close-outside");
     let (view, cx, _said) = opened(cx, home, Kept::Routines);
     let closed = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = closed.clone();
@@ -120,12 +117,11 @@ fn a_press_outside_the_card_or_escape_closes_it(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(closed.get(), 2, "Escape closes it");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn escape_on_the_erase_modal_turns_down_only_the_modal(cx: &mut TestAppContext) {
-    let (home, root) = a_home("close-nested");
+    let home = a_home("close-nested");
     let (view, cx, _said) = opened(cx, home, Kept::Memory);
     let closed = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = closed.clone();
@@ -143,12 +139,11 @@ fn escape_on_the_erase_modal_turns_down_only_the_modal(cx: &mut TestAppContext) 
 
     assert!(view.read_with(cx, |view, _| view.ask.is_none()));
     assert!(!closed.get(), "the card stays open");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
-    let (home, root) = a_home("memory-modal");
+    let home = a_home("memory-modal");
     let (view, cx, mut said) = opened(cx, home, Kept::Memory);
 
     view.update(cx, |view, cx| {
@@ -173,12 +168,11 @@ fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut T
     );
     assert!(said.try_recv().is_err());
     view.read_with(cx, |view, _| assert!(view.ask.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
-    let (home, root) = a_home("memory-decline");
+    let home = a_home("memory-decline");
     let (view, cx, mut said) = opened(cx, home, Kept::Memory);
 
     view.update(cx, |view, cx| {
@@ -190,12 +184,11 @@ fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
 
     assert!(said.try_recv().is_err());
     view.read_with(cx, |view, _| assert!(view.ask.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
-    let (home, root) = a_home("routine-switch");
+    let home = a_home("routine-switch");
     let routines = crate::routines::Routines::of(&home);
     let draft = routines
         .draft_add(
@@ -215,12 +208,11 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
         cx.debug_bounds("routine-remove-morning").is_some(),
         "it can still be removed"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_routine_asked_for_is_marked_and_scrolled_into_view(cx: &mut TestAppContext) {
-    let (home, root) = a_home("routine-sought");
+    let home = a_home("routine-sought");
     let routines = crate::routines::Routines::of(&home);
     for n in 1..=14 {
         let draft = routines
@@ -258,21 +250,19 @@ fn a_routine_asked_for_is_marked_and_scrolled_into_view(cx: &mut TestAppContext)
         None,
         "the bare page marks none"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn no_routines_say_so_the_way_an_empty_memory_does(cx: &mut TestAppContext) {
-    let (home, root) = a_home("routines-empty");
+    let home = a_home("routines-empty");
     let (_, cx, _said) = opened(cx, home, Kept::Routines);
 
     assert!(cx.debug_bounds("routines-empty").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_routines_point_to_the_settings_for_the_time_zone(cx: &mut TestAppContext) {
-    let (home, root) = a_home("zone-link");
+    let home = a_home("zone-link");
     let (view, cx, _said) = opened(cx, home, Kept::Routines);
     let asked = std::rc::Rc::new(std::cell::Cell::new(None));
     let seen = asked.clone();
@@ -286,12 +276,11 @@ fn the_routines_point_to_the_settings_for_the_time_zone(cx: &mut TestAppContext)
     click(cx, "zone-general");
 
     assert_eq!(asked.get(), Some(Part::Zone));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn turning_to_a_page_reads_the_memory_only_while_it_is_in_front(cx: &mut TestAppContext) {
-    let (home, root) = a_home("memory-shown");
+    let home = a_home("memory-shown");
     let (view, cx, _said) = opened(cx, home, Kept::Memory);
     let shown = |view: &Entity<KeptView>, cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| {
@@ -309,12 +298,11 @@ fn turning_to_a_page_reads_the_memory_only_while_it_is_in_front(cx: &mut TestApp
     view.update(cx, |view, cx| view.open(Kept::Memory, cx));
     view.update(cx, |view, cx| view.set_visible(false, cx));
     assert!(!shown(&view, cx), "the conversation hides the memory");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_skills_page_lists_the_skills_and_opens_one_behind_a_back_arrow(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-open");
+    let home = a_home("skills-open");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -340,12 +328,11 @@ fn the_skills_page_lists_the_skills_and_opens_one_behind_a_back_arrow(cx: &mut T
             .and_then(|skills| skills.read(cx).open_name().map(str::to_owned))
     });
     assert_eq!(open, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_skill_asks_first_and_the_modal_decides(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-remove");
+    let home = a_home("skills-remove");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -377,12 +364,11 @@ fn removing_a_skill_asks_first_and_the_modal_decides(cx: &mut TestAppContext) {
             .and_then(|skills| skills.read(cx).open_name().map(str::to_owned))
     });
     assert_eq!(open, None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_body_editor_keeps_the_focus_inside_the_card(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-focus");
+    let home = a_home("skills-focus");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -408,12 +394,11 @@ fn the_body_editor_keeps_the_focus_inside_the_card(cx: &mut TestAppContext) {
             .and_then(|skills| skills.read(cx).typed(cx))
     });
     assert_eq!(text.as_deref(), Some(" 끝영수증을 붙여요."));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-remove-stale");
+    let home = a_home("skills-remove-stale");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     let text = |body: &str| {
@@ -430,7 +415,6 @@ fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut Test
     assert!(folder.exists(), "the changed version is not removed unseen");
     assert!(view.read_with(cx, |view, _| view.ask.is_none()));
     assert!(cx.debug_bounds("skills-failed").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn editing_skill<'a>(
@@ -440,9 +424,8 @@ fn editing_skill<'a>(
     Entity<KeptView>,
     &'a mut VisualTestContext,
     std::path::PathBuf,
-    std::path::PathBuf,
 ) {
-    let (home, root) = a_home(name);
+    let home = a_home(name);
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -459,7 +442,7 @@ fn editing_skill<'a>(
     });
     click(cx, "skill-expense-report");
     click(cx, "skill-edit");
-    (view, cx, folder, root)
+    (view, cx, folder)
 }
 
 fn skills_of(
@@ -478,7 +461,7 @@ fn skills_of(
 
 #[gpui::test]
 fn escape_in_an_unchanged_body_stops_editing_and_keeps_the_card(cx: &mut TestAppContext) {
-    let (view, cx, _folder, root) = editing_skill(cx, "skills-escape");
+    let (view, cx, _folder) = editing_skill(cx, "skills-escape");
     let closed = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = closed.clone();
     cx.update(|_, cx| {
@@ -495,12 +478,11 @@ fn escape_in_an_unchanged_body_stops_editing_and_keeps_the_card(cx: &mut TestApp
     );
     assert!(view.read_with(cx, |view, _| view.ask.is_none()));
     assert!(!closed.get(), "the card stays open");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn leaving_a_changed_body_asks_before_letting_it_go(cx: &mut TestAppContext) {
-    let (view, cx, folder, root) = editing_skill(cx, "skills-discard");
+    let (view, cx, folder) = editing_skill(cx, "skills-discard");
     cx.simulate_input("새 ");
 
     cx.simulate_keystrokes("escape");
@@ -525,12 +507,11 @@ fn leaving_a_changed_body_asks_before_letting_it_go(cx: &mut TestAppContext) {
     assert_eq!(skills_of(&view, cx), (false, None, None));
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
     assert!(kept.contains("\n영수증을 붙여요.\n"), "{kept}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_save_key_keeps_the_body(cx: &mut TestAppContext) {
-    let (view, cx, folder, root) = editing_skill(cx, "skills-save-key");
+    let (view, cx, folder) = editing_skill(cx, "skills-save-key");
     cx.simulate_input("새 ");
 
     cx.simulate_keystrokes("ctrl-s");
@@ -542,12 +523,11 @@ fn the_save_key_keeps_the_body(cx: &mut TestAppContext) {
     );
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
     assert!(kept.contains("새 영수증을 붙여요."), "{kept}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn save_stays_in_view_above_a_long_body_scrolled_to_its_end(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-pinned-save");
+    let home = a_home("skills-pinned-save");
     let folder = home.skill_files().join("long");
     std::fs::create_dir_all(&folder).expect("a folder");
     let body: String = (1..=80).map(|n| format!("줄 {n}\n")).collect();
@@ -602,12 +582,11 @@ fn save_stays_in_view_above_a_long_body_scrolled_to_its_end(cx: &mut TestAppCont
     click(cx, "skill-save");
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
     assert!(kept.contains("새 Z줄 1"), "{kept}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_head_holds_neither_close_nor_remove_while_the_body_is_edited(cx: &mut TestAppContext) {
-    let (home, root) = a_home("skills-head-editing");
+    let home = a_home("skills-head-editing");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -638,12 +617,11 @@ fn the_head_holds_neither_close_nor_remove_while_the_body_is_edited(cx: &mut Tes
         "no remove while the body is edited"
     );
     assert!(folder.exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
-    let (view, cx, folder, root) = editing_skill(cx, "skills-leave-card");
+    let (view, cx, folder) = editing_skill(cx, "skills-leave-card");
     let closed = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = closed.clone();
     cx.update(|_, cx| {
@@ -678,12 +656,11 @@ fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
     assert!(!skills_of(&view, cx).0);
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
     assert!(kept.contains("\n영수증을 붙여요.\n"), "{kept}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn leaving_the_card_with_an_unchanged_body_asks_nothing(cx: &mut TestAppContext) {
-    let (view, cx, _folder, root) = editing_skill(cx, "skills-leave-unchanged");
+    let (view, cx, _folder) = editing_skill(cx, "skills-leave-unchanged");
     let closed = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = closed.clone();
     cx.update(|_, cx| {
@@ -700,7 +677,6 @@ fn leaving_the_card_with_an_unchanged_body_asks_nothing(cx: &mut TestAppContext)
 
     assert!(closed.get());
     assert!(view.read_with(cx, |view, _| view.ask.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn modal_open(cx: &mut VisualTestContext) -> bool {
@@ -711,7 +687,7 @@ fn modal_open(cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAppContext) {
-    let (home, root) = a_home("tooltips-under-modal");
+    let home = a_home("tooltips-under-modal");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -733,12 +709,11 @@ fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAp
         view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
     });
     assert!(modal_open(cx), "the memory's erase modal silences them too");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_memory_search_sits_in_the_head_over_the_scrolling_facts(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("kept-search");
+    let (home, _) = crate::window::memory::tests::seeded("kept-search");
     let (_view, cx, _said) = opened(cx, home, Kept::Memory);
 
     let head = cx.debug_bounds("section-title").expect("the head is drawn");
@@ -752,5 +727,4 @@ fn the_memory_search_sits_in_the_head_over_the_scrolling_facts(cx: &mut TestAppC
         search.bottom() <= list.top(),
         "the scrolling part starts under the search: {search:?} over {list:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

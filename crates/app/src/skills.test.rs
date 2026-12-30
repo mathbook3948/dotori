@@ -1,15 +1,7 @@
-use std::sync::atomic::AtomicU64;
-
 use super::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn base() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let base = std::env::temp_dir().join(format!("dotori-skills-app-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).expect("a folder");
-    base
+    dotori_testing::folder("skills-app")
 }
 
 fn pc() -> (Arc<Skills>, PathBuf) {

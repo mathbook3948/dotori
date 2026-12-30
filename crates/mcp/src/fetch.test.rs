@@ -142,8 +142,7 @@ async fn a_local_address_is_refused_before_any_request() {
 
 #[test]
 fn a_page_of_a_site_with_a_skill_comes_with_the_skill_named_in_front() {
-    let folder = std::env::temp_dir().join(format!("dotori-fetch-skills-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("fetch-skills");
     std::fs::create_dir_all(folder.join("a-example")).expect("a folder");
     std::fs::write(
         folder.join("a-example/SKILL.md"),

@@ -9,11 +9,10 @@ fn no_icons(_: &Path, _: &[Source]) -> bool {
     false
 }
 
-fn a_home(name: &str) -> (Home, PathBuf) {
-    let root = std::env::temp_dir().join(format!("dotori-skills-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    (Home { root: root.clone() }, root)
+fn a_home(name: &str) -> Home {
+    Home {
+        root: dotori_testing::folder(&format!("skills-{name}")),
+    }
 }
 
 fn write(home: &Home, name: &str, file: &str, text: &str) {
@@ -29,8 +28,8 @@ fn skill_text(name: &str, description: &str, origin: Option<&str>, body: &str) -
     format!("---\nname: {name}\ndescription: {description}\n{site}---\n\n{body}\n")
 }
 
-fn seeded(name: &str) -> (Home, PathBuf) {
-    let (home, root) = a_home(name);
+fn seeded(name: &str) -> Home {
+    let home = a_home(name);
     write(
         &home,
         "expense-report",
@@ -71,7 +70,7 @@ fn seeded(name: &str) -> (Home, PathBuf) {
         ),
     );
     write(&home, "draft-notes", "README.md", "# memo");
-    (home, root)
+    home
 }
 
 fn opened<'a>(
@@ -118,7 +117,7 @@ fn type_into_editor(view: &Entity<SkillsView>, cx: &mut VisualTestContext, text:
 
 #[gpui::test]
 fn the_list_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
-    let (home, root) = seeded("search");
+    let home = seeded("search");
     let (view, cx) = opened(cx, &home);
     let shown = |query: &str, cx: &mut VisualTestContext| {
         let field = view.read_with(cx, |view, _| view.query.clone());
@@ -155,13 +154,11 @@ fn the_list_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         cx.debug_bounds("skills-no-match").is_some(),
         "a search that finds nothing says so"
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_list_is_one_table_of_every_skill_and_the_broken_folder(cx: &mut TestAppContext) {
-    let (home, root) = seeded("one-table");
+    let home = seeded("one-table");
     let (view, cx) = opened(cx, &home);
 
     let mut rows = view.read_with(cx, |view, cx| view.rows(cx));
@@ -183,23 +180,21 @@ fn the_list_is_one_table_of_every_skill_and_the_broken_folder(cx: &mut TestAppCo
     ] {
         assert!(cx.debug_bounds(row).is_some(), "{row}");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_folder_with_no_skills_shows_the_empty_state(cx: &mut TestAppContext) {
-    let (home, root) = a_home("empty");
+    let home = a_home("empty");
     let (view, cx) = opened(cx, &home);
 
     assert!(view.read_with(cx, |view, _| view.holds_nothing()));
     assert!(cx.debug_bounds("skills-empty").is_some());
     assert!(cx.debug_bounds("skills-table").is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_row_opens_the_skill_and_a_file_row_shows_its_text(cx: &mut TestAppContext) {
-    let (home, root) = seeded("detail");
+    let home = seeded("detail");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -234,24 +229,22 @@ fn a_row_opens_the_skill_and_a_file_row_shows_its_text(cx: &mut TestAppContext) 
 
     view.update(cx, |view, cx| view.go_back(cx));
     assert!(view.read_with(cx, |view, _| view.open_name().is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_skill_with_an_origin_shows_its_site(cx: &mut TestAppContext) {
-    let (home, root) = seeded("site");
+    let home = seeded("site");
     let (_view, cx) = opened(cx, &home);
 
     click(cx, "skill-coupang-com");
     assert!(cx.debug_bounds("skill-site").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_edited_body_is_saved_through_the_store_against_the_shown_fingerprint(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = seeded("edit");
+    let home = seeded("edit");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -285,12 +278,11 @@ fn an_edited_body_is_saved_through_the_store_against_the_shown_fingerprint(
             .iter()
             .any(|copy| copy.name == "expense-report" && !copy.removed)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_body_with_a_vault_secret_is_refused_and_nothing_is_written(cx: &mut TestAppContext) {
-    let (home, root) = seeded("secret");
+    let home = seeded("secret");
     Vault::new(&home)
         .set("service-key", "sk-test-1234567890abcdef", 1)
         .expect("kept");
@@ -319,12 +311,11 @@ fn a_body_with_a_vault_secret_is_refused_and_nothing_is_written(cx: &mut TestApp
     );
     let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
     assert!(!kept.body.contains("sk-test"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_skill_that_changed_since_it_was_shown_is_not_overwritten(cx: &mut TestAppContext) {
-    let (home, root) = seeded("stale");
+    let home = seeded("stale");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -358,14 +349,13 @@ fn a_skill_that_changed_since_it_was_shown_is_not_overwritten(cx: &mut TestAppCo
     );
     let kept = skills::read(&home.skill_files(), "expense-report").expect("a skill");
     assert_eq!(kept.body, "다른 PC에서 고쳤어요.");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_body_that_breaks_the_skill_format_says_so_in_one_sentence_without_the_reason(
     cx: &mut TestAppContext,
 ) {
-    let (home, root) = seeded("format");
+    let home = seeded("format");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -380,12 +370,11 @@ fn a_body_that_breaks_the_skill_format_says_so_in_one_sentence_without_the_reaso
         !shown.contains("bytes") && !shown.contains("SKILL.md"),
         "{shown}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_save_that_fails_for_another_reason_says_so_without_the_reason(cx: &mut TestAppContext) {
-    let (home, root) = seeded("other");
+    let home = seeded("other");
     let (view, cx) = opened(cx, &home);
     click(cx, "skill-expense-report");
     click(cx, "skill-edit");
@@ -397,12 +386,11 @@ fn a_save_that_fails_for_another_reason_says_so_without_the_reason(cx: &mut Test
 
     let shown = refused_text(&view, cx);
     assert_eq!(shown, (words().skills.save_failed)(Trouble::Other));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_skill_that_changed_since_the_owner_saw_it_is_refused(cx: &mut TestAppContext) {
-    let (home, root) = seeded("remove-changed");
+    let home = seeded("remove-changed");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-meeting-notes");
@@ -433,12 +421,11 @@ fn removing_a_skill_that_changed_since_the_owner_saw_it_is_refused(cx: &mut Test
         Some((words().skills.remove_failed)(Trouble::Changed))
     );
     assert!(cx.debug_bounds("skills-failed").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppContext) {
-    let (home, root) = seeded("remove");
+    let home = seeded("remove");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-meeting-notes");
@@ -452,12 +439,11 @@ fn removing_a_skill_deletes_its_folder_and_leaves_the_page(cx: &mut TestAppConte
     assert!(view.read_with(cx, |view, _| view.open_name().is_none()));
     let rows = view.read_with(cx, |view, cx| view.rows(cx));
     assert!(!rows.contains(&String::from("meeting-notes")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn typing_after_the_edit_icon_goes_to_the_start_of_the_body(cx: &mut TestAppContext) {
-    let (home, root) = seeded("typing");
+    let home = seeded("typing");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -471,12 +457,11 @@ fn typing_after_the_edit_icon_goes_to_the_start_of_the_body(cx: &mut TestAppCont
             .expect("an editor")
     });
     assert!(typed.starts_with(" 끝"), "{typed}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn editing_keeps_the_body_where_it_was_and_as_tall_as_its_text(cx: &mut TestAppContext) {
-    let (home, root) = a_home("in-place");
+    let home = a_home("in-place");
     let body: String = (1..=30).map(|n| format!("줄 {n}\n")).collect();
     write(
         &home,
@@ -497,12 +482,11 @@ fn editing_keeps_the_body_where_it_was_and_as_tall_as_its_text(cx: &mut TestAppC
     assert_eq!(edited.size.width, read.size.width);
     let rows = edited.size.height / cx.update(|window, _| window.line_height());
     assert!(rows >= 30., "the field holds every line, {rows} rows");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_save_asked_while_one_runs_follows_it_with_what_was_typed_meanwhile(cx: &mut TestAppContext) {
-    let (home, root) = seeded("saving");
+    let home = seeded("saving");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -517,12 +501,11 @@ fn a_save_asked_while_one_runs_follows_it_with_what_was_typed_meanwhile(cx: &mut
     assert_eq!(kept.body, "첫 줄 다음");
     assert!(!view.read_with(cx, |view, _| view.is_editing()));
     assert!(view.read_with(cx, |view, _| view.failed.is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn typing_while_a_save_runs_keeps_the_editor_open(cx: &mut TestAppContext) {
-    let (home, root) = seeded("typed-on");
+    let home = seeded("typed-on");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -538,12 +521,11 @@ fn typing_while_a_save_runs_keeps_the_editor_open(cx: &mut TestAppContext) {
         view.read_with(cx, |view, cx| view.typed(cx)).as_deref(),
         Some("첫 줄 다음")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_save_that_comes_back_late_leaves_another_open_skill_alone(cx: &mut TestAppContext) {
-    let (home, root) = seeded("late");
+    let home = seeded("late");
     let (view, cx) = opened(cx, &home);
 
     click(cx, "skill-expense-report");
@@ -574,7 +556,6 @@ fn a_save_that_comes_back_late_leaves_another_open_skill_alone(cx: &mut TestAppC
     );
     let kept = skills::read(&home.skill_files(), "expense-report").expect("still a skill");
     assert_eq!(kept.body, "고친 경비");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

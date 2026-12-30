@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 
@@ -31,7 +30,6 @@ use dotori_memory::MemoryConfig;
 use super::*;
 use crate::tidy;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 const AT_MS: u64 = 1_767_225_600_000;
 
 type Answer = Box<dyn Fn(&TaskRequest) -> Result<String, ModelError> + Send + Sync>;
@@ -154,11 +152,7 @@ struct Setup {
 
 impl Setup {
     fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let folder =
-            std::env::temp_dir().join(format!("dotori-extraction-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = dotori_testing::folder("extraction");
         let routines = Routines::new(folder.join("routines.sqlite3"), folder.join("routines"));
         routines.set_zone(Some("UTC"), 0).expect("a zone");
         Self {
@@ -274,12 +268,6 @@ impl Setup {
             .await
             .expect("searched")
             .facts
-    }
-}
-
-impl Drop for Setup {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 

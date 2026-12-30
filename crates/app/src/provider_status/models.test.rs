@@ -150,9 +150,7 @@ mod unix {
 
     #[test]
     fn opencode_reports_a_stored_login_and_lists_its_models() {
-        let root = std::env::temp_dir().join(format!("dotori-opencode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("made");
+        let root = dotori_testing::folder("opencode");
         let agent = root.join("opencode");
         dotori_testing::program(
             &agent,
@@ -187,14 +185,11 @@ mod unix {
                 },
             ]
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn pi_lists_the_models_a_provider_registered() {
-        let root = std::env::temp_dir().join(format!("dotori-pi-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("made");
+        let root = dotori_testing::folder("pi");
         let agent = root.join("pi");
         dotori_testing::program(
             &agent,
@@ -219,14 +214,11 @@ mod unix {
                 },
             ]
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn the_model_list_is_taken_as_soon_as_the_agent_answers() {
-        let root = std::env::temp_dir().join(format!("dotori-models-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("made");
+        let root = dotori_testing::folder("models");
         let agent = root.join("claude");
         dotori_testing::program(
             &agent,
@@ -253,13 +245,11 @@ mod unix {
             started.elapsed() < Duration::from_secs(5),
             "an agent that stays up after answering is not waited for"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn antigravity_lists_models_in_an_isolated_probe_folder_and_cleans_up() {
-        let root =
-            std::env::temp_dir().join(format!("dotori-agy-test-{}", uuid::Uuid::now_v7().simple()));
+        let root = dotori_testing::place("agy-test");
         let source_gemini = root.join("source-gemini");
         std::fs::create_dir_all(source_gemini.join("antigravity-cli").join("brain"))
             .expect("made brain");
@@ -388,14 +378,11 @@ mod unix {
                 .join("keep-me.txt")
                 .is_file()
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn antigravity_returns_none_promptly_when_session_new_refuses() {
-        let root =
-            std::env::temp_dir().join(format!("dotori-agy-err-{}", uuid::Uuid::now_v7().simple()));
-        std::fs::create_dir_all(&root).expect("made");
+        let root = dotori_testing::folder("agy-err");
         let agent = root.join("agy");
         dotori_testing::program(
             &agent,
@@ -416,6 +403,5 @@ mod unix {
             started.elapsed() < Duration::from_secs(5),
             "an error answer ends the probe without waiting for the timeout"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -10,25 +10,10 @@ use super::*;
 
 const MODEL: &str = "model";
 
-pub(super) struct Folder(PathBuf);
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(super) fn pages() -> (Folder, Pages) {
-    let folder = std::env::temp_dir().join(format!(
-        "dotori-pages-{}-{}",
-        std::process::id(),
-        uuid::Uuid::now_v7()
-    ));
-    std::fs::create_dir_all(&folder).expect("folder");
-    let pages = Pages::new(&Home {
-        root: folder.clone(),
-    });
-    (Folder(folder), pages)
+pub(super) fn pages() -> Pages {
+    Pages::new(&Home {
+        root: dotori_testing::folder("pages"),
+    })
 }
 
 pub(super) fn text_of(page: &SettingsPage, row: &str) -> Option<String> {
@@ -44,7 +29,7 @@ pub(super) fn text_of(page: &SettingsPage, row: &str) -> Option<String> {
 
 #[test]
 fn the_index_opens_each_part_a_phone_can_change() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let index = pages.page(SettingsPart::Index);
 
@@ -71,7 +56,7 @@ fn the_index_opens_each_part_a_phone_can_change() {
 
 #[test]
 fn a_phone_renames_the_assistant_and_this_pc_and_picks_the_language() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     pages.set(SettingsPart::General, ASSISTANT, "  밤톨 ", None);
     pages.set(SettingsPart::General, PC, "서재", None);
@@ -88,7 +73,7 @@ fn a_phone_renames_the_assistant_and_this_pc_and_picks_the_language() {
 
 #[test]
 fn a_name_the_settings_window_refuses_is_refused_with_its_words_and_nothing_changes() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let long = "가".repeat(ASSISTANT_NAME_LONGEST + 1);
 
     let page = pages.set(SettingsPart::General, ASSISTANT, &long, None);
@@ -105,7 +90,7 @@ fn a_name_the_settings_window_refuses_is_refused_with_its_words_and_nothing_chan
 
 #[test]
 fn a_phone_writes_the_instructions_and_too_long_ones_are_refused() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let page = pages.set(
         SettingsPart::Instructions,
@@ -133,7 +118,7 @@ fn a_phone_writes_the_instructions_and_too_long_ones_are_refused() {
 
 #[test]
 fn a_row_a_phone_cannot_change_says_so() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let page = pages.set(SettingsPart::General, "browser", "/bin/true", None);
 
@@ -142,7 +127,7 @@ fn a_row_a_phone_cannot_change_says_so() {
 
 #[test]
 fn a_phone_changes_the_models_and_keeps_a_new_key_without_ever_reading_it() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let before = pages.page(SettingsPart::Model);
     pages.set(SettingsPart::Model, CHAT_MODEL, "claude-opus-5-5", None);
@@ -185,7 +170,7 @@ fn a_phone_changes_the_models_and_keeps_a_new_key_without_ever_reading_it() {
 
 #[test]
 fn an_openai_model_cannot_be_left_empty() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, MODEL, |settings| {
         settings.model = ModelSettings::Openai {
             model: String::from("gpt-5"),
@@ -210,7 +195,7 @@ fn an_openai_model_cannot_be_left_empty() {
 
 #[test]
 fn instructions_written_elsewhere_while_the_phone_typed_are_kept() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     pages.set(
         SettingsPart::Instructions,
         INSTRUCTIONS,
@@ -233,7 +218,7 @@ fn instructions_written_elsewhere_while_the_phone_typed_are_kept() {
 
 #[test]
 fn the_about_part_says_the_version_and_the_vault_part_only_names() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     secrets::keep(
         &pages.vault,
         "bank",
@@ -260,7 +245,7 @@ fn the_about_part_says_the_version_and_the_vault_part_only_names() {
 
 #[test]
 fn the_vault_part_names_the_site_accounts_kept_beside_the_secrets() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     secrets::keep(
         &pages.vault,
         "books",
@@ -298,7 +283,7 @@ fn the_vault_part_names_the_site_accounts_kept_beside_the_secrets() {
 
 #[test]
 fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messengers_turned_on() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, CONNECTORS, |settings| {
         settings.mcp = vec![super::super::RelaySettings {
             name: String::from("notion"),
@@ -354,7 +339,7 @@ fn a_phone_chooses_how_a_connector_asks_as_the_window_does_and_sees_only_messeng
 
 #[test]
 fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let general = pages.page(SettingsPart::General);
 
@@ -384,7 +369,7 @@ fn an_unnamed_pc_shows_the_name_it_goes_by_and_every_row_has_a_label() {
 
 #[test]
 fn the_about_part_opens_the_source_and_issues_and_the_newer_version_once_it_is_known() {
-    let (_folder, mut pages) = pages();
+    let mut pages = pages();
     std::sync::Arc::get_mut(&mut pages.lookups)
         .expect("one owner")
         .newest = Newest::new(|_| {
@@ -425,7 +410,10 @@ fn the_about_part_opens_the_source_and_issues_and_the_newer_version_once_it_is_k
 
 #[test]
 fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
-    let (folder, pages) = pages();
+    let home = Home {
+        root: dotori_testing::folder("pages-about"),
+    };
+    let pages = Pages::new(&home);
 
     assert_eq!(
         pages.page(SettingsPart::Vault).empty,
@@ -436,12 +424,12 @@ fn a_part_with_nothing_in_it_says_so_and_the_about_part_names_no_folder() {
         words().settings.connections_empty
     );
     let about = serde_json::to_string(&pages.page(SettingsPart::About)).expect("json");
-    assert!(!about.contains(&*folder.0.to_string_lossy()));
+    assert!(!about.contains(&*home.root.to_string_lossy()));
 }
 
 #[test]
 fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let meta = crate::script_connectors::ConnectorMeta {
         name: String::from("gmail"),
         description: String::from("Gmail IMAP"),
@@ -504,7 +492,7 @@ fn a_phone_sees_script_connectors_and_changes_ask_without_allowing_never() {
 
 #[test]
 fn legacy_connectors_part_reports_worst_state_across_multi_part_servers() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, CONNECTORS, |settings| {
         settings.mcp = vec![super::super::RelaySettings {
             name: String::from("suite"),

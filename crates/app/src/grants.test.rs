@@ -1,16 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-grants-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("grants")
 }
 
 const CHECK: &str =
@@ -78,7 +71,6 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
 
     keep_only(&vault, &[]).expect("cleared");
     assert_eq!(granted(&vault, &todoist, CHECK), Ok(false));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -120,7 +112,6 @@ fn leave_binds_the_tools_as_well_as_the_secrets_and_the_code() {
     assert_eq!(granted(&vault, &reads, CHECK), Ok(true));
     keep_only(&vault, &[]).expect("cleared");
     assert_eq!(granted(&vault, &reads, CHECK), Ok(false));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -142,7 +133,6 @@ fn leave_binds_the_hosts_a_check_with_tools_fetches_from() {
         Ok(false),
         "a check sent somewhere else needs the owner again"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -174,7 +164,6 @@ fn in_use_names_the_leave_a_routine_with_tools_alone_needs() {
     std::fs::create_dir_all(folder.join("routines")).expect("folder");
     std::fs::write(folder.join("routines").join("desk.js"), &source).expect("written");
     assert_eq!(in_use(&routines), Ok(vec![key(&Uses::of(&meta), &source)]));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -213,5 +202,4 @@ fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
     assert_eq!(login.id.as_deref(), Some("me"));
     assert_eq!(login.value.expose(), "pw");
     assert_eq!(login.hosts, names(&["www.shop.com"]));
-    let _ = std::fs::remove_dir_all(folder);
 }
