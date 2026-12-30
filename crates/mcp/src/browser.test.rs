@@ -3181,15 +3181,16 @@ async fn a_secret_that_is_not_a_password_field_is_refused() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn fields_in_two_forms_or_a_form_that_sends_elsewhere_are_refused() {
-    let window = watched(&[("/split", SPLIT), ("/elsewhere", ELSEWHERE)], None).await;
+async fn a_form_that_sends_elsewhere_is_refused_and_fields_in_two_forms_are_not() {
+    let mut window = watched(&[("/split", SPLIT), ("/elsewhere", ELSEWHERE)], None).await;
     window.open("https://shop.test/split").await;
     window.read().await;
-    let split = window
-        .call(FILL, bare_card())
-        .await
-        .expect("joined")
-        .expect_err("refused");
+    let split = window.call(FILL, bare_card());
+    let card = window.card().await;
+    window
+        .answer(json!({ "kind": "fill", "id": card["id"], "cancel": true }))
+        .await;
+    split.await.expect("joined").expect("closed");
     window.open("https://shop.test/elsewhere").await;
     window.read().await;
     let elsewhere = window
@@ -3198,11 +3199,106 @@ async fn fields_in_two_forms_or_a_form_that_sends_elsewhere_are_refused() {
         .expect("joined")
         .expect_err("refused");
 
-    assert!(split.contains("not in one form"), "{split}");
     assert!(elsewhere.contains("another site"), "{elsewhere}");
-    for refused in [split, elsewhere] {
-        assert!(refused.contains("ask_owner_in_browser"), "{refused}");
+    assert!(elsewhere.contains("ask_owner_in_browser"), "{elsewhere}");
+}
+
+#[test]
+fn a_form_may_send_to_another_host_of_its_site_and_nowhere_less_protected() {
+    let takes = |page: &str, to: &str| {
+        let url = |address| reqwest::Url::parse(address).expect("an address");
+        fill::takes_what_is_typed(&url(page), &url(to))
+    };
+    for (page, to) in [
+        ("https://shop.test", "https://shop.test"),
+        ("https://www.shop.co.kr", "https://member.shop.co.kr"),
+        ("http://www.shop.co.kr", "https://member.shop.co.kr"),
+        ("http://10.0.0.1:8080", "http://10.0.0.1:8080"),
+    ] {
+        assert!(takes(page, to), "{page} {to}");
     }
+    for (page, to) in [
+        ("https://shop.co.kr", "https://other.co.kr"),
+        ("https://www.shop.test", "http://www.shop.test"),
+        ("https://me.github.io", "https://other.github.io"),
+        ("http://10.0.0.1", "http://10.0.1.1"),
+    ] {
+        assert!(!takes(page, to), "{page} {to}");
+    }
+}
+
+const WORKED: &str = "<html><head><title>Login</title></head><body>\
+<form method=post action=\"/home\"><input type=email aria-label=Email>\
+<input type=password aria-label=Password><button>Log in</button></form>\
+<script>navigator.serviceWorker.register('/worker.js').then(() => navigator.serviceWorker.ready)\
+.then(() => { document.title = navigator.serviceWorker.controller ? 'Worked' : 'Ready'; });</script></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_a_service_worker_serves_takes_a_login() {
+    let mut window = watched(
+        &[
+            ("/login", WORKED),
+            ("/worker.js", WORKER),
+            ("/home", WELCOME),
+        ],
+        None,
+    )
+    .await;
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.goto('https://shop.test/login');\n\
+                for (let n = 0; n < 50 && (await page.title()) === 'Login'; n++) {\n\
+                  await page.waitForTimeout(100);\n\
+                }\n\
+                await page.goto('https://shop.test/login');\n\
+                for (let n = 0; n < 50 && (await page.title()) === 'Login'; n++) {\n\
+                  await page.waitForTimeout(100);\n\
+                }" }),
+        )
+        .await
+        .expect("joined")
+        .expect("opened");
+    assert_eq!(window.in_page("document.title").await, "Worked");
+
+    let (_, told) = window
+        .press(
+            bare_card(),
+            &[(1, "me@example.com"), (2, "hunter22!")],
+            Value::Null,
+        )
+        .await;
+
+    assert_eq!(window.in_page("location.pathname").await, "/home", "{told}");
+}
+
+const CHECKS_A_CODE: &str = "<html><body><form action=\"/done\">\
+<input type=text name=code aria-label=Code><button>Go</button></form></body></html>";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_code_that_is_also_a_year_goes_through_and_leaves_the_site_open() {
+    let mut window = watched(
+        &[
+            ("/verify", CHECKS_A_CODE),
+            (
+                "/done?code=2026",
+                "<html><body><p>Order of 2026-12-30</p></body></html>",
+            ),
+        ],
+        None,
+    )
+    .await;
+    window.open("https://shop.test/verify").await;
+
+    let (_, told) = window
+        .press(card_of(&[(1, "code")], 2), &[(1, "2026")], Value::Null)
+        .await;
+
+    assert!(told.contains("Order of 2026-12-30"), "{told}");
+    let read = window.read().await;
+    assert!(read.contains("Order of 2026-12-30"), "{read}");
 }
 
 #[tokio::test]
@@ -4003,7 +4099,7 @@ async fn another_window_refuses_a_card_until_read_page_reloads_and_one_opened_du
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn a_result_holding_a_kept_password_is_withheld_and_the_site_closes() {
+async fn a_kept_password_is_taken_out_of_a_result_and_the_site_stays_open() {
     let accounts = Arc::new(KeptHere::default());
     accounts
         .keep(&account("me@example.com", "first-pass"))
@@ -4020,22 +4116,14 @@ async fn a_result_holding_a_kept_password_is_withheld_and_the_site_closes() {
         .call(RUN, json!({ "code": "return 'first' + '-pass';" }))
         .await
         .expect("joined")
-        .expect_err("withheld");
-    let again = window
-        .call(READ, json!({}))
-        .await
-        .expect("joined")
-        .expect_err("closed");
-    let id = window
-        .call(RUN, json!({ "code": "return 'me@example.com';" }))
-        .await
-        .expect("joined");
+        .expect("ran");
+    let again = window.read().await;
 
     assert!(read.contains("[1] input email"), "{read}");
-    assert!(guessed.contains("withheld"), "{guessed}");
+    assert!(guessed.contains("[hidden by dotori]"), "{guessed}");
     assert!(!guessed.contains("first-pass"), "{guessed}");
-    assert!(again.contains("until it starts again"), "{again}");
-    assert!(id.is_err(), "the site stays closed: {id:?}");
+    assert!(guessed.contains("[1] input email"), "{guessed}");
+    assert!(again.contains("[1] input email"), "{again}");
 }
 
 fn button_of(read: &str) -> u64 {
@@ -5127,7 +5215,7 @@ async fn both_page_tools_leave_a_footprint_on_the_site_the_page_ended_on() {
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn a_withheld_result_and_a_code_with_a_secret_leave_no_text() {
+async fn what_a_call_leaves_behind_holds_no_password() {
     let accounts = Arc::new(KeptHere::default());
     accounts
         .keep(&account("me@example.com", "first-pass"))
@@ -5150,7 +5238,7 @@ async fn a_withheld_result_and_a_code_with_a_secret_leave_no_text() {
         .call(RUN, json!({ "code": "return 'first' + '-pass';" }))
         .await
         .expect("joined")
-        .expect_err("withheld");
+        .expect("ran");
 
     let steps = left.all();
     assert_eq!(steps.len(), 2);
@@ -5160,8 +5248,12 @@ async fn a_withheld_result_and_a_code_with_a_secret_leave_no_text() {
         "a code holding a hidden value is dropped"
     );
     assert!(steps[0].result.is_some());
-    assert!(!steps[1].ok);
-    assert_eq!(steps[1].result, None, "a withheld result leaves no text");
+    assert!(
+        steps[1]
+            .result
+            .as_deref()
+            .is_some_and(|result| result.contains("[hidden by dotori]"))
+    );
     assert_eq!(steps[1].input.as_deref(), Some("return 'first' + '-pass';"));
     assert!(
         steps
@@ -6446,6 +6538,11 @@ fn a_window_reaches_another_only_at_its_origin_or_through_a_widened_one() {
     );
     assert!(!at("http://shop.test", false).reaches(&at("https://up.shop.test", false)));
     assert!(!at("null", false).reaches(&at("https://shop.test", false)));
+    assert!(
+        !at("https://shop.co.kr", false).reaches(&at("https://login.co.kr", false)),
+        "two names registered under co.kr are two sites"
+    );
+    assert!(!at("http://10.0.0.1", false).reaches(&at("http://10.1.0.1", false)));
 }
 
 #[test]
@@ -6875,7 +6972,7 @@ const ALERTS_A_PASSWORD: &str = "<html><body><button id=leak>Show</button>\
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn a_dialog_holding_a_kept_password_is_withheld() {
+async fn a_kept_password_is_taken_out_of_what_a_dialog_said() {
     let accounts = Arc::new(KeptHere::default());
     accounts
         .keep(&account("me@example.com", "first-pass"))
@@ -6897,9 +6994,12 @@ async fn a_dialog_holding_a_kept_password_is_withheld() {
         .call(READ, json!({}))
         .await
         .expect("joined")
-        .expect_err("withheld");
+        .expect("read");
 
-    assert!(leaked.contains("withheld"), "{leaked}");
+    assert!(
+        leaked.contains("Your password is [hidden by dotori]"),
+        "{leaked}"
+    );
     assert!(!leaked.contains("first-pass"), "{leaked}");
 }
 

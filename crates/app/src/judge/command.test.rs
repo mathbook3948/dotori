@@ -76,6 +76,14 @@ fn commands_that_only_read_need_no_judge() {
         "cat ./*.txt",
         "cat notes-*.txt",
         "strings a.bin",
+        "cat *.txt",
+        "ls *",
+        "ls ~/notes/*",
+        "wc -l *.md",
+        "cat ?a",
+        "grep milk *",
+        "diff * a.txt",
+        "sha256sum *",
         "find ~/notes -name '*.md' -mtime -7",
         "sed -n 1,20p ~/notes/a.txt",
         "date +%Y-%m-%d",
@@ -154,19 +162,13 @@ fn a_reading_command_told_to_write_or_run_something_is_judged() {
 }
 
 #[test]
-fn a_glob_that_may_turn_into_a_flag_is_judged() {
+fn a_glob_that_may_turn_into_a_flag_that_writes_is_judged() {
     let pc = Pc::new();
     for command in [
-        "cat *.txt",
         "sort *",
         "uniq *",
-        "cat ?a",
-        "wc [a-z]*",
-        "ls *",
         "file *",
-        "grep milk *",
-        "diff * a.txt",
-        "sha256sum *",
+        "strings *",
         "cd ~/notes && sort *",
     ] {
         assert_eq!(pc.rule(command), Rule::Unsure, "{command}");

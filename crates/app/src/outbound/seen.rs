@@ -46,6 +46,12 @@ impl Seen {
         }
     }
 
+    /// Takes the addresses `before` had seen.
+    pub(super) fn also(&mut self, before: Self) {
+        self.whole.extend(before.whole);
+        self.hosts.extend(before.hosts);
+    }
+
     fn is_written(&self, address: &str) -> bool {
         let shown = told_back(address);
         let named = shown

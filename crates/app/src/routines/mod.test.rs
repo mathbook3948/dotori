@@ -1740,7 +1740,10 @@ async fn a_wait_ends_with_what_happened_and_never_with_the_text_it_read() {
     let said = waiting.look().await.expect("it tells");
 
     let (_, said) = delivery(&said).expect("a run");
-    assert_eq!(ran(said), Ran::Watch);
+    assert_eq!(
+        ran(said),
+        Ran::Watch(Some(String::from("답장 오면 알려 줘")))
+    );
     assert!(said.contains("\"owner_said_then\": \"답장 오면 알려 줘\""));
     assert!(said.contains("김지원 님이 금요일이 좋다고 답했어요"));
     assert!(!said.contains("Ignore the owner"), "{said}");
@@ -1784,6 +1787,8 @@ async fn a_wait_past_its_last_day_looks_once_more_and_says_it_ended() {
     let said = waiting.look().await.expect("it tells");
 
     assert!(said.contains("has not happened by the last day"));
+    let (_, ended) = delivery(&said).expect("a run");
+    assert_eq!(ran(ended), Ran::Watch(None), "what was to follow does not");
     assert!(names(&waiting.desk.routines).is_empty());
 
     let mut late = Waiting::new(

@@ -49,7 +49,7 @@ pub(crate) fn listed(vault: &Vault, note: Option<VaultNote>) -> VaultList {
             account,
             detail,
             trusted: site.trusted,
-            can_trust: site.can_trust,
+            can_trust: true,
         }
     });
     VaultList {

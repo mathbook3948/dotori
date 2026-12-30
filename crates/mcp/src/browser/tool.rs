@@ -8,6 +8,7 @@ use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::quoted;
+use dotori_secret::Secret;
 use reqwest::Url;
 use serde_json::Value;
 use serde_json::json;
@@ -16,7 +17,6 @@ use tokio::time;
 use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
-use crate::card::Kept;
 use crate::fetch;
 use crate::intranet;
 use crate::playwright::Driver;
@@ -96,12 +96,8 @@ impl BrowserTool {
             }
         };
         match done {
-            Ok(text) => self.browser.released(&text, &[]).map(told),
-            Err(error) => Err(told(
-                self.browser
-                    .released(&error, &[])
-                    .unwrap_or_else(|withheld| withheld),
-            )),
+            Ok(text) => Ok(told(self.browser.masked(&text, &[]))),
+            Err(error) => Err(told(self.browser.masked(&error, &[]))),
         }
     }
 
@@ -165,9 +161,6 @@ impl BrowserTool {
             None => Page::new(&running, &own),
         };
         page.stop_dialogs().await;
-        if open.is_none() {
-            self.browser.locked_here(&page).await?;
-        }
         if tab == Tab::Main {
             self.browser.settle_pending(&page).await;
         }
@@ -216,7 +209,7 @@ impl BrowserTool {
             Err(error) => Err(error),
         };
         stored.extend(self.browser.stored_secrets(&page).await);
-        let locked = self.browser.locked_here(&page).await;
+        self.browser.spend_codes(&page).await;
         let site = self.browser.origin_of_page(&page).await;
         let broken = !running.cdp.open();
         self.browser.working(false);
@@ -261,18 +254,10 @@ impl BrowserTool {
             stored: &stored,
             skilled: header.is_some(),
         };
-        if let Err(error) = locked {
-            step.leave(false, None);
-            return Err(error);
-        }
-        let dialogs = dialogs_note(&own.take_answered());
-        let whole = [&said, &shown]
-            .map(|part| part.as_ref().map_or_else(String::as_str, String::as_str))
-            .concat();
-        if let Err(error) = self.browser.released(&format!("{dialogs}{whole}"), &stored) {
-            step.leave(false, None);
-            return Err(error);
-        }
+        let masked = |text: String| self.browser.masked(&text, &stored);
+        let dialogs = masked(dialogs_note(&own.take_answered()));
+        let said = said.map(masked).map_err(masked);
+        let shown = shown.map(masked).map_err(masked);
         let shown = shown.map(|shown| fetch::window(&shown, start, SHOWN));
         let shown = match chooser(&own) {
             Some(open) => shown.map(|shown| format!("{}\n\n{shown}", chooser_note(&open))),
@@ -379,7 +364,7 @@ struct Footing<'a> {
     origin: Option<&'a str>,
     tool: &'a str,
     input: Option<String>,
-    stored: &'a [Kept],
+    stored: &'a [Secret<String>],
     skilled: bool,
 }
 
@@ -394,9 +379,9 @@ impl Footing<'_> {
             .lock()
             .expect("unpoisoned")
             .with(self.stored);
-        let input = self.input.filter(|input| {
-            hidden.found_in(input).is_empty() && hidden.found_in_address(input).is_empty()
-        });
+        let input = self
+            .input
+            .filter(|input| !hidden.holds(input) && !hidden.in_address(input));
         self.browser.leave(&Footprint {
             origin: origin.to_owned(),
             at_ms: now_ms(),
@@ -586,7 +571,7 @@ impl Tool for BrowserTool {
                 "type": "object",
                 "properties": {
                     "files": { "type": "array", "items": { "type": "string" }, "description": "The full paths of the files, on the PC that holds the browser." },
-                    "site": { "type": "string", "description": "The host of the page, such as `drive.google.com`." },
+                    "site": { "type": "string", "description": "The host of the page, such as `drive.google.com`, or its address with http:// when the page is not on https." },
                     "ref": { "type": "integer", "description": "The [n] in read_page of a file input, of the button that opens the file chooser, or with `drop` of the drop area." },
                     "drop": { "type": "boolean", "description": "Drop the files on `ref` instead of choosing them through it." }
                 },

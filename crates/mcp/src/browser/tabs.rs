@@ -271,6 +271,24 @@ impl OpenTab {
         }
     }
 
+    /// Whether the document shown in `session` is one dotori typed a password or code into. An
+    /// address holding it is then stopped, and the document marked so. Elsewhere the same letters
+    /// in an address are the page's own.
+    pub(super) fn stops_typed(&self, session: Option<&str>) -> bool {
+        let shown = session
+            .and_then(|session| self.window_of(session))
+            .and_then(|window| window.loader.borrow().clone());
+        let Some(loader) = shown.or_else(|| self.current()) else {
+            return true;
+        };
+        let mut marks = self.marks.lock().expect("unpoisoned");
+        let typed = marks.sealed.contains(&loader);
+        if typed {
+            marks.stopped.insert(loader);
+        }
+        typed
+    }
+
     pub(super) fn idle(&self) -> bool {
         self.tab != Tab::Main
             && !self.shown.load(Ordering::SeqCst)

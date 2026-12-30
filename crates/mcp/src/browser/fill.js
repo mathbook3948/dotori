@@ -34,9 +34,9 @@ function (command, arg, ...els) {
   }
   if (command === 'check') {
     if (!['http:', 'https:'].includes(location.protocol) || !location.host) return { error: 'this page is at ' + location.protocol + ', not on a website, so dotori shows no card and fills nothing on it', by_owner: true };
-    if (navigator.serviceWorker && navigator.serviceWorker.controller) return { error: 'a service worker runs this page, so dotori fills nothing on it', by_owner: true };
     const checks = [];
     const sent = [];
+    const spent = [];
     for (let n = 0; n < arg.roles.length; n++) {
       const { ref, role } = arg.roles[n];
       const el = els[n];
@@ -59,22 +59,22 @@ function (command, arg, ...els) {
       if (!fits) return { error: '[' + ref + '] is ' + what + ', not ' + wanted[role] };
       if (role !== 'check' && !shown(el)) return { error: '[' + ref + '] is hidden on the page' };
       if (['id', 'text', 'secret', 'code'].includes(role) && (el.disabled || el.readOnly)) return { error: '[' + ref + '] does not take text now' };
+      if (role === 'code' && !password) spent.push(ref);
       if (role === 'check') checks.push({ ref, on: el.checked === undefined ? el.getAttribute('aria-checked') === 'true' : !!el.checked });
       if (['id', 'text', 'secret', 'code', 'submit'].includes(role)) sent.push({ ref, el, role });
     }
     const formOf = (el) => (['input', 'textarea', 'select', 'button'].includes(el.tagName.toLowerCase()) ? prop(el, 'form') || null : null);
-    const forms = new Set(sent.map(({ el }) => formOf(el)));
-    if (forms.size > 1) return { error: 'the fields and the button are not in one form on the page', by_owner: true };
-    const form = sent.length ? formOf(sent[0].el) : null;
-    if (form) {
+    const forms = new Set(sent.map(({ el }) => formOf(el)).filter((form) => form));
+    const sends_to = Array.from(forms, (form) => {
       let action = prop(form, 'action');
       for (const { el, role } of sent) {
-        if (role !== 'submit' || !['button', 'input'].includes(el.tagName.toLowerCase())) continue;
+        if (role !== 'submit' || formOf(el) !== form) continue;
         if (has(el, 'formaction')) action = prop(el, 'formAction');
       }
-      if (originOf(action) !== location.origin) return { error: 'the form sends what is typed to another site than this page', by_owner: true };
-    }
+      return originOf(action);
+    });
     const secret = sent.find(({ role }) => role === 'secret');
+    const form = secret ? formOf(secret.el) : null;
     const named = (scope) => {
       const ids = Array.from(scope.querySelectorAll('input')).filter((el) => {
         const type = (el.getAttribute('type') || '').toLowerCase();
@@ -85,7 +85,7 @@ function (command, arg, ...els) {
       return found ? String(prop(found, 'value')).trim() : null;
     };
     const account = secret ? (form && named(form)) || named(document) : null;
-    return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, checks, account };
+    return { origin: location.origin, host: location.host, path: location.pathname, href: location.href, sends_to, spent, checks, account };
   }
   const el = els[0];
   if (!el || !el.isConnected) return { error: 'changed' };

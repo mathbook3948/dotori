@@ -101,7 +101,7 @@ impl Outbound {
     }
 
     /// The assistant is asked what to do with `conversation` in `topic`. How often it passed words
-    /// on outlives a summary that took those calls out of the conversation.
+    /// on and the addresses it saw outlive a summary that took them out of the conversation.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
         let mut carried = locked(&self.carried);
         let before = carried.remove(&topic.map(str::to_owned));
@@ -131,7 +131,7 @@ impl Outbound {
                 } if !content.attachments().is_empty() => {
                     let room = locked(&self.carried)
                         .get(&topic)
-                        .filter(|held| held.outside)
+                        .filter(|held| held.holds_outside())
                         .and_then(|held| held.shared.get(thread).cloned());
                     let Some(room) = room else {
                         continue;
@@ -286,7 +286,7 @@ impl Carried {
                     carried.outside = true;
                     carried.outside_since_owner = true;
                 }
-                Entry::Summarized { .. } => carried.outside = true,
+                Entry::Summarized { .. } => carried.outside_since_owner = true,
                 _ => {}
             }
         }
@@ -299,8 +299,13 @@ impl Carried {
                 self.passed_on = self.passed_on.max(before.passed_on);
             }
             self.asked.extend(before.asked);
+            self.seen.also(before.seen);
         }
         self
+    }
+
+    fn holds_outside(&self) -> bool {
+        self.outside || self.outside_since_owner
     }
 
     fn lets(&self, call: &ToolCall) -> bool {
@@ -309,13 +314,13 @@ impl Carried {
         match call.name.as_str() {
             topics::SAY | SAY_TO_JOB => !self.outside_since_owner,
             FETCH_URL | READ => {
-                !self.outside || text("url").is_none_or(|address| self.seen.frees(address))
+                !self.holds_outside() || text("url").is_none_or(|address| self.seen.frees(address))
             }
             SCREENSHOT => {
-                !self.outside || text("url").is_some_and(|address| self.seen.frees(address))
+                !self.holds_outside() || text("url").is_some_and(|address| self.seen.frees(address))
             }
             RUN => {
-                !self.outside
+                !self.holds_outside()
                     || text("code")
                         .and_then(script::only_reads)
                         .is_some_and(|opened| opened.iter().all(|address| self.seen.frees(address)))

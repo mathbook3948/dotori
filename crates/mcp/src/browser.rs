@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,7 +40,6 @@ use crate::card::Accounts;
 use crate::card::Answer;
 use crate::card::Carried;
 use crate::card::Hidden;
-use crate::card::Kept;
 use crate::cdp::Cdp;
 use crate::intranet::OwnerNamed;
 use crate::screen::Ask;
@@ -238,7 +236,6 @@ pub struct Browser {
     handed: watch::Sender<(u64, Back)>,
     asked: watch::Sender<u64>,
     left: watch::Sender<(u64, Left)>,
-    locked: std::sync::Mutex<HashSet<String>>,
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
@@ -348,7 +345,6 @@ impl Browser {
             handed: watch::Sender::new((0, Back::Given)),
             asked: watch::Sender::new(0),
             left: watch::Sender::new((0, Left::Later)),
-            locked: std::sync::Mutex::default(),
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
@@ -368,7 +364,7 @@ impl Browser {
         browser
     }
 
-    async fn stored_secrets(&self, page: &Page<'_>) -> Vec<Kept> {
+    async fn stored_secrets(&self, page: &Page<'_>) -> Vec<Secret<String>> {
         let Some(accounts) = &self.config.accounts else {
             return Vec::new();
         };
@@ -382,10 +378,7 @@ impl Browser {
             .find(origin)
             .unwrap_or_default()
             .into_iter()
-            .map(|account| Kept {
-                value: account.password,
-                origin: origin.to_owned(),
-            })
+            .map(|account| account.password)
             .collect()
     }
 
@@ -429,34 +422,20 @@ impl Browser {
         }
     }
 
-    fn released(&self, text: &str, stored: &[Kept]) -> Result<String, String> {
-        let hidden = self.hidden.lock().expect("unpoisoned").with(stored);
-        let origins = hidden.found_in(text);
-        if origins.is_empty() {
-            return Ok(text.to_owned());
-        }
-        self.locked
+    fn masked(&self, text: &str, stored: &[Secret<String>]) -> String {
+        self.hidden
             .lock()
             .expect("unpoisoned")
-            .extend(origins.iter().cloned());
-        Err(format!(
-            "dotori withheld this result whole because it held a password or code from the vault \
-             or the owner. run_in_browser and read_page no longer work on {} until dotori's \
-             browser starts again.",
-            origins.join(", ")
-        ))
+            .with(stored)
+            .masked(text)
     }
 
-    async fn locked_here(&self, page: &Page<'_>) -> Result<(), String> {
-        let origin = page.evaluate("location.origin").await?;
-        let origin = origin.as_str().unwrap_or_default();
-        if self.locked.lock().expect("unpoisoned").contains(origin) {
-            return Err(format!(
-                "a result on {origin} held a password or code, so your browser takes no code \
-                 and shows nothing there until it starts again"
-            ));
+    async fn spend_codes(&self, page: &Page<'_>) {
+        if let Ok((_, loader)) = page.document().await
+            && !page.marked(&loader).sealed
+        {
+            self.hidden.lock().expect("unpoisoned").spend_codes();
         }
-        Ok(())
     }
 
     async fn close_others(&self, page: &Page<'_>) -> Result<bool, String> {

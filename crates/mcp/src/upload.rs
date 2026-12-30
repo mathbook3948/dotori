@@ -15,7 +15,8 @@ const MAX_FILES: usize = 50;
 pub(crate) struct Upload {
     /// Each file's full path, with links followed.
     pub(crate) files: Vec<String>,
-    /// The host the page must be on, as the owner read it on the card.
+    /// The host the page must be on, as the owner read it on the card, with `http://` before it
+    /// when they allowed a page that is not on https.
     pub(crate) site: String,
     /// The element of the page the files go to, by its number in the last read.
     pub(crate) at: Option<u64>,
@@ -30,7 +31,7 @@ impl Upload {
         let site = arguments
             .get("site")
             .and_then(Value::as_str)
-            .map(host_of)
+            .map(shown_site)
             .filter(|site| !site.is_empty())
             .ok_or("`site` is required: the host of the page the files go to")?;
         let at = match arguments.get("ref") {
@@ -74,17 +75,21 @@ impl Upload {
         })
     }
 
-    /// Refuses a document at `href` that is not on https or not on the site the owner allowed.
+    /// Refuses a document at `href` that is not on the site the owner allowed.
     pub(crate) fn on_site(&self, href: &str) -> Result<(), String> {
-        let host = host_of(href);
-        if !href.starts_with("https://") {
+        if !["https://", "http://"]
+            .iter()
+            .any(|web| href.starts_with(web))
+        {
             return Err(format!(
-                "the files would go to {href}, which is not on https, so dotori put no file in"
+                "the files would go to {href}, which is not a website, so dotori put no file in"
             ));
         }
-        if host != self.site {
+        let site = shown_site(href);
+        if site != self.site {
             return Err(format!(
-                "the files would go to {host}, not to {} that the owner allowed, so dotori put no file in",
+                "the files would go to {site}, not to {} that the owner allowed, so dotori put no \
+                 file in. Give `site` as {site} if that is where the owner wants them",
                 self.site
             ));
         }
@@ -102,6 +107,14 @@ impl Upload {
             })
             .collect::<Vec<_>>()
             .join(", ")
+    }
+}
+
+fn shown_site(site: &str) -> String {
+    let host = host_of(site);
+    match Url::parse(site.trim()) {
+        Ok(url) if url.scheme() == "http" => format!("http://{host}"),
+        _ => host,
     }
 }
 

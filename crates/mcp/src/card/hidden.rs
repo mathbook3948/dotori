@@ -1,23 +1,23 @@
 //! Keeping what the owner typed into cards out of what the model reads back.
 
 use std::fmt;
+use std::ops::Range;
 
 use dotori_secret::Secret;
 use reqwest::Url;
 
 const HIDDEN_KEPT: usize = 64;
-const SHORTEST_ALONE: usize = 4;
+const SHORTEST_ANYWHERE: usize = 8;
+const MASK: &str = "[hidden by dotori]";
 
-/// A password or one-time code dotori typed into a page or keeps in the vault, and the site it
-/// belongs to.
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Kept {
-    pub(crate) value: Secret<String>,
-    pub(crate) origin: String,
+struct Kept {
+    value: Secret<String>,
+    once: bool,
 }
 
-/// The passwords and codes dotori typed into pages and keeps. A browser result that holds one is
-/// withheld whole.
+/// The passwords and codes dotori typed into pages and keeps. The model never reads one: it is
+/// taken out of what a browser tool gives back, and the rest of the result stays.
 #[derive(Clone, Default)]
 pub(crate) struct Hidden {
     values: Vec<Kept>,
@@ -32,10 +32,12 @@ impl fmt::Debug for Hidden {
 }
 
 impl Hidden {
-    /// Keeps `value` from now on, and the way it reads inside an address. A value too short to
-    /// tell from ordinary words counts only where it stands on its own.
-    pub(crate) fn add(&mut self, value: &str, origin: &str) {
-        for kept in forms(value, origin) {
+    /// Keeps `value` from now on, and the way it reads inside an address. One that works `once`
+    /// is kept until [`Self::spend_codes`]. A value short enough to be part of other words and
+    /// numbers counts only where it stands on its own.
+    pub(crate) fn add(&mut self, value: &str, once: bool) {
+        for value in forms(value) {
+            let kept = Kept { value, once };
             if !self.values.contains(&kept) {
                 if self.values.len() == HIDDEN_KEPT {
                     self.values.remove(0);
@@ -46,48 +48,70 @@ impl Hidden {
     }
 
     /// These values and `more` besides.
-    pub(crate) fn with(&self, more: &[Kept]) -> Self {
+    pub(crate) fn with(&self, more: &[Secret<String>]) -> Self {
         let mut with = self.clone();
-        for each in more {
-            for kept in forms(each.value.expose(), &each.origin) {
-                if !with.values.contains(&kept) {
-                    with.values.push(kept);
-                }
-            }
+        for value in more.iter().flat_map(|value| forms(value.expose())) {
+            with.values.push(Kept { value, once: false });
         }
         with
     }
 
-    /// The sites whose password or code `text` holds.
-    pub(crate) fn found_in(&self, text: &str) -> Vec<String> {
-        let mut origins: Vec<String> = Vec::new();
-        for kept in &self.values {
-            if found(text, kept.value.expose()) && !origins.contains(&kept.origin) {
-                origins.push(kept.origin.clone());
-            }
-        }
-        origins
+    /// Forgets the codes that work once.
+    pub(crate) fn spend_codes(&mut self) {
+        self.values.retain(|kept| !kept.once);
     }
 
-    /// The sites whose password or code the address `url` holds, read as typed, as escaped, and
-    /// as a form puts it in a query.
-    pub(crate) fn found_in_address(&self, url: &str) -> Vec<String> {
-        let mut origins = self.found_in(url);
-        let Ok(parsed) = Url::parse(url) else {
-            return origins;
-        };
-        for (key, value) in parsed.query_pairs() {
-            for origin in self.found_in(&key).into_iter().chain(self.found_in(&value)) {
-                if !origins.contains(&origin) {
-                    origins.push(origin);
-                }
+    /// Whether `text` holds a password or code.
+    pub(crate) fn holds(&self, text: &str) -> bool {
+        self.values
+            .iter()
+            .any(|kept| found(text, kept.value.expose()).next().is_some())
+    }
+
+    /// `text` with every password and code in it taken out.
+    pub(crate) fn masked(&self, text: &str) -> String {
+        let mut at: Vec<Range<usize>> = self
+            .values
+            .iter()
+            .flat_map(|kept| found(text, kept.value.expose()))
+            .collect();
+        at.sort_by_key(|range| range.start);
+        let mut out = String::with_capacity(text.len());
+        let mut done = 0;
+        for range in at {
+            if range.start >= done {
+                out.push_str(&text[done..range.start]);
+                out.push_str(MASK);
             }
+            done = done.max(range.end);
         }
-        origins
+        out.push_str(&text[done..]);
+        out
+    }
+
+    /// Whether the address `url` holds a password, read as typed, as escaped, and as a form puts
+    /// it in a query. A short one counts only as the whole of a query's value, and a code that
+    /// works once never does, since sites put those in addresses to check them.
+    pub(crate) fn in_address(&self, url: &str) -> bool {
+        let query: Vec<String> = Url::parse(url)
+            .map(|url| {
+                url.query_pairs()
+                    .flat_map(|(key, value)| [key.into_owned(), value.into_owned()])
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.values.iter().filter(|kept| !kept.once).any(|kept| {
+            let value = kept.value.expose().as_str();
+            if is_short(value) {
+                query.iter().any(|part| part == value)
+            } else {
+                url.contains(value) || query.iter().any(|part| part.contains(value))
+            }
+        })
     }
 }
 
-fn forms(value: &str, origin: &str) -> Vec<Kept> {
+fn forms(value: &str) -> Vec<Secret<String>> {
     let value = value.trim();
     if value.is_empty() {
         return Vec::new();
@@ -97,24 +121,23 @@ fn forms(value: &str, origin: &str) -> Vec<Kept> {
     if escaped != value {
         forms.push(escaped);
     }
-    forms
-        .into_iter()
-        .map(|value| Kept {
-            value: Secret::new(value),
-            origin: origin.to_owned(),
-        })
-        .collect()
+    forms.into_iter().map(Secret::new).collect()
 }
 
-fn found(text: &str, value: &str) -> bool {
-    if value.chars().count() >= SHORTEST_ALONE {
-        return text.contains(value);
-    }
-    text.match_indices(value).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + value.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-    })
+fn is_short(value: &str) -> bool {
+    value.chars().count() < SHORTEST_ANYWHERE
+}
+
+fn found<'a>(text: &'a str, value: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    let short = is_short(value);
+    let part_of_a_word = |c: char| c.is_ascii_alphanumeric();
+    text.match_indices(value)
+        .map(|(at, _)| at..at + value.len())
+        .filter(move |range| {
+            !short
+                || !text[..range.start].ends_with(part_of_a_word)
+                    && !text[range.end..].starts_with(part_of_a_word)
+        })
 }
 
 fn escaped(value: &str) -> String {

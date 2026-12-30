@@ -8,6 +8,7 @@ use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
+use dotori_mcp::card::starts_trusted;
 use dotori_mcp::routine::Opened;
 use dotori_secret::Secret;
 use serde::Deserialize;
@@ -144,6 +145,7 @@ pub(crate) fn keep_login(
         vault: Arc::clone(vault),
     };
     accounts.room(&origin)?;
+    let trusted = starts_trusted(Some(id), &accounts.find(&origin)?);
     let labels = &words().chat;
     accounts.keep(&Account {
         site: name.to_owned(),
@@ -152,7 +154,7 @@ pub(crate) fn keep_login(
         id: Some(id.to_owned()),
         password_label: String::from(labels.login_secret),
         password: Secret::new(password.to_owned()),
-        trusted: false,
+        trusted,
         page: None,
         kept_ms: now_ms(),
     })?;

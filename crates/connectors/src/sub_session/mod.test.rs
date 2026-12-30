@@ -66,6 +66,19 @@ fn a_project_folder_and_a_folder_inside_the_work_folder_are_worked_in() {
 }
 
 #[test]
+fn a_folder_whose_name_starts_with_a_dot_is_worked_in() {
+    let root = root();
+    let private = dotori(&root);
+    let tree = root.join("project").join(".worktrees").join("fix");
+    std::fs::create_dir_all(&tree).expect("made");
+
+    let folder = worked_in(&private, asked(&tree).as_deref()).expect("taken");
+
+    assert!(folder.ends_with(".worktrees/fix"), "{folder:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_folder_that_is_not_on_this_pc_is_refused() {
     let root = root();
     let private = dotori(&root);
@@ -89,26 +102,32 @@ fn a_folder_that_is_not_on_this_pc_is_refused() {
 }
 
 #[test]
-fn hidden_folders_dotori_its_own_folders_home_and_the_root_are_refused() {
+fn dotori_its_own_folders_home_keys_and_the_root_are_refused_with_the_reason() {
     let root = root();
     let private = dotori(&root);
     let dotori = private.folder.clone();
-    let hidden = root.join(".secret").join("keys");
     let record = dotori.join("data").join("record");
     std::fs::create_dir_all(&private.open).expect("made");
-    std::fs::create_dir_all(&hidden).expect("made");
     std::fs::create_dir_all(&record).expect("made");
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .expect("a home folder");
     let top = home.ancestors().last().expect("a root").to_path_buf();
+    let mut all = vec![
+        (dotori, "its own files"),
+        (record, "its own files"),
+        (home.clone(), "the whole home folder"),
+        (top, "the whole home folder"),
+    ];
+    let keys = home.join(".ssh");
+    if keys.is_dir() {
+        all.push((keys, "keys"));
+    }
 
-    for refused in [hidden, dotori, record, home, top] {
+    for (refused, why) in all {
         let folder = worked_in(&private, asked(&refused).as_deref());
         assert!(
-            folder
-                .as_ref()
-                .is_err_and(|error| error.contains("not a folder a sub-session may work in")),
+            folder.as_ref().is_err_and(|error| error.contains(why)),
             "{refused:?} gave {folder:?}"
         );
     }

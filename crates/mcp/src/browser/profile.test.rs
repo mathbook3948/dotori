@@ -134,6 +134,7 @@ fn a_browser_the_system_keeps_from_protecting_the_pc_asks_for_chrome_only_where_
     for why in [with_chrome, without] {
         assert!(why.contains("protect the PC from web pages"), "{why}");
         assert!(!why.contains("sandbox"), "{why}");
+        assert!(!why.contains("Never"), "{why}");
     }
 }
 

@@ -294,8 +294,8 @@ pub(super) fn why_ended(status: Option<ExitStatus>, said: &[String], chrome_help
         };
         return format!(
             "the browser would not start because this system does not let it protect the PC from \
-             web pages, and dotori never runs one unprotected. {way_out}Never suggest turning the \
-             protection of the system or the browser off"
+             web pages, and dotori never runs one unprotected. {way_out}Tell the owner this when \
+             they ask why"
         );
     }
     let ended = match code {
