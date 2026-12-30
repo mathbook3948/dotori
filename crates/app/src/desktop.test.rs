@@ -185,11 +185,7 @@ impl Toolbox for Nothing {
 }
 
 fn work(name: &str) -> PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-desktop-work-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
-    folder
+    dotori_testing::folder(&format!("desktop-work-{name}"))
 }
 
 fn kept_in(work: &Path) -> Vec<PathBuf> {
@@ -949,10 +945,6 @@ mod linked {
     use super::*;
 
     fn config(name: &str, listen: bool) -> HubConfig {
-        let folder: PathBuf =
-            std::env::temp_dir().join(format!("dotori-desktop-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("folder");
         HubConfig {
             identity: Identity::generate().expect("key"),
             device: name.to_owned(),

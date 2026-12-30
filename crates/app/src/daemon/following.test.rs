@@ -1,4 +1,3 @@
-use std::fs;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -10,9 +9,7 @@ use super::super::Following;
 use super::*;
 
 fn home_with_settings(name: &str, settings: Value) -> Home {
-    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder(name);
     let home = Home { root };
     kept_at(&home.settings(), settings);
     home
@@ -44,7 +41,6 @@ async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away()
         .await
         .expect("listening again");
     assert_eq!(hub.listening(), Some(bound));
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[tokio::test]
@@ -75,7 +71,6 @@ async fn the_address_given_to_the_others_is_found_again_without_a_change_in_the_
         "a PC the others may not reach gives no address"
     );
     drop(following);
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[tokio::test]
@@ -117,5 +112,4 @@ async fn a_renamed_redressed_or_relanguaged_assistant_is_told_to_the_other_devic
         }
     );
     drop(following);
-    let _ = fs::remove_dir_all(&home.root);
 }

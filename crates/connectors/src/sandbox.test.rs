@@ -43,10 +43,7 @@ struct Probe {
 
 impl Probe {
     fn new(name: &str) -> Self {
-        let base =
-            std::env::temp_dir().join(format!("dotori-sandbox-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).expect("made");
+        let base = dotori_testing::folder(&format!("sandbox-{name}"));
         let base = base.canonicalize().expect("real");
         let dotori = base.join("dotori");
         let work = dotori.join("work");
@@ -142,12 +139,6 @@ impl Probe {
             })
             .await
             .map_or_else(|error| error.detail, |output| output.text)
-    }
-}
-
-impl Drop for Probe {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.base);
     }
 }
 
@@ -366,8 +357,7 @@ async fn a_sandboxed_command_sees_none_of_dotori_s_processes_and_ends_with_its_t
 
 #[test]
 fn bubblewrap_hides_the_credentials_and_opens_again_what_holds_none() {
-    let base = std::env::temp_dir().join(format!("dotori-sandbox-hides-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    let base = dotori_testing::place("sandbox-hides");
     let home = base.join("home");
     let dotori = base.join("dotori");
     std::fs::create_dir_all(home.join(".ssh")).expect("made");
@@ -428,7 +418,6 @@ fn bubblewrap_hides_the_credentials_and_opens_again_what_holds_none() {
     ));
     assert!(pair("--bind", &real(&account), &real(&account)));
     assert_eq!(args.last().map(String::as_str), Some("/usr/bin/claude"));
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 fn bash(command: Option<std::process::Command>, line: &str) -> String {

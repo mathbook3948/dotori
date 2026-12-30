@@ -1,7 +1,7 @@
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()))
+    dotori_testing::place(name)
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
@@ -144,7 +144,6 @@ async fn a_damaged_model_file_is_removed_so_the_next_prepare_downloads_it_again(
         .expect_err("damaged");
     assert!(refused.detail.contains("damaged"), "{}", refused.detail);
     assert!(!local.ready());
-    let _ = std::fs::remove_dir_all(&models);
 }
 
 #[test]

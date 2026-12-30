@@ -1,5 +1,53 @@
 //! Helpers the other crates' tests share.
 
+use std::cell::RefCell;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static PLACES: RefCell<Places> = const { RefCell::new(Places(Vec::new())) };
+}
+
+struct Places(Vec<PathBuf>);
+
+impl Drop for Places {
+    fn drop(&mut self) {
+        for place in &self.0 {
+            cleared(place);
+        }
+    }
+}
+
+fn cleared(place: &Path) {
+    let _ = std::fs::remove_dir_all(place).or_else(|_| std::fs::remove_file(place));
+}
+
+/// A new, empty folder for the test that calls this. It is deleted when the thread of that test
+/// ends, also after a failure, so call it on that thread and leave the cleanup to it.
+///
+/// # Panics
+///
+/// When the folder cannot be made.
+pub fn folder(name: &str) -> PathBuf {
+    let folder = place(name);
+    std::fs::create_dir_all(&folder).expect("a folder for the test is made");
+    folder
+}
+
+/// A path like the one of [`folder`] with nothing there yet, for a test that has a file or a
+/// folder made at it. What a killed run with the same process id left there is deleted.
+pub fn place(name: &str) -> PathBuf {
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let place = std::env::temp_dir().join(format!("dotori-{name}-{}-{n}", std::process::id()));
+    cleared(&place);
+    PLACES.with_borrow_mut(|places| places.0.push(place.clone()));
+    place
+}
+
 /// Writes `script` to `path` as a program a test runs.
 ///
 /// On Unix a child process writes the file and marks it executable, so this process never holds
@@ -11,7 +59,7 @@
 /// # Panics
 ///
 /// When the file cannot be written.
-pub fn program(path: &std::path::Path, script: &str) {
+pub fn program(path: &Path, script: &str) {
     #[cfg(unix)]
     {
         use std::io::Write;

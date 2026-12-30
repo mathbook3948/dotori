@@ -1,17 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-skills-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("a folder");
-    folder
+    dotori_testing::folder("skills")
 }
 
 fn main(name: &str, extra: &str) -> String {

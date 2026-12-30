@@ -1,6 +1,3 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -15,8 +12,6 @@ use dotori_secret::Secret;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 const FAST: Pace = Pace {
     renew: Duration::from_millis(250),
     ttl: Duration::from_millis(2_500),
@@ -28,12 +23,6 @@ struct Pc {
     store: PcStore,
     sent: i64,
     _root: std::path::PathBuf,
-}
-
-impl Drop for Pc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self._root);
-    }
 }
 
 fn hub_config(name: &str, listen: bool) -> HubConfig {
@@ -48,11 +37,7 @@ fn hub_config(name: &str, listen: bool) -> HubConfig {
 }
 
 async fn start_pc(name: &str, config: HubConfig, bound: usize) -> Pc {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root =
-        std::env::temp_dir().join(format!("dotori-logins-{name}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("home");
+    let root = dotori_testing::folder(&format!("logins-{name}"));
     let store = PcStore::new(&Home { root: root.clone() });
     let (hub, mut heard) = Hub::start(config).await.expect("started");
     let own = hub.own().to_owned();

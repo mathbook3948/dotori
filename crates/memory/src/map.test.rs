@@ -5,13 +5,7 @@ use super::super::tests::config;
 use super::super::tests::memory;
 use super::super::tests::record;
 use super::*;
-
-fn named(kind: &str, name: &str) -> EntityName {
-    EntityName {
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-    }
-}
+use crate::tests::named;
 
 fn fact(text: &str, about: &[EntityName], mentions: &[EntityName], evidence: &str) -> NewFact {
     NewFact {

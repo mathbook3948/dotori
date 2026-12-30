@@ -1,17 +1,9 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use serde_json::json;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn scratch() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("dotori-chrome-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    dotori_testing::place("chrome")
 }
 
 fn list() -> Value {
@@ -119,5 +111,4 @@ async fn the_latest_stable_build_downloads_checks_out_and_runs() {
         .expect("ran");
     let shown = String::from_utf8_lossy(&version.stdout);
     assert!(shown.contains("Chrome for Testing"), "{shown}");
-    let _ = std::fs::remove_dir_all(&folder);
 }

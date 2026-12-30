@@ -126,7 +126,7 @@ fn judged_cards(verdict: &'static str) -> (CardAnswers, Arc<Judging>) {
         "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
-    let folder = std::env::temp_dir().join(format!("dotori-cards-{}", uuid::Uuid::now_v7()));
+    let folder = dotori_testing::place("cards");
     let topics = Topics::new(folder.join("topics.sqlite3"));
     let judge = Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,

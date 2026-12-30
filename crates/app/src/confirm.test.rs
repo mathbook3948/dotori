@@ -125,7 +125,7 @@ fn a_routine_s_check_never_runs_a_judged_call() {
 }
 
 fn forms(app: &Arc<AppChannel>) -> Arc<Forms> {
-    let folder = std::env::temp_dir().join(format!("dotori-confirm-forms-{}", std::process::id()));
+    let folder = dotori_testing::place("confirm-forms");
     Arc::new(Forms::new(
         Arc::clone(app),
         Arc::new(crate::vault::Vault::without_keychain(&folder)),

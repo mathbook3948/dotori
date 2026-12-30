@@ -1,26 +1,12 @@
-use dotori_memory::FactSource;
-
+use super::super::tests::found;
 use super::*;
-
-fn fact(id: &str, text: &str, about: &[&str]) -> FoundFact {
-    FoundFact {
-        id: id.to_owned(),
-        text: text.to_owned(),
-        valid_from_ms: 0,
-        valid_to_ms: None,
-        source: FactSource::Extracted,
-        created_ms: 0,
-        about: about.iter().map(|name| (*name).to_owned()).collect(),
-        evidence: Vec::new(),
-    }
-}
 
 #[test]
 fn a_fact_left_out_or_given_too_few_messages_waits() {
     let waiting = [
-        fact("a", "춘천에 산다", &["춘천"]),
-        fact("b", "우유를 못 마신다", &[]),
-        fact("c", "거실에 화분이 셋 있다", &["화분"]),
+        found("a", "춘천에 산다", &["춘천"]),
+        found("b", "우유를 못 마신다", &[]),
+        found("c", "거실에 화분이 셋 있다", &["화분"]),
     ];
     let answer = json!({
         "facts": [
@@ -40,7 +26,7 @@ fn a_fact_left_out_or_given_too_few_messages_waits() {
 
 #[test]
 fn an_answer_that_does_not_read_or_writes_nothing_failed() {
-    let waiting = [fact("a", "춘천에 산다", &[])];
+    let waiting = [found("a", "춘천에 산다", &[])];
 
     assert!(decide("{}", &waiting).is_err());
     assert!(decide(r#"{"facts":[]}"#, &waiting).is_err());
@@ -53,7 +39,7 @@ fn the_model_is_told_the_language_and_how_many_and_sees_each_fact() {
     assert!(told.contains(&format!("{CUES} messages")) && told.contains("Write in Korean"));
     assert!(!told.contains('{'));
     assert_eq!(
-        facts_input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]),
+        facts_input(&[found("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]),
         "<facts>\n<fact id=\"f1\" about=\"회사 프린터\">3층 &lt;프린터&gt;를 쓴다</fact>\n</facts>"
     );
 }

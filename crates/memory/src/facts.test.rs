@@ -12,21 +12,15 @@ use super::super::tests::rows;
 use super::*;
 use crate::Embedding;
 use crate::EmbeddingConfig;
-
-fn entity(kind: &str, name: &str) -> EntityName {
-    EntityName {
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-    }
-}
+use crate::tests::named;
 
 fn fact(text: &str, from: i64, evidence: &[&str]) -> NewFact {
     NewFact {
         text: text.to_owned(),
         valid_from_ms: from,
         source: FactSource::Told,
-        about: vec![entity("person", "민지")],
-        mentions: vec![entity("place", "부산")],
+        about: vec![named("person", "민지")],
+        mentions: vec![named("place", "부산")],
         evidence: evidence.iter().map(|id| (*id).to_owned()).collect(),
         style: 0,
     }
@@ -250,7 +244,7 @@ async fn the_same_fact_again_rests_on_the_new_record_and_keeps_its_number() {
 
     let again = memory
         .add_fact(NewFact {
-            about: vec![entity("person", "민지"), entity("person", "지수")],
+            about: vec![named("person", "민지"), named("person", "지수")],
             ..fact("민지는 서울에 산다", 2_000, &["r0001", "r0002"])
         })
         .await
@@ -298,7 +292,7 @@ async fn erasing_a_fact_keeps_its_records_and_the_fact_it_ended() {
     let memory = memory(config);
     let old = memory
         .add_fact(NewFact {
-            mentions: vec![entity("place", "서울")],
+            mentions: vec![named("place", "서울")],
             ..fact("민지는 서울에 산다", 1_000, &["r0001"])
         })
         .await
@@ -341,7 +335,7 @@ async fn erasing_records_erases_the_facts_that_rest_on_them_alone() {
     let memory = memory(config.clone());
     let alone = memory
         .add_fact(NewFact {
-            about: vec![entity("thing", "카드 번호")],
+            about: vec![named("thing", "카드 번호")],
             mentions: Vec::new(),
             ..fact("민지의 카드 번호는 1234다", 1, &["r0001"])
         })

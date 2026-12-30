@@ -2,18 +2,16 @@ use super::*;
 use crate::home::Home;
 use dotori_mcp::relay::Trouble;
 
-fn store(name: &str) -> (Home, PcStore) {
+fn store(name: &str) -> PcStore {
     let home = Home {
-        root: std::env::temp_dir().join(format!("dotori-states-{name}-{}", std::process::id())),
+        root: dotori_testing::place(&format!("states-{name}")),
     };
-    let _ = std::fs::remove_dir_all(&home.root);
-    let store = PcStore::new(&home);
-    (home, store)
+    PcStore::new(&home)
 }
 
 #[test]
 fn what_each_relayer_keeps_is_read_back_together() {
-    let (home, store) = store("both");
+    let store = store("both");
     write(
         &store,
         Relayer::McpServer,
@@ -55,12 +53,11 @@ fn what_each_relayer_keeps_is_read_back_together() {
         after.contains_key("github"),
         "the other relayer's states stay"
     );
-    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[tokio::test]
 async fn the_states_are_kept_again_when_they_change_without_a_write_by_the_caller() {
-    let (home, store) = store("follow");
+    let store = store("follow");
     let mut set = dotori_mcp::relay::RelaySet::default();
     let _follower = follow(store.clone(), Relayer::McpServer, set.watch());
 
@@ -84,5 +81,4 @@ async fn the_states_are_kept_again_when_they_change_without_a_write_by_the_calle
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert!(matches!(read_back.get("ghost"), Some(State::Failed(_))));
-    let _ = std::fs::remove_dir_all(&home.root);
 }
