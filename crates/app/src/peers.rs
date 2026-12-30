@@ -4,9 +4,12 @@
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::peer::hub::Door;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
@@ -29,10 +32,42 @@ const DEFAULT_PORT: u16 = if cfg!(debug_assertions) {
     PORT
 };
 
-/// Where this PC listens for the others: nowhere unless the settings let them, else every
-/// address at its port.
-pub(crate) fn listen(settings: &Settings) -> Option<SocketAddr> {
-    settings.reachable()?;
+const PAGE: &str = "web";
+
+/// What this PC's port lets in: the other PCs and browsers, each only while the settings let
+/// them. A build that carries no page lets no browser in. A package carries it in the folder
+/// `web`: beside the program in the Windows install and the Linux archive, in the bundle's
+/// resources on macOS, and in `share/dotori` when a Linux package put the program in a `bin`
+/// folder.
+pub(crate) fn door(settings: &Settings) -> Door {
+    Door {
+        lines: settings.reachable().is_some(),
+        page: settings
+            .opens_to_browsers()
+            .then(|| dotori_native::own_program().ok())
+            .flatten()
+            .and_then(|program| page_beside(&program)),
+    }
+}
+
+fn page_beside(program: &Path) -> Option<PathBuf> {
+    let folder = program.parent()?;
+    let up = folder.parent();
+    [
+        Some(folder.join(PAGE)),
+        up.map(|up| up.join("Resources").join(PAGE)),
+        up.map(|up| up.join("share").join("dotori").join(PAGE)),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|page| page.join("index.html").is_file())
+}
+
+/// Where this PC listens: nowhere while `door` lets nothing in, else every address at its port.
+pub(crate) fn listen(door: &Door) -> Option<SocketAddr> {
+    if !door.lines && door.page.is_none() {
+        return None;
+    }
     Some(SocketAddr::from(([0, 0, 0, 0], port())))
 }
 
@@ -92,7 +127,7 @@ pub(crate) fn config(home: &Home, settings: &Settings) -> Result<HubConfig, Stri
         device: store.device()?,
         name: name(settings),
         address: advertised(settings),
-        listen: listen(settings),
+        listen: listen(&door(settings)),
         keep: Arc::new(store),
     })
 }
@@ -168,7 +203,7 @@ pub(crate) async fn start(
     settings: &Settings,
     links: &Handle,
 ) -> Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)> {
-    start_at(home, settings, links, listen(settings))
+    start_at(home, settings, links, listen(&door(settings)))
         .await
         .inspect_err(|error| eprintln!("dotori: this PC runs alone: {error}"))
         .ok()
@@ -193,8 +228,9 @@ async fn start_at(
         listen: address,
         ..config(home, settings)?
     };
+    let door = door(settings);
     links
-        .spawn(async move { Hub::start_with_listener(config, listener) })
+        .spawn(async move { Hub::start_with_listener(config, door, listener) })
         .await
         .map_err(|error| error.to_string())?
 }

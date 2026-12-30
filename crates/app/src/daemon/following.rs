@@ -91,7 +91,10 @@ async fn listen_when_asked(hub: &Arc<Hub>, settings: Result<Settings, String>) {
     let listened = match settings {
         Ok(settings) => {
             hub.set_address(peers::advertised(&settings));
-            listen_at(hub, peers::listen(&settings)).await
+            let door = peers::door(&settings);
+            let wanted = peers::listen(&door);
+            hub.set_door(door);
+            listen_at(hub, wanted).await
         }
         Err(error) => Err(error),
     };

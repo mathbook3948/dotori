@@ -92,17 +92,20 @@ async fn neither_pc_holds_a_short_message_back_to_send_it_with_the_next() {
     let b = Identity::generate().expect("b");
     let (ha, hb) = (hello("a"), hello("b"));
     let (dialed, answered) = pair().await;
+    let watched = [&dialed, &answered]
+        .map(|stream| socket2::SockRef::from(stream).try_clone().expect("cloned"));
     let (b_key, a_key) = (b.public, a.public);
 
     let (dial, answer) = tokio::join!(
         dial(dialed, &a, &b_key, Start::Link, &ha),
         answer(answered, &b, |key, _| only(*key == a_key), || None, &hb),
     );
-    let dial = dial.expect("dialed");
-    let (answer, _) = answer.expect("answered");
+    dial.expect("dialed");
+    answer.expect("answered");
 
-    assert!(dial.write.as_ref().nodelay().expect("read"));
-    assert!(answer.write.as_ref().nodelay().expect("read"));
+    for socket in watched {
+        assert!(socket.tcp_nodelay().expect("read"));
+    }
 }
 
 fn only(admitted: bool) -> Admit {
@@ -266,7 +269,10 @@ fn a_message_longer_than_a_line_carries_is_not_encoded() {
 }
 
 async fn answer_as_another_version(stream: TcpStream, identity: &Identity, protocol: u32) {
-    let (mut read, mut write) = stream.into_split();
+    let Ends {
+        mut read,
+        mut write,
+    } = stream.into();
     let mut kind = [0u8];
     read.read_exact(&mut kind).await.expect("kind");
     let mut handshake = builder(Start::Link, identity, None)
@@ -287,7 +293,10 @@ async fn answer_as_another_version(stream: TcpStream, identity: &Identity, proto
 }
 
 async fn dial_as_another_version(stream: TcpStream, identity: &Identity, key: &[u8; KEY]) -> Hello {
-    let (mut read, mut write) = stream.into_split();
+    let Ends {
+        mut read,
+        mut write,
+    } = stream.into();
     let mut handshake = builder(Start::Link, identity, None)
         .expect("builder")
         .remote_public_key(key)

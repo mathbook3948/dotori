@@ -66,6 +66,9 @@ impl Window {
     /// Takes bytes from the PC, cut anywhere, and gives the lines they complete. A line this
     /// build does not know is passed over. After an error the line is over.
     pub fn hear(&mut self, bytes: &[u8]) -> Result<Vec<ToWindow>, Refused> {
+        if matches!(self.stage, Stage::Over) {
+            return Err(Refused::from("the line is over"));
+        }
         self.frames.add(bytes);
         let mut heard = Vec::new();
         while let Some(frame) = self.frames.next() {

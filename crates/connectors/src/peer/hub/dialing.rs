@@ -21,6 +21,7 @@ use dotori_link::hex;
 use dotori_link::unhex;
 use dotori_link::wire;
 use dotori_link::wire::Admit;
+use dotori_link::wire::Ends;
 use dotori_link::wire::Line;
 use dotori_link::wire::Refused;
 use dotori_link::wire::Start;
@@ -28,6 +29,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
 use tokio::time;
@@ -58,34 +60,65 @@ const BOOK_EVERY: u32 = 10;
 pub(crate) const BOOK_READ: Duration = DIAL_TICK.saturating_mul(BOOK_EVERY);
 pub(super) const GREETING: usize = 16;
 pub(super) const GREETING_FROM_ONE: usize = 4;
+const ARRIVING: usize = 64;
+const ARRIVING_FROM_ONE: usize = 16;
+const FIRST_BYTE_WAIT: Duration = Duration::from_secs(3);
 
-struct Source {
-    opening: Arc<Mutex<HashMap<IpAddr, usize>>>,
+/// What opened a line: dotori itself, or a page in a browser.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Caller {
+    App,
+    Page,
+}
+
+/// How many may be let in at once, in all and from one address.
+#[derive(Debug)]
+pub(super) struct Doorway {
+    places: Arc<Semaphore>,
+    from_one: usize,
+    inside: Arc<Mutex<HashMap<IpAddr, usize>>>,
+}
+
+/// A place inside a [`Doorway`], given back when dropped.
+#[derive(Debug)]
+pub(super) struct Turn {
+    _place: OwnedSemaphorePermit,
+    inside: Arc<Mutex<HashMap<IpAddr, usize>>>,
     from: IpAddr,
 }
 
-impl Source {
-    fn take(opening: &Arc<Mutex<HashMap<IpAddr, usize>>>, from: IpAddr) -> Option<Self> {
-        let mut counts = opening.lock().expect("unpoisoned");
-        let count = counts.entry(from).or_default();
-        if *count >= GREETING_FROM_ONE {
+impl Doorway {
+    pub(super) fn new(places: usize, from_one: usize) -> Self {
+        Self {
+            places: Arc::new(Semaphore::new(places)),
+            from_one,
+            inside: Arc::default(),
+        }
+    }
+
+    pub(super) fn enter(&self, from: IpAddr) -> Option<Turn> {
+        let mut inside = self.inside.lock().expect("unpoisoned");
+        let count = inside.get(&from).copied().unwrap_or_default();
+        if count >= self.from_one {
             return None;
         }
-        *count += 1;
-        Some(Self {
-            opening: Arc::clone(opening),
+        let place = Arc::clone(&self.places).try_acquire_owned().ok()?;
+        inside.insert(from, count + 1);
+        Some(Turn {
+            _place: place,
+            inside: Arc::clone(&self.inside),
             from,
         })
     }
 }
 
-impl Drop for Source {
+impl Drop for Turn {
     fn drop(&mut self) {
-        let mut counts = self.opening.lock().expect("unpoisoned");
-        if let Some(count) = counts.get_mut(&self.from) {
+        let mut inside = self.inside.lock().expect("unpoisoned");
+        if let Some(count) = inside.get_mut(&self.from) {
             *count -= 1;
             if *count == 0 {
-                counts.remove(&self.from);
+                inside.remove(&self.from);
             }
         }
     }
@@ -161,83 +194,109 @@ impl Hub {
     }
 
     async fn listen(self: Arc<Self>, listener: TcpListener) {
-        let greeting = Arc::new(Semaphore::new(GREETING));
-        let opening: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
+        let arriving = Doorway::new(ARRIVING, ARRIVING_FROM_ONE);
         loop {
             let Ok((stream, from)) = listener.accept().await else {
                 time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            let Some(source) = Source::take(&opening, from.ip()) else {
-                drop(stream);
+            let door = self.door.borrow().clone();
+            let from = from.ip();
+            if door.page.is_none() {
+                if door.lines {
+                    self.greet_a_line(stream, from);
+                }
                 continue;
-            };
-            let Ok(turn) = Arc::clone(&greeting).try_acquire_owned() else {
-                drop(stream);
+            }
+            let Some(turn) = arriving.enter(from) else {
                 continue;
             };
             let hub = Arc::clone(&self);
             tokio::spawn(async move {
-                let reading = Arc::clone(&hub);
-                let book = tokio::task::spawn_blocking(move || reading.book())
-                    .await
-                    .unwrap_or_else(|_| hub.known());
-                let took = AtomicBool::new(false);
-                let admit = |key: &[u8; KEY], start: &Start| match start {
-                    Start::Link if book.find(&hex(key)).is_some() => Admit::Yes,
-                    Start::Link if book.removed.contains(&hex(key)) => Admit::Removed,
-                    Start::Link => Admit::No,
-                    Start::Join(_) => {
-                        if book.removed.contains(&hex(key))
-                            || hub.joining.swap(true, Ordering::SeqCst)
-                        {
-                            return Admit::No;
-                        }
-                        took.store(true, Ordering::SeqCst);
-                        Admit::Yes
-                    }
-                };
-                let answered = wire::answer(
-                    stream,
-                    &hub.config.identity,
-                    admit,
-                    || {
-                        hub.config
-                            .keep
-                            .invite()
-                            .and_then(|invite| invite.open(now()))
-                    },
-                    &hub.hello(),
-                )
-                .await;
+                let mut first = [0u8];
+                let peeked = time::timeout(FIRST_BYTE_WAIT, stream.peek(&mut first)).await;
                 drop(turn);
-                drop(source);
-                if let Ok((line, Start::Join(_))) = &answered {
-                    Arc::clone(&hub).welcome(line).await;
-                }
-                if took.load(Ordering::SeqCst) {
-                    hub.joining.store(false, Ordering::SeqCst);
-                }
-                match answered {
-                    Ok((_, Start::Join(_))) => {}
-                    Ok((line, Start::Link))
-                        if book
-                            .find(&hex(&line.public_key))
-                            .is_some_and(|peer| peer.window != line.hello.window) => {}
-                    Ok((line, Start::Link)) if line.hello.window => hub.open_window(line),
-                    Ok((line, Start::Link)) => {
-                        let dialer = line.public_key;
-                        hub.take(line, dialer).await;
-                    }
-                    Err(Refused::OtherVersion { public_key, .. }) => {
-                        let key = hex(&public_key);
-                        if book.find(&key).is_some() {
-                            hub.mark(&key, LinkState::OtherVersion, None);
+                match peeked {
+                    Ok(Ok(1)) if wire::opens_a_line(first[0]) => {
+                        if door.lines {
+                            hub.greet_a_line(stream, from);
                         }
                     }
-                    Err(Refused::Removed | Refused::Failed(_)) => {}
+                    Ok(Ok(1)) => hub.serve_page(stream, from).await,
+                    _ => {}
                 }
             });
+        }
+    }
+
+    fn greet_a_line(self: &Arc<Self>, stream: TcpStream, from: IpAddr) {
+        if let Some(turn) = self.greeting.enter(from) {
+            tokio::spawn(Arc::clone(self).greet(stream.into(), Caller::App, turn));
+        }
+    }
+
+    pub(super) async fn greet(self: Arc<Self>, ends: Ends, from: Caller, turn: Turn) {
+        let reading = Arc::clone(&self);
+        let book = tokio::task::spawn_blocking(move || reading.book())
+            .await
+            .unwrap_or_else(|_| self.known());
+        let took = AtomicBool::new(false);
+        let admit = |key: &[u8; KEY], start: &Start| match start {
+            Start::Link if book.find(&hex(key)).is_some() => Admit::Yes,
+            Start::Link if book.removed.contains(&hex(key)) => Admit::Removed,
+            Start::Link => Admit::No,
+            Start::Join(_) => {
+                if book.removed.contains(&hex(key)) || self.joining.swap(true, Ordering::SeqCst) {
+                    return Admit::No;
+                }
+                took.store(true, Ordering::SeqCst);
+                Admit::Yes
+            }
+        };
+        let answered = wire::answer(
+            ends,
+            &self.config.identity,
+            admit,
+            || {
+                self.config
+                    .keep
+                    .invite()
+                    .and_then(|invite| invite.open(now()))
+            },
+            &self.hello(),
+        )
+        .await;
+        drop(turn);
+        let answered = answered.and_then(|(line, start)| match from {
+            Caller::Page if !line.hello.window => {
+                Err(Refused::from("a page opens a line only as a window"))
+            }
+            Caller::Page | Caller::App => Ok((line, start)),
+        });
+        if let Ok((line, Start::Join(_))) = &answered {
+            Arc::clone(&self).welcome(line).await;
+        }
+        if took.load(Ordering::SeqCst) {
+            self.joining.store(false, Ordering::SeqCst);
+        }
+        match answered {
+            Ok((_, Start::Join(_))) => {}
+            Ok((line, Start::Link))
+                if book
+                    .find(&hex(&line.public_key))
+                    .is_some_and(|peer| peer.window != line.hello.window) => {}
+            Ok((line, Start::Link)) if line.hello.window => self.open_window(line),
+            Ok((line, Start::Link)) => {
+                let dialer = line.public_key;
+                self.take(line, dialer).await;
+            }
+            Err(Refused::OtherVersion { public_key, .. }) => {
+                let key = hex(&public_key);
+                if book.find(&key).is_some() {
+                    self.mark(&key, LinkState::OtherVersion, None);
+                }
+            }
+            Err(Refused::Removed | Refused::Failed(_)) => {}
         }
     }
 
