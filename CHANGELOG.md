@@ -4,6 +4,8 @@
 
 - Fewer unrelated facts come along with a message. A word you say all the time, such as "first" or "add", now counts for little when dotori looks for facts by the words they share.
 - Facts come to mind for long messages too, also on slow PCs. Finding them took longer the longer the message was, and on some PCs any message over about 200 characters got none. It is now several times faster, the most for long messages.
+- Each of your PCs now has a browser of its own, with the logins you made there. dotori opens a site on the PC that is logged in to it, or on the PC you name, so a site that only opens from your work PC works. The PC that had the browser keeps its logins, and the copies on your other PCs are cleared.
+- PCs on 0.1.15 to 0.1.17 stay linked. While one of them has the browser, dotori goes on using it for every site no updated PC knows, so update every PC to use the browser of each.
 - dotori opens a site inside your own network, such as a company wiki or a router at 192.168.0.1, once you gave it the address yourself. An inside address that only a web page or someone else gave still stays closed.
 - Login cards and vault logins work on sites that have no https, such as a router or an admin page. The card and the vault show their address with `http://`, and an account goes only into the exact address it was saved on: one saved on https is never filled in over http.
 - When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.

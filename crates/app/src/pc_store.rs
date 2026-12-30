@@ -32,6 +32,8 @@ pub(crate) use footprints::Stored;
 pub(crate) use moves::Moved;
 pub(crate) use moves::Mover;
 pub(crate) use seats::KeptSeat;
+pub(crate) use sites::On;
+pub(crate) use sites::Visited;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
@@ -100,7 +102,6 @@ CREATE TABLE IF NOT EXISTS connector_states (
     PRIMARY KEY (relay, name)
 );
 CREATE TABLE IF NOT EXISTS channel_states (kind TEXT PRIMARY KEY, state TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS logins (side TEXT PRIMARY KEY, made_ms INTEGER NOT NULL, sealed BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -119,6 +120,13 @@ CREATE TABLE IF NOT EXISTS footprints (
 );
 CREATE INDEX IF NOT EXISTS footprints_origin ON footprints (origin, seq);
 CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS site_browsers (
+    site TEXT NOT NULL,
+    pc TEXT NOT NULL,
+    opened_ms INTEGER NOT NULL,
+    logged_in_ms INTEGER,
+    PRIMARY KEY (site, pc)
+);
 CREATE TABLE IF NOT EXISTS window_places (
     window TEXT PRIMARY KEY,
     x REAL NOT NULL,
@@ -720,11 +728,11 @@ fn only_the_user(_: &Path) -> Result<(), String> {
 }
 
 mod footprints;
-mod logins;
 mod moves;
 mod peers;
 mod sealed;
 mod seats;
+mod sites;
 mod upgrade;
 
 #[cfg(test)]

@@ -114,10 +114,14 @@ impl PcStore {
         let check = check(key)?;
         self.with(|connection| {
             immediate(connection, |connection| {
-                connection.execute_batch("DELETE FROM sealed; DELETE FROM logins;")?;
+                connection.execute_batch("DELETE FROM sealed; DELETE FROM site_browsers;")?;
                 mark(connection, &check, id)
             })
         })
+    }
+
+    pub(super) fn sealed(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.with(|connection| sealed(connection, name))
     }
 
     /// The secret kept sealed under `name`, made with `make` and kept the first time.

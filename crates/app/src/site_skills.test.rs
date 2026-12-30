@@ -712,7 +712,7 @@ async fn follow_backs_off_after_a_failure_and_goes_on_when_the_model_works_again
         last_wait: Duration::from_secs(1),
     };
     let site = setup.site(&model);
-    let following = tokio::spawn(follow(site, || true, timing));
+    let following = tokio::spawn(follow(site, timing));
 
     time::sleep(Duration::from_millis(150)).await;
     assert_eq!(calls.load(Ordering::SeqCst), 1, "it waits after a failure");
@@ -726,23 +726,4 @@ async fn follow_backs_off_after_a_failure_and_goes_on_when_the_model_works_again
 
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(setup.skill("shop-example").is_some());
-}
-
-#[tokio::test]
-async fn follow_does_nothing_on_a_pc_that_does_not_hold_the_browser() {
-    let setup = Setup::new();
-    setup.fail_then_work(SHOP);
-    let model = Scripted::saying(write("Log in.", "Steps."));
-    let timing = Timing {
-        look: Duration::from_millis(10),
-        first_wait: Duration::from_millis(10),
-        last_wait: Duration::from_millis(10),
-    };
-    let following = tokio::spawn(follow(setup.site(&model), || false, timing));
-
-    time::sleep(Duration::from_millis(200)).await;
-    following.abort();
-
-    assert!(model.asked().is_empty());
-    assert_eq!(setup.unread(), 1);
 }

@@ -1,17 +1,12 @@
 use std::collections::HashSet;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-use bound::Bound;
-use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
-use dotori_secret::Secret;
 use fill::card_start;
 use fill::look;
 use fill::settled;
@@ -19,15 +14,11 @@ use install::Install;
 use install::fetch;
 use install::start;
 use launch::Running;
-use launch::take_logins;
 use page::Page;
-use serde::Deserialize;
-use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use tabs::OpenTab;
 use tokio::sync::Mutex;
-use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::sync::watch;
@@ -51,6 +42,7 @@ use crate::skills;
 use crate::trail::Footprint;
 use crate::trail::Trail;
 
+pub use copied::Copied;
 pub(crate) use install::Chosen;
 pub use install::INSTALL_CHROME;
 pub(crate) use install::Kind;
@@ -80,10 +72,10 @@ pub const ASK: &str = "ask_owner_in_browser";
 pub const FILL: &str = "ask_owner_to_fill";
 /// The tool that logs in with an account the vault keeps.
 pub const FILL_LOGIN: &str = "fill_login";
-/// The tool that puts files of the PC that holds the browser into the page, once the owner
+/// The tool that puts files of the PC whose browser has the page into it, once the owner
 /// allowed it.
 pub const UPLOAD: &str = "upload_files";
-/// Every browser tool, which run on the PC that holds the browser.
+/// Every browser tool.
 pub const TOOLS: [&str; 6] = [RUN, READ, ASK, FILL, FILL_LOGIN, UPLOAD];
 /// The browser tools that reach the owner in the chat window. Each waits for the owner there: for
 /// a card's answer, or for the browser handed back.
@@ -104,7 +96,6 @@ pub fn owner_wait(tool: &str) -> Duration {
 const CARD_WAIT: Duration = Duration::from_secs(240);
 const ASK_WAIT: Duration = Duration::from_secs(30 * 60);
 const PENDING_WAIT: Duration = Duration::from_secs(10 * 60);
-const LOGINS_EVERY: Duration = Duration::from_secs(60);
 const TAB_IDLE: Duration = Duration::from_secs(10 * 60);
 const MOST_TABS: usize = 6;
 
@@ -162,8 +153,8 @@ pub struct BrowserConfig {
     pub profiles: PathBuf,
     /// Variables the browser does not inherit from dotori, such as every secret.
     pub hidden_env: Vec<String>,
-    /// Where the browser's logins go out to the owner's other PCs, and where theirs come in.
-    pub logins: Option<Arc<dyn Logins>>,
+    /// Whether the logins here are a copy an older dotori took from another PC.
+    pub copied: Option<Arc<dyn Copied>>,
     /// Where the accounts the owner linked are kept.
     pub accounts: Option<Arc<dyn Accounts>>,
     /// What the owner named themselves, which opens a site inside their network. Without it none
@@ -176,47 +167,6 @@ pub struct BrowserConfig {
     /// The work folder, whose `downloads` folder takes what pages download. Without it the
     /// browser downloads nothing.
     pub work: Option<PathBuf>,
-}
-
-/// Where the browser's cookies are kept for the owner's other PCs: this browser's own copy, which
-/// goes out to them, and the newest copy another PC's browser had, which comes in. Only the user
-/// can read them.
-pub trait Logins: Send + Sync + std::fmt::Debug {
-    /// The copy this browser last kept.
-    fn ours(&self) -> Option<LoginCopy>;
-
-    /// Keeps `copy` as this browser's own.
-    fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String>;
-
-    /// Another PC's copy, when it is newer than this browser's own and than any taken in before.
-    fn newer(&self) -> Option<LoginCopy>;
-
-    /// Marks the copy made at `at` taken in, so it is not taken again.
-    fn taken(&self, at: i64) -> Result<(), String>;
-}
-
-/// A copy of a browser's cookies and when it was made, in milliseconds since the Unix epoch.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct LoginCopy {
-    pub at: i64,
-    pub cookies: Secret<Vec<Value>>,
-    /// The sites whose cookies are not in the copy, as their logins are bound to the PC that
-    /// made it. A browser that takes the copy keeps its own cookies for them.
-    #[serde(default)]
-    pub stayed: Vec<String>,
-}
-
-impl PartialEq for LoginCopy {
-    fn eq(&self, other: &Self) -> bool {
-        self.at == other.at
-            && self.cookies.expose() == other.cookies.expose()
-            && self.stayed == other.stayed
-    }
-}
-
-/// How many sites have logins bound to this PC's browser profile, read without starting a browser.
-pub fn bound_count(executable: Option<&Path>, downloads: &Path, profiles: &Path) -> usize {
-    bound::sites_in(&install::profile(executable, downloads, profiles)).len()
 }
 
 /// One browser shared by every browser tool. It starts on first use and starts again if it died.
@@ -242,10 +192,6 @@ pub struct Browser {
     card: std::sync::Mutex<Option<Waiting>>,
     next_card: AtomicU64,
     hidden: Arc<std::sync::Mutex<Hidden>>,
-    bound: Arc<Bound>,
-    sync_logins: Mutex<()>,
-    logins_dirty: Arc<Notify>,
-    logins_taken: AtomicU64,
     carried: std::sync::Mutex<Option<Carried>>,
     pending: Arc<std::sync::Mutex<Option<Pending>>>,
     news: std::sync::Mutex<Vec<String>>,
@@ -329,7 +275,6 @@ impl Browser {
         if fetching {
             fetch(Arc::clone(&install), config.downloads.clone());
         }
-        let logins_dirty = Arc::new(Notify::new());
         let browser = Arc::new(Self {
             config,
             install,
@@ -352,10 +297,6 @@ impl Browser {
             card: std::sync::Mutex::new(None),
             next_card: AtomicU64::new(card_start()),
             hidden: Arc::default(),
-            bound: Arc::new(Bound::notifying(Arc::clone(&logins_dirty))),
-            sync_logins: Mutex::new(()),
-            logins_dirty,
-            logins_taken: AtomicU64::new(0),
             carried: std::sync::Mutex::new(None),
             pending: Arc::default(),
             news: std::sync::Mutex::default(),
@@ -514,86 +455,11 @@ impl Browser {
         }
     }
 
-    pub(super) fn note_login_change(&self) {
-        self.logins_dirty.notify_one();
-    }
-
-    pub(super) fn note_logins_taken(&self) {
-        self.logins_taken.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub(super) async fn take_newer_logins(&self, cdp: &Cdp) {
-        let Some(logins) = &self.config.logins else {
-            return;
-        };
-        let _sync = self.sync_logins.lock().await;
-        if take_logins(cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
-            self.note_logins_taken();
-        }
-    }
-
-    /// Writes the open browser's cookies for the owner's other PCs every so often and right after
-    /// a login or bound-session change, while this PC holds the browser. A browser that is not
-    /// open is not started for it.
-    pub async fn share_logins(self: Arc<Self>, holds: impl Fn() -> bool) {
-        let Some(logins) = self.config.logins.clone() else {
-            return;
-        };
-        let mut every = time::interval(LOGINS_EVERY);
-        let mut written: Option<(Vec<Value>, Vec<String>)> = None;
-        let mut seen_taken = self.logins_taken.load(Ordering::SeqCst);
-        loop {
-            tokio::select! {
-                _ = every.tick() => {}
-                () = self.logins_dirty.notified() => {}
-            }
-            if !holds() {
-                written = None;
-                continue;
-            }
-            let cdp = match self.running.lock().await.as_deref() {
-                Some(running) if running.cdp.open() => Arc::clone(&running.cdp),
-                _ => {
-                    written = None;
-                    continue;
-                }
-            };
-            let _sync = self.sync_logins.lock().await;
-            if take_logins(&cdp, logins.as_ref(), &self.bound, &self.bound.sites()).await {
-                self.note_logins_taken();
-            }
-            let current_taken = self.logins_taken.load(Ordering::SeqCst);
-            if current_taken != seen_taken {
-                seen_taken = current_taken;
-                written = None;
-            }
-            let Ok(reply) = cdp.send("Storage.getCookies", json!({}), None).await else {
-                continue;
-            };
-            let here = self.bound.sites();
-            let cookies: Vec<Value> = reply
-                .get("cookies")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-                .iter()
-                .filter(|cookie| !here.hold_cookie(cookie))
-                .cloned()
-                .collect();
-            let stayed = self.bound.stayed_for(&cookies);
-            let now = (cookies, stayed);
-            if written.as_ref() == Some(&now) {
-                continue;
-            }
-            let copy = LoginCopy {
-                at: now_ms(),
-                cookies: Secret::new(now.0.clone()),
-                stayed: now.1.clone(),
-            };
-            match logins.keep_ours(&copy) {
-                Ok(()) => written = Some(now),
-                Err(error) => eprintln!("dotori: the browser's logins were not kept: {error}"),
-            }
+    fn logged_in(&self, origin: &str) {
+        if let Some(trail) = &self.config.trail
+            && let Err(error) = trail.logged_in(origin)
+        {
+            eprintln!("dotori: a login in the browser was not noted: {error}");
         }
     }
 }
@@ -701,7 +567,7 @@ async fn fit_in(cdp: &Cdp, session: &str, fit: Fit) -> Result<(), String> {
 }
 
 mod agent;
-mod bound;
+mod copied;
 mod dialogs;
 mod documents;
 mod events;

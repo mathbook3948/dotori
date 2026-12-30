@@ -1,4 +1,4 @@
-//! Putting files of the PC that holds the browser into the page: finding the file input or the
+//! Putting files of this PC into the page: finding the file input or the
 //! drop target the call names, and handing the files to it.
 
 use std::sync::atomic::Ordering;
