@@ -40,6 +40,9 @@ use crate::forms;
 use crate::forms::Forms;
 use crate::main_session::Linked;
 use crate::main_tools::ms;
+use crate::pc_tools::named_in;
+use crate::pc_tools::on_a_pc;
+use crate::places::Known as KnownPc;
 use crate::script_connectors::file::fingerprint;
 use crate::worded::outcome::ran_face;
 
@@ -67,6 +70,10 @@ pub(super) const NOT_WRITTEN: &str = "The owner allowed this call, but it failed
 pub(super) const CHANGED: &str = "The owner allowed this call, but it failed: the connector it \
     goes to is not connected or has changed since the card was shown, so it did not run. Make the \
     call again if it is still wanted.";
+
+pub(super) const RENAMED: &str = "The owner allowed this call, but it failed: the name in `pc` no \
+    longer means the PC it meant when the card was shown, so it did not run. Make the call again \
+    with the name that PC has now if it is still wanted.";
 
 fn went_away() -> String {
     format!(
@@ -127,6 +134,7 @@ impl By {
 type Runs =
     Box<dyn Fn(By, Option<String>) -> BoxFuture<'static, Option<Arc<dyn Toolbox>>> + Send + Sync>;
 type Connector = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type PcNamed = Box<dyn Fn(&str) -> Option<KnownPc> + Send + Sync>;
 type Words = Box<dyn Fn(ToolCall) -> BoxFuture<'static, ToolCall> + Send + Sync>;
 
 /// Where the steps of the cards are kept, and what lets a kept card wait again.
@@ -139,6 +147,8 @@ pub(crate) struct Book {
     pub(crate) main: Box<dyn Fn() -> bool + Send + Sync>,
     /// Whether the PC with this key is linked now.
     pub(crate) reached: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    /// The PC with this name now.
+    pub(crate) pc_named: PcNamed,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
     pub(crate) forms: Arc<Forms>,
     /// The tools that run an allowed call in the given conversation.
@@ -242,6 +252,21 @@ pub(super) fn asked_card(
 }
 
 impl Asking {
+    /// What the cards call the PC a call names as `pc`. The name comes from the PC the call would
+    /// go to, so a card never names another.
+    pub(super) fn called(&self, pc: String) -> String {
+        let Some(book) = self.book.get() else {
+            return pc;
+        };
+        match (book.pc_named)(&pc) {
+            Some(found) if book.pc.as_ref() == Some(&found.public_key) => {
+                self.here().unwrap_or(found.name)
+            }
+            Some(found) => found.name,
+            None => pc,
+        }
+    }
+
     /// Keeps the cards in `book` from now on. Until [`Asking::restore`] ran, no decision is
     /// taken.
     pub(crate) fn keep_in(self: &Arc<Self>, book: Book) {
@@ -290,14 +315,21 @@ impl Asking {
         let book = self.book.get()?;
         asked.pc.clone_from(&book.pc);
         if asked.by == By::Tools.kept().0 {
-            asked.to = self.goes_to(&asked.call.name).await;
+            asked.to = self.goes_to(&asked.call).await;
         }
         let to = asked.to.clone();
         self.keep(topic, CardStep::Asked(asked)).await.then_some(to)
     }
 
-    pub(super) async fn goes_to(&self, tool: &str) -> Option<String> {
-        let connector = Arc::clone(&self.book.get()?.connector);
+    /// What `call` goes to now: the PC it names, or the connector of its tool.
+    pub(super) async fn goes_to(&self, call: &ToolCall) -> Option<String> {
+        let book = self.book.get()?;
+        if on_a_pc(&call.name) {
+            return named_in(call)
+                .map(|pc| (book.pc_named)(&pc).map_or_else(String::new, |found| found.public_key));
+        }
+        let connector = Arc::clone(&book.connector);
+        let tool = call.name.as_str();
         let name = tool.to_owned();
         let connector = tokio::task::spawn_blocking(move || connector(&name))
             .await
@@ -435,7 +467,11 @@ impl Asking {
                         self.await_end(end(went_away()), asked.pc);
                         return;
                     }
-                    Some(By::Tools) if !here && COMMANDS.contains(&asked.call.name.as_str()) => {
+                    Some(By::Tools)
+                        if !here
+                            && COMMANDS.contains(&asked.call.name.as_str())
+                            && named_in(&asked.call).is_none() =>
+                    {
                         self.close(book, end(left_behind()));
                         return;
                     }

@@ -52,16 +52,32 @@ fn the_request_carries_the_instructions_flat_function_tools_and_stores_nothing()
     let body = sent(&config(), &request(vec![heard("hi")]));
 
     assert_eq!(body["model"], "gpt");
-    assert_eq!(body["instructions"], DEFAULT_SYSTEM);
+    assert_eq!(
+        body["input"][0],
+        json!({ "role": "developer", "content": DEFAULT_SYSTEM }),
+        "newer models never cache what the instructions field holds"
+    );
+    assert!(body.get("instructions").is_none());
+    assert_eq!(body["prompt_cache_key"], CACHE_KEY);
     assert_eq!(body["store"], false);
     assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
     assert_eq!(body["parallel_tool_calls"], true);
     assert!(body.get("max_output_tokens").is_none());
     assert!(body.get("reasoning").is_none());
-    assert_eq!(body["input"][0]["role"], "user");
+    assert_eq!(body["input"][1]["role"], "user");
     assert_eq!(body["tools"][0]["type"], "function");
     assert_eq!(body["tools"][0]["name"], "say");
     assert_eq!(body["tools"][1]["parameters"]["type"], "object");
+}
+
+#[test]
+fn each_topic_and_the_tasks_keep_a_cache_key_of_their_own() {
+    let mut request = request(vec![heard("hi")]);
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori");
+    request.topic = Some(String::from("t1"));
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori:t1");
+    request.topic = Some(String::from("t2"));
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori:t2");
 }
 
 #[test]
@@ -138,18 +154,18 @@ fn a_reply_is_replayed_as_it_came_and_answered_by_call_outputs() {
     let input = body["input"].as_array().expect("input");
     let original: Value = serde_json::from_str(TOOL_REPLY).expect("json");
     assert_eq!(
-        input[1..4],
+        input[2..5],
         original["output"].as_array().expect("output")[..]
     );
-    assert_eq!(input[4]["type"], "function_call_output");
-    assert_eq!(input[4]["call_id"], "call_1");
-    assert_eq!(input[5]["call_id"], "call_2");
+    assert_eq!(input[5]["type"], "function_call_output");
+    assert_eq!(input[5]["call_id"], "call_1");
+    assert_eq!(input[6]["call_id"], "call_2");
     assert_eq!(
-        input[5]["output"],
+        input[6]["output"],
         "<tool_output from=\"read_file\">\ncontents\n</tool_output>"
     );
-    assert_eq!(input[6]["role"], "user");
-    assert_eq!(input.len(), 7);
+    assert_eq!(input[7]["role"], "user");
+    assert_eq!(input.len(), 8);
 }
 
 #[test]
@@ -170,14 +186,14 @@ fn a_reply_from_another_provider_is_written_as_function_calls() {
 
     let body = sent(&config(), &request(conversation));
 
-    let call = &body["input"][1];
+    let call = &body["input"][2];
     assert_eq!(call["type"], "function_call");
     assert_eq!(call["call_id"], "call_1_0");
     assert_eq!(call["name"], "say");
     let arguments: Value =
         serde_json::from_str(call["arguments"].as_str().expect("text")).expect("json");
     assert_eq!(arguments["text"], "hello");
-    assert_eq!(body["input"][2]["type"], "function_call_output");
+    assert_eq!(body["input"][3]["type"], "function_call_output");
 }
 
 #[test]
@@ -203,7 +219,7 @@ fn a_failed_tool_says_so_in_its_output() {
     let body = sent(&config(), &request(conversation));
 
     assert_eq!(
-        body["input"][2]["output"],
+        body["input"][3]["output"],
         "Error: <tool_output from=\"read_file\">\nno such file\n</tool_output>"
     );
 }
@@ -312,12 +328,12 @@ fn the_summary_request_has_its_own_instructions_and_one_user_message_without_too
     )
     .expect("json");
 
-    assert_eq!(body["instructions"], SUMMARY_SYSTEM);
+    assert_eq!(body["input"][0]["content"], SUMMARY_SYSTEM);
     let input = body["input"].as_array().expect("input");
-    assert_eq!(input.len(), 1);
-    assert_eq!(input[0]["role"], "user");
+    assert_eq!(input.len(), 2);
+    assert_eq!(input[1]["role"], "user");
     assert!(
-        input[0]["content"]
+        input[1]["content"]
             .as_str()
             .expect("text")
             .starts_with("<conversation>\n")
@@ -352,9 +368,10 @@ fn a_task_request_has_its_own_instructions_and_forces_its_one_tool() {
     let body: Value =
         serde_json::from_str(&task_body(&config(), &task_request()).expect("body")).expect("json");
 
-    assert_eq!(body["instructions"], "Find the facts.");
+    assert_eq!(body["prompt_cache_key"], TASK_CACHE_KEY);
+    assert_eq!(body["input"][0]["content"], "Find the facts.");
     assert_eq!(
-        body["input"][0]["content"],
+        body["input"][1]["content"],
         "<conversation>hi</conversation>"
     );
     assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
@@ -417,7 +434,7 @@ fn a_summary_asked_as_the_next_turn_starts_with_the_last_request_and_asks_at_its
 
     for field in [
         "model",
-        "instructions",
+        "prompt_cache_key",
         "tools",
         "parallel_tool_calls",
         "include",
@@ -450,7 +467,7 @@ fn a_summary_whose_message_is_not_in_the_conversation_is_asked_on_its_own() {
     )
     .expect("json");
 
-    assert_eq!(body["instructions"], SUMMARY_SYSTEM);
+    assert_eq!(body["input"][0]["content"], SUMMARY_SYSTEM);
     assert!(body.get("tools").is_none());
 }
 
@@ -490,7 +507,7 @@ fn a_picture_the_owner_sent_goes_as_an_input_image_after_the_message() {
     )
     .expect("json");
 
-    let content = &body["input"][0]["content"];
+    let content = &body["input"][1]["content"];
     assert_eq!(content[0]["type"], "input_text");
     assert!(content[0]["text"].as_str().expect("text").contains("look"));
     assert_eq!(
@@ -502,15 +519,15 @@ fn a_picture_the_owner_sent_goes_as_an_input_image_after_the_message() {
 #[test]
 fn the_cached_input_is_counted_apart_from_the_fresh_input() {
     let tokens = tokens(
-        r#"{"output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":900},"output_tokens":20}}"#,
+        r#"{"output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":900,"cache_write_tokens":60},"output_tokens":20}}"#,
     );
 
     assert_eq!(
         tokens,
         Some(Tokens {
-            input: 100,
+            input: 40,
             cache_read: 900,
-            cache_write: 0,
+            cache_write: 60,
             output: 20,
         })
     );

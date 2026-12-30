@@ -5,11 +5,14 @@
 //! and every part only reads. A pattern at the start of a word may turn into a file named like a
 //! flag, which matters only to a program with a flag that writes or runs something, as `sort -o`.
 
+use std::borrow::Cow;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
 use dotori_reach::Reach;
+use serde::Deserialize;
+use serde::Serialize;
 
 use super::shell::Joint;
 use super::shell::Script;
@@ -20,12 +23,13 @@ const LONGEST: usize = 10_000;
 const NESTED: u8 = 8;
 
 /// What the rules say of a command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Rule {
     /// It only reads, and nothing it reads is out of the file tools' reach.
     Reads,
     /// It would wreck the PC, as this says.
-    Never(&'static str),
+    Never(Cow<'static, str>),
     /// The rules do not tell.
     Unsure,
 }
@@ -87,7 +91,7 @@ pub(super) fn posix(command: &str, place: &Place) -> Rule {
     }
     let script = Script::parse(command);
     if let Some(why) = wrecks(command, &script, place, NESTED) {
-        return Rule::Never(why);
+        return Rule::Never(Cow::Borrowed(why));
     }
     if script.plain && !script.commands.is_empty() && only_reads(&script.commands, place) {
         return Rule::Reads;

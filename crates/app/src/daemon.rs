@@ -20,7 +20,6 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
-use dotori_connectors::tool::basic::WithBasic;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
@@ -87,6 +86,7 @@ use crate::home::Home;
 use crate::identity;
 use crate::idle::NoTools;
 use crate::instructions::Attach;
+use crate::judge::Ground;
 use crate::judge::JUDGE_FOR;
 use crate::judge::Judge;
 use crate::language;
@@ -110,9 +110,13 @@ use crate::outbound::Outbound;
 use crate::own_work::OwnWork;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
+use crate::pc_tools::OnPcs;
+use crate::pc_tools::PcTools;
+use crate::pc_tools::Placed;
 use crate::peers;
 use crate::peers::Links;
 use crate::permits::Permits;
+use crate::places;
 use crate::recall;
 use crate::recall::Recall;
 use crate::replication::Replication;
@@ -327,12 +331,14 @@ pub(crate) async fn serve(
     let activity = Activity::new();
     let topics = Topics::of(&home);
     let instructions = Arc::new(Attach::new(home.settings(), Arc::clone(&topics)));
+    let ground = Ground::new(Reach::here(Some(home.private())), home.work());
     let judge = Arc::new(Judge::new(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&instructions),
-        Reach::here(Some(home.private())),
-        home.work(),
+        ground.clone(),
     ));
+    let pc_tools = Arc::new(PcTools::new(basic, ground, here.clone()));
+    judge.looks_through(Arc::clone(&pc_tools));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let own_work = Arc::new(OwnWork::default());
     let silent_ends = Arc::new(SilentEnds::default());
@@ -465,8 +471,8 @@ pub(crate) async fn serve(
     ));
     let asking = Asking::new(
         asked,
-        Arc::new(WithBasic {
-            basic,
+        Arc::new(OnPcs {
+            tools: Arc::clone(&pc_tools),
             rest: Arc::clone(&guarded) as Arc<dyn Toolbox>,
         }),
         Arc::clone(&app),
@@ -674,7 +680,10 @@ pub(crate) async fn serve(
             web: Arc::clone(&web),
         }),
     });
-    let toolbox: Arc<dyn Toolbox> = Arc::clone(&main_tools) as Arc<dyn Toolbox>;
+    let toolbox: Arc<dyn Toolbox> = Arc::new(Placed {
+        tools: Arc::clone(&pc_tools),
+        rest: Arc::clone(&main_tools) as Arc<dyn Toolbox>,
+    });
     match records.load().await {
         Ok(earlier) => {
             for (topic, mut lines) in history::lines_by_topic(&earlier) {
@@ -738,6 +747,10 @@ pub(crate) async fn serve(
                     .as_ref()
                     .is_some_and(|linked| linked.hub.linked().iter().any(|(key, _)| key == pc))
             })
+        },
+        pc_named: {
+            let linked = linked.clone();
+            Box::new(move |pc| places::known(linked.as_ref()?, pc))
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
@@ -822,6 +835,7 @@ pub(crate) async fn serve(
         delegated.link(linked.clone());
         fleet.link(linked.clone());
         desktops.link(linked.clone());
+        pc_tools.link(linked.clone());
         seats.link(linked.clone());
         tokio::spawn(notices::seats::share(Arc::clone(&seats), linked.clone()));
     }
@@ -919,6 +933,7 @@ pub(crate) async fn serve(
                 app,
                 fleet: Arc::clone(&fleet),
                 desktops: Arc::clone(&desktops),
+                pc_tools: Arc::clone(&pc_tools),
                 permits: Arc::clone(&permits),
                 decisions: decide_tx,
                 fills: fill_tx,

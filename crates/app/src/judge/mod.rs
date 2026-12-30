@@ -19,6 +19,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -42,11 +43,13 @@ use dotori_core::tool::topic as current_topic;
 use dotori_reach::Bases;
 use dotori_reach::Reach;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
 use crate::instructions::Attach;
+use crate::pc_tools::PcTools;
 use command::Place;
 use command::Rule;
 use history::History;
@@ -73,6 +76,84 @@ pub(crate) enum Verdict {
     Stopped(String),
     /// The owner is asked.
     Asks,
+    /// It could not be checked because the PC it works on did not answer, as this says.
+    Fails(String),
+}
+
+/// The PC a call works on, as the model reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Facts {
+    system: String,
+    home: Option<PathBuf>,
+    work_folder: PathBuf,
+}
+
+/// What the PC a call works on says of the call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Looked {
+    rule: Rule,
+    pc: Facts,
+}
+
+/// What this PC's rules go by.
+#[derive(Clone, Debug)]
+pub(crate) struct Ground {
+    reach: Reach,
+    home: Option<PathBuf>,
+    work: PathBuf,
+}
+
+impl Ground {
+    /// Calls work in `work` unless they say otherwise, and read only what `reach` lets them.
+    pub(crate) fn new(reach: Reach, work: PathBuf) -> Self {
+        Self {
+            reach,
+            home: Bases::here().home,
+            work,
+        }
+    }
+
+    /// What this PC says of `call`, which works on it.
+    pub(crate) fn look(&self, call: &ToolCall) -> Looked {
+        Looked {
+            rule: self.rule(call),
+            pc: self.facts(),
+        }
+    }
+
+    fn facts(&self) -> Facts {
+        Facts {
+            system: String::from(std::env::consts::OS),
+            home: self.home.clone(),
+            work_folder: self.work.clone(),
+        }
+    }
+
+    fn place(&self, folder: Option<&str>) -> Place {
+        Place {
+            reach: self.reach.clone(),
+            home: self.home.clone(),
+            work: self.work.clone(),
+            folder: folder.map_or_else(|| self.work.clone(), |folder| self.work.join(folder)),
+        }
+    }
+
+    fn rule(&self, call: &ToolCall) -> Rule {
+        let Ok(input) = serde_json::from_str::<Value>(&call.input) else {
+            return Rule::Unsure;
+        };
+        let text = |key: &str| input.get(key).and_then(Value::as_str);
+        match call.name.as_str() {
+            RUN_SHELL => text("command").map_or(Rule::Unsure, |command| {
+                command::rule(command, &self.place(text("folder")))
+            }),
+            WRITE_FILE | EDIT_FILE => match text("path") {
+                Some(path) if self.place(None).in_work(Path::new(path)) => Rule::Reads,
+                _ => Rule::Unsure,
+            },
+            _ => Rule::Unsure,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -85,9 +166,8 @@ struct Stops {
 pub(crate) struct Judge {
     model: Arc<dyn Model>,
     instructions: Arc<Attach>,
-    reach: Reach,
-    home: Option<PathBuf>,
-    work: PathBuf,
+    ground: Ground,
+    pcs: OnceLock<Arc<PcTools>>,
     history: Mutex<HashMap<Option<String>, History>>,
     stops: Mutex<HashMap<Option<String>, Stops>>,
     answers: AtomicBool,
@@ -118,23 +198,28 @@ enum Decided {
 }
 
 impl Judge {
-    /// Judges with `model`. Calls work in `work` unless they say otherwise, and read only what
-    /// `reach` lets them.
-    pub(crate) fn new(
-        model: Arc<dyn Model>,
-        instructions: Arc<Attach>,
-        reach: Reach,
-        work: PathBuf,
-    ) -> Self {
+    /// Judges with `model`, going by `ground` for what works on this PC.
+    pub(crate) fn new(model: Arc<dyn Model>, instructions: Arc<Attach>, ground: Ground) -> Self {
         Self {
             model,
             instructions,
-            reach,
-            home: Bases::here().home,
-            work,
+            ground,
+            pcs: OnceLock::new(),
             history: Mutex::default(),
             stops: Mutex::default(),
             answers: AtomicBool::new(false),
+        }
+    }
+
+    /// Asks `pcs` from now on what the PC a call works on says of it.
+    pub(crate) fn looks_through(&self, pcs: Arc<PcTools>) {
+        let _ = self.pcs.set(pcs);
+    }
+
+    async fn look(&self, call: &ToolCall) -> Result<Looked, String> {
+        match self.pcs.get() {
+            Some(pcs) => pcs.look(call).await,
+            None => Ok(self.ground.look(call)),
         }
     }
 
@@ -160,13 +245,17 @@ impl Judge {
 
     /// What comes of `call`, to a tool described as `described`.
     pub(crate) async fn verdict(&self, call: &ToolCall, described: Option<&str>) -> Verdict {
-        match self.rule(call) {
+        let looked = match self.look(call).await {
+            Ok(looked) => looked,
+            Err(why) => return Verdict::Fails(why),
+        };
+        match looked.rule {
             Rule::Reads => return Verdict::Runs,
-            Rule::Never(why) => return Verdict::Stopped(why.to_owned()),
+            Rule::Never(why) => return Verdict::Stopped(why.into_owned()),
             Rule::Unsure => {}
         }
         let topic = current_topic();
-        let Some(input) = self.input(&topic, call, described) else {
+        let Some(input) = self.input(&topic, call, described, &looked.pc) else {
             return Verdict::Asks;
         };
         match self.ask(input).await {
@@ -203,7 +292,7 @@ impl Judge {
         if review.to_string().len() > LONGEST {
             return Err(String::from("the card is too long to check"));
         }
-        let input = self.written(&current_topic(), answering, &review);
+        let input = self.written(&current_topic(), answering, &review, &self.ground.facts());
         match self.ask(input).await.map_err(|error| error.detail)? {
             Answer {
                 verdict: Decided::Allow,
@@ -252,7 +341,7 @@ impl Judge {
         call: &ToolCall,
         described: Option<&str>,
     ) -> Result<Option<String>, Unanswered> {
-        let Some(input) = self.input(topic, call, described) else {
+        let Some(input) = self.input(topic, call, described, &self.ground.facts()) else {
             return Ok(Some(String::from("it is too long to check.")));
         };
         let mut answer = self.ask(input.clone()).await;
@@ -313,37 +402,12 @@ impl Judge {
         Verdict::Stopped(why)
     }
 
-    fn place(&self, folder: Option<&str>) -> Place {
-        Place {
-            reach: self.reach.clone(),
-            home: self.home.clone(),
-            work: self.work.clone(),
-            folder: folder.map_or_else(|| self.work.clone(), |folder| self.work.join(folder)),
-        }
-    }
-
-    fn rule(&self, call: &ToolCall) -> Rule {
-        let Ok(input) = serde_json::from_str::<Value>(&call.input) else {
-            return Rule::Unsure;
-        };
-        let text = |key: &str| input.get(key).and_then(Value::as_str);
-        match call.name.as_str() {
-            RUN_SHELL => text("command").map_or(Rule::Unsure, |command| {
-                command::rule(command, &self.place(text("folder")))
-            }),
-            WRITE_FILE | EDIT_FILE => match text("path") {
-                Some(path) if self.place(None).in_work(Path::new(path)) => Rule::Reads,
-                _ => Rule::Unsure,
-            },
-            _ => Rule::Unsure,
-        }
-    }
-
     fn input(
         &self,
         topic: &Option<String>,
         call: &ToolCall,
         described: Option<&str>,
+        pc: &Facts,
     ) -> Option<String> {
         if call.input.len() > LONGEST {
             return None;
@@ -353,17 +417,17 @@ impl Judge {
             "described": described.map(|text| history::cut(text, DESCRIPTION)),
             "input": history::shown_input(call, usize::MAX),
         });
-        Some(self.written(topic, &call.id, &review))
+        Some(self.written(topic, &call.id, &review, pc))
     }
 
-    fn written(&self, topic: &Option<String>, under_review: &ToolCallId, review: &Value) -> String {
-        let mut lines = vec![json!({
-            "pc": {
-                "system": std::env::consts::OS,
-                "home": self.home,
-                "work_folder": self.work,
-            }
-        })];
+    fn written(
+        &self,
+        topic: &Option<String>,
+        under_review: &ToolCallId,
+        review: &Value,
+        pc: &Facts,
+    ) -> String {
+        let mut lines = vec![json!({ "pc": pc })];
         if let Some(instructions) = self.instructions.context(topic.as_deref()) {
             lines.push(json!({ "owner_instructions": instructions }));
         }

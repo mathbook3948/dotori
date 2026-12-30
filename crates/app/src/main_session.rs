@@ -58,6 +58,7 @@ use tokio::sync::watch;
 use crate::desktop::Heed;
 use crate::judge;
 use crate::outbound::Outbound;
+use crate::places;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
@@ -127,48 +128,12 @@ impl Linked {
 
     /// The names of the other PCs linked now.
     pub(crate) fn others(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .hub
-            .linked()
-            .into_iter()
-            .map(|(key, _)| self.hub.name_of(&key))
-            .collect();
-        names.sort();
-        names
+        places::others(self)
     }
 
     /// The key of the PC the owner calls `pc`, this one included, when it is linked now.
     pub(crate) fn pc_named(&self, pc: &str) -> Result<String, String> {
-        if same_name(&self.hub.name_of(&self.own), pc) {
-            return Ok(self.own.clone());
-        }
-        let named: Vec<String> = self
-            .hub
-            .approved()
-            .into_iter()
-            .filter(|key| same_name(&self.hub.name_of(key), pc))
-            .collect();
-        let [key] = named.as_slice() else {
-            return Err(if named.is_empty() {
-                let others = self.others();
-                if others.is_empty() {
-                    format!("no PC is named `{pc}`, and no other PC is linked now")
-                } else {
-                    format!(
-                        "no PC is named `{pc}`; the PCs you can name are {}",
-                        others.join(", ")
-                    )
-                }
-            } else {
-                format!("more than one PC is named `{pc}`, so none is used")
-            });
-        };
-        if !self.hub.linked().iter().any(|(linked, _)| linked == key) {
-            return Err(format!(
-                "{pc} is not linked now, as when it is off or asleep; try again once it is on"
-            ));
-        }
-        Ok(key.clone())
+        places::named(Some(self), pc).map(|place| place.at().unwrap_or_else(|| self.own.clone()))
     }
 
     /// The PC whose browser serves what belongs in no PC's: the one that runs the main session,
@@ -184,10 +149,6 @@ impl Linked {
         self.main_pc()
             .filter(|main| *main != self.own && self.hub.line_of(main).is_some())
     }
-}
-
-fn same_name(one: &str, other: &str) -> bool {
-    one.trim().to_lowercase() == other.trim().to_lowercase()
 }
 
 enum Target {

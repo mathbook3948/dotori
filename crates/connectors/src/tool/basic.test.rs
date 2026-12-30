@@ -199,6 +199,31 @@ async fn a_command_gives_its_code_and_output_and_a_slow_one_is_stopped_with_its_
     assert_eq!(left, None, "the command's child was left running");
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_command_nobody_waits_for_any_more_is_stopped_with_its_children() {
+    let (tools, folder) = tools();
+    let marker = folder.join("child.pid");
+    let command = format!("sleep 30 & echo $! > {}; wait", marker.display());
+    let started = async {
+        loop {
+            match std::fs::read_to_string(&marker) {
+                Ok(child) if child.ends_with('\n') => return child.trim().to_owned(),
+                _ => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    };
+
+    let child = tokio::select! {
+        ran = run(&tools, RUN_SHELL, json!({ "command": command })) => panic!("ended: {ran:?}"),
+        child = started => child,
+    };
+
+    let left = dotori_testing::left_running(&child);
+    assert_eq!(left, None, "the command's child was left running");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn what_cmd_writes_in_the_code_page_of_windows_reads_as_text() {

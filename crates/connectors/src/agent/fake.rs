@@ -66,6 +66,7 @@ pub(crate) fn address() -> McpAddress {
     McpAddress {
         url: String::from("http://127.0.0.1:4000/mcp"),
         token: Secret::new(String::from("secret")),
+        tools: vec![String::from("read_page")],
     }
 }
 
@@ -87,6 +88,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) protocol: Protocol,
     pub(crate) approver: &'a dyn Asker,
     pub(crate) mcp: Option<&'a McpAddress>,
+    pub(crate) outbox: Option<&'a std::path::Path>,
     pub(crate) model: Option<&'a str>,
     pub(crate) silence: Duration,
     pub(crate) inbox: JobInbox,
@@ -183,6 +185,8 @@ async fn talk_reply_with(
             agent: kind,
             folder: &folder,
             mcp: setup.mcp,
+            mcp_in_settings: false,
+            outbox: setup.outbox,
             model: setup.model,
             system: Some("Be a sub-session."),
             only: None,

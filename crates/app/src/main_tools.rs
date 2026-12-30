@@ -578,6 +578,7 @@ impl MainTools {
             match asking.judged(&call, described.as_deref()).await {
                 Verdict::Runs => return allowed.run(call).await,
                 Verdict::Stopped(why) => return Err(judge::told(&why)),
+                Verdict::Fails(why) => return Err(ToolError::new(why)),
                 Verdict::Asks => {}
             }
         }

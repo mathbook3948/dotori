@@ -56,6 +56,11 @@ impl Workplace {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Whether dotori made it for the job, so nothing of anyone else's is in it.
+    pub fn made(&self) -> bool {
+        self.made
+    }
 }
 
 impl Drop for Workplace {
