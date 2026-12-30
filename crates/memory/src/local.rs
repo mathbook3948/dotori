@@ -12,13 +12,14 @@ use std::time::Duration;
 use std::time::Instant;
 
 use dotori_pinned::Pinned;
+use rten::NodeId;
+use rten::RunOptions;
+use rten::ThreadPool;
+use rten_tensor::NdTensor;
+use rten_tensor::Tensor;
+use rten_tensor::prelude::*;
 use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
-#[cfg(target_arch = "x86_64")]
-use tract_linalg::knobs::TRACT_CPU_ISA;
-use tract_linalg::multithread::Executor;
-use tract_linalg::multithread::multithread_tract_scope;
-use tract_onnx::prelude::*;
 
 use super::chunks;
 use super::embedding::Near;
@@ -31,11 +32,6 @@ const WHAT: &str = "the embedding model";
 const LONGEST_TOKENS: usize = 512;
 const QUERY_THREADS: usize = 4;
 const QUERY_FIRST: Duration = Duration::from_millis(20);
-
-// ast-grep-ignore
-// tract's AMX kernels read past the end of a buffer until a release has sonos/tract 67eb5ca68.
-#[cfg(target_arch = "x86_64")]
-const WITHOUT_AMX: &str = "-amx-int8,-amx-bf16";
 
 /// The model for the language dotori speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,9 +159,11 @@ struct Held {
 
 struct Loaded {
     tokenizer: Tokenizer,
-    plan: Arc<TypedRunnableModel>,
-    inputs: Vec<Input>,
-    threads: Executor,
+    graph: rten::Model,
+    inputs: Vec<(NodeId, Input)>,
+    output: NodeId,
+    one: Arc<ThreadPool>,
+    several: Arc<ThreadPool>,
 }
 
 #[derive(Clone, Copy)]
@@ -270,11 +268,12 @@ impl Local {
                     let_queries_first(&queries);
                 }
                 let loaded = loaded(held, model, &folder)?;
-                made.push(if asking.is_some() {
-                    loaded.vector_at_once(text, model.pooling)?
+                let threads = if asking.is_some() {
+                    &loaded.several
                 } else {
-                    loaded.vector(text, model.pooling)?
-                });
+                    &loaded.one
+                };
+                made.push(loaded.vector(text, model.pooling, threads)?);
             }
             Ok(made)
         })
@@ -298,7 +297,8 @@ impl Local {
                 let mut vectors = Vec::with_capacity(pieces.len());
                 for piece in &pieces {
                     let_queries_first(&queries);
-                    vectors.push(loaded(held, model, &folder)?.vector(piece, model.pooling)?);
+                    let loaded = loaded(held, model, &folder)?;
+                    vectors.push(loaded.vector(piece, model.pooling, &loaded.one)?);
                 }
                 made.push(vectors);
             }
@@ -380,16 +380,22 @@ impl Loaded {
             .collect()
     }
 
-    fn vector_at_once(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
-        multithread_tract_scope(self.threads.clone(), || self.vector(text, pooling))
-    }
-
-    fn vector(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
+    fn vector(
+        &self,
+        text: &str,
+        pooling: Pooling,
+        threads: &Arc<ThreadPool>,
+    ) -> Result<Vec<f32>, Refused> {
         let encoding = self.tokenizer.encode(text, true).map_err(|error| Refused {
             detail: format!("the text cannot be split into tokens: {error}"),
             by_text: true,
         })?;
-        let ids: Vec<i64> = encoding.get_ids().iter().map(|id| i64::from(*id)).collect();
+        let ids = encoding
+            .get_ids()
+            .iter()
+            .map(|id| i32::try_from(*id))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(by_text)?;
         let count = ids.len();
         if count == 0 {
             return Err(Refused {
@@ -397,26 +403,28 @@ impl Loaded {
                 by_text: true,
             });
         }
-        let shape = [1, count];
-        let mut inputs = TVec::<TValue>::new();
-        for input in &self.inputs {
-            let tensor = match input {
-                Input::Ids => Tensor::from_shape(&shape, &ids),
-                Input::Mask => Tensor::from_shape(&shape, &vec![1_i64; count]),
-                Input::Types => Tensor::from_shape(&shape, &vec![0_i64; count]),
-            };
-            inputs.push(tensor.map_err(by_text)?.into());
-        }
-        let outputs = self.plan.run(inputs).map_err(by_text)?;
-        let hidden = outputs
-            .first()
-            .ok_or_else(|| by_text("the model gave no output"))?;
-        pool(hidden, pooling)
+        let inputs = self
+            .inputs
+            .iter()
+            .map(|(node, input)| {
+                let values = match input {
+                    Input::Ids => ids.clone(),
+                    Input::Mask => vec![1; count],
+                    Input::Types => vec![0; count],
+                };
+                (*node, NdTensor::from_data([1, count], values).into())
+            })
+            .collect();
+        let options = RunOptions::default().with_thread_pool(Some(Arc::clone(threads)));
+        let [hidden] = self
+            .graph
+            .run_n(inputs, [self.output], Some(options))
+            .map_err(by_text)?;
+        pool(&hidden.try_into().map_err(by_text)?, pooling)
     }
 }
 
-fn pool(hidden: &Tensor, pooling: Pooling) -> Result<Vec<f32>, Refused> {
-    let hidden = hidden.to_plain_array_view::<f32>().map_err(by_text)?;
+fn pool(hidden: &Tensor<f32>, pooling: Pooling) -> Result<Vec<f32>, Refused> {
     let &[1, tokens, width] = hidden.shape() else {
         return Err(by_text("the model gave an output of another shape"));
     };
@@ -440,25 +448,27 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     for source in [&model.weights, &model.tokenizer] {
         source.pinned.verify(&folder.join(source.path), WHAT)?;
     }
-    choose_kernels();
-    let graph = tract_onnx::onnx()
-        .model_for_path(folder.join(model.weights.path))
+    let graph = rten::Model::load_file(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
     let inputs = graph
-        .input_outlets()
-        .map_err(fail)?
+        .input_ids()
         .iter()
-        .map(|outlet| {
-            let name = &graph.node(outlet.node).name;
-            Input::named(name).ok_or_else(|| {
-                format!("the embedding model takes an input it does not know: {name}")
-            })
+        .map(|node| {
+            let name = graph
+                .node_info(*node)
+                .and_then(|info| info.name())
+                .unwrap_or_default();
+            Input::named(name)
+                .map(|input| (*node, input))
+                .ok_or_else(|| {
+                    format!("the embedding model takes an input it does not know: {name}")
+                })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let plan = graph
-        .into_optimized()
-        .and_then(|graph| graph.into_runnable())
-        .map_err(|error| format!("the embedding model cannot be prepared: {error}"))?;
+    let output = *graph
+        .output_ids()
+        .first()
+        .ok_or("the embedding model gives no output")?;
     dotori_native::return_unused_memory();
     let mut tokenizer = Tokenizer::from_file(folder.join(model.tokenizer.path))
         .map_err(|error| format!("the tokenizer cannot be read: {error}"))?;
@@ -472,23 +482,16 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
     dotori_native::return_unused_memory();
     Ok(Loaded {
         tokenizer,
-        plan,
+        graph,
         inputs,
-        threads: threads(),
+        output,
+        one: Arc::new(ThreadPool::with_num_threads(1)),
+        several: Arc::new(ThreadPool::with_num_threads(query_threads())),
     })
 }
 
-fn threads() -> Executor {
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    match cores.min(QUERY_THREADS) {
-        1 => Executor::SingleThread,
-        several => Executor::multithread_with_name(several, "embedding"),
-    }
-}
-
-fn choose_kernels() {
-    #[cfg(target_arch = "x86_64")]
-    TRACT_CPU_ISA.set(Some(String::from(WITHOUT_AMX)));
+fn query_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get().min(QUERY_THREADS))
 }
 
 async fn unload_when_idle(held: Arc<Mutex<Held>>) {
@@ -519,10 +522,6 @@ async fn unload_when_idle(held: Arc<Mutex<Held>>) {
 
 fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn fail(error: impl std::fmt::Display) -> String {
-    format!("the embedding model failed: {error}")
 }
 
 #[cfg(test)]

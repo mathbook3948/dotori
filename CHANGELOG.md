@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Facts come to mind for long messages too, also on slow PCs. Finding them took longer the longer the message was, and on some PCs any message over about 200 characters got none. It is now about ten times faster on PCs without AVX-512.
 - Login cards and vault logins work on sites that have no https, such as a router or an admin page. The card and the vault show their address with `http://`, and an account goes only into the exact address it was saved on: one saved on https is never filled in over http.
 - When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
 
