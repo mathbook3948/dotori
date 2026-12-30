@@ -1,0 +1,46 @@
+name: probe
+on:
+  push:
+    branches: [claude/project-thread-fyz0tn]
+permissions:
+  contents: read
+jobs:
+  lookup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          cache: false
+          version: 2026.12.10
+          install_args: rust
+      - name: CPU
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then powershell -c "(Get-CimInstance Win32_Processor).Name; [Environment]::ProcessorCount"; else lscpu | grep -E 'Model name|^CPU\(s\)'; fi
+      - name: Build and run both
+        run: |
+          git worktree add ../old v0.1.16
+          here="$PWD"
+          for side in ../old .; do
+            cat probe/lookup.rs >> "$side/crates/memory/src/local.test.rs"
+          done
+          for turn in 1 2; do
+            for side in old new; do
+              if [ $side = old ]; then cd "$here/../old"; else cd "$here"; fi
+              echo "PROBE == $side, turn $turn"
+              PROBE_OUT="$here/$side.txt" cargo test -p dotori-memory --lib --locked probe_lookup -- --nocapture 2>&1 | grep -E 'PROBE|test result|panicked|^error'
+            done
+          done
+          cd "$here"
+          python probe/compare.py old.txt new.txt
