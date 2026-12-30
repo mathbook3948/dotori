@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use dotori_core::lock::locked;
 use dotori_secret::Secret;
 
 const OPEN: &str = "[secret:";
@@ -84,17 +85,11 @@ impl Held {
     }
 
     pub(crate) fn tainted(&self) -> Option<String> {
-        self.tainted
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.tainted).clone()
     }
 
     fn taint(&self, reason: String) -> String {
-        let mut slot = self
-            .tainted
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut slot = locked(&self.tainted);
         if slot.is_none() {
             *slot = Some(reason.clone());
         }
@@ -374,9 +369,7 @@ impl Held {
     }
 
     fn holds(&self) -> std::sync::MutexGuard<'_, Vec<Hold>> {
-        self.holds
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.holds)
     }
 }
 

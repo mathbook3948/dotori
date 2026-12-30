@@ -90,9 +90,7 @@ impl Cards for TelegramChannel {
     }
 
     fn presses(&self) -> mpsc::UnboundedReceiver<Press> {
-        let (presses, heard) = mpsc::unbounded_channel();
-        *self.presses.lock().expect("unpoisoned") = Some(presses);
-        heard
+        self.presses.listen()
     }
 
     fn direct_place(&self) -> Option<Place> {

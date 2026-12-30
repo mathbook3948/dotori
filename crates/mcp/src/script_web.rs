@@ -7,6 +7,7 @@ use std::sync::MutexGuard;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_core::lock::locked;
 use dotori_secret::Secret;
 use reqwest::Url;
 use serde_json::Map;
@@ -27,6 +28,7 @@ use crate::script::value::to_json;
 
 pub(crate) const WEB: &str = "web";
 pub(crate) const VAULT: &str = "vault";
+const LONGEST_LOG: usize = 2_000;
 const FETCHES: usize = 20;
 const SESSION_LIKE: usize = 16;
 const MAX_URL_BYTES: usize = 16 * 1024;
@@ -345,15 +347,11 @@ impl<'a> ScriptWeb<'a> {
     }
 
     fn answers(&self) -> MutexGuard<'_, Vec<Answer>> {
-        self.answers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.answers)
     }
 
     fn jar(&self) -> MutexGuard<'_, Vec<Cookie>> {
-        self.jar
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.jar)
     }
 }
 
@@ -365,4 +363,19 @@ fn answer<'a>(answers: &'a mut [Answer], args: &[Value]) -> Result<&'a mut Answe
     answers
         .get_mut(id as usize)
         .ok_or_else(|| String::from("not an answer of this run"))
+}
+
+pub(crate) fn with_logs(logs: &[String], error: &str) -> String {
+    if logs.is_empty() {
+        return error.to_owned();
+    }
+    format!("{}\n\n{error}", logs.join("\n"))
+}
+
+pub(crate) fn short(line: &str) -> String {
+    if line.chars().count() <= LONGEST_LOG {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(LONGEST_LOG).collect();
+    format!("{kept}...")
 }

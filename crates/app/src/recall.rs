@@ -20,6 +20,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
 use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
+use dotori_core::lock::locked;
 use dotori_core::message::Message;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
@@ -292,9 +293,7 @@ impl Recall {
     }
 
     fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Kept>> {
-        self.kept
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.kept)
     }
 }
 

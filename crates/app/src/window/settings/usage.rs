@@ -14,6 +14,8 @@ use gpui::relative;
 use jiff::ZonedDateTime;
 
 use super::SettingsView;
+use super::picker::SPAN_PICKER;
+use super::picker::Sits;
 use crate::routines::Routines;
 use crate::usage;
 use crate::usage::Bar;
@@ -82,9 +84,13 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        div()
-            .w(px(SPAN_PICKER_WIDTH))
-            .child(self.span_picker(theme, window, cx))
+        div().w(px(SPAN_PICKER_WIDTH)).child(self.picker(
+            theme,
+            window,
+            cx,
+            SPAN_PICKER,
+            Sits::Settings,
+        ))
     }
 
     pub(super) fn usage_card(&self, theme: &Theme) -> Div {

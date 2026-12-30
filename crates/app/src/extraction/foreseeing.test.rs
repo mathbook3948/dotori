@@ -53,7 +53,7 @@ fn the_model_is_told_the_language_and_how_many_and_sees_each_fact() {
     assert!(told.contains(&format!("{CUES} messages")) && told.contains("Write in Korean"));
     assert!(!told.contains('{'));
     assert_eq!(
-        input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]),
+        facts_input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]),
         "<facts>\n<fact id=\"f1\" about=\"회사 프린터\">3층 &lt;프린터&gt;를 쓴다</fact>\n</facts>"
     );
 }

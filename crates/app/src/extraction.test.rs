@@ -254,9 +254,6 @@ impl Setup {
             spec: SubSessionSpec {
                 title: String::from("검색"),
                 brief: String::from("찾아 줘"),
-                folder: None,
-                provider: None,
-                pc: None,
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Finished(String::from(text)),

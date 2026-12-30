@@ -24,6 +24,8 @@ use crate::script_web::ScriptWeb;
 use crate::script_web::VAULT;
 use crate::script_web::WEB;
 use crate::script_web::WEB_PRELUDE;
+use crate::script_web::short;
+use crate::script_web::with_logs;
 use crate::tls::TLS;
 use crate::tls::TLS_PRELUDE;
 use crate::tls::TlsDialer;
@@ -33,7 +35,6 @@ const RUN_WAIT: Duration = Duration::from_secs(30);
 const LONGEST_RETURN: usize = 30_000;
 /// Maximum serialized character length of a connector's persisted JSON state.
 pub const LONGEST_STATE: usize = 16_000;
-const LONGEST_LOG: usize = 2_000;
 const CTX: &str = "ctx";
 
 /// What one invocation of a script connector needs to run.
@@ -227,21 +228,6 @@ return {
   value: __dotori_result === undefined ? null : JSON.parse(JSON.stringify(__dotori_result)),
   state: __dotori_state,
 };"#;
-
-fn with_logs(logs: &[String], error: &str) -> String {
-    if logs.is_empty() {
-        return error.to_owned();
-    }
-    format!("{}\n\n{error}", logs.join("\n"))
-}
-
-fn short(line: &str) -> String {
-    if line.chars().count() <= LONGEST_LOG {
-        return line.to_owned();
-    }
-    let kept: String = line.chars().take(LONGEST_LOG).collect();
-    format!("{kept}...")
-}
 
 struct ConnectorHost<'a> {
     web: ScriptWeb<'a>,

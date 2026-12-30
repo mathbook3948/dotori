@@ -9,10 +9,10 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::PoisonError;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::lock::locked;
 use dotori_mcp::fetch::HttpsStream;
 use ed25519_dalek::Signature;
 use ed25519_dalek::VerifyingKey;
@@ -342,7 +342,7 @@ impl Newest {
     }
 
     fn found(&self) -> std::sync::MutexGuard<'_, Found> {
-        self.found.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.found)
     }
 }
 

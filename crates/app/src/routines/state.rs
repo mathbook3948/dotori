@@ -9,6 +9,7 @@ use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use jiff::tz::TimeZone;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -266,18 +267,11 @@ fn write_zone(connection: &Connection, name: Option<&str>) -> rusqlite::Result<(
 impl Routines {
     /// Notes that the PC `pc` told every run it knows of at `now_ms`.
     pub(super) fn told_by(&self, pc: &str, now_ms: i64) {
-        self.told
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(pc.to_owned(), now_ms);
+        locked(&self.told).insert(pc.to_owned(), now_ms);
     }
 
     pub(super) fn told_after(&self, pc: &str, slot: i64) -> bool {
-        self.told
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(pc)
-            .is_some_and(|told| *told > slot)
+        locked(&self.told).get(pc).is_some_and(|told| *told > slot)
     }
 
     pub(super) fn fired(&self, routine: &Routine, slot: i64, now_ms: i64) -> Result<(), String> {

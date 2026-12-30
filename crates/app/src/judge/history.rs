@@ -109,7 +109,7 @@ impl History {
                     if called >= CALLS_IN_ALL {
                         continue;
                     }
-                    for call in actions.iter().rev().filter_map(used) {
+                    for call in actions.iter().rev().filter_map(Action::tool_call) {
                         let mut line = made(call);
                         let id = call.id.as_str();
                         let outcome = decided
@@ -134,7 +134,7 @@ impl History {
         self.lines.extend(
             actions
                 .iter()
-                .filter_map(used)
+                .filter_map(Action::tool_call)
                 .map(|call| (Some(call.id.clone()), made(call))),
         );
     }
@@ -186,13 +186,6 @@ fn requester(message: &Message) -> Option<Option<String>> {
 
 fn channel(message: &Message) -> &str {
     message.address.channel.as_str()
-}
-
-fn used(action: &Action) -> Option<&ToolCall> {
-    match action {
-        Action::UseTool(call) => Some(call),
-        _ => None,
-    }
 }
 
 fn owner_only_threads(conversation: &[Entry]) -> HashSet<ThreadRef> {
@@ -262,7 +255,7 @@ fn told_before(
 }
 
 fn no_longer_held_back(actions: &[Action], until_answer: &[Entry]) -> bool {
-    actions.iter().filter_map(used).all(|made| {
+    actions.iter().filter_map(Action::tool_call).all(|made| {
         until_answer
             .iter()
             .any(|entry| matches!(entry, Entry::ToolReturned { call, .. } if *call == made.id))

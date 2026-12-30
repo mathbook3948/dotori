@@ -391,7 +391,7 @@ async fn even_a_judge_that_lets_everything_through_does_not_keep_channels_talkin
     ] {
         lenient.heard(Some("dev"), &[asks_again]);
         assert_eq!(
-            held(&lenient.carried)[&Some(String::from("dev"))].passed_on,
+            locked(&lenient.carried)[&Some(String::from("dev"))].passed_on,
             0
         );
     }

@@ -20,6 +20,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::lock::locked;
 use serde_json::Map;
 use serde_json::Value as Json;
 use serde_json::json;
@@ -44,13 +45,14 @@ use crate::script_web::ScriptWeb;
 use crate::script_web::VAULT;
 use crate::script_web::WEB;
 use crate::script_web::WEB_PRELUDE;
+use crate::script_web::short;
+use crate::script_web::with_logs;
 
 const RUN_WAIT: Duration = Duration::from_secs(60);
 const RUN_WAIT_WITH_TOOLS: Duration = Duration::from_secs(5 * 60);
 const TOOL_CALLS: usize = 30;
 const LONGEST_FIRED: usize = 8_000;
 const LONGEST_STATE: usize = 16_000;
-const LONGEST_LOG: usize = 2_000;
 const TOOLS: &str = "tools";
 
 /// A future [`Web`] returns.
@@ -259,21 +261,6 @@ return {{ fired: fired === undefined ? null : JSON.parse(JSON.stringify(fired)),
     )
 }
 
-fn with_logs(logs: &[String], error: &str) -> String {
-    if logs.is_empty() {
-        return error.to_owned();
-    }
-    format!("{}\n\n{error}", logs.join("\n"))
-}
-
-fn short(line: &str) -> String {
-    if line.chars().count() <= LONGEST_LOG {
-        return line.to_owned();
-    }
-    let kept: String = line.chars().take(LONGEST_LOG).collect();
-    format!("{kept}...")
-}
-
 struct Routine<'a> {
     web: ScriptWeb<'a>,
     tools: &'a dyn CheckTools,
@@ -325,20 +312,14 @@ impl Routine<'_> {
             ])),
             Err(CheckFailure::Failed(error)) => Err(error),
             Err(CheckFailure::TryStops) => {
-                *self
-                    .stopped_before
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(name.clone());
+                *locked(&self.stopped_before) = Some(name.clone());
                 Err(format!("the try stops before `{name}`"))
             }
         }
     }
 
     fn stopped_before(&self) -> Option<String> {
-        self.stopped_before
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.stopped_before).clone()
     }
 }
 

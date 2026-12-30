@@ -2,13 +2,13 @@
 
 use dotori_core::clock::now_ms;
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 
 use crate::language;
 use crate::routines::describing;
 
 use super::Extraction;
 use super::Missed;
-use super::held;
 
 impl Extraction {
     /// Writes the description of the next routine that has none and was not tried yet. Says
@@ -20,7 +20,8 @@ impl Extraction {
             .await
             .map_err(|error| error.to_string())??;
         let Some(routine) = listing.routines.into_iter().find(|routine| {
-            routine.meta.description.is_empty() && !held(&self.undescribed).contains(&routine.stem)
+            routine.meta.description.is_empty()
+                && !locked(&self.undescribed).contains(&routine.stem)
         }) else {
             return Ok(false);
         };
@@ -39,7 +40,7 @@ impl Extraction {
             Err(Missed::Provider(error)) => return Err(error),
             Err(Missed::Asked(error)) => {
                 eprintln!("dotori: a routine stays without a description: {error}");
-                held(&self.undescribed).insert(routine.stem);
+                locked(&self.undescribed).insert(routine.stem);
                 return Ok(true);
             }
         };
@@ -53,7 +54,7 @@ impl Extraction {
         .map_err(|error| error.to_string())?;
         if let Err(error) = described {
             eprintln!("dotori: a routine stays without a description: {error}");
-            held(&self.undescribed).insert(routine.stem);
+            locked(&self.undescribed).insert(routine.stem);
         }
         Ok(true)
     }

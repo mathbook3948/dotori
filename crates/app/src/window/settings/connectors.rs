@@ -18,6 +18,7 @@ use super::fields::field_ringed;
 use super::fields::text_button;
 use crate::connector_add;
 use crate::connector_add::Draft;
+use crate::connector_states::worst;
 use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::window::focus::TabStopExt;
@@ -34,6 +35,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::worded::connectors::origin_of;
 use crate::words::connectors::PRESETS;
 use crate::words::connectors::Preset;
 use crate::words::connectors::SignIn;
@@ -78,7 +80,7 @@ impl SettingsView {
                     .as_ref()
                     .filter(|login| login.name == server.name);
                 let waiting = login.is_some_and(|login| login.asks_client.is_none());
-                let state = worst_state(
+                let state = worst(
                     server
                         .servers()
                         .iter()
@@ -633,15 +635,6 @@ pub(super) enum ConnectorBad {
     Client,
 }
 
-fn origin_of(url: &str) -> Option<String> {
-    let (scheme, rest) = url.split_once("://")?;
-    if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http") {
-        return None;
-    }
-    let host = rest.split(['/', '?', '#']).next()?;
-    (!host.is_empty() && !host.contains('@')).then(|| format!("{scheme}://{host}"))
-}
-
 pub(super) fn presets_left(connectors: &[RelaySettings], query: &str) -> Vec<usize> {
     PRESETS
         .iter()
@@ -650,14 +643,6 @@ pub(super) fn presets_left(connectors: &[RelaySettings], query: &str) -> Vec<usi
         .filter(|(at, preset)| finds(query, &[preset.title, preset.name, words().connectors[*at]]))
         .map(|(at, _)| at)
         .collect()
-}
-
-fn worst_state<'a>(states: impl Iterator<Item = &'a State>) -> Option<&'a State> {
-    states.max_by_key(|state| match state {
-        State::NeedsLogin => 2,
-        State::Failed(_) => 1,
-        State::Connected { .. } => 0,
-    })
 }
 
 const CONNECTOR_KIND: &str = "connector-kind";

@@ -24,6 +24,7 @@ use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::versioned;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use dotori_mcp::skills;
 use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Refusal;
@@ -129,10 +130,7 @@ impl Skills {
         &self,
         work: impl FnOnce(&Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        let mut held = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = locked(&self.connection);
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
         }
@@ -152,11 +150,7 @@ impl Skills {
     /// same words come until a skill changes, so a request carries them without breaking the
     /// cache of the one before. A look at the folder renews them.
     pub(crate) fn index(&self) -> Option<String> {
-        let known = self
-            .index
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
+        let known = locked(&self.index).clone();
         match known {
             Some(known) => known,
             None => self.remember(&skills::list(&self.folder).skills),
@@ -165,10 +159,7 @@ impl Skills {
 
     fn remember(&self, found: &[Skill]) -> Option<String> {
         let index = skill_index(found);
-        *self
-            .index
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(index.clone());
+        *locked(&self.index) = Some(index.clone());
         index
     }
 

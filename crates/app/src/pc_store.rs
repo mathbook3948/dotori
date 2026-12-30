@@ -8,10 +8,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::PoisonError;
 
 use dotori_connectors::channel::link::Block;
 use dotori_connectors::channel::link::Link;
+use dotori_core::lock::locked;
 use dotori_link::Identity;
 use dotori_mcp::relay::State;
 use dotori_mcp::relay::Trouble;
@@ -199,12 +199,7 @@ impl PcStore {
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let held = Arc::clone(
-            HELD.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .entry(self.path.clone())
-                .or_default(),
-        );
+        let held = Arc::clone(locked(&HELD).entry(self.path.clone()).or_default());
         let mut connection = held.lock().unwrap_or_else(|poisoned| {
             held.clear_poison();
             let mut connection = poisoned.into_inner();

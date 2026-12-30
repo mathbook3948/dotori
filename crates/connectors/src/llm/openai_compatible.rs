@@ -27,6 +27,7 @@ use crate::llm::files;
 use crate::llm::http;
 use crate::llm::http::Retry;
 use crate::llm::listing;
+use crate::llm::reply::cache_line;
 
 const PROVIDER: &str = "openai-compatible";
 const PARALLEL: &str = "parallel_tool_calls";
@@ -197,9 +198,9 @@ impl OpenAiCompatible {
             })
             .await?;
         if request.branch.is_some()
-            && let Some(line) = cache_line(&answer)
+            && let Some(tokens) = tokens(&answer)
         {
-            eprintln!("dotori: {line}");
+            eprintln!("dotori: {}", cache_line(PROVIDER, &tokens));
         }
         parse_summary(&answer)
     }
@@ -302,7 +303,6 @@ mod replies;
 use bodies::body;
 use bodies::summary_body;
 use bodies::task_body;
-use replies::cache_line;
 use replies::parse;
 use replies::parse_summary;
 use replies::parse_task;

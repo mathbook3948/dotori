@@ -1,3 +1,4 @@
+use super::usage::grouped;
 use crate::identity;
 
 /// Strings of the memory page: what dotori remembers and the words it heard.
@@ -88,12 +89,12 @@ pub(crate) const KOREAN: Memory = Memory {
         if records == 0 {
             String::from("아직 읽은 기록이 없어요")
         } else if facts == 0 {
-            format!("기록 {}개를 읽었지만 아직 기억은 없어요", count(records))
+            format!("기록 {}개를 읽었지만 아직 기억은 없어요", grouped(records))
         } else {
             format!(
                 "기록 {}개에서 알게 된 기억 {}개를 보관하고 있어요",
-                count(records),
-                count(facts)
+                grouped(records),
+                grouped(facts)
             )
         }
     },
@@ -135,7 +136,7 @@ pub(crate) const ENGLISH: Memory = Memory {
             format!(
                 "{} read {} records, but has no memories yet.",
                 identity::name(),
-                count(records)
+                grouped(records)
             )
         } else {
             let memory_word = if facts == 1 { "memory" } else { "memories" };
@@ -143,23 +144,11 @@ pub(crate) const ENGLISH: Memory = Memory {
             format!(
                 "{} keeps {} {} from {} {}.",
                 identity::name(),
-                count(facts),
+                grouped(facts),
                 memory_word,
-                count(records),
+                grouped(records),
                 records_word
             )
         }
     },
 };
-
-fn count(count: u64) -> String {
-    let digits = count.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}

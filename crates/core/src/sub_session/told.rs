@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::PoisonError;
+
+use crate::lock::locked;
 
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -93,10 +94,7 @@ pub struct KeptSession(Arc<Mutex<Option<String>>>);
 
 impl KeptSession {
     pub fn get(&self) -> Option<String> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        locked(&self.0).clone()
     }
 }
 
@@ -115,11 +113,7 @@ impl JobInbox {
 
     /// Keeps the session id a run that is cut short can be continued with.
     pub fn keep_session(&self, id: &str) {
-        let mut session = self
-            .session
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut session = locked(&self.session.0);
         *session = Some(id.to_owned());
     }
 }

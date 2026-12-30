@@ -12,6 +12,7 @@ use dotori_connectors::agent::McpAddress;
 use dotori_connectors::agent::McpServer;
 use dotori_connectors::tool::mcp::McpTools;
 use dotori_core::BoxFuture;
+use dotori_core::lock::locked;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
@@ -324,11 +325,7 @@ pub(crate) struct OwnerTools {
 
 impl Toolbox for OwnerTools {
     fn specs(&self) -> Vec<ToolSpec> {
-        self.shared
-            .owner_specs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.shared.owner_specs).clone()
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
@@ -384,14 +381,8 @@ impl SharedTools {
         let (specs, owner_specs) = time::timeout(LIST_WAIT, listed)
             .await
             .map_err(|_| String::from("the tool server did not list its tools in time"))??;
-        *self
-            .specs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = specs;
-        *self
-            .owner_specs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = owner_specs;
+        *locked(&self.specs) = specs;
+        *locked(&self.owner_specs) = owner_specs;
         Ok(())
     }
 
@@ -453,10 +444,7 @@ impl McpServer for SharedTools {
 
 impl Toolbox for SharedTools {
     fn specs(&self) -> Vec<ToolSpec> {
-        self.specs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.specs).clone()
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {

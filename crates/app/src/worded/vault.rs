@@ -179,7 +179,7 @@ pub(crate) fn unlink_site(vault: &Vault, name: &str) -> VaultList {
     listed(vault, refused)
 }
 
-pub(super) fn vault_failed(keeping: bool, error: &str) -> String {
+pub(crate) fn vault_failed(keeping: bool, error: &str) -> String {
     eprintln!("dotori: the vault: {error}");
     let words = &words().settings;
     String::from(match (error.contains("another key"), keeping) {

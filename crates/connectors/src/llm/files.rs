@@ -11,6 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dotori_core::conversation::Entry;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::message::ImageFormat;
 use image::DynamicImage;
@@ -239,11 +240,7 @@ impl Album {
 
 fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>) -> Option<Arc<Picture>> {
     let key = (sent.path.clone(), sent.size, sent.modified_ms);
-    let lock = || {
-        album
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    };
+    let lock = || locked(album);
     if let Some(picture) = lock().get(&key) {
         return Some(picture);
     }

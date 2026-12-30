@@ -8,12 +8,12 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::PoisonError;
 
 use dotori_connectors::versioned;
 use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
@@ -104,12 +104,7 @@ fn with<T>(
     purpose: Use,
     work: impl FnOnce(&mut Connection) -> Result<T, String>,
 ) -> Result<T, String> {
-    let held = Arc::clone(
-        HELD.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry((path.to_owned(), purpose))
-            .or_default(),
-    );
+    let held = Arc::clone(locked(&HELD).entry((path.to_owned(), purpose)).or_default());
     let mut connection = held.lock().unwrap_or_else(|poisoned| {
         held.clear_poison();
         let mut connection = poisoned.into_inner();

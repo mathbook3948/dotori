@@ -10,6 +10,7 @@ use std::time::UNIX_EPOCH;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::lock::locked;
 use dotori_core::message::Role;
 use dotori_core::record::Marked;
 use dotori_core::record::Record;
@@ -131,7 +132,7 @@ impl SqliteStore {
         let book = Arc::clone(&self.book);
         Box::pin(async move {
             tokio::task::spawn_blocking(move || {
-                let mut held = book.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut held = locked(&book);
                 let done = work(&mut held, &folder, &device);
                 if done.is_err() {
                     held.years.clear();

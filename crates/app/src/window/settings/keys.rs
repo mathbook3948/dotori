@@ -18,7 +18,7 @@ use super::ModelForm;
 use super::SettingsView;
 use super::Typed;
 use super::fields::field_ringed;
-use super::vault::vault_failed;
+use crate::worded::vault::vault_failed;
 
 impl SettingsView {
     pub(super) fn secrets(&self) -> [(&Entity<TextInput>, &'static str); 5] {

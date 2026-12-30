@@ -24,6 +24,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Failure;
+use dotori_core::lock::locked;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
@@ -58,6 +59,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
+use super::ear::Ear;
 use crate::peer::hub::Window;
 use serving::Gate;
 use serving::serve;
@@ -250,19 +252,19 @@ struct Hub {
     persona: watch::Sender<Option<String>>,
     topics_line: watch::Sender<Option<String>>,
     topics_state: Mutex<TopicsState>,
-    topic_actions: Mutex<Option<mpsc::UnboundedSender<TopicAction>>>,
+    topic_actions: Ear<TopicAction>,
     switchers: Mutex<HashMap<u64, mpsc::UnboundedSender<Option<String>>>>,
     window_topics: Mutex<HashMap<u64, Option<String>>>,
     working: watch::Sender<BTreeMap<Option<String>, bool>>,
     work: Mutex<Work>,
     jobs: watch::Sender<BTreeMap<String, JobNow>>,
-    decisions: Mutex<Option<mpsc::UnboundedSender<Decision>>>,
-    forgets: Mutex<Option<mpsc::UnboundedSender<String>>>,
-    splits: Mutex<Option<mpsc::UnboundedSender<Split>>>,
-    retries: Mutex<Option<mpsc::UnboundedSender<Option<String>>>>,
-    job_stops: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    decisions: Ear<Decision>,
+    forgets: Ear<String>,
+    splits: Ear<Split>,
+    retries: Ear<Option<String>>,
+    job_stops: Ear<String>,
     job_stop_failed: broadcast::Sender<String>,
-    fills: Mutex<Option<mpsc::UnboundedSender<Filled>>>,
+    fills: Ear<Filled>,
     turned_away: AtomicBool,
     again: watch::Sender<BTreeMap<Option<String>, u64>>,
     quitting: watch::Sender<bool>,
@@ -279,7 +281,7 @@ struct Hub {
     named: Mutex<Named>,
     here: Mutex<Option<String>>,
     named_let_go: Notify,
-    seats: Mutex<Option<mpsc::UnboundedSender<Seated>>>,
+    seats: Ear<Seated>,
     shape: Mutex<fn(ToWindow) -> Option<ToWindow>>,
 }
 
@@ -390,19 +392,19 @@ impl AppChannel {
                 persona: watch::channel(None).0,
                 topics_line: watch::channel(None).0,
                 topics_state: Mutex::new(TopicsState::default()),
-                topic_actions: Mutex::new(None),
+                topic_actions: Ear::default(),
                 switchers: Mutex::new(HashMap::new()),
                 window_topics: Mutex::new(HashMap::new()),
                 working: watch::channel(BTreeMap::new()).0,
                 work: Mutex::default(),
                 jobs: watch::channel(BTreeMap::new()).0,
-                decisions: Mutex::new(None),
-                forgets: Mutex::new(None),
-                splits: Mutex::new(None),
-                retries: Mutex::new(None),
-                job_stops: Mutex::new(None),
+                decisions: Ear::default(),
+                forgets: Ear::default(),
+                splits: Ear::default(),
+                retries: Ear::default(),
+                job_stops: Ear::default(),
                 job_stop_failed: broadcast::channel(64).0,
-                fills: Mutex::new(None),
+                fills: Ear::default(),
                 turned_away: AtomicBool::new(false),
                 again: watch::channel(BTreeMap::new()).0,
                 quitting: watch::channel(false).0,
@@ -420,7 +422,7 @@ impl AppChannel {
                 shape: Mutex::new(Some),
                 phones: Mutex::new(HashMap::new()),
                 staying: watch::Sender::default(),
-                seats: Mutex::new(None),
+                seats: Ear::default(),
             }),
         };
         Ok((channel, door))
@@ -452,13 +454,7 @@ impl AppChannel {
 
     /// What windows ask to change about topics, from now on. Only the last caller hears.
     pub fn topic_actions(&self) -> mpsc::UnboundedReceiver<TopicAction> {
-        let (actions, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .topic_actions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(actions);
-        heard
+        self.hub.topic_actions.listen()
     }
 
     /// The ids of all active named topics this PC currently knows of.
@@ -527,13 +523,7 @@ impl AppChannel {
 
     /// Switches `window` to `topic` (`None` for the default conversation).
     pub fn open_topic_for(&self, window: u64, topic: Option<String>) {
-        if let Some(switcher) = self
-            .hub
-            .switchers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&window)
-        {
+        if let Some(switcher) = locked(&self.hub.switchers).get(&window) {
             let _ = switcher.send(topic);
         }
     }
@@ -618,30 +608,19 @@ impl AppChannel {
     /// Serves the windows on other devices, such as phones, whose lines come in on `windows`,
     /// as it serves the windows on this PC. Give them before the channel runs.
     pub fn serve_windows(&self, windows: mpsc::UnboundedReceiver<Window>) {
-        *self
-            .windows
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(windows);
+        *locked(&self.windows) = Some(windows);
     }
 
     /// Lets windows on other devices, such as phones, watch the browser's screen behind `door`
     /// through their lines. Give it before the channel runs.
     pub fn screen_door(&self, door: ScreenDoor) {
-        *self
-            .hub
-            .screen
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(door);
+        *locked(&self.hub.screen) = Some(door);
     }
 
     /// Lets windows on other devices, such as phones, see and change what this PC keeps, as
     /// `keeping` reads and changes it. Give it before the channel runs.
     pub fn keeping(&self, keeping: Arc<dyn Keeping>) {
-        *self
-            .hub
-            .keeping
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(keeping);
+        *locked(&self.hub.keeping) = Some(keeping);
     }
 
     /// Lets windows on this PC open the files of the conversation that are on another PC, as
@@ -654,11 +633,7 @@ impl AppChannel {
     /// leaves out the lines it turns into nothing. Every window, a phone too, then sees the
     /// same conversation. Give it before the channel runs.
     pub fn shape(&self, shown: fn(ToWindow) -> Option<ToWindow>) {
-        *self
-            .hub
-            .shape
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = shown;
+        *locked(&self.hub.shape) = shown;
     }
 
     /// This daemon's run, which numbers its lines. A restarted daemon numbers them anew.
@@ -779,36 +754,18 @@ impl AppChannel {
 
     /// What the owner decides in the windows here, from now on. Only the last caller hears.
     pub fn decisions(&self) -> mpsc::UnboundedReceiver<Decision> {
-        let (decisions, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .decisions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(decisions);
-        heard
+        self.hub.decisions.listen()
     }
 
     /// Facts windows ask to offer for erasing, from now on. Only the last caller hears.
     pub fn forgets(&self) -> mpsc::UnboundedReceiver<String> {
-        let (forgets, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .forgets
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(forgets);
-        heard
+        self.hub.forgets.listen()
     }
 
     /// Where each phone wants its notifications pushed, as phones say it, from now on. Only the
     /// last caller hears.
     pub fn seats(&self) -> mpsc::UnboundedReceiver<Seated> {
-        let (seats, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .seats
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(seats);
-        heard
+        self.hub.seats.listen()
     }
 
     /// The phones, by public key in hex, that are connected now and stay connected while in the
@@ -830,37 +787,19 @@ impl AppChannel {
 
     /// What the owner splits apart on the memory page, from now on. Only the last caller hears.
     pub fn splits(&self) -> mpsc::UnboundedReceiver<Split> {
-        let (splits, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .splits
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(splits);
-        heard
+        self.hub.splits.listen()
     }
 
     /// What the owner asks to try again in the windows here, or in a chat room's card, from now
     /// on, with the topic to retry. Only the last caller hears.
     pub fn retries(&self) -> mpsc::UnboundedReceiver<Option<String>> {
-        let (retries, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .retries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(retries);
-        heard
+        self.hub.retries.listen()
     }
 
     /// The job ids the owner asked to stop from a job card in the windows here, from now on. Only
     /// the last caller hears.
     pub fn job_stops(&self) -> mpsc::UnboundedReceiver<String> {
-        let (job_stops, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .job_stops
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(job_stops);
-        heard
+        self.hub.job_stops.listen()
     }
 
     /// Tells every connected window that a stop request for job `id` could not be delivered.
@@ -871,13 +810,7 @@ impl AppChannel {
     /// What the owner types on form cards in the windows here, from now on. Only the last caller
     /// hears.
     pub fn fills(&self) -> mpsc::UnboundedReceiver<Filled> {
-        let (fills, heard) = mpsc::unbounded_channel();
-        *self
-            .hub
-            .fills
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(fills);
-        heard
+        self.hub.fills.listen()
     }
 
     /// Shows every window viewing `topic` a form card that asks the owner to type something
@@ -976,11 +909,7 @@ impl AppChannel {
     /// Names this PC as the one the owner types on in the windows here. What they say on a
     /// window of another device, such as a phone, names no PC. Give it before the channel runs.
     pub fn on_pc(&self, name: String) {
-        *self
-            .hub
-            .here
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(name);
+        *locked(&self.hub.here) = Some(name);
     }
 
     /// What the owner said in a window on another PC, ready to hand to the agent. `id` is the
@@ -1034,80 +963,31 @@ impl AppChannel {
 
 impl Hub {
     fn forget(&self, id: String) {
-        if let Some(forgets) = self
-            .forgets
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = forgets.send(id);
-        }
+        self.forgets.tell(id);
     }
 
     fn split(&self, split: Split) {
-        if let Some(splits) = self
-            .splits
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = splits.send(split);
-        }
+        self.splits.tell(split);
     }
 
     fn retry(&self, topic: Option<String>) {
-        if let Some(retries) = self
-            .retries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = retries.send(topic);
-        }
+        self.retries.tell(topic);
     }
 
     fn stop_job(&self, id: String) {
-        if let Some(job_stops) = self
-            .job_stops
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = job_stops.send(id);
-        }
+        self.job_stops.tell(id);
     }
 
     fn fill(&self, filled: Filled) {
-        if let Some(fills) = self
-            .fills
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = fills.send(filled);
-        }
+        self.fills.tell(filled);
     }
 
     fn decide(&self, decision: Decision) {
-        if let Some(decisions) = self
-            .decisions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = decisions.send(decision);
-        }
+        self.decisions.tell(decision);
     }
 
     fn topic_action(&self, action: TopicAction) {
-        if let Some(actions) = self
-            .topic_actions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = actions.send(action);
-        }
+        self.topic_actions.tell(action);
     }
 
     fn publish(&self, topic: Option<String>, event: &ToWindow) {
@@ -1220,21 +1100,15 @@ impl Hub {
     }
 
     fn topics_state(&self) -> std::sync::MutexGuard<'_, TopicsState> {
-        self.topics_state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.topics_state)
     }
 
     fn window_topics(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Option<String>>> {
-        self.window_topics
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.window_topics)
     }
 
     fn work(&self) -> std::sync::MutexGuard<'_, Work> {
-        self.work
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.work)
     }
 
     fn tell_working(&self, by: Answerer, topic: Option<String>, busy: bool) {
@@ -1262,10 +1136,7 @@ impl Hub {
     }
 
     fn here(&self) -> Option<String> {
-        self.here
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.here).clone()
     }
 
     fn incoming(
@@ -1290,9 +1161,7 @@ impl Hub {
     }
 
     fn is_watched_topic(&self, topic: &Option<String>) -> bool {
-        self.watching
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.watching)
             .values()
             .any(|watched_topic| watched_topic == topic)
     }
@@ -1303,10 +1172,7 @@ impl Hub {
 
     fn watch(&self, window: u64, watched: bool, topic: Option<String>) {
         {
-            let mut watching = self
-                .watching
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut watching = locked(&self.watching);
             if watched {
                 watching.insert(window, topic.clone());
             } else {
@@ -1335,30 +1201,20 @@ impl Hub {
     }
 
     fn register_switcher(&self, window: u64, tx: mpsc::UnboundedSender<Option<String>>) {
-        self.switchers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(window, tx);
+        locked(&self.switchers).insert(window, tx);
         self.window_topics().insert(window, None);
     }
 
     fn shown_map(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, Shown>> {
-        self.shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.shown)
     }
 
     fn rooms(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), String>> {
-        self.rooms
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.rooms)
     }
 
     fn shaped(&self, event: ToWindow) -> Option<ToWindow> {
-        let shown = *self
-            .shape
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let shown = *locked(&self.shape);
         shown(event)
     }
 
@@ -1465,9 +1321,7 @@ impl Hub {
     }
 
     fn reveals(&self) -> std::sync::MutexGuard<'_, Reveals> {
-        self.reveals
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.reveals)
     }
 
     fn join(
@@ -1508,10 +1362,7 @@ impl Hub {
 
     fn leave(&self, window: u64) {
         self.reveals().windows.remove(&window);
-        self.switchers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&window);
+        locked(&self.switchers).remove(&window);
         self.window_topics().remove(&window);
         let mut phones = self.phones();
         phones.remove(&window);
@@ -1532,15 +1383,11 @@ impl Hub {
     }
 
     fn named(&self) -> std::sync::MutexGuard<'_, Named> {
-        self.named
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.named)
     }
 
     fn phones(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Phone>> {
-        self.phones
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.phones)
     }
 
     fn notices(
@@ -1562,14 +1409,7 @@ impl Hub {
         );
         self.staying_changed(&phones);
         drop(phones);
-        if let Some(seats) = self
-            .seats
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            let _ = seats.send(Seated { phone, push });
-        }
+        self.seats.tell(Seated { phone, push });
     }
 }
 
@@ -1583,11 +1423,7 @@ impl Channel for AppChannel {
     }
 
     fn run(&self, inbox: Arc<dyn Inbox>) -> BoxFuture<'_, Result<(), ChannelError>> {
-        let doorway = self
-            .doorway
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+        let doorway = locked(&self.doorway).take();
         Box::pin(async move {
             let Some(doorway) = doorway else {
                 return Err(ChannelError {
@@ -1595,11 +1431,7 @@ impl Channel for AppChannel {
                 });
             };
             let mut proven = doorway.admit().map_err(failed)?;
-            let mut away = self
-                .windows
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .take();
+            let mut away = locked(&self.windows).take();
             let mut windows = JoinSet::new();
             let mut phones = JoinSet::new();
             loop {

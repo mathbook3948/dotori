@@ -15,6 +15,7 @@ use dotori_core::channel::Traffic;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::lock::locked;
 use dotori_core::message::Address;
 use tokio::sync::watch;
 
@@ -178,9 +179,7 @@ impl SilentEnds {
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<Address>>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.0)
     }
 
     fn over(&self, working: &BTreeMap<Option<String>, bool>) -> Vec<Traffic> {
