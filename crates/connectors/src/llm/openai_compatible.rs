@@ -180,7 +180,7 @@ impl OpenAiCompatible {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        let files = files::look(&request.conversation).await;
+        let files = files::look(&request.conversation, self.room()).await;
         parse(
             &self
                 .post_with(Work::Reply, |extras, room| {
@@ -191,7 +191,7 @@ impl OpenAiCompatible {
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        let files = files::look_branch(&request).await;
+        let files = files::look_branch(&request, self.room()).await;
         let answer = self
             .post_with(Work::Summary, |extras, room| {
                 summary_body(&self.config, &request, &files, extras, room)

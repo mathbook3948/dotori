@@ -724,7 +724,7 @@ async fn a_task_answers_with_the_input_of_its_tool_call() {
 
 fn nine_long_messages() -> Vec<Entry> {
     (0..9)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
+        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(13_000))))
         .collect()
 }
 

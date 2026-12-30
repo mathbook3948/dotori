@@ -383,7 +383,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
 
     window.say("나 커피는 아이스로 마셔").await;
     window.reply(model::LISTED).await;
-    let long = "a".repeat(Room::DEFAULT.kept() * 3 / 10);
+    let long = "가".repeat(Room::DEFAULT.kept() / 5);
     for n in 0..3 {
         window.say(&format!("{n}{long}")).await;
         window.reply(model::OTHER).await;

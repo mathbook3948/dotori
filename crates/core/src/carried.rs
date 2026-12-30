@@ -3,6 +3,7 @@ use std::ops::Range;
 use crate::conversation::Action;
 use crate::conversation::Entry;
 use crate::conversation::MessageRef;
+use crate::message::Attachment;
 
 /// The context window, in tokens, of a model whose owner set none.
 pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
@@ -10,10 +11,16 @@ pub const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
 pub const DEFAULT_REPLY_TOKENS: u32 = 16_000;
 
 const PROMPT_AND_TOOLS_TOKENS: u32 = 30_000;
-const LEAST_CHARS: usize = 20_000;
+const LEAST_TOKENS: usize = 20_000;
+/// The most pictures one request carries. Older ones past it are named but not shown.
+pub const MOST_PICTURES: usize = 20;
+const PICTURE_TOKENS: usize = 2_000;
 
 /// How much of the conversation a request carries, and when a summary starts, all counted in
-/// characters and derived from the most a request carries.
+/// tokens and derived from the most a request carries. The tokens are estimated from the text on
+/// the cautious side of the providers' tokenizers: an English word is one or two, a digit or a
+/// mark one, and a Korean syllable or a Chinese character one and a half. The pictures a request
+/// shows count too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
     kept: usize,
@@ -23,10 +30,9 @@ impl Room {
     /// The room of [`DEFAULT_CONTEXT_WINDOW`] with a reply of [`DEFAULT_REPLY_TOKENS`].
     pub const DEFAULT: Room = Room::for_window(DEFAULT_CONTEXT_WINDOW, DEFAULT_REPLY_TOKENS);
 
-    /// The room a model's context window leaves after its reply and the reserve. One token is
-    /// counted as one character, which is a cautious estimate: text takes fewer tokens than that
-    /// in most languages. In a small window the reply and the reserve take at most a quarter each,
-    /// and the floor at most a quarter, so every window leaves room the model can take.
+    /// The room a model's context window leaves after its reply and the reserve. In a small window
+    /// the reply and the reserve take at most a quarter each, and the floor at most a quarter, so
+    /// every window leaves room the model can take.
     pub const fn for_window(context_tokens: u32, output_tokens: u32) -> Room {
         let quarter = context_tokens / 4;
         let reply = if output_tokens < quarter {
@@ -40,8 +46,8 @@ impl Room {
             quarter
         };
         let free = (context_tokens - reply - reserve) as usize;
-        let least = if LEAST_CHARS < quarter as usize {
-            LEAST_CHARS
+        let least = if LEAST_TOKENS < quarter as usize {
+            LEAST_TOKENS
         } else {
             quarter as usize
         };
@@ -50,7 +56,7 @@ impl Room {
         }
     }
 
-    /// About how many characters of the conversation a request carries at most.
+    /// About how many tokens of the conversation a request carries at most.
     pub fn kept(self) -> usize {
         self.kept
     }
@@ -75,7 +81,7 @@ impl Room {
     }
 }
 
-const SMALL: usize = 200;
+const SMALL: usize = 100;
 
 /// What a request carries of a conversation: the latest summary, if any, and the entries from
 /// `start` on.
@@ -159,19 +165,19 @@ pub(crate) enum Reason {
 const CACHE_WRITE: usize = 125;
 const CACHE_READ: usize = 10;
 const OUTPUT: usize = 500;
-const SUMMARY_CHARS: usize = 8_000;
+const SUMMARY_TOKENS: usize = 8_000;
 const QUIET_TAIL: usize = 10_000;
 const COMES_BACK_ONE_IN: usize = 2;
 
 fn pays_for_itself(total: usize, tail: usize) -> bool {
-    let saved_on_return = CACHE_WRITE * total.saturating_sub(SUMMARY_CHARS + tail);
-    let spent = CACHE_READ * total + OUTPUT * SUMMARY_CHARS;
+    let saved_on_return = CACHE_WRITE * total.saturating_sub(SUMMARY_TOKENS + tail);
+    let spent = CACHE_READ * total + OUTPUT * SUMMARY_TOKENS;
     saved_on_return > COMES_BACK_ONE_IN * spent
 }
 
 /// A summary is due when the conversation after the latest summary's message passes
 /// `room.summarize_at()`, or for a quiet conversation when it pays for itself. A quiet summary
-/// reads the conversation from the cache (0.1 of the price) and writes about 8,000 characters
+/// reads the conversation from the cache (0.1 of the price) and writes about 8,000 tokens
 /// (5 times the price). It saves writing the conversation to the cache again (1.25 times) less the
 /// summary and the tail, but only if the owner comes back, which is taken to happen to one quiet
 /// conversation in two. That message, or the summary itself when its message is gone, starts what is counted.
@@ -184,7 +190,8 @@ pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option
         Some(latest) => anchor(conversation, latest).unwrap_or(latest.index),
         None => 0,
     };
-    let total: usize = conversation[base..].iter().map(weight).sum();
+    let weights = weights(&conversation[base..]);
+    let total: usize = weights.iter().sum();
     if reason == Reason::Full && total <= room.summarize_at() {
         return None;
     }
@@ -195,7 +202,8 @@ pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option
     let mut before = 0;
     let mut cut = None;
     let mut cut_before = 0;
-    for (index, entry) in conversation.iter().enumerate().skip(base) {
+    for (index, weight) in (base..).zip(&weights) {
+        let entry = &conversation[index];
         if index > base
             && let Entry::Heard { message, .. } = entry
         {
@@ -205,7 +213,7 @@ pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option
                 break;
             }
         }
-        before += weight(entry);
+        before += weight;
     }
     let (cut, message) = cut?;
     if reason == Reason::Quiet && !pays_for_itself(total, total - cut_before) {
@@ -214,7 +222,7 @@ pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option
     let mut start = base;
     let mut covered = cut_before;
     while covered > room.most() && start < cut {
-        covered -= weight(&conversation[start]);
+        covered -= weights[start - base];
         start += 1;
     }
     (start < cut).then(|| Plan {
@@ -226,69 +234,122 @@ pub(crate) fn plan(conversation: &[Entry], room: Room, reason: Reason) -> Option
 }
 
 fn start(conversation: &[Entry], room: Room) -> usize {
-    let total: usize = conversation.iter().map(weight).sum();
+    let weights = weights(conversation);
+    let total: usize = weights.iter().sum();
     if total <= room.kept {
         return 0;
     }
     let cut = (total - room.kept).div_ceil(room.step()) * room.step();
     let mut before = 0;
     let mut last_heard = 0;
-    for (index, entry) in conversation.iter().enumerate() {
+    for (index, (entry, weight)) in conversation.iter().zip(&weights).enumerate() {
         if matches!(entry, Entry::Heard { .. }) {
             if before >= cut {
                 return index;
             }
             last_heard = index;
         }
-        before += weight(entry);
+        before += weight;
     }
     last_heard
 }
 
-/// How much of a request an entry takes, in characters, with a small cost for the entry itself.
-/// A summary has none, because it is not carried as an entry.
-pub fn weight(entry: &Entry) -> usize {
+fn weights(conversation: &[Entry]) -> Vec<usize> {
+    let mut left = MOST_PICTURES;
+    let mut weights: Vec<usize> = conversation
+        .iter()
+        .rev()
+        .map(|entry| {
+            let shown = pictures(entry).min(left);
+            left -= shown;
+            weight(entry) + shown * PICTURE_TOKENS
+        })
+        .collect();
+    weights.reverse();
+    weights
+}
+
+/// The files `entry` brought: the ones the owner sent with a message, or the ones a tool made.
+pub fn files_of(entry: &Entry) -> &[Attachment] {
+    match entry {
+        Entry::Heard { message, .. } => message.content.attachments(),
+        Entry::ToolReturned {
+            result: Ok(output), ..
+        } => &output.attachments,
+        _ => &[],
+    }
+}
+
+fn pictures(entry: &Entry) -> usize {
+    files_of(entry)
+        .iter()
+        .filter(|file| file.image.is_some() && file.pc.is_none())
+        .count()
+}
+
+fn weight(entry: &Entry) -> usize {
     if matches!(entry, Entry::Summarized { .. }) {
         return 0;
     }
     SMALL
         + match entry {
             Entry::Heard { message, .. } => {
-                chars(message.content.as_str())
+                tokens(message.content.as_str())
                     + message
                         .content
                         .owner_said()
                         .iter()
-                        .map(|said| chars(&said.text))
+                        .map(|said| tokens(&said.text))
                         .sum::<usize>()
                     + message
                         .content
                         .quote()
-                        .map_or(0, |quote| chars(quote.text()))
+                        .map_or(0, |quote| tokens(quote.text()))
             }
             Entry::Acted { actions, trace, .. } => match trace {
-                Some(trace) => chars(&trace.data),
+                Some(trace) => tokens(&trace.data),
                 None => actions
                     .iter()
                     .map(|action| match action {
-                        Action::Say { content, .. } => chars(content.as_str()),
-                        Action::UseTool(call) => chars(&call.input),
-                        Action::Delegate(spec) => chars(&spec.brief),
+                        Action::Say { content, .. } => tokens(content.as_str()),
+                        Action::UseTool(call) => tokens(&call.input),
+                        Action::Delegate(spec) => tokens(&spec.brief),
                     })
                     .sum(),
             },
             Entry::ToolReturned { result, .. } => match result {
-                Ok(output) => chars(&output.text) + output.next.as_deref().map_or(0, chars),
-                Err(error) => chars(&error.detail) + error.next.as_deref().map_or(0, chars),
+                Ok(output) => tokens(&output.text) + output.next.as_deref().map_or(0, tokens),
+                Err(error) => tokens(&error.detail) + error.next.as_deref().map_or(0, tokens),
             },
-            Entry::SubSessionReturned { outcome, .. } => chars(outcome.text()),
-            Entry::DeliveryFailed { text, .. } | Entry::Unsent { text } => chars(text),
+            Entry::SubSessionReturned { outcome, .. } => tokens(outcome.text()),
+            Entry::DeliveryFailed { text, .. } | Entry::Unsent { text } => tokens(text),
             _ => 0,
         }
 }
 
-fn chars(text: &str) -> usize {
-    text.chars().count()
+fn tokens(text: &str) -> usize {
+    const QUARTERS: usize = 4;
+    let mut quarters = 0;
+    let mut letters = 0;
+    let mut spaces = false;
+    for c in text.chars() {
+        quarters += match c {
+            'a'..='z' if letters % 4 == 0 => QUARTERS,
+            'a'..='z' => 0,
+            ' ' if spaces => 1,
+            ' ' => 0,
+            '\0'..='\x7f' => QUARTERS,
+            '\u{80}'..='\u{ffff}' => 6,
+            _ => 4 * QUARTERS,
+        };
+        letters = if c.is_ascii_alphabetic() {
+            letters + 1
+        } else {
+            0
+        };
+        spaces = c == ' ';
+    }
+    quarters.div_ceil(QUARTERS)
 }
 
 #[cfg(test)]

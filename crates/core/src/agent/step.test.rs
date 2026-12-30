@@ -417,11 +417,11 @@ impl Harness {
 }
 
 fn quiet_text() -> String {
-    "가".repeat(120_000)
+    "가".repeat(80_000)
 }
 
 fn long_text(n: usize) -> String {
-    format!("{n}{}", "가".repeat(Room::DEFAULT.kept() * 3 / 10))
+    format!("{n}{}", "가".repeat(Room::DEFAULT.kept() / 5))
 }
 
 fn app() -> ChannelId {
@@ -2447,10 +2447,10 @@ fn a_failed_summary_records_nothing_and_waits_for_a_step_more_before_trying_agai
         h.state.topic(&None).expect("default").summarizing,
         Summarizing::Failed { .. }
     ));
-    h.owner_says(&"나".repeat(Room::DEFAULT.step() / 2));
+    h.owner_says(&"나".repeat(Room::DEFAULT.step() / 3));
     h.model_answers(Vec::new());
     assert!(h.summaries().is_empty());
-    h.owner_says(&"다".repeat(Room::DEFAULT.step() / 2));
+    h.owner_says(&"다".repeat(Room::DEFAULT.step() / 3));
     h.model_answers(Vec::new());
 
     h.the_summary();

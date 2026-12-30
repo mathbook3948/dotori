@@ -54,7 +54,7 @@ impl Capacity {
 
     /// Lowers the window when `error` is the provider saying the request does not fit: to the
     /// most it names, or to three quarters of the window now when it names none or the window is
-    /// already there, as text can take more tokens than characters. True when the window got
+    /// already there, as text can take more tokens than counted. True when the window got
     /// smaller, so the request is worth building again.
     pub(crate) fn shrink(&self, error: &ModelError) -> bool {
         let Some(named) = overflow(&error.detail) else {
