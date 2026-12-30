@@ -1,9 +1,9 @@
 //! The browser's screen for every window on every linked PC. The daemon opens the screen door that
-//! the chat windows and the room cards connect to. While this PC holds the browser, it passes
-//! each connection on to `dotori mcp` here. Otherwise it carries the connection to the PC that
-//! holds the browser, whose daemon opens one on its own `dotori mcp` for it, so a card the
-//! browser shows reaches the owner at whichever PC they are. When another PC takes the browser,
-//! every connection ends and the windows connect again to where it is now.
+//! the chat windows and the room cards connect to. While the browser to show is this PC's, it
+//! passes each connection on to `dotori mcp` here. Otherwise it carries the connection to the PC
+//! whose browser it is, whose daemon opens one on its own `dotori mcp` for it, so a card a
+//! browser shows reaches the owner at whichever PC they are. When another browser is to be
+//! shown, every connection ends and the windows connect again to that one.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
-use crate::browser_route::BROWSER_JOB;
+use crate::browsers::Browsers;
 use crate::door::Door;
 use crate::main_session::Linked;
 
@@ -47,7 +47,7 @@ const FRAME_SETTLE: Duration = Duration::from_millis(250);
 const CONNECTIONS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Holder {
+enum Shown {
     Here,
     At(String),
     Unknown,
@@ -69,6 +69,7 @@ pub(crate) trait BrowserScreen: Send + Sync {
 /// The daemon's end of the browser's screen.
 pub(crate) struct ScreenRelay {
     browser: Option<Arc<dyn BrowserScreen>>,
+    browsers: Arc<Browsers>,
     linked: OnceLock<Linked>,
     viewing: Mutex<HashMap<u64, Viewing>>,
     shown: Mutex<HashMap<(String, u64), mpsc::UnboundedSender<String>>>,
@@ -76,10 +77,15 @@ pub(crate) struct ScreenRelay {
 }
 
 impl ScreenRelay {
-    /// The relay for this PC, whose own browser screen `browser` finds.
-    pub(crate) fn new(browser: Option<Arc<dyn BrowserScreen>>) -> Arc<Self> {
+    /// The relay for this PC, whose own browser screen `browser` finds, and which shows the one
+    /// `browsers` picks.
+    pub(crate) fn new(
+        browser: Option<Arc<dyn BrowserScreen>>,
+        browsers: Arc<Browsers>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             browser,
+            browsers,
             linked: OnceLock::new(),
             viewing: Mutex::new(HashMap::new()),
             shown: Mutex::new(HashMap::new()),
@@ -162,19 +168,23 @@ impl ScreenRelay {
         true
     }
 
-    fn holder(&self) -> (Holder, Option<watch::Receiver<Option<String>>>) {
-        let Some(linked) = self.linked.get() else {
-            return (Holder::Here, None);
-        };
-        let Some(watched) = linked.keeper.watch(BROWSER_JOB) else {
-            return (Holder::Unknown, None);
-        };
-        let holder = match watched.borrow().as_deref() {
-            Some(key) if key == linked.own => Holder::Here,
-            Some(key) => Holder::At(key.to_owned()),
-            None => Holder::Unknown,
-        };
-        (holder, Some(watched))
+    fn shown_of(&self, picked: Option<&str>) -> Shown {
+        match (self.linked.get(), picked) {
+            (None, _) => Shown::Here,
+            (Some(linked), Some(key)) if key == linked.own => Shown::Here,
+            (Some(_), Some(key)) => Shown::At(key.to_owned()),
+            (Some(_), None) => Shown::Unknown,
+        }
+    }
+
+    async fn moved(&self, mut picked: watch::Receiver<Option<String>>, shown: Shown) {
+        let moved = picked
+            .wait_for(|picked| self.shown_of(picked.as_deref()) != shown)
+            .await
+            .is_ok();
+        if !moved {
+            std::future::pending::<()>().await;
+        }
     }
 
     async fn window(&self, stream: TcpStream) {
@@ -195,9 +205,10 @@ impl ScreenRelay {
             return;
         };
         let quiet = hello.get("quiet") == Some(&Value::Bool(true));
-        let (holder, watched) = self.holder();
-        match holder {
-            Holder::Here => {
+        let picked = self.browsers.shown();
+        let shown = self.shown_of(picked.borrow().as_deref());
+        match shown.clone() {
+            Shown::Here => {
                 let Some(screen) = self.open_here(quiet).await else {
                     return;
                 };
@@ -205,10 +216,10 @@ impl ScreenRelay {
                 tokio::select! {
                     _ = tokio::io::copy(&mut read, &mut to_screen) => {}
                     _ = tokio::io::copy(&mut from_screen, &mut write) => {}
-                    () = moved(watched, Holder::Here, self.linked.get()) => {}
+                    () = self.moved(picked, shown) => {}
                 }
             }
-            Holder::At(pc) => {
+            Shown::At(pc) => {
                 let Some(linked) = self.linked.get() else {
                     return;
                 };
@@ -231,7 +242,7 @@ impl ScreenRelay {
                 if opened {
                     let (inputs_tx, mut inputs) = mpsc::channel::<String>(16);
                     let reader = tokio::spawn(read_lines(read, LONGEST_INPUT, inputs_tx));
-                    let moved = moved(watched, Holder::At(pc.clone()), Some(linked));
+                    let moved = self.moved(picked, shown);
                     tokio::pin!(moved);
                     let mut every = time::interval(LINKED_EVERY);
                     loop {
@@ -275,7 +286,7 @@ impl ScreenRelay {
                     .hub
                     .send(&pc, json!({ "kind": CLOSE, "stream": stream }));
             }
-            Holder::Unknown => {}
+            Shown::Unknown => {}
         }
     }
 
@@ -283,12 +294,7 @@ impl ScreenRelay {
         let Some(linked) = self.linked.get() else {
             return;
         };
-        let (holder, watched) = self.holder();
-        let screen = match holder {
-            Holder::Here => self.open_here(quiet).await,
-            Holder::At(_) | Holder::Unknown => None,
-        };
-        let Some(screen) = screen else {
+        let Some(screen) = self.open_here(quiet).await else {
             linked
                 .hub
                 .send(&pc, json!({ "kind": CLOSED, "stream": stream }));
@@ -304,8 +310,6 @@ impl ScreenRelay {
         let (read, mut write) = screen.into_split();
         let (lines_tx, mut lines) = mpsc::channel::<String>(16);
         let reader = tokio::spawn(read_lines(BufReader::new(read), LONGEST_LINE, lines_tx));
-        let moved = moved(watched, Holder::Here, Some(linked));
-        tokio::pin!(moved);
         let mut every = time::interval(LINKED_EVERY);
         let mut newest = Newest::default();
         let settled = time::sleep(FRAME_SETTLE);
@@ -352,7 +356,6 @@ impl ScreenRelay {
                         break;
                     }
                 }
-                () = &mut moved => break,
             }
         }
         reader.abort();
@@ -402,29 +405,6 @@ struct Kind<'a> {
 
 fn is_frame(line: &str) -> bool {
     serde_json::from_str::<Kind<'_>>(line).is_ok_and(|line| line.kind == "frame")
-}
-
-async fn moved(
-    watched: Option<watch::Receiver<Option<String>>>,
-    chosen: Holder,
-    linked: Option<&Linked>,
-) {
-    let (Some(mut watched), Some(linked)) = (watched, linked) else {
-        return std::future::pending().await;
-    };
-    loop {
-        if watched.changed().await.is_err() {
-            return std::future::pending().await;
-        }
-        let now = match watched.borrow_and_update().as_deref() {
-            Some(key) if key == linked.own => Holder::Here,
-            Some(key) => Holder::At(key.to_owned()),
-            None => Holder::Unknown,
-        };
-        if now != chosen {
-            return;
-        }
-    }
 }
 
 async fn read_lines(

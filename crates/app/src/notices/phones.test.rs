@@ -17,27 +17,6 @@ use crate::pc_store::PcStore;
 const WAIT: Duration = Duration::from_secs(5);
 const PHONE: &str = "aa";
 
-struct Scratch(Home);
-
-impl Scratch {
-    fn new(name: &str) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("dotori-phones-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        Self(Home { root })
-    }
-
-    fn store(&self) -> PcStore {
-        PcStore::new(&self.0)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0.root);
-    }
-}
-
 fn seat(pusher: Pusher) -> Seat {
     Seat {
         address: Secret::from("ExponentPushToken[phone]"),
@@ -92,15 +71,17 @@ fn a_phone_expo_no_longer_knows_is_found_in_the_answer() {
 
 #[test]
 fn a_seat_is_kept_until_the_phone_takes_it_back() {
-    let scratch = Scratch::new("kept");
-    let store = scratch.store();
+    let home = Home {
+        root: dotori_testing::place("phones-kept"),
+    };
+    let store = PcStore::new(&home);
     let apple = seat(Pusher::Apple);
     store
         .keep_seat(PHONE, Some(&seat(Pusher::Google)))
         .expect("kept");
     store.keep_seat(PHONE, Some(&apple)).expect("kept");
     assert_eq!(
-        scratch.store().seats().expect("read"),
+        PcStore::new(&home).seats().expect("read"),
         vec![(String::from(PHONE), apple)]
     );
     store.keep_seat(PHONE, None).expect("forgot");
@@ -168,8 +149,10 @@ fn phones(store: &PcStore, endpoint: &str) -> Phones {
 
 #[tokio::test]
 async fn a_sleeping_phone_is_pushed_the_sealed_notice() {
-    let scratch = Scratch::new("pushed");
-    let store = scratch.store();
+    let home = Home {
+        root: dotori_testing::place("phones-pushed"),
+    };
+    let store = PcStore::new(&home);
     approve(&store, PHONE);
     let seat = seat(Pusher::Google);
     store.keep_seat(PHONE, Some(&seat)).expect("kept");
@@ -189,8 +172,10 @@ async fn a_sleeping_phone_is_pushed_the_sealed_notice() {
 
 #[tokio::test]
 async fn a_phone_taken_away_is_never_pushed() {
-    let scratch = Scratch::new("away");
-    let store = scratch.store();
+    let home = Home {
+        root: dotori_testing::place("phones-away"),
+    };
+    let store = PcStore::new(&home);
     store
         .keep_seat(PHONE, Some(&seat(Pusher::Apple)))
         .expect("kept");
@@ -200,8 +185,10 @@ async fn a_phone_taken_away_is_never_pushed() {
 
 #[tokio::test]
 async fn a_phone_expo_no_longer_knows_loses_its_seat() {
-    let scratch = Scratch::new("gone");
-    let store = scratch.store();
+    let home = Home {
+        root: dotori_testing::place("phones-gone"),
+    };
+    let store = PcStore::new(&home);
     approve(&store, PHONE);
     store
         .keep_seat(PHONE, Some(&seat(Pusher::Apple)))

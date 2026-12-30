@@ -400,6 +400,7 @@ fn a_card_for_a_phone_reads_as_a_chat_room_card() {
     let face = face(
         "mail__send",
         r#"{"to":"mina@example.com","purpose":"say hello"}"#,
+        None,
     );
     assert_eq!(face.title, title("mail__send"));
     assert_eq!(face.rows[0].value, "mail send");
@@ -416,7 +417,7 @@ fn text_that_hides_or_reorders_shows_as_escapes_on_every_card() {
     })
     .to_string();
     let (fields, _) = asked_fields("run_shell", &input, true);
-    let face = face("run_shell", &input);
+    let face = face("run_shell", &input, None);
     for shown in fields
         .iter()
         .map(|(_, value)| value.as_str())
@@ -448,7 +449,7 @@ fn a_card_asks_by_its_title_and_names_what_it_was_once_answered() {
         ("mail__send", json!({ "to": "mina" })),
         (SUB_SESSION_ASK, json!({ "job": "tidy" })),
     ] {
-        let face = face(tool, &input.to_string());
+        let face = face(tool, &input.to_string(), None);
         assert_eq!(face.title, title(tool));
         assert!(face.title.ends_with('?'), "{tool}");
         assert_eq!(face.settled, settled_title(tool));
@@ -473,9 +474,9 @@ fn a_long_brief_or_address_shows_whole_where_the_owner_opens_it() {
                 .iter()
                 .any(|row| row.value.ends_with("| sh") || row.value.ends_with("aaa"))
         };
-        let shown = face(tool, &input);
+        let shown = face(tool, &input, None);
         assert!(!shown.cut && whole(&shown), "{tool} on a phone");
-        let short = short_face(tool, &input);
+        let short = short_face(tool, &input, None);
         assert!(short.cut && !whole(&short), "{tool} in a chat room");
     }
     let hidden = json!({
@@ -485,7 +486,7 @@ fn a_long_brief_or_address_shows_whole_where_the_owner_opens_it() {
     })
     .to_string();
     for tool in [SUB_SESSION_ASK, "fetch_url"] {
-        let face = face(tool, &hidden);
+        let face = face(tool, &hidden, None);
         assert!(
             face.rows
                 .iter()

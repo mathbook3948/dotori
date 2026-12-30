@@ -134,10 +134,9 @@ fn a_pc_turned_away_listens_and_advertises_nowhere() {
 }
 
 fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("dotori-peers-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    Home { root }
+    Home {
+        root: dotori_testing::folder(&format!("peers-{name}")),
+    }
 }
 
 #[test]
@@ -173,7 +172,6 @@ fn an_invite_that_let_the_others_reach_this_pc_stops_them_again_once_it_is_over(
         let_reach(&home, true).expect("on");
         assert_eq!(close_opened_reach(&home, 9_999), Ok(None));
         assert!(reachable(&home), "what the owner turned on stays on");
-        let _ = std::fs::remove_dir_all(&home.root);
     }
 }
 
@@ -236,7 +234,6 @@ async fn a_device_that_joined_with_the_invite_can_still_reach_this_pc_afterwards
             .is_some(),
         "the device has no other way back in"
     );
-    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[tokio::test]
@@ -277,8 +274,6 @@ async fn a_pc_fails_on_a_taken_peer_port_before_reading_its_sealed_identity() {
     );
 
     drop(taken);
-    let _ = std::fs::remove_dir_all(&broken.root);
-    let _ = std::fs::remove_dir_all(&fresh.root);
 }
 
 #[tokio::test]
@@ -320,7 +315,4 @@ async fn a_pc_listens_on_its_claimed_port_and_releases_it_if_identity_fails() {
     tokio::net::TcpListener::bind(free)
         .await
         .expect("port is released after identity failure");
-
-    let _ = std::fs::remove_dir_all(&good.root);
-    let _ = std::fs::remove_dir_all(&broken.root);
 }

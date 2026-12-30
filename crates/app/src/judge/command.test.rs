@@ -1,30 +1,15 @@
 #![cfg(unix)]
 
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use dotori_reach::Bases;
 use dotori_reach::Private;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 struct Pc(PathBuf);
-
-impl Drop for Pc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 impl Pc {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "dotori-judge-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
+        let root = dotori_testing::place("judge");
         for folder in [
             "home/.ssh",
             "home/notes",

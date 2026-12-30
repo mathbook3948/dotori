@@ -30,6 +30,7 @@ use crate::window::parts::card;
 use crate::window::parts::field;
 use crate::window::parts::prose_in;
 use crate::window::parts::thinking;
+use crate::window::parts::titled;
 use crate::window::select::Pen;
 use crate::window::skill_card::skill_view;
 use crate::window::surface::SurfaceExt;
@@ -43,6 +44,7 @@ impl ChatView {
         theme: &Theme,
         n: usize,
         (id, tool, input): (u64, &str, &str),
+        pc: Option<&str>,
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Card {
@@ -211,18 +213,16 @@ impl ChatView {
         };
         card(theme, fill)
             .debug_selector(move || format!("ask-{id}"))
-            .child(
-                div().flex().items_center().gap_2().child(
-                    div()
-                        .flex_1()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(if waiting {
-                            asked::title(tool)
-                        } else {
-                            asked::settled_title(tool)
-                        }),
-                ),
-            )
+            .child(titled(
+                theme,
+                ("ask", &id.to_string()),
+                if waiting {
+                    asked::title(tool)
+                } else {
+                    asked::settled_title(tool)
+                },
+                pc,
+            ))
             .when(!own, |card| {
                 card.child(
                     div()

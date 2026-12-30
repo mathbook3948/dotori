@@ -9,6 +9,7 @@ use dotori_link::Identity;
 use dotori_link::wire::Hello;
 
 use super::*;
+use crate::browser_route::BROWSER_JOB;
 use crate::door::Name;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -28,6 +29,10 @@ impl BrowserScreen for Fixed {
 }
 
 async fn fake_screen() -> (FakeScreen, Option<Arc<dyn BrowserScreen>>) {
+    fake_screen_in(json!({ "kind": "state", "card": { "id": 3, "title": "example.com" } })).await
+}
+
+async fn fake_screen_in(state: Value) -> (FakeScreen, Option<Arc<dyn BrowserScreen>>) {
     let (door, doorway) = dotori_link::door::open(Name::BrowserScreen).expect("opened");
     let mut proven = doorway.admit().expect("admitting");
     let (hellos_tx, hellos) = mpsc::unbounded_channel();
@@ -40,6 +45,7 @@ async fn fake_screen() -> (FakeScreen, Option<Arc<dyn BrowserScreen>>) {
             };
             let (hellos_tx, heard_tx, ended_tx) =
                 (hellos_tx.clone(), heard_tx.clone(), ended_tx.clone());
+            let state = state.clone();
             tokio::spawn(async move {
                 let (read, mut write) = stream.into_split();
                 let mut lines = BufReader::new(read).lines();
@@ -48,7 +54,6 @@ async fn fake_screen() -> (FakeScreen, Option<Arc<dyn BrowserScreen>>) {
                 };
                 let hello: Value = serde_json::from_str(&hello).expect("hello");
                 let _ = hellos_tx.send(hello);
-                let state = json!({ "kind": "state", "card": { "id": 3, "title": "example.com" } });
                 let frame = json!({ "kind": "frame", "jpeg": "", "width": 1, "height": 1 });
                 let _ = write
                     .write_all(format!("{state}\n{frame}\n").as_bytes())
@@ -131,7 +136,7 @@ async fn heard<T>(channel: &mut mpsc::UnboundedReceiver<T>) -> T {
 #[tokio::test]
 async fn alone_a_window_sees_this_pcs_screen_and_answers_its_card() {
     let (mut screen, browser) = fake_screen().await;
-    let relay = ScreenRelay::new(browser);
+    let relay = ScreenRelay::new(browser, Browsers::new());
     let door = serve(&relay).await;
 
     let mut window = Window::open(&door, false).await;
@@ -151,7 +156,7 @@ async fn alone_a_window_sees_this_pcs_screen_and_answers_its_card() {
 #[tokio::test]
 async fn a_window_with_another_secret_is_turned_away() {
     let (screen, browser) = fake_screen().await;
-    let relay = ScreenRelay::new(browser);
+    let relay = ScreenRelay::new(browser, Browsers::new());
     let door = serve(&relay).await;
     let wrong = Door {
         secret: dotori_secret::Secret::from("guess"),
@@ -182,14 +187,17 @@ async fn start(
     let own = hub.own().to_owned();
     let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
     let linked = Linked { hub, keeper, own };
-    let relay = ScreenRelay::new(browser);
+    let browsers = Browsers::new();
+    let relay = ScreenRelay::new(browser.clone(), Arc::clone(&browsers));
     relay.link(linked.clone());
+    browsers.link(linked.clone(), browser);
     {
         let linked = linked.clone();
         let relay = Arc::clone(&relay);
         tokio::spawn(async move {
             while let Some(heard) = heard.recv().await {
                 linked.keeper.hear(&heard);
+                browsers.hear(&heard);
                 relay.hear(&heard);
             }
         });
@@ -200,15 +208,25 @@ async fn start(
 struct TwoPcs {
     screen: FakeScreen,
     a_relay: Arc<ScreenRelay>,
+    b_relay: Arc<ScreenRelay>,
     a: Linked,
     b: Linked,
 }
 
 async fn browser_on_b(name: &str) -> TwoPcs {
     let (screen, b_browser) = fake_screen().await;
+    two_pcs(name, screen, b_browser, None).await
+}
+
+async fn two_pcs(
+    name: &str,
+    screen: FakeScreen,
+    b_browser: Option<Arc<dyn BrowserScreen>>,
+    a_browser: Option<Arc<dyn BrowserScreen>>,
+) -> TwoPcs {
     let b_config = config(&format!("{name}-b"), true);
     let a_config = config(&format!("{name}-a"), false);
-    let (_, b) = start(b_config.clone(), &[BROWSER_JOB], b_browser).await;
+    let (b_relay, b) = start(b_config.clone(), &[BROWSER_JOB], b_browser).await;
     let secret = b_config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: b_config.identity.public,
@@ -231,7 +249,7 @@ async fn browser_on_b(name: &str) -> TwoPcs {
     )
     .await
     .expect("joined");
-    let (a_relay, a) = start(a_config, &[], None).await;
+    let (a_relay, a) = start(a_config, &[], a_browser).await;
     let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
     let b_key = b.own.clone();
     time::timeout(
@@ -244,6 +262,7 @@ async fn browser_on_b(name: &str) -> TwoPcs {
     TwoPcs {
         screen,
         a_relay,
+        b_relay,
         a,
         b,
     }
@@ -274,12 +293,38 @@ async fn a_window_on_a_pc_without_the_browser_sees_the_card_of_the_pc_with_it() 
 }
 
 #[tokio::test]
+async fn a_window_goes_to_the_browser_of_another_pc_when_that_one_waits_for_the_owner() {
+    let (screen, b_browser) = fake_screen_in(json!({ "kind": "state", "mode": "idle" })).await;
+    let (_a_screen, a_browser) = fake_screen().await;
+    let TwoPcs { b, b_relay, .. } = two_pcs("waits", screen, b_browser, a_browser).await;
+    let door = serve(&b_relay).await;
+
+    let title = time::timeout(WAIT, async {
+        loop {
+            let mut window = Window::open(&door, true).await;
+            while let Some(line) = window.next().await {
+                if let Some(title) = line["card"]["title"].as_str() {
+                    return title.to_owned();
+                }
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the window of b shows the card of a in time");
+
+    assert_eq!(title, "example.com");
+    assert!(b.keeper.holds(BROWSER_JOB), "b still holds the browser");
+}
+
+#[tokio::test]
 async fn after_the_link_drops_a_window_connects_again_and_sees_the_card() {
     let TwoPcs {
         mut screen,
         a_relay,
         a,
         b,
+        ..
     } = browser_on_b("relink").await;
     let door = serve(&a_relay).await;
     let mut window = Window::open(&door, false).await;

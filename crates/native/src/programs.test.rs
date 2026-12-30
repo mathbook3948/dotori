@@ -1,11 +1,7 @@
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-programs-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
-    folder
+    dotori_testing::folder(&format!("programs-{name}"))
 }
 
 #[cfg(unix)]

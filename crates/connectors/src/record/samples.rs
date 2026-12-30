@@ -289,6 +289,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 audience: Some(Audience::Owner),
             }),
             pc: Some(String::from("work-pc-key")),
+            runs_on: Some(String::from("work")),
         })),
         Entry::Card(CardStep::Posted {
             card: 71,

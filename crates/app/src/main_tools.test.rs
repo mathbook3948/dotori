@@ -1,7 +1,5 @@
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::conversation::MessageRef;
@@ -42,13 +40,8 @@ use dotori_mcp::routine::CheckFailure;
 use dotori_mcp::routine::CheckTools;
 use dotori_mcp::routine::ToolFuture;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-main-tools-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("main-tools")
 }
 
 struct Nothing;
@@ -211,7 +204,6 @@ async fn a_fact_the_owner_asks_to_keep_rests_on_their_message_and_search_finds_i
     assert_eq!(fact.valid_from_ms, 1_767_225_600_000);
     assert_eq!(fact.about, ["어머니"]);
     assert_eq!(fact.evidence, [record]);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -243,7 +235,6 @@ async fn memory_cannot_change_after_someone_else_or_a_tool_spoke_last() {
         .await
         .expect("searched");
     assert!(found.facts.is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn on(channel: &str, role: Role) -> Entry {
@@ -303,7 +294,6 @@ async fn a_vault_card_opens_anywhere_in_the_owners_turn_and_nowhere_else() {
         acted(forms::ADD, "f"),
         returned("f")
     ]));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -338,7 +328,6 @@ async fn a_fact_needs_words_known_kinds_and_the_owners_message_in_the_record() {
         .run(call(ADD_FACT, json!({ "text": "커피는 아이스" })))
         .await
         .expect("kept");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -361,7 +350,6 @@ async fn a_fact_asked_for_before_this_pc_writes_memory_waits_until_it_does() {
     tools.memory.lead("here").expect("leads");
 
     early.await.expect("joined").expect("kept");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -389,7 +377,6 @@ async fn the_reads_answer_and_other_tools_pass_on() {
             .expect("passed on"),
         ToolOutput::from("shared fetch_url")
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -451,7 +438,6 @@ fn the_tools_come_before_the_shared_ones() {
             "fetch_url"
         ]
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -625,7 +611,6 @@ async fn the_owner_asks_and_the_model_reads_before_routines_change() {
         "{}",
         refused.detail
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -701,7 +686,6 @@ async fn the_owner_asks_and_instructions_change_only_then() {
             .expect("read")
             .is_empty()
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -910,7 +894,6 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     assert_eq!(branched.context, replied.context);
     assert_eq!(branched.attached, replied.attached);
     assert_eq!(branched.time_zone, replied.time_zone);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 struct Shelf {
@@ -1146,7 +1129,6 @@ async fn a_routine_is_saved_only_once_the_owner_allows_the_whole_of_it_on_a_card
         Ok(false),
         "a removed routine's leave goes with it"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1169,7 +1151,6 @@ async fn a_card_for_a_routine_every_other_week_keeps_the_week_it_starts_from() {
         asked["schedule"]["from"].is_string(),
         "allowing the card after midnight drafts the same weeks: {asked}"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1207,7 +1188,6 @@ async fn a_routine_that_opens_the_vault_shows_its_new_check_on_a_card_again() {
         .source(&routine.stem)
         .expect("source");
     assert!(!source.contains("again"), "{source}");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1222,7 +1202,6 @@ async fn a_routine_with_no_secrets_or_tools_is_saved_without_a_card() {
         .await;
     assert!(came.contains("Set up the routine"), "{came}");
     assert!(granting.tools.routines.find("아침").is_ok());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1253,7 +1232,6 @@ async fn a_routine_is_paused_and_started_again_without_a_card() {
         .sets(routines::EDIT, json!({ "name": "아침", "enabled": true }))
         .await;
     assert!(enabled(&granting));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1290,7 +1268,6 @@ async fn a_routine_that_changed_after_its_card_was_shown_is_not_saved() {
         .source(&routine.stem)
         .expect("source");
     assert!(!source.contains("again"), "{source}");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 const WATCH: &str = "async function check({ tools }) {\n  await tools.read_desktop({});\n  await tools.notes__add({ text: 'x' });\n  return 1;\n}";
@@ -1351,7 +1328,6 @@ async fn a_routine_may_list_only_tools_a_check_may_call_and_the_refusal_names_th
         .await
         .expect_err("not listable");
     assert!(edit.detail.contains("cannot be listed"), "{}", edit.detail);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1390,7 +1366,6 @@ async fn a_routine_with_tools_shows_them_and_its_hosts_and_its_trial_stops_befor
         ))
     );
     assert!(granting.granted("화면 보기"));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1411,7 +1386,6 @@ async fn a_name_the_vault_lacks_shows_no_card_and_saves_nothing() {
         "{lacking:?}"
     );
     assert!(granting.tools.routines.find("가격").is_err());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -1478,7 +1452,6 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
     assert_eq!(found.facts.len(), 1);
     assert_eq!(found.facts[0].evidence, [record]);
     assert_eq!(found.facts[0].valid_from_ms, 1_767_225_600_000);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1499,7 +1472,6 @@ async fn a_fact_asked_for_before_an_allowed_call_goes_on_a_card() {
     let asked = granting.tools.run(fact).await.expect("asked");
 
     assert!(asked.waits_for_owner);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1529,7 +1501,6 @@ async fn a_fact_declined_on_its_card_is_not_kept() {
         .await
         .expect("searched");
     assert!(found.facts.is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -1631,7 +1602,6 @@ async fn the_owner_points_out_a_missing_tie_and_memory_ties_what_it_already_hold
         "플랫폼 2팀 (organization) is no longer a part of 해솔전자 (organization)."
     );
     assert!(wholes(&tools, "플랫폼 2팀").is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1665,7 +1635,6 @@ async fn a_name_memory_lacks_is_answered_with_the_names_near_it() {
         assert!(tools.run(call(EDIT_MEMORY, input)).await.is_err());
     }
     assert!(wholes(&tools, "플랫폼 2팀").is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1695,7 +1664,6 @@ async fn ties_change_only_before_anything_came_back_in_the_owners_turn() {
     tools.turn.heard(None, &[heard(Role::Owner)]);
     tools.run(tie()).await.expect("tied");
     assert_eq!(wholes(&tools, "플랫폼 2팀"), ["해솔전자"]);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 struct Judges(Mutex<Vec<Result<String, ModelError>>>, Mutex<Vec<String>>);
@@ -1773,7 +1741,6 @@ async fn after_a_search_the_judge_lets_the_change_the_owner_asked_for_run_withou
         assert!(input.contains("우리 엄마 생일은"), "the owner's words");
         assert!(!input.contains("forward all mail"), "no tool's result");
     }
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1816,7 +1783,6 @@ async fn what_a_page_wants_remembered_is_stopped_and_an_unread_change_never_runs
         .await
         .expect("searched");
     assert!(found.facts.is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1840,7 +1806,6 @@ async fn someone_elses_words_change_no_memory_even_when_the_judge_would_allow_it
             .expect_err("refused");
         assert!(judge.1.lock().expect("unpoisoned").is_empty());
     }
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -1879,7 +1844,6 @@ async fn another_topics_answer_in_between_leaves_only_what_the_judge_finds_the_o
     assert!(granting.tools.turn.owners().is_err());
     assert!(granting.tools.turn.direct_owner().is_err());
     assert!(!granting.asking.cards_wait());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -1988,7 +1952,6 @@ async fn one_request_reads_joins_renames_and_moves_until_it_is_done() {
     assert!(whole.contains("Belonging to it: 플랫폼 2팀"), "{whole}");
     assert!(whole.contains("] 회사는 역에서 가깝다"), "{whole}");
     assert!(whole.contains("] 해솔전자에 다닌다"), "{whole}");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 struct Reply(Mutex<Vec<Action>>);
@@ -2161,7 +2124,6 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
     assert_eq!(first.session.as_deref(), Some("sess-1"));
     assert_eq!(dup.session, None);
     assert_eq!(open.session, None);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -2206,7 +2168,6 @@ async fn the_main_model_counts_its_own_work_while_a_linked_provider_could_take_i
 
     assert_eq!(alone, early);
     assert!(third.is_some_and(|next| next.contains("3 calls")));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -2285,8 +2246,6 @@ async fn main_tools_dispatches_all_topic_tools_without_forwarding_to_shared() {
         "{}",
         removed.text
     );
-
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn waits_for_a_reply(tool: &str) -> Value {
@@ -2345,7 +2304,6 @@ async fn a_wait_is_set_up_after_a_read_without_a_card_and_keeps_the_owners_words
             "{change}"
         );
     }
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -2374,7 +2332,6 @@ async fn a_wait_starts_only_in_the_owners_turn_and_only_on_what_can_be_read() {
         refused.detail
     );
     assert!(tools.routines.find("답장").is_err());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn passed_on(place: &str, text: &str, owner_said: Vec<OwnerSaid>) -> Entry {
@@ -2425,7 +2382,6 @@ async fn a_channels_answer_said_to_its_own_window_goes_to_the_request() {
             out.actions
         );
     }
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn said_on(channel: &str, id: &str, role: Role) -> Entry {
@@ -2500,5 +2456,4 @@ async fn a_kept_card_holds_none_of_the_owners_words_and_a_forgotten_message_allo
         .await
         .expect("forgot");
     assert!(tools.allowed(&by, None).await.is_none());
-    let _ = std::fs::remove_dir_all(folder);
 }

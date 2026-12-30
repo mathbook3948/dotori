@@ -3,9 +3,7 @@ use std::fs;
 use super::*;
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dotori-about-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("about-{name}"))
 }
 
 fn carried(folder: &Path, at: &[&str]) -> PathBuf {
@@ -42,8 +40,6 @@ fn the_notices_are_found_where_each_package_puts_them() {
         notices(&folder.join("usr").join("bin").join("dotori")),
         Some(deb)
     );
-
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -55,8 +51,6 @@ fn a_build_no_package_carries_has_no_notices() {
         notices(&folder.join("target").join("debug").join("dotori")),
         None
     );
-
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]

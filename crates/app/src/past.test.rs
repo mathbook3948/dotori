@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
@@ -18,15 +17,10 @@ use dotori_core::record::RecordStore;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 pub(crate) const START: u64 = 1_767_300_000;
 
 pub(crate) fn scratch() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-past-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("past")
 }
 
 pub(crate) fn heard(minute: u64, channel: &str, text: &str) -> Record {

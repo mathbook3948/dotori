@@ -83,7 +83,7 @@ fn a_job_whose_way_is_not_known_says_so() {
 
 #[tokio::test]
 async fn list_jobs_is_offered_while_a_provider_is_there_and_fails_without_an_agent() {
-    let folder = std::env::temp_dir().join(format!("dotori-job-list-{}", std::process::id()));
+    let folder = dotori_testing::place("job-list");
     let fleet = Arc::new(Fleet::default());
     let tools = JobList {
         handoff: Arc::new(Handoff::default()),
@@ -106,5 +106,4 @@ async fn list_jobs_is_offered_while_a_provider_is_there_and_fails_without_an_age
     };
     assert!(!tools.holds_words(&call) && !tools.waits_for_owner(&call));
     assert!(tools.run(call).await.is_err());
-    let _ = std::fs::remove_dir_all(&folder);
 }

@@ -219,8 +219,7 @@ fn continuing_a_job_needs_only_job_and_brief_while_a_new_job_still_needs_a_title
 
 #[test]
 fn say_sends_files_by_their_paths_and_needs_text_or_files() {
-    let folder = std::env::temp_dir().join(format!("dotori-say-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("say");
     let report = folder.join("report.pdf");
     std::fs::write(&report, b"%PDF report").expect("written");
     let report = report.to_string_lossy().into_owned();

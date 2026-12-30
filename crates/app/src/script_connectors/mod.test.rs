@@ -1,5 +1,3 @@
-use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use dotori_mcp::fetch::WebAnswer;
@@ -24,30 +22,6 @@ use super::file;
 use super::file::ToolDef;
 use super::tool::ScriptTool;
 use super::tool::try_read_tool;
-
-struct TempFolder(PathBuf);
-
-impl TempFolder {
-    fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "dotori-{tag}-{}-{}",
-            std::process::id(),
-            uuid::Uuid::now_v7()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 struct StaticWeb(String);
 
@@ -154,10 +128,10 @@ fn canonical_grant_hash_ignores_schema_key_order() {
 
 #[test]
 fn replication_separates_file_state_and_ask_timestamps() {
-    let dir_a = TempFolder::new("sc-rep-a");
-    let dir_b = TempFolder::new("sc-rep-b");
-    let a = ScriptConnectors::of(&Home::closed(dir_a.path().to_path_buf()).unwrap());
-    let b = ScriptConnectors::of(&Home::closed(dir_b.path().to_path_buf()).unwrap());
+    let dir_a = dotori_testing::folder("sc-rep-a");
+    let dir_b = dotori_testing::folder("sc-rep-b");
+    let a = ScriptConnectors::of(&Home::closed(dir_a.clone()).unwrap());
+    let b = ScriptConnectors::of(&Home::closed(dir_b.clone()).unwrap());
 
     let v1 = sample_draft("svc", true, "async function call() { return { v: 1 }; }");
     a.save(&v1, 1000).unwrap();
@@ -190,8 +164,8 @@ fn replication_separates_file_state_and_ask_timestamps() {
 
 #[tokio::test]
 async fn script_tool_requires_grant_and_dry_run_rejects_write_tools() {
-    let dir = TempFolder::new("sc-tool");
-    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let dir = dotori_testing::folder("sc-tool");
+    let home = Home::closed(dir.clone()).unwrap();
     let vault = Arc::new(Vault::new(&home));
     secrets::keep(
         &vault,
@@ -315,9 +289,9 @@ async function call() { return {}; }"#;
 
 #[tokio::test]
 async fn stale_script_tool_refuses_to_run_after_connector_update() {
-    let dir = TempFolder::new("sc-stale-tool");
-    let home = Home::closed(dir.path().to_path_buf()).unwrap();
-    let vault = Arc::new(Vault::without_keychain(dir.path()));
+    let dir = dotori_testing::folder("sc-stale-tool");
+    let home = Home::closed(dir.clone()).unwrap();
+    let vault = Arc::new(Vault::without_keychain(&dir));
     let store = ScriptConnectors::of(&home);
     let v1 = sample_draft("demo", true, "async function call() { return { v: 1 }; }");
     store.save(&v1, 1000).unwrap();
@@ -348,8 +322,8 @@ async fn stale_script_tool_refuses_to_run_after_connector_update() {
 #[test]
 fn replication_rejects_invalid_ask_oversized_state_and_non_positive_timestamp_and_bumps_db_changes()
 {
-    let dir = TempFolder::new("sc-rep-bounds");
-    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let dir = dotori_testing::folder("sc-rep-bounds");
+    let home = Home::closed(dir.clone()).unwrap();
     let store_a = ScriptConnectors::of(&home);
     let store_b = ScriptConnectors::of(&home);
     let draft = sample_draft("svc", true, "async function call() { return {}; }");
@@ -422,11 +396,11 @@ async function call() { return {}; }"#;
 #[cfg(unix)]
 #[test]
 fn direct_readers_and_replication_reject_symlinks_and_traversal_names() {
-    let dir = TempFolder::new("sc-symlink");
-    let home = Home::closed(dir.path().to_path_buf()).unwrap();
+    let dir = dotori_testing::folder("sc-symlink");
+    let home = Home::closed(dir.clone()).unwrap();
     let store = ScriptConnectors::of(&home);
     std::fs::create_dir_all(store.folder()).unwrap();
-    let secret_outside = dir.path().join("outside_secret.txt");
+    let secret_outside = dir.join("outside_secret.txt");
     std::fs::write(&secret_outside, "SUPER_SECRET_KEY_MATERIAL").unwrap();
     let link = store.folder().join("leak.js");
     std::os::unix::fs::symlink(&secret_outside, &link).unwrap();

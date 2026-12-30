@@ -4,10 +4,7 @@ use std::time::SystemTime;
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dotori-kept-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
-    folder
+    dotori_testing::folder(&format!("kept-{name}"))
 }
 
 #[test]

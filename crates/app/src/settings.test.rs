@@ -22,13 +22,8 @@ fn parse(parts: Value) -> Result<Settings, serde_json::Error> {
     serde_json::from_value(parts)
 }
 
-static NEXT_STORE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 fn store(name: &str) -> PathBuf {
-    let n = NEXT_STORE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-settings-{name}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place(&format!("settings-{name}"));
     folder.join("settings.sqlite3")
 }
 
@@ -51,9 +46,7 @@ fn no_logins() -> Arc<dyn Store> {
 fn kept(name: &str, settings: &Settings) -> Settings {
     let path = store(name);
     settings.save(&path).expect("saved");
-    let loaded = Settings::load(&path).expect("loaded");
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
-    loaded
+    Settings::load(&path).expect("loaded")
 }
 
 #[test]
@@ -89,7 +82,6 @@ fn every_saved_change_is_counted_once_and_a_save_that_changes_nothing_is_not() {
     settings.save_parts(&path, &["pc"]).expect("saved");
     assert_eq!(changes(&path), Some(first + 2));
     assert_eq!(Settings::load(&path).expect("loaded"), settings);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -123,7 +115,6 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
     assert_eq!(now.model, changed.model);
     assert_eq!(now.memory, None);
     assert_eq!(now.peers, Some(PeerSettings { off: true }));
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -163,7 +154,6 @@ fn writers_saving_different_parts_at_once_lose_neither() {
             .as_deref(),
         Some("assistant 19")
     );
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -750,7 +740,6 @@ fn a_leftover_dictation_part_in_settings_is_ignored() {
         .expect("inserted");
     drop(connection);
     assert_eq!(Settings::load(&path).expect("loaded"), Settings::default());
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1806,7 +1795,6 @@ fn a_saved_part_is_kept_with_the_time_it_changed_and_a_save_that_changes_nothing
     let (loaded, times) = Settings::load_timed(&path).expect("loaded");
     assert_eq!(loaded.pc, None);
     assert!(times["pc"] > first, "taking a part away is a change too");
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1836,7 +1824,6 @@ fn a_part_taken_is_kept_with_exactly_the_time_it_came_with_and_counts_as_one_cha
     );
     assert_eq!(Settings::load_timed(&path).expect("loaded").1["memory"], 42);
     assert_eq!(changes(&path), before.map(|count| count + 1));
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1889,7 +1876,6 @@ fn a_change_saved_here_while_parts_are_taken_lands_after_them_and_is_kept() {
         "the change made here is not overwritten"
     );
     assert!(times["model"] > 150, "and it is newer than what was taken");
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1919,7 +1905,6 @@ fn a_part_first_given_its_default_is_not_a_choice_but_going_back_to_it_is() {
     settings.model = ModelSettings::default();
     settings.save_parts(&path, &["model"]).expect("saved");
     assert!(Settings::load_timed(&path).expect("loaded").1["model"] > chosen);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1942,7 +1927,6 @@ fn a_write_that_fails_leaves_neither_the_value_nor_its_time() {
     let (loaded, times) = Settings::load_timed(&path).expect("loaded");
     assert_eq!(loaded.pc, None);
     assert_eq!(times, times_before);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1969,7 +1953,6 @@ fn a_language_given_a_first_value_is_not_a_choice_and_taking_it_away_is_not_a_ch
     let (loaded, times) = Settings::load_timed(&path).expect("loaded");
     assert_eq!(loaded.language, None);
     assert_eq!(times["language"], chosen);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -1991,7 +1974,6 @@ fn saving_and_looking_keep_the_log_open_instead_of_folding_it_back_each_time() {
     .expect("saved");
     assert_eq!(changes(&path), Some(counted + 1));
     assert!(log.exists());
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[test]
@@ -2023,7 +2005,6 @@ fn a_read_does_not_wait_behind_a_writer_waiting_for_another_process() {
         writer.join().expect("joined").expect("saved");
     });
     assert!(Settings::load(&path).expect("loaded").pc.is_some());
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[cfg(unix)]
@@ -2046,7 +2027,6 @@ fn a_read_after_the_file_was_taken_away_and_kept_again_reads_the_new_file() {
         .expect("saved");
 
     assert_eq!(Settings::load(&path).expect("loaded").pc, None);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 #[cfg(unix)]
@@ -2070,7 +2050,6 @@ fn settings_kept_again_after_their_file_was_taken_away_land_in_a_new_file() {
 
     assert!(path.exists());
     assert_eq!(Settings::load(&path).expect("loaded").pc, None);
-    let _ = std::fs::remove_dir_all(path.parent().expect("a folder"));
 }
 
 fn model_of(part: Value) -> ModelSettings {
@@ -2153,7 +2132,7 @@ fn a_model_is_built_with_or_without_a_summary_model_of_its_own() {
 
 fn home() -> crate::home::Home {
     crate::home::Home {
-        root: std::env::temp_dir().join(format!("dotori-settings-{}", std::process::id())),
+        root: dotori_testing::place("settings"),
     }
 }
 

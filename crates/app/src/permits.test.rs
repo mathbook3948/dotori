@@ -1,5 +1,13 @@
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
+use dotori_connectors::peer::Book;
+use dotori_connectors::peer::Peer;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_connectors::peer::lease::Keeper;
+use dotori_link::Identity;
 use dotori_link::window::ToWindow;
 use tokio::sync::mpsc;
 
@@ -19,6 +27,7 @@ fn bound() -> (Arc<Permits>, Arc<Asking>, Arc<AppChannel>) {
         RoomCards::new(Arc::clone(&app)).0,
     ));
     let permits = Arc::new(Permits::default());
+    asking.on_pc(String::from("desk"));
     permits.bind(Arc::clone(&asking), None);
     (permits, asking, app)
 }
@@ -169,6 +178,93 @@ async fn a_card_that_lapsed_with_the_main_session_asks_the_owner_again() {
 }
 
 #[tokio::test]
+async fn a_card_names_the_pc_its_sub_session_runs_on() {
+    let (permits, _, app) = bound();
+    let mut published = app.published();
+    let _here = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let mut named = Vec::new();
+    for asked in [None, Some(json!("laptop")), Some(Value::Null)] {
+        if let Some(pc) = asked {
+            let input = card_input(&spec(), &removing());
+            assert!(permits.hear(&Heard {
+                line: 0,
+                public_key: String::from("laptop-key"),
+                device: String::from("Laptop"),
+                message: json!({ "kind": ASK, "id": named.len(), "input": input, "pc": pc }),
+            }));
+        }
+        let line = published.recv().await.expect("a card of its own").line;
+        let ToWindow::Ask {
+            face: Some(face), ..
+        } = shown(&line)
+        else {
+            panic!("an ask");
+        };
+        named.push(face.pc);
+    }
+
+    assert_eq!(
+        named,
+        [
+            Some(String::from("desk")),
+            Some(String::from("laptop")),
+            None
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_card_asked_for_by_an_older_pc_names_it_as_the_owner_calls_it() {
+    let (_, asking, app) = bound();
+    let keep = KeptInMemory::default();
+    keep.edit_book(&mut |book: &mut Book| {
+        book.approve(Peer {
+            name: String::from("laptop"),
+            public_key: String::from("laptop-key"),
+            ..Peer::default()
+        })
+    })
+    .expect("kept");
+    let config = HubConfig {
+        identity: Identity::generate().expect("key"),
+        device: String::from("desk"),
+        name: String::from("desk"),
+        address: None,
+        listen: None,
+        keep: Arc::new(keep),
+    };
+    let (hub, _heard) = Hub::start(config).await.expect("started");
+    let own = hub.own().to_owned();
+    let linked = Linked {
+        keeper: Keeper::start(Arc::clone(&hub), own.clone(), &[]),
+        hub,
+        own,
+    };
+    let permits = Permits::default();
+    permits.bind(asking, Some(linked));
+    let mut published = app.published();
+
+    assert!(permits.hear(&Heard {
+        line: 0,
+        public_key: String::from("laptop-key"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ASK, "id": 1, "input": card_input(&spec(), &removing()) }),
+    }));
+
+    let line = published.recv().await.expect("a card").line;
+    let ToWindow::Ask {
+        face: Some(face), ..
+    } = shown(&line)
+    else {
+        panic!("an ask");
+    };
+    assert_eq!(face.pc.as_deref(), Some("laptop"));
+}
+
+#[tokio::test]
 async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_again() {
     let (permits, asking, app) = bound();
     let mut published = app.published();
@@ -316,7 +412,7 @@ async fn a_request_from_another_pc_shows_here_and_lapses_when_dropped() {
 
 #[test]
 fn the_card_says_a_handed_out_job_asks() {
-    let face = crate::asked::face(SUB_SESSION_ASK, &card_input(&spec(), &removing()));
+    let face = crate::asked::face(SUB_SESSION_ASK, &card_input(&spec(), &removing()), None);
     assert!(
         face.title.contains("맡긴 일") || face.title.contains("handed out"),
         "{}",

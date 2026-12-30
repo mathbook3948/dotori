@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
@@ -20,7 +18,6 @@ use crate::confirm::Guarded;
 use crate::room_cards::RoomCards;
 use crate::settings::Settings;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const RAW: &str = "https://example.com/pay/SKILL.md";
 
 #[derive(Default)]
@@ -89,9 +86,7 @@ struct Stack {
 }
 
 fn stack() -> Stack {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root = std::env::temp_dir().join(format!("dotori-skill-tools-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = dotori_testing::place("skill-tools");
     std::fs::create_dir_all(root.join("data")).expect("a folder");
     let folder = root.join("skills");
     let skills = Skills::new(

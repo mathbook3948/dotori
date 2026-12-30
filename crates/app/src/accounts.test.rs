@@ -1,19 +1,12 @@
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use dotori_secret::Secret;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-accounts-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("accounts")
 }
 
 fn accounts(folder: &Path) -> VaultAccounts {
@@ -411,7 +404,6 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
         ),
         Err(Unchanged::Gone)
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -454,7 +446,6 @@ fn trusting_one_account_of_a_site_leaves_the_others_trusted() {
             Some(String::from("minji.example@mail.com"))
         ]
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -481,7 +472,6 @@ fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
     .expect("changed");
 
     assert!(!sites(&accounts.vault).expect("sites")[0].trusted);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -534,7 +524,6 @@ fn a_site_renamed_on_one_account_is_renamed_on_all_and_still_opens_by_its_host()
             .all(|site| site.site == "장보기 쿠팡"),
         "an account kept later joins the site under the name the owner gave it"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -557,7 +546,6 @@ fn a_site_name_left_empty_or_too_long_is_refused_and_nothing_changes() {
         (site.site.as_str(), site.id.as_deref()),
         ("쿠팡", Some("minji.example@mail.com"))
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

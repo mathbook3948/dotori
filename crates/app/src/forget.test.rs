@@ -1,6 +1,4 @@
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
@@ -24,13 +22,8 @@ use crate::words::speak;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> std::path::PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-forget-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("forget")
 }
 
 fn memory(folder: &std::path::Path) -> Arc<Memory> {
@@ -155,7 +148,6 @@ async fn the_card_shows_what_would_be_forgotten_and_an_unknown_number_never_reac
     );
     assert!(!forgetting.contains("회의"));
     assert_eq!(calls[1].name, "fetch_url");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -190,7 +182,6 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
     assert_eq!(after, "Nothing in memory matches.");
     assert!(forget.call(json!({ "records": [] })).await.is_err());
     assert!(forget.call(json!({ "records": [ids[0]] })).await.is_err());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn result_carrying(id: &str, ms: u64) -> Record {
@@ -255,7 +246,6 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
     assert!(said.starts_with("Erased 2 record"), "{said}");
     let left = store.load().await.expect("loaded");
     assert_eq!(left.len(), 2, "the other message and the later result stay");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -330,7 +320,6 @@ async fn a_fact_is_shown_on_the_card_and_erased_alone_with_the_owners_ok() {
         2,
         "the records the fact rested on stay"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -389,7 +378,6 @@ async fn erasing_a_record_takes_the_facts_that_rest_on_it_alone() {
     assert_eq!(left.facts.len(), 1);
     assert_eq!(left.facts[0].text, "카드는 회의 때 쓴다");
     assert_eq!(left.facts[0].evidence, [ids[1].clone()]);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 async fn with_facts(folder: &std::path::Path) -> (SqliteStore, Arc<Memory>, Vec<String>) {
@@ -456,7 +444,6 @@ async fn a_fact_named_twice_is_shown_and_erased_once_and_the_models_own_lines_ar
         .await
         .expect("erased");
     assert!(said.starts_with("Erased 1 fact"), "{said}");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -484,7 +471,6 @@ async fn an_erase_that_stops_partway_says_what_it_already_erased() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, facts[1]);
     assert_eq!(store.load().await.expect("loaded").len(), 2);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

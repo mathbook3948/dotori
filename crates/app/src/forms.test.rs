@@ -1,6 +1,4 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_link::window::ToWindow;
@@ -8,13 +6,8 @@ use tokio::time;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-forms-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("forms")
 }
 
 fn forms(folder: &std::path::Path) -> (Arc<Forms>, Arc<AppChannel>, Arc<Vault>) {
@@ -112,7 +105,6 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
             hosts: vec![String::from("api.todoist.com")],
         }]
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -146,7 +138,6 @@ async fn a_card_put_off_or_left_empty_keeps_nothing_and_says_so() {
         assert_eq!(closed_of(shown(&mut lines).await), (id, closed));
     }
     assert!(crate::accounts::sites(&vault).expect("sites").is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -196,7 +187,6 @@ async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_
             (String::from("장보기"), Some(String::from("you")))
         ]
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -280,7 +270,6 @@ async fn a_connector_that_takes_a_token_keeps_it_in_the_vault_and_joins_the_sett
             .map(|token| token.expose().clone()),
         Some(String::from("ghp-123"))
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -330,7 +319,6 @@ async fn a_connector_signed_in_through_the_browser_keeps_its_login_and_is_judged
         dotori_mcp::oauth::Credential::read(stored.expose()),
         Some(login)
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -381,7 +369,6 @@ async fn a_connector_card_is_refused_for_a_taken_name_and_closes_without_a_token
         .await;
     assert!(again.expect_err("refused").contains("already added"));
     assert!(vault.names().expect("names").is_empty());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 fn closed_of(line: ToWindow) -> (u64, Closed) {
@@ -416,7 +403,6 @@ async fn a_form_card_waits_for_the_owner_until_it_is_answered() {
     forms.fill((id, None));
     running.await.expect("ran").expect("answered");
     assert!(!forms.waits());
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[tokio::test]
@@ -441,7 +427,6 @@ async fn a_form_card_goes_on_showing_when_the_main_session_ends_here() {
     assert_eq!(running.await.expect("ran").expect("let go"), None);
     assert!(lines.try_recv().is_err());
     assert!(!forms.waits());
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[tokio::test]
@@ -461,5 +446,4 @@ async fn an_answer_to_a_card_from_before_dotori_started_again_closes_it() {
     forms.fill((4, None));
 
     assert_eq!(closed_of(shown(&mut lines).await), (4, Closed::Lapsed));
-    let _ = std::fs::remove_dir_all(&folder);
 }

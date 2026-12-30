@@ -1,4 +1,3 @@
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use dotori_secret::Secret;
@@ -9,13 +8,8 @@ use serde_json::json;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 pub(super) fn config() -> MemoryConfig {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-memory-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("memory");
     MemoryConfig {
         record: folder.join("record"),
         graph: folder.join("graph.rhizodb"),
@@ -78,6 +72,13 @@ pub(super) fn rows(memory: &Memory, query: &str) -> Vec<Vec<rhizodb::Value>> {
         .to_vec()
 }
 
+pub(crate) fn named(kind: &str, name: &str) -> EntityName {
+    EntityName {
+        kind: kind.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
 fn texts(memory: &Memory, query: &str) -> Vec<String> {
     rows(memory, query)
         .iter()
@@ -115,7 +116,6 @@ fn a_search_finds_records_by_their_words_and_names_them() {
         later.contains("[record r0004]") && later.contains("dotori: 회의 장소"),
         "{later}"
     );
-    let _ = std::fs::remove_dir_all(config.graph.parent().expect("a folder"));
 }
 
 #[test]

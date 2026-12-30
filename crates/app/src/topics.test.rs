@@ -1,17 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn scratch() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let path =
-        std::env::temp_dir().join(format!("dotori-topics-{}-{n}.sqlite3", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    path
+    dotori_testing::folder("topics").join("topics.sqlite3")
 }
 
 #[test]
@@ -384,12 +376,7 @@ mod tools {
     use super::*;
 
     fn dir() -> PathBuf {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path =
-            std::env::temp_dir().join(format!("dotori-topics-tools-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("dir");
-        path
+        dotori_testing::folder("topics-tools")
     }
 
     fn owner_origin() -> Option<Origin> {
@@ -602,8 +589,6 @@ mod tools {
         .expect("removed");
         assert!(removed.contains("일본 여행"), "{removed}");
         assert!(topics.list().expect("list").is_empty());
-
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -878,7 +863,6 @@ mod tools {
         assert!(read_dev.contains("회신"), "{read_dev}");
 
         runner.abort();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     fn on(path: &Path, pc: Option<&str>, size: u64) -> Attachment {
@@ -984,6 +968,5 @@ mod tools {
         }
         assert!(say(json!([{ "path": here, "pc": "desk" }])).await.is_err());
         assert!(say(json!([{ "path": root.join("no.zip") }])).await.is_err());
-        let _ = std::fs::remove_dir_all(root);
     }
 }

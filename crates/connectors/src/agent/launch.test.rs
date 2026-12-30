@@ -124,7 +124,6 @@ async fn claude_waits_for_dotoris_tools_and_a_job_s_long_commands() {
     );
     assert_eq!(said(CodingAgent::ClaudeCode, Vec::new()).await, "0 ");
     assert_eq!(said(CodingAgent::Pi, job(CodingAgent::Pi)).await, " ");
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -386,11 +385,7 @@ fn a_long_error_keeps_its_end() {
 }
 
 fn chat_folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir()
-        .join(format!("dotori-chat-{name}-{}", std::process::id()))
-        .join("chat");
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("chat-{name}")).join("chat")
 }
 
 fn variable(start: &ChatStart, name: &str) -> OsString {
@@ -438,7 +433,6 @@ fn claude_chats_with_dotoris_instructions_from_a_file_and_only_dotoris_tools() {
     assert_eq!(config["mcpServers"]["dotori"]["type"], "sdk");
     assert!(arguments.contains(&String::from("--strict-mcp-config")));
     assert!(!arguments.contains(&String::from("--system-prompt")));
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -460,7 +454,6 @@ fn only_agents_that_may_chat_start_to_chat() {
         assert!(chat_start(agent, &folder, SYSTEM, &[], None, None).is_err());
         assert!(!agent.chats());
     }
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -507,7 +500,6 @@ fn gemini_reads_dotoris_instructions_trusts_only_dotoris_tools_and_waits_for_the
     assert!(server["timeout"].as_u64().expect("a timeout") >= 60 * 60 * 1000);
     assert!(server["timeout"].as_u64().expect("a timeout") < 1 << 31);
     assert_eq!(variable(&start, TOKEN_VARIABLE), "secret");
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -555,7 +547,6 @@ fn sessions_opened_together_each_read_their_own_files_which_go_with_them() {
         0,
         "nothing of the sessions is left"
     );
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[cfg(unix)]
@@ -580,7 +571,6 @@ fn only_the_owner_reads_the_chat_files() {
     assert_eq!(mode(own), 0o700);
     assert_eq!(mode(&system), 0o600);
     assert_eq!(mode(&start.folder.join(GEMINI_SETTINGS)), 0o600);
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }
 
 #[test]
@@ -626,5 +616,4 @@ fn a_session_sweeps_away_what_sessions_that_never_ended_left_and_spares_live_one
         0,
         "sessions that end take their locks with them"
     );
-    let _ = std::fs::remove_dir_all(folder.parent().expect("parent"));
 }

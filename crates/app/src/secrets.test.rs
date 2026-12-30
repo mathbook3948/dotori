@@ -1,16 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-secrets-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("secrets")
 }
 
 fn hosts(given: &[&str]) -> Result<Vec<String>, String> {
@@ -89,7 +82,6 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
 
     forget(&vault, "todoist").expect("forgotten");
     assert_eq!(named(&vault).expect("listed"), Vec::new());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -117,7 +109,6 @@ fn an_id_and_password_become_a_linked_account_of_the_one_site() {
     assert_eq!(sites[0].origin, "https://www.shop.com");
     assert_eq!(sites[0].id.as_deref(), Some("me"));
     assert_eq!(named(&vault).expect("listed"), Vec::new());
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -158,5 +149,4 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
     assert!(change(&vault, "todoist", "", &[String::from("*.todoist.com")]).is_err());
     assert!(change(&vault, "todoist", "", &[]).is_err());
     assert!(change(&vault, "gone", "tok", &narrower).is_err());
-    let _ = std::fs::remove_dir_all(folder);
 }

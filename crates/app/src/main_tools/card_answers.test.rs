@@ -126,7 +126,7 @@ fn judged_cards(verdict: &'static str) -> (CardAnswers, Arc<Judging>) {
         "mcp": [{"name": "mail", "command": "mail-mcp", "ask": "changes"}]
     }))
     .expect("settings");
-    let folder = std::env::temp_dir().join(format!("dotori-cards-{}", uuid::Uuid::now_v7()));
+    let folder = dotori_testing::place("cards");
     let topics = Topics::new(folder.join("topics.sqlite3"));
     let judge = Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,
@@ -203,6 +203,7 @@ async fn the_owners_words_answer_a_channels_card_from_the_default_conversation()
     let card = &listed["cards"][0];
     assert_eq!(card["channel"], "개발");
     assert_eq!(card["tool"], "mail__send");
+    assert_eq!(card["pc"], serde_json::Value::Null);
 
     run(
         &cards,

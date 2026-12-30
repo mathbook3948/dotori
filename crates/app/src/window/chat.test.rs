@@ -26,6 +26,7 @@ use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
 use crate::window::skeleton::Awaited;
+use crate::window::tests::click;
 use crate::window::tokens::ATTACHMENT_FILE;
 use crate::window::tokens::QUOTE_LEAST;
 use crate::words::of;
@@ -145,14 +146,6 @@ fn settle_drawer(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-}
-
 #[gpui::test]
 fn enter_sends_what_the_owner_typed_and_clears_the_field(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
@@ -195,6 +188,41 @@ fn nothing_is_sent_before_the_window_reaches_dotori(cx: &mut TestAppContext) {
             "what the splash hid took nothing, and what was not sent stays"
         )
     });
+}
+
+#[gpui::test]
+fn a_command_card_names_its_pc_beside_the_title_also_once_answered(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let input = r#"{"command":"ls -la"}"#;
+    for (id, pc) in [(7, Some("work")), (8, None)] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Ask {
+                id,
+                tool: String::from("run_shell"),
+                input: String::from(input),
+                at: 0,
+                face: Some(crate::asked::face("run_shell", input, pc)),
+            }))
+            .expect("sent");
+    }
+    for answered in [false, true] {
+        if answered {
+            wired
+                .updates
+                .send(Update::Event(ToWindow::Decided { id: 7, ok: false }))
+                .expect("sent");
+        }
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let title = cx.debug_bounds("ask-title-7").expect("the title");
+        let pc = cx.debug_bounds("ask-pc-7").expect("the PC");
+        assert_eq!(pc.center().y, title.center().y);
+        assert!(pc.left() >= title.right());
+    }
+    assert!(cx.debug_bounds("ask-pc-8").is_none(), "no PC is guessed");
 }
 
 #[gpui::test]
@@ -1389,7 +1417,7 @@ fn pressing_outside_the_composer_takes_its_focus_away_and_pressing_it_gives_it_b
 
 #[gpui::test]
 fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "strip");
+    let (view, cx) = open_at_home(cx, "strip");
     let composer = cx
         .debug_bounds("send")
         .expect("the send button is drawn in the composer");
@@ -1420,7 +1448,6 @@ fn a_press_on_the_strip_is_left_alone_so_the_system_can_move_the_window(cx: &mut
         press(cx),
         "the strip over the settings moves the window too"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -2579,7 +2606,7 @@ fn composer_growing_while_dotori_works_keeps_the_working_row_inside_the_conversa
 fn working_started_while_on_settings_still_makes_room_on_returning_to_chat(
     cx: &mut TestAppContext,
 ) {
-    let (view, cx, _, wired) = open_at_home_wired(cx, "working-settings");
+    let (view, cx, wired) = open_at_home_wired(cx, "working-settings");
     for n in 0..80 {
         wired.updates.send(reply(&format!("답 {n}"))).expect("sent");
     }
@@ -3492,28 +3519,17 @@ fn a_card_shows_even_when_a_login_with_the_same_number_was_answered(cx: &mut Tes
 fn open_at_home<'a>(
     cx: &'a mut TestAppContext,
     name: &str,
-) -> (
-    Entity<ChatView>,
-    &'a mut VisualTestContext,
-    std::path::PathBuf,
-) {
-    let (view, cx, root, wired) = open_at_home_wired(cx, name);
+) -> (Entity<ChatView>, &'a mut VisualTestContext) {
+    let (view, cx, wired) = open_at_home_wired(cx, name);
     std::mem::forget(wired);
-    (view, cx, root)
+    (view, cx)
 }
 
 fn open_at_home_wired<'a>(
     cx: &'a mut TestAppContext,
     name: &str,
-) -> (
-    Entity<ChatView>,
-    &'a mut VisualTestContext,
-    std::path::PathBuf,
-    Wired,
-) {
-    let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+) -> (Entity<ChatView>, &'a mut VisualTestContext, Wired) {
+    let root = dotori_testing::folder(&format!("chat-{name}"));
     let home = Home { root: root.clone() };
     let (updates_tx, updates) = mpsc::unbounded_channel();
     let (say, said) = mpsc::unbounded_channel();
@@ -3537,12 +3553,12 @@ fn open_at_home_wired<'a>(
         shown,
         browser,
     };
-    (view, cx, root, wired)
+    (view, cx, wired)
 }
 
 #[gpui::test]
 fn the_gear_shows_the_settings_in_the_same_window_and_back_returns(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "gear");
+    let (view, cx) = open_at_home(cx, "gear");
     let menu = cx.debug_bounds("menu").expect("menu is drawn");
 
     open_drawer(cx);
@@ -3571,25 +3587,21 @@ fn the_gear_shows_the_settings_in_the_same_window_and_back_returns(cx: &mut Test
         view.read_with(cx, |view, _| view.showing == Showing::Settings),
         "the way to the settings comes back with the chat"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 struct AtHome<'a> {
     view: Entity<ChatView>,
     cx: &'a mut VisualTestContext,
-    root: std::path::PathBuf,
     updates: mpsc::UnboundedSender<Update>,
     said: Said,
 }
 
 fn wired_at_home<'a>(cx: &'a mut TestAppContext, name: &str) -> AtHome<'a> {
-    let root = std::env::temp_dir().join(format!("dotori-chat-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    wired_in(cx, Home { root: root.clone() }, root)
+    let root = dotori_testing::folder(&format!("chat-{name}"));
+    wired_in(cx, Home { root })
 }
 
-fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf) -> AtHome<'a> {
+fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home) -> AtHome<'a> {
     let (updates, updates_rx) = mpsc::unbounded_channel();
     let (say, said) = mpsc::unbounded_channel();
     let (_shown, seen) = mpsc::unbounded_channel();
@@ -3614,7 +3626,6 @@ fn wired_in<'a>(cx: &'a mut TestAppContext, home: Home, root: std::path::PathBuf
     AtHome {
         view,
         cx,
-        root,
         updates,
         said: Said(said),
     }
@@ -3625,7 +3636,6 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
     let AtHome {
         view,
         cx,
-        root,
         updates,
         mut said,
     } = wired_at_home(cx, "enter");
@@ -3654,12 +3664,11 @@ fn enter_in_a_settings_field_keeps_the_draft_and_back_returns_to_it(cx: &mut Tes
         );
     });
     drop(updates);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "reread");
+    let (view, cx) = open_at_home(cx, "reread");
 
     open_settings(cx);
     let first = view.read_with(cx, |view, _| view.settings.as_ref().map(Entity::entity_id));
@@ -3668,7 +3677,6 @@ fn the_settings_read_the_file_again_each_time_they_open(cx: &mut TestAppContext)
     let second = view.read_with(cx, |view, _| view.settings.as_ref().map(Entity::entity_id));
 
     assert!(first.is_some() && first != second);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -3896,7 +3904,7 @@ fn details_open_and_close_the_text_the_model_server_sent(cx: &mut TestAppContext
 
 #[gpui::test]
 fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) {
-    let (view, cx, root) = open_at_home(cx, "failure");
+    let (view, cx) = open_at_home(cx, "failure");
     view.update(cx, |view, cx| {
         let now = crate::window::motion::now(cx);
         view.show(
@@ -3918,7 +3926,6 @@ fn open_settings_on_a_failure_shows_the_model_settings(cx: &mut TestAppContext) 
         cx.debug_bounds("part-model").is_some(),
         "the model part opens"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -4002,9 +4009,9 @@ fn a_morning_routine(home: &Home) {
 fn the_menu_slides_the_drawer_in_and_reads_what_it_lists_only_while_it_is_open(
     cx: &mut TestAppContext,
 ) {
-    let (home, _, root) = crate::window::memory::tests::seeded("drawer-open");
+    let (home, _) = crate::window::memory::tests::seeded("drawer-open");
     a_morning_routine(&home);
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    let AtHome { view, cx, .. } = wired_in(cx, home);
 
     view.read_with(cx, |view, _| {
         assert!(view.glancing.is_none(), "a shut drawer reads nothing");
@@ -4034,12 +4041,11 @@ fn the_menu_slides_the_drawer_in_and_reads_what_it_lists_only_while_it_is_open(
         cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
         "the composer has the focus back"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_press_on_the_scrim_closes_the_drawer(cx: &mut TestAppContext) {
-    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-shut");
+    let AtHome { view, cx, .. } = wired_at_home(cx, "drawer-shut");
 
     open_drawer(cx);
     let sheet = cx.debug_bounds("side").expect("the drawer is drawn");
@@ -4048,23 +4054,21 @@ fn a_press_on_the_scrim_closes_the_drawer(cx: &mut TestAppContext) {
     view.read_with(cx, |view, _| {
         assert!(view.drawer.is_none(), "the scrim closes it")
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_menu_sits_right_after_the_system_buttons_on_every_os(cx: &mut TestAppContext) {
-    let AtHome { cx, root, .. } = wired_at_home(cx, "drawer-menu");
+    let AtHome { cx, .. } = wired_at_home(cx, "drawer-menu");
     let menu = cx.debug_bounds("menu").expect("the menu");
     let width = cx.update(|window, _| window.viewport_size().width);
     assert!(menu.right() < width / 2., "on the window's left");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_drawer_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
     cx: &mut TestAppContext,
 ) {
-    let AtHome { view, cx, root, .. } = wired_at_home(cx, "side-empty");
+    let AtHome { view, cx, .. } = wired_at_home(cx, "side-empty");
     open_drawer(cx);
 
     view.read_with(cx, |view, _| {
@@ -4093,12 +4097,11 @@ fn the_drawer_keeps_its_headings_and_the_settings_while_dotori_holds_nothing(
     view.read_with(cx, |view, _| {
         assert!(view.drawer.is_none(), "the settings close it")
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_page_opened_from_the_drawer_goes_back_to_the_drawer(cx: &mut TestAppContext) {
-    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-back");
+    let AtHome { view, cx, .. } = wired_at_home(cx, "drawer-back");
 
     open_settings(cx);
     click(cx, "back-to-chat");
@@ -4132,12 +4135,11 @@ fn a_page_opened_from_the_drawer_goes_back_to_the_drawer(cx: &mut TestAppContext
         cx.update(|window, cx| view.read(cx).input.focus_handle(cx).is_focused(window)),
         "with the composer focused"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_card_opened_from_the_drawer_closes_to_the_bare_conversation(cx: &mut TestAppContext) {
-    let AtHome { view, cx, root, .. } = wired_at_home(cx, "drawer-card");
+    let AtHome { view, cx, .. } = wired_at_home(cx, "drawer-card");
 
     for card in ["side-memory", "side-routines", "side-skills"] {
         for close in ["escape", "kept-close", "kept-scrim"] {
@@ -4172,31 +4174,27 @@ fn a_card_opened_from_the_drawer_closes_to_the_bare_conversation(cx: &mut TestAp
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_drawer_lists_only_what_dotori_holds(cx: &mut TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-chat-side-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("chat-side");
     let home = Home { root: root.clone() };
     a_morning_routine(&home);
-    let AtHome { cx, .. } = wired_in(cx, home, root.clone());
+    let AtHome { cx, .. } = wired_in(cx, home);
     open_drawer(cx);
 
     assert!(cx.debug_bounds("side-routines").is_some());
     assert!(cx.debug_bounds("side-routines-0").is_some());
     assert!(cx.debug_bounds("side-memory-0").is_none());
     assert!(cx.debug_bounds("side-memory-empty").is_some());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_heading_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("side-memory");
+    let (home, _) = crate::window::memory::tests::seeded("side-memory");
     a_morning_routine(&home);
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    let AtHome { view, cx, .. } = wired_in(cx, home);
     open_drawer(cx);
     assert!(cx.debug_bounds("side-memory-0").is_some());
 
@@ -4228,7 +4226,6 @@ fn a_heading_of_the_drawer_opens_its_own_page(cx: &mut TestAppContext) {
         view.read_with(cx, |view, _| view.showing == Showing::Chat),
         "Escape closes the card"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn a_skill_named(home: &Home, name: &str) {
@@ -4252,10 +4249,10 @@ fn opened_on_the_card(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Op
 
 #[gpui::test]
 fn a_row_of_the_drawer_opens_its_own_thing_on_its_page(cx: &mut TestAppContext) {
-    let (home, fact, root) = crate::window::memory::tests::seeded("side-rows");
+    let (home, fact) = crate::window::memory::tests::seeded("side-rows");
     a_morning_routine(&home);
     a_skill_named(&home, "receipts");
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    let AtHome { view, cx, .. } = wired_in(cx, home);
     open_drawer(cx);
     let routine = view.read_with(cx, |view, _| view.held.routines[0].stem.clone());
 
@@ -4308,13 +4305,12 @@ fn a_row_of_the_drawer_opens_its_own_thing_on_its_page(cx: &mut TestAppContext) 
     open_drawer(cx);
     click(cx, "side-routines");
     assert_eq!(opened_on_the_card(&view, cx), None, "with no row marked");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_time_zone_link_on_the_routines_opens_it_in_the_settings(cx: &mut TestAppContext) {
-    let (home, _, root) = crate::window::memory::tests::seeded("zone-from-routines");
-    let AtHome { view, cx, .. } = wired_in(cx, home, root.clone());
+    let (home, _) = crate::window::memory::tests::seeded("zone-from-routines");
+    let AtHome { view, cx, .. } = wired_in(cx, home);
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
 
@@ -4327,7 +4323,6 @@ fn the_time_zone_link_on_the_routines_opens_it_in_the_settings(cx: &mut TestAppC
         cx.debug_bounds("part-zone").is_some(),
         "the time zone is drawn"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn skill_input(body: &str, extra: &[(&str, &str)]) -> String {
@@ -4718,10 +4713,7 @@ fn a_backlog_read_again_after_a_reconnect_is_marked_afresh(cx: &mut TestAppConte
 }
 
 fn files_folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("dotori-chat-files-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
-    dir
+    dotori_testing::folder(&format!("chat-files-{name}"))
 }
 
 #[gpui::test]
@@ -5211,7 +5203,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
 
 #[gpui::test]
 fn the_composer_on_one_line_is_a_pill(cx: &mut TestAppContext) {
-    let AtHome { cx, root, .. } = wired_at_home(cx, "composer-pill");
+    let AtHome { cx, .. } = wired_at_home(cx, "composer-pill");
     let composer = cx.debug_bounds("composer").expect("the composer");
     let radius = px(crate::window::tokens::COMPOSER_RADIUS);
     assert!(
@@ -5219,7 +5211,6 @@ fn the_composer_on_one_line_is_a_pill(cx: &mut TestAppContext) {
         "rounded.composer is half the composer's one-line height: {:?}",
         composer.size.height
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
@@ -5975,7 +5966,7 @@ fn a_reveal_of_a_card_that_is_not_there_goes_to_the_end(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_reveal_turns_a_window_on_settings_back_to_the_conversation(cx: &mut TestAppContext) {
-    let (view, cx, _, wired) = open_at_home_wired(cx, "reveal-settings");
+    let (view, cx, wired) = open_at_home_wired(cx, "reveal-settings");
     open_settings(cx);
     view.read_with(cx, |view, _| assert_eq!(view.showing, Showing::Settings));
 
@@ -5987,7 +5978,7 @@ fn a_reveal_turns_a_window_on_settings_back_to_the_conversation(cx: &mut TestApp
 
 #[gpui::test]
 fn the_window_says_whether_the_owner_can_see_the_conversation(cx: &mut TestAppContext) {
-    let (_, cx, _, mut wired) = open_at_home_wired(cx, "watched");
+    let (_, cx, mut wired) = open_at_home_wired(cx, "watched");
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     assert_eq!(
