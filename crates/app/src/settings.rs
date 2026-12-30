@@ -562,14 +562,14 @@ pub(crate) enum RunnerKind {
 }
 
 impl RunnerKind {
-    /// Every kind, in the order the settings window offers them.
+    /// Every kind by name from A to Z, the order the settings window offers them in.
     pub(crate) const ALL: [Self; 6] = [
+        Self::Antigravity,
         Self::ClaudeCode,
         Self::Codex,
+        Self::Gemini,
         Self::OpenCode,
         Self::Pi,
-        Self::Gemini,
-        Self::Antigravity,
     ];
 
     /// The word the settings keep the kind under.
@@ -584,16 +584,20 @@ impl RunnerKind {
         }
     }
 
-    pub(crate) fn default_label(self) -> String {
+    pub(crate) fn name(self) -> &'static str {
         let words = &words().settings;
         match self {
-            Self::ClaudeCode => words.claude_code.to_owned(),
-            Self::Codex => words.codex.to_owned(),
-            Self::OpenCode => words.opencode.to_owned(),
-            Self::Pi => words.pi.to_owned(),
-            Self::Gemini => words.gemini.to_owned(),
-            Self::Antigravity => words.antigravity.to_owned(),
+            Self::ClaudeCode => words.claude_code,
+            Self::Codex => words.codex,
+            Self::OpenCode => words.opencode,
+            Self::Pi => words.pi,
+            Self::Gemini => words.gemini,
+            Self::Antigravity => words.antigravity,
         }
+    }
+
+    pub(crate) fn default_label(self) -> String {
+        self.name().to_owned()
     }
 
     /// The coding agent this kind of provider runs.
