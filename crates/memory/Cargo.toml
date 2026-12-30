@@ -23,7 +23,8 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11.1"
-tract-onnx = { version = "0.23.10", default-features = false }
+tract-linalg = { version = "0.23.12", features = ["multithread-mm"] }
+tract-onnx = { version = "0.23.12", default-features = false }
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "macros", "sync"] }
 uuid = { version = "1.29.3", features = ["v7"] }
