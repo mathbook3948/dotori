@@ -512,6 +512,22 @@ fn batch_of_one() -> Batch {
 }
 
 #[test]
+fn every_message_of_a_long_part_shows_its_nearest_fact() {
+    let facts = known(200);
+    let mut each: Vec<Vec<FoundFact>> = facts[..125].chunks(5).map(<[_]>::to_vec).collect();
+    each.push(vec![facts[0].clone(), facts[150].clone()]);
+
+    let shown = nearest_of_each(each);
+
+    assert_eq!(shown.len(), RELATED);
+    let ids: Vec<&str> = shown.iter().map(|fact| fact.id.as_str()).collect();
+    for nearest in (1..=125).step_by(5) {
+        assert!(ids.contains(&format!("fact-{nearest}").as_str()));
+    }
+    assert_eq!(ids.iter().filter(|id| **id == "fact-1").count(), 1);
+}
+
+#[test]
 fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
     assert!(!ends_too_many(1, 1), "one change always goes through");
     assert!(!ends_too_many(2, 4));
@@ -522,20 +538,31 @@ fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
 }
 
 #[test]
-fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
+fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_what_lasts() {
     let known = known(10);
     let answer = json!({ "facts": [
         { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
         { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
         { "text": "새 사실 3", "scope": "life", "evidence": ["m1"], "replaces": "f3" },
         { "text": "새 사실 4", "scope": "life", "evidence": ["m1"], "replaces": "f4" },
+        { "text": "하던 일의 새 개수", "scope": "task", "evidence": ["m1"], "replaces": "f5" },
         { "text": "따로 된 사실", "scope": "life", "evidence": ["m1"] }
     ]})
     .to_string();
 
     let found = decide(&answer, &batch_of_one(), &known, &[], &TimeZone::UTC).expect("read");
 
-    assert_eq!(found.len(), 5, "what the owner said is never lost");
+    let texts: Vec<&str> = found.iter().map(|found| found.fact.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "새 사실 1",
+            "새 사실 2",
+            "새 사실 3",
+            "새 사실 4",
+            "따로 된 사실"
+        ]
+    );
     assert!(found.iter().all(|found| found.replaces.is_none()));
     let three = json!({ "facts": [
         { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },

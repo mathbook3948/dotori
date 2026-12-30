@@ -489,7 +489,7 @@ impl Extraction {
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
-        let mut known: Vec<FoundFact> = Vec::new();
+        let mut each: Vec<Vec<FoundFact>> = Vec::new();
         for line in &batch.lines {
             if !matches!(line.said, Said::Owner(_)) {
                 continue;
@@ -504,15 +504,30 @@ impl Extraction {
                     continue;
                 }
             };
-            for fact in found.facts {
-                if !known.iter().any(|held| held.id == fact.id) {
-                    known.push(fact);
-                }
+            each.push(found.facts);
+        }
+        nearest_of_each(each)
+    }
+}
+
+/// At most `RELATED` of the facts found for each message, the nearest of every message before
+/// the second of any, so a long part leaves no message without the facts it may change.
+fn nearest_of_each(each: Vec<Vec<FoundFact>>) -> Vec<FoundFact> {
+    let mut known: Vec<FoundFact> = Vec::new();
+    let mut each: Vec<_> = each.into_iter().map(Vec::into_iter).collect();
+    while known.len() < RELATED {
+        let next: Vec<FoundFact> = each.iter_mut().filter_map(Iterator::next).collect();
+        if next.is_empty() {
+            break;
+        }
+        for fact in next {
+            if !known.iter().any(|held| held.id == fact.id) {
+                known.push(fact);
             }
         }
-        known.truncate(RELATED);
-        known
     }
+    known.truncate(RELATED);
+    known
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -831,9 +846,18 @@ struct Shown<'a> {
     input: &'a str,
 }
 
+/// A fact read from the answer for the owner's message `message`. One that is not `lasting` is
+/// kept only because it changes a known fact.
+#[derive(Debug)]
+struct Kept {
+    message: usize,
+    fact: Extracted,
+    lasting: bool,
+}
+
 #[derive(Debug, Default)]
 struct Found {
-    facts: Vec<(usize, Extracted)>,
+    facts: Vec<Kept>,
     short: BTreeMap<usize, &'static str>,
 }
 
@@ -861,8 +885,9 @@ impl Found {
         for (message, items) in entered {
             for item in items {
                 let scope = item.scope.trim();
-                let kept = scope == KEPT_SCOPE
-                    || (scope == TASK_SCOPE && replaced(&item, shown.known).is_some());
+                let lasting = scope == KEPT_SCOPE;
+                let kept =
+                    lasting || (scope == TASK_SCOPE && replaced(&item, shown.known).is_some());
                 if item.said.trim() != STATED || !kept {
                     continue;
                 }
@@ -878,7 +903,11 @@ impl Found {
                     found.short.entry(message).or_insert(STRAY_LETTERS);
                 }
                 if let Some(fact) = fact(item, text, message, shown, &named) {
-                    found.facts.push((message, fact));
+                    found.facts.push(Kept {
+                        message,
+                        fact,
+                        lasting,
+                    });
                 }
             }
         }
@@ -887,9 +916,9 @@ impl Found {
 
     fn again(&self) -> String {
         let mut again = String::from("<found>\n");
-        for (message, found) in &self.facts {
-            if !self.short.contains_key(message) {
-                again.push_str(&format!("<fact>{}</fact>\n", escape(&found.fact.text)));
+        for kept in &self.facts {
+            if !self.short.contains_key(&kept.message) {
+                again.push_str(&format!("<fact>{}</fact>\n", escape(&kept.fact.fact.text)));
             }
         }
         again.push_str("</found>\n<again>\n");
@@ -906,15 +935,15 @@ impl Found {
     fn mend(&mut self, mut second: Self) {
         second
             .facts
-            .retain(|(message, _)| self.short.contains_key(message));
-        let mended: HashSet<usize> = second.facts.iter().map(|(message, _)| *message).collect();
-        self.facts.retain(|(message, _)| !mended.contains(message));
+            .retain(|kept| self.short.contains_key(&kept.message));
+        let mended: HashSet<usize> = second.facts.iter().map(|kept| kept.message).collect();
+        self.facts.retain(|kept| !mended.contains(&kept.message));
         self.facts.append(&mut second.facts);
-        self.facts.sort_by_key(|(message, _)| *message);
+        self.facts.sort_by_key(|kept| kept.message);
     }
 
     fn settle(self, known: usize) -> Vec<Extracted> {
-        let mut found: Vec<Extracted> = self.facts.into_iter().map(|(_, fact)| fact).collect();
+        let mut found = self.facts;
         if found.len() > MOST_KEPT {
             eprintln!(
                 "dotori: memory extraction keeps {MOST_KEPT} of {} facts from one batch",
@@ -924,18 +953,19 @@ impl Found {
         }
         let ended: HashSet<&str> = found
             .iter()
-            .filter_map(|found| found.replaces.as_deref())
+            .filter_map(|kept| kept.fact.replaces.as_deref())
             .collect();
         if ends_too_many(ended.len(), known) {
             eprintln!(
                 "dotori: memory extraction would end {} of {known} facts at once, so it leaves that to tidying",
                 ended.len()
             );
-            for found in &mut found {
-                found.replaces = None;
+            found.retain(|kept| kept.lasting);
+            for kept in &mut found {
+                kept.fact.replaces = None;
             }
         }
-        found
+        found.into_iter().map(|kept| kept.fact).collect()
     }
 }
 

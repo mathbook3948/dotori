@@ -794,6 +794,53 @@ async fn a_fact_that_took_the_place_of_another_never_lapses_but_still_passes() {
 }
 
 #[tokio::test]
+async fn a_fact_that_tidying_put_in_the_place_of_another_still_lapses() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("이제 12개 남았어"))],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("옮길 파일이 30개 남았다", "r0001"))
+        .await
+        .expect("added");
+    let new = memory
+        .add_fact(NewFact {
+            valid_from_ms: 20_000,
+            ..fact("옮길 파일이 12개 남았다", "r0001")
+        })
+        .await
+        .expect("added");
+
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                changes: vec![(new.clone(), old)],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                lapses: vec![new.clone()],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+
+    let detail = memory.fact_detail(&new).expect("read").expect("there");
+    assert!(detail.fact.valid_to_ms.is_some());
+}
+
+#[tokio::test]
 async fn a_round_that_finds_most_facts_not_worth_keeping_ends_only_a_few() {
     let config = config();
     record(
