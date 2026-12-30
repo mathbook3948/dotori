@@ -136,6 +136,35 @@ fn the_browser_switch_shows_the_address_and_leaves_the_other_pcs_as_they_were(
 }
 
 #[gpui::test]
+fn the_warning_goes_by_the_way_the_link_takes(cx: &mut gpui::TestAppContext) {
+    let (_home, pcs, cx) = opened_with("web-warning", cx);
+    press(cx, "web-switch");
+    pcs.update(cx, |pcs, cx| {
+        pcs.reaches = vec![
+            Reach {
+                route: Route::Tailscale,
+                address: String::from("100.101.102.103:47820"),
+            },
+            Reach {
+                route: Route::Local,
+                address: String::from("192.168.0.12:47820"),
+            },
+        ];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("web-unsafe").is_none());
+
+    pcs.update(cx, |pcs, cx| pcs.choose_via(Route::Local, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("web-unsafe").is_some());
+
+    pcs.update(cx, |pcs, cx| pcs.choose_via(Route::Tailscale, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("web-unsafe").is_none());
+}
+
+#[gpui::test]
 fn a_link_for_a_browser_opens_nothing_to_the_other_pcs_but_a_code_for_one_does(
     cx: &mut gpui::TestAppContext,
 ) {

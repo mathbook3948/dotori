@@ -373,8 +373,7 @@ impl PcsView {
             [],
         );
         let address_row = self
-            .reaches
-            .first()
+            .web_reach()
             .filter(|_| self.opens_to_browsers())
             .map(|reach| {
                 form::row(
@@ -392,7 +391,13 @@ impl PcsView {
                         (&self.copied, |view: &mut Self| &mut view.copied),
                         cx,
                     ),
-                    (reach.route == Route::Local).then(|| form::warn(prose(words.web_unsafe))),
+                    (reach.route == Route::Local).then(|| {
+                        form::warn(
+                            div()
+                                .debug_selector(|| String::from("web-unsafe"))
+                                .child(prose(words.web_unsafe)),
+                        )
+                    }),
                 )
             });
         let rows = [name_row, reach_row, web_row]

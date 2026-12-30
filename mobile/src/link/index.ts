@@ -8,7 +8,11 @@ declare const dotoriRust: PageRust;
 declare const location: { readonly host: string; readonly origin: string };
 declare const localStorage: Kept;
 declare const navigator: { readonly userAgent: string };
-declare const document: { readonly hasFocus: () => boolean };
+declare const document: {
+  readonly hasFocus: () => boolean;
+  readonly visibilityState: string;
+  addEventListener(kind: "visibilitychange", then: () => void): void;
+};
 declare const WebSocket: new (address: string) => {
   binaryType: string;
   send(bytes: Uint8Array<ArrayBuffer>): void;
@@ -31,7 +35,14 @@ const tab = oneTab(
     others.addEventListener("message", then);
     return () => others.postMessage("here");
   },
-  (then) => addEventListener("focus", then),
+  (then) => {
+    addEventListener("focus", then);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        then();
+      }
+    });
+  },
   () => document.hasFocus(),
 );
 

@@ -137,7 +137,13 @@ export async function buildPage(page: string): Promise<void> {
   await rm(page, { recursive: true, force: true });
   await $`bunx expo export --platform web --source-maps --output-dir ${page}`
     .cwd(root)
-    .env({ ...process.env, CI: "1", EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1" })
+    .env({
+      ...process.env,
+      DOTORI_SAMPLED: "",
+      CI: "1",
+      EXPO_OFFLINE: "1",
+      EXPO_NO_TELEMETRY: "1",
+    })
     .quiet();
   await writeLicenses(page);
   await bindRust(page);

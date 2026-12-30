@@ -253,6 +253,11 @@ impl PcsView {
         self.settings.opens_to_browsers()
     }
 
+    fn web_reach(&self) -> Option<&Reach> {
+        let route = peers::picked(self.via, &self.reaches)?;
+        self.reaches.iter().find(|reach| reach.route == route)
+    }
+
     fn picks_guest(&self) -> bool {
         self.opens_to_browsers() && !self.reaches.is_empty()
     }
