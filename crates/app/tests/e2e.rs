@@ -1859,3 +1859,91 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     assert_eq!(runs.lines().count(), 1, "it ran once");
     let _ = std::fs::remove_dir_all(&agent);
 }
+
+/// Where the size of what dotori sends before any conversation is kept: the system prompt and each
+/// tool, in characters.
+#[cfg(target_os = "linux")]
+const PROMPT_SIZE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/prompt_size.json");
+/// Set to write the size as it is now to [`PROMPT_SIZE`], once a change to it is meant.
+#[cfg(target_os = "linux")]
+const KEEP_PROMPT_SIZE: &str = "DOTORI_KEEP_PROMPT_SIZE";
+
+#[cfg(target_os = "linux")]
+fn prompt_size(request: &serde_json::Value) -> BTreeMap<String, usize> {
+    let count = |value: &serde_json::Value| value.to_string().chars().count();
+    let tools = request["tools"].as_array().into_iter().flatten();
+    let mut sizes: BTreeMap<String, usize> = tools
+        .map(|tool| {
+            let name = tool["function"]["name"].as_str().expect("a tool's name");
+            (name.to_owned(), count(tool))
+        })
+        .collect();
+    sizes.insert(
+        String::from("(system prompt)"),
+        count(&request["messages"][0]["content"]),
+    );
+    sizes
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_sent_before_any_conversation_stays_as_small_as_it_was() {
+    let first = std::sync::Arc::<std::sync::OnceLock<serde_json::Value>>::default();
+    let model = model::start(Script {
+        first: std::sync::Arc::clone(&first),
+        ..Script::default()
+    })
+    .await;
+    let home = home("size");
+    settings(&home, model);
+    add_part(
+        &home,
+        "sub_sessions",
+        &serde_json::json!({ "providers": [{
+            "id": "0192f0c8-0000-7000-8000-00000000d0e1",
+            "label": "Agent",
+            "kind": "claude-code",
+            "command": "/bin/true",
+        }] }),
+    );
+    let _running = Running {
+        daemon: daemon(&home),
+        home: home.clone(),
+    };
+    Window::open(&home).await.greeted().await;
+
+    let request = first.get().expect("the greeting asked the model");
+    assert_eq!(request["messages"][0]["role"], "system");
+    let now = prompt_size(request);
+    assert!(
+        now.contains_key("delegate"),
+        "a tool every setup has: {now:?}"
+    );
+    if std::env::var_os(KEEP_PROMPT_SIZE).is_some() {
+        let kept = serde_json::to_string_pretty(&now).expect("JSON");
+        std::fs::write(PROMPT_SIZE, format!("{kept}\n")).expect("kept");
+        return;
+    }
+    let kept: BTreeMap<String, usize> =
+        serde_json::from_str(&std::fs::read_to_string(PROMPT_SIZE).expect("the kept size"))
+            .expect("sizes by name");
+    let total = |sizes: &BTreeMap<String, usize>| sizes.values().sum::<usize>();
+    let (before, after) = (total(&kept), total(&now));
+    let names: std::collections::BTreeSet<&String> = kept.keys().chain(now.keys()).collect();
+    let moved: Vec<String> = names
+        .into_iter()
+        .filter(|name| kept.get(*name) != now.get(*name))
+        .map(|name| {
+            let size = |sizes: &BTreeMap<String, usize>| sizes.get(name).copied().unwrap_or(0);
+            format!("  {name}: {} -> {}", size(&kept), size(&now))
+        })
+        .collect();
+    assert!(
+        before.abs_diff(after) * 100 <= before,
+        "The system prompt and the tools, which go with every request, went from {before} to \
+         {after} characters:\n{}\nShorten them if you can. If the change is meant, keep the new \
+         size and commit it:\n  {KEEP_PROMPT_SIZE}=1 cargo test -p dotori --test e2e \
+         what_is_sent_before",
+        moved.join("\n")
+    );
+}

@@ -65,6 +65,8 @@ pub(crate) use state::share;
 
 /// The channel routines speak on.
 pub(crate) const ROUTINE: &str = dotori_core::message::ROUTINE;
+/// The one tool the model sees for [`ADD`] and [`EDIT`].
+pub(crate) const SAVE: &str = "save_routine";
 pub(crate) const ADD: &str = "add_routine";
 pub(crate) const EDIT: &str = "edit_routine";
 pub(crate) const REMOVE: &str = "remove_routine";
@@ -457,7 +459,8 @@ impl Routines {
             .any(|routine| routine.meta.name == meta.name)
         {
             return Err(format!(
-                "there is already a routine named \"{}\"; pick another name or edit it",
+                "there is already a routine named \"{}\"; pick another name, or give it as \
+                 `edit` to change it",
                 meta.name
             ));
         }

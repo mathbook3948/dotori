@@ -396,8 +396,7 @@ fn the_tools_come_before_the_shared_ones() {
             LIST_VAULT,
             READ_MEMORY,
             EDIT_MEMORY,
-            routines::ADD,
-            routines::EDIT,
+            routines::SAVE,
             routines::REMOVE
         ]
     );
@@ -405,7 +404,7 @@ fn the_tools_come_before_the_shared_ones() {
     struct Clashing;
     impl Toolbox for Clashing {
         fn specs(&self) -> Vec<ToolSpec> {
-            ["add_fact", "edit_instructions", "add_routine", "fetch_url"]
+            ["add_fact", "edit_instructions", "save_routine", "fetch_url"]
                 .map(|name| ToolSpec {
                     name: ToolName::own(name),
                     description: String::new(),
@@ -432,8 +431,7 @@ fn the_tools_come_before_the_shared_ones() {
             LIST_VAULT,
             READ_MEMORY,
             EDIT_MEMORY,
-            routines::ADD,
-            routines::EDIT,
+            routines::SAVE,
             routines::REMOVE,
             "fetch_url"
         ]
@@ -2006,6 +2004,37 @@ fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
         fleet: Arc::default(),
         heed: Arc::default(),
     }
+}
+
+#[tokio::test]
+async fn a_save_the_model_asks_for_reaches_dotori_as_the_edit_it_is() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let asked = json!({ "edit": "아침", "enabled": false });
+    let reply = Arc::new(Reply(Mutex::new(vec![Action::UseTool(call(
+        routines::SAVE,
+        asked,
+    ))])));
+
+    let done = replying(&folder, &reply)
+        .complete(ModelRequest {
+            conversation: vec![heard(Role::Owner)],
+            tools: Vec::new(),
+            context: None,
+            attached: Vec::new(),
+            time_zone: None,
+            topic: None,
+        })
+        .await
+        .expect("answered");
+
+    assert_eq!(
+        done.actions,
+        [Action::UseTool(call(
+            routines::EDIT,
+            json!({ "enabled": false, "name": "아침" })
+        ))]
+    );
 }
 
 #[tokio::test]

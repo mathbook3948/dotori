@@ -76,13 +76,14 @@ pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
 const WRITTEN_WAIT: Duration = Duration::from_secs(30);
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
-const OWN_TOOLS: [&str; 9] = [
+const OWN_TOOLS: [&str; 10] = [
     READ_MEMORY,
     EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
     LIST_ROUTINES,
     LIST_VAULT,
+    routines::SAVE,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
@@ -91,7 +92,7 @@ const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
 const SAYS_ONLY_ITS_OWN: [&str; 3] = [FORGET, STOP_JOB, SAY_TO_JOB];
 const JUDGED_AFTER_OUTSIDE: [&str; 2] = [ADD_FACT, EDIT_MEMORY];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
-const OWN_CONNECTOR_TOOLS: [&str; 5] = connector_changes::TOOLS;
+const OWN_CONNECTOR_TOOLS: [&str; 6] = connector_changes::TOOLS;
 const CHANGES: [&str; 11] = [
     EDIT_MEMORY,
     ADD_FACT,
@@ -537,8 +538,8 @@ pub(crate) struct MainTools {
     pub(crate) topics: Option<Arc<TopicTools>>,
     /// The tools for a card the owner answers in words (`list_cards`, `answer_card`).
     pub(crate) cards: Option<Arc<CardAnswers>>,
-    /// The connector management tools (`list_connectors`, `read_connector`, `add_connector`,
-    /// `edit_connector`, `remove_connector`).
+    /// The connector management tools (`list_connectors`, `read_connector`,
+    /// `save_connector`, `remove_connector`).
     pub(crate) connectors: Option<Arc<ConnectorTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
