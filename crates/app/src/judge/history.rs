@@ -296,7 +296,10 @@ fn spoken(message: &Message) -> Option<Value> {
     if channel(message) == ROUTINE {
         return Some(match ran(text) {
             Ran::Task(task) => json!({ "from": "routine", "task": cut(task, SAID_EACH) }),
-            Ran::Watch => json!({ "from": "watch" }),
+            Ran::Watch(None) => json!({ "from": "watch" }),
+            Ran::Watch(Some(said)) => {
+                json!({ "from": "watch", "owner_said_then": cut(&said, SAID_EACH) })
+            }
         });
     }
     if channel(message) == topics::TOPIC {

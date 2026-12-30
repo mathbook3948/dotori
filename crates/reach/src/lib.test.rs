@@ -102,6 +102,21 @@ fn public_keys_and_known_hosts_and_ordinary_files_are_reached() {
 }
 
 #[test]
+fn a_folder_holds_a_secret_when_one_is_at_it_or_in_it() {
+    let pc = Pc::new();
+    let mut holding = vec![".ssh", ".aws", ".codex", ""];
+    if cfg!(target_os = "linux") {
+        holding.extend([".config", ".config/google-chrome/Default"]);
+    }
+    for folder in holding {
+        assert!(pc.reach.secret_within(&pc.home.join(folder)), "{folder}");
+    }
+    for folder in ["Documents", ".config/nvim", ".dotori/agents"] {
+        assert!(!pc.reach.secret_within(&pc.home.join(folder)), "{folder}");
+    }
+}
+
+#[test]
 fn dotori_own_folder_is_not_reached() {
     let pc = Pc::new();
     let refused = pc

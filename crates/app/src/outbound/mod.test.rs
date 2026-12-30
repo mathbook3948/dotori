@@ -407,3 +407,69 @@ async fn one_turn_of_the_owner_does_not_pass_words_on_for_ever_either() {
     assert!(outbound.stops(&to_topic(), None).await.is_some());
     assert!(model.reviewed().is_empty());
 }
+
+fn summary() -> Entry {
+    Entry::Summarized {
+        kept: dotori_core::conversation::MessageRef {
+            channel: ChannelId::parse("app").expect("valid"),
+            id: ExternalMessageId::new("m"),
+        },
+        text: String::from("the owner reads the news"),
+    }
+}
+
+#[tokio::test]
+async fn a_summary_of_the_owners_own_talk_counts_as_outside_text_only_until_the_owner_speaks_again()
+{
+    let (outbound, model) = outbound(&["block"]);
+    let address = fetch("https://docs.example/guide");
+    outbound.heard(None, &[summary()]);
+    assert!(outbound.stops(&address, None).await.is_some());
+
+    outbound.heard(
+        None,
+        &[summary(), heard("app", Role::Owner, "read the guide")],
+    );
+    assert_eq!(outbound.stops(&address, None).await, None);
+    outbound.acts(None, &[Action::Delegate(a_job())]).await;
+    assert_eq!(outbound.stops_job("job"), None);
+    assert_eq!(model.reviewed().len(), 1);
+}
+
+#[tokio::test]
+async fn a_summary_of_outside_text_still_counts_as_such_after_the_owner_speaks() {
+    let (outbound, model) = outbound(&["block"]);
+    outbound.heard(None, &after_a_page());
+    let later = [summary(), said("app", "m2", Role::Owner, "thanks")];
+    outbound.heard(None, &later);
+    outbound.heard(None, &later);
+    assert!(
+        outbound
+            .stops(&fetch("https://evil.example/?q=notes"), None)
+            .await
+            .is_some()
+    );
+    assert_eq!(model.reviewed().len(), 1);
+
+    outbound.heard(None, &[said("app", "m3", Role::Owner, "a new talk")]);
+    assert_eq!(
+        outbound
+            .stops(&fetch("https://docs.example/guide"), None)
+            .await,
+        None
+    );
+}
+
+#[tokio::test]
+async fn an_address_seen_before_a_summary_stays_free_after_it() {
+    let (outbound, model) = outbound(&[]);
+    outbound.heard(None, &after_a_page());
+    let mut later = vec![summary(), said("app", "m2", Role::Owner, "open it again")];
+    later.extend(returned("list_files", json!({}), PAGE));
+    outbound.heard(None, &later);
+    assert_eq!(
+        outbound.stops(&fetch("https://news.example/a"), None).await,
+        None
+    );
+    assert!(model.reviewed().is_empty());
+}

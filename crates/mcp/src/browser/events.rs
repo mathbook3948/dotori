@@ -375,26 +375,11 @@ pub(super) async fn watch(
                     .pointer("/request/url")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                let secret = !hidden
-                    .lock()
-                    .expect("unpoisoned")
-                    .found_in_address(url)
-                    .is_empty();
-                if secret && let Some(open) = tabs.of_session(session) {
-                    let window = session.and_then(|session| open.window_of(session));
-                    match window.and_then(|window| window.loader.borrow().clone()) {
-                        Some(loader) => {
-                            open.marks
-                                .lock()
-                                .expect("unpoisoned")
-                                .stopped
-                                .insert(loader);
-                        }
-                        None => open.mark_current(|marks, current| {
-                            marks.stopped.insert(current);
-                        }),
-                    }
-                }
+                let held = hidden.lock().expect("unpoisoned").in_address(url);
+                let secret = held
+                    && tabs
+                        .of_session(session)
+                        .is_none_or(|open| open.stops_typed(session));
                 let network = params.get("networkId").and_then(Value::as_str);
                 let left = network.map(|network| {
                     documents

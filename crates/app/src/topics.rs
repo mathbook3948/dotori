@@ -1273,8 +1273,7 @@ impl TopicTools {
                 if hop >= MAX_TOPIC_HOPS {
                     return Err(String::from(
                         "this request already came through several channels, so it is yours to \
-                         do here. Do it now and answer its thread with `say`. The owner does not \
-                         need to hear of this.",
+                         do here. Do it now and answer its thread with `say`.",
                     ));
                 }
                 let query = input

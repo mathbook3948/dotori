@@ -88,8 +88,7 @@ impl Accounts for VaultAccounts {
 }
 
 /// A linked account as the settings window shows it: its site, origin and id, the name it is
-/// kept under, whether it logs in without asking, and whether it can: only on the page where the
-/// owner let it. The password never leaves the vault this way.
+/// kept under and whether it logs in without asking. The password never leaves the vault this way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Site {
     pub(crate) name: String,
@@ -97,7 +96,6 @@ pub(crate) struct Site {
     pub(crate) origin: String,
     pub(crate) id: Option<String>,
     pub(crate) trusted: bool,
-    pub(crate) can_trust: bool,
 }
 
 /// Whether the vault keeps an account for a page of `site`.
@@ -219,7 +217,6 @@ pub(crate) fn sites(vault: &Vault) -> Result<Vec<Site>, String> {
         .map(|(name, account)| Site {
             name,
             trusted: account.trusted,
-            can_trust: account.page.is_some(),
             site: account.site,
             origin: account.origin,
             id: account.id,
@@ -245,8 +242,7 @@ pub(crate) enum Unchanged {
 /// Changes the account kept under `name` to log in as `id`, with `password` unless the owner left
 /// it empty, and without asking when it is `trusted`, and gives its site the name `label`, which
 /// every account of the site shares. Here and on the linked PCs it stays one account: the copies
-/// kept for its old id leave the vault. Like the browser, it trusts only an account with the page
-/// it was let on. Trusting it leaves the site's other accounts as they were.
+/// kept for its old id leave the vault. Trusting it leaves the site's other accounts as they were.
 pub(crate) fn change(
     vault: &Vault,
     name: &str,
@@ -275,7 +271,7 @@ pub(crate) fn change(
         } else {
             Secret::new(password.to_owned())
         },
-        trusted: trusted && chosen.page.is_some(),
+        trusted,
         kept_ms: now_ms(),
         ..chosen.clone()
     };

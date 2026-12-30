@@ -40,6 +40,18 @@ impl Window {
         }
     }
 
+    /// Notes that the window shows the document `loader`, unless Chrome already told which one it
+    /// shows, which may be newer.
+    pub(super) fn starts_with(&self, loader: &str) {
+        self.loader.send_if_modified(|now| {
+            let unknown = now.is_none();
+            if unknown {
+                *now = Some(loader.to_owned());
+            }
+            unknown
+        });
+    }
+
     /// A window a page opened, whose main frame Chrome names after its target.
     pub(super) fn popup(target: String, session: String) -> Self {
         let frame = target.clone();
@@ -261,6 +273,15 @@ impl OpenTab {
         newest
     }
 
+    fn documents(&self) -> Vec<String> {
+        let popups = self.popups.lock().expect("unpoisoned");
+        popups
+            .iter()
+            .chain([&self.own])
+            .filter_map(|window| window.loader.borrow().clone())
+            .collect()
+    }
+
     fn current(&self) -> Option<String> {
         self.window().loader.borrow().clone()
     }
@@ -269,6 +290,24 @@ impl OpenTab {
         if let Some(current) = self.current() {
             mark(&mut self.marks.lock().expect("unpoisoned"), current);
         }
+    }
+
+    /// Whether the document shown in `session` is one dotori typed a password or code into. An
+    /// address holding it is then stopped, and the document marked so. Elsewhere the same letters
+    /// in an address are the page's own.
+    pub(super) fn stops_typed(&self, session: Option<&str>) -> bool {
+        let shown = session
+            .and_then(|session| self.window_of(session))
+            .and_then(|window| window.loader.borrow().clone());
+        let Some(loader) = shown.or_else(|| self.current()) else {
+            return true;
+        };
+        let mut marks = self.marks.lock().expect("unpoisoned");
+        let typed = marks.sealed.contains(&loader);
+        if typed {
+            marks.stopped.insert(loader);
+        }
+        typed
     }
 
     pub(super) fn idle(&self) -> bool {
@@ -352,6 +391,14 @@ impl Tabs {
             found.by_session.retain(|_, each| !Arc::ptr_eq(each, &open));
         }
         Some(open)
+    }
+
+    /// The documents open now, in every tab and the windows they opened.
+    pub(super) fn documents(&self) -> HashSet<String> {
+        self.all()
+            .iter()
+            .flat_map(|open| open.documents())
+            .collect()
     }
 
     pub(super) fn all(&self) -> Vec<Arc<OpenTab>> {

@@ -468,7 +468,6 @@ impl Browser {
             .events()
             .ok_or("the browser's events are already taken")?;
         self.logins.lock().expect("unpoisoned").clear();
-        self.locked.lock().expect("unpoisoned").clear();
         self.screen.update(json!({ "login": null }));
         let frame = ready_page(&cdp, &session, agent.as_ref()).await?;
         let main = Arc::new(OpenTab::new(Tab::Main, target, session.clone(), frame));

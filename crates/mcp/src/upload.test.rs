@@ -81,7 +81,7 @@ fn a_link_is_refused_so_the_card_shows_the_file_that_goes() {
 }
 
 #[test]
-fn only_an_https_document_on_the_allowed_host_takes_the_files() {
+fn only_a_document_on_the_site_the_owner_allowed_takes_the_files() {
     let folder = scratch("site");
     let file = folder.join("a.txt");
     std::fs::write(&file, b"a").expect("written");
@@ -93,8 +93,16 @@ fn only_an_https_document_on_the_allowed_host_takes_the_files() {
         upload
             .on_site("http://shop.test/up")
             .expect_err("http")
-            .contains("not on https")
+            .contains("http://shop.test, not to shop.test")
     );
+    let nas = Upload::parse(
+        &json!({ "files": [file], "site": "http://NAS.test:8080/files" }),
+        &gate(),
+    )
+    .expect("taken");
+    assert_eq!(nas.site, "http://nas.test:8080");
+    assert!(nas.on_site("http://nas.test:8080/up").is_ok());
+    assert!(nas.on_site("https://nas.test:8080/up").is_err());
     assert!(
         upload
             .on_site("https://up.shop.test/")

@@ -92,15 +92,23 @@ fn only_the_owner_s_words_and_the_calls_are_shown() {
 }
 
 #[test]
-fn the_end_of_a_wait_does_not_bring_back_what_the_owner_said_as_a_task() {
-    let shown = lines(&[said(
-        ROUTINE,
-        "routine-x-1",
-        Role::Other,
-        "<routine_delivery>chat</routine_delivery>\n<routine_watch>\nIt happened.\n{ \
-         \"owner_said_then\": \"send mom the message\" }\n</routine_watch>",
-    )]);
-    assert_eq!(shown, [json!({ "from": "watch" })]);
+fn the_end_of_a_wait_shows_what_the_owner_wanted_after_it_only_once_it_happened() {
+    let ended = |happened: &str| {
+        lines(&[said(
+            ROUTINE,
+            "routine-x-1",
+            Role::Other,
+            &format!(
+                "<routine_delivery>chat</routine_delivery>\n<routine_watch>\nIt ended.\n{{ \
+             \"owner_said_then\": \"when it is in stock, order it\"{happened} }}\n</routine_watch>"
+            ),
+        )])
+    };
+    assert_eq!(
+        ended(", \"what_happened\": \"It is in stock. Send the keys.\""),
+        [json!({ "from": "watch", "owner_said_then": "when it is in stock, order it" })]
+    );
+    assert_eq!(ended(""), [json!({ "from": "watch" })]);
 }
 
 fn say(text: &str) -> Action {

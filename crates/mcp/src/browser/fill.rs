@@ -45,6 +45,7 @@ use crate::card::Role;
 use crate::cdp::Cdp;
 use crate::fetch;
 use crate::playwright::key_events;
+use crate::site;
 
 impl Browser {
     pub(super) fn card_waits(&self) -> bool {
@@ -97,6 +98,13 @@ impl Browser {
                 "this page is at {origin}, which is not a website, so nothing was shown to the owner."
             ));
         }
+        let once = checked
+            .get("spent")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect();
         let ticked = checked
             .get("checks")
             .and_then(Value::as_array)
@@ -115,6 +123,7 @@ impl Browser {
             path: text("path").unwrap_or_default(),
             url: text("href")?,
             ticked,
+            once,
             account: checked
                 .get("account")
                 .and_then(Value::as_str)
@@ -187,6 +196,7 @@ impl Browser {
                 .await
                 .is_ok_and(|(_, loader)| loader == card.loader);
         let stored = self.stored_secrets(&now).await;
+        self.spend_codes(&now).await;
         let stopped = page.marked(&card.loader).stopped;
         self.working(false);
         if stopped {
@@ -196,7 +206,7 @@ impl Browser {
         if !typed.is_empty() {
             self.logged_in(&card.origin);
         }
-        let shown = self.released(&shown?, &stored)?;
+        let shown = self.masked(&shown?, &stored);
         let shown = fetch::window(&shown, 0, SHOWN);
         let shown = if now.in_popup() {
             format!("{POPUP_NOTE}\n\n{shown}")
@@ -294,10 +304,11 @@ impl Browser {
                         ));
                     }
                     if secret {
-                        self.hidden
-                            .lock()
-                            .expect("unpoisoned")
-                            .add(value.expose(), &card.origin);
+                        page.window.starts_with(&loader);
+                        self.hidden.lock().expect("unpoisoned").add(
+                            value.expose(),
+                            card.once.contains(&at).then_some(loader.as_str()),
+                        );
                         let mut marks = page.tab.marks.lock().expect("unpoisoned");
                         marks.sealed.insert(loader.clone());
                         marks
@@ -545,7 +556,7 @@ impl Browser {
         let trusted: Vec<&Account> = kept
             .iter()
             .filter(|account| {
-                account.trusted && account.page.as_deref() == Some(card.path.as_str())
+                account.trusted && account.page.as_deref().is_none_or(|page| page == card.path)
             })
             .collect();
         let (account, asked) = match trusted.as_slice() {
@@ -757,8 +768,34 @@ async fn check_in_world(
             why: why.to_owned(),
             by_owner: checked.get("by_owner").and_then(Value::as_bool) == Some(true),
         }),
+        None if !stays_home(&checked) => Err(Refused {
+            why: String::from("the form sends what is typed to another site than this page"),
+            by_owner: true,
+        }),
         None => Ok(checked),
     }
+}
+
+fn stays_home(checked: &Value) -> bool {
+    let url = |origin: &Value| origin.as_str().and_then(|origin| Url::parse(origin).ok());
+    let Some(page) = checked.get("origin").and_then(url) else {
+        return false;
+    };
+    checked
+        .get("sends_to")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .all(|to| url(to).is_some_and(|to| takes_what_is_typed(&page, &to)))
+}
+
+/// Whether a form of a document at `page` may send what the owner typed to `to`: its own origin,
+/// or another host of the same site that is no less protected on the way.
+pub(super) fn takes_what_is_typed(page: &Url, to: &Url) -> bool {
+    page.origin() == to.origin()
+        || (to.scheme() == "https" || page.scheme() == to.scheme())
+            && site::site_of(page.as_str())
+                .is_some_and(|here| site::site_of(to.as_str()).is_some_and(|there| here == there))
 }
 
 struct Refused {
@@ -838,12 +875,10 @@ impl Reach {
         if one.origin() == two.origin() {
             return true;
         }
-        let site = |url: &Url| {
-            let host = url.host_str().unwrap_or_default();
-            let labels: Vec<&str> = host.rsplit('.').take(2).collect();
-            (url.scheme().to_owned(), labels.join("."))
-        };
-        !self.keyed && !other.keyed && site(one) == site(two)
+        !self.keyed
+            && !other.keyed
+            && one.scheme() == two.scheme()
+            && site::site_of(one.as_str()) == site::site_of(two.as_str())
     }
 }
 
@@ -1087,6 +1122,7 @@ struct Checked {
     path: String,
     url: String,
     ticked: Vec<(u64, bool)>,
+    once: Vec<u64>,
     account: Option<String>,
     loader: String,
     roles: Vec<(u64, Role)>,

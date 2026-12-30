@@ -1,12 +1,12 @@
 //! Sub-session runners. Each one takes a brief and returns one outcome.
 
-use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use dotori_reach::Private;
+use dotori_reach::Reach;
 
 use dotori_core::BoxFuture;
 use dotori_core::sub_session::SubSessionSpec;
@@ -17,8 +17,6 @@ pub mod cli;
 mod results;
 
 static MADE: AtomicU64 = AtomicU64::new(0);
-
-const PRIVATE: [&str; 2] = ["AppData", "Library"];
 
 /// What a sub-session is told about itself, on top of its brief.
 pub const SUB_SESSION_SYSTEM: &str = "\
@@ -132,30 +130,31 @@ pub fn working_folder(private: &Private, asked: Option<&str>) -> Result<Workplac
     {
         return Ok(asked(folder));
     }
-    let hidden = folder.components().any(|part| match part {
-        Component::Normal(name) => name.to_string_lossy().starts_with('.'),
-        _ => false,
-    });
-    let personal = ["HOME", "USERPROFILE"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .filter_map(|home| PathBuf::from(home).canonicalize().ok())
-        .any(|home| {
-            home.starts_with(&folder)
-                || PRIVATE
-                    .iter()
-                    .any(|name| folder.starts_with(home.join(name)))
-        });
+    let homes = || {
+        ["HOME", "USERPROFILE"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .filter_map(|home| PathBuf::from(home).canonicalize().ok())
+    };
     let dotori = private
         .folder
         .canonicalize()
         .is_ok_and(|root| folder.starts_with(&root) || root.starts_with(&folder));
-    if hidden || personal || dotori || system(&folder) || folder.parent().is_none() {
-        return Err(format!(
-            "{shown} is not a folder a sub-session may work in: pick the project folder itself"
-        ));
-    }
-    Ok(asked(folder))
+    let why = if folder.parent().is_none() || homes().any(|home| home.starts_with(&folder)) {
+        "it is the whole home folder or more"
+    } else if dotori {
+        "dotori keeps its own files there"
+    } else if system(&folder) {
+        "it belongs to the system"
+    } else if Reach::here(None).secret_within(&folder) {
+        "keys, tokens or logins are kept in it"
+    } else {
+        return Ok(asked(folder));
+    };
+    Err(format!(
+        "{shown} is not a folder a sub-session may work in, because {why}: pick the project folder \
+         itself"
+    ))
 }
 
 fn system(folder: &Path) -> bool {

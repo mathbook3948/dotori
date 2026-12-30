@@ -33,7 +33,6 @@ impl Browser {
         let _acting = main.acting.lock().await;
         self.show(&running, &main, false).await;
         let page = Page::new(&running, &main);
-        self.locked_here(&page).await?;
         self.settle_pending(&page).await;
         let href = page.evaluate("location.href").await?;
         upload.on_site(href.as_str().unwrap_or_default())?;
@@ -48,7 +47,8 @@ impl Browser {
         };
         let stored = self.stored_secrets(&page).await;
         self.working(false);
-        let shown = self.released(&shown?, &stored)?;
+        self.spend_codes(&page).await;
+        let shown = self.masked(&shown?, &stored);
         Ok(format!(
             "Put into the page: {}. The page now:\n{}",
             upload.names(),

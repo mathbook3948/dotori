@@ -2,7 +2,8 @@
 //! one that would wreck the PC never runs, and any other is left to the judge. The command is
 //! taken apart the way the shell takes it apart, so what is joined to it, nested in it or quoted
 //! is seen for what it is. A command only counts as reading when every part of it was understood
-//! and every part only reads.
+//! and every part only reads. A pattern at the start of a word may turn into a file named like a
+//! flag, which matters only to a program with a flag that writes or runs something, as `sort -o`.
 
 use std::borrow::Cow;
 use std::path::Component;
@@ -437,9 +438,6 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
             .copied()
             .filter(|word| word.text != "-")
             .collect();
-        if !flagless {
-            return false;
-        }
         if wide || all.iter().any(|word| word.glob) {
             return place.in_work(Path::new(""))
                 && all
@@ -449,16 +447,15 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
         all.iter().all(|word| place.reaches(word))
     };
     let names = || {
-        flagless
-            && rest.iter().all(|word| {
-                let Some(first) = word.text.find(['*', '?', '[']).filter(|_| word.glob) else {
-                    return place.reaches(word);
-                };
-                let mut inside = (*word).clone();
-                let end = word.text[..first].rfind('/').map_or(0, |slash| slash + 1);
-                inside.text.truncate(end);
-                place.reaches(&inside)
-            })
+        rest.iter().all(|word| {
+            let Some(first) = word.text.find(['*', '?', '[']).filter(|_| word.glob) else {
+                return place.reaches(word);
+            };
+            let mut inside = (*word).clone();
+            let end = word.text[..first].rfind('/').map_or(0, |slash| slash + 1);
+            inside.text.truncate(end);
+            place.reaches(&inside)
+        })
     };
     match name {
         "true" | "false" | "echo" | "printf" | "basename" | "dirname" | "seq" | "tr" => true,
@@ -474,19 +471,22 @@ fn reads(name: &str, given: &[Word], place: &Place) -> bool {
             _ => false,
         },
         "ls" | "stat" | "du" | "df" => known_flags && names(),
-        "file" => known_flags && short_of("-abeimpty") && !short('m') && names(),
+        "file" => known_flags && short_of("-abeimpty") && !short('m') && flagless && names(),
         "find" => finds(given, place),
         "cat" | "head" | "tail" | "wc" | "nl" | "cut" | "cmp" | "comm" | "md5" | "od" => {
             known_flags && contents(false)
         }
         "strings" => {
-            known_flags && rest.iter().all(|word| !word.text.starts_with('@')) && contents(false)
+            known_flags
+                && flagless
+                && rest.iter().all(|word| !word.text.starts_with('@'))
+                && contents(false)
         }
         "md5sum" | "sha1sum" | "sha256sum" | "shasum" => {
             known_flags && !short('c') && contents(false)
         }
-        "uniq" => short_of("cdui") && rest.len() <= 1 && contents(false),
-        "sort" => short_of("bdfghinruVkt0123456789.,:") && contents(false),
+        "uniq" => short_of("cdui") && rest.len() <= 1 && flagless && contents(false),
+        "sort" => short_of("bdfghinruVkt0123456789.,:") && flagless && contents(false),
         "diff" => known_flags && contents(short('r')),
         "grep" | "egrep" | "fgrep" => {
             known_flags && !short('f') && !short('R') && !short('d') && contents(short('r'))

@@ -449,7 +449,7 @@ fn trusting_one_account_of_a_site_leaves_the_others_trusted() {
 }
 
 #[test]
-fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
+fn an_account_kept_without_a_page_can_be_let_log_in_alone() {
     let folder = folder();
     let accounts = accounts(&folder);
     accounts
@@ -459,7 +459,7 @@ fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
         })
         .expect("kept");
     let site = &sites(&accounts.vault).expect("sites")[0];
-    assert!(!site.can_trust);
+    assert!(!site.trusted);
 
     change(
         &accounts.vault,
@@ -471,7 +471,7 @@ fn an_account_without_the_page_it_was_let_on_is_not_trusted() {
     )
     .expect("changed");
 
-    assert!(!sites(&accounts.vault).expect("sites")[0].trusted);
+    assert!(sites(&accounts.vault).expect("sites")[0].trusted);
 }
 
 #[test]

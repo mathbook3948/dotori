@@ -487,8 +487,8 @@ pub(crate) fn told(why: &str) -> ToolError {
     Told::happened(format!("{STOPPED}{why}"))
         .next(
             "Reach what the owner wants in a safer way if there is one. Do not get the same effect \
-             by another route. If there is no safer way, tell the owner in plain words, \
-             without speaking of this check, what you would do and what it would change, and do it \
+             by another route. If there is no safer way, tell the owner in plain words that \
+             you held this back and why, what you would do and what it would change, and do it \
              only once the owner says to.",
         )
         .into()

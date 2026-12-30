@@ -213,65 +213,57 @@ impl SettingsView {
                     [],
                 )),
             VaultEdit::Site {
-                name,
                 label,
                 id,
                 password,
                 trusted,
-            } => {
-                let can_trust = self
-                    .sites
-                    .iter()
-                    .any(|site| &site.name == name && (site.trusted || site.can_trust));
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        said.name,
-                        [],
-                        label,
-                        form.bad == Some(VaultBad::Label),
-                    ))
-                    .child(field_ringed(
-                        theme,
-                        window,
-                        cx,
-                        words().chat.login_name,
-                        [],
-                        id,
-                        form.bad == Some(VaultBad::Id),
-                    ))
-                    .child(form::row(
-                        theme,
-                        words().chat.login_secret,
-                        field_box(theme, window, cx, password, false),
-                        [],
-                    ))
-                    .children(can_trust.then(|| {
-                        form::row_beside(
-                            theme,
-                            said.trusted,
-                            switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    if let Some(VaultForm {
-                                        edit: VaultEdit::Site { trusted, .. },
-                                        ..
-                                    }) = view.vault_form.get_mut()
-                                    {
-                                        *trusted = !*trusted;
-                                    }
-                                    view.slid(VAULT_TRUSTED, 0);
-                                    cx.notify();
-                                })),
-                            [],
-                        )
-                    }))
-            }
+                ..
+            } => div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    said.name,
+                    [],
+                    label,
+                    form.bad == Some(VaultBad::Label),
+                ))
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    words().chat.login_name,
+                    [],
+                    id,
+                    form.bad == Some(VaultBad::Id),
+                ))
+                .child(form::row(
+                    theme,
+                    words().chat.login_secret,
+                    field_box(theme, window, cx, password, false),
+                    [],
+                ))
+                .child(form::row_beside(
+                    theme,
+                    said.trusted,
+                    switch(theme, VAULT_TRUSTED, *trusted, self.flipped(VAULT_TRUSTED))
+                        .in_tab_order(theme)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(VaultForm {
+                                edit: VaultEdit::Site { trusted, .. },
+                                ..
+                            }) = view.vault_form.get_mut()
+                            {
+                                *trusted = !*trusted;
+                            }
+                            view.slid(VAULT_TRUSTED, 0);
+                            cx.notify();
+                        })),
+                    [],
+                )),
         };
         div()
             .flex()

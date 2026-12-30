@@ -99,11 +99,10 @@ fn the_owner_is_asked_for_the_origin_of_the_page_itself_and_never_its_realm() {
 }
 
 #[test]
-fn a_frame_a_resource_or_plain_http_elsewhere_never_asks_the_owner() {
+fn a_frame_or_a_resource_never_asks_the_owner() {
     for (url, frame, kind) in [
         ("https://other.example/", "inner", "Document"),
         ("https://other.example/", "main", "XHR"),
-        ("http://intranet.example/", "main", "Document"),
         ("ftp://intranet.example/", "main", "Document"),
     ] {
         assert_eq!(
@@ -120,6 +119,7 @@ fn a_frame_a_resource_or_plain_http_elsewhere_never_asks_the_owner() {
         None
     );
     for url in [
+        "http://intranet.example/",
         "http://127.0.0.1:8080/",
         "http://localhost:3000/",
         "http://[::1]/",

@@ -15,7 +15,6 @@ use serde_json::Value;
 use serde_json::json;
 
 pub(crate) use hidden::Hidden;
-pub(crate) use hidden::Kept;
 
 const MAX_FIELDS: usize = 8;
 const MAX_CHECKS: usize = 4;
@@ -699,7 +698,8 @@ pub struct Account {
     #[serde(default)]
     pub trusted: bool,
     /// The path of the site's page the account was linked or allowed on, such as `/login`.
-    /// A trusted account logs in without asking only there.
+    /// A trusted account logs in without asking only there, or on any page of its origin while it
+    /// has none.
     #[serde(default)]
     pub page: Option<String>,
     /// When the account was kept, in milliseconds since the Unix epoch.
@@ -720,7 +720,7 @@ impl fmt::Debug for Account {
 /// Whether an account the owner just linked under `id` logs in without asking, given the accounts
 /// already `kept` for its origin. One linked again stays as it was, and the first of an origin
 /// does not ask. Any other asks, since only the owner can say which of several to use.
-pub(crate) fn starts_trusted(id: Option<&str>, kept: &[Account]) -> bool {
+pub fn starts_trusted(id: Option<&str>, kept: &[Account]) -> bool {
     kept.iter()
         .find(|account| account.id.as_deref() == id)
         .map_or(kept.is_empty(), |account| account.trusted)
