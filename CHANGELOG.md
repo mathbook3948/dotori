@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, facts come to mind for what you say again. Finding them took too long on most Windows PCs, so they were left out.
+
 ## 0.1.16
 
 - Facts come to mind also for a short message that shares no words with them, and fewer unrelated ones come along. dotori prepares the facts it already keeps for this in the background after you update. This works with the two models that run on the PC, not with an embedding API.

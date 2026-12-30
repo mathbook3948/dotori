@@ -14,9 +14,11 @@ use std::time::Instant;
 use dotori_pinned::Pinned;
 use tokenizers::Tokenizer;
 use tokenizers::TruncationParams;
-use tract_onnx::prelude::*;
 #[cfg(target_arch = "x86_64")]
-use tract_onnx::tract_core::tract_linalg::knobs::TRACT_CPU_ISA;
+use tract_linalg::knobs::TRACT_CPU_ISA;
+use tract_linalg::multithread::Executor;
+use tract_linalg::multithread::multithread_tract_scope;
+use tract_onnx::prelude::*;
 
 use super::chunks;
 use super::embedding::Near;
@@ -27,6 +29,7 @@ use super::embedding::unit;
 const IDLE: Duration = Duration::from_secs(300);
 const WHAT: &str = "the embedding model";
 const LONGEST_TOKENS: usize = 512;
+const QUERY_THREADS: usize = 4;
 const QUERY_FIRST: Duration = Duration::from_millis(20);
 
 // ast-grep-ignore
@@ -153,7 +156,7 @@ pub(crate) struct Local {
 
 #[derive(Default)]
 struct Held {
-    loaded: Option<Loaded>,
+    loaded: Option<Arc<Loaded>>,
     used: Option<Instant>,
     sweeping: bool,
 }
@@ -162,6 +165,7 @@ struct Loaded {
     tokenizer: Tokenizer,
     plan: Arc<TypedRunnableModel>,
     inputs: Vec<Input>,
+    threads: Executor,
 }
 
 #[derive(Clone, Copy)]
@@ -243,8 +247,8 @@ impl Local {
             .all(|source| source.pinned.present(&self.folder.join(source.path)))
     }
 
-    /// One unit-length vector per text, in the same order. Each text is run alone, so memory
-    /// stays the same however many there are.
+    /// One unit-length vector per text, in the same order. The texts are run one after
+    /// another, so memory stays the same however many there are. Another call runs beside this one.
     pub(crate) async fn embed(
         &self,
         texts: &[String],
@@ -265,9 +269,12 @@ impl Local {
                 if asking.is_none() {
                     let_queries_first(&queries);
                 }
-                let mut held = lock(held);
-                made.push(loaded(&mut held, model, &folder)?.vector(text, model.pooling)?);
-                held.used = Some(Instant::now());
+                let loaded = loaded(held, model, &folder)?;
+                made.push(if asking.is_some() {
+                    loaded.vector_at_once(text, model.pooling)?
+                } else {
+                    loaded.vector(text, model.pooling)?
+                });
             }
             Ok(made)
         })
@@ -287,13 +294,11 @@ impl Local {
         self.on_model(move |held| {
             let mut made = Vec::with_capacity(texts.len());
             for text in &texts {
-                let pieces = loaded(&mut lock(held), model, &folder)?.pieces(text, model.record);
+                let pieces = loaded(held, model, &folder)?.pieces(text, model.record);
                 let mut vectors = Vec::with_capacity(pieces.len());
                 for piece in &pieces {
                     let_queries_first(&queries);
-                    let mut held = lock(held);
-                    vectors.push(loaded(&mut held, model, &folder)?.vector(piece, model.pooling)?);
-                    held.used = Some(Instant::now());
+                    vectors.push(loaded(held, model, &folder)?.vector(piece, model.pooling)?);
                 }
                 made.push(vectors);
             }
@@ -328,9 +333,7 @@ impl Local {
         let model = self.model;
         let folder = self.folder.clone();
         self.on_model(move |held| {
-            let mut held = lock(held);
-            loaded(&mut held, model, &folder)?;
-            held.used = Some(Instant::now());
+            loaded(held, model, &folder)?;
             Ok(())
         })
         .await?;
@@ -352,11 +355,15 @@ fn let_queries_first(queries: &AtomicUsize) {
     }
 }
 
-fn loaded<'a>(held: &'a mut Held, model: &Model, folder: &Path) -> Result<&'a Loaded, Refused> {
-    Ok(match &mut held.loaded {
-        Some(loaded) => loaded,
-        slot @ None => slot.insert(load(model, folder)?),
-    })
+fn loaded(held: &Mutex<Held>, model: &Model, folder: &Path) -> Result<Arc<Loaded>, Refused> {
+    let mut held = lock(held);
+    let loaded = match &held.loaded {
+        Some(loaded) => Arc::clone(loaded),
+        None => Arc::new(load(model, folder)?),
+    };
+    held.loaded = Some(Arc::clone(&loaded));
+    held.used = Some(Instant::now());
+    Ok(loaded)
 }
 
 impl Loaded {
@@ -371,6 +378,10 @@ impl Loaded {
             .into_iter()
             .map(|piece| format!("{prefix}{piece}"))
             .collect()
+    }
+
+    fn vector_at_once(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
+        multithread_tract_scope(self.threads.clone(), || self.vector(text, pooling))
     }
 
     fn vector(&self, text: &str, pooling: Pooling) -> Result<Vec<f32>, Refused> {
@@ -463,7 +474,16 @@ fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
         tokenizer,
         plan,
         inputs,
+        threads: threads(),
     })
+}
+
+fn threads() -> Executor {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    match cores.min(QUERY_THREADS) {
+        1 => Executor::SingleThread,
+        several => Executor::multithread_with_name(several, "embedding"),
+    }
 }
 
 fn choose_kernels() {
