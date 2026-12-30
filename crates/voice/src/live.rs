@@ -87,7 +87,8 @@ impl Drop for Dictation {
 
 /// Starts writing down what is said to the default microphone in `language`. What is said while
 /// the model is still being made ready is kept and heard then. It stops by itself after a minute
-/// without a new word. At most `longest` of sound is kept if this PC cannot keep up.
+/// without a new word. The model leaves memory once dictation ends. The microphone keeps at most
+/// `longest` of sound that this PC has not come to yet.
 pub fn dictate(
     models: Arc<Models>,
     language: Language,
@@ -97,9 +98,12 @@ pub fn dictate(
     let (tell, told) = unbounded_channel();
     let running = Arc::clone(&shared);
     std::thread::spawn(move || {
+        let returning = dotori_native::ReturningMemory::start();
         if let Err(trouble) = run(&running, models, language, longest, &tell) {
             let _ = tell.send(Heard::Failed(trouble));
         }
+        drop(returning);
+        dotori_native::return_unused_memory();
     });
     (Dictation { shared }, told)
 }
@@ -147,7 +151,6 @@ fn run(
             let _ = tell.send(Heard::SoFar(text));
         }
     }
-    models.used();
     Ok(())
 }
 
@@ -226,11 +229,14 @@ impl Pause {
 fn readied(
     models: &Arc<Models>,
     language: Language,
-) -> mpsc::Receiver<Result<Arc<tinyasr::Models>, String>> {
+) -> mpsc::Receiver<Result<tinyasr::Models, String>> {
     let (ready, readied) = mpsc::channel();
     let models = Arc::clone(models);
     std::thread::spawn(move || {
-        let _ = ready.send(models.ready(language));
+        let unheard = ready.send(models.ready(language)).is_err();
+        if unheard {
+            dotori_native::return_unused_memory();
+        }
     });
     readied
 }

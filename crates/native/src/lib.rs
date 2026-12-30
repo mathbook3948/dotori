@@ -124,6 +124,32 @@ pub fn return_freed_memory_at_once() {
     unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, 0) }
 }
 
+/// While held, mimalloc hands freed memory back to the operating system at once, as after
+/// [`return_freed_memory_at_once`]. Dropping it brings back the delay from before.
+#[derive(Debug)]
+#[must_use]
+pub struct ReturningMemory {
+    delay: std::ffi::c_long,
+}
+
+impl ReturningMemory {
+    pub fn start() -> Self {
+        // ast-grep-ignore
+        // SAFETY: mi_option_get takes no pointers and only reads the option.
+        let delay = unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) };
+        return_freed_memory_at_once();
+        Self { delay }
+    }
+}
+
+impl Drop for ReturningMemory {
+    fn drop(&mut self) {
+        // ast-grep-ignore
+        // SAFETY: as in return_freed_memory_at_once.
+        unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, self.delay) }
+    }
+}
+
 /// Shows `small` and `big`, whole PNG images of their side in pixels, as the icon of the window
 /// with the Win32 handle `window`: in its corner and on its taskbar button. Elsewhere than on
 /// Windows it does nothing, since the desktop finds the app's own icon.

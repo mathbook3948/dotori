@@ -32,13 +32,20 @@ fn the_purge_delay_option_sits_where_mimalloc_numbers_it() {
 }
 
 #[test]
-fn freed_memory_goes_back_at_once_after_it_is_asked_for() {
-    return_freed_memory_at_once();
+fn freed_memory_goes_back_at_once_while_or_after_it_is_asked_for() {
+    let delay = || {
+        // ast-grep-ignore
+        // SAFETY: mi_option_get takes no pointers and only reads the option.
+        unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) }
+    };
+    let before = delay();
+    let returning = ReturningMemory::start();
+    assert_eq!(delay(), 0);
+    drop(returning);
+    assert_eq!(delay(), before);
 
-    // ast-grep-ignore
-    // SAFETY: mi_option_get takes no pointers and only reads the option.
-    let delay = unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) };
-    assert_eq!(delay, 0);
+    return_freed_memory_at_once();
+    assert_eq!(delay(), 0);
 }
 
 #[test]
