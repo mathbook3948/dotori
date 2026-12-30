@@ -1,6 +1,7 @@
 //! Which documents may come into a page, by the address space Chrome gave the connection each one
-//! came over. It holds no connection of its own, so every order of Chrome's events can be tried.
+//! came over. One from the owner's network comes in only for a request let out as such. It holds no connection of its own, so every order of Chrome's events can be tried.
 
+use std::collections::HashMap;
 use std::collections::VecDeque;
 
 /// The most documents followed at once; past it the oldest is dropped, and its response is
@@ -26,16 +27,41 @@ pub(crate) enum Verdict {
 
 /// The document requests on their way, each by its network id, with what Chrome said about the
 /// address its response came from. A response is let in only once Chrome has named a public
-/// address space for it, or, behind a proxy, an unknown one.
+/// address space for it, one of the owner's network for a request let out to there, or, behind a
+/// proxy, an unknown one.
 pub(crate) struct Documents {
     proxied: bool,
-    under_way: VecDeque<(String, Leg)>,
+    under_way: VecDeque<Request>,
+    from_inside: VecDeque<String>,
+    plain: HashMap<String, Side>,
+}
+
+struct Request {
+    network: String,
+    plain: Option<String>,
+    inside: bool,
+    leg: Leg,
 }
 
 enum Leg {
     Sent,
-    Reached(bool),
+    Reached(Option<Side>),
     Held(Pause),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Internet,
+    Inside,
+}
+
+/// What became of telling [`Documents`] about a request that leaves.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Left {
+    /// The answer to a held response this request pushed out.
+    pub(crate) pushed_out: Option<Verdict>,
+    /// Whether a page from the owner's network redirected here.
+    pub(crate) led: bool,
 }
 
 impl Documents {
@@ -45,32 +71,64 @@ impl Documents {
         Self {
             proxied,
             under_way: VecDeque::new(),
+            from_inside: VecDeque::new(),
+            plain: HashMap::new(),
         }
     }
 
     /// The document request `network` leaves, on its first address or after a redirect. When that
-    /// drops the oldest request held for its address space, that one is refused.
-    pub(crate) fn sent(&mut self, network: &str) -> Option<Verdict> {
+    /// drops the oldest request held for its address space, that one is refused. `plain` is the
+    /// host's name when the request goes over http, where no certificate ties the name to one
+    /// server: such a name keeps to the side it was first reached on, so a site on the internet
+    /// cannot turn its name to the owner's network and read what is there as its own page.
+    pub(crate) fn sent(&mut self, network: &str, plain: Option<&str>) -> Left {
         self.take(network);
-        self.under_way.push_back((network.to_owned(), Leg::Sent));
-        if self.under_way.len() <= MOST_UNDER_WAY {
-            return None;
-        }
-        match self.under_way.pop_front() {
-            Some((_, Leg::Held(pause))) => Some(Verdict::Refuse(pause)),
-            _ => None,
+        let before = self.from_inside.len();
+        self.from_inside.retain(|led| led != network);
+        let led = self.from_inside.len() < before;
+        self.under_way.push_back(Request {
+            network: network.to_owned(),
+            plain: plain.map(str::to_owned),
+            inside: false,
+            leg: Leg::Sent,
+        });
+        let pushed_out = if self.under_way.len() <= MOST_UNDER_WAY {
+            None
+        } else {
+            match self.under_way.pop_front().map(|request| request.leg) {
+                Some(Leg::Held(pause)) => Some(Verdict::Refuse(pause)),
+                _ => None,
+            }
+        };
+        Left { pushed_out, led }
+    }
+
+    /// The request `network` may be answered from inside the owner's network.
+    pub(crate) fn let_inside(&mut self, network: &str) {
+        if let Some(request) = self
+            .under_way
+            .iter_mut()
+            .find(|request| request.network == network)
+        {
+            request.inside = true;
         }
     }
 
     /// Chrome named `space` as the address space of the connection the response to `network` came
     /// over. A response already held for it is decided now.
     pub(crate) fn reached(&mut self, network: &str, space: Option<&str>) -> Option<Verdict> {
-        let admitted = self.admits(space);
-        let (_, leg) = self.under_way.iter_mut().find(|(id, _)| id == network)?;
-        match std::mem::replace(leg, Leg::Reached(admitted)) {
+        let at = self
+            .under_way
+            .iter()
+            .position(|request| request.network == network)?;
+        let side = self.side(&self.under_way[at], space);
+        if let (Some(side), Some(name)) = (side, &self.under_way[at].plain) {
+            self.plain.entry(name.clone()).or_insert(side);
+        }
+        match std::mem::replace(&mut self.under_way[at].leg, Leg::Reached(side)) {
             Leg::Held(pause) => {
                 self.take(network);
-                Some(decided(admitted, pause))
+                Some(self.decided(network, side, pause))
             }
             _ => None,
         }
@@ -85,15 +143,23 @@ impl Documents {
         pause: Pause,
         error: bool,
     ) -> Option<Verdict> {
-        let leg = network.and_then(|network| self.take(network));
+        let request = network.and_then(|network| self.take(network));
         if error {
             return Some(Verdict::Let(pause));
         }
-        match (network, leg) {
-            (_, Some(Leg::Reached(admitted))) => Some(decided(admitted, pause)),
-            (Some(network), Some(Leg::Sent)) => {
-                self.under_way
-                    .push_back((network.to_owned(), Leg::Held(pause)));
+        match (network, request) {
+            (
+                Some(network),
+                Some(Request {
+                    leg: Leg::Reached(side),
+                    ..
+                }),
+            ) => Some(self.decided(network, side, pause)),
+            (Some(_), Some(request)) if matches!(request.leg, Leg::Sent) => {
+                self.under_way.push_back(Request {
+                    leg: Leg::Held(pause),
+                    ..request
+                });
                 None
             }
             _ => Some(Verdict::Refuse(pause)),
@@ -102,11 +168,12 @@ impl Documents {
 
     /// The wait for the address space of the response held as `request` for `network` is over.
     pub(crate) fn lapsed(&mut self, network: &str, request: &str) -> Option<Verdict> {
-        let at = self.under_way.iter().position(|(id, leg)| {
-            id == network && matches!(leg, Leg::Held(pause) if pause.request == request)
+        let at = self.under_way.iter().position(|held| {
+            held.network == network
+                && matches!(&held.leg, Leg::Held(pause) if pause.request == request)
         })?;
-        match self.under_way.remove(at) {
-            Some((_, Leg::Held(pause))) => Some(Verdict::Refuse(pause)),
+        match self.under_way.remove(at).map(|held| held.leg) {
+            Some(Leg::Held(pause)) => Some(Verdict::Refuse(pause)),
             _ => None,
         }
     }
@@ -114,27 +181,40 @@ impl Documents {
     /// Chrome finished or failed the request `network`, so nothing more comes for it.
     pub(crate) fn ended(&mut self, network: &str) {
         self.take(network);
+        self.from_inside.retain(|led| led != network);
     }
 
-    fn take(&mut self, network: &str) -> Option<Leg> {
-        let at = self.under_way.iter().position(|(id, _)| id == network)?;
-        self.under_way.remove(at).map(|(_, leg)| leg)
+    fn take(&mut self, network: &str) -> Option<Request> {
+        let at = self
+            .under_way
+            .iter()
+            .position(|request| request.network == network)?;
+        self.under_way.remove(at)
     }
 
-    fn admits(&self, space: Option<&str>) -> bool {
-        match space {
-            Some("Public") => true,
-            Some("Unknown") | None => self.proxied,
-            _ => false,
+    fn side(&self, request: &Request, space: Option<&str>) -> Option<Side> {
+        let side = match space {
+            Some("Public") => Side::Internet,
+            Some("Local" | "Private") if request.inside => Side::Inside,
+            Some("Unknown") | None if self.proxied => return Some(Side::Internet),
+            _ => return None,
+        };
+        let kept = request.plain.as_ref().and_then(|name| self.plain.get(name));
+        kept.is_none_or(|kept| *kept == side).then_some(side)
+    }
+
+    fn decided(&mut self, network: &str, side: Option<Side>, pause: Pause) -> Verdict {
+        match side {
+            Some(Side::Internet) => Verdict::Let(pause),
+            Some(Side::Inside) => {
+                self.from_inside.push_back(network.to_owned());
+                if self.from_inside.len() > MOST_UNDER_WAY {
+                    self.from_inside.pop_front();
+                }
+                Verdict::Let(pause)
+            }
+            None => Verdict::Refuse(pause),
         }
-    }
-}
-
-fn decided(admitted: bool, pause: Pause) -> Verdict {
-    if admitted {
-        Verdict::Let(pause)
-    } else {
-        Verdict::Refuse(pause)
     }
 }
 

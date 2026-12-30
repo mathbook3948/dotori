@@ -24,6 +24,7 @@ use dotori_mcp::browser::ScreenshotTool;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::ThroughDaemon;
 use dotori_mcp::fetch::WebFetch;
+use dotori_mcp::intranet::OwnerNamed;
 use dotori_mcp::memory::MemorySearch;
 use dotori_mcp::relay::RelaySet;
 use dotori_mcp::screen::Screen;
@@ -55,6 +56,7 @@ use crate::door::Name;
 use crate::home::Home;
 use crate::live;
 use crate::live::Looked;
+use crate::owner_words::OwnerWords;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::relay_retries::Retries;
@@ -106,6 +108,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     let relayed_at = live::looked(&home.settings(), &vault);
     let settings = Settings::load(&home.settings())?;
     let chosen = settings.browser.clone().unwrap_or_default();
+    let named: Arc<dyn OwnerNamed> = Arc::new(OwnerWords::new(home.record()));
     let (screen, asks) = Screen::new();
     let browser = Browser::with_screen(
         BrowserConfig {
@@ -117,6 +120,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             accounts: Some(Arc::new(VaultAccounts {
                 vault: Arc::clone(&vault),
             })),
+            named: Some(Arc::clone(&named)),
             skills: Some(home.skill_files()),
             trail: Some(Arc::new(store.clone())),
             work: Some(home.work()),
@@ -138,6 +142,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         WebFetch::new()?
             .with_skills(home.skill_files())
             .with_downloads(home.work())
+            .with_named(named)
             .with_browser(),
     )];
     let jobs = store.clone();

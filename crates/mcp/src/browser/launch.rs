@@ -13,6 +13,7 @@ use tokio::time;
 use crate::Tab;
 use crate::cdp::Cdp;
 use crate::downloads;
+use crate::intranet::OwnerNamed;
 use crate::screen::Screen;
 
 use super::Browser;
@@ -58,6 +59,7 @@ pub(crate) struct Running {
     pub(super) tabs: Arc<Tabs>,
     pub(super) opening: Mutex<()>,
     pub(super) agent: Option<Value>,
+    pub(super) named: Option<Arc<dyn OwnerNamed>>,
     pub(super) _claim: Arc<Claim>,
 }
 
@@ -584,7 +586,7 @@ impl Browser {
                 Arc::clone(&self.hidden),
                 Arc::clone(&self.bound),
             ),
-            agent.clone(),
+            (agent.clone(), self.config.named.clone()),
             self.held.subscribe(),
         ));
         cdp.send(
@@ -630,6 +632,7 @@ impl Browser {
             tabs,
             opening: Mutex::new(()),
             agent,
+            named: self.config.named.clone(),
             _claim: claim,
         })
     }

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - On Windows, facts come to mind for what you say again. Finding them took too long on most Windows PCs, so they were left out.
+- dotori opens a site inside your own network, such as a company wiki or a router at 192.168.0.1, once you gave it the address yourself. An inside address that only a web page or someone else gave still stays closed.
 
 ## 0.1.16
 

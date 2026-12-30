@@ -21,6 +21,7 @@ pub mod downloads;
 pub mod fetch;
 mod held;
 mod installed;
+pub mod intranet;
 pub mod memory;
 pub mod oauth;
 mod playwright;
