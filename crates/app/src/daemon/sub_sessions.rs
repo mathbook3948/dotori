@@ -9,6 +9,7 @@ use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::sub_session::Approver;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::Ran;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
@@ -16,6 +17,7 @@ use dotori_core::sub_session::SubSessionSpec;
 
 use crate::delegated::Delegated;
 use crate::home::Home;
+use crate::peers;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::tools;
@@ -25,6 +27,7 @@ const STUCK_AFTER: Duration = Duration::from_secs(30 * 60);
 #[derive(Debug)]
 struct Provider {
     id: String,
+    label: String,
     kind: RunnerKind,
     command: Option<PathBuf>,
     model: Option<String>,
@@ -34,6 +37,7 @@ struct Provider {
 
 struct Providers {
     home: Home,
+    pc: String,
     shared: Option<Arc<tools::SharedTools>>,
     hidden_env: Vec<String>,
     entries: Vec<Provider>,
@@ -69,8 +73,15 @@ impl Providers {
             Ok(provider) => provider,
             Err(error) => return SubSessionOutcome::Failed(error).into(),
         };
+        let ran = Ran {
+            pc: self.pc.clone(),
+            agent: provider.kind.code().to_owned(),
+            provider: provider.label.clone(),
+            model: provider.model.clone(),
+        };
+        self.delegated.taken(&spec, &ran);
         let agent = provider.kind.agent();
-        CliRunner {
+        let reply = CliRunner {
             agent,
             program: provider
                 .command
@@ -95,7 +106,11 @@ impl Providers {
             skip_permissions: provider.skip_permissions,
         }
         .run(spec)
-        .await
+        .await;
+        SubSessionReply {
+            ran: Some(ran),
+            ..reply
+        }
     }
 }
 
@@ -118,6 +133,7 @@ pub(super) fn chosen_sub_sessions(
         .into_iter()
         .map(|provider| Provider {
             id: provider.id,
+            label: provider.label,
             kind: provider.kind,
             command: provider.command,
             model: provider.model,
@@ -127,6 +143,7 @@ pub(super) fn chosen_sub_sessions(
         .collect();
     Arc::new(Providers {
         home: home.clone(),
+        pc: peers::name(settings),
         shared,
         hidden_env: settings.guarded_secrets(),
         entries,

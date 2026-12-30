@@ -1,7 +1,8 @@
 //! The sub-session providers the main session may name: this PC's and the linked PCs'. Each PC
 //! tells the others only each provider's id, label and kind, and whether it can carry the main
 //! conversation, when they link and when either changes. Accounts, sign-ins, models and commands
-//! stay with the PC. What another PC told is listed only while it is linked.
+//! stay with the PC, except that a job's card names the model that ran it. What another PC told is
+//! listed only while it is linked.
 //!
 //! Only one of two PCs may notice that they lost each other and linked again, as when the other
 //! still holds a line that is gone. So the one that notices asks the other to tell it back.

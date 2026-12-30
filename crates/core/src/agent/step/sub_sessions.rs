@@ -6,8 +6,8 @@ use crate::agent::state::Phase;
 use crate::agent::state::TopicState;
 use crate::conversation::Action;
 use crate::conversation::Entry;
-use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
+use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
 
 use super::absorb;
@@ -15,9 +15,7 @@ use super::absorb;
 pub(super) fn on_sub_session_done(
     state: &mut AgentState,
     sub_session: SubSessionId,
-    outcome: SubSessionOutcome,
-    session: Option<String>,
-    files: ResultFiles,
+    reply: SubSessionReply,
 ) -> Vec<Effect> {
     let Some(topic) = state.subs.remove(&sub_session) else {
         return Vec::new();
@@ -28,21 +26,14 @@ pub(super) fn on_sub_session_done(
     state
         .topic_mut(&topic)
         .conversation
-        .push(Entry::SubSessionReturned {
-            spec,
-            outcome,
-            session,
-            files,
-        });
+        .push(returned(spec, reply));
     absorb(state, &topic, Arrival::Joins)
 }
 
 pub(super) fn on_returned(
     state: &mut AgentState,
     spec: SubSessionSpec,
-    outcome: SubSessionOutcome,
-    session: Option<String>,
-    files: ResultFiles,
+    reply: SubSessionReply,
     record: bool,
     ack: u64,
 ) -> Vec<Effect> {
@@ -61,7 +52,7 @@ pub(super) fn on_returned(
         let needs_answer = !record
             && state
                 .topic(&topic)
-                .is_some_and(|ts| unanswered(&ts.conversation, &spec, &outcome));
+                .is_some_and(|ts| unanswered(&ts.conversation, &spec, &reply.outcome));
         if needs_answer {
             let mut effects = vec![Effect::Acknowledge(ack, true)];
             if !being_answered(state.topic_mut(&topic)) {
@@ -76,18 +67,29 @@ pub(super) fn on_returned(
         state.topic_mut(&topic).sub_sessions.remove(&id);
     }
     let ts = state.topic_mut(&topic);
-    ts.conversation.push(Entry::SubSessionReturned {
-        spec,
-        outcome,
-        session,
-        files,
-    });
+    ts.conversation.push(returned(spec, reply));
     if !record {
         ts.flushed = ts.conversation.len();
     }
     let mut effects = vec![Effect::Acknowledge(ack, true)];
     effects.extend(absorb(state, &topic, Arrival::Joins));
     effects
+}
+
+fn returned(spec: SubSessionSpec, reply: SubSessionReply) -> Entry {
+    let SubSessionReply {
+        outcome,
+        session,
+        files,
+        ran,
+    } = reply;
+    Entry::SubSessionReturned {
+        spec,
+        outcome,
+        session,
+        files,
+        ran,
+    }
 }
 
 fn being_answered(ts: &TopicState) -> bool {

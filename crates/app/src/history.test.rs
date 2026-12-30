@@ -12,6 +12,7 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::Ran;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -446,6 +447,7 @@ fn returned(seconds: u64, spec: &SubSessionSpec, outcome: SubSessionOutcome) -> 
             outcome,
             session: None,
             files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
         },
         topic: None,
     }
@@ -492,6 +494,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                     finished: true,
                     stopped: false,
                 }),
+                ran: None,
             },
             ToWindow::Job {
                 id: String::from("job-b"),
@@ -499,6 +502,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                 brief: String::new(),
                 at: 11_000,
                 ended: None,
+                ran: None,
             },
             ToWindow::Job {
                 id: String::from("recorded-2"),
@@ -510,8 +514,32 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                     finished: false,
                     stopped: false,
                 }),
+                ran: None,
             },
         ]
+    );
+}
+
+#[test]
+fn a_job_that_ended_shows_the_pc_and_agent_that_ran_it() {
+    let spec = SubSessionSpec {
+        id: String::from("job-a"),
+        title: String::from("Weather"),
+        ..SubSessionSpec::default()
+    };
+    let known = Ran {
+        pc: String::from("work"),
+        agent: String::from("codex"),
+        provider: String::from("Codex"),
+        model: Some(String::from("large")),
+    };
+    let mut ended = returned(70, &spec, SubSessionOutcome::Finished(String::from("ok")));
+    if let Entry::SubSessionReturned { ran, .. } = &mut ended.entry {
+        *ran = Some(known.clone());
+    }
+    let shown = lines(&[handed(10, &spec), ended]);
+    assert!(
+        matches!(&shown[..], [ToWindow::Job { ran: Some(ran), .. }] if *ran == JobRan::of(&known))
     );
 }
 
@@ -550,6 +578,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 brief: String::from("Check Sunday too."),
                 at: 10_000,
                 ended: None,
+                ran: None,
             },
             ToWindow::Owner {
                 text: String::from("일요일도 봐줘"),
@@ -585,6 +614,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 finished: true,
                 stopped: false,
             }),
+            ran: None,
         }]
     );
     let rejected = SubSessionSpec {
@@ -621,6 +651,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 finished: true,
                 stopped: false,
             }),
+            ran: None,
         }]
     );
     let halted = lines(&[
@@ -643,6 +674,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 finished: false,
                 stopped: true,
             }),
+            ran: None,
         }]
     );
 }

@@ -83,14 +83,27 @@ pub struct ResultFiles {
     pub missed: Vec<Missed>,
 }
 
-/// What a sub-session run returned: its outcome, the files it left as part of its result and,
-/// when the coding agent kept a session that can be resumed in the same folder later, that
-/// session's id.
+/// Where a sub-session ran and what ran it, as they were called then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    pub pc: String,
+    /// The code of the coding agent, which tells its mark.
+    pub agent: String,
+    /// What the owner calls the provider.
+    pub provider: String,
+    /// The model the owner chose for it, or `None` when the agent picks its own.
+    pub model: Option<String>,
+}
+
+/// What a sub-session run returned: its outcome, the files it left as part of its result,
+/// where it ran unless it never started and, when the coding agent kept a session that can be
+/// resumed in the same folder later, that session's id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubSessionReply {
     pub outcome: SubSessionOutcome,
     pub session: Option<String>,
     pub files: ResultFiles,
+    pub ran: Option<Ran>,
 }
 
 /// What the model reads for a sub-session that ended with the dotori it ran in.
@@ -103,6 +116,7 @@ impl From<SubSessionOutcome> for SubSessionReply {
             outcome,
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         }
     }
 }

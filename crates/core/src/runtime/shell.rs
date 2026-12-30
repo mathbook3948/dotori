@@ -502,14 +502,7 @@ impl Shell {
                                 .await
                                 .unwrap_or_else(|why| SubSessionOutcome::Failed(why).into()),
                         };
-                        let _ = tx
-                            .send(Event::SubSessionDone {
-                                sub_session,
-                                outcome: reply.outcome,
-                                session: reply.session,
-                                files: reply.files,
-                            })
-                            .await;
+                        let _ = tx.send(Event::SubSessionDone { sub_session, reply }).await;
                     }),
                 ));
             }

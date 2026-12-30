@@ -29,6 +29,7 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::JobRan;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -79,6 +80,8 @@ enum EntryForm {
         stopped: bool,
         #[serde(default, skip_serializing_if = "ResultFilesForm::is_empty")]
         files: ResultFilesForm,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ran: Option<JobRan>,
     },
     Refused {
         action: ActionForm,
@@ -399,6 +402,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             outcome,
             session,
             files,
+            ran,
         } => EntryForm::SubSessionReturned {
             spec: spec_form(spec),
             result: match outcome {
@@ -410,6 +414,7 @@ fn entry_form(entry: &Entry) -> EntryForm {
             session: session.clone(),
             stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
             files: ResultFilesForm::of(files),
+            ran: ran.as_ref().map(JobRan::of),
         },
         Entry::Refused(action) => EntryForm::Refused {
             action: action_form(action),
@@ -700,6 +705,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             session,
             stopped,
             files,
+            ran,
         } => Entry::SubSessionReturned {
             spec: spec_of(spec),
             outcome: match result {
@@ -709,6 +715,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             },
             session,
             files: files.into_files(),
+            ran: ran.map(JobRan::into_ran),
         },
         EntryForm::Refused { action: form } => Entry::Refused(action(form)?),
         EntryForm::DeliveryFailed {

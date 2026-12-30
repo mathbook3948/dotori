@@ -4,6 +4,7 @@ use super::*;
 fn a_provider_is_chosen_by_id_or_the_first_one() {
     let provider = |id: &str, kind| Provider {
         id: id.to_owned(),
+        label: String::from("Agent"),
         kind,
         command: None,
         model: None,

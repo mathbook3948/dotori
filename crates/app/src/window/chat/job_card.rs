@@ -8,6 +8,7 @@ use dotori_core::clock::now_ms;
 use dotori_link::window::FromWindow;
 use dotori_link::window::JobEnd;
 use dotori_link::window::JobNow;
+use dotori_link::window::JobRan;
 use dotori_link::window::ToWindow;
 use gpui::ClickEvent;
 use gpui::Context;
@@ -23,11 +24,13 @@ use gpui::svg;
 
 use super::ChatView;
 use crate::identity;
+use crate::settings::RunnerKind;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
 use crate::window::icons::RUNNER_ICON;
 use crate::window::icons::STOP_ICON;
+use crate::window::icons::agent_icon;
 use crate::window::line::line;
 use crate::window::parts::Card;
 use crate::window::parts::ICON_BUTTON_SIDE;
@@ -39,6 +42,7 @@ use crate::window::theme::Theme;
 use crate::words::words;
 
 const TICK: Duration = Duration::from_secs(1);
+const PC_WIDTH: f32 = 160.;
 
 /// What a job's card shows: how it goes now, as far as this window heard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +106,22 @@ impl Going {
     }
 }
 
+fn mark(ran: Option<&JobRan>) -> &'static str {
+    ran.and_then(|ran| {
+        RunnerKind::ALL
+            .into_iter()
+            .find(|kind| kind.code() == ran.agent)
+    })
+    .map_or(RUNNER_ICON, agent_icon)
+}
+
+fn agent(ran: &JobRan) -> String {
+    match &ran.model {
+        Some(model) => format!("{} ({model})", ran.provider),
+        None => ran.provider.clone(),
+    }
+}
+
 /// A span of milliseconds as minutes and seconds, with hours in front once it runs that long.
 pub(super) fn clock(span: i64) -> String {
     let seconds = span.max(0) / 1000;
@@ -145,11 +165,12 @@ impl ChatView {
     pub(super) fn job_card(
         &self,
         theme: &Theme,
-        (id, title, brief, ended): (&str, &str, &str, Option<JobEnd>),
+        (id, title, brief, ended, ran): (&str, &str, &str, Option<JobEnd>, Option<&JobRan>),
         pen: &Pen,
         cx: &mut Context<Self>,
     ) -> Card {
         let going = self.going(id, ended);
+        let ran = self.jobs.get(id).and_then(|now| now.ran.as_ref()).or(ran);
         let stopping = self.jobs_stopping.contains(id);
         let folded = self.jobs_open.find(id, cx);
         let opens = folded.as_ref().is_some_and(|folded| folded.opens());
@@ -168,7 +189,7 @@ impl ChatView {
             .cursor_pointer()
             .child(
                 svg()
-                    .path(RUNNER_ICON)
+                    .path(mark(ran))
                     .flex_none()
                     .mt(px(3.))
                     .size(px(16.))
@@ -183,8 +204,28 @@ impl ChatView {
                     .gap_0p5()
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(prose_in(title, Some(pen))),
+                            .flex()
+                            .items_baseline()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(prose_in(title, Some(pen))),
+                            )
+                            .children(ran.map(|ran| {
+                                div()
+                                    .debug_selector({
+                                        let id = id.to_owned();
+                                        move || format!("job-pc-{id}")
+                                    })
+                                    .flex_none()
+                                    .max_w(px(PC_WIDTH))
+                                    .text_size(px(13.))
+                                    .line_height(px(18.))
+                                    .text_color(theme.muted)
+                                    .child(line(ran.pc.clone()))
+                            })),
                     )
                     .child(
                         div()
@@ -229,7 +270,7 @@ impl ChatView {
             folded.body(
                 div()
                     .pt_3()
-                    .child(self.job_details(theme, &going, brief, pen)),
+                    .child(self.job_details(theme, &going, (brief, ran), pen)),
             )
         });
         card(theme, theme.surface)
@@ -265,7 +306,13 @@ impl ChatView {
         }))
     }
 
-    fn job_details(&self, theme: &Theme, going: &Going, brief: &str, pen: &Pen) -> Div {
+    fn job_details(
+        &self,
+        theme: &Theme,
+        going: &Going,
+        (brief, ran): (&str, Option<&JobRan>),
+        pen: &Pen,
+    ) -> Div {
         let chat = &words().chat;
         let head = |words: String| {
             div()
@@ -336,6 +383,14 @@ impl ChatView {
             .border_color(theme.line)
             .text_size(px(13.))
             .line_height(px(18.))
+            .children(ran.map(|ran| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(head(String::from(chat.job_agent)))
+                    .child(prose_in(&agent(ran), Some(pen)))
+            }))
             .child(
                 div()
                     .flex()

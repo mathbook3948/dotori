@@ -685,6 +685,7 @@ impl AppChannel {
                 brief,
                 at: now_ms(),
                 ended: None,
+                ran: None,
             },
         );
     }

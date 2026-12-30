@@ -26,6 +26,7 @@ fn returned(spec: SubSessionSpec) -> Entry {
         outcome: SubSessionOutcome::Finished(String::from("done")),
         session: None,
         files: ResultFiles::default(),
+        ran: None,
     }
 }
 

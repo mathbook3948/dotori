@@ -523,6 +523,7 @@ export function chatStore(
         ...job,
         at: known.job.at,
         title: job.title === "" ? known.job.title : job.title,
+        ran: job.ran ?? known.job.ran,
       };
       if (job.ended !== null) {
         waitedFrom = chat.cards.length;

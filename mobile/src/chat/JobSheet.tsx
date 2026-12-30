@@ -7,9 +7,10 @@ import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
-import { going, stepsHead, timeline, type Row } from "./jobs";
+import { agentOf, going, ranOf, stepsHead, timeline, type Row } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet as Look } from "./look";
+import { AgentMark } from "./AgentMark";
 import { JobSaid } from "./JobSaid";
 import { chat } from ".";
 
@@ -33,6 +34,8 @@ export function JobSheet({
   const close = () => chat.closeJob(job.id);
   const state = going(job, now, clock, stopping);
 
+  const ran = ranOf(job, now);
+
   function stop() {
     tick();
     chat.stopJob(job.id);
@@ -43,14 +46,22 @@ export function JobSheet({
       <SheetHead id={id}>
         <View style={styles.jobSheetHead}>
           <View style={styles.jobMark}>
-            <Ionicons
-              name="git-branch-outline"
+            <AgentMark
+              agent={ran?.agent ?? null}
               size={ICON_SMALL}
               color={palette.muted}
             />
           </View>
           <View style={styles.jobWords}>
-            <Text style={styles.jobSheetTitle}>{keptTogether(job.title)}</Text>
+            <Text style={styles.jobSheetTitle}>
+              {keptTogether(job.title)}
+              {ran === null ? null : (
+                <Text
+                  testID="job-pc"
+                  style={styles.jobPc}
+                >{`  ${ran.pc}`}</Text>
+              )}
+            </Text>
             <JobSaid
               testID="job-sheet-said"
               said={state.said}
@@ -94,7 +105,17 @@ export function JobSheet({
         data={timeline(job, now)}
         keyExtractor={(row) => row.id}
         ListHeaderComponent={
-          <Text style={styles.jobSheetLabel}>{stepsHead(now)}</Text>
+          <View>
+            {ran === null ? null : (
+              <View testID="job-agent" style={styles.jobSheetAgent}>
+                <Text style={styles.jobSheetLabel}>{words.jobAgent}</Text>
+                <Text selectable style={styles.jobAgent}>
+                  {agentOf(ran)}
+                </Text>
+              </View>
+            )}
+            <Text style={styles.jobSheetLabel}>{stepsHead(now)}</Text>
+          </View>
         }
         renderItem={({ item }) => <Step row={item} styles={styles} />}
         ListFooterComponent={<Brief brief={job.brief} styles={styles} />}

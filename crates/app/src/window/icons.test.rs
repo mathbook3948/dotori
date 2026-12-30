@@ -29,6 +29,22 @@ fn every_coding_agent_has_its_own_mark() {
 }
 
 #[test]
+fn the_phone_draws_the_same_mark_for_every_coding_agent() {
+    let phone = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../mobile/src/chat/AgentMark.tsx");
+    let phone = std::fs::read_to_string(phone).unwrap();
+    for kind in RunnerKind::ALL {
+        let svg = Assets.load(agent_icon(kind)).unwrap().unwrap();
+        let svg = std::str::from_utf8(&svg).unwrap();
+        assert!(phone.contains(&format!("\"{}\"", kind.code())), "{kind:?}");
+        for path in svg.split(" d=\"").skip(1) {
+            let path = path.split('"').next().unwrap();
+            assert!(phone.contains(path), "{kind:?}");
+        }
+    }
+}
+
+#[test]
 fn every_connector_offered_ready_made_has_its_own_mark() {
     let marks: std::collections::HashSet<_> = crate::words::connectors::PRESETS
         .iter()

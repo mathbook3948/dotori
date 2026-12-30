@@ -812,6 +812,7 @@ test("a new jump keeps its own glow when an earlier one runs out", async () => {
 });
 
 const JOB = {
+  ran: null,
   id: "j1",
   title: "Weekly weather",
   brief: "List the week by day.",
@@ -828,7 +829,14 @@ test("a handed job stays one card where it was handed, as its news comes", () =>
   fake.send({ kind: "job", job: JOB });
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 500, steps: [], count: 0, ended: null },
+    now: {
+      ran: null,
+      id: "j1",
+      started: 500,
+      steps: [],
+      count: 0,
+      ended: null,
+    },
   });
   expect(store.snapshot().working).toBe(true);
   fake.send({ kind: "job", job: JOB });
@@ -847,6 +855,7 @@ test("resuming a finished job updates the same card in place and drops the old e
   fake.send({
     kind: "jobNow",
     now: {
+      ran: null,
       id: "j1",
       started: 500,
       steps: [],
@@ -857,6 +866,7 @@ test("resuming a finished job updates the same card in place and drops the old e
   fake.send({
     kind: "job",
     job: {
+      ran: null,
       id: "j1",
       title: "",
       brief: "Also check Sunday.",
@@ -874,6 +884,7 @@ test("resuming a finished job updates the same card in place and drops the old e
   fake.send({
     kind: "jobNow",
     now: {
+      ran: null,
       id: "j1",
       started: 1100,
       steps: [],
@@ -884,6 +895,7 @@ test("resuming a finished job updates the same card in place and drops the old e
   fake.send({
     kind: "job",
     job: {
+      ran: null,
       id: "j1",
       title: "",
       brief: "Late duplicate.",
@@ -894,7 +906,14 @@ test("resuming a finished job updates the same card in place and drops the old e
   expect(store.snapshot().jobs.get("j1")?.ended?.at).toBe(1500);
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 1600, steps: [], count: 0, ended: null },
+    now: {
+      ran: null,
+      id: "j1",
+      started: 1600,
+      steps: [],
+      count: 0,
+      ended: null,
+    },
   });
   const snap = store.snapshot();
   const card = snap.cards.find((entry) => entry.kind === "job");
@@ -913,7 +932,7 @@ test("the clock ticks only while a job runs and someone looks", async () => {
   fake.send({ kind: "job", job: JOB });
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 0, steps: [], count: 0, ended: null },
+    now: { ran: null, id: "j1", started: 0, steps: [], count: 0, ended: null },
   });
   const first = store.snapshot().clock;
   await Bun.sleep(1100);
@@ -921,6 +940,7 @@ test("the clock ticks only while a job runs and someone looks", async () => {
   fake.send({
     kind: "jobNow",
     now: {
+      ran: null,
       id: "j1",
       started: 0,
       steps: [],
@@ -942,7 +962,14 @@ test("a running job is timed by the PC's clock when the phone's runs ahead", () 
   fake.send({ kind: "job", job: JOB });
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 590_000, steps: [], count: 0, ended: null },
+    now: {
+      ran: null,
+      id: "j1",
+      started: 590_000,
+      steps: [],
+      count: 0,
+      ended: null,
+    },
   });
   const { jobs, clock } = store.snapshot();
   expect(going(JOB, jobs.get("j1"), clock).took).toBe("0:10");
@@ -1023,7 +1050,14 @@ test("a stop that a PC never answers brings the stop button back", async () => {
   const leave = store.subscribe(() => {});
   fake.send({
     kind: "job",
-    job: { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null },
+    job: {
+      id: "j1",
+      title: "Audit",
+      brief: "Check",
+      at: 10,
+      ended: null,
+      ran: null,
+    },
   });
 
   store.stopJob("j1");
@@ -1037,7 +1071,14 @@ test("a job being stopped is still being stopped after the conversations swap", 
   const fake = recordingLink();
   const store = chatStore(fake.link);
   const leave = store.subscribe(() => {});
-  const job = { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null };
+  const job = {
+    id: "j1",
+    title: "Audit",
+    brief: "Check",
+    at: 10,
+    ended: null,
+    ran: null,
+  };
   fake.send({ kind: "live", at: null });
   fake.send({ kind: "job", job });
   store.stopJob("j1");
@@ -1060,11 +1101,18 @@ test("stopping a job sends once, marks stopping, and clears once stopped", () =>
   fake.send({ kind: "live", at: null });
   fake.send({
     kind: "job",
-    job: { id: "j1", title: "Audit", brief: "Check", at: 10, ended: null },
+    job: {
+      id: "j1",
+      title: "Audit",
+      brief: "Check",
+      at: 10,
+      ended: null,
+      ran: null,
+    },
   });
   fake.send({
     kind: "jobNow",
-    now: { id: "j1", started: 20, steps: [], count: 0, ended: null },
+    now: { ran: null, id: "j1", started: 20, steps: [], count: 0, ended: null },
   });
 
   store.stopJob("j1");
@@ -1082,6 +1130,7 @@ test("stopping a job sends once, marks stopping, and clears once stopped", () =>
   fake.send({
     kind: "jobNow",
     now: {
+      ran: null,
       id: "j1",
       started: 20,
       steps: [],
@@ -1669,4 +1718,16 @@ test("a channel's card leaves this conversation's own work and failure alone", (
       .cards.flatMap((card) => (card.kind === "failed" ? [card.tried] : [])),
   ).toEqual(["sent", "yes"]);
   unsubscribe();
+});
+
+test("a job card keeps what ran it when the job comes again without it", () => {
+  const fake = recordingLink();
+  const store = chatStore(fake.link, () => new Date(1000));
+  const leave = store.subscribe(() => {});
+  const ran = { pc: "work", agent: "codex", provider: "Codex", model: null };
+  fake.send({ kind: "job", job: { ...JOB, ran } });
+  fake.send({ kind: "job", job: JOB });
+  const jobs = store.snapshot().cards.filter((card) => card.kind === "job");
+  expect(jobs.map((card) => card.job.ran)).toEqual([ran]);
+  leave();
 });

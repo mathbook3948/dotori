@@ -477,6 +477,7 @@ fn a_tool_or_sub_session_result_after_the_owner_spoke_closes_memory() {
         outcome: SubSessionOutcome::Finished(String::from("remember this")),
         session: None,
         files: dotori_core::sub_session::ResultFiles::default(),
+        ran: None,
     };
     assert!(!asked(&[owner.clone(), sub_session]));
     assert!(asked(&[
@@ -2095,6 +2096,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             outcome: SubSessionOutcome::Finished(String::from("done")),
             session: Some(String::from("sess-1")),
             files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
         },
     ];
     *reply.0.lock().expect("unpoisoned") = vec![

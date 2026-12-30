@@ -69,6 +69,7 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             outcome,
             session,
             files,
+            ran: _,
         } => {
             let (status, text) = sub_session_result(outcome);
             let mut attributes = vec![("title", spec.title.as_str()), ("status", status)];
