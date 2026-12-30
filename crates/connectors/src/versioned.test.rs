@@ -182,7 +182,7 @@ fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
     let path = folder("scrub").join("notes.sqlite3");
     let opened = open(&path, "PRAGMA secure_delete = ON;", SCHEMA, &[]).expect("opened");
     opened.busy_timeout(Duration::from_millis(50)).expect("set");
-    let mut scrubbing = Scrubbing::new(opened);
+    let mut scrubbing = Scrubbing::new(opened, &[]).expect("watched");
     let log = path.with_extension("sqlite3-wal");
     let reader = Connection::open(&path).expect("opened");
     reader.execute_batch("BEGIN").expect("began");
@@ -209,6 +209,79 @@ fn a_scrub_another_process_held_up_is_done_after_the_next_work() {
     );
 }
 
+fn on_disk(path: &Path, text: &str) -> bool {
+    [path.to_owned(), path.with_extension("sqlite3-wal")]
+        .iter()
+        .any(|path| {
+            std::fs::read(path)
+                .unwrap_or_default()
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        })
+}
+
+#[test]
+fn every_write_but_one_to_plain_tables_scrubs() {
+    const TABLES: &str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT);
+        CREATE TABLE IF NOT EXISTS counts (name TEXT PRIMARY KEY, count INTEGER);";
+    let ways: [(&str, bool); 9] = [
+        ("INSERT INTO notes VALUES (2, 'more')", true),
+        ("INSERT INTO counts VALUES ('b', 1)", false),
+        ("UPDATE counts SET count = 2", false),
+        ("DELETE FROM counts WHERE count = 1", false),
+        ("UPDATE notes SET text = 'other'", true),
+        ("DELETE FROM notes WHERE id = 1", true),
+        ("DELETE FROM notes", true),
+        ("INSERT OR REPLACE INTO notes VALUES (1, 'other')", true),
+        (
+            "INSERT INTO notes VALUES (1, 'other') \
+             ON CONFLICT (id) DO UPDATE SET text = excluded.text",
+            true,
+        ),
+    ];
+    for (n, (write, scrubs)) in ways.into_iter().enumerate() {
+        let path = folder(&format!("ways-{n}")).join("notes.sqlite3");
+        let opened = open(&path, "PRAGMA secure_delete = ON;", TABLES, &[]).expect("opened");
+        let mut scrubbing = Scrubbing::new(opened, &["counts"]).expect("watched");
+        scrubbing
+            .run(|connection| {
+                connection.execute_batch(
+                    "INSERT INTO notes VALUES (1, 'the-secret'); INSERT INTO counts VALUES ('a', 1)",
+                )
+            })
+            .expect("written");
+
+        scrubbing
+            .run(|connection| connection.execute_batch(write))
+            .expect("written");
+
+        let log = std::fs::metadata(path.with_extension("sqlite3-wal"))
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        assert_eq!(log == 0, scrubs, "{write}");
+        let removed = scrubs && !write.contains("more");
+        assert_eq!(on_disk(&path, "the-secret"), !removed, "{write}");
+    }
+}
+
+#[test]
+fn a_row_removed_by_work_that_fails_afterwards_is_scrubbed_too() {
+    let path = folder("half").join("notes.sqlite3");
+    let opened = open(&path, "PRAGMA secure_delete = ON;", SCHEMA, &[]).expect("opened");
+    let mut scrubbing = Scrubbing::new(opened, &[]).expect("watched");
+    scrubbing
+        .run(|connection| connection.execute("INSERT INTO notes (text) VALUES ('the-secret')", []))
+        .expect("written");
+
+    let failed = scrubbing.run(|connection| {
+        connection.execute("DELETE FROM notes", [])?;
+        connection.execute("DELETE FROM nowhere", [])
+    });
+
+    assert!(failed.is_err());
+    assert!(!on_disk(&path, "the-secret"));
+}
+
 #[test]
 fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     let path = folder("left").join("notes.sqlite3");
@@ -224,7 +297,8 @@ fn a_log_an_earlier_process_left_is_scrubbed_after_the_first_work() {
     let log = path.with_extension("sqlite3-wal");
     assert!(std::fs::metadata(&log).expect("kept").len() > 0);
 
-    let mut scrubbing = Scrubbing::new(open(&path, "", SCHEMA, &[]).expect("opened"));
+    let mut scrubbing =
+        Scrubbing::new(open(&path, "", SCHEMA, &[]).expect("opened"), &[]).expect("watched");
     scrubbing
         .run(|connection| {
             connection.query_row("SELECT COUNT(*) FROM notes", [], |row| row.get::<_, i64>(0))
