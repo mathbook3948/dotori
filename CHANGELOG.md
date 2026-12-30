@@ -7,7 +7,7 @@
 - The card of that work shows which PC runs it and which agent does it. A PC on an older version shows no name there until you update it.
 - Tell dotori to pass a file on to another channel, and the file goes along with the words, also when it is on another PC.
 - A channel that sends its answer in parts no longer goes quiet after the first one.
-- A quote above a short reply is only as wide as the reply.
+- A quote is as wide as the message or files under it, instead of stretching far past a short reply.
 - PCs on 0.1.15 and 0.1.16 stay linked.
 
 ## 0.1.16
