@@ -26,6 +26,7 @@ use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
 use crate::window::skeleton::Awaited;
+use crate::window::tests::click;
 use crate::window::tokens::ATTACHMENT_FILE;
 use crate::window::tokens::QUOTE_LEAST;
 use crate::words::of;
@@ -142,14 +143,6 @@ fn settle_drawer(cx: &mut VisualTestContext) {
     cx.executor()
         .advance_clock(crate::window::motion::EXPAND.duration * 2);
     cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
     cx.run_until_parked();
 }
 

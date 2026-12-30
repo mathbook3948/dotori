@@ -1,9 +1,9 @@
 use dotori_mcp::skills::Trouble;
-use gpui::Modifiers;
 use gpui::TestAppContext;
 use gpui::VisualTestContext;
 
 use super::*;
+use crate::window::tests::click;
 
 fn no_icons(_: &Path, _: &[Source]) -> bool {
     false
@@ -84,14 +84,6 @@ fn opened<'a>(
     cx.simulate_resize(gpui::size(px(880.), px(1400.)));
     cx.run_until_parked();
     (view, cx)
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
 }
 
 fn refused_text(view: &Entity<SkillsView>, cx: &mut VisualTestContext) -> String {

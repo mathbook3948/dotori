@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use super::*;
 
 fn scratch() -> PathBuf {
-    let path = dotori_testing::folder("topics").join("topics.sqlite3");
-    path
+    dotori_testing::folder("topics").join("topics.sqlite3")
 }
 
 #[test]

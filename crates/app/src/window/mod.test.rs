@@ -1,6 +1,31 @@
+use gpui::Modifiers;
+use gpui::VisualTestContext;
 use gpui::px;
 
 use super::*;
+
+pub(in crate::window) fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+pub(in crate::window) fn moved_while(
+    cx: &mut VisualTestContext,
+    act: impl FnOnce(&mut VisualTestContext),
+) -> Vec<&'static str> {
+    cx.executor()
+        .advance_clock(crate::window::motion::STEP.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let _ = crate::window::motion::seen::take();
+    act(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    crate::window::motion::seen::take()
+}
 
 fn asked(which: Which, cx: &mut gpui::TestAppContext) -> Shown {
     let showing = cx.update(|cx| show(which, cx));

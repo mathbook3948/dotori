@@ -2,25 +2,13 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
-use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
-use dotori_core::id::ChannelId;
-use dotori_core::id::ExternalMessageId;
-use dotori_core::id::ExternalUserId;
-use dotori_core::llm::Branch;
 use dotori_core::llm::Tokens;
-use dotori_core::message::Address;
 use dotori_core::message::Content;
-use dotori_core::message::Message;
-use dotori_core::message::Place;
-use dotori_core::message::Role;
-use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
-use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
-use dotori_core::tool::ToolSpec;
 use serde_json::Value;
 use serde_json::json;
 
@@ -28,48 +16,17 @@ use crate::llm::BRANCH_SUMMARY;
 use crate::llm::SUMMARY_SYSTEM;
 use crate::llm::files::Files;
 use crate::llm::mock;
+use crate::llm::samples::branched;
+use crate::llm::samples::heard;
+use crate::llm::samples::last_asked;
+use crate::llm::samples::nine_long_messages;
+use crate::llm::samples::request;
+use crate::llm::samples::summary_request;
+use crate::llm::samples::task_request;
 
 use super::*;
 
 const TOOL_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"refusal":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}"}},{"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}]}"#;
-
-fn heard(text: &str) -> Entry {
-    Entry::Heard {
-        thread: ThreadRef::new(0),
-        message: Message {
-            id: ExternalMessageId::new(text),
-            address: Address {
-                channel: ChannelId::parse("app").expect("valid"),
-                place: Place::new("main"),
-            },
-            sender: Sender {
-                id: ExternalUserId::new("me"),
-                name: String::from("Me"),
-                role: Role::Owner,
-            },
-            content: Content::parse(text).expect("non-empty"),
-            audience: None,
-            at: None,
-            host: None,
-            pc: None,
-        },
-    }
-}
-
-fn request(conversation: Vec<Entry>) -> ModelRequest {
-    ModelRequest {
-        conversation,
-        tools: vec![ToolSpec {
-            name: ToolName::own("read_file"),
-            description: String::from("Reads a file."),
-            input_schema: String::from(r#"{"type":"object"}"#),
-        }],
-        context: None,
-        attached: Vec::new(),
-        time_zone: None,
-        topic: None,
-    }
-}
 
 const ALL: Extras = Extras {
     parallel: true,
@@ -530,15 +487,6 @@ fn arguments_given_as_an_object_are_accepted() {
 
 const SUMMARY_REPLY: &str = r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"  Open requests\n- none  "},"finish_reason":"stop"}]}"#;
 
-fn summary_request() -> SummaryRequest {
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("hi")],
-        time_zone: None,
-        branch: None,
-    }
-}
-
 #[test]
 fn the_summary_request_is_a_system_prompt_and_one_user_message_without_tools() {
     let mut config = config();
@@ -644,20 +592,6 @@ async fn summarize_posts_the_summary_request_to_chat_completions() {
     );
 }
 
-fn task_request() -> TaskRequest {
-    TaskRequest {
-        instructions: String::from("Find the facts."),
-        input: String::from("<conversation>hi</conversation>"),
-        tool: ToolSpec {
-            name: ToolName::own("add_facts"),
-            description: String::from("Records facts."),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
-            ),
-        },
-    }
-}
-
 #[test]
 fn a_task_request_has_its_own_prompt_and_forces_its_one_tool() {
     let body: Value =
@@ -704,12 +638,6 @@ async fn a_task_answers_with_the_arguments_of_its_tool_call() {
     );
 }
 
-fn nine_long_messages() -> Vec<Entry> {
-    (0..9)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
-        .collect()
-}
-
 #[test]
 fn a_context_window_makes_the_request_carry_less() {
     let conversation = nine_long_messages();
@@ -747,40 +675,6 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         OpenAiCompatible::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
     );
-}
-
-fn said_back(answered: usize) -> Entry {
-    Entry::Acted {
-        actions: vec![Action::Say {
-            thread: ThreadRef::new(0),
-            content: Content::parse(String::from("noted")).expect("words"),
-            privately: false,
-        }],
-        answered,
-        trace: None,
-        more: false,
-    }
-}
-
-fn last_asked() -> Vec<Entry> {
-    vec![heard("one"), said_back(1), heard("two")]
-}
-
-fn branched(kept: &str) -> SummaryRequest {
-    let mut conversation = last_asked();
-    conversation.push(said_back(3));
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("one")],
-        time_zone: None,
-        branch: Some(Branch {
-            request: request(conversation),
-            kept: MessageRef {
-                channel: ChannelId::parse("app").expect("valid"),
-                id: ExternalMessageId::new(kept),
-            },
-        }),
-    }
 }
 
 #[test]

@@ -72,6 +72,13 @@ pub(super) fn rows(memory: &Memory, query: &str) -> Vec<Vec<rhizodb::Value>> {
         .to_vec()
 }
 
+pub(crate) fn named(kind: &str, name: &str) -> EntityName {
+    EntityName {
+        kind: kind.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
 fn texts(memory: &Memory, query: &str) -> Vec<String> {
     rows(memory, query)
         .iter()

@@ -84,6 +84,19 @@ impl Model for Scripted {
     }
 }
 
+pub(super) fn found(id: &str, text: &str, about: &[&str]) -> FoundFact {
+    FoundFact {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        valid_from_ms: 0,
+        valid_to_ms: None,
+        source: FactSource::Extracted,
+        created_ms: 0,
+        about: about.iter().map(|name| (*name).to_owned()).collect(),
+        evidence: Vec::new(),
+    }
+}
+
 fn entered(answer: &str, messages: usize) -> String {
     let Ok(Value::Object(mut answer)) = serde_json::from_str(answer) else {
         return answer.to_owned();

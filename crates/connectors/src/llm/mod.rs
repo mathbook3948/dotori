@@ -13,6 +13,9 @@ mod listing;
 #[cfg(test)]
 pub(crate) mod mock;
 mod reply;
+#[cfg(test)]
+#[path = "samples.test.rs"]
+pub(crate) mod samples;
 mod transcript;
 
 /// What the main session is told about itself unless the user sets their own. It never changes

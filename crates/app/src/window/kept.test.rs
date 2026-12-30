@@ -6,29 +6,8 @@ use serde_json::json;
 use gpui::px;
 
 use super::*;
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-}
-
-fn moved_while(
-    cx: &mut VisualTestContext,
-    act: impl FnOnce(&mut VisualTestContext),
-) -> Vec<&'static str> {
-    cx.executor()
-        .advance_clock(crate::window::motion::STEP.duration * 2);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let _ = crate::window::motion::seen::take();
-    act(cx);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    crate::window::motion::seen::take()
-}
+use crate::window::tests::click;
+use crate::window::tests::moved_while;
 
 fn a_home(name: &str) -> Home {
     Home {

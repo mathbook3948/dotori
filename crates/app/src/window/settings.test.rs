@@ -62,19 +62,13 @@ use crate::window::sandbox::State as SandboxState;
 use crate::window::sandbox::Work;
 use crate::window::skeleton::Awaited;
 use crate::window::table::Mark;
+use crate::window::tests::click;
+use crate::window::tests::moved_while;
 use crate::window::theme::Look;
 use crate::window::tokens::CHOICE;
 use crate::window::tokens::SIDEBAR;
 use crate::words::connectors::PRESETS;
 use dotori_core::clock::now_ms;
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-}
 
 fn click_at_end(view: &Entity<SettingsView>, cx: &mut VisualTestContext, selector: &'static str) {
     view.update(cx, |view, _| {
@@ -2860,21 +2854,6 @@ fn a_claude_key_lists_the_models_it_may_use(cx: &mut TestAppContext) {
         panic!("a Claude model");
     };
     assert_eq!(model.as_deref(), Some("claude-opus-4-8"));
-}
-
-fn moved_while(
-    cx: &mut VisualTestContext,
-    act: impl FnOnce(&mut VisualTestContext),
-) -> Vec<&'static str> {
-    cx.executor()
-        .advance_clock(crate::window::motion::STEP.duration * 2);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    let _ = crate::window::motion::seen::take();
-    act(cx);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    crate::window::motion::seen::take()
 }
 
 #[gpui::test]

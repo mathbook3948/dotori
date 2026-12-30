@@ -676,7 +676,7 @@ async fn read_file_names_a_file_that_is_not_text_by_its_content() {
 
 #[tokio::test]
 async fn the_file_tools_read_no_place_that_holds_the_owner_s_credentials() {
-    let (mut tools, folder) = tools();
+    let (mut tools, _) = tools();
     let home = dotori_testing::place("basic-home");
     std::fs::create_dir_all(home.join(".aws")).expect("made");
     std::fs::create_dir_all(home.join(".ssh")).expect("made");

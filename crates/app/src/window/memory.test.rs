@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use rusqlite::params;
 
 use super::*;
+use crate::window::tests::click;
 
 pub(in crate::window) fn recorded(name: &str) -> Home {
     let home = Home {
@@ -83,14 +84,6 @@ pub(in crate::window) fn seeded(name: &str) -> (Home, String) {
     });
     drop(runtime);
     (home, id)
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
 }
 
 #[gpui::test]
