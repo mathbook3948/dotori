@@ -26,6 +26,7 @@ use crate::forget::FORGET;
 use crate::forget::RECORDS_SHOWN;
 use crate::main_tools::ADD_FACT;
 use crate::main_tools::EDIT_INSTRUCTIONS;
+use crate::main_tools::TOPIC;
 use crate::main_tools::connector_changes;
 use crate::main_tools::connector_shown;
 use crate::main_tools::routine_shown;
@@ -54,6 +55,7 @@ const HIDDEN_FIELDS: [&str; 3] = ["records", "carriers", "facts"];
 const SHELL_HIDDEN: [&str; 2] = ["seconds", "pc"];
 const FILE_HIDDEN: [&str; 2] = [VERSION, "pc"];
 const UPLOAD_HIDDEN: [&str; 2] = ["ref", "drop"];
+const INSTRUCTIONS_HIDDEN: [&str; 1] = [TOPIC];
 const ROUTINE_HIDDEN: [&str; 2] = [routine_shown::ASKED, routine_shown::SAVED];
 const CONNECTOR_HIDDEN: [&str; 6] = [
     connector_shown::ASKED,
@@ -383,6 +385,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
         connector_changes::ADD | connector_changes::EDIT | connector_changes::REMOVE => {
             &CONNECTOR_HIDDEN
         }
+        EDIT_INSTRUCTIONS => &INSTRUCTIONS_HIDDEN,
         _ => &[],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));

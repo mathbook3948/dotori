@@ -6861,6 +6861,7 @@ fn a_channels_own_instructions_are_written_from_its_menu(cx: &mut TestAppContext
         wired.said.try_recv().ok(),
         Some(FromWindow::InstructTopic {
             id: Some(String::from("work")),
+            before: Some(String::from("존댓말로")),
             instructions: String::from("존댓말로\n짧게"),
         })
     );
@@ -6869,11 +6870,24 @@ fn a_channels_own_instructions_are_written_from_its_menu(cx: &mut TestAppContext
     wired.updates.send(topics("존댓말로\n짧게")).expect("sent");
     cx.run_until_parked();
     start(cx);
+    wired.updates.send(topics("반말로")).expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert_eq!(view.topic_instructions.read(cx).text(), "반말로");
+    });
     cx.simulate_input(&"가".repeat(crate::instructions::MAX_LENGTH));
     cx.run_until_parked();
     click(cx, "topic-instructions-submit");
     assert_eq!(wired.said.try_recv().ok(), None);
     view.read_with(cx, |view, _| assert!(view.topic_instructing.is_some()));
+    let typed = view.read_with(cx, |view, cx| {
+        view.topic_instructions.read(cx).text().to_owned()
+    });
+    wired.updates.send(topics("짧게")).expect("sent");
+    cx.run_until_parked();
+    view.read_with(cx, |view, cx| {
+        assert_eq!(view.topic_instructions.read(cx).text(), typed);
+    });
 }
 
 #[gpui::test]
@@ -6896,6 +6910,7 @@ fn the_main_channel_has_a_menu_with_its_instructions_and_no_removal(cx: &mut Tes
         wired.said.try_recv().ok(),
         Some(FromWindow::InstructTopic {
             id: None,
+            before: Some(String::new()),
             instructions: String::from("짧게"),
         })
     );

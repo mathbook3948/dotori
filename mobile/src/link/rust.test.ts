@@ -2070,13 +2070,15 @@ test("topic events and commands match the PC wire format", () => {
     kind: "remove_topic",
     id: "work",
   });
-  expect(JSON.parse(instructTopicLine("work", "짧게"))).toEqual({
+  expect(JSON.parse(instructTopicLine("work", "길게", "짧게"))).toEqual({
     kind: "instruct_topic",
     id: "work",
+    before: "길게",
     instructions: "짧게",
   });
-  expect(JSON.parse(instructTopicLine(null, ""))).toEqual({
+  expect(JSON.parse(instructTopicLine(null, "", ""))).toEqual({
     kind: "instruct_topic",
+    before: "",
     instructions: "",
   });
   expect(JSON.parse(arrangeTopicsLine(["life", "work"]))).toEqual({

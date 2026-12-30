@@ -1234,7 +1234,7 @@ export function fakeLink(
       }, REPLY_DELAY_MS);
       return true;
     },
-    instructTopic(id, instructions) {
+    instructTopic(id, _before, instructions) {
       defaultInstructions = id === null ? instructions : defaultInstructions;
       topics = topics.map((item) =>
         item.id === id ? { ...item, instructions } : item,
