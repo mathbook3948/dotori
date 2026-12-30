@@ -127,4 +127,5 @@ fn bytes_that_are_not_the_pcs_end_the_line() {
     assert!(window.hear(&[0, 3, 1, 2, 3]).is_err());
     assert!(window.answered().is_none());
     assert!(window.hear(&[0, 1, 1]).is_err());
+    assert!(window.hear(&[]).is_err());
 }

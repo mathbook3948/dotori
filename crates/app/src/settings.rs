@@ -233,13 +233,16 @@ pub(crate) struct WindowSettings {
     pub(crate) look: Option<String>,
 }
 
-/// Whether the owner's other PCs may reach this one. With the part, this PC listens on every
-/// address at the usual port, unless it is `off`.
+/// Whether the owner's other PCs may reach this one, and whether a browser may. With the part,
+/// this PC listens for the other PCs on every address at the usual port, unless it is `off`. With
+/// `web`, browsers get dotori's page at that port.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PeerSettings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) off: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) web: bool,
 }
 
 /// One server of a connector that relays several under one sign-in, by the name its tools carry
@@ -824,6 +827,11 @@ impl Settings {
     /// The `peers` part while it lets the others reach this PC.
     pub(crate) fn reachable(&self) -> Option<&PeerSettings> {
         self.peers.as_ref().filter(|peers| !peers.off)
+    }
+
+    /// Whether browsers may open dotori's page on this PC.
+    pub(crate) fn opens_to_browsers(&self) -> bool {
+        self.peers.as_ref().is_some_and(|peers| peers.web)
     }
 }
 

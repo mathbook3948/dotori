@@ -96,6 +96,7 @@ struct NamedProtocol {
     removed: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Serialize)]
 struct TakenAway {
     protocol: u32,
@@ -242,6 +243,7 @@ impl Dialing {
 #[derive(Debug)]
 pub(crate) struct Talk {
     transport: Box<TransportState>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) public_key: [u8; KEY],
     pub(crate) hello: Hello,
     pieces: Vec<u8>,
@@ -255,6 +257,7 @@ impl Talk {
         let hello = heard_hello(public_key, heard)?;
         Ok(Self {
             transport: Box::new(handshake.into_transport_mode().map_err(noise)?),
+            #[cfg(not(target_arch = "wasm32"))]
             public_key,
             hello,
             pieces: Vec::new(),
@@ -267,6 +270,7 @@ impl Talk {
     }
 
     /// Whether `frame` is the other end's confirmation, which a recording cannot make.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn is_confirmed_by(&mut self, frame: &[u8]) -> bool {
         matches!(self.transport.read_message(frame, &mut self.plain), Ok(0))
     }
@@ -384,6 +388,7 @@ pub(crate) fn said(hello: &Hello) -> Result<Vec<u8>, String> {
     .map_err(|error| error.to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn taken_away() -> Result<Vec<u8>, String> {
     serde_json::to_vec(&TakenAway {
         protocol: PROTOCOL,

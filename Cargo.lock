@@ -1870,6 +1870,9 @@ dependencies = [
  "dotori-testing",
  "futures-util",
  "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "image",
  "jiff 1.0.2",
  "proptest",
@@ -1946,6 +1949,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snow",
+ "socket2",
  "tokio",
 ]
 

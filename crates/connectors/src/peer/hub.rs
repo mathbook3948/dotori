@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -45,6 +46,9 @@ use crate::peer::Peer;
 use crate::peer::route::Routes;
 #[cfg(test)]
 pub(crate) use dialing::BOOK_READ;
+use dialing::Doorway;
+use dialing::GREETING;
+use dialing::GREETING_FROM_ONE;
 use dialing::Redial;
 pub use joining::JoinError;
 pub use joining::join;
@@ -55,6 +59,7 @@ mod dialing;
 mod hearing;
 mod joining;
 mod keep;
+mod serving;
 
 const DIAL_WAIT: Duration = Duration::from_secs(5);
 const SAME_MOMENT: Duration = DIAL_WAIT.saturating_add(dotori_link::wire::HANDSHAKE_WAIT);
@@ -72,6 +77,23 @@ pub struct HubConfig {
     pub address: Option<String>,
     pub listen: Option<SocketAddr>,
     pub keep: Arc<dyn Keep>,
+}
+
+/// What the port this PC listens on lets in: the lines dotori opens itself, and a browser, which
+/// gets the files of the page in the folder `page` and opens its line through it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Door {
+    pub lines: bool,
+    pub page: Option<PathBuf>,
+}
+
+impl Default for Door {
+    fn default() -> Self {
+        Self {
+            lines: true,
+            page: None,
+        }
+    }
 }
 
 /// A message from another PC.
@@ -209,6 +231,9 @@ pub struct Hub {
     next: AtomicU64,
     ended_before: AtomicU64,
     listening: Mutex<Option<(SocketAddr, tokio::task::AbortHandle)>>,
+    door: watch::Sender<Door>,
+    greeting: Doorway,
+    browsing: Doorway,
     address: Mutex<Option<String>>,
     known: Mutex<Known>,
     storing: Mutex<()>,
@@ -250,13 +275,14 @@ impl Hub {
             Some(address) => Some(Self::bind(address).await?),
             None => None,
         };
-        Self::start_with_listener(config, listener)
+        Self::start_with_listener(config, Door::default(), listener)
     }
 
     /// Starts dialing the approved PCs and, when `listener` is given, accepts connections on
-    /// that bound socket instead of binding `config.listen`.
+    /// that bound socket instead of binding `config.listen`. `door` is what that port lets in.
     pub fn start_with_listener(
         config: HubConfig,
+        door: Door,
         listener: Option<TcpListener>,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Heard>), String> {
         let mut seen = config.keep.seen();
@@ -281,6 +307,9 @@ impl Hub {
             next: AtomicU64::new(1),
             ended_before: AtomicU64::new(0),
             listening: Mutex::new(None),
+            door: watch::Sender::new(door),
+            greeting: Doorway::new(GREETING, GREETING_FROM_ONE),
+            browsing: Doorway::new(serving::BROWSING, serving::BROWSING_FROM_ONE),
             known: Mutex::default(),
             storing: Mutex::new(()),
             unsaved: Notify::new(),
@@ -477,6 +506,16 @@ impl Hub {
     /// The keys of every PC the owner took away.
     pub fn removed(&self) -> Vec<String> {
         self.known().removed.into_iter().collect()
+    }
+
+    /// Changes what the port lets in from now on. Closing it to browsers also ends the lines they
+    /// have open.
+    pub fn set_door(&self, door: Door) {
+        self.door.send_if_modified(|now| {
+            let changed = *now != door;
+            *now = door;
+            changed
+        });
     }
 
     /// Where this PC listens for the others, if it does.

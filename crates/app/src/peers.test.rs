@@ -92,14 +92,14 @@ fn a_pc_listens_and_gives_the_others_an_address_only_while_they_may_reach_it() {
         PORT
     };
     assert_eq!(
-        listen(&reachable),
+        listen(&door(&reachable)),
         Some(SocketAddr::from(([0, 0, 0, 0], expected_port)))
     );
     assert_eq!(
         advertised(&reachable),
         reaches().into_iter().next().map(|reach| reach.address)
     );
-    assert_eq!(listen(&Settings::default()), None);
+    assert_eq!(listen(&door(&Settings::default())), None);
     assert_eq!(advertised(&Settings::default()), None);
 }
 
@@ -125,12 +125,64 @@ fn a_code_carries_one_way_the_chosen_one_while_it_has_an_address_else_the_first(
 #[test]
 fn a_pc_turned_away_listens_and_advertises_nowhere() {
     let away = Settings {
-        peers: Some(PeerSettings { off: true }),
+        peers: Some(PeerSettings {
+            off: true,
+            web: false,
+        }),
         ..Settings::default()
     };
 
-    assert_eq!(listen(&away), None);
+    assert_eq!(listen(&door(&away)), None);
     assert_eq!(advertised(&away), None);
+}
+
+#[test]
+fn a_pc_opened_only_to_browsers_listens_but_gives_the_others_no_address() {
+    let page = Door {
+        lines: false,
+        page: Some(PathBuf::from("web")),
+    };
+    let settings = Settings {
+        peers: Some(PeerSettings {
+            off: true,
+            web: true,
+        }),
+        ..Settings::default()
+    };
+
+    assert!(listen(&page).is_some());
+    assert_eq!(advertised(&settings), None);
+    assert_eq!(
+        door(&settings),
+        Door {
+            lines: false,
+            page: None
+        },
+        "this test's build carries no page"
+    );
+}
+
+#[test]
+fn the_page_is_found_where_each_package_puts_it() {
+    let root = dotori_testing::folder("page-beside");
+    let carried = |at: &str| {
+        let folder = root.join(at);
+        std::fs::create_dir_all(&folder).expect("made");
+        std::fs::write(folder.join("index.html"), "page").expect("written");
+        folder
+    };
+    for (program, page) in [
+        ("windows/dotori.exe", "windows/web"),
+        (
+            "Dotori.app/Contents/MacOS/dotori",
+            "Dotori.app/Contents/Resources/web",
+        ),
+        ("usr/bin/dotori", "usr/share/dotori/web"),
+    ] {
+        assert_eq!(page_beside(&root.join(program)), None);
+        let page = carried(page);
+        assert_eq!(page_beside(&root.join(program)), Some(page));
+    }
 }
 
 fn home(name: &str) -> Home {

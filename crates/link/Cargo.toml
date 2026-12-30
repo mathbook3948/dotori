@@ -26,6 +26,7 @@ snow = "0.10.3"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time", "net", "io-util", "sync", "macros"] }
 
 [dev-dependencies]
+socket2 = "0.6"
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "io-util", "time"] }
 
 [lints]

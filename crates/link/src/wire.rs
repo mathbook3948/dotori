@@ -12,11 +12,11 @@ use dotori_secret::Secret;
 use serde::Serialize;
 use serde_json::Value;
 use snow::HandshakeState;
+use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWrite;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
-use tokio::net::tcp::OwnedReadHalf;
-use tokio::net::tcp::OwnedWriteHalf;
 use tokio::sync::Notify;
 use tokio::sync::mpsc;
 use tokio::time;
@@ -24,6 +24,7 @@ use tokio::time;
 use crate::Identity;
 use crate::KEY;
 use crate::SECRET;
+use crate::hex;
 use crate::talk::Dialing;
 use crate::talk::JOINS;
 use crate::talk::LINKS;
@@ -58,14 +59,60 @@ const OPENING_WAIT: Duration = Duration::from_secs(3);
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(45);
 
+type Reading = Box<dyn AsyncRead + Send + Sync + Unpin>;
+type Writing = Box<dyn AsyncWrite + Send + Sync + Unpin>;
+
+/// What carries a line's bytes both ways: a TCP socket, or anything else through [`Ends::over`],
+/// such as a WebSocket a page in a browser opened.
+pub struct Ends {
+    read: Reading,
+    write: Writing,
+}
+
+impl Ends {
+    pub fn over(stream: impl AsyncRead + AsyncWrite + Send + Sync + 'static) -> Self {
+        let (read, write) = tokio::io::split(stream);
+        Self {
+            read: Box::new(read),
+            write: Box::new(write),
+        }
+    }
+}
+
+impl From<TcpStream> for Ends {
+    fn from(stream: TcpStream) -> Self {
+        let _ = stream.set_nodelay(true);
+        let (read, write) = stream.into_split();
+        Self {
+            read: Box::new(read),
+            write: Box::new(write),
+        }
+    }
+}
+
+impl std::fmt::Debug for Ends {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Ends").finish_non_exhaustive()
+    }
+}
+
 /// An open line, before it starts carrying messages.
-#[derive(Debug)]
 pub struct Line {
-    read: OwnedReadHalf,
-    write: OwnedWriteHalf,
+    read: Reading,
+    write: Writing,
     talk: Talk,
     pub public_key: [u8; KEY],
     pub hello: Hello,
+}
+
+impl std::fmt::Debug for Line {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Line")
+            .field("public_key", &hex(&self.public_key))
+            .field("hello", &self.hello)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where messages wait to go out on a line. It holds at most `QUEUE_COUNT` messages and
@@ -165,7 +212,7 @@ impl Drop for Aborted {
 /// Opens a line to the PC with `key` on `stream`. A join returns once the other PC hung up, which
 /// it does after it approved this one.
 pub async fn dial(
-    stream: TcpStream,
+    stream: impl Into<Ends>,
     identity: &Identity,
     key: &[u8; KEY],
     start: Start,
@@ -173,21 +220,23 @@ pub async fn dial(
 ) -> Result<Line, Refused> {
     time::timeout(
         HANDSHAKE_WAIT,
-        dial_now(stream, identity, key, start, hello),
+        dial_now(stream.into(), identity, key, start, hello),
     )
     .await
     .map_err(|_| Refused::from("the other PC did not answer in time"))?
 }
 
 async fn dial_now(
-    stream: TcpStream,
+    ends: Ends,
     identity: &Identity,
     key: &[u8; KEY],
     start: Start,
     hello: &Hello,
 ) -> Result<Line, Refused> {
-    let _ = stream.set_nodelay(true);
-    let (mut read, mut write) = stream.into_split();
+    let Ends {
+        mut read,
+        mut write,
+    } = ends;
     let (dialing, opening) = Dialing::start(identity, key, start, hello)?;
     write.write_all(&opening).await.map_err(io)?;
     let (talk, confirming) = dialing.answered(&read_frame(&mut read).await?)?;
@@ -205,7 +254,7 @@ async fn dial_now(
 /// only once the other PC answered this PC's reply, which a recording of an earlier opening
 /// cannot do.
 pub async fn answer(
-    stream: TcpStream,
+    stream: impl Into<Ends>,
     identity: &Identity,
     admit: impl FnOnce(&[u8; KEY], &Start) -> Admit,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
@@ -213,21 +262,23 @@ pub async fn answer(
 ) -> Result<(Line, Start), Refused> {
     time::timeout(
         HANDSHAKE_WAIT,
-        answer_now(stream, identity, admit, invite, hello),
+        answer_now(stream.into(), identity, admit, invite, hello),
     )
     .await
     .map_err(|_| Refused::from("the other PC did not finish in time"))?
 }
 
 async fn answer_now(
-    stream: TcpStream,
+    ends: Ends,
     identity: &Identity,
     admit: impl FnOnce(&[u8; KEY], &Start) -> Admit,
     invite: impl FnOnce() -> Option<Secret<[u8; SECRET]>>,
     hello: &Hello,
 ) -> Result<(Line, Start), Refused> {
-    let _ = stream.set_nodelay(true);
-    let (mut read, mut write) = stream.into_split();
+    let Ends {
+        mut read,
+        mut write,
+    } = ends;
     let (start, mut handshake, heard) = time::timeout(OPENING_WAIT, async {
         let mut kind = [0u8];
         read.read_exact(&mut kind).await.map_err(io)?;
@@ -260,9 +311,15 @@ async fn answer_now(
     Ok((line, start))
 }
 
+/// Whether a connection whose first byte is `byte` opens a line, and not something else on the
+/// same port, such as a request for a page.
+pub fn opens_a_line(byte: u8) -> bool {
+    matches!(byte, LINKS | JOINS)
+}
+
 async fn send_handshake(
     handshake: &mut HandshakeState,
-    write: &mut OwnedWriteHalf,
+    write: &mut Writing,
     payload: &[u8],
 ) -> Result<(), String> {
     let message = write_handshake(handshake, payload)?;
@@ -271,12 +328,12 @@ async fn send_handshake(
 
 async fn read_handshake(
     handshake: &mut HandshakeState,
-    read: &mut OwnedReadHalf,
+    read: &mut Reading,
 ) -> Result<Vec<u8>, String> {
     heard_handshake(handshake, &read_frame(read).await?)
 }
 
-async fn read_frame(read: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
+async fn read_frame(read: &mut Reading) -> Result<Vec<u8>, String> {
     let mut length = [0u8; 2];
     read.read_exact(&mut length).await.map_err(io)?;
     let mut frame = vec![0u8; usize::from(u16::from_be_bytes(length))];
@@ -285,7 +342,7 @@ async fn read_frame(read: &mut OwnedReadHalf) -> Result<Vec<u8>, String> {
 }
 
 impl Line {
-    fn over(read: OwnedReadHalf, write: OwnedWriteHalf, talk: Talk) -> Self {
+    fn over(read: Reading, write: Writing, talk: Talk) -> Self {
         Self {
             read,
             write,

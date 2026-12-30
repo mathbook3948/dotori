@@ -88,7 +88,10 @@ fn every_saved_change_is_counted_once_and_a_save_that_changes_nothing_is_not() {
 fn saving_some_parts_leaves_the_others_as_they_are() {
     let path = store("parts");
     Settings {
-        peers: Some(PeerSettings { off: true }),
+        peers: Some(PeerSettings {
+            off: true,
+            web: false,
+        }),
         memory: Some(MemorySettings::default()),
         ..Settings::default()
     }
@@ -114,7 +117,13 @@ fn saving_some_parts_leaves_the_others_as_they_are() {
     let now = Settings::load(&path).expect("loaded");
     assert_eq!(now.model, changed.model);
     assert_eq!(now.memory, None);
-    assert_eq!(now.peers, Some(PeerSettings { off: true }));
+    assert_eq!(
+        now.peers,
+        Some(PeerSettings {
+            off: true,
+            web: false,
+        })
+    );
 }
 
 #[test]
@@ -834,7 +843,7 @@ fn a_relayed_token_in_the_settings_is_refused() {
 }
 
 #[test]
-fn the_peers_part_says_only_whether_other_pcs_may_reach_this_one() {
+fn the_peers_part_says_only_whether_other_pcs_and_browsers_may_reach_this_one() {
     let settings = parse(json!({"peers": {"off": true}})).expect("parsed");
     assert!(settings.reachable().is_none());
     assert!(
@@ -843,6 +852,9 @@ fn the_peers_part_says_only_whether_other_pcs_may_reach_this_one() {
             .reachable()
             .is_some()
     );
+    let settings = parse(json!({"peers": {"off": true, "web": true}})).expect("parsed");
+    assert!(settings.reachable().is_none() && settings.opens_to_browsers());
+    assert!(!Settings::default().opens_to_browsers());
     assert!(parse(json!({"peers": {"listen": "0.0.0.0:47820"}})).is_err());
     assert!(parse(json!({"peers": {"address": "desk.ts.net:47820"}})).is_err());
 }
