@@ -48,6 +48,7 @@ use crate::browser_route::BrowserRoute;
 use crate::browser_route::InTab;
 use crate::browser_route::RunsJob;
 use crate::browser_route::write_job;
+use crate::browsers::Browsers;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
 use crate::check_tools::CheckToolbox;
@@ -123,6 +124,7 @@ use crate::room_reading::RoomReading;
 use crate::routines;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
+use crate::screen_relay::BrowserScreen;
 use crate::screen_relay::ScreenRelay;
 use crate::script_connectors;
 use crate::script_connectors::ScriptConnectors;
@@ -704,13 +706,14 @@ pub(crate) async fn serve(
         name: here.clone(),
     });
     app.seeking(Arc::clone(&files) as Arc<dyn Seeking>);
-    let screen = ScreenRelay::new(
-        shared
-            .clone()
-            .map(|shared| shared as Arc<dyn crate::screen_relay::BrowserScreen>),
-    );
+    let own_screen = shared
+        .clone()
+        .map(|shared| shared as Arc<dyn BrowserScreen>);
+    let browsers = Browsers::new();
+    let screen = ScreenRelay::new(own_screen.clone(), Arc::clone(&browsers));
     if let Some(linked) = &linked {
         screen.link(linked.clone());
+        browsers.link(linked.clone(), own_screen);
     }
     let (screen_door, screen_way) =
         dotori_link::door::open(Name::Screen).map_err(|error| error.to_string())?;
@@ -926,6 +929,7 @@ pub(crate) async fn serve(
                 vault: Arc::clone(&vault),
                 replication,
                 browser,
+                browsers: Arc::clone(&browsers),
                 screen: Arc::clone(&screen),
                 files: Arc::clone(&files),
                 store: store.clone(),
@@ -966,8 +970,7 @@ pub(crate) async fn serve(
     }
     if let Some(linked) = linked.clone() {
         let app = Arc::clone(&app);
-        let holder = linked.keeper.watch(BROWSER_JOB);
-        tokio::spawn(jobs::show_browser_holder(linked, holder, app));
+        tokio::spawn(jobs::tell_browser_shown(linked, browsers.shown(), app));
     }
     let turn = Turn {
         outbound,
