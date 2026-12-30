@@ -82,6 +82,7 @@ use crate::fleet::Place;
 use crate::judge;
 use crate::main_session::Linked;
 use crate::outbound::Outbound;
+use crate::topics::MAX_SEND_CHARS;
 
 /// The kind of message that carries a sub-session's result to the PC running the main session.
 pub(crate) const RETURNED: &str = "sub_session_returned";
@@ -1435,12 +1436,18 @@ async fn say_to_job(handoff: &Handoff, input: &TellInput) -> Result<String, Stri
     if job.is_empty() || words.is_empty() {
         return Err(String::from("job and message must not be empty"));
     }
+    if words.chars().count() > MAX_SEND_CHARS {
+        return Err(format!(
+            "message must be at most {MAX_SEND_CHARS} characters"
+        ));
+    }
     match handoff.tell(job, words).await {
         Ok(Told::Now) => Ok(format!(
             "Job `{job}` got it and reads it once the tool it runs now ends."
         )),
         Ok(Told::AfterAnswer) => Ok(format!(
-            "Job `{job}` waits for the owner's answer to a card now, and gets it right after that."
+            "Job `{job}` waits for the owner's answer to a card now, and is handed it right after \
+             that, unless it ends first."
         )),
         Err(NotTold::NoJob(NoJob::Ended)) => Err(format!(
             "job `{job}` already ended, so it did not get this. Once its result is here, continue \

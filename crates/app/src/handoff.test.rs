@@ -666,7 +666,7 @@ fn running_job(id: &str, runner: Arc<dyn SubSessionRunner>) -> RunningJobs {
 async fn say_to_job_tells_only_words_the_agent_took_as_told() {
     for (answer, told) in [
         (Some(Ok(Told::Now)), Ok("got it")),
-        (Some(Ok(Told::AfterAnswer)), Ok("right after that")),
+        (Some(Ok(Told::AfterAnswer)), Ok("unless it ends first")),
         (Some(Err(Untold::Cannot)), Err("stop_job")),
         (Some(Err(Untold::Refused)), Err("turned this down")),
         (Some(Err(Untold::Ended)), Err("already ended")),
@@ -710,6 +710,7 @@ async fn say_to_job_fails_for_a_job_that_is_none_or_ended_and_for_no_words() {
         ("job-2", "Leave a.txt.", "no job"),
         (" ", "Leave a.txt.", "must not be empty"),
         ("job-1", " ", "must not be empty"),
+        ("job-1", &"a".repeat(MAX_SEND_CHARS + 1), "at most 8000"),
     ] {
         let said = tools.run(tell_call(job, words)).await;
         assert!(

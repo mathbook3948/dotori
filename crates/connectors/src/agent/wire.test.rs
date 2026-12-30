@@ -370,7 +370,14 @@ fn takes(protocol: Protocol, message: &Value, took: bool) -> Vec<Value> {
         Protocol::Pi => vec![json!({
             "id": message["id"], "type": "response", "command": "steer", "success": took,
         })],
-        Protocol::Claude | Protocol::Acp => Vec::new(),
+        Protocol::Claude => ["queued", "started"]
+            .map(|state| {
+                json!({
+                    "type": "command_lifecycle", "command_uuid": message["uuid"], "state": state,
+                })
+            })
+            .to_vec(),
+        Protocol::Acp => Vec::new(),
     }
 }
 

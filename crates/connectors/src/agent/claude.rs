@@ -2,7 +2,7 @@
 //! `claude --print`, answers the requests it sends back on the same channel, and takes the
 //! answer from its result.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use dotori_core::sub_session::Telling;
@@ -132,7 +132,7 @@ impl Session {
 #[derive(Default)]
 struct Turn {
     tools: Tools,
-    unread: HashSet<String>,
+    unread: HashMap<String, Telling>,
     tells_queue: bool,
     said: String,
 }
@@ -163,7 +163,7 @@ impl Steer for Turn {
         .await
     }
 
-    async fn tell<L, W>(&mut self, wire: &mut Wire<L, W>, mut telling: Telling) -> Result<(), Ended>
+    async fn tell<L, W>(&mut self, wire: &mut Wire<L, W>, telling: Telling) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -171,11 +171,9 @@ impl Steer for Turn {
         let words = while_working(&telling.words);
         let message = user_message(json!([{ "type": "text", "text": words }]));
         if let Some(id) = message["uuid"].as_str() {
-            self.unread.insert(id.to_owned());
+            self.unread.insert(id.to_owned(), telling);
         }
-        wire.send(message).await?;
-        telling.answer(Ok(Told::Now));
-        Ok(())
+        wire.send(message).await
     }
 }
 
@@ -273,9 +271,13 @@ fn blocks<'a>(message: &'a Value, kind: &'static str) -> impl Iterator<Item = &'
 impl Turn {
     fn queue_moved(&mut self, message: &Value) {
         self.tells_queue = true;
-        if message.get("state").and_then(Value::as_str) != Some("queued")
-            && let Some(id) = message.get("command_uuid").and_then(Value::as_str)
-        {
+        let Some(id) = message.get("command_uuid").and_then(Value::as_str) else {
+            return;
+        };
+        if let Some(telling) = self.unread.get_mut(id) {
+            telling.answer(Ok(Told::Now));
+        }
+        if message.get("state").and_then(Value::as_str) != Some("queued") {
             self.unread.remove(id);
         }
     }

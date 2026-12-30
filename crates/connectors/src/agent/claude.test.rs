@@ -445,3 +445,30 @@ async fn words_read_within_the_turn_leave_its_result_the_last_one() {
         SubSessionOutcome::Finished(String::from("Tidied it, but left a.txt."))
     );
 }
+
+#[tokio::test]
+async fn words_claude_never_says_it_took_are_not_told() {
+    let (line, inbox) = JobLine::new();
+    let setup = Setup {
+        protocol: Protocol::Claude,
+        approver: &AllowAll,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(60),
+        inbox,
+    };
+    let mut prompted = false;
+    let answer: Answer = Box::new(move |message| {
+        if kind(message) == "user" && std::mem::replace(&mut prompted, true) {
+            return vec![finished("Tidied it all.")];
+        }
+        Vec::new()
+    });
+    let went = line.tell(String::from("Leave a.txt.")).expect("listens");
+    let (outcome, _) = fake::talk(setup, answer).await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Tidied it all."))
+    );
+    assert!(went.await.is_err());
+}
