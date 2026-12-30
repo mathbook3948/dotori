@@ -8,6 +8,7 @@ use gpui::Entity;
 use gpui::Focusable;
 use gpui::SharedString;
 use gpui::Window;
+use gpui::div;
 use gpui::prelude::*;
 
 use super::SettingsView;
@@ -102,18 +103,30 @@ struct Picker {
 }
 
 impl Picker {
+    fn among(id: &'static str, picks: Vec<Pick>, chosen: String) -> Self {
+        let shown = picks
+            .iter()
+            .find(|pick| pick.value == chosen)
+            .map_or_else(SharedString::default, |pick| pick.label.clone());
+        Self {
+            id,
+            sits: Sits::Settings,
+            shown: Awaited::Known(shown),
+            chosen,
+            picks,
+            searchable: false,
+            prefix: None,
+            input: None,
+        }
+    }
+
     fn of(id: &'static str, choices: Choices) -> Self {
         let shown = choices.shown().unwrap_or_default().to_owned();
         let picks: Vec<Pick> = choices.all.into_iter().map(Pick::from).collect();
         Self {
-            id,
-            sits: Sits::Settings,
             shown: Awaited::Known(SharedString::from(shown)),
-            chosen: choices.chosen,
             searchable: picks.len() > ROWS_SHOWN,
-            picks,
-            prefix: None,
-            input: None,
+            ..Self::among(id, picks, choices.chosen)
         }
     }
 }
@@ -245,16 +258,6 @@ impl SettingsView {
         Picker::of(EFFORT_PICKER, choices)
     }
 
-    pub(super) fn chat_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.chat_picks();
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
     fn chat_picks(&self) -> Picker {
         let mut picks = vec![Pick {
             value: String::new(),
@@ -270,35 +273,12 @@ impl SettingsView {
             .chat_kind()
             .map(|kind| String::from(kind.code()))
             .unwrap_or_default();
-        let shown = picks
-            .iter()
-            .find(|pick| pick.value == chosen)
-            .map_or_else(SharedString::default, |pick| pick.label.clone());
-        Picker {
-            id: CHAT_PICKER,
-            sits: Sits::Settings,
-            shown: shown.into(),
-            chosen,
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
+        Picker::among(CHAT_PICKER, picks, chosen)
     }
 
     fn runner_model_picks(&self, cx: &App) -> Picker {
-        let idle = Picker {
-            id: RUNNER_MODEL_PICKER,
-            sits: Sits::Settings,
-            shown: Awaited::Known(SharedString::default()),
-            chosen: String::new(),
-            picks: Vec::new(),
-            searchable: false,
-            prefix: None,
-            input: None,
-        };
         let Some(form) = self.provider_form.get() else {
-            return idle;
+            return Picker::among(RUNNER_MODEL_PICKER, Vec::new(), String::new());
         };
         let typed = form.model.read(cx).text().trim().to_owned();
         let awaited = self.form_models(cx);
@@ -320,17 +300,11 @@ impl SettingsView {
             label: SharedString::from(model.label.clone()),
             default: false,
         }));
-        let shown = runner_model_shown(awaited, &typed);
-        let searchable = picks.len() > ROWS_SHOWN;
         Picker {
-            id: RUNNER_MODEL_PICKER,
-            sits: Sits::Settings,
-            shown,
-            chosen: typed,
-            picks,
-            searchable,
-            prefix: None,
+            shown: runner_model_shown(awaited, &typed),
+            searchable: picks.len() > ROWS_SHOWN,
             input: Some(form.model.clone()),
+            ..Picker::among(RUNNER_MODEL_PICKER, picks, typed)
         }
     }
 
@@ -344,20 +318,7 @@ impl SettingsView {
             })
             .collect();
         let chosen = crate::language::chosen().code().to_owned();
-        let shown = picks
-            .iter()
-            .find(|pick| pick.value == chosen)
-            .map_or_else(SharedString::default, |pick| pick.label.clone());
-        Picker {
-            id: LANGUAGE_PICKER,
-            sits: Sits::Settings,
-            shown: shown.into(),
-            chosen,
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
+        Picker::among(LANGUAGE_PICKER, picks, chosen)
     }
 
     fn span_picks(&self) -> Picker {
@@ -369,26 +330,7 @@ impl SettingsView {
                 default: false,
             })
             .collect();
-        Picker {
-            id: SPAN_PICKER,
-            sits: Sits::Settings,
-            shown: SharedString::new_static(span_label(self.usage_span)).into(),
-            chosen: self.usage_span.name().to_owned(),
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
-    }
-
-    pub(super) fn span_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.span_picks();
-        self.picker(theme, window, cx, picker, Sits::Settings)
+        Picker::among(SPAN_PICKER, picks, self.usage_span.name().to_owned())
     }
 
     fn connector_ask_picks(chosen: Ask) -> Picker {
@@ -400,28 +342,7 @@ impl SettingsView {
                 default: false,
             })
             .collect();
-        Picker {
-            id: CONNECTOR_ASK_PICKER,
-            sits: Sits::Settings,
-            shown: SharedString::new_static(chosen.word()).into(),
-            chosen: chosen.id().to_owned(),
-            picks,
-            searchable: false,
-            prefix: None,
-            input: None,
-        }
-    }
-
-    /// Which calls to the connector whose form this is wait for the owner's approval.
-    pub(super) fn connector_ask_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-        chosen: Ask,
-    ) -> Div {
-        let picker = Self::connector_ask_picks(chosen);
-        self.picker(theme, window, cx, picker, Sits::Settings)
+        Picker::among(CONNECTOR_ASK_PICKER, picks, chosen.id().to_owned())
     }
 
     fn zone_picks(&self) -> Picker {
@@ -446,80 +367,25 @@ impl SettingsView {
             |pick| pick.label.clone(),
         );
         Picker {
-            id: ZONE_PICKER,
-            sits: Sits::Settings,
             shown: shown.into(),
-            chosen,
-            picks,
             searchable: true,
-            prefix: None,
-            input: None,
+            ..Picker::among(ZONE_PICKER, picks, chosen)
         }
     }
 
-    pub(super) fn language_picker(
+    /// The picker `id` with what is chosen in it now.
+    pub(super) fn picker(
         &self,
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.language_picks();
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
-    pub(super) fn zone_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.zone_picks();
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
-    pub(super) fn model_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
+        id: &'static str,
         sits: Sits,
     ) -> Div {
-        let picker = self.model_picks(MODEL_PICKER, cx);
-        self.picker(theme, window, cx, picker, sits)
-    }
-
-    /// The model that does the work behind the conversation.
-    pub(super) fn summary_model_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.model_picks(SUMMARY_PICKER, cx);
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
-    /// The model of the runner whose form is open: its agent's names, with the words the owner
-    /// types kept as they are.
-    pub(super) fn runner_model_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let picker = self.runner_model_picks(cx);
-        self.picker(theme, window, cx, picker, Sits::Settings)
-    }
-
-    pub(super) fn effort_picker(
-        &self,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-        sits: Sits,
-    ) -> Div {
-        let picker = self.effort_picks(cx);
-        self.picker(theme, window, cx, picker, sits)
+        match self.picks_of(id, cx) {
+            Some(picker) => self.drawn_picker(theme, window, cx, picker, sits),
+            None => div(),
+        }
     }
 
     fn picks_of(&self, id: &'static str, cx: &App) -> Option<Picker> {

@@ -15,8 +15,6 @@ fn spec(title: &str) -> SubSessionSpec {
         title: title.to_owned(),
         brief: String::from("do it"),
         folder: Some(String::from("/home/me/project")),
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     }
 }

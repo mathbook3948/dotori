@@ -20,6 +20,7 @@ use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::message::Message;
 use dotori_core::message::OwnerSaid;
@@ -214,9 +215,7 @@ impl OwnerTurn {
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, HashMap<Option<String>, TopicTurn>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        locked(&self.0)
     }
 
     fn current(&self) -> Option<Turn> {

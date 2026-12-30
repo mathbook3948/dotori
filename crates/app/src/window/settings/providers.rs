@@ -15,6 +15,10 @@ use super::SettingsView;
 use super::fields::field;
 use super::fields::field_ringed;
 use super::fields::segment;
+use super::picker::CHAT_PICKER;
+use super::picker::EFFORT_PICKER;
+use super::picker::MODEL_PICKER;
+use super::picker::SUMMARY_PICKER;
 use super::picker::Sits;
 use crate::home::Home;
 use crate::provider_status;
@@ -71,13 +75,13 @@ impl SettingsView {
         let model = form::row(
             theme,
             words.chat_model,
-            self.model_picker(theme, window, cx, Sits::Settings),
+            self.picker(theme, window, cx, MODEL_PICKER, Sits::Settings),
             served,
         );
         let summary = form::row(
             theme,
             words.summary_model,
-            self.summary_model_picker(theme, window, cx),
+            self.picker(theme, window, cx, SUMMARY_PICKER, Sits::Settings),
             [],
         );
         let address = field(theme, window, cx, words.base_url, [], &self.base_url);
@@ -116,7 +120,7 @@ impl SettingsView {
         let effort = form::row(
             theme,
             words.effort,
-            self.effort_picker(theme, window, cx, Sits::Settings),
+            self.picker(theme, window, cx, EFFORT_PICKER, Sits::Settings),
             [],
         );
         let fields = div()
@@ -133,7 +137,7 @@ impl SettingsView {
             form::row(
                 theme,
                 words.chat_by,
-                self.chat_picker(theme, window, cx),
+                self.picker(theme, window, cx, CHAT_PICKER, Sits::Settings),
                 [],
             )
         });

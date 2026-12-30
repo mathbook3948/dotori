@@ -18,6 +18,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::llm::Model;
+use dotori_core::lock::locked;
 use dotori_core::message::Address;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
@@ -215,12 +216,7 @@ impl RoutineChannel {
 
     fn check(&self, routine: Routine, due: Due, inbox: Arc<dyn Inbox>) {
         let Due { slot, late, last } = due;
-        if !self
-            .running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(routine.stem.clone())
-        {
+        if !locked(&self.running).insert(routine.stem.clone()) {
             return;
         }
         let routines = Arc::clone(&self.routines);
@@ -312,10 +308,7 @@ impl RoutineChannel {
                     }
                 }
             }
-            running
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&routine.stem);
+            locked(&running).remove(&routine.stem);
         });
     }
 }

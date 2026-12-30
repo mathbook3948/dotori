@@ -13,6 +13,7 @@ use dotori_memory::MemoryOverview;
 use jiff::Timestamp;
 
 use crate::home::Home;
+use crate::words::usage::grouped;
 
 const USAGE: &str = "usage: dotori memory [list [n] | show <id> | search <words> | status]";
 const LIST: u64 = 20;
@@ -118,16 +119,16 @@ fn status(overview: &MemoryOverview) -> String {
     let _ = writeln!(
         out,
         "facts: {} ({} still true)",
-        thousands(overview.facts),
-        thousands(overview.live_facts)
+        grouped(overview.facts),
+        grouped(overview.live_facts)
     );
     let _ = writeln!(
         out,
         "records: {} ({} not extracted)",
-        thousands(overview.records),
-        thousands(overview.unread_records)
+        grouped(overview.records),
+        grouped(overview.unread_records)
     );
-    let _ = writeln!(out, "entities: {}", thousands(overview.entities));
+    let _ = writeln!(out, "entities: {}", grouped(overview.entities));
     match overview.latest_record_at_ms {
         Some(at) => {
             let _ = writeln!(out, "latest record: {}", stamp(at));
@@ -201,18 +202,6 @@ fn stamp(at_ms: i64) -> String {
     Timestamp::from_millisecond(at_ms)
         .map(|at| at.strftime("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|_| String::from("-"))
-}
-
-fn thousands(count: u64) -> String {
-    let digits = count.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 #[cfg(test)]

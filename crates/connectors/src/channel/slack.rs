@@ -27,11 +27,11 @@ use dotori_link::room::Thread;
 use dotori_secret::Secret;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
-use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 use tokio_tungstenite::tungstenite::Message;
 
+use super::ear::Ear;
 use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::OnlyOwner;
@@ -123,7 +123,7 @@ pub struct SlackChannel {
     titles: Mutex<Kept<String, dotori_link::room::RoomName>>,
     direct: tokio::sync::Mutex<Option<String>>,
     me: tokio::sync::Mutex<Option<String>>,
-    presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
+    presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
     link: watch::Sender<Link>,
@@ -156,7 +156,7 @@ impl SlackChannel {
             titles: Mutex::new(Kept::new(ROOM_FRESH)),
             direct: tokio::sync::Mutex::new(None),
             me: tokio::sync::Mutex::new(None),
-            presses: Mutex::new(None),
+            presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
             link: watch::Sender::new(Link::Starting),
@@ -304,16 +304,14 @@ impl SlackChannel {
         let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
-        if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
-            let _ = presses.send(Press {
-                tag,
-                button,
-                posted: Posted {
-                    room: clicked.channel,
-                    message: clicked.ts,
-                },
-            });
-        }
+        self.presses.tell(Press {
+            tag,
+            button,
+            posted: Posted {
+                room: clicked.channel,
+                message: clicked.ts,
+            },
+        });
     }
 
     async fn audience(&self, room: &str, bot: &str) -> Audience {

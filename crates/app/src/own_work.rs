@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
-use std::sync::PoisonError;
 
 use dotori_connectors::tool::basic::EDIT_FILE;
 use dotori_connectors::tool::basic::READ_FILE;
@@ -19,6 +18,7 @@ use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::lock::locked;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -159,7 +159,7 @@ impl OwnWork {
     }
 
     fn held(&self) -> MutexGuard<'_, HashMap<Option<String>, (ToolCallId, usize)>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.0)
     }
 }
 

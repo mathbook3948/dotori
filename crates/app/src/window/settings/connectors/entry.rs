@@ -31,6 +31,8 @@ use super::super::fields::field_ringed;
 use super::super::fields::save_button;
 use super::super::fields::segment;
 use super::super::fields::text_button;
+use super::super::picker::CONNECTOR_ASK_PICKER;
+use super::super::picker::Sits;
 use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
@@ -151,9 +153,13 @@ impl SettingsView {
             .child(form::row_beside(
                 theme,
                 said.connector_ask,
-                div()
-                    .w(px(PICKER))
-                    .child(self.connector_ask_picker(theme, window, cx, form.ask)),
+                div().w(px(PICKER)).child(self.picker(
+                    theme,
+                    window,
+                    cx,
+                    CONNECTOR_ASK_PICKER,
+                    Sits::Settings,
+                )),
                 [],
             ))
             .children(

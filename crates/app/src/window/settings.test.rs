@@ -117,16 +117,30 @@ fn type_and_leave(
     cx.run_until_parked();
 }
 
+fn built<'a>(
+    home: &Home,
+    cx: &'a mut TestAppContext,
+) -> (Entity<SettingsView>, &'a mut VisualTestContext) {
+    let settings = Settings::load(&home.settings()).expect("loaded");
+    cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx))
+}
+
+fn opened<'a>(
+    home: &Home,
+    cx: &'a mut TestAppContext,
+) -> (Entity<SettingsView>, &'a mut VisualTestContext) {
+    let (view, cx) = built(home, cx);
+    cx.run_until_parked();
+    (view, cx)
+}
+
 #[gpui::test]
 fn picking_a_theme_and_a_look_saves_them_and_draws_with_them(cx: &mut TestAppContext) {
     let root = std::env::temp_dir().join(format!("dotori-look-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     click(cx, "theme-forest");
@@ -155,9 +169,7 @@ fn a_pasted_key_goes_into_the_vault_and_not_the_settings(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-model");
     type_and_leave(&view, cx, |view, _| view.api_key.clone(), "sk-ant-pasted");
@@ -182,9 +194,7 @@ fn a_key_typed_for_one_provider_is_not_saved_for_the_other(cx: &mut TestAppConte
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
         view.api_key
@@ -220,10 +230,7 @@ fn fill_provider(
 #[gpui::test]
 fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     assert!(
@@ -281,9 +288,7 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
 #[gpui::test]
 fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-pick", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
 
@@ -320,9 +325,7 @@ fn a_runners_model_is_picked_from_its_agents_names_or_left_as_typed(cx: &mut Tes
 #[gpui::test]
 fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-row", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = opus_and_fable);
     cx.run_until_parked();
 
@@ -368,10 +371,7 @@ fn a_runners_row_names_its_model_as_the_picker_does(cx: &mut TestAppContext) {
 #[gpui::test]
 fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-acp-presets", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     for (preset, label) in [
@@ -401,10 +401,7 @@ fn gemini_cli_and_antigravity_are_offered_and_saved_as_their_own_kinds(cx: &mut 
 #[gpui::test]
 fn a_runners_row_waits_for_its_models_name_instead_of_showing_the_value(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-waits", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -561,9 +558,7 @@ fn a_runner_model_goes_by_its_agents_name_the_default_or_as_typed() {
 #[gpui::test]
 fn a_long_runner_model_list_can_be_searched(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-search", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.read_runner_models = thirteen_models);
     cx.run_until_parked();
 
@@ -630,8 +625,7 @@ fn rest_on(cx: &mut VisualTestContext, selector: &'static str) {
 #[gpui::test]
 fn a_picker_explains_a_name_only_while_it_is_cut(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("picker-cut-names", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| {
         view.read_runner_models = a_short_and_a_long_model;
     });
@@ -679,10 +673,7 @@ fn the_row_that_adds_a_runner_lines_up_with_the_runners(cx: &mut TestAppContext)
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     let runner = cx
@@ -714,9 +705,7 @@ fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext)
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     assert!(
@@ -755,10 +744,7 @@ fn a_runner_whose_state_is_not_read_yet_shows_a_spinner(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_runner_whose_agent_lists_no_models_only_offers_the_default(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-model-none", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -799,10 +785,7 @@ fn a_signed_in_account_is_picked_for_a_runner(cx: &mut TestAppContext) {
             plan: None,
         })
         .expect("a card");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -852,10 +835,7 @@ fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) 
             plan: Some(String::from("pro")),
         })
         .expect("a card");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -884,10 +864,7 @@ fn cards_other_than_the_chosen_account_are_checked_too(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-unsaved", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
     click(cx, "provider-preset-codex");
@@ -916,10 +893,7 @@ fn a_runner_that_could_not_be_saved_says_so_after_its_form_closes(cx: &mut TestA
 #[gpui::test]
 fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-cancel", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -939,10 +913,7 @@ fn cancelling_a_new_runner_takes_it_away_at_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn two_providers_with_one_name_are_refused(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-dup", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-add");
@@ -980,9 +951,7 @@ fn the_owner_names_the_assistant_and_dresses_its_character(cx: &mut TestAppConte
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     let kept = || {
         Settings::load(&Home { root: root.clone() }.settings())
             .expect("loaded")
@@ -1035,10 +1004,7 @@ fn the_wardrobe_lists_the_parts_from_the_top_of_the_character_down(cx: &mut Test
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("a home");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "avatar");
     cx.run_until_parked();
 
@@ -1090,9 +1056,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     kept.keep(&first).expect("kept");
     kept.keep(&second).expect("kept");
     let home = Home { root: root.clone() };
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     let shown = view.read_with(cx, |view, _| view.sites.clone());
     let ids: Vec<Option<&str>> = shown.iter().map(|site| site.id.as_deref()).collect();
@@ -1842,8 +1806,7 @@ fn a_channel_token_waits_for_its_own_step(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_pages_a_channel_step_names_open_in_the_browser(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("step-links", model_here());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, cx| {
         view.section = Section::Messengers;
         view.discord_on = true;
@@ -2066,10 +2029,7 @@ fn pc_named(view: &Entity<SettingsView>, cx: &mut VisualTestContext, name: &str)
 #[gpui::test]
 fn the_pc_name_typed_in_the_pcs_card_is_saved_without_turning_on_peers(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("pc-name", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     pc_named(&view, cx, "서재");
 
@@ -2085,10 +2045,7 @@ fn the_pc_name_typed_in_the_pcs_card_is_saved_without_turning_on_peers(cx: &mut 
 #[gpui::test]
 fn an_empty_pc_name_goes_back_to_the_computer_name(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("pc-name-empty", json!({"pc": {"name": "서재"}}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     pc_named(&view, cx, "");
 
@@ -2101,9 +2058,7 @@ fn an_empty_pc_name_goes_back_to_the_computer_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("sections", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     assert_eq!(view.read_with(cx, |view, _| view.section), Section::Profile);
 
     for section in Section::ALL {
@@ -2128,10 +2083,7 @@ fn the_list_opens_one_section_at_a_time(cx: &mut TestAppContext) {
 #[gpui::test]
 fn leaving_a_field_saves_only_what_changed(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("leave", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     type_and_leave(&view, cx, |view, _| view.name.clone(), "");
     assert!(
@@ -2175,10 +2127,7 @@ fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
 ) {
     let (home, root) = onboarding_home("browser-path", json!({}));
     let browser = browser_file_in(&root.join("bin"), "chrome");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     type_and_leave(
@@ -2201,10 +2150,7 @@ fn the_browser_path_is_typed_in_general_and_an_empty_one_goes_back_to_finding(
 fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("browser-quoted", json!({}));
     let browser = browser_file_in(&root.join("Program Files"), "chrome.exe");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     type_and_leave(
@@ -2225,10 +2171,7 @@ fn a_copied_path_in_quotes_is_saved_and_shown_without_them(cx: &mut TestAppConte
 #[gpui::test]
 fn a_browser_path_that_is_no_file_is_refused_with_a_line_and_not_saved(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("browser-missing", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     for typed in [
@@ -2284,10 +2227,7 @@ fn a_mac_app_bundle_stands_for_the_program_inside_it() {
 #[gpui::test]
 fn a_channel_switched_on_waits_quietly_for_its_tokens(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("switch", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-messengers");
 
     click(cx, "telegram-switch");
@@ -2334,9 +2274,7 @@ fn a_channel_turned_away_says_why_under_its_name_and_one_off_says_nothing(cx: &m
     store
         .keep_channel_state("slack", Connected::Retrying)
         .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-messengers");
 
     assert!(cx.debug_bounds("discord-link").is_some());
@@ -2458,9 +2396,7 @@ fn typed_address(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> Str
 #[gpui::test]
 fn a_claude_address_is_saved_and_an_empty_one_goes_back_to_anthropics_own(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("claude-address", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2484,9 +2420,7 @@ fn a_claude_address_is_saved_and_an_empty_one_goes_back_to_anthropics_own(cx: &m
 #[gpui::test]
 fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("claude-address-tabs", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2519,10 +2453,7 @@ fn each_provider_keeps_its_own_address(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_claude_model_and_its_effort_are_picked_from_lists(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("claude-picks", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "model-picker");
@@ -2577,9 +2508,7 @@ fn an_openai_compatible_model_picks_and_clears_its_effort(cx: &mut TestAppContex
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2618,9 +2547,7 @@ fn openai_effort_choices_exclude_max_and_stay_isolated_across_providers(cx: &mut
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2657,10 +2584,7 @@ fn the_summary_model_is_picked_from_the_claude_models_and_haiku_is_the_default(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("summary-claude", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "summary-model-picker");
@@ -2702,9 +2626,7 @@ fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut 
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2737,9 +2659,7 @@ fn another_provider_offers_the_chat_model_as_the_default_summary_model(cx: &mut 
 #[gpui::test]
 fn a_click_outside_the_list_closes_it(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("picker-out", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "model-picker");
@@ -2765,9 +2685,7 @@ fn an_openai_compatible_server_offers_the_models_it_lists(cx: &mut TestAppContex
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2845,9 +2763,7 @@ fn a_model_the_server_does_not_list_is_typed_beside_the_ones_it_does(cx: &mut Te
 #[gpui::test]
 fn a_first_model_is_typed_on_a_server_that_lists_none(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("typed-first", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2874,8 +2790,7 @@ fn a_model_waits_for_its_name_while_the_provider_is_asked(cx: &mut TestAppContex
     Vault::without_keychain(&root)
         .set(ANTHROPIC_KEY, "sk-ant-listed", 1)
         .expect("a key");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unanswered);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2903,8 +2818,7 @@ fn a_model_the_server_named_shows_without_waiting(cx: &mut TestAppContext) {
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -2925,8 +2839,7 @@ fn a_server_that_lists_nothing_says_so(cx: &mut TestAppContext) {
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = unlisted);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -3003,9 +2916,7 @@ fn every_channel_turned_on_shows_what_it_lacks_at_once(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_claude_key_lists_the_models_it_may_use(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("claude-listed", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -3057,10 +2968,7 @@ fn only_what_the_owner_moves_moves(cx: &mut TestAppContext) {
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     assert_eq!(
@@ -3130,10 +3038,7 @@ fn a_step_of_the_onboarding_slides_in_and_its_switches_stay_still(cx: &mut TestA
 #[gpui::test]
 fn the_time_zone_is_picked_in_general_from_a_list_that_can_be_searched(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("zone", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     click(cx, "zone-picker");
@@ -3223,10 +3128,7 @@ fn enter_after_a_search_picks_the_first_time_zone_found(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("language-keys", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     click(cx, "language-picker");
@@ -3266,9 +3168,7 @@ fn the_arrow_keys_walk_a_list_that_has_no_search(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("language", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     click(cx, "language-picker");
@@ -3291,8 +3191,7 @@ fn the_language_is_picked_from_a_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn going_to_any_part_opens_its_section_with_the_part_in_view(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("go-to", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(420.)));
     cx.run_until_parked();
 
@@ -3328,8 +3227,7 @@ fn glided(cx: &mut VisualTestContext) {
 #[gpui::test]
 fn a_link_glides_down_to_its_part_from_the_top(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("glide", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(420.)));
     cx.run_until_parked();
 
@@ -3390,10 +3288,7 @@ fn keep_account(home: &Home, id: &str) {
 #[gpui::test]
 fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-edit-delete", claude_account_settings());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-0");
@@ -3448,10 +3343,7 @@ fn a_runner_can_skip_permissions_and_pi_hides_the_switch(cx: &mut TestAppContext
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3489,10 +3381,7 @@ fn a_runner_can_skip_permissions_and_pi_hides_the_switch(cx: &mut TestAppContext
 #[gpui::test]
 fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-edit-remove", claude_account_settings());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-0");
@@ -3550,10 +3439,7 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-2");
@@ -3587,10 +3473,7 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
 fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-account-remove", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3630,10 +3513,7 @@ fn removing_an_account_frees_every_runner_that_used_it(cx: &mut TestAppContext) 
 fn an_account_turned_down_in_the_modal_is_kept(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-account-keep", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3660,10 +3540,7 @@ fn an_account_turned_down_in_the_modal_is_kept(cx: &mut TestAppContext) {
 fn the_default_account_can_be_signed_in_again(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-default-again", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3686,10 +3563,7 @@ fn the_default_account_can_be_signed_in_again(cx: &mut TestAppContext) {
 fn each_account_card_keeps_one_state_and_the_chosen_one_none(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-card-states", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3721,10 +3595,7 @@ fn each_account_card_keeps_one_state_and_the_chosen_one_none(cx: &mut TestAppCon
 fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-login-undone", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
@@ -3758,10 +3629,7 @@ fn a_sign_in_that_does_not_finish_leaves_no_account_behind(cx: &mut TestAppConte
 fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-login-twice", claude_account_settings());
     keep_account(&home, "claude-1");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-sub-sessions");
     click(cx, "provider-1");
     settle(cx);
@@ -3794,10 +3662,7 @@ fn adding_an_account_while_one_is_signing_in_gives_the_unfinished_one_up(cx: &mu
 #[gpui::test]
 fn a_connector_added_in_the_settings_reaches_the_file_and_the_vault(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connectors", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
     click_at_end(&view, cx, "connector-own");
@@ -3889,10 +3754,7 @@ fn fill_connector(
 #[gpui::test]
 fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-twins", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     fill_connector(&view, cx, "a-b", "first");
     fill_connector(&view, cx, "a_b", "second");
@@ -3912,10 +3774,7 @@ fn two_names_that_share_a_variable_do_not_share_a_token(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("invite", json!({"pc": {"name": "서재"}}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
 
     click(cx, "invite");
@@ -3944,10 +3803,7 @@ fn a_link_code_is_copied_and_opens_this_pc_to_the_others(cx: &mut TestAppContext
 #[gpui::test]
 fn choosing_a_way_makes_a_new_code_and_copies_it(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("rechoose", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     click(cx, "invite");
     let first = view.read_with(cx, |view, cx| view.pcs.read(cx).shown_code());
@@ -4003,10 +3859,7 @@ fn reach_an_invite_turned_on_is_off_again_after_it_though_the_window_closed(
 #[gpui::test]
 fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("joined", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     click(cx, "invite");
     let copied = cx
@@ -4065,9 +3918,7 @@ fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {
 #[gpui::test]
 fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("search-local", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-model");
 
@@ -4085,9 +3936,7 @@ fn memory_search_shows_the_model_of_the_language_until_an_api_is_chosen(cx: &mut
 #[gpui::test]
 fn a_chosen_api_is_saved_when_its_address_and_model_are_typed(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("search-api", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "search-api");
@@ -4161,10 +4010,7 @@ fn removing_a_connector_takes_its_token_and_nothing_else(cx: &mut TestAppContext
     vault
         .set("site:https://x.example#1", "account", 1)
         .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| view.remove_connector("mine", cx));
 
@@ -4216,10 +4062,7 @@ fn removing_a_connector_with_a_login_and_a_client_secret_clears_all_three_from_t
         vault.set(name, "kept", 1).expect("kept");
     }
     vault.set("connector:other#l", "kept", 1).expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| view.remove_connector("google", cx));
 
@@ -4248,10 +4091,7 @@ fn a_connector_added_without_a_token_is_sent_none_and_leaves_the_vault_alone(
     Vault::without_keychain(&root)
         .set("GITHUB_TOKEN", "someone else's", 1)
         .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
@@ -4304,10 +4144,7 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("connector-fresh", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     written(
         &home,
         json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp", "ask": "changes"}]}),
@@ -4345,9 +4182,7 @@ fn a_connector_added_or_removed_keeps_what_the_settings_gained_since_the_window_
 #[gpui::test]
 fn a_ready_made_connector_that_can_act_for_the_owner_starts_judged(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-asks", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     let asks = |view: &Entity<SettingsView>, cx: &mut VisualTestContext, preset: Option<usize>| {
         view.update(cx, |view, cx| view.begin_connector(preset, cx));
         view.read_with(cx, |view, _| view.connector_form.get().expect("form").ask)
@@ -4399,9 +4234,7 @@ fn the_embedding_key_goes_to_the_vault_under_its_own_name(cx: &mut TestAppContex
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     assert_eq!(
         view.read_with(cx, |view, _| view.embedding.by),
@@ -4488,8 +4321,7 @@ fn the_greeting_pastes_a_code_copied_later_and_asks_an_address_only_after_no_ans
 #[gpui::test]
 fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-search", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
     click(cx, "section-connectors");
@@ -4522,9 +4354,7 @@ fn the_connector_search_stays_in_the_head_while_the_list_scrolls(cx: &mut TestAp
 #[gpui::test]
 fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("presets", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
     click(cx, "preset-github");
@@ -4544,10 +4374,7 @@ fn a_ready_made_connector_opens_with_its_address(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_ready_made_connector_that_needs_a_token_is_not_added_without_one(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-token", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
         view.begin_connector(Some(preset_named("github")), cx)
@@ -4570,9 +4397,7 @@ fn the_vector_size_is_saved_and_a_wrong_one_is_refused(cx: &mut TestAppContext) 
         "search-size",
         json!({"memory": {"embeddings": {"base_url": "http://127.0.0.1:1/v1", "model": "m"}}}),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let size = |root: &std::path::Path| {
         memory_of(root)
@@ -4619,9 +4444,7 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
 ) {
     let (home, root) = onboarding_home("prune-embedding", embedding_api());
     keep(&root, &[EMBEDDING_KEY, "NOT_NAMED_BY_ANY_SETTING"]);
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     assert_eq!(
         kept_in(&root).len(),
@@ -4651,9 +4474,7 @@ fn a_key_nothing_uses_any_more_leaves_the_vault_when_the_owner_leaves_the_settin
 #[gpui::test]
 fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("picker-empty", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     assert!(view.read_with(cx, |view, _| view.picks_connector()));
     let _ = std::fs::remove_dir_all(&root);
@@ -4662,9 +4483,7 @@ fn the_suggestions_open_by_themselves_only_until_a_connector_is_added(cx: &mut T
         "picker-hidden",
         json!({"mcp": [{"name": "by-hand", "url": "https://h.example/mcp"}]}),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     assert!(!view.read_with(cx, |view, _| view.picks_connector()));
     click(cx, "connector-new");
@@ -4697,10 +4516,7 @@ fn the_suggestions_leave_out_what_is_added_and_what_the_search_misses() {
 #[gpui::test]
 fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("reach", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
     let peers_on = || {
         Settings::load(&home.settings())
@@ -4728,9 +4544,7 @@ fn the_reach_switch_turns_peers_on_and_off_and_a_code_can_be_revoked(cx: &mut Te
 fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("prune-round-trip", embedding_api());
     keep(&root, &[EMBEDDING_KEY]);
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "search-local");
@@ -4749,10 +4563,7 @@ fn going_to_this_pc_and_back_keeps_the_embedding_key(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("reach-before", json!({"peers": {}}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
 
     click(cx, "invite");
@@ -4767,8 +4578,7 @@ fn a_code_leaves_this_pc_open_when_it_was_open_before_the_code(cx: &mut TestAppC
 fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("prune-model", json!({}));
     keep(&root, &[ANTHROPIC_KEY]);
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -4804,10 +4614,7 @@ fn the_claude_key_leaves_the_vault_when_the_model_moves_to_a_server(cx: &mut Tes
 fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("reach-failed", json!({}));
     std::fs::create_dir_all(home.pc()).expect("a folder where this PC's store goes");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
     click(cx, "section-pcs");
 
     click(cx, "invite");
@@ -4821,9 +4628,7 @@ fn a_code_that_cannot_be_made_does_not_open_this_pc(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("server-key", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -4857,9 +4662,7 @@ fn a_key_for_an_openai_compatible_server_is_kept_under_dotoris_name(cx: &mut Tes
 #[gpui::test]
 fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("openai-key", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
+    let (view, cx) = built(&home, cx);
     view.update(cx, |view, _| view.list = listed);
     cx.run_until_parked();
     click(cx, "section-model");
@@ -4896,10 +4699,7 @@ fn an_openai_key_lists_its_models_and_is_kept_under_openais_name(cx: &mut TestAp
 #[gpui::test]
 fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("providers-kept", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let typed = |view: &Entity<SettingsView>, cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| view.base_url.read(cx).text().to_owned())
@@ -4926,10 +4726,7 @@ fn each_provider_keeps_what_was_typed_for_it_while_another_is_shown(cx: &mut Tes
 #[gpui::test]
 fn the_search_tab_slides_and_opening_models_moves_nothing(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("search-motion", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (_view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (_view, cx) = opened(&home, cx);
 
     assert_eq!(
         moved_while(cx, |cx| click(cx, "section-model")),
@@ -4982,10 +4779,7 @@ fn the_local_model_is_the_one_for_the_language() {
 #[gpui::test]
 fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("capacity", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "400000");
@@ -5007,9 +4801,7 @@ fn the_owner_sets_the_context_window_and_reply_limit(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_add_connector_form_does_not_scroll_the_pane(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("form-scroll", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     click_at_end(&view, cx, "connector-own");
     for width in [880., 720.] {
@@ -5033,8 +4825,7 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("form-wide", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
+    let (view, cx) = built(&home, cx);
     cx.simulate_resize(gpui::size(px(1600.), px(900.)));
     cx.run_until_parked();
     click(cx, "section-connectors");
@@ -5091,10 +4882,7 @@ fn a_section_in_a_wide_window_sits_centered_and_keeps_its_controls_their_size(
 #[gpui::test]
 fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("capacity-unpinned", model_here());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     type_and_leave(
@@ -5121,10 +4909,7 @@ fn saving_the_model_pins_no_capacity_the_owner_did_not_type(cx: &mut TestAppCont
 #[gpui::test]
 fn an_anthropic_reply_limit_typed_as_the_default_is_not_kept(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("capacity-default", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     type_and_leave(&view, cx, |view, _| view.max_tokens.clone(), "8000");
@@ -5149,10 +4934,7 @@ fn each_provider_keeps_its_own_capacity(cx: &mut TestAppContext) {
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let shown = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| {
@@ -5208,10 +4990,7 @@ fn a_capacity_that_is_not_a_sane_whole_number_is_refused(cx: &mut TestAppContext
 #[gpui::test]
 fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("capacity-over", model_here());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "8000");
@@ -5242,10 +5021,7 @@ fn a_reply_limit_larger_than_the_context_window_is_refused(cx: &mut TestAppConte
 #[gpui::test]
 fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("capacity-others", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     type_and_leave(&view, cx, |view, _| view.context_window.clone(), "lots");
 
@@ -5272,10 +5048,7 @@ fn a_capacity_gap_does_not_stop_other_parts_from_saving(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_owner_sets_the_summary_context_window_and_invalid_input_alarms_it(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("summary-capacity", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     type_and_leave(
@@ -5354,10 +5127,7 @@ fn each_provider_keeps_its_own_summary_context_window(cx: &mut TestAppContext) {
             }
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let shown = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| {
@@ -5385,10 +5155,7 @@ fn each_provider_keeps_its_own_summary_context_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn context_window_placeholders_follow_the_chosen_models(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("summary-capacity-placeholders", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
     let placeholders = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| {
@@ -5482,10 +5249,7 @@ fn the_owner_writes_the_instructions_in_one_field_in_the_profile(cx: &mut TestAp
         "instructions",
         json!({"instructions": ["존댓말로 답해 줘"]}),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
     assert!(cx.debug_bounds("part-instructions").is_some());
     assert!(cx.debug_bounds("instruction-field").is_some());
@@ -5510,10 +5274,7 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("instruction-enter", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
 
     cx.update(|window, _| window.activate_window());
@@ -5537,10 +5298,7 @@ fn enter_starts_another_instruction_and_nothing_saves_before_the_owner_leaves(
 #[gpui::test]
 fn a_too_long_instruction_is_refused_and_its_words_stay(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("instruction-long", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
     let long = "가".repeat(crate::instructions::MAX_LENGTH + 1);
 
@@ -5566,10 +5324,7 @@ fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("instruction-leave", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
 
     view.update(cx, |view, cx| {
@@ -5585,10 +5340,7 @@ fn an_instruction_typed_but_not_left_is_kept_when_the_owner_leaves_the_window(
 #[gpui::test]
 fn instructions_changed_elsewhere_show_in_the_open_settings(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("instructions-elsewhere", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     crate::instructions::edit(&home.settings(), "", "존댓말로 답해 줘").expect("added");
     cx.executor()
@@ -5612,10 +5364,7 @@ fn instructions_changed_elsewhere_show_in_the_open_settings(cx: &mut TestAppCont
 #[gpui::test]
 fn a_change_elsewhere_does_not_replace_what_the_owner_is_writing(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("instructions-typing", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-profile");
     cx.update(|window, _| window.activate_window());
     click(cx, "instruction-field");
@@ -5674,9 +5423,7 @@ fn a_connector_that_wants_a_login_offers_one_and_waits_for_the_browser(cx: &mut 
         Relayer::McpServer,
         &[(String::from("notes"), State::NeedsLogin)],
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
     click(cx, "connector-login-notes");
@@ -5720,9 +5467,7 @@ fn a_failed_connector_says_why_and_a_connected_one_says_nothing(cx: &mut TestApp
             (String::from("files"), State::Failed(Trouble::Unreached)),
         ],
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
     assert!(
@@ -5755,10 +5500,7 @@ fn signing_in_keeps_the_credential_and_lets_the_earlier_one_go(cx: &mut TestAppC
             1,
         )
         .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     view.update(cx, |view, cx| {
         view.login_connector("notes", cx);
@@ -5828,10 +5570,7 @@ fn signing(view: &Entity<SettingsView>, cx: &mut VisualTestContext) -> bool {
 #[gpui::test]
 fn a_connector_that_takes_a_sign_in_is_kept_only_once_signed_in(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-signs-first", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     let nothing_kept = |cx: &mut VisualTestContext| {
         Settings::load(&home.settings())
@@ -5916,10 +5655,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("connector-add-client-id", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
     fill_connector(&view, cx, "notes", "");
@@ -5970,10 +5706,7 @@ fn a_new_connector_whose_server_signs_in_only_known_apps_asks_for_the_client_id(
 #[gpui::test]
 fn a_connector_with_a_token_or_a_program_is_kept_without_a_sign_in(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("connector-no-sign-in", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     fill_connector(&view, cx, "notes", "secret");
     view.update(cx, |view, cx| {
@@ -6030,10 +5763,7 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
             (String::from("google_drive"), State::Failed(Trouble::Late)),
         ],
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
     assert!(
@@ -6093,9 +5823,7 @@ fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAp
         Relayer::McpServer,
         &[(String::from("notes"), State::NeedsLogin)],
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
 
     view.update(cx, |view, cx| {
@@ -6126,9 +5854,7 @@ fn a_connectors_tile_waits_while_its_icon_is_looked_up_and_a_letter_shows_only_a
         "connector-icon-waits",
         json!({"mcp": [{"name": "plain", "url": "https://plain.example/mcp"}]}),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     fn none(_: &Path, _: &[Source]) -> bool {
         false
     }
@@ -6191,9 +5917,7 @@ fn a_connector_of_ones_own_shows_the_icon_its_server_named_then_its_sites_then_a
             )],
         )
         .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     fn icons(folder: &Path, sources: &[Source]) -> bool {
         assert_eq!(
             sources,
@@ -6243,10 +5967,7 @@ fn the_sign_in_address_is_copied_with_an_icon_that_turns_into_a_check_for_a_whil
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("connector-copy", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-connectors");
     fill_connector(&view, cx, "ownwork", "");
     view.update(cx, |view, cx| {
@@ -6305,10 +6026,7 @@ fn a_kept_connector_opens_in_its_form_and_saves_its_changes_in_place(cx: &mut Te
         Ok::<_, String>(())
     })
     .expect("saved");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
     click(cx, "connector-notes");
@@ -6393,10 +6111,7 @@ fn a_kept_connector_cannot_take_the_name_of_another(cx: &mut TestAppContext) {
         Ok::<_, String>(())
     })
     .expect("saved");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
     click(cx, "connector-notes");
@@ -6452,9 +6167,7 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         ..coupang
     })
     .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| view.read_site_icons = |_, _| false);
     click(cx, "section-vault");
     assert!(
@@ -6531,10 +6244,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         kept_ms: 0,
     })
     .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-vault");
     click(cx, "secret-todoist");
@@ -6696,10 +6406,7 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
         &[String::from("api.todoist.com")],
     )
     .expect("kept");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-vault");
     click(cx, "secret-todoist");
@@ -6751,10 +6458,7 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         Ok::<_, String>(())
     })
     .expect("saved");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     for (section, row) in [
         ("section-connectors", "connector-notes"),
@@ -6796,10 +6500,7 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
     cx: &mut TestAppContext,
 ) {
     let (home, root) = onboarding_home("providers-fold-remove", claude_account_settings());
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-sub-sessions");
     click(cx, "provider-0");
@@ -6824,10 +6525,7 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
 #[gpui::test]
 fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("login", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
     assert!(view.read_with(cx, |view, _| view.starts_at_login));
 
@@ -6844,10 +6542,7 @@ fn the_login_switch_keeps_the_choice_for_this_pc(cx: &mut TestAppContext) {
 #[gpui::test]
 fn safe_commands_run_at_once_until_the_owner_turns_the_switch_off(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("commands", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-general");
     let asks = |home: &Home| {
         Settings::load(&home.settings())
@@ -6869,10 +6564,7 @@ fn safe_commands_run_at_once_until_the_owner_turns_the_switch_off(cx: &mut TestA
 #[gpui::test]
 fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("login-elsewhere", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     PcStore::new(&home)
         .set_starts_at_login(false)
@@ -6886,9 +6578,7 @@ fn the_login_switch_shows_a_choice_made_while_the_window_was_open(cx: &mut TestA
 #[gpui::test]
 fn the_about_page_names_the_version_and_the_source(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("about", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-about");
 
@@ -6919,9 +6609,7 @@ fn newer_release(installer: bool) -> Release {
 #[gpui::test]
 fn the_about_page_offers_a_newer_version_it_finds(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("about-newer", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, installer, got| {
@@ -6965,9 +6653,7 @@ fn the_update_button_fills_as_far_as_the_download_got() {
 fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &mut TestAppContext) {
     static OPENED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
     let (home, root) = onboarding_home("about-by-hand", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Ok(Updated::ByHand(PathBuf::from("/tmp/dotori.dmg")));
@@ -6994,9 +6680,7 @@ fn an_installer_dotori_cannot_put_in_place_itself_is_opened_for_the_owner(cx: &m
 fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let (home, root) = onboarding_home("about-once", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| {
             ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -7022,9 +6706,7 @@ fn the_about_page_asks_for_a_newer_version_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("about-failed", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Err(Unfetched::Failed(String::from("offline")));
@@ -7045,9 +6727,7 @@ fn a_failed_download_offers_the_update_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("about-unverified", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(true)));
         view.install = |_, _, _, _| Err(Unfetched::Unverified);
@@ -7073,9 +6753,7 @@ fn an_installer_the_checksums_do_not_vouch_for_opens_the_page_instead(cx: &mut T
 #[gpui::test]
 fn a_release_without_this_pc_s_installer_opens_its_page(cx: &mut TestAppContext) {
     let (home, root) = onboarding_home("about-page", json!({}));
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     view.update(cx, |view, _| {
         view.ask_releases = |_| Ok(Some(newer_release(false)));
         view.install = |_, _, _, _| panic!("nothing is installed");
@@ -7124,9 +6802,7 @@ fn the_usage_section_sums_what_this_pc_counted_over_the_chosen_span(cx: &mut Tes
             tokens,
         )
         .expect("counted");
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(home, settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-usage");
     let today = view.read_with(cx, |view, _| view.usage.clone());
@@ -7201,10 +6877,7 @@ fn a_registered_coding_agent_is_picked_to_carry_the_conversation(cx: &mut TestAp
             },
         }),
     );
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
     click(cx, "section-model");
 
     click(cx, "chat-picker");
@@ -7285,10 +6958,7 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
     let vault = Vault::without_keychain(&root);
     crate::grants::allow_connector(&vault, &draft.grant_name()).expect("granted");
 
-    let settings = Settings::load(&home.settings()).expect("loaded");
-    let (view, cx) =
-        cx.add_window_view(|window, cx| SettingsView::new(home.clone(), settings, window, cx));
-    cx.run_until_parked();
+    let (view, cx) = opened(&home, cx);
 
     click(cx, "section-connectors");
     assert!(

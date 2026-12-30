@@ -98,15 +98,6 @@ pub(super) fn tokens(text: &str) -> Option<Tokens> {
     })
 }
 
-pub(super) fn cache_line(text: &str) -> Option<String> {
-    let tokens = tokens(text)?;
-    Some(format!(
-        "{PROVIDER} summary read {} of {} input tokens from the cache",
-        tokens.cache_read,
-        tokens.input + tokens.cache_read + tokens.cache_write
-    ))
-}
-
 fn choice(text: &str) -> Result<Choice, ModelError> {
     let response: Response = serde_json::from_str(text).map_err(unreadable)?;
     let Some(choice) = response.choices.into_iter().next() else {

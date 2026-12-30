@@ -182,6 +182,16 @@ pub enum Action {
     Delegate(SubSessionSpec),
 }
 
+impl Action {
+    /// The tool call this is, if it is one.
+    pub fn tool_call(&self) -> Option<&ToolCall> {
+        match self {
+            Self::UseTool(call) => Some(call),
+            _ => None,
+        }
+    }
+}
+
 impl Entry {
     /// Whether `other` is this same entry as a record loaded it. A heard message is told by its
     /// channel and id, because the record may keep a different time for it. A reply is told by

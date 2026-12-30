@@ -25,6 +25,7 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
 use dotori_core::message::Place;
@@ -492,10 +493,7 @@ struct Pushed(mpsc::UnboundedSender<Incoming>, Book);
 
 impl Inbox for Pushed {
     fn push(&self, incoming: Incoming) -> BoxFuture<'_, Result<(), InboxClosedError>> {
-        self.1
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(incoming.clone());
+        locked(&self.1).push(incoming.clone());
         let sent = self.0.send(incoming).map_err(|_| InboxClosedError);
         Box::pin(async { sent })
     }
@@ -505,10 +503,7 @@ struct Kept(Book);
 
 impl RunRecord for Kept {
     fn last_run<'a>(&'a self, place: &'a str) -> BoxFuture<'a, Option<String>> {
-        let found = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let found = locked(&self.0)
             .iter()
             .rev()
             .find(|run| run.place.as_str() == place)
@@ -517,10 +512,7 @@ impl RunRecord for Kept {
     }
 
     fn ran<'a>(&'a self, place: &'a str, id: &'a str) -> BoxFuture<'a, bool> {
-        let found = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let found = locked(&self.0)
             .iter()
             .any(|run| run.place.as_str() == place && run.id.as_str() == id);
         Box::pin(async move { found })
@@ -622,12 +614,7 @@ struct Price(Mutex<Vec<&'static str>>);
 
 impl Web for Price {
     fn send(&self, _request: WebRequest) -> WebFuture<'_> {
-        let body = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop()
-            .unwrap_or("");
+        let body = locked(&self.0).pop().unwrap_or("");
         Box::pin(async move {
             Ok(WebAnswer {
                 status: 200,
@@ -723,13 +710,7 @@ impl Desk {
     async fn look(&self) {
         self.channel.look(&self.inbox).await.expect("looked");
         for _ in 0..500 {
-            if self
-                .channel
-                .running
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .is_empty()
-            {
+            if locked(&self.channel.running).is_empty() {
                 return;
             }
             time::sleep(Duration::from_millis(10)).await;
@@ -1670,11 +1651,7 @@ impl CheckTools for Mailbox {
     }
 
     fn call(&self, _name: &str, _arguments: Value) -> dotori_mcp::routine::ToolFuture<'_> {
-        let text = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
+        let text = locked(&self.0).clone();
         Box::pin(async move {
             Ok(dotori_mcp::routine::CheckAnswer {
                 text,
@@ -1692,10 +1669,7 @@ impl Model for Looker {
     }
 
     fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-        self.1
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(request);
+        locked(&self.1).push(request);
         let answer = self.0.to_string();
         Box::pin(async move { Ok(answer) })
     }
@@ -1703,10 +1677,7 @@ impl Model for Looker {
 
 impl Looker {
     fn asked(&self) -> Vec<TaskRequest> {
-        self.1
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.1).clone()
     }
 }
 
@@ -1742,10 +1713,7 @@ impl Waiting {
     }
 
     fn arrives(&self, text: &str) {
-        *self
-            .mail
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = String::from(text);
+        *locked(&self.mail) = String::from(text);
     }
 
     async fn look(&mut self) -> Option<String> {

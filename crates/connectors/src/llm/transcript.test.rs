@@ -1229,9 +1229,6 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
             spec: SubSessionSpec {
                 title: String::from("Check"),
                 brief: String::from("look"),
-                folder: None,
-                provider: None,
-                pc: None,
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Finished(String::from("All good.")),
@@ -1296,9 +1293,6 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
             spec: SubSessionSpec {
                 title: String::from("Check"),
                 brief: String::new(),
-                folder: None,
-                provider: None,
-                pc: None,
                 ..SubSessionSpec::default()
             },
             outcome: SubSessionOutcome::Failed(long.clone()),
@@ -1332,9 +1326,6 @@ fn a_summary_input_clips_what_dotori_could_not_run_or_start() {
         Entry::Refused(Action::Delegate(SubSessionSpec {
             title: String::from("Check"),
             brief: long,
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })),
     ];

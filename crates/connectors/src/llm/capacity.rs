@@ -78,6 +78,33 @@ impl Capacity {
         }
     }
 
+    /// Posts what `write` builds for the room left beside `reply_tokens`, and posts it again at
+    /// a smaller window while the provider says it does not fit.
+    pub(crate) async fn post_sized<F>(
+        &self,
+        reply_tokens: u32,
+        write: impl Fn(Room) -> Result<String, ModelError>,
+        post: impl Fn(String) -> F,
+    ) -> Result<String, ModelError>
+    where
+        F: Future<Output = Result<String, ModelError>>,
+    {
+        let mut resizing = self.resizing();
+        let mut body = write(self.room(reply_tokens))?;
+        loop {
+            match post(body.clone()).await {
+                Err(error) => {
+                    let rebuilt = || write(self.room(reply_tokens));
+                    match resizing.smaller(&error, &body, rebuilt) {
+                        Some(smaller) => body = smaller,
+                        None => return Err(error),
+                    }
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     /// Keeps the window at or under `tokens`, the most the provider says the model takes.
     pub(crate) fn hold(&self, tokens: u32) {
         if tokens == 0 {

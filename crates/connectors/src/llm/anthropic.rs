@@ -35,6 +35,7 @@ use crate::llm::http::Retry;
 use crate::llm::reply;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
+use crate::llm::reply::cache_line;
 use crate::llm::transcript;
 use crate::llm::transcript::Part;
 use crate::llm::transcript::Turn;
@@ -145,9 +146,9 @@ impl Anthropic {
             })
             .await?;
         if request.branch.is_some()
-            && let Some(line) = cache_line(&answer)
+            && let Some(tokens) = tokens(&answer)
         {
-            eprintln!("dotori: {line}");
+            eprintln!("dotori: {}", cache_line(PROVIDER, &tokens));
         }
         parse_summary(&answer)
     }
@@ -166,21 +167,13 @@ impl Anthropic {
         work: Work,
         write: impl Fn(Room) -> Result<String, ModelError>,
     ) -> Result<String, ModelError> {
-        let mut resizing = self.capacity.resizing();
-        let mut body = write(self.room())?;
-        loop {
-            match self.post(work, body.clone()).await {
-                Err(error) => match resizing.smaller(&error, &body, || write(self.room())) {
-                    Some(smaller) => body = smaller,
-                    None => return Err(error),
-                },
-                answer => return answer,
-            }
-        }
+        self.capacity
+            .post_sized(self.reply_tokens(), write, |body| self.post(work, body))
+            .await
     }
 
-    fn room(&self) -> Room {
-        self.capacity.room(self.config.max_tokens)
+    fn reply_tokens(&self) -> u32 {
+        self.config.max_tokens
     }
 
     async fn post(&self, work: Work, body: String) -> Result<String, ModelError> {
@@ -218,7 +211,7 @@ impl Model for Anthropic {
     }
 
     fn room(&self) -> Room {
-        Anthropic::room(self)
+        self.capacity.room(self.reply_tokens())
     }
 
     fn measure(&self) -> BoxFuture<'_, ()> {
@@ -522,15 +515,6 @@ fn tokens(text: &str) -> Option<Tokens> {
         cache_write: usage.cache_creation_input_tokens,
         output: usage.output_tokens,
     })
-}
-
-fn cache_line(text: &str) -> Option<String> {
-    let tokens = tokens(text)?;
-    Some(format!(
-        "{PROVIDER} summary read {} of {} input tokens from the cache",
-        tokens.cache_read,
-        tokens.input + tokens.cache_read + tokens.cache_write
-    ))
 }
 
 #[derive(Deserialize)]

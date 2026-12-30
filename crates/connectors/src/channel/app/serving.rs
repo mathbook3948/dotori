@@ -13,6 +13,7 @@ use std::time::SystemTime;
 
 use dotori_core::channel::Inbox;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use serde_json::Value;
@@ -260,18 +261,12 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     let door = if on_this_pc {
         None
     } else {
-        hub.screen
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&hub.screen).clone()
     };
     let keeping = if on_this_pc {
         None
     } else {
-        hub.keeping
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&hub.keeping).clone()
     };
     let mut screen: Option<Watch> = None;
     let mut quitting = hub.quitting.subscribe();
@@ -444,9 +439,9 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
     };
     let receiving = async {
         let mut parts = kept::OpenParts::new(own_out.clone());
-        let mut skills = kept::OpenSkills::new(own_out.clone());
-        let mut vault = kept::OpenVault::new(own_out.clone());
-        let mut connectors = kept::OpenConnectors::new(own_out.clone());
+        let mut skills = kept::OpenSites::skills(own_out.clone());
+        let mut vault = kept::OpenSites::vault(own_out.clone());
+        let mut connectors = kept::OpenSites::connectors(own_out.clone());
         let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named, topic) = match said {
@@ -897,10 +892,7 @@ impl Watching {
 
     fn set_watched(&self, watched: bool, _topic: Option<String>) {
         let current = {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = locked(&self.state);
             state.0 = watched;
             state.1.clone()
         };
@@ -909,10 +901,7 @@ impl Watching {
 
     fn set_topic(&self, topic: Option<String>) {
         let watched = {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = locked(&self.state);
             state.1 = topic.clone();
             state.0
         };

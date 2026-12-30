@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use dotori_core::lock::locked;
 use serde_json::Value as Json;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -229,10 +230,7 @@ impl<'a> TlsPool<'a> {
             writer: tokio::sync::Mutex::new(write_half),
             closed: AtomicBool::new(false),
         });
-        let mut conns = self
-            .conns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut conns = locked(&self.conns);
         let id = conns.len();
         conns.push(Some(conn));
         Ok(Value::Number(id as f64))
@@ -374,10 +372,7 @@ impl<'a> TlsPool<'a> {
 
     pub(crate) fn close(&self, args: &[Value]) -> Result<Value, String> {
         let id = conn_id(args)?;
-        let mut conns = self
-            .conns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut conns = locked(&self.conns);
         let slot = conns
             .get_mut(id)
             .ok_or_else(|| String::from("not a TLS connection of this run"))?;
@@ -389,10 +384,7 @@ impl<'a> TlsPool<'a> {
 
     fn conn(&self, args: &[Value]) -> Result<Arc<TlsConn>, String> {
         let id = conn_id(args)?;
-        let conns = self
-            .conns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let conns = locked(&self.conns);
         conns
             .get(id)
             .and_then(Option::as_ref)

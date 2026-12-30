@@ -19,6 +19,7 @@ use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::sub_session::Approver;
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_core::BoxFuture;
+use dotori_core::lock::locked;
 use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Map;
 use serde_json::Value;
@@ -96,7 +97,7 @@ impl Permits {
                 true
             }
             Some(DROP) => {
-                let shown = lock(&self.shown)
+                let shown = locked(&self.shown)
                     .open
                     .remove(&(heard.public_key.clone(), id));
                 if let Some(shown) = shown {
@@ -116,7 +117,7 @@ impl Permits {
         let hub = bound.linked.as_ref().map(|linked| Arc::clone(&linked.hub));
         let shown = Arc::clone(&self.shown);
         let key = (pc, id);
-        let mut held = lock(&self.shown);
+        let mut held = locked(&self.shown);
         if let Some((_, ok)) = held.answered.iter().find(|(answered, _)| *answered == key) {
             if let Some(hub) = &hub {
                 hub.send(&key.0, json!({ "kind": ANSWER, "id": key.1, "ok": ok }));
@@ -132,7 +133,7 @@ impl Permits {
             async move {
                 let ok = asking.answered(None, SUB_SESSION_ASK, input).await;
                 {
-                    let mut shown = lock(&shown);
+                    let mut shown = locked(&shown);
                     shown.open.remove(&key);
                     if let Some(ok) = ok {
                         if shown.answered.len() == ANSWERS_KEPT {
@@ -190,7 +191,7 @@ impl Permits {
     }
 
     fn lock_sent(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Waiting>> {
-        lock(&self.sent)
+        locked(&self.sent)
     }
 }
 
@@ -199,12 +200,6 @@ impl Approver for Permits {
         let spec = spec.clone();
         Box::pin(async move { self.ask(&spec, ask).await })
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 struct Sent<'a> {

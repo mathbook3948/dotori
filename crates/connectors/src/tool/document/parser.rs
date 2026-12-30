@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::lock::locked;
 use dotori_document::Answer;
 use dotori_document::Format;
 
@@ -188,7 +189,5 @@ impl Drop for Session {
 }
 
 fn lock(child: &Mutex<Option<Child>>) -> std::sync::MutexGuard<'_, Option<Child>> {
-    child
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    locked(child)
 }

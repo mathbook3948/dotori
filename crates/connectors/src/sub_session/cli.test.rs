@@ -66,9 +66,6 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
     let spec = |title: &str| SubSessionSpec {
         title: String::from(title),
         brief: String::from("Do it."),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     };
     let done = runner.run(spec("hi")).await.outcome;
@@ -118,8 +115,6 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         title: String::from("t"),
         brief: String::from("b"),
         folder: at.map(|at| at.display().to_string()),
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     };
 
@@ -188,9 +183,6 @@ async fn a_stuck_agent_ends_with_everything_it_started() {
         .run(SubSessionSpec {
             title: String::from("slow"),
             brief: String::from("Wait."),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })
         .await
@@ -240,9 +232,6 @@ async fn pi_gives_its_last_text() {
             .run(SubSessionSpec {
                 title: String::from("t"),
                 brief: String::from("b"),
-                folder: None,
-                provider: None,
-                pc: None,
                 ..SubSessionSpec::default()
             })
             .await
@@ -305,9 +294,6 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         .run(SubSessionSpec {
             title: String::from("t"),
             brief: String::from("b"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })
         .await
@@ -382,9 +368,6 @@ async fn codex_runs_one_thread_over_its_app_server() {
         .run(SubSessionSpec {
             title: String::from("t"),
             brief: String::from("b"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })
         .await
@@ -441,9 +424,6 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
         .run(SubSessionSpec {
             title: String::from("t"),
             brief: String::from("b"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })
         .await
@@ -508,9 +488,6 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         .run(SubSessionSpec {
             title: String::from("t"),
             brief: String::from("b"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })
         .await

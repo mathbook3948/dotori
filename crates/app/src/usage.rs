@@ -19,6 +19,7 @@ use dotori_core::clock::now_ms;
 use dotori_core::llm::Meter;
 use dotori_core::llm::Tokens;
 use dotori_core::llm::Work;
+use dotori_core::lock::locked;
 use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
@@ -97,10 +98,7 @@ impl Usage {
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let mut held = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = locked(&self.connection);
         if held.is_none() {
             let opened = versioned::open(&self.path, "", SCHEMA, UPGRADES)?;
             let counter = getrandom::u64()

@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::EntityCard;
@@ -23,7 +24,6 @@ use super::Named;
 use super::Narrowed;
 use super::TRIES_ALONE;
 use super::entities_schema;
-use super::held;
 use super::ids_schema;
 use super::known_entities;
 use super::new_entity;
@@ -72,7 +72,7 @@ impl Extraction {
             self.relinked.store(true, Ordering::SeqCst);
             return Ok(false);
         };
-        let narrowed = held(&self.relink_narrowed)
+        let narrowed = locked(&self.relink_narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         old.truncate(narrowed.as_ref().map_or(old.len(), |it| it.most));
@@ -83,7 +83,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(old.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *held(&self.relink_narrowed) = Some(Narrowed {
+                    *locked(&self.relink_narrowed) = Some(Narrowed {
                         first,
                         most: (old.len() / 2).max(1),
                         failed_alone,
@@ -96,7 +96,7 @@ impl Extraction {
         };
         let read = old.into_iter().map(|old| old.fact.id).collect();
         self.memory.link_facts(ROUND, read, linked).await?;
-        *held(&self.relink_narrowed) = None;
+        *locked(&self.relink_narrowed) = None;
         Ok(true)
     }
 

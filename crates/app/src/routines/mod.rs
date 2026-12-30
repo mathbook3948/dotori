@@ -43,6 +43,7 @@ pub(crate) use crate::routines::file::Deliver;
 pub(crate) use crate::routines::file::Meta;
 use dotori_connectors::versioned;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use state::keep_in_step;
 
 pub(crate) use channel::KnownRuns;
@@ -254,10 +255,7 @@ impl Routines {
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let mut held = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = locked(&self.connection);
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
         }

@@ -27,9 +27,6 @@ fn spec() -> SubSessionSpec {
     SubSessionSpec {
         title: String::from("Tidy the downloads"),
         brief: String::from("Tidy."),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     }
 }
@@ -188,7 +185,7 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
     };
 
     asking.let_go().await;
-    while lock(&permits.shown)
+    while locked(&permits.shown)
         .open
         .contains_key(&(String::from("laptop"), 9))
     {
@@ -233,7 +230,7 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
             face: Some(dotori_link::window::RanFace::default()),
         }
     );
-    while lock(&permits.shown).answered.is_empty() {
+    while locked(&permits.shown).answered.is_empty() {
         tokio::task::yield_now().await;
     }
 
@@ -241,7 +238,7 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
     tokio::task::yield_now().await;
 
     assert!(published.try_recv().is_err(), "no second card");
-    assert!(lock(&permits.shown).open.is_empty());
+    assert!(locked(&permits.shown).open.is_empty());
 }
 
 #[tokio::test]
@@ -340,7 +337,7 @@ async fn another_pc_keeps_only_so_many_cards_open() {
         };
         assert!(permits.hear(&heard));
     }
-    assert_eq!(lock(&permits.shown).open.len(), OPEN_PER_PC);
+    assert_eq!(locked(&permits.shown).open.len(), OPEN_PER_PC);
 }
 
 #[test]

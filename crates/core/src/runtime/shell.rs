@@ -29,6 +29,7 @@ use crate::id::ChannelId;
 use crate::llm::Model;
 use crate::llm::ModelError;
 use crate::llm::ModelRequest;
+use crate::lock::locked;
 use crate::message::Content;
 use crate::message::Place;
 use crate::record::Record;
@@ -276,10 +277,7 @@ impl Shell {
         while let Some(event) = self.rx.recv().await {
             self.take_last(&mut state, event);
         }
-        self.acks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+        locked(&self.acks).clear();
         self.record_new(&mut state);
         drop(self.shows);
         drop(self.records);
@@ -528,10 +526,7 @@ impl Shell {
     }
 
     fn waiting(&self, ack: u64) -> Option<Waiting> {
-        self.acks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&ack)
+        locked(&self.acks).remove(&ack)
     }
 
     fn deliver(&mut self, to: ChannelId, delivery: Delivery) {

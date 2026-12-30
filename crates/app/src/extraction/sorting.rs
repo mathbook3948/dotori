@@ -2,6 +2,7 @@
 //! screens list them by. Every fact is sorted once, also those kept before there were parts.
 
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::Area;
@@ -9,14 +10,11 @@ use dotori_memory::FoundFact;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::instructions::escape;
-use crate::instructions::one_line;
-
 use super::Extraction;
 use super::Missed;
 use super::Narrowed;
 use super::TRIES_ALONE;
-use super::held;
+use super::facts_input;
 
 pub(crate) const TOOL: &str = "add_areas";
 const AT_ONCE: u64 = 30;
@@ -56,7 +54,7 @@ impl Extraction {
         let Some(first) = waiting.first().map(|fact| fact.id.clone()) else {
             return Ok(false);
         };
-        let narrowed = held(&self.sort_narrowed)
+        let narrowed = locked(&self.sort_narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         waiting.truncate(narrowed.as_ref().map_or(waiting.len(), |it| it.most));
@@ -67,7 +65,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(waiting.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *held(&self.sort_narrowed) = Some(Narrowed {
+                    *locked(&self.sort_narrowed) = Some(Narrowed {
                         first,
                         most: (waiting.len() / 2).max(1),
                         failed_alone,
@@ -82,7 +80,7 @@ impl Extraction {
             }
         };
         self.memory.sort_facts(sorted).await?;
-        *held(&self.sort_narrowed) = None;
+        *locked(&self.sort_narrowed) = None;
         Ok(true)
     }
 
@@ -91,26 +89,12 @@ impl Extraction {
             .model
             .task(TaskRequest {
                 instructions: String::from(INSTRUCTIONS),
-                input: input(waiting),
+                input: facts_input(waiting),
                 tool: spec(),
             })
             .await?;
         Ok(decide(&answer, waiting)?)
     }
-}
-
-fn input(waiting: &[FoundFact]) -> String {
-    let mut input = String::from("<facts>\n");
-    for (n, fact) in waiting.iter().enumerate() {
-        input.push_str(&format!(
-            "<fact id=\"f{}\" about=\"{}\">{}</fact>\n",
-            n + 1,
-            escape(&fact.about.join(", ")),
-            escape(&one_line(&fact.text))
-        ));
-    }
-    input.push_str("</facts>");
-    input
 }
 
 fn spec() -> ToolSpec {

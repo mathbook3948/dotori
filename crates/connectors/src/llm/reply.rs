@@ -2,6 +2,7 @@ use std::path::Path;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::llm::Tokens;
 use dotori_core::message::Content;
 use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::sub_session::SubSessionSpec;
@@ -308,6 +309,15 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             .cloned(),
     );
     tools
+}
+
+/// Says how much of a summary's input the provider read from its cache.
+pub(super) fn cache_line(provider: &str, tokens: &Tokens) -> String {
+    format!(
+        "{provider} summary read {} of {} input tokens from the cache",
+        tokens.cache_read,
+        tokens.input + tokens.cache_read + tokens.cache_write
+    )
 }
 
 #[cfg(test)]

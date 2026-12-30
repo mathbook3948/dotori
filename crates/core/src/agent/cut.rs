@@ -49,7 +49,7 @@ pub(crate) fn cut_off(conversation: &[Entry], toolbox: &dyn Toolbox) -> Vec<Entr
     let Some((reply, actions, _)) = last_reply(conversation) else {
         return Vec::new();
     };
-    let calls: Vec<&ToolCall> = actions.iter().filter_map(called).collect();
+    let calls: Vec<&ToolCall> = actions.iter().filter_map(Action::tool_call).collect();
     let open: Vec<&ToolCall> = calls
         .iter()
         .copied()
@@ -127,13 +127,6 @@ pub(crate) fn owed(conversation: &[Entry], toolbox: &dyn Toolbox) -> bool {
     })
 }
 
-pub(super) fn called(action: &Action) -> Option<&ToolCall> {
-    match action {
-        Action::UseTool(call) => Some(call),
-        _ => None,
-    }
-}
-
 const CLOSED_BEFORE: &str = "stopped by a restart";
 const JOBS_CLOSED_BEFORE: [&str; 2] = [
     CLOSED_BEFORE,
@@ -164,7 +157,7 @@ fn made<'a>(conversation: &'a [Entry], call: &ToolCallId) -> Option<(usize, &'a 
         .find_map(|(index, entry)| match entry {
             Entry::Acted { actions, .. } => actions
                 .iter()
-                .filter_map(called)
+                .filter_map(Action::tool_call)
                 .find(|made| made.id == *call)
                 .map(|made| (index, made)),
             _ => None,
