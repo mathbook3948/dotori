@@ -41,6 +41,7 @@ use crate::forms::Forms;
 use crate::main_session::Linked;
 use crate::main_tools::ms;
 use crate::pc_tools::named_in;
+use crate::pc_tools::on_a_pc;
 use crate::script_connectors::file::fingerprint;
 use crate::worded::outcome::ran_face;
 
@@ -68,6 +69,10 @@ pub(super) const NOT_WRITTEN: &str = "The owner allowed this call, but it failed
 pub(super) const CHANGED: &str = "The owner allowed this call, but it failed: the connector it \
     goes to is not connected or has changed since the card was shown, so it did not run. Make the \
     call again if it is still wanted.";
+
+pub(super) const RENAMED: &str = "The owner allowed this call, but it failed: the name in `pc` no \
+    longer means the PC it meant when the card was shown, so it did not run. Make the call again \
+    with the name that PC has now if it is still wanted.";
 
 fn went_away() -> String {
     format!(
@@ -140,6 +145,8 @@ pub(crate) struct Book {
     pub(crate) main: Box<dyn Fn() -> bool + Send + Sync>,
     /// Whether the PC with this key is linked now.
     pub(crate) reached: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    /// The key of the PC with this name now.
+    pub(crate) pc_named: Box<dyn Fn(&str) -> Option<String> + Send + Sync>,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
     pub(crate) forms: Arc<Forms>,
     /// The tools that run an allowed call in the given conversation.
@@ -289,14 +296,20 @@ impl Asking {
         let book = self.book.get()?;
         asked.pc.clone_from(&book.pc);
         if asked.by == By::Tools.kept().0 {
-            asked.to = self.goes_to(&asked.call.name).await;
+            asked.to = self.goes_to(&asked.call).await;
         }
         let to = asked.to.clone();
         self.keep(topic, CardStep::Asked(asked)).await.then_some(to)
     }
 
-    pub(super) async fn goes_to(&self, tool: &str) -> Option<String> {
-        let connector = Arc::clone(&self.book.get()?.connector);
+    /// What `call` goes to now: the PC it names, or the connector of its tool.
+    pub(super) async fn goes_to(&self, call: &ToolCall) -> Option<String> {
+        let book = self.book.get()?;
+        if on_a_pc(&call.name) {
+            return named_in(call).map(|pc| (book.pc_named)(&pc).unwrap_or_default());
+        }
+        let connector = Arc::clone(&book.connector);
+        let tool = call.name.as_str();
         let name = tool.to_owned();
         let connector = tokio::task::spawn_blocking(move || connector(&name))
             .await

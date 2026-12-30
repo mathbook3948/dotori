@@ -56,6 +56,17 @@ pub(crate) fn named(linked: Option<&Linked>, pc: &str) -> Result<Place, String> 
     }
 }
 
+/// The key of the one PC of the owner's named `pc`, reached now or not.
+pub(crate) fn key_of(linked: &Linked, pc: &str) -> Option<String> {
+    let mut named = linked
+        .hub
+        .approved()
+        .into_iter()
+        .chain([linked.own.clone()])
+        .filter(|key| same_name(&linked.hub.name_of(key), pc));
+    named.next().filter(|_| named.next().is_none())
+}
+
 /// Whether the PC with `key` is reached now.
 pub(crate) fn is_reached(linked: &Linked, key: &str) -> bool {
     linked.hub.linked().iter().any(|(linked, _)| linked == key)

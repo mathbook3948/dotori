@@ -15,6 +15,8 @@ use dotori_reach::Reach;
 
 use super::*;
 
+const SOON: Duration = Duration::from_secs(2);
+
 struct Nothing;
 
 impl Toolbox for Nothing {
@@ -77,9 +79,9 @@ fn config(name: &str, listen: bool) -> HubConfig {
     }
 }
 
-async fn start(config: HubConfig, wanted: &[&str], deaf: bool) -> Pc {
+async fn start(config: HubConfig, wanted: &[&str], silent: Duration, deaf: bool) -> Pc {
     let (mut tools, folder) = tools_of(&config.name);
-    tools.silent = Duration::from_secs(2);
+    tools.silent = silent;
     let tools = Arc::new(tools);
     let (hub, mut heard) = Hub::start(config).await.expect("started");
     let own = hub.own().to_owned();
@@ -117,11 +119,16 @@ fn approve_off(keep: &dyn Keep, name: &str, key: &str) {
     .expect("approved");
 }
 
-async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
+async fn linked(
+    prefix: &str,
+    home_wants: &[&str],
+    silent: Duration,
+    office_is_deaf: bool,
+) -> (Pc, Pc) {
     let office_config = config(&format!("{prefix}-office"), true);
     let home_config = config(&format!("{prefix}-home"), false);
     approve_off(home_config.keep.as_ref(), "Attic", "ab");
-    let office = start(office_config.clone(), &[], office_is_deaf).await;
+    let office = start(office_config.clone(), &[], silent, office_is_deaf).await;
     let code = Code {
         public_key: office_config.identity.public,
         secret: office_config.keep.open_invite(now() + 600).expect("invite"),
@@ -148,7 +155,19 @@ async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
     )
     .await
     .expect("joined");
-    let home = start(home_config, &["main"], false).await;
+    let home = start(home_config, home_wants, silent, false).await;
+    time::timeout(Duration::from_secs(30), async {
+        while !places::is_reached(&home.linked, &office.linked.own) {
+            time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("linked in time");
+    (office, home)
+}
+
+async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
+    let (office, home) = linked(prefix, &["main"], SOON, office_is_deaf).await;
     let mut holder = office.linked.keeper.watch("main").expect("watched");
     let key = home.linked.own.clone();
     time::timeout(
@@ -347,10 +366,31 @@ async fn a_pc_the_main_session_left_still_hears_how_its_call_ended() {
 }
 
 #[tokio::test]
+async fn a_call_made_before_the_other_pc_knows_the_main_session_moved_is_done_once_it_does() {
+    let (office, home) = linked("moved", &[], Duration::from_secs(60), false).await;
+    let main = home.main();
+
+    let (ran, ()) = tokio::join!(
+        main.run(call(
+            WRITE_FILE,
+            json!({ "pc": "moved-office", "path": "a.txt", "content": "x" }),
+        )),
+        async {
+            time::sleep(Duration::from_millis(500)).await;
+            assert!(!office.folder.join("a.txt").exists());
+            home.linked.keeper.want("main", true);
+        }
+    );
+
+    ran.expect("done once the office PC knows");
+    assert!(office.folder.join("a.txt").exists());
+}
+
+#[tokio::test]
 async fn a_name_two_pcs_share_means_neither() {
     let config = config("shared", false);
     approve_off(config.keep.as_ref(), "Shared", "cd");
-    let pc = start(config, &["main"], false).await;
+    let pc = start(config, &["main"], SOON, false).await;
 
     let error = pc
         .main()

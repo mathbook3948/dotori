@@ -116,6 +116,7 @@ use crate::pc_tools::Placed;
 use crate::peers;
 use crate::peers::Links;
 use crate::permits::Permits;
+use crate::places;
 use crate::recall;
 use crate::recall::Recall;
 use crate::replication::Replication;
@@ -738,6 +739,10 @@ pub(crate) async fn serve(
                     .as_ref()
                     .is_some_and(|linked| linked.hub.linked().iter().any(|(key, _)| key == pc))
             })
+        },
+        pc_named: {
+            let linked = linked.clone();
+            Box::new(move |pc| places::key_of(linked.as_ref()?, pc))
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),

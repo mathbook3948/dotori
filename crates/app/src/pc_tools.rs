@@ -3,8 +3,9 @@
 //! the owner has more than one PC, a call that names none does nothing. A call for another PC
 //! goes there by a number drawn at random and is said again until that PC answers. That PC does
 //! it once however often it hears it, with its own folder, reach and sandbox, and only for the PC
-//! that runs the main session, though a PC the main session leaves still hears how the calls it
-//! made ended. What the rules say of a call is asked of the PC it works on too,
+//! that runs the main session. Another PC gets no answer to a new call, since the main session may
+//! have just moved there and its next word may come once this PC knows; it still hears how the
+//! calls it made before the main session left it ended. What the rules say of a call is asked of the PC it works on too,
 //! since only that PC can tell where a path really leads.
 
 use std::collections::HashMap;
@@ -353,15 +354,7 @@ impl PcTools {
                     .hub
                     .send(&key.0, json!({ "kind": TOOK, "id": key.1 }));
             }
-            None if linked.main_pc().as_deref() != Some(key.0.as_str()) => {
-                let refused = Answer::Failed {
-                    text: String::from(
-                        "only the PC that runs the main session may work on this PC",
-                    ),
-                    next: None,
-                };
-                linked.hub.send(&key.0, answer_of(key.1, &refused));
-            }
+            None if linked.main_pc().as_deref() != Some(key.0.as_str()) => {}
             None => {
                 linked
                     .hub
