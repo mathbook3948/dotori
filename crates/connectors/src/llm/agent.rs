@@ -350,6 +350,7 @@ impl Live {
         let ChatStart {
             arguments,
             env,
+            folder,
             files,
         } = chat_start(
             config.agent,
@@ -363,7 +364,7 @@ impl Live {
         let mut running = Launch {
             agent: config.agent,
             program: &config.program,
-            folder: &config.folder,
+            folder: &folder,
             account: config.account.as_deref(),
             sandbox: None,
             hidden_env: &config.hidden_env,
@@ -381,7 +382,7 @@ impl Live {
             agent: config.agent,
             files,
             protocol,
-            folder: config.folder.clone(),
+            folder,
             model: config.model.clone(),
             system: system.to_owned(),
             server,
@@ -440,6 +441,8 @@ impl Live {
                 agent,
                 folder: &folder,
                 mcp: None,
+                mcp_in_settings: false,
+                outbox: None,
                 model: protocol_model(agent, model.as_deref()),
                 system: (protocol == Protocol::Codex).then_some(system.as_str()),
                 only: (protocol != Protocol::Acp).then_some(&server),

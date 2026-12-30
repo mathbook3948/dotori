@@ -1,6 +1,11 @@
 //! The Agent Client Protocol, version 1: dotori is the client, and the coding agent it started
 //! answers on its standard input and output, one JSON-RPC message a line.
 
+use std::path::Component;
+use std::path::Path;
+use std::path::PathBuf;
+
+use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
@@ -24,7 +29,7 @@ use super::wire::Wire;
 const VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
 const NO_IMAGES: &str = "[A picture was here, but this agent cannot take pictures.]";
-const AUTO_MODES: [&str; 3] = ["auto", "accept-edits", "auto_edit"];
+pub(super) const AUTO_MODES: [&str; 4] = ["auto", "accept-edits", "autoEdit", "auto_edit"];
 
 #[derive(Default)]
 struct Reply {
@@ -77,6 +82,7 @@ pub(crate) struct Session {
     images: bool,
     resumable: bool,
     mcp: bool,
+    outbox: Option<PathBuf>,
     skip_permissions: bool,
 }
 
@@ -92,7 +98,7 @@ impl Session {
     {
         let mcp = opening.mcp.is_some();
         let skip_permissions = opening.skip_permissions;
-        let mut heard = Heard::new(asker, None, opening.agent, false, skip_permissions);
+        let mut heard = Heard::new(asker, None, opening.agent, false, None, skip_permissions);
         let agent = opening.agent.program();
         let started = wire
             .call(
@@ -115,7 +121,7 @@ impl Session {
             )));
         }
         let capabilities = started.get("agentCapabilities").unwrap_or(&Value::Null);
-        let servers = match opening.mcp {
+        let servers = match opening.mcp.filter(|_| !opening.mcp_in_settings) {
             Some(address) => {
                 if capabilities.pointer("/mcpCapabilities/http") != Some(&Value::Bool(true)) {
                     return Err(Ended::Failed(format!(
@@ -226,6 +232,7 @@ impl Session {
             images,
             resumable,
             mcp,
+            outbox: opening.outbox.map(Path::to_path_buf),
             skip_permissions,
         })
     }
@@ -251,6 +258,7 @@ impl Session {
             Some(self.id.clone()),
             self.agent,
             self.mcp,
+            self.outbox.as_deref(),
             self.skip_permissions,
         );
         let agent = wire.agent.clone();
@@ -297,6 +305,7 @@ struct Heard<'a> {
     replaying: bool,
     agent: CodingAgent,
     mcp: bool,
+    outbox: Option<&'a Path>,
     skip_permissions: bool,
     tools: Tools,
 }
@@ -307,6 +316,7 @@ impl<'a> Heard<'a> {
         id: Option<String>,
         agent: CodingAgent,
         mcp: bool,
+        outbox: Option<&'a Path>,
         skip_permissions: bool,
     ) -> Self {
         Self {
@@ -316,6 +326,7 @@ impl<'a> Heard<'a> {
             replaying: false,
             agent,
             mcp,
+            outbox,
             skip_permissions,
             tools: Tools::default(),
         }
@@ -369,7 +380,11 @@ impl Listener for Heard<'_> {
             .cloned()
             .unwrap_or_default();
         let call = params.get("toolCall").unwrap_or(&Value::Null);
-        let allowed = if self.skip_permissions || (self.mcp && is_dotori_mcp_call(self.agent, call))
+        let allowed = if self.skip_permissions
+            || (self.mcp && is_dotori_mcp_call(self.agent, call))
+            || self
+                .outbox
+                .is_some_and(|outbox| only_writes_in(self.agent, outbox, call))
         {
             Some(true)
         } else {
@@ -589,8 +604,56 @@ fn is_dotori_mcp_call(agent: CodingAgent, call: &Value) -> bool {
         CodingAgent::Antigravity => {
             antigravity_mcp(call).is_some_and(|(server, _, _)| server == SERVER)
         }
-        _ => false,
+        CodingAgent::OpenCode => {
+            call.get("kind").and_then(Value::as_str) == Some("other")
+                && call
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .and_then(|title| title.strip_prefix(SERVER)?.strip_prefix('_'))
+                    .is_some_and(|tool| !tool.is_empty() && !tool.contains(char::is_whitespace))
+                && call
+                    .get("locations")
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                && call
+                    .get("rawInput")
+                    .and_then(Value::as_object)
+                    .is_some_and(Map::is_empty)
+        }
+        CodingAgent::ClaudeCode | CodingAgent::Codex | CodingAgent::Pi => false,
     }
+}
+
+fn only_writes_in(agent: CodingAgent, outbox: &Path, call: &Value) -> bool {
+    let input = call.get("rawInput");
+    let asks = match call.get("kind").and_then(Value::as_str) {
+        Some("edit") => true,
+        Some("other") => {
+            agent == CodingAgent::OpenCode
+                && input.is_some_and(|input| {
+                    input.get("parentDir").is_some_and(Value::is_string)
+                        || input.get("directories").is_some_and(Value::is_array)
+                })
+        }
+        _ => false,
+    };
+    let paths = permission_ask(call).paths;
+    asks && !paths.is_empty()
+        && outbox
+            .canonicalize()
+            .is_ok_and(|outbox| paths.iter().all(|path| lands_in(&outbox, Path::new(path))))
+}
+
+fn lands_in(folder: &Path, path: &Path) -> bool {
+    let climbs = path
+        .components()
+        .any(|part| matches!(part, Component::ParentDir));
+    !climbs
+        && path
+            .ancestors()
+            .find(|there| there.symlink_metadata().is_ok())
+            .and_then(|there| there.canonicalize().ok())
+            .is_some_and(|there| there.starts_with(folder))
 }
 
 fn permission_ask(call: &Value) -> PermissionAsk {

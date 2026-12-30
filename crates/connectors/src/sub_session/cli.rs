@@ -1,7 +1,6 @@
 //! The runners that hand a sub-session to a coding agent's command line, connected to dotori's
 //! MCP server.
 
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,15 +23,16 @@ use super::working_folder;
 use crate::agent::Asker;
 use crate::agent::CodingAgent;
 use crate::agent::Job;
-use crate::agent::McpAddress;
 use crate::agent::McpServer;
 use crate::agent::Opening;
 use crate::agent::PermissionAsk;
 use crate::agent::Protocol;
 use crate::agent::launch::Launch;
+use crate::agent::launch::OPEN_CODE_CONFIG;
+use crate::agent::launch::Place;
 use crate::agent::launch::protocol_model;
 use crate::agent::launch::work_arguments;
-use crate::agent::launch::work_env;
+use crate::agent::launch::work_settings;
 use crate::sandbox::Sandbox;
 
 /// Runs each sub-session as one conversation with a coding agent over the agent's own protocol.
@@ -107,11 +107,15 @@ impl CliRunner {
             ),
             None => None,
         };
-        let folder = folder.path();
         let outbox =
             Outbox::new().map_err(|error| format!("cannot make a folder for files: {error}"))?;
+        let place = Place {
+            folder: folder.path(),
+            made: folder.made(),
+            mcp: address.as_ref(),
+        };
         let mut reply = self
-            .talk(spec, folder, address.as_ref(), protocol, &outbox, inbox)
+            .talk(spec, &place, protocol, &outbox, inbox)
             .await
             .unwrap_or_else(|error| SubSessionOutcome::Failed(error).into());
         let (work, run) = (self.private.open.clone(), spec.id.clone());
@@ -124,8 +128,7 @@ impl CliRunner {
     async fn talk(
         &self,
         spec: &SubSessionSpec,
-        folder: &Path,
-        address: Option<&McpAddress>,
+        place: &Place<'_>,
         protocol: Protocol,
         outbox: &Outbox,
         inbox: JobInbox,
@@ -141,22 +144,26 @@ impl CliRunner {
         let arguments = work_arguments(
             self.agent,
             SUB_SESSION_SYSTEM,
-            address,
+            place.mcp,
             model,
             resume,
             self.skip_permissions,
             outbox.path(),
         );
+        let given = std::env::var(OPEN_CODE_CONFIG)
+            .ok()
+            .filter(|_| !self.hidden_env.iter().any(|name| name == OPEN_CODE_CONFIG));
+        let settings = work_settings(self.agent, place, given.as_deref())?;
         let mut running = Launch {
             agent: self.agent,
             program: &self.program,
-            folder,
+            folder: place.folder,
             account: self.account.as_deref(),
             sandbox: self.sandbox.as_deref(),
             hidden_env: &self.hidden_env,
-            mcp: address,
+            mcp: place.mcp,
             arguments,
-            env: work_env(self.agent),
+            env: settings.env,
         }
         .start()
         .await?;
@@ -173,8 +180,10 @@ impl CliRunner {
         let job = Job {
             opening: Opening {
                 agent: self.agent,
-                folder,
-                mcp: address,
+                folder: place.folder,
+                mcp: place.mcp,
+                mcp_in_settings: settings.name_mcp,
+                outbox: Some(outbox.path()),
                 model: protocol_model(self.agent, model),
                 system: (protocol != Protocol::Claude).then_some(SUB_SESSION_SYSTEM),
                 only: None,

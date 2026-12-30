@@ -71,7 +71,7 @@ pub(crate) fn models(
         RunnerKind::OpenCode => open_code_models(program(agent, typed), account, hidden),
         RunnerKind::Pi => pi_models(program(agent, typed), account, hidden),
         RunnerKind::Antigravity => antigravity_models(program(agent, typed), account, hidden),
-        RunnerKind::Gemini => Vec::new(),
+        RunnerKind::Gemini => gemini_models(program(agent, typed), account, hidden),
     }
 }
 
@@ -494,6 +494,37 @@ fn antigravity_models_from(
     models
 }
 
+struct EmptyFolder(PathBuf);
+
+impl EmptyFolder {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!(
+            "dotori-gemini-models-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        private_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for EmptyFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn gemini_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
+    let Ok(folder) = EmptyFolder::new() else {
+        return Vec::new();
+    };
+    let mut command = account_command(RunnerKind::Gemini, &program, account, hidden);
+    command.arg("--acp").current_dir(&folder.0);
+    let cwd = folder.0.to_string_lossy().into_owned();
+    converse(command, move |stdin, answers, deadline| {
+        ask_acp(stdin, answers, deadline, &cwd)
+    })
+}
+
 fn ask_acp(
     stdin: &mut ChildStdin,
     answers: &mpsc::Receiver<serde_json::Value>,
@@ -555,6 +586,12 @@ fn ask_acp(
 }
 
 fn listed_acp_models(result: &serde_json::Value) -> Vec<Model> {
+    let listed = result
+        .pointer("/models/availableModels")
+        .and_then(serde_json::Value::as_array);
+    if let Some(listed) = listed {
+        return named_models(listed, "modelId");
+    }
     let Some(options) = result
         .get("configOptions")
         .and_then(serde_json::Value::as_array)
@@ -570,35 +607,34 @@ fn listed_acp_models(result: &serde_json::Value) -> Vec<Model> {
     let Some(offered) = option.get("options").and_then(serde_json::Value::as_array) else {
         return Vec::new();
     };
+    named_models(
+        offered.iter().flat_map(|entry| match entry.get("options") {
+            Some(serde_json::Value::Array(grouped)) => grouped.as_slice(),
+            _ => std::slice::from_ref(entry),
+        }),
+        "value",
+    )
+}
+
+fn named_models<'a>(rows: impl IntoIterator<Item = &'a serde_json::Value>, id: &str) -> Vec<Model> {
     let mut models: Vec<Model> = Vec::new();
-    for entry in offered {
-        let choices: Vec<&serde_json::Value> = match entry.get("options") {
-            Some(serde_json::Value::Array(grouped)) => grouped.iter().collect(),
-            _ => vec![entry],
+    for row in rows {
+        let text = |name: &str| {
+            row.get(name)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
         };
-        for choice in choices {
-            let Some(value) = choice
-                .get("value")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            else {
-                continue;
-            };
-            if models.iter().any(|kept| kept.value == value) {
-                continue;
-            }
-            let label = choice
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|label| !label.is_empty())
-                .unwrap_or(value);
-            models.push(Model {
-                value: value.to_owned(),
-                label: label.to_owned(),
-            });
+        let Some(value) = text(id) else {
+            continue;
+        };
+        if models.iter().any(|kept| kept.value == value) {
+            continue;
         }
+        models.push(Model {
+            value: value.to_owned(),
+            label: text("name").unwrap_or(value).to_owned(),
+        });
     }
     models
 }

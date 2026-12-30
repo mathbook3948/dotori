@@ -391,6 +391,58 @@ mod unix {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    fn tells_a_model(kind: RunnerKind) -> &'static str {
+        match kind {
+            RunnerKind::ClaudeCode => concat!(
+                "read -r asked\n",
+                "echo '{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",",
+                "\"response\":{\"models\":[{\"value\":\"one\"}]}}}'\n",
+            ),
+            RunnerKind::Codex => concat!(
+                "read -r init\n",
+                "echo '{\"id\":1,\"result\":{}}'\n",
+                "read -r ready\nread -r list\n",
+                "echo '{\"id\":2,\"result\":{\"data\":[{\"model\":\"one\"}]}}'\n",
+            ),
+            RunnerKind::OpenCode => "echo one\n",
+            RunnerKind::Pi => "echo 'vllm one 128K'\n",
+            RunnerKind::Gemini => concat!(
+                "[ \"$1\" = --acp ] || exit 1\n",
+                "read -r init\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1}}'\n",
+                "read -r new\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"s1\",",
+                "\"models\":{\"currentModelId\":\"one\",\"availableModels\":[",
+                "{\"modelId\":\"one\",\"name\":\"One\"}]}}}'\n",
+            ),
+            RunnerKind::Antigravity => concat!(
+                "read -r init\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1}}'\n",
+                "read -r new\n",
+                "echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"s1\",",
+                "\"configOptions\":[{\"id\":\"model\",\"category\":\"model\",",
+                "\"options\":[{\"value\":\"one\"}]}]}}'\n",
+            ),
+        }
+    }
+
+    #[test]
+    fn every_agent_lists_the_models_its_login_offers() {
+        let root = std::env::temp_dir().join(format!(
+            "dotori-every-models-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        std::fs::create_dir_all(&root).expect("made");
+        for kind in RunnerKind::ALL {
+            let agent = root.join(format!("{kind:?}"));
+            dotori_testing::program(&agent, &format!("#!/bin/sh\n{}", tells_a_model(kind)));
+            let listed = models(kind, Some(&agent), None, &[]);
+            assert_eq!(listed.len(), 1, "{kind:?}");
+            assert!(listed[0].value.ends_with("one"), "{kind:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn antigravity_returns_none_promptly_when_session_new_refuses() {
         let root =

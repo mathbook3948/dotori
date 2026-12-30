@@ -20,6 +20,7 @@ use super::Opening;
 use super::PermissionAsk;
 use super::Piece;
 use super::launch::TOKEN_VARIABLE;
+use super::launch::TOOL_WAIT;
 use super::steps;
 use super::while_working;
 use super::wire::Ended;
@@ -82,7 +83,7 @@ impl Session {
                     "version": env!("CARGO_PKG_VERSION"),
                 },
                 "capabilities": {
-                    "experimentalApi": only.is_some(),
+                    "experimentalApi": only.is_some() || opening.outbox.is_some(),
                     "requestAttestation": false,
                 },
             }),
@@ -109,9 +110,12 @@ impl Session {
                 let mut start = json!({
                     "cwd": opening.folder,
                     "approvalPolicy": approval,
-                    "approvalsReviewer": "user",
+                    "approvalsReviewer": "auto_review",
                     "sandbox": sandbox,
                 });
+                if let Some(outbox) = opening.outbox {
+                    start["runtimeWorkspaceRoots"] = json!([opening.folder, outbox]);
+                }
                 if let Some(system) = opening.system {
                     start["developerInstructions"] = json!(system);
                 }
@@ -124,7 +128,12 @@ impl Session {
         if let Some(address) = opening.mcp {
             start["config"] = json!({
                 "mcp_servers": {
-                    super::SERVER: { "url": address.url, "bearer_token_env_var": TOKEN_VARIABLE },
+                    super::SERVER: {
+                        "url": address.url,
+                        "bearer_token_env_var": TOKEN_VARIABLE,
+                        "default_tools_approval_mode": "approve",
+                        "tool_timeout_sec": TOOL_WAIT.as_secs(),
+                    },
                 },
             });
         }

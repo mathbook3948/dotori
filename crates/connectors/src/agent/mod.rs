@@ -25,6 +25,9 @@ mod claude;
 mod codex;
 #[cfg(test)]
 pub(crate) mod fake;
+#[cfg(test)]
+#[path = "parity.test.rs"]
+mod parity;
 mod pi;
 mod steps;
 mod wire;
@@ -169,6 +172,10 @@ pub(crate) struct Opening<'a> {
     pub(crate) agent: CodingAgent,
     pub(crate) folder: &'a Path,
     pub(crate) mcp: Option<&'a McpAddress>,
+    /// Whether the agent has `mcp` from its own settings, so the protocol does not name it.
+    pub(crate) mcp_in_settings: bool,
+    /// The folder for a job's result files, which the agent may write in without asking.
+    pub(crate) outbox: Option<&'a Path>,
     /// The model the protocol is told, when the command line does not name it.
     pub(crate) model: Option<&'a str>,
     /// What dotori adds to the agent's own instructions, when the command line does not carry it.

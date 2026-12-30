@@ -43,6 +43,8 @@ use crate::llm::transcript::Turn;
 
 const PROVIDER: &str = "openai";
 
+const CACHE_KEY: &str = "dotori";
+
 const CACHE: Duration = Duration::from_secs(30 * 60);
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
@@ -225,11 +227,12 @@ fn function(name: &str, description: &str, schema: &str) -> Result<Value, ModelE
     }))
 }
 
-fn shared(config: &OpenAiConfig, instructions: &str, input: Vec<Value>) -> Value {
+fn shared(config: &OpenAiConfig, instructions: &str, mut input: Vec<Value>) -> Value {
+    input.insert(0, json!({ "role": "developer", "content": instructions }));
     let mut body = json!({
         "model": config.model,
-        "instructions": instructions,
         "input": input,
+        "prompt_cache_key": CACHE_KEY,
         "store": false,
     });
     if let Some(max_tokens) = config.max_tokens {
@@ -442,17 +445,21 @@ struct Usage {
 struct InputDetails {
     #[serde(default)]
     cached_tokens: u64,
+    #[serde(default)]
+    cache_write_tokens: u64,
 }
 
 fn tokens(text: &str) -> Option<Tokens> {
     let usage = serde_json::from_str::<Counted>(text).ok()?.usage;
-    let cached = usage
-        .input_tokens_details
-        .map_or(0, |details| details.cached_tokens);
+    let (read, written) = usage.input_tokens_details.map_or((0, 0), |details| {
+        (details.cached_tokens, details.cache_write_tokens)
+    });
     Some(Tokens {
-        input: usage.input_tokens.saturating_sub(cached),
-        cache_read: cached,
-        cache_write: 0,
+        input: usage
+            .input_tokens
+            .saturating_sub(read.saturating_add(written)),
+        cache_read: read,
+        cache_write: written,
         output: usage.output_tokens,
     })
 }
