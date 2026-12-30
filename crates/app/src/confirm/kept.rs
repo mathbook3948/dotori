@@ -133,6 +133,7 @@ impl By {
 type Runs =
     Box<dyn Fn(By, Option<String>) -> BoxFuture<'static, Option<Arc<dyn Toolbox>>> + Send + Sync>;
 type Connector = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type PcNamed = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 type Words = Box<dyn Fn(ToolCall) -> BoxFuture<'static, ToolCall> + Send + Sync>;
 
 /// Where the steps of the cards are kept, and what lets a kept card wait again.
@@ -146,7 +147,7 @@ pub(crate) struct Book {
     /// Whether the PC with this key is linked now.
     pub(crate) reached: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// The key of the PC with this name now.
-    pub(crate) pc_named: Box<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    pub(crate) pc_named: PcNamed,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
     pub(crate) forms: Arc<Forms>,
     /// The tools that run an allowed call in the given conversation.
