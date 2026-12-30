@@ -7,6 +7,7 @@
 - Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
 - dotori keeps more of what is ahead at your work, such as meetings, deadlines and releases. Tidying often took them for passing details and ended them. A changed date or place replaces the old one even when it is only about work. What you change late in a long conversation also replaces what dotori knew.
+- dotori remembers a habit or limit of yours also when you say it as a request, such as not reading work messages after 11 at night.
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
