@@ -142,10 +142,10 @@ impl Memory {
     /// `round`, all in one write. Every fact merged or changed must still hold, and an older fact
     /// must not have become true after the newer one. A newer fact may end more than one. A fact
     /// the owner kept, or one that would pass before it became true, gets no end. Neither does one
-    /// that lapses when the owner's words put it or a fact it absorbed in the place of another, which would leave
-    /// nothing where memory knew something, when the owner asked to remember it or a fact it
-    /// absorbed, or when the round already ended a third of the
-    /// extracted facts it compared: a model that finds so many not worth keeping misjudges them.
+    /// that lapses when the owner's words put it or a fact it absorbed in the place of another,
+    /// which would leave nothing where memory knew something, when the owner asked to remember it
+    /// or a fact it absorbed, or when the round already ended a third of the extracted facts it
+    /// compared: a model that finds so many not worth keeping misjudges them.
     /// [`Self::end_passed_facts`] ends a fact once its time passes. A fact in `partings` ends for
     /// its parts, which hold as long as it did and are about what they name of what it was about.
     /// One that is a part itself, that the owner put back together, or whose parts lack one of

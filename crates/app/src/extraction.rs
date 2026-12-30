@@ -507,8 +507,6 @@ impl Extraction {
     }
 }
 
-/// At most `RELATED` of the facts each lookup found, the nearest of every lookup before the
-/// second of any, so a long part leaves no message without the facts it may change.
 fn nearest_of_each(each: Vec<Vec<FoundFact>>) -> Vec<FoundFact> {
     let mut known: Vec<FoundFact> = Vec::new();
     let mut each: Vec<_> = each.into_iter().map(Vec::into_iter).collect();
@@ -581,8 +579,6 @@ impl Batch {
         batch
     }
 
-    /// What the known facts are looked up with: each of the owner's messages, and the same
-    /// message led by the lines before it.
     fn lookups(&self) -> Vec<String> {
         let mut lookups = Vec::new();
         for (index, line) in self.lines.iter().enumerate() {
@@ -866,8 +862,6 @@ struct Shown<'a> {
     input: &'a str,
 }
 
-/// A fact read from the answer for the owner's message `message`. One that is not `lasting` is
-/// kept only because it changes a known fact.
 #[derive(Debug)]
 struct Kept {
     message: usize,
