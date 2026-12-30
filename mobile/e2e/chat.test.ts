@@ -35,6 +35,8 @@ import {
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
+  SAMPLE_QUOTE_ANSWERS,
+  SAMPLE_QUOTE_ASK,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
@@ -164,19 +166,15 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
 
 test("a quote is as wide as the message under it, and never too narrow to read", async () => {
   const page = await opened("light");
-  await talked(page, "내일 회의 자료랑 발표 순서를 한 번에 정리해 줄 수 있어");
-  await swipe(page, 1);
-  await say(page, "ㅇㅇ");
-  const least = await widths(saying(page, "ㅇㅇ"));
-  expect(least.quote).toBe(tokens.size["quote-least"]);
-  expect(least.bubble).toBeLessThan(least.quote);
-  for (const words of [
-    "두 번째 것부터 정리해 줘",
-    "두 번째 것부터 정리하고, 다 되면 발표 순서도 같이 보여 줘. 빠진 게 있으면 말해 줘",
-  ]) {
-    await swipe(page, 1);
-    await say(page, words);
+  await say(page, SAMPLE_QUOTE_ASK);
+  const [least = "", ...answers] = SAMPLE_QUOTE_ANSWERS;
+  await saying(page, least).waitFor();
+  const narrow = await widths(saying(page, least));
+  expect(narrow.quote).toBe(tokens.size["quote-least"]);
+  expect(narrow.bubble).toBeLessThan(narrow.quote);
+  for (const words of answers) {
     const { quote, bubble } = await widths(saying(page, words));
+    expect(quote).toBeGreaterThan(tokens.size["quote-least"]);
     expect(quote).toBeCloseTo(bubble, 0);
   }
 });

@@ -590,16 +590,10 @@ impl ChatView {
             .items_end()
             .gap_2()
             .when(!files.is_empty(), |line| {
-                let widest = widest.clone();
                 line.child(
-                    div()
-                        .max_w(relative(0.8))
-                        .on_children_prepainted(move |chips, _, _| {
-                            for chip in chips {
-                                widest.take_in(chip.size.width);
-                            }
-                        })
-                        .child(self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)),
+                    self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)
+                        .telling(&widest)
+                        .max_w(relative(0.8)),
                 )
             })
             .when(!text.trim().is_empty(), |line| {

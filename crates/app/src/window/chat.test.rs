@@ -5495,22 +5495,38 @@ fn a_quote_is_as_wide_as_the_words_or_files_under_it(cx: &mut TestAppContext) {
         Update::Connected,
         answer("응", &[]),
         answer("", &["/tmp/회의.pdf"]),
+        answer("응", &["/tmp/회의.pdf"]),
+        answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf"]),
+        answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf", "/tmp/예산.pdf"]),
         Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
     }
+    cx.simulate_resize(size(px(880.), px(1600.)));
     cx.run_until_parked();
 
-    let mut wide = |quoted: &'static str| {
-        f32::from(
-            cx.debug_bounds(quoted)
-                .expect("the quote is drawn")
-                .size
-                .width,
-        )
-    };
-    assert_eq!(wide("quoted-0"), QUOTE_LEAST);
-    assert_eq!(wide("quoted-1"), ATTACHMENT_FILE);
+    let two = 2. * ATTACHMENT_FILE + 8.;
+    for (quoted, line, width) in [
+        ("quoted-0", "body-0", QUOTE_LEAST),
+        ("quoted-1", "body-1", ATTACHMENT_FILE),
+        ("quoted-2", "body-2", ATTACHMENT_FILE),
+        ("quoted-3", "body-3", two),
+        ("quoted-4", "body-4", two),
+    ] {
+        let quote = cx.debug_bounds(quoted).expect("the quote is drawn");
+        let line = cx.debug_bounds(line).expect("the line is drawn");
+        assert_eq!(quote.size.width, px(width), "{quoted}");
+        assert_eq!(
+            quote.right(),
+            line.right(),
+            "{quoted} keeps to the end edge"
+        );
+        assert_eq!(quote.top(), line.top(), "{quoted} is above the message");
+        assert!(
+            line.left() > px(0.),
+            "the conversation stands in from the window"
+        );
+    }
 }
 
 #[gpui::test]
