@@ -18,6 +18,7 @@ use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_link::window::JobEnd;
+use dotori_link::window::JobLimit;
 use dotori_link::window::JobNow;
 use dotori_link::window::JobRan;
 use dotori_link::window::JobStep;
@@ -248,6 +249,7 @@ pub(crate) fn end(at: i64, outcome: &SubSessionOutcome) -> JobEnd {
         at,
         finished: matches!(outcome, SubSessionOutcome::Finished(_)),
         stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+        limit: JobLimit::of(outcome),
     }
 }
 

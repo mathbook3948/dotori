@@ -1,5 +1,6 @@
 import type { Job, JobEnd, JobNow, JobRan } from "../link/link";
 import { filled, words } from "../words";
+import { limitSaid } from "./days";
 
 export type Ink = "text" | "muted" | "danger";
 
@@ -38,11 +39,16 @@ function endOf(job: Job, now: JobNow | undefined): JobEnd | null {
   return job.ended;
 }
 
-function endedWord(end: JobEnd): string {
+function endedWord(end: JobEnd, at: number): string {
   if (end.finished) {
     return words.jobFinished;
   }
-  return end.stopped === true ? words.jobStopped : words.jobFailed;
+  if (end.stopped === true) {
+    return words.jobStopped;
+  }
+  return end.limit === undefined || end.limit === null
+    ? words.jobFailed
+    : limitSaid(end.limit.resets, at);
 }
 
 export function going(
@@ -54,7 +60,7 @@ export function going(
   const end = endOf(job, now);
   if (end !== null) {
     return {
-      said: endedWord(end),
+      said: endedWord(end, at),
       took: now === undefined ? null : clock(end.at - now.started),
       ink: end.finished || end.stopped === true ? "muted" : "danger",
       running: false,
@@ -95,7 +101,11 @@ export function stepsHead(now: JobNow | undefined): string {
     : `${words.jobSteps} (${filled(words.jobCount, { n: String(now.count) })})`;
 }
 
-export function timeline(job: Job, now: JobNow | undefined): readonly Row[] {
+export function timeline(
+  job: Job,
+  now: JobNow | undefined,
+  at: number,
+): readonly Row[] {
   const end = endOf(job, now);
   const started = now?.started ?? 0;
   const skipped =
@@ -125,7 +135,7 @@ export function timeline(job: Job, now: JobNow | undefined): readonly Row[] {
       : [
           {
             id: "ended",
-            said: endedWord(end),
+            said: endedWord(end, at),
             when: now === undefined ? null : clock(end.at - started),
             ink: end.finished || end.stopped === true ? "text" : "danger",
           },

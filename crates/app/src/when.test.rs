@@ -195,3 +195,22 @@ fn a_near_day_is_named_from_today_either_way() {
         "the same day a year ago is written with its year"
     );
 }
+
+#[test]
+fn a_time_to_come_is_told_by_its_day_and_clock() {
+    let now = at(2026, 12, 7, 23, 30, 0);
+    let ahead = |to| ahead(to, now, &seoul());
+    assert_eq!(
+        ahead(at(2026, 12, 7, 23, 50, 0)),
+        Some((Ahead::Today, clock(23, 50)))
+    );
+    assert_eq!(
+        ahead(at(2026, 12, 8, 0, 10, 0)),
+        Some((Ahead::Tomorrow, clock(0, 10)))
+    );
+    let later = (words().routines.short_day)(date(2026, 12, 9));
+    assert_eq!(
+        ahead(at(2026, 12, 9, 17, 0, 0)),
+        Some((Ahead::On(later), clock(17, 0)))
+    );
+}

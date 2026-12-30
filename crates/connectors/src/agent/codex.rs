@@ -28,6 +28,7 @@ use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
+use super::wire::unix_ms;
 
 static CHAT_CONFIG: LazyLock<Value> = LazyLock::new(|| {
     json!({
@@ -51,6 +52,14 @@ const TOOLS: [&str; 6] = [
     "imageGeneration",
     "imageView",
     "functionCallOutput",
+];
+
+const USED_UP: [&str; 5] = [
+    "usageLimitExceeded",
+    "apiKeySpendLimitExceeded",
+    "projectSpendLimitExceeded",
+    "organizationSpendLimitExceeded",
+    "gatewaySpendLimitExceeded",
 ];
 
 /// A thread of `codex app-server`.
@@ -213,12 +222,37 @@ impl Session {
                     .pointer("/error/message")
                     .and_then(Value::as_str)
                     .unwrap_or("no reason given");
-                Err(Ended::Failed(format!("{agent} failed: {why}")))
+                let why = format!("{agent} failed: {why}");
+                let used_up = turn
+                    .pointer("/error/codexErrorInfo")
+                    .and_then(Value::as_str)
+                    .is_some_and(|info| USED_UP.contains(&info));
+                Err(if used_up {
+                    Ended::Limited {
+                        why,
+                        resets: thread.limits.as_ref().and_then(resets),
+                    }
+                } else {
+                    Ended::Failed(why)
+                })
             }
             Some(status) => Err(Ended::Failed(format!("{agent} stopped: {status}"))),
             None => Err(Ended::Failed(format!("{agent} stopped without a reason"))),
         }
     }
+}
+
+fn resets(limits: &Value) -> Option<i64> {
+    ["primary", "secondary"]
+        .into_iter()
+        .filter_map(|window| limits.get(window))
+        .filter(|window| {
+            window["usedPercent"]
+                .as_f64()
+                .is_some_and(|used| used >= 100.)
+        })
+        .filter_map(|window| unix_ms(&window["resetsAt"]))
+        .max()
 }
 
 struct Thread<'a> {
@@ -229,6 +263,7 @@ struct Thread<'a> {
     last: Option<String>,
     answer: Option<String>,
     ended: Option<Value>,
+    limits: Option<Value>,
     tools: Tools,
     tellings: HashMap<u64, Telling>,
 }
@@ -243,6 +278,7 @@ impl<'a> Thread<'a> {
             last: None,
             answer: None,
             ended: None,
+            limits: None,
             tools: Tools::default(),
             tellings: HashMap::new(),
         }
@@ -304,6 +340,7 @@ impl Listener for Thread<'_> {
                     }
                 }
                 "turn/completed" if ours => self.ended = Some(params["turn"].clone()),
+                "account/rateLimits/updated" => self.limits = params.get("rateLimits").cloned(),
                 _ => {}
             }
             return Ok(());

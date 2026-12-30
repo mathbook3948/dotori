@@ -382,6 +382,12 @@ pub(crate) struct Chat {
     pub(crate) job_stopped: &'static str,
     pub(crate) job_stopping: &'static str,
     pub(crate) job_failed: &'static str,
+    /// The coding agent's plan had no usage left, and no time to come is known when it has some.
+    pub(crate) job_limited: &'static str,
+    pub(crate) job_limited_today: fn(&str) -> String,
+    pub(crate) job_limited_tomorrow: fn(&str) -> String,
+    /// From the day and the time.
+    pub(crate) job_limited_on: fn(&str, &str) -> String,
     pub(crate) job_stop: &'static str,
     /// The heads of all a job's steps, with how many there were, and of the brief it was handed.
     pub(crate) job_steps: &'static str,
@@ -761,6 +767,10 @@ pub(crate) const KOREAN: Chat = Chat {
     job_stopped: "중지했어요",
     job_stopping: "중지하고 있어요",
     job_failed: "완료하지 못했어요",
+    job_limited: "사용 한도에 걸렸어요",
+    job_limited_today: |clock| format!("사용 한도에 걸렸어요. {clock}에 풀려요."),
+    job_limited_tomorrow: |clock| format!("사용 한도에 걸렸어요. 내일 {clock}에 풀려요."),
+    job_limited_on: |day, clock| format!("사용 한도에 걸렸어요. {day} {clock}에 풀려요."),
     job_stop: "중지",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
@@ -1149,6 +1159,10 @@ pub(crate) const ENGLISH: Chat = Chat {
     job_stopped: "Stopped",
     job_stopping: "Stopping",
     job_failed: "Couldn't finish",
+    job_limited: "Hit the usage limit",
+    job_limited_today: |clock| format!("Hit the usage limit. It resets at {clock}."),
+    job_limited_tomorrow: |clock| format!("Hit the usage limit. It resets tomorrow at {clock}."),
+    job_limited_on: |day, clock| format!("Hit the usage limit. It resets on {day} at {clock}."),
     job_stop: "Stop",
     job_steps: "Steps",
     job_count: |count| {

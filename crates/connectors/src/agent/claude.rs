@@ -26,6 +26,7 @@ use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
+use super::wire::unix_ms;
 
 const STOP_ID: &str = "dotori-stop";
 const INIT_ID: &str = "dotori-init";
@@ -112,8 +113,10 @@ impl Session {
                     answer(wire, asker, self, &message).await?;
                 }
                 Some("command_lifecycle") => turn.queue_moved(&message),
+                Some("rate_limit_event") => turn.limit = message.get("rate_limit_info").cloned(),
                 Some("result") => {
-                    let said = result(&agent, &message, wire.stopping())?;
+                    let limit = turn.limit.as_ref();
+                    let said = result(&agent, &message, limit, wire.stopping())?;
                     if !said.is_empty() {
                         turn.said = said;
                     }
@@ -134,6 +137,7 @@ struct Turn {
     tools: Tools,
     unread: HashMap<String, Telling>,
     tells_queue: bool,
+    limit: Option<Value>,
     said: String,
 }
 
@@ -300,7 +304,19 @@ impl Turn {
     }
 }
 
-fn result(agent: &str, message: &Value, stopping: bool) -> Result<String, Ended> {
+fn used_up(message: &Value, limit: &Value) -> bool {
+    message.get("api_error_status").and_then(Value::as_u64) == Some(429)
+        && limit.get("status").and_then(Value::as_str) == Some("rejected")
+        && limit.get("rateLimitType").is_some_and(Value::is_string)
+        && limit.get("isUsingOverage").and_then(Value::as_bool) != Some(true)
+}
+
+fn result(
+    agent: &str,
+    message: &Value,
+    limit: Option<&Value>,
+    stopping: bool,
+) -> Result<String, Ended> {
     let text = message
         .get("result")
         .and_then(Value::as_str)
@@ -312,11 +328,18 @@ fn result(agent: &str, message: &Value, stopping: bool) -> Result<String, Ended>
         return Err(Ended::Stuck);
     }
     if failed || !matches!(kind, Some("success") | None) {
-        return Err(Ended::Failed(match (text, kind) {
+        let why = match (text, kind) {
             ("", Some(kind)) => format!("{agent} failed: {kind}"),
             ("", None) => format!("{agent} failed"),
             (text, _) => format!("{agent} failed: {}", tail(text)),
-        }));
+        };
+        return Err(match limit.filter(|limit| used_up(message, limit)) {
+            Some(limit) => Ended::Limited {
+                why,
+                resets: limit.get("resetsAt").and_then(unix_ms),
+            },
+            None => Ended::Failed(why),
+        });
     }
     Ok(capped(text))
 }

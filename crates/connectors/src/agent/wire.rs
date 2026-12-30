@@ -33,6 +33,12 @@ pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
 /// Why a conversation ended early.
 pub(crate) enum Ended {
     Failed(String),
+    /// The agent told that its plan had no usage left, and when it has some again, in
+    /// milliseconds since the Unix epoch, if it told that.
+    Limited {
+        why: String,
+        resets: Option<i64>,
+    },
     /// The agent said nothing for longer than it may, with no tool of its own at work.
     Stuck,
 }
@@ -41,6 +47,11 @@ impl From<String> for Ended {
     fn from(why: String) -> Self {
         Self::Failed(why)
     }
+}
+
+/// A time the agent gave in seconds since the Unix epoch, in milliseconds.
+pub(crate) fn unix_ms(seconds: &Value) -> Option<i64> {
+    seconds.as_i64()?.checked_mul(1000)
 }
 
 /// An error the agent answered a request with.

@@ -24,6 +24,7 @@ import {
   SAMPLE_JOB_RAN,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
+  SAMPLE_JOB_LIMIT_ASK,
   SAMPLE_JOB_TOLD,
   SAMPLE_JOB_STEPS,
   SAMPLE_JOB_TITLE,
@@ -909,6 +910,23 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
     .filter({ hasText: drawnAs(ko.jobFinished) })
     .waitFor({ timeout: 10_000 });
   expect((await said(page)).join("\n")).toContain(SAMPLE_JOB_BACK);
+}, 15_000);
+
+test("a job ended by a usage limit says when it lifts on its card and in its sheet", async () => {
+  const page = await opened("light");
+  const ko = wordsFor("ko");
+  await page.getByTestId("composer").fill(SAMPLE_JOB_LIMIT_ASK);
+  await page.getByTestId("send").click();
+  const card = page.getByTestId("job-said");
+  await card
+    .filter({ hasText: drawnAs(ko.jobLimited) })
+    .waitFor({ timeout: 10_000 });
+  expect(await read(card)).toMatch(/\d:\d\d에 풀려요\./);
+  await page.getByTestId("job").click();
+  await page.getByTestId("job-sheet").waitFor();
+  expect(await read(page.getByTestId("job-step-ended"))).toMatch(
+    /\d:\d\d에 풀려요\./,
+  );
 }, 15_000);
 
 test("stopping a running job from its card ends it as stopped without opening the sheet", async () => {

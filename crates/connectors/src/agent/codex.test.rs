@@ -452,3 +452,83 @@ async fn skip_permissions_starts_codex_without_approvals_or_sandbox() {
     assert_eq!(started["params"]["approvalPolicy"], "never");
     assert_eq!(started["params"]["sandbox"], "danger-full-access");
 }
+
+async fn failed_with(
+    limits: Option<Value>,
+    info: Value,
+) -> dotori_core::sub_session::SubSessionReply {
+    let answer = working(move |message| {
+        if method(message) != "turn/start" {
+            return Vec::new();
+        }
+        let limits = limits.clone().map(|limits| {
+            told(
+                "account/rateLimits/updated",
+                json!({ "rateLimits": limits }),
+            )
+        });
+        let error = json!({ "message": "No usage left", "codexErrorInfo": info });
+        limits.into_iter().chain([ended("failed", error)]).collect()
+    });
+    let setup = Setup {
+        protocol: Protocol::Codex,
+        approver: &AllowAll,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(5),
+        inbox: JobLine::new().1,
+    };
+    fake::talk_reply(setup, None, answer).await.0
+}
+
+fn window(used: u64, resets: u64) -> Value {
+    json!({ "usedPercent": used, "windowDurationMins": 300, "resetsAt": resets })
+}
+
+#[tokio::test]
+async fn a_used_up_plan_ends_as_limited_until_its_last_full_window_resets() {
+    let cases = [
+        (
+            Some(
+                json!({ "primary": window(100, 1_700_000_600), "secondary": window(40, 1_700_900_000) }),
+            ),
+            Some(1_700_000_600_000),
+        ),
+        (
+            Some(
+                json!({ "primary": window(100, 1_700_000_600), "secondary": window(100, 1_700_900_000) }),
+            ),
+            Some(1_700_900_000_000),
+        ),
+        (Some(json!({ "primary": null, "secondary": null })), None),
+        (None, None),
+    ];
+    for (limits, resets) in cases {
+        let reply = failed_with(limits, json!("usageLimitExceeded")).await;
+        assert_eq!(
+            reply.outcome,
+            SubSessionOutcome::Limited {
+                why: String::from("codex failed: No usage left"),
+                resets,
+            }
+        );
+        assert_eq!(reply.session.as_deref(), Some("t1"));
+    }
+}
+
+#[tokio::test]
+async fn a_busy_server_is_no_usage_limit_even_with_a_full_window() {
+    let full = json!({ "primary": window(100, 1_700_000_600), "secondary": null });
+    for info in [
+        Value::Null,
+        json!("serverOverloaded"),
+        json!({ "responseTooManyFailedAttempts": { "httpStatusCode": 429 } }),
+    ] {
+        let reply = failed_with(Some(full.clone()), info).await;
+        assert_eq!(
+            reply.outcome,
+            SubSessionOutcome::Failed(String::from("codex failed: No usage left"))
+        );
+        assert_eq!(reply.session, None);
+    }
+}

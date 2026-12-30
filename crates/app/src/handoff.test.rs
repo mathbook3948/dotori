@@ -2021,3 +2021,23 @@ mod linked {
         let _ = std::fs::remove_dir_all(&b.folder);
     }
 }
+
+#[test]
+fn a_usage_limit_reaches_another_pc_and_an_older_one_reads_a_failure() {
+    let job = spec("Build");
+    for resets in [Some(1_700_000_600_000), None] {
+        let reply = SubSessionReply::from(SubSessionOutcome::Limited {
+            why: String::from("used up"),
+            resets,
+        });
+        let mut sent = message(&job, &reply);
+        assert_eq!(sent["finished"], json!(false));
+        assert_eq!(heard(&sent).expect("a result").1.outcome, reply.outcome);
+
+        sent.as_object_mut().expect("an object").remove("limit");
+        assert_eq!(
+            heard(&sent).expect("a result").1.outcome,
+            SubSessionOutcome::Failed(String::from("used up"))
+        );
+    }
+}

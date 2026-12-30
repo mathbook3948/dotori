@@ -1158,6 +1158,8 @@ export const SAMPLE_NO_USAGE: UsageReport = {
 
 export const SAMPLE_JOB_ASK = "맡김 샘플";
 
+export const SAMPLE_JOB_LIMIT_ASK = "한도 샘플";
+
 export const SAMPLE_JOB_TITLE = "이번 주 날씨 정리";
 
 export const SAMPLE_JOB_BRIEF =
@@ -1180,6 +1182,11 @@ export const SAMPLE_JOB_STEPS: readonly string[] = [
 ];
 
 export const SAMPLE_JOB_BACK = "정리했어요. 목요일 오후에만 비가 와요.";
+
+export const SAMPLE_JOB_LIMITED =
+  "맡긴 작업이 사용 한도에 걸려서 멈췄어요. 한도가 풀리면 이어서 할 수 있어요.";
+
+export const SAMPLE_LIMIT_MS = 2 * 60 * 60 * 1000;
 
 export const SAMPLE_JOB_STEP_MS = 1000;
 

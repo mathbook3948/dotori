@@ -72,7 +72,11 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             ran: _,
         } => {
             let (status, text) = sub_session_result(outcome);
+            let resets = resets(outcome, zone);
             let mut attributes = vec![("title", spec.title.as_str()), ("status", status)];
+            if let Some(resets) = &resets {
+                attributes.push(("resets", resets));
+            }
             let job = spec.card_id();
             if session.is_some() && !job.is_empty() {
                 attributes.push(("job", job));
@@ -149,14 +153,25 @@ pub(super) fn sub_session_result(outcome: &SubSessionOutcome) -> (&'static str, 
         SubSessionOutcome::Finished(text) => ("finished", text),
         SubSessionOutcome::Failed(text) => ("failed", text),
         SubSessionOutcome::Stopped(text) => ("stopped", text),
+        SubSessionOutcome::Limited { why, .. } => ("usage_limit", why),
+    }
+}
+
+pub(super) fn resets(outcome: &SubSessionOutcome, zone: &TimeZone) -> Option<String> {
+    match outcome {
+        SubSessionOutcome::Limited { resets, .. } => Timestamp::from_millisecond((*resets)?)
+            .ok()
+            .map(|at| local(at, zone)),
+        _ => None,
     }
 }
 
 fn local_time(at: SystemTime, zone: &TimeZone) -> Option<String> {
-    let at = Timestamp::try_from(at).ok()?;
-    Some(
-        at.to_zoned_datetime(zone.clone())
-            .strftime("%Y-%m-%d %a %H:%M %:z")
-            .to_string(),
-    )
+    Some(local(Timestamp::try_from(at).ok()?, zone))
+}
+
+fn local(at: Timestamp, zone: &TimeZone) -> String {
+    at.to_zoned_datetime(zone.clone())
+        .strftime("%Y-%m-%d %a %H:%M %:z")
+        .to_string()
 }

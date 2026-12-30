@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Job, JobNow } from "../link/link";
 import { words } from "../words";
+import { limitSaid } from "./days";
 import { agentOf, clock, going, ranOf, stepsHead, timeline } from "./jobs";
 
 const JOB: Job = {
@@ -87,7 +88,7 @@ test("a job says its latest step while it runs, and how it ended after", () => {
 test("the steps run from handing to the end, and steps left out show as a gap", () => {
   const ended = { ...NOW, ended: { at: 70_000, finished: true } };
   expect(
-    timeline(JOB, ended).map((row) => [row.id, row.said, row.when]),
+    timeline(JOB, ended, 99_000).map((row) => [row.id, row.said, row.when]),
   ).toEqual([
     ["handed", words.jobHanded, null],
     ["started", words.jobStarted, "0:00"],
@@ -100,7 +101,7 @@ test("the steps run from handing to the end, and steps left out show as a gap", 
     ...NOW,
     ended: { at: 70_000, finished: false, stopped: true },
   };
-  expect(timeline(JOB, stopped).at(-1)).toEqual({
+  expect(timeline(JOB, stopped, 99_000).at(-1)).toEqual({
     id: "ended",
     said: words.jobStopped,
     when: "1:09",
@@ -123,4 +124,19 @@ test("a job shows what runs it now, or what its card came with", () => {
   expect(ranOf({ ...JOB, ran: kept }, { ...NOW, ran: live })).toEqual(live);
   expect(agentOf(kept)).toBe("Codex");
   expect(agentOf(live)).toBe("Claude Code (sonnet)");
+});
+
+test("a job ended by a usage limit says so on its card and in its steps", () => {
+  const limited = {
+    ...NOW,
+    ended: { at: 11_000, finished: false, limit: { resets: 500_000 } },
+  };
+  const said = limitSaid(500_000, 99_000);
+  expect(said).not.toBe(words.jobLimited);
+  expect(going(JOB, limited, 99_000)).toMatchObject({ said, ink: "danger" });
+  expect(timeline(JOB, limited, 99_000).at(-1)).toMatchObject({
+    said,
+    ink: "danger",
+  });
+  expect(going(JOB, limited, 600_000).said).toBe(words.jobLimited);
 });

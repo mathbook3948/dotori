@@ -472,3 +472,116 @@ async fn words_claude_never_says_it_took_are_not_told() {
     );
     assert!(went.await.is_err());
 }
+
+fn limit(info: Value) -> Value {
+    json!({ "type": "rate_limit_event", "rate_limit_info": info })
+}
+
+async fn turned(messages: Vec<Value>) -> dotori_core::sub_session::SubSessionReply {
+    let answer: Answer = Box::new(move |message| match kind(message) {
+        "user" => messages.clone(),
+        _ => Vec::new(),
+    });
+    let setup = Setup {
+        protocol: Protocol::Claude,
+        approver: &AllowAll,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(5),
+        inbox: JobLine::new().1,
+    };
+    fake::talk_reply(setup, None, answer).await.0
+}
+
+fn refused(text: &str) -> Value {
+    json!({
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": 429,
+        "session_id": "claude-s1",
+        "result": text,
+    })
+}
+
+#[tokio::test]
+async fn a_used_up_plan_ends_as_limited_with_its_reset_and_can_be_resumed() {
+    let text = "You've hit your 5-hour limit";
+    let why = format!("claude failed: {text}");
+    let mut info = json!({
+        "status": "rejected",
+        "resetsAt": 1_700_000_600,
+        "rateLimitType": "five_hour",
+        "isUsingOverage": false,
+    });
+    let reply = turned(vec![limit(info.clone()), refused(text)]).await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Limited {
+            why: why.clone(),
+            resets: Some(1_700_000_600_000),
+        }
+    );
+    assert_eq!(reply.session.as_deref(), Some("claude-s1"));
+
+    info.as_object_mut().expect("an object").remove("resetsAt");
+    let reply = turned(vec![limit(info), refused(text)]).await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Limited { why, resets: None }
+    );
+}
+
+#[tokio::test]
+async fn a_warning_or_paid_overage_does_not_mark_the_job_as_limited() {
+    let warned = json!({
+        "status": "allowed_warning",
+        "resetsAt": 1_700_000_600,
+        "rateLimitType": "five_hour",
+    });
+    let overage = json!({
+        "status": "rejected",
+        "resetsAt": 1_700_000_600,
+        "rateLimitType": "five_hour",
+        "isUsingOverage": true,
+    });
+    for info in [warned, overage] {
+        let reply = turned(vec![limit(info.clone()), finished("Done")]).await;
+        assert_eq!(
+            reply.outcome,
+            SubSessionOutcome::Finished(String::from("Done"))
+        );
+        let reply = turned(vec![limit(info), refused("Busy")]).await;
+        assert_eq!(
+            reply.outcome,
+            SubSessionOutcome::Failed(String::from("claude failed: Busy"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_failure_that_is_not_the_plans_limit_stays_a_failure() {
+    let throttled = limit(json!({ "status": "rejected", "isUsingOverage": false }));
+    let used = limit(json!({
+        "status": "rejected",
+        "resetsAt": 1_700_000_600,
+        "rateLimitType": "five_hour",
+    }));
+    let broke = json!({
+        "type": "result",
+        "subtype": "success",
+        "is_error": true,
+        "api_error_status": 500,
+        "result": "Busy",
+    });
+    for messages in [
+        vec![refused("Busy")],
+        vec![throttled, refused("Busy")],
+        vec![used, broke],
+    ] {
+        assert_eq!(
+            turned(messages).await.outcome,
+            SubSessionOutcome::Failed(String::from("claude failed: Busy"))
+        );
+    }
+}

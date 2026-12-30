@@ -21,10 +21,13 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::svg;
+use jiff::tz::TimeZone;
 
 use super::ChatView;
 use crate::identity;
 use crate::settings::RunnerKind;
+use crate::when;
+use crate::when::Ahead;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::CHEVRON_ICON;
 use crate::window::icons::CHEVRON_UP_ICON;
@@ -61,6 +64,7 @@ impl Going {
                     at: 0,
                     finished: false,
                     stopped: false,
+                    limit: None,
                 });
                 Self::Ended(Some(now.clone()), end)
             }
@@ -74,9 +78,7 @@ impl Going {
     fn said(&self, stopping: bool) -> String {
         let chat = &words().chat;
         match self {
-            Self::Ended(_, end) if end.finished => String::from(chat.job_finished),
-            Self::Ended(_, end) if end.stopped => String::from(chat.job_stopped),
-            Self::Ended(..) => String::from(chat.job_failed),
+            Self::Ended(_, end) => ended(end, now_ms(), &TimeZone::system()),
             Self::Waiting | Self::Running(_) if stopping => String::from(chat.job_stopping),
             Self::Waiting => String::from(chat.job_waiting),
             Self::Running(now) => now
@@ -103,6 +105,29 @@ impl Going {
 
     fn stoppable(&self) -> bool {
         matches!(self, Self::Waiting | Self::Running(_))
+    }
+}
+
+fn ended(end: &JobEnd, now: i64, zone: &TimeZone) -> String {
+    let chat = &words().chat;
+    if end.finished {
+        return String::from(chat.job_finished);
+    }
+    if end.stopped {
+        return String::from(chat.job_stopped);
+    }
+    let Some(limit) = end.limit else {
+        return String::from(chat.job_failed);
+    };
+    let ahead = limit
+        .resets
+        .filter(|resets| *resets > now)
+        .and_then(|resets| when::ahead(resets, now, zone));
+    match ahead {
+        Some((Ahead::Today, clock)) => (chat.job_limited_today)(&clock),
+        Some((Ahead::Tomorrow, clock)) => (chat.job_limited_tomorrow)(&clock),
+        Some((Ahead::On(day), clock)) => (chat.job_limited_on)(&day, &clock),
+        None => String::from(chat.job_limited),
     }
 }
 
@@ -368,14 +393,13 @@ impl ChatView {
         }
         if let Going::Ended(_, end) = going {
             let when = now.map(|_| clock(end.at - started));
-            let (said, ink) = if end.finished {
-                (chat.job_finished, theme.text)
-            } else if end.stopped {
-                (chat.job_stopped, theme.text)
+            let ink = if end.finished || end.stopped {
+                theme.text
             } else {
-                (chat.job_failed, theme.danger)
+                theme.danger
             };
-            steps.push(row(when, said, ink));
+            let said = ended(end, now_ms(), &TimeZone::system());
+            steps.push(row(when, &said, ink));
         }
         div()
             .flex()

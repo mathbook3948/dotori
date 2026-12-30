@@ -15,21 +15,21 @@ export function JobSaid({
   readonly failed: boolean;
   readonly styles: Sheet;
 }) {
+  if (failed) {
+    return (
+      <Text testID={testID} numberOfLines={2} style={styles.jobFailed}>
+        {keptTogether(took === null ? said : `${said} (${took})`)}
+      </Text>
+    );
+  }
   return (
     <View testID={testID} style={styles.jobSaidLine}>
       <View style={styles.jobSaidWords}>
-        <Text
-          numberOfLines={1}
-          style={failed ? styles.jobFailed : styles.jobSaid}
-        >
+        <Text numberOfLines={1} style={styles.jobSaid}>
           {keptTogether(said)}
         </Text>
       </View>
-      {took === null ? null : (
-        <Text style={failed ? styles.jobFailed : styles.jobSaid}>
-          {`(${took})`}
-        </Text>
-      )}
+      {took === null ? null : <Text style={styles.jobSaid}>{`(${took})`}</Text>}
     </View>
   );
 }

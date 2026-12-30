@@ -672,7 +672,7 @@ fn trace(ids: Vec<String>) -> ModelTrace {
 
 fn reason(ended: Ended) -> String {
     match ended {
-        Ended::Failed(why) => why,
+        Ended::Failed(why) | Ended::Limited { why, .. } => why,
         Ended::Stuck => String::from("the agent got stuck"),
     }
 }

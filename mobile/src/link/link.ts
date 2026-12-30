@@ -569,6 +569,11 @@ export type JobEnd = {
   readonly at: number;
   readonly finished: boolean;
   readonly stopped?: boolean;
+  readonly limit?: JobLimit | null;
+};
+
+export type JobLimit = {
+  readonly resets: number | null;
 };
 
 export type JobRan = {
