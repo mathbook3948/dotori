@@ -14,7 +14,7 @@ import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
-import { RowChoice } from "./ChoiceSheet";
+import { RowChoice } from "./RowChoice";
 import { fieldOf } from "./field";
 import { settings } from ".";
 

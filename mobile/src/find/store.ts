@@ -1,4 +1,5 @@
-import type { Hit, Link, PastLine } from "../link/link";
+import type { Hit, Link, LinkEvent, PastLine } from "../link/link";
+import { store, type Store } from "../store";
 
 export type Looked = {
   readonly query: string;
@@ -24,9 +25,7 @@ export type Finding = {
   readonly opened: Opened | null;
 };
 
-export type FindStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Finding;
+export type FindStore = Store<Finding> & {
   readonly search: (query: string) => void;
   readonly more: () => void;
   readonly open: (hit: Hit) => void;
@@ -56,22 +55,27 @@ export function soughtLine(opened: Opened): string {
 }
 
 export function findStore(link: Link): FindStore {
-  const listeners = new Set<() => void>();
-  let finding: Finding = { looked: BLANK, opened: null };
   let askedMore: string | null = null;
   let askedOlder: string | null = null;
   let askedNewer: string | null = null;
-  let unhear: (() => void) | null = null;
 
-  function change(next: Finding) {
-    finding = next;
-    for (const listener of listeners) {
-      listener();
-    }
+  const finding = store<Finding>({ looked: BLANK, opened: null }, () => {
+    const unhear = link.open(hear);
+    ask();
+    return () => {
+      unhear();
+      askedMore = null;
+      askedOlder = null;
+      askedNewer = null;
+    };
+  });
+
+  function change(to: Partial<Finding>) {
+    finding.change({ ...finding.snapshot(), ...to });
   }
 
   function ask() {
-    const { looked, opened } = finding;
+    const { looked, opened } = finding.snapshot();
     if (!looked.answered) {
       link.find(looked.query.trim(), null);
     }
@@ -80,97 +84,77 @@ export function findStore(link: Link): FindStore {
     }
   }
 
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          const { looked, opened } = finding;
-          if (event.kind === "found" && event.query === looked.query.trim()) {
-            if (event.before === null) {
-              askedMore = null;
-              change({
-                opened,
-                looked: { ...looked, ...event.found, answered: true },
-              });
-            } else if (event.before === looked.next) {
-              askedMore = null;
-              change({
-                opened,
-                looked: {
-                  ...looked,
-                  ...event.found,
-                  hits: [...looked.hits, ...event.found.hits],
-                },
-              });
-            }
-          } else if (event.kind === "past" && opened !== null) {
-            const { run } = event;
-            if (event.toward === "around" && event.id === opened.id) {
-              askedOlder = null;
-              askedNewer = null;
-              change({ looked, opened: { ...opened, ...run, arrived: true } });
-            } else if (event.toward === "before" && event.id === opened.older) {
-              askedOlder = null;
-              change({
-                looked,
-                opened: {
-                  ...opened,
-                  lines: [...run.lines, ...opened.lines],
-                  older: run.older,
-                },
-              });
-            } else if (event.toward === "after" && event.id === opened.newer) {
-              askedNewer = null;
-              change({
-                looked,
-                opened: {
-                  ...opened,
-                  lines: [...opened.lines, ...run.lines],
-                  newer: run.newer,
-                },
-              });
-            }
-          } else if (event.kind === "again") {
-            askedMore = null;
-            askedOlder = null;
-            askedNewer = null;
-            ask();
-          }
+  function hear(event: LinkEvent) {
+    const { looked, opened } = finding.snapshot();
+    if (event.kind === "found" && event.query === looked.query.trim()) {
+      if (event.before === null) {
+        askedMore = null;
+        change({ looked: { ...looked, ...event.found, answered: true } });
+      } else if (event.before === looked.next) {
+        askedMore = null;
+        change({
+          looked: {
+            ...looked,
+            ...event.found,
+            hits: [...looked.hits, ...event.found.hits],
+          },
         });
-        ask();
       }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
-          askedMore = null;
-          askedOlder = null;
-          askedNewer = null;
-        }
-      };
-    },
-    snapshot: () => finding,
+    } else if (event.kind === "past" && opened !== null) {
+      const { run } = event;
+      if (event.toward === "around" && event.id === opened.id) {
+        askedOlder = null;
+        askedNewer = null;
+        change({ opened: { ...opened, ...run, arrived: true } });
+      } else if (event.toward === "before" && event.id === opened.older) {
+        askedOlder = null;
+        change({
+          opened: {
+            ...opened,
+            lines: [...run.lines, ...opened.lines],
+            older: run.older,
+          },
+        });
+      } else if (event.toward === "after" && event.id === opened.newer) {
+        askedNewer = null;
+        change({
+          opened: {
+            ...opened,
+            lines: [...opened.lines, ...run.lines],
+            newer: run.newer,
+          },
+        });
+      }
+    } else if (event.kind === "again") {
+      askedMore = null;
+      askedOlder = null;
+      askedNewer = null;
+      ask();
+    }
+  }
+
+  return {
+    subscribe: finding.subscribe,
+    snapshot: finding.snapshot,
     search(query) {
-      const { looked, opened } = finding;
+      const { looked } = finding.snapshot();
       if (query.trim() === looked.query.trim()) {
-        change({ opened, looked: { ...looked, query } });
+        change({ looked: { ...looked, query } });
         return;
       }
       askedMore = null;
       if (query.trim() === "") {
-        change({ opened, looked: { ...BLANK, query } });
+        change({ looked: { ...BLANK, query } });
         link.find("", null);
         return;
       }
-      change({ opened, looked: { ...looked, query, answered: false } });
-      if (unhear !== null) {
+      change({ looked: { ...looked, query, answered: false } });
+      if (finding.watched()) {
         link.find(query.trim(), null);
       }
     },
     more() {
-      const { looked } = finding;
+      const { looked } = finding.snapshot();
       const from = looked.next;
       if (
         from !== null &&
@@ -184,7 +168,6 @@ export function findStore(link: Link): FindStore {
       askedOlder = null;
       askedNewer = null;
       change({
-        looked: finding.looked,
         opened: {
           id: hit.record,
           nth: hit.nth,
@@ -195,18 +178,18 @@ export function findStore(link: Link): FindStore {
           arrived: false,
         },
       });
-      if (unhear !== null) {
+      if (finding.watched()) {
         link.past(hit.record, "around");
       }
     },
     older() {
-      const from = finding.opened?.older ?? null;
+      const from = finding.snapshot().opened?.older ?? null;
       if (from !== null && askedOlder !== from && link.past(from, "before")) {
         askedOlder = from;
       }
     },
     newer() {
-      const from = finding.opened?.newer ?? null;
+      const from = finding.snapshot().opened?.newer ?? null;
       if (from !== null && askedNewer !== from && link.past(from, "after")) {
         askedNewer = from;
       }

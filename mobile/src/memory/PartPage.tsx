@@ -2,13 +2,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
-import { PageHead } from "../chat/PageHead";
 import type { MemoryPart, MemorySection } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { useHeadRoom, useListEnd } from "../page/end";
+import { Page } from "../page/Page";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { Fact } from "./Fact";
@@ -23,8 +22,7 @@ export function PartPage() {
   const { list } = useSyncExternalStore(memory.subscribe, memory.snapshot);
   const part = list === null ? null : partOf(list, id);
   return (
-    <SafeAreaView testID="memory-part" edges={["top"]} style={styles.screen}>
-      <PageHead title={part?.name ?? words.memory} />
+    <Page testID="memory-part" title={part?.name ?? words.memory}>
       {list !== null && part === null ? (
         <EmptyCard testID="memory-part-gone" said={words.partGone} />
       ) : (
@@ -35,7 +33,7 @@ export function PartPage() {
           )}
         />
       )}
-    </SafeAreaView>
+    </Page>
   );
 }
 

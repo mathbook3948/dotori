@@ -1,49 +1,13 @@
 import { expect, test } from "bun:test";
-import type { ConnectorList, Link, LinkEvent } from "../link/link";
+import type { ConnectorList } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { shortUrl, shownConnectors, shownPresets } from "./filter";
 import { connectorsStore } from "./store";
 import { ADD_ITEM } from "./where";
 
 function harness() {
-  let receive: ((event: LinkEvent) => void) | null = null;
   const sent: string[] = [];
-  const link: Link = {
-    open(listener) {
-      receive = listener;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    usage: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
+  const { link, send } = quietLink({
     connectors() {
       sent.push("connectors");
       return true;
@@ -68,23 +32,8 @@ function harness() {
       sent.push(`removeScript:${name}`);
       return true;
     },
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close: () => {},
-  };
-  return {
-    link,
-    sent,
-    emit(event: LinkEvent) {
-      receive?.(event);
-    },
-  };
+  });
+  return { link, sent, emit: send };
 }
 
 const SAMPLE: ConnectorList = {

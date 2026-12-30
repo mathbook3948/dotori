@@ -1,28 +1,12 @@
 import { expect, test } from "bun:test";
-import type { Finds, Hit, Link, LinkEvent, PastLine } from "../link/link";
+import type { Finds, Hit, PastLine } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { arrival } from "../page/arrival";
 import { arrivedFind, arrivedPast, findStore, soughtLine } from "./store";
 
 function finding() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
+  const { link, send } = quietLink({
     find(query, before) {
       said.push(`find:${query}:${before ?? ""}`);
       return true;
@@ -31,41 +15,8 @@ function finding() {
       said.push(`past:${id}:${toward}`);
       return true;
     },
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, send };
 }
 
 function hit(record: string): Hit {

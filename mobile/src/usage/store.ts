@@ -1,55 +1,37 @@
 import type { Link, UsageReport, UsageSpan } from "../link/link";
+import { store, type Store } from "../store";
 
 export type Counting = {
   readonly span: UsageSpan;
   readonly report: UsageReport | null;
 };
 
-export type UsageStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Counting;
+export type UsageStore = Store<Counting> & {
   readonly choose: (span: UsageSpan) => void;
 };
 
 export function usageStore(link: Link): UsageStore {
-  const listeners = new Set<() => void>();
-  let counting: Counting = { span: "today", report: null };
-  let unhear: (() => void) | null = null;
-
-  function change(next: Counting) {
-    counting = next;
-    for (const listener of listeners) {
-      listener();
-    }
-  }
+  const counting = store<Counting>({ span: "today", report: null }, () => {
+    const unhear = link.open((event) => {
+      const { span } = counting.snapshot();
+      if (event.kind === "usage" && event.usage.span === span) {
+        counting.change({ span, report: event.usage });
+      } else if (event.kind === "again") {
+        link.usage(span);
+      }
+    });
+    link.usage(counting.snapshot().span);
+    return unhear;
+  });
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          if (event.kind === "usage" && event.usage.span === counting.span) {
-            change({ ...counting, report: event.usage });
-          } else if (event.kind === "again") {
-            link.usage(counting.span);
-          }
-        });
-        link.usage(counting.span);
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
-        }
-      };
-    },
-    snapshot: () => counting,
+    subscribe: counting.subscribe,
+    snapshot: counting.snapshot,
     choose(span) {
-      if (span === counting.span) {
+      if (span === counting.snapshot().span) {
         return;
       }
-      change({ ...counting, span });
+      counting.change({ ...counting.snapshot(), span });
       link.usage(span);
     },
   };

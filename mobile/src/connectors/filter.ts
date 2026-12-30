@@ -1,24 +1,5 @@
-import type {
-  ConnectorField,
-  ConnectorItem,
-  ConnectorNote,
-  ConnectorPreset,
-  SettingsOption,
-  SiteIcon,
-} from "../link/link";
-
-function finds(query: string, texts: readonly string[]): boolean {
-  const terms = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-  if (terms.length === 0) {
-    return true;
-  }
-  const lowered = texts.map((text) => text.toLowerCase());
-  return terms.every((term) => lowered.some((text) => text.includes(term)));
-}
+import { finds } from "../entries/filter";
+import type { ConnectorItem, ConnectorPreset } from "../link/link";
 
 export function shownConnectors(
   items: readonly ConnectorItem[],
@@ -61,34 +42,7 @@ export function shownPresets(
   );
 }
 
-export function iconOf(
-  icons: ReadonlyMap<string, SiteIcon>,
-  key: string | null,
-): SiteIcon | null {
-  return key === null ? null : (icons.get(key) ?? null);
-}
-
-export function initialOf(label: string): string {
-  const [first] = Array.from(label.trim());
-  return (first ?? "?").toUpperCase();
-}
-
 export function shortUrl(url: string): string {
   const stripped = url.replace(/^https:\/\//i, "").replace(/\/+$/, "");
   return stripped === "" ? url : stripped;
-}
-
-export function askLabelOf(
-  options: readonly SettingsOption[],
-  ask: string,
-  fallback: string,
-): string {
-  return options.find((option) => option.id === ask)?.label ?? fallback;
-}
-
-export function badConnectorField(
-  note: ConnectorNote | null,
-  field: ConnectorField,
-): boolean {
-  return note?.field === field;
 }

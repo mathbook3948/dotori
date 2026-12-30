@@ -14,7 +14,7 @@ import { USAGE } from "../usage/where";
 import { vault as vaultStore } from "../vault";
 import { VAULT } from "../vault/where";
 import { filled, words } from "../words";
-import { RowChoice } from "./ChoiceSheet";
+import { RowChoice } from "./RowChoice";
 import { SettingRow } from "./PartPage";
 import { ABOUT, CHAT_BY, CHAT_MODEL, PC_ROW, settingFor } from "./where";
 import { settings } from ".";

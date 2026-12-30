@@ -2,41 +2,15 @@ import { expect, test } from "bun:test";
 import type {
   FactPage,
   FactRow,
-  Link,
-  LinkEvent,
   MemoryList,
   MemorySection,
 } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { memoryStore, nothingKept, partOf } from "./store";
 
 function remembering() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
+  const { link, send } = quietLink({
     memory(query) {
       said.push(`memory:${query}`);
       return true;
@@ -61,29 +35,8 @@ function remembering() {
       said.push(`set:${part}:${row}:${value}`);
       return true;
     },
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, send };
 }
 
 function rowOf(id: string): FactRow {

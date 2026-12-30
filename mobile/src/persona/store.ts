@@ -1,5 +1,6 @@
 import { FIRST, shapes, textures } from "../character.gen";
 import type { Link, Persona } from "../link/link";
+import { store, type OwnStore, type Store } from "../store";
 import { paints } from "../theme";
 import { words } from "../words";
 
@@ -51,48 +52,24 @@ export function lookOf(persona: Persona): Look {
   };
 }
 
-export type PersonaStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Look;
-};
-
-export function personaStore(link: Link): PersonaStore {
-  const listeners = new Set<() => void>();
-  let look = firstLook();
-  let unhear: (() => void) | null = null;
-
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          if (event.kind !== "persona") {
-            return;
-          }
-          const heard = lookOf(event.persona);
-          if (
-            heard.name === look.name &&
-            heard.kind === look.kind &&
-            heard.texture === look.texture &&
-            heard.body === look.body &&
-            heard.top === look.top
-          ) {
-            return;
-          }
-          look = heard;
-          for (const told of listeners) {
-            told();
-          }
-        });
+export function personaStore(link: Link): Store<Look> {
+  const look: OwnStore<Look> = store(firstLook(), () =>
+    link.open((event) => {
+      if (event.kind !== "persona") {
+        return;
       }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
-        }
-      };
-    },
-    snapshot: () => look,
-  };
+      const heard = lookOf(event.persona);
+      const shown = look.snapshot();
+      if (
+        heard.name !== shown.name ||
+        heard.kind !== shown.kind ||
+        heard.texture !== shown.texture ||
+        heard.body !== shown.body ||
+        heard.top !== shown.top
+      ) {
+        look.change(heard);
+      }
+    }),
+  );
+  return look;
 }

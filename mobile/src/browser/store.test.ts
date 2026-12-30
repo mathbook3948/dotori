@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { holdLines, letGoLine, moveLine, type ScreenState } from "./screen";
 import { asksOwner, browserStore, FRAME_EVERY_MS } from "./store";
 
@@ -35,20 +35,7 @@ function turning() {
 
 function screenLink() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
+  const { link, send } = quietLink({
     watchScreen() {
       said.push("watch");
       return true;
@@ -61,46 +48,7 @@ function screenLink() {
       said.push(line);
       return true;
     },
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  function send(event: LinkEvent) {
-    receive?.(event);
-  }
+  });
   function shows(state: ScreenState) {
     send({ kind: "screen", said: { kind: "state", state } });
   }
