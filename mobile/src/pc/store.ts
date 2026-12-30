@@ -6,6 +6,7 @@ import {
   type Pairing,
   type Pc,
 } from "../link/pairing";
+import { store, type Store } from "../store";
 import { reached, told } from "./pcs";
 
 export type Phase =
@@ -20,9 +21,7 @@ export type Connection = {
   readonly pulling: boolean;
 };
 
-export type ConnectionStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Connection;
+export type ConnectionStore = Store<Connection> & {
   readonly join: (code: string) => Promise<boolean>;
   readonly refresh: () => Promise<void>;
   readonly link: Link;
@@ -419,29 +418,16 @@ export function connectionStore(
   };
 }
 
-export type DraftStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => string;
+export type DraftStore = Store<string> & {
   readonly write: (text: string) => void;
 };
 
 export function draftStore(): DraftStore {
-  let draft = "";
-  const listeners = new Set<() => void>();
+  const draft = store("");
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    snapshot: () => draft,
-    write(text) {
-      draft = text;
-      for (const listener of listeners) {
-        listener();
-      }
-    },
+    subscribe: draft.subscribe,
+    snapshot: draft.snapshot,
+    write: draft.change,
   };
 }
 
@@ -466,40 +452,26 @@ export function scanGate(): ScanGate {
 
 export type Step = "greeting" | "joining";
 
-export type StepStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Step;
+export type StepStore = Store<Step> & {
   readonly go: (step: Step) => void;
   readonly forget: () => void;
 };
 
 export function stepStore(connection: ConnectionStore): StepStore {
-  let chosen: Step | null = null;
-  const listeners = new Set<() => void>();
-  function tell() {
-    for (const listener of listeners) {
-      listener();
-    }
-  }
+  const chosen = store<Step | null>(null);
   return {
     subscribe(listener) {
-      listeners.add(listener);
+      const unhear = chosen.subscribe(listener);
       const leave = connection.subscribe(listener);
       return () => {
-        listeners.delete(listener);
+        unhear();
         leave();
       };
     },
     snapshot: () =>
-      chosen ??
+      chosen.snapshot() ??
       (connection.snapshot().phase === "stuck" ? "joining" : "greeting"),
-    go(step) {
-      chosen = step;
-      tell();
-    },
-    forget() {
-      chosen = null;
-      tell();
-    },
+    go: chosen.change,
+    forget: () => chosen.change(null),
   };
 }

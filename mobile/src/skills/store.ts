@@ -1,4 +1,5 @@
 import type { Link, SiteIcon, SkillList, SkillPage } from "../link/link";
+import { store, type Store } from "../store";
 
 export type Opened = {
   readonly name: string;
@@ -12,9 +13,7 @@ export type Shelf = {
   readonly icons: ReadonlyMap<string, SiteIcon>;
 };
 
-export type SkillsStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Shelf;
+export type SkillsStore = Store<Shelf> & {
   readonly open: (name: string) => void;
   readonly remove: (page: SkillPage) => void;
 };
@@ -27,65 +26,46 @@ export function iconOf(
 }
 
 export function skillsStore(link: Link): SkillsStore {
-  const listeners = new Set<() => void>();
-  let shelf: Shelf = { list: null, opened: null, icons: new Map() };
-  let unhear: (() => void) | null = null;
+  const shelf = store<Shelf>(
+    { list: null, opened: null, icons: new Map() },
+    () => {
+      const unhear = link.open((event) => {
+        const { opened } = shelf.snapshot();
+        if (event.kind === "skills") {
+          change({ list: event.list });
+        } else if (event.kind === "siteIcons") {
+          change({
+            icons: new Map(event.icons.map((icon) => [icon.site, icon])),
+          });
+        } else if (event.kind === "skill" && event.name === opened?.name) {
+          const { name, skill } = event;
+          change({ opened: { name, page: skill, gone: skill === null } });
+        } else if (event.kind === "again") {
+          link.skills();
+          if (opened !== null) {
+            link.skill(opened.name);
+          }
+        }
+      });
+      link.skills();
+      const { opened } = shelf.snapshot();
+      if (opened?.page === null && !opened.gone) {
+        link.skill(opened.name);
+      }
+      return unhear;
+    },
+  );
 
-  function change(next: Shelf) {
-    shelf = next;
-    for (const listener of listeners) {
-      listener();
-    }
+  function change(to: Partial<Shelf>) {
+    shelf.change({ ...shelf.snapshot(), ...to });
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          if (event.kind === "skills") {
-            change({ ...shelf, list: event.list });
-          } else if (event.kind === "siteIcons") {
-            change({
-              ...shelf,
-              icons: new Map(event.icons.map((icon) => [icon.site, icon])),
-            });
-          } else if (
-            event.kind === "skill" &&
-            event.name === shelf.opened?.name
-          ) {
-            change({
-              ...shelf,
-              opened: {
-                name: event.name,
-                page: event.skill,
-                gone: event.skill === null,
-              },
-            });
-          } else if (event.kind === "again") {
-            link.skills();
-            if (shelf.opened !== null) {
-              link.skill(shelf.opened.name);
-            }
-          }
-        });
-        link.skills();
-        if (shelf.opened?.page === null && !shelf.opened.gone) {
-          link.skill(shelf.opened.name);
-        }
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
-        }
-      };
-    },
-    snapshot: () => shelf,
+    subscribe: shelf.subscribe,
+    snapshot: shelf.snapshot,
     open(name) {
-      change({ ...shelf, opened: { name, page: null, gone: false } });
-      if (unhear !== null) {
+      change({ opened: { name, page: null, gone: false } });
+      if (shelf.watched()) {
         link.skill(name);
       }
     },
@@ -93,9 +73,8 @@ export function skillsStore(link: Link): SkillsStore {
       if (!link.removeSkill(page.name, page.base)) {
         return;
       }
-      const list = shelf.list;
+      const { list } = shelf.snapshot();
       change({
-        ...shelf,
         opened: null,
         list:
           list === null

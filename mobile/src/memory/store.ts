@@ -1,5 +1,12 @@
 import { withoutFact } from "../link/remembered";
-import type { FactPage, Link, MemoryList, MemoryPart } from "../link/link";
+import type {
+  FactPage,
+  Link,
+  LinkEvent,
+  MemoryList,
+  MemoryPart,
+} from "../link/link";
+import { store, type Store } from "../store";
 
 export type Shown = {
   readonly page: FactPage | null;
@@ -12,9 +19,7 @@ export type Kept = {
   readonly facts: Readonly<Record<string, Shown>>;
 };
 
-export type MemoryStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Kept;
+export type MemoryStore = Store<Kept> & {
   readonly search: (query: string) => void;
   readonly open: (id: string) => void;
   readonly forget: (id: string) => void;
@@ -32,75 +37,57 @@ export function partOf(list: MemoryList, id: string): MemoryPart | null {
 const NOTHING: Kept = { query: "", list: null, facts: {} };
 
 export function memoryStore(link: Link, opened: string | null): MemoryStore {
-  const listeners = new Set<() => void>();
   const pending = new Set<string>();
-  let kept: Kept =
+  const memory = store<Kept>(
     opened === null
       ? NOTHING
-      : { ...NOTHING, facts: { [opened]: { page: null, gone: false } } };
-  let unhear: (() => void) | null = null;
+      : { ...NOTHING, facts: { [opened]: { page: null, gone: false } } },
+    () => {
+      const unhear = link.open(hear);
+      const { query, facts } = memory.snapshot();
+      link.memory(query.trim());
+      for (const [id, shown] of Object.entries(facts)) {
+        if (pending.has(id) || (shown.page === null && !shown.gone)) {
+          link.fact(id);
+        }
+      }
+      pending.clear();
+      return unhear;
+    },
+  );
 
-  function change(next: Kept) {
-    kept = next;
-    for (const listener of listeners) {
-      listener();
-    }
+  function change(to: Partial<Kept>) {
+    memory.change({ ...memory.snapshot(), ...to });
   }
 
-  function ask() {
-    link.memory(kept.query.trim());
-    for (const id of Object.keys(kept.facts)) {
-      link.fact(id);
+  function show(id: string, shown: Shown) {
+    change({ facts: { ...memory.snapshot().facts, [id]: shown } });
+  }
+
+  function hear(event: LinkEvent) {
+    const { query, facts } = memory.snapshot();
+    if (event.kind === "memory" && event.list.query === query.trim()) {
+      change({ list: event.list });
+    } else if (event.kind === "fact" && event.id in facts) {
+      show(event.id, { page: event.fact, gone: event.fact === null });
+    } else if (event.kind === "again") {
+      link.memory(query.trim());
+      for (const id of Object.keys(facts)) {
+        link.fact(id);
+      }
     }
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (unhear === null) {
-        unhear = link.open((event) => {
-          if (
-            event.kind === "memory" &&
-            event.list.query === kept.query.trim()
-          ) {
-            change({ ...kept, list: event.list });
-          } else if (event.kind === "fact" && event.id in kept.facts) {
-            change({
-              ...kept,
-              facts: {
-                ...kept.facts,
-                [event.id]: { page: event.fact, gone: event.fact === null },
-              },
-            });
-          } else if (event.kind === "again") {
-            ask();
-          }
-        });
-        link.memory(kept.query.trim());
-        for (const [id, shown] of Object.entries(kept.facts)) {
-          if (pending.has(id) || (shown.page === null && !shown.gone)) {
-            link.fact(id);
-          }
-        }
-        pending.clear();
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          unhear?.();
-          unhear = null;
-        }
-      };
-    },
-    snapshot: () => kept,
+    subscribe: memory.subscribe,
+    snapshot: memory.snapshot,
     search(query) {
-      change({ ...kept, query });
+      change({ query });
       link.memory(query.trim());
     },
     open(id) {
-      const shown = kept.facts[id] ?? { page: null, gone: false };
-      change({ ...kept, facts: { ...kept.facts, [id]: shown } });
-      if (unhear !== null) {
+      show(id, memory.snapshot().facts[id] ?? { page: null, gone: false });
+      if (memory.watched()) {
         pending.delete(id);
         link.fact(id);
       } else {
@@ -108,30 +95,23 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
       }
     },
     split(page, fact) {
-      const shown = kept.facts[page];
+      const shown = memory.snapshot().facts[page];
       const opened = shown?.page ?? null;
       if (shown === undefined || opened === null || !link.splitFact(fact)) {
         return;
       }
       const around = opened.around.filter((row) => row.undo?.fact !== fact);
-      change({
-        ...kept,
-        facts: {
-          ...kept.facts,
-          [page]: { ...shown, page: { ...opened, around } },
-        },
-      });
+      show(page, { ...shown, page: { ...opened, around } });
     },
     forget(id) {
       if (!link.forgetFact(id)) {
         return;
       }
       pending.delete(id);
-      const list = kept.list;
+      const { list, facts } = memory.snapshot();
       change({
-        ...kept,
         list: list === null ? null : withoutFact(list, id),
-        facts: { ...kept.facts, [id]: { page: null, gone: true } },
+        facts: { ...facts, [id]: { page: null, gone: true } },
       });
     },
   };
