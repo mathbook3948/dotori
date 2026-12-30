@@ -115,7 +115,7 @@ impl AgentModel {
     async fn reply(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let system = reply::system(&self.config.system, request.context.as_deref());
         let tools = reply::tools(&request.tools);
-        let files = files::look(&request.conversation).await;
+        let files = files::look(&request.conversation, self.room()).await;
         let turns = transcript::build(
             &request.conversation,
             &request.attached,

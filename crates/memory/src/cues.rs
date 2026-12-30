@@ -4,6 +4,7 @@
 //! it, and unused and written again once its text differs. Nobody is shown them.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use rhizodb::Parameters;
@@ -26,6 +27,7 @@ const NEAREST: usize = 3;
 const SHARE: f64 = 0.5;
 const LED_LESS: f64 = 0.05;
 const WORDED: f64 = 0.1;
+const TALK: i64 = 500;
 const STEPS: f32 = 127.0;
 
 /// A fact whose cues wait for vectors.
@@ -210,48 +212,101 @@ impl Graph {
     /// Every fact that has not ended and has cues with vectors, with how near it is to a
     /// message: by the fact and by the cues nearest to it, for the message alone or, a little
     /// less, with what leads to it. A fact whose words or cues share the message's `terms` gains
-    /// a little. None are left out for being far.
+    /// a little, and less for words common in what was heard lately before `heard_ms`, when the
+    /// message was. None are left out for being far.
     pub(crate) fn cued_facts(
         &self,
         meanings: &Meanings,
         terms: &[String],
+        heard_ms: i64,
     ) -> Result<HashMap<String, f64>, String> {
         let found = self.execute(
             concat!(
                 "MATCH (f:Fact) WHERE ",
                 graph::live!(),
-                " AND f.cue_model = $model AND f.cued_text = f.text RETURN f.id, f.cue_vectors"
+                " AND f.cue_model = $model AND f.cued_text = f.text \
+                 RETURN f.id, f.cue_vectors, f.cued_words"
             ),
             &Parameters::from([
                 ("model", Value::from(meanings.model.as_str())),
                 graph::now(),
             ]),
         )?;
-        let mut near: HashMap<String, f64> = found
-            .rows()
-            .iter()
-            .filter_map(|row| {
-                let Value::Bytes(packed) = &row[1] else {
-                    return None;
-                };
-                let alone = blended(packed, &meanings.alone)?;
-                let led = blended(packed, &meanings.led)? - LED_LESS;
-                Some((text(&row[0])?, alone.max(led)))
-            })
-            .collect();
+        let mut near = HashMap::new();
+        let mut words = HashMap::new();
+        for row in found.rows() {
+            let (Some(id), Value::Bytes(packed)) = (text(&row[0]), &row[1]) else {
+                continue;
+            };
+            let (Some(alone), Some(led)) = (
+                blended(packed, &meanings.alone),
+                blended(packed, &meanings.led),
+            ) else {
+                continue;
+            };
+            near.insert(id.clone(), alone.max(led - LED_LESS));
+            words.insert(id, &row[2]);
+        }
         if near.is_empty() || terms.is_empty() {
             return Ok(near);
         }
         let worded = self.by_words("cued_words", &graph::any_of(terms), CANDIDATES)?;
+        if worded.is_empty() {
+            return Ok(near);
+        }
+        let rarity = self.rarity(terms, heard_ms)?;
         let mut rank = 0.0;
         for id in worded {
-            if let Some(near) = near.get_mut(&id) {
-                rank += 1.0;
-                *near += WORDED / rank;
-            }
+            let (Some(near), Some(Value::String(words))) = (near.get_mut(&id), words.get(&id))
+            else {
+                continue;
+            };
+            let words: HashSet<&str> = words.split(' ').collect();
+            let shared: f64 = rarity
+                .iter()
+                .filter(|(term, _)| words.contains(*term))
+                .map(|(_, rare)| rare)
+                .sum();
+            rank += 1.0;
+            *near += WORDED * shared.min(1.0) / rank;
         }
         Ok(near)
     }
+
+    fn rarity<'a>(
+        &self,
+        terms: &'a [String],
+        before_ms: i64,
+    ) -> Result<HashMap<&'a str, f64>, String> {
+        let found = self.execute(
+            "MATCH (r:Record) WHERE r.kind = 'heard' AND r.at_ms < $before RETURN r.words \
+             ORDER BY r.seq DESC LIMIT $count",
+            &Parameters::from([
+                ("before", Value::from(before_ms)),
+                ("count", Value::from(TALK)),
+            ]),
+        )?;
+        let mut said: HashMap<&str, f64> = terms.iter().map(|term| (term.as_str(), 0.0)).collect();
+        let count = found.rows().len() as f64;
+        for row in found.rows() {
+            let Value::String(words) = &row[0] else {
+                continue;
+            };
+            for word in words.split(' ').collect::<HashSet<_>>() {
+                if let Some(said) = said.get_mut(word) {
+                    *said += 1.0;
+                }
+            }
+        }
+        for said in said.values_mut() {
+            *said = rare(*said, count);
+        }
+        Ok(said)
+    }
+}
+
+fn rare(said: f64, count: f64) -> f64 {
+    ((count + 1.0) / (said + 0.5)).ln() / (2.0 * (count + 1.0)).ln()
 }
 
 pub(crate) fn texts(value: &Value) -> Vec<String> {
