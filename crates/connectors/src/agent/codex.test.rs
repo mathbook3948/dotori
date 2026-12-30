@@ -532,3 +532,16 @@ async fn a_busy_server_is_no_usage_limit_even_with_a_full_window() {
         assert_eq!(reply.session, None);
     }
 }
+
+#[tokio::test]
+async fn a_spend_limit_tells_no_reset_even_with_a_full_window() {
+    let full = json!({ "primary": window(100, 1_700_000_600), "secondary": null });
+    let reply = failed_with(Some(full), json!("projectSpendLimitExceeded")).await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Limited {
+            why: String::from("codex failed: No usage left"),
+            resets: None,
+        }
+    );
+}

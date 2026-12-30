@@ -110,7 +110,7 @@ fn a_usage_limit_says_when_it_resets_until_it_did() {
         said(Some(now + 2 * hour)),
         (chat.job_limited_tomorrow)(&clock(0, 13))
     );
-    let day = (words().routines.short_day)(jiff::civil::date(2023, 11, 17));
+    let day = (words().routines.short_day)(jiff::civil::date(2023, 11, 16));
     assert_eq!(
         said(Some(now + 48 * hour)),
         (chat.job_limited_on)(&day, &clock(22, 13))

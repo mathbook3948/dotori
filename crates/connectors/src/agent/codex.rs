@@ -54,8 +54,8 @@ const TOOLS: [&str; 6] = [
     "functionCallOutput",
 ];
 
-const USED_UP: [&str; 5] = [
-    "usageLimitExceeded",
+const USAGE_LIMIT: &str = "usageLimitExceeded";
+const SPEND_LIMITS: [&str; 4] = [
     "apiKeySpendLimitExceeded",
     "projectSpendLimitExceeded",
     "organizationSpendLimitExceeded",
@@ -223,17 +223,18 @@ impl Session {
                     .and_then(Value::as_str)
                     .unwrap_or("no reason given");
                 let why = format!("{agent} failed: {why}");
-                let used_up = turn
+                let info = turn
                     .pointer("/error/codexErrorInfo")
-                    .and_then(Value::as_str)
-                    .is_some_and(|info| USED_UP.contains(&info));
-                Err(if used_up {
-                    Ended::Limited {
+                    .and_then(Value::as_str);
+                Err(match info {
+                    Some(USAGE_LIMIT) => Ended::Limited {
                         why,
                         resets: thread.limits.as_ref().and_then(resets),
+                    },
+                    Some(info) if SPEND_LIMITS.contains(&info) => {
+                        Ended::Limited { why, resets: None }
                     }
-                } else {
-                    Ended::Failed(why)
+                    _ => Ended::Failed(why),
                 })
             }
             Some(status) => Err(Ended::Failed(format!("{agent} stopped: {status}"))),
