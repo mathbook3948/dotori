@@ -81,3 +81,27 @@ fn a_result_another_pc_recorded_leaves_a_delegation_naming_no_pc_open() {
 
     assert_eq!(open_here(&marked, Some("here")), [spec("research", None)]);
 }
+
+#[test]
+fn open_jobs_are_those_without_a_result_on_any_pc() {
+    let refused = SubSessionSpec {
+        job: Some(String::from("job-1")),
+        ..spec("cannot go on", None)
+    };
+    let goes_on = SubSessionSpec {
+        session: Some(String::from("sess-1")),
+        ..refused.clone()
+    };
+    let conversation = [
+        delegated(spec("done", Some("work-pc"))),
+        delegated(spec("open", Some("home-pc"))),
+        returned(spec("done", Some("work-pc"))),
+        delegated(refused),
+        delegated(goes_on.clone()),
+    ];
+
+    assert_eq!(
+        open_jobs(&conversation),
+        [spec("open", Some("home-pc")), goes_on]
+    );
+}

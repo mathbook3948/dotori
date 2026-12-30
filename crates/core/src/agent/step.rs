@@ -47,6 +47,7 @@ use crate::sub_session::CUT_OFF;
 use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
+use crate::sub_session::open_jobs;
 use crate::tool::Origin;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
@@ -121,6 +122,13 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             ack,
         } => on_returned_late(state, &topic, call, result, ack),
         Event::TakenOver { left, ack } => on_taken_over(state, left, ack),
+        Event::OpenJobs { ask } => {
+            let conversations = state.topics.values().map(|ts| ts.conversation.as_slice());
+            vec![Effect::TellOpenJobs(
+                ask,
+                conversations.flat_map(open_jobs).collect(),
+            )]
+        }
         Event::Forgotten { entries } => on_forgotten(state, &entries),
         Event::Shutdown { handing_off } => {
             state.handing_off |= handing_off;

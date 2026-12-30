@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use dotori_core::conversation::Action;
+use dotori_core::message::Audience;
 use dotori_core::message::Role;
 use dotori_core::sub_session::Ran;
 
@@ -1084,6 +1085,184 @@ mod linked {
         }
     }
 
+    async fn serving(
+        pc: &Pc,
+        records: Arc<SqliteStore>,
+    ) -> (Agent, mpsc::UnboundedReceiver<SubSessionOutcome>) {
+        let (read_tx, read) = mpsc::unbounded_channel();
+        let config = AgentConfig {
+            queue_capacity: NonZeroUsize::new(8).expect("non-zero"),
+            seen_capacity: NonZeroUsize::new(8).expect("non-zero"),
+            tool_timeout: Duration::from_secs(5),
+            gather_for: Duration::ZERO,
+        };
+        let ports = Ports {
+            app: Arc::clone(&pc.app) as _,
+            channels: Vec::new(),
+            model: Arc::new(Reads(read_tx)),
+            toolbox: Arc::new(Nothing),
+            sub_sessions: Arc::clone(&pc.runner) as _,
+            records,
+        };
+        let agent = Agent::spawn_continuing(config, ports, Vec::new(), None)
+            .await
+            .expect("an agent");
+        pc.runner.handoff.serve(Some(agent.returns()));
+        (agent, read)
+    }
+
+    async fn goings(pc: &Pc) -> Vec<(String, Going)> {
+        let open = pc.runner.handoff.open_jobs().await.expect("an agent");
+        open.into_iter()
+            .map(|job| (job.spec.title, job.going))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn open_jobs_tell_how_each_goes_on_the_pc_that_runs_it_until_it_is_out_of_reach() {
+        let (a, b) = pair("open-a", "open-b").await;
+        assert!(a.runner.handoff.open_jobs().await.is_none(), "no agent yet");
+        let b_key = b.linked.own.clone();
+        let on = |title: &str, topic: Option<&str>, pc: &str| SubSessionSpec {
+            id: format!("job-{title}"),
+            provider: Some(String::from(WORK)),
+            pc: Some(pc.to_owned()),
+            topic: topic.map(str::to_owned),
+            ..spec(title)
+        };
+        let told = on("told", None, &b_key);
+        let untold = on("untold", Some("dev"), &b_key);
+        let gone = on("gone", None, "a-pc-the-owner-took-away");
+        let unnamed = SubSessionSpec {
+            pc: None,
+            ..on("unnamed", None, "")
+        };
+        let records = Arc::new(SqliteStore::new(a.folder.join("agent"), "pc"));
+        let handed = |job: &SubSessionSpec| Record {
+            at: SystemTime::now(),
+            entry: Entry::Acted {
+                actions: vec![Action::Delegate(job.clone())],
+                answered: 0,
+                trace: None,
+                more: false,
+            },
+            topic: job.topic.clone(),
+        };
+        records
+            .append(vec![handed(&told), handed(&untold), handed(&gone)])
+            .await
+            .expect("kept");
+        let (agent, _read) = serving(&a, records).await;
+
+        b.runner.handoff.start(
+            told.clone(),
+            Arc::new(Forever(Arc::new(AtomicBool::new(false)))),
+        );
+        b.runner
+            .handoff
+            .delegated
+            .steps(&told)
+            .step(dotori_core::sub_session::Step::Run);
+        until("a hears the step", || {
+            let now = a.runner.handoff.delegated.now("job-told");
+            now.is_some_and(|now| now.count == 1)
+        })
+        .await;
+
+        let now = a.runner.handoff.delegated.now("job-told").expect("told");
+        assert_eq!(
+            goings(&a).await,
+            [
+                (String::from("told"), Going::Running(now.clone())),
+                (String::from("untold"), Going::Untold),
+            ],
+            "a job on a PC taken away is not listed"
+        );
+        let listed = |audience| {
+            let tools = crate::job_list::JobList {
+                handoff: Arc::clone(&a.runner.handoff),
+                fleet: Arc::clone(&a.fleet),
+                topics: crate::topics::Topics::new(a.folder.join("topics.sqlite3")),
+                rest: Arc::new(Nothing),
+            };
+            let asked = dotori_core::tool::Origin {
+                address: dotori_core::message::Address {
+                    channel: dotori_core::id::ChannelId::parse("app").expect("id"),
+                    place: dotori_core::message::Place::new("main"),
+                },
+                owner: String::from("me"),
+                audience: Some(audience),
+            };
+            let call = ToolCall {
+                id: dotori_core::tool::ToolCallId::new("1"),
+                name: String::from(dotori_core::sub_session::LIST_JOBS),
+                input: String::from("{}"),
+            };
+            async move {
+                let run = tools.run(call);
+                let listed = dotori_core::tool::asked_from(Some(asked), run).await;
+                let listed: Value =
+                    serde_json::from_str(&listed.expect("listed").text).expect("the jobs");
+                listed["jobs"].as_array().expect("jobs").clone()
+            }
+        };
+        let private = listed(Audience::Owner).await;
+        assert_eq!(private.len(), 2);
+        assert_eq!(private[0]["channel"], "default");
+        assert_eq!(private[0]["pc"], "open-b");
+        assert_eq!(private[0]["steps_so_far"], 1);
+        let shared = listed(Audience::Anyone(String::from("everyone"))).await;
+        assert_eq!(
+            shared.len(),
+            1,
+            "a room sees no job of the owner's channels"
+        );
+        assert_eq!(shared[0]["channel"], Value::Null);
+
+        assert_eq!(
+            a.runner.handoff.going(&unnamed, None),
+            Going::Untold,
+            "which PC runs it was never written down"
+        );
+        let own = on("own", None, &a.linked.own);
+        assert_eq!(a.runner.handoff.going(&own, None), Going::NotStarted);
+        a.linked.hub.hang_up_all();
+        until("b is no longer reached", || {
+            a.linked.hub.linked().is_empty()
+        })
+        .await;
+        assert_eq!(
+            goings(&a).await,
+            [
+                (String::from("told"), Going::OutOfReach(Some(now))),
+                (String::from("untold"), Going::OutOfReach(None)),
+            ]
+        );
+
+        a.runner.handoff.asked.lock().expect("unpoisoned").insert(
+            7,
+            Asked {
+                pc: b_key,
+                spec: untold,
+                went: false,
+                refused: None,
+            },
+        );
+        assert_eq!(goings(&a).await[1].1, Going::NotStarted);
+
+        a.runner.handoff.delegated.settled(
+            &told,
+            &SubSessionOutcome::Finished(String::from("done")).into(),
+        );
+        assert_eq!(goings(&a).await[0].1, Going::OutOfReach(None));
+        agent.shutdown().await;
+        assert!(a.runner.handoff.open_jobs().await.is_none(), "it stopped");
+        b.runner.handoff.quit();
+        b.runner.handoff.stop_all();
+        let _ = std::fs::remove_dir_all(&a.folder);
+        let _ = std::fs::remove_dir_all(&b.folder);
+    }
+
     #[tokio::test]
     async fn a_result_whose_message_was_lost_reaches_the_agent_from_the_record() {
         let (a, b) = pair("record-a", "record-b").await;
@@ -1106,25 +1285,7 @@ mod linked {
             topic: None,
         };
         records.append(vec![entry(handed)]).await.expect("kept");
-        let (read_tx, mut read) = mpsc::unbounded_channel();
-        let config = AgentConfig {
-            queue_capacity: NonZeroUsize::new(8).expect("non-zero"),
-            seen_capacity: NonZeroUsize::new(8).expect("non-zero"),
-            tool_timeout: Duration::from_secs(5),
-            gather_for: Duration::ZERO,
-        };
-        let ports = Ports {
-            app: Arc::clone(&a.app) as _,
-            channels: Vec::new(),
-            model: Arc::new(Reads(read_tx)),
-            toolbox: Arc::new(Nothing),
-            sub_sessions: Arc::clone(&a.runner) as _,
-            records,
-        };
-        let agent = Agent::spawn_continuing(config, ports, Vec::new(), None)
-            .await
-            .expect("an agent");
-        a.runner.handoff.serve(Some(agent.returns()));
+        let (agent, mut read) = serving(&a, records).await;
 
         let done = SubSessionOutcome::Finished(String::from("done"));
         let returned = Entry::SubSessionReturned {
@@ -1248,8 +1409,15 @@ mod linked {
                 .is_some_and(|now| now.ended.is_none())
         })
         .await;
+        let known = Ran {
+            pc: String::from("work"),
+            agent: String::from("codex"),
+            provider: String::from("Codex"),
+            model: None,
+        };
+        b.runner.handoff.delegated.taken(&job, &known);
         let stopping = a.runner.handoff.stop("job-far").await;
-        let (spec, SubSessionReply { outcome, .. }) =
+        let (spec, SubSessionReply { outcome, ran, .. }) =
             time::timeout(Duration::from_secs(30), a.returned.recv())
                 .await
                 .expect("the result comes back in time")
@@ -1261,6 +1429,7 @@ mod linked {
             matches!(outcome, SubSessionOutcome::Stopped(_)),
             "{outcome:?}"
         );
+        assert_eq!(ran, Some(known), "a stopped job still tells what ran it");
         assert!(dropped.load(Ordering::SeqCst), "the work on b ended");
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);

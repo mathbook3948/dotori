@@ -58,6 +58,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_link::window::JobNow;
 use dotori_link::window::JobRan;
 use serde::Deserialize;
 use serde::Serialize;
@@ -125,6 +126,29 @@ pub(crate) enum NotStopped {
     Ended,
     Unknown,
     Unreachable,
+}
+
+/// A job with no result yet.
+#[derive(Debug)]
+pub(crate) struct OpenJob {
+    pub(crate) spec: SubSessionSpec,
+    /// The name of the PC it was handed to, once PCs are linked.
+    pub(crate) pc: Option<String>,
+    pub(crate) going: Going,
+}
+
+/// How a job with no result yet goes, as far as this PC knows.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Going {
+    NotStarted,
+    Running(JobNow),
+    /// It ended, and its result is on its way.
+    Ended,
+    /// Its PC told nothing of it, as an older dotori does not, or is not known, as for a job from
+    /// before PCs were written down.
+    Untold,
+    /// Its PC is not linked now, so how it goes is known only as last told, if at all.
+    OutOfReach(Option<JobNow>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -241,6 +265,50 @@ impl Handoff {
             }
             let stopped = SubSessionOutcome::Failed(String::from(CUT_OFF));
             self.delegated.ended(&run.spec, &stopped);
+        }
+    }
+
+    /// The jobs with no result yet that dotori handed out in any topic, on whichever PC they run,
+    /// or `None` while no agent runs here. A job on a PC the owner took away is none of them.
+    pub(crate) async fn open_jobs(&self) -> Option<Vec<OpenJob>> {
+        let open = self.current()?.open_jobs().await?;
+        let hub = self.peers.get().map(|(linked, _)| &linked.hub);
+        let approved = hub.map(|hub| hub.approved()).unwrap_or_default();
+        let reached: Vec<String> = hub
+            .map(|hub| hub.linked().into_iter().map(|(pc, _)| pc).collect())
+            .unwrap_or_default();
+        let jobs = open.into_iter().filter_map(|spec| {
+            let elsewhere = spec
+                .pc
+                .as_ref()
+                .filter(|pc| hub.is_some_and(|hub| hub.own() != pc.as_str()));
+            if elsewhere.is_some_and(|pc| !approved.contains(pc)) {
+                return None;
+            }
+            let going = self.going(&spec, elsewhere.map(|pc| reached.contains(pc)));
+            let pc = hub.zip(spec.pc.as_deref()).map(|(hub, pc)| hub.name_of(pc));
+            Some(OpenJob { spec, pc, going })
+        });
+        Some(jobs.collect())
+    }
+
+    fn going(&self, spec: &SubSessionSpec, elsewhere: Option<bool>) -> Going {
+        let waits = {
+            let asked = self.asked.lock().expect("unpoisoned");
+            asked
+                .values()
+                .any(|asked| !asked.went && asked.spec == *spec)
+        };
+        if waits {
+            return Going::NotStarted;
+        }
+        let now = self.delegated.now(spec.card_id());
+        match (elsewhere, now) {
+            (Some(false), now) => Going::OutOfReach(now.filter(|now| now.ended.is_none())),
+            (_, Some(now)) if now.ended.is_some() => Going::Ended,
+            (_, Some(now)) => Going::Running(now),
+            (None, None) if spec.pc.is_some() || self.peers.get().is_none() => Going::NotStarted,
+            (_, None) => Going::Untold,
         }
     }
 
@@ -850,7 +918,7 @@ impl Handoff {
         };
         let stops = work.abort_handle();
         let task = tokio::spawn(async move {
-            let reply = work.await.unwrap_or_else(|error| {
+            let mut reply = work.await.unwrap_or_else(|error| {
                 if error.is_cancelled() {
                     SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST)).into()
                 } else {
@@ -858,6 +926,10 @@ impl Handoff {
                 }
             });
             handoff.delegated.ended(&spec, &reply.outcome);
+            if reply.ran.is_none() {
+                let shown = handoff.delegated.now(spec.card_id());
+                reply.ran = shown.and_then(|now| now.ran).map(JobRan::into_ran);
+            }
             handoff.settle(id, spec, reply, true).await;
         });
         held.push(Run {

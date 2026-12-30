@@ -117,6 +117,10 @@ pub(crate) enum Event {
         left: Left,
         ack: u64,
     },
+    /// Asks which jobs handed to sub-sessions have no result yet, in every topic.
+    OpenJobs {
+        ask: u64,
+    },
     /// Records the owner erased, which must leave the conversation too.
     Forgotten {
         entries: Vec<Entry>,

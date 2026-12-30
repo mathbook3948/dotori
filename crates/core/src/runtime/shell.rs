@@ -38,6 +38,7 @@ use crate::runtime::caught::caught;
 use crate::runtime::inbox::ChannelInbox;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionRunner;
+use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolError;
 use crate::tool::Toolbox;
 use crate::tool::asked_from;
@@ -94,9 +95,16 @@ enum ToKeep {
     Stored(oneshot::Sender<()>),
 }
 
-/// Who waits to hear whether a result handed in from outside was taken, by the number its event
-/// carries.
-pub(crate) type Acks = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<bool>>>>;
+/// Who waits for the agent's answer to an event from outside, by the number its event carries.
+pub(crate) type Acks = Arc<std::sync::Mutex<HashMap<u64, Waiting>>>;
+
+#[derive(Debug)]
+pub(crate) enum Waiting {
+    /// To hear whether a result handed in was taken.
+    Taken(oneshot::Sender<bool>),
+    /// To hear which jobs have no result yet.
+    OpenJobs(oneshot::Sender<Vec<SubSessionSpec>>),
+}
 
 /// One reply waiting in a channel's outbox. Each channel drains its outbox in order.
 pub(crate) struct Delivery {
@@ -506,17 +514,24 @@ impl Shell {
             } => self.app.failed(topic.as_deref(), failure, detail, origin),
             Effect::Retried { topic } => self.app.retried(topic.as_deref()),
             Effect::Acknowledge(ack, taken) => {
-                let waiting = self
-                    .acks
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove(&ack);
-                if let Some(waiting) = waiting {
+                if let Some(Waiting::Taken(waiting)) = self.waiting(ack) {
                     let _ = waiting.send(taken);
+                }
+            }
+            Effect::TellOpenJobs(ask, open) => {
+                if let Some(Waiting::OpenJobs(waiting)) = self.waiting(ask) {
+                    let _ = waiting.send(open);
                 }
             }
             Effect::Stop => {}
         }
+    }
+
+    fn waiting(&self, ack: u64) -> Option<Waiting> {
+        self.acks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&ack)
     }
 
     fn deliver(&mut self, to: ChannelId, delivery: Delivery) {
