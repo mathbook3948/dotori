@@ -1152,7 +1152,7 @@ pub enum ToWindow {
         #[serde(flatten)]
         known: KnownPcs,
     },
-    /// Which of the owner's PCs holds the browser now. Sent only while PCs are linked, and never
+    /// Which of the owner's PCs has the browser the windows show. Sent only while PCs are linked, and never
     /// kept in the conversation.
     BrowserAt { pc: String, here: bool },
     /// Everything before this came from the backlog, and what follows happens now. Sent once to

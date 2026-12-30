@@ -1,8 +1,10 @@
 //! The footprints the browser leaves on each site, and how far the daemon has read them.
 
 use dotori_connectors::versioned::immediate;
+use dotori_core::clock::now_ms;
 use dotori_mcp::trail::Footprint;
 use dotori_mcp::trail::KEPT_FOR_MS;
+use dotori_mcp::trail::RETURN;
 use dotori_mcp::trail::Trail;
 use rusqlite::params;
 
@@ -45,7 +47,16 @@ impl Trail for PcStore {
                 )?;
                 Ok(())
             })
-        })
+        })?;
+        let logged_in = footprint.tool == RETURN;
+        if footprint.ok || logged_in {
+            self.visited(&footprint.origin, footprint.at_ms, logged_in)?;
+        }
+        Ok(())
+    }
+
+    fn logged_in(&self, origin: &str) -> Result<(), String> {
+        self.visited(origin, now_ms(), true)
     }
 }
 

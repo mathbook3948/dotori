@@ -724,10 +724,6 @@ fn words_of(text: &str) -> Vec<&str> {
         .collect()
 }
 
-fn same_name(one: &str, other: &str) -> bool {
-    one.trim().to_lowercase() == other.trim().to_lowercase()
-}
-
 fn listing(pc: &str, windows: &[Window], others: &[String]) -> String {
     let mut text = if windows.is_empty() {
         format!("No windows to read on {pc}.")

@@ -100,32 +100,67 @@ async fn the_channel_takes_nothing_but_an_ask() {
 }
 
 #[tokio::test]
-async fn a_browser_tool_runs_here_while_this_pc_holds_the_browser_and_else_through_the_daemon() {
+async fn a_browser_tools_calls_go_through_the_daemon_with_their_tab() {
     let asked = Arc::new(Asked::default());
-    let holds = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let tool = ThroughDaemon {
         tool: Arc::new(Local),
         channel: channel(Arc::clone(&asked)).await,
-        here: {
-            let holds = Arc::clone(&holds);
-            Arc::new(move || holds.load(std::sync::atomic::Ordering::SeqCst))
-        },
     };
 
-    let here = tool.call(json!({ "url": "a" })).await;
-    holds.store(false, std::sync::atomic::Ordering::SeqCst);
-    let there = tool
+    let main = tool.call(json!({ "url": "a" })).await;
+    let run = tool
         .call_in(Tab::Run(String::from("run")), json!({ "url": "b" }))
         .await;
 
-    assert_eq!(here, Ok(String::from("read here")));
-    assert_eq!(there, Ok(String::from("ran read_page on the browser's PC")));
+    let ran = Ok(String::from("ran read_page on the browser's PC"));
+    assert_eq!([main, run], [ran.clone(), ran]);
+    let browse = |tab: Tab, url: &str| Browse {
+        name: String::from("read_page"),
+        arguments: json!({ "url": url }),
+        tab,
+    };
     assert_eq!(
         *asked.browses.lock().expect("held"),
-        [Browse {
-            name: String::from("read_page"),
-            arguments: json!({ "url": "b" }),
-            tab: Tab::Run(String::from("run")),
-        }]
+        [
+            browse(Tab::Main, "a"),
+            browse(Tab::Run(String::from("run")), "b"),
+        ]
     );
+}
+
+#[tokio::test]
+async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
+    struct Dropped(Option<tokio::sync::oneshot::Sender<()>>);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            let _ = self.0.take().expect("once").send(());
+        }
+    }
+    let (tx, dropped) = tokio::sync::oneshot::channel();
+    let (began, begun) = tokio::sync::oneshot::channel();
+    let held = Mutex::new(Some((Dropped(Some(tx)), began)));
+    let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
+    let search: Searcher = Arc::new(|_| Box::pin(async { Ok(String::new()) }));
+    let browse: Browser = Arc::new(move |_| {
+        let (guard, began) = held.lock().expect("held").take().expect("one call");
+        Box::pin(async move {
+            let _guard = guard;
+            let _ = began.send(());
+            std::future::pending().await
+        })
+    });
+    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    let tool = ThroughDaemon {
+        tool: Arc::new(Local),
+        channel: door,
+    };
+    let call = tokio::spawn(async move { tool.call(json!({})).await });
+    begun.await.expect("began");
+
+    call.abort();
+
+    time::timeout(Duration::from_secs(10), dropped)
+        .await
+        .expect("dropped in time")
+        .expect("dropped");
 }

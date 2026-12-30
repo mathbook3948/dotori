@@ -20,7 +20,6 @@ use super::Browser;
 use super::CLOSE_WAIT;
 use super::Chosen;
 use super::HEIGHT;
-use super::Logins;
 use super::MOST_TABS;
 use super::POLL;
 use super::SCREEN_HEIGHT;
@@ -33,7 +32,7 @@ use super::WIDTH;
 use super::agent::Agent;
 use super::agent::read_hints;
 use super::agent::version_of;
-use super::bound::Sites;
+use super::copied;
 use super::events::watch;
 use super::fit_in;
 use super::install::Install;
@@ -195,11 +194,6 @@ async fn ready_page(cdp: &Cdp, session: &str, agent: Option<&Value>) -> Result<S
     if let Some(agent) = agent {
         page("Emulation.setUserAgentOverride", agent.clone()).await?;
     }
-    let _ = page(
-        "Network.enableDeviceBoundSessions",
-        json!({ "enable": true }),
-    )
-    .await;
     let tree = page("Page.getFrameTree", json!({})).await?;
     page(
         "Page.setInterceptFileChooserDialog",
@@ -210,94 +204,6 @@ async fn ready_page(cdp: &Cdp, session: &str, agent: Option<&Value>) -> Result<S
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| String::from("the page has no frame"))
-}
-
-/// Takes in the newer copy of another PC's logins, if there is one. Cookies of the sites in
-/// `here`, whose logins are bound to this PC, and of the sites that stayed on the other PC are
-/// left as they are. Every other cookie this browser has gives way to the copy's.
-pub(super) async fn take_logins(
-    cdp: &Cdp,
-    logins: &dyn Logins,
-    bound: &super::bound::Bound,
-    here: &Sites,
-) -> bool {
-    let Some(theirs) = logins.newer() else {
-        return false;
-    };
-    let ours = match cdp.send("Storage.getCookies", json!({}), None).await {
-        Ok(ours) => ours,
-        Err(error) => {
-            eprintln!("dotori: the logins from another PC were not taken: {error}");
-            return false;
-        }
-    };
-    let stay = here.clone().with(&theirs.stayed);
-    let mut refused = 0;
-    let gone = ours
-        .get("cookies")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .filter(|cookie| !stay.hold_cookie(cookie))
-        .map(expired);
-    let come = theirs
-        .cookies
-        .expose()
-        .iter()
-        .filter(|cookie| !here.hold_cookie(cookie))
-        .map(settable);
-    for cookie in gone.chain(come) {
-        if cdp
-            .send("Storage.setCookies", json!({ "cookies": [cookie] }), None)
-            .await
-            .is_err()
-        {
-            refused += 1;
-        }
-    }
-    if refused > 0 {
-        eprintln!("dotori: {refused} cookies from another PC did not fit this browser");
-    }
-    bound.keep_stayed(&theirs.stayed, theirs.cookies.expose());
-    if let Err(error) = logins.taken(theirs.at) {
-        eprintln!("dotori: the logins from another PC may be taken again: {error}");
-    }
-    true
-}
-
-fn expired(cookie: &Value) -> Value {
-    let mut expired = settable(cookie);
-    expired["value"] = json!("");
-    expired["expires"] = json!(1);
-    expired
-}
-
-/// A cookie as `Storage.getCookies` gives it, cut to what `Storage.setCookies` takes.
-pub(crate) fn settable(cookie: &Value) -> Value {
-    const KEPT: [&str; 11] = [
-        "name",
-        "value",
-        "domain",
-        "path",
-        "secure",
-        "httpOnly",
-        "sameSite",
-        "expires",
-        "priority",
-        "sourceScheme",
-        "partitionKey",
-    ];
-    let mut kept = serde_json::Map::new();
-    for key in KEPT {
-        if let Some(value) = cookie.get(key) {
-            kept.insert(key.to_owned(), value.clone());
-        }
-    }
-    if cookie.get("session").and_then(Value::as_bool) == Some(true) {
-        kept.remove("expires");
-    }
-    Value::Object(kept)
 }
 
 /// The user agent a windowed Chrome of the same version sends, and its client hints.
@@ -455,7 +361,7 @@ fn root() -> bool {
 
 impl Browser {
     pub(super) async fn open(&self, tab: &Tab) -> Result<(Arc<Running>, Arc<OpenTab>), String> {
-        let (running, reused) = {
+        let running = {
             let mut running = self.running.lock().await;
             let alive = running.as_ref().is_some_and(|current| current.cdp.open());
             if !alive {
@@ -466,16 +372,10 @@ impl Browser {
                 tokio::spawn(close_idle_tabs(Arc::downgrade(&launched)));
                 *running = Some(launched);
             }
-            (
-                running
-                    .clone()
-                    .ok_or_else(|| String::from("the browser is not running"))?,
-                alive,
-            )
+            running
+                .clone()
+                .ok_or_else(|| String::from("the browser is not running"))?
         };
-        if reused {
-            self.take_newer_logins(&running.cdp).await;
-        }
         let open = running.tab(tab).await?;
         running.close_tabs(false).await;
         Ok((running, open))
@@ -503,8 +403,6 @@ impl Browser {
         std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
         let claim = self.claim(&profile)?;
         set_preferences(&profile)?;
-        self.bound.open(&profile);
-        let bound_before = self.bound.sites();
         let mut started = None;
         if let Some(kept) = Agent::kept(&profile) {
             let (mut child, cdp, version) = self.start(&chosen, &profile, Some(&kept)).await?;
@@ -581,11 +479,7 @@ impl Browser {
             events,
             Arc::clone(&self.screen),
             Arc::clone(&self.logins),
-            (
-                Arc::clone(&tabs),
-                Arc::clone(&self.hidden),
-                Arc::clone(&self.bound),
-            ),
+            (Arc::clone(&tabs), Arc::clone(&self.hidden)),
             (agent.clone(), self.config.named.clone()),
             self.held.subscribe(),
         ));
@@ -617,12 +511,8 @@ impl Browser {
             )
             .await?;
         }
-        if let Some(logins) = &self.config.logins {
-            let _sync = self.sync_logins.lock().await;
-            let here = bound_before.with(&self.bound.sites().names());
-            if take_logins(&cdp, logins.as_ref(), &self.bound, &here).await {
-                self.note_logins_taken();
-            }
+        if let Some(copied) = &self.config.copied {
+            copied::clear(&cdp, copied.as_ref(), &profile).await?;
         }
         Ok(Running {
             child: Mutex::new(child),

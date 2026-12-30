@@ -55,7 +55,7 @@ fn anything_but_readable_files_is_refused_before_the_browser_is_touched() {
     assert!(refused(json!({ "files": [folder], "site": "x.test" })).contains("is a folder"));
     assert!(
         refused(json!({ "files": [folder.join("gone.txt")], "site": "x.test" }))
-            .contains("not on the PC that holds the browser")
+            .contains("not on the PC whose browser has the page")
     );
     assert!(refused(json!({ "files": [], "site": "x.test" })).contains("`files` is required"));
     assert!(refused(json!({ "files": [file], "site": " " })).contains("`site` is required"));

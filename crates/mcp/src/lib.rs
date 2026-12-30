@@ -31,6 +31,7 @@ pub mod screen;
 mod script;
 mod script_web;
 pub mod server;
+pub mod site;
 pub mod skills;
 pub mod tls;
 pub mod trail;

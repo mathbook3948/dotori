@@ -7,6 +7,8 @@
 - When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
 - A channel that hands work to a coding agent says so once, instead of saying it again in other words.
 - A channel no longer answers something you said earlier in the default chat about another matter when a request is passed on to it.
+- Each of your PCs now has a browser of its own, with the logins you made there. dotori opens a site on the PC that is logged in to it, or on the PC you name, so a site that only opens from your work PC works. The PC that had the browser keeps its logins, and the copies on your other PCs are cleared.
+- PCs on 0.1.15 to 0.1.17 stay linked. While one of them has the browser, dotori goes on using it for every site no updated PC knows, so update every PC to use the browser of each.
 
 ## 0.1.17
 

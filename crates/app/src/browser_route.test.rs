@@ -46,11 +46,11 @@ fn call(name: &str) -> ToolCall {
 
 #[tokio::test]
 async fn alone_every_tool_runs_here() {
-    let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
+    let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Owned));
 
     assert_eq!(
         route.run(call("run_in_browser")).await.expect("ran"),
-        ToolOutput::from("here run_in_browser")
+        ToolOutput::from("owner run_in_browser")
     );
     assert_eq!(
         route.run(call("fetch_url")).await.expect("ran"),
@@ -99,11 +99,7 @@ async fn a_checks_fill_login_runs_with_the_owners_tools_in_its_tab_and_only_ther
 async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
     let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
     let (tx, rx) = oneshot::channel();
-    route
-        .waiting
-        .lock()
-        .expect("unpoisoned")
-        .insert(7, (String::from("b"), tx));
+    locked(&route.waiting).insert(7, (String::from("b"), tx));
     let from = |key: &str, message: Value| Heard {
         line: 0,
         public_key: key.to_owned(),
@@ -136,6 +132,11 @@ mod linked {
     use dotori_link::Identity;
     use dotori_link::hex;
     use dotori_link::wire::Hello;
+    use tokio::sync::watch;
+
+    use crate::main_session::OLD_BROWSER_JOB;
+    use crate::pc_store::PcStore;
+    use crate::pc_store::Visited;
 
     use super::*;
 
@@ -186,27 +187,38 @@ mod linked {
         }
     }
 
+    fn store(own: &str) -> PcStore {
+        PcStore::new(&crate::home::Home {
+            root: std::env::temp_dir().join(format!("dotori-route-store-{own}")),
+        })
+    }
+
     async fn start(
         config: HubConfig,
         wanted: &[&str],
-        local: &'static str,
+        named: &'static str,
     ) -> (Arc<BrowserRoute>, Linked) {
-        start_with(config, wanted, Arc::new(Named(local)), None).await
+        start_with(config, wanted, Arc::new(Named(named)), None).await
     }
 
     async fn start_with(
         config: HubConfig,
         wanted: &[&str],
-        local: Arc<dyn InTab>,
+        browser: Arc<dyn InTab>,
         running_job: Option<String>,
     ) -> (Arc<BrowserRoute>, Linked) {
         let (hub, mut heard) = Hub::start(config).await.expect("started");
         let own = hub.own().to_owned();
         let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
         let linked = Linked { hub, keeper, own };
-        let route = BrowserRoute::new(Arc::clone(&local), Arc::new(Named("owner")));
+        let route = BrowserRoute::new(Arc::new(Named("local")), browser);
         route.link(
-            linked.clone(),
+            BrowserLinks {
+                linked: linked.clone(),
+                store: store(&linked.own),
+                shown: watch::Sender::new(None).subscribe(),
+                has_account: Arc::new(|site| site == "kept.example"),
+            },
             Arc::new(move |key: String| {
                 let runs = running_job.as_deref() == Some(key.as_str());
                 Box::pin(async move { runs })
@@ -225,223 +237,19 @@ mod linked {
         (route, linked)
     }
 
-    async fn learns_main(learner: &Linked, main: &Linked) {
-        let mut holder = learner.keeper.watch("main").expect("watched");
-        let key = main.own.clone();
-        time::timeout(
-            Duration::from_secs(30),
-            holder.wait_for(|holder| holder.as_deref() == Some(key.as_str())),
-        )
-        .await
-        .expect("the PC with the browser learns who runs the main session in time")
-        .expect("watched");
+    struct Pair {
+        a_route: Arc<BrowserRoute>,
+        a: Linked,
+        b_route: Arc<BrowserRoute>,
+        b: Linked,
     }
 
-    #[tokio::test]
-    async fn a_browser_call_runs_on_the_pc_with_the_browser_and_other_tools_run_here() {
-        let b_config = config("b", true);
-        let a_config = config("a", false);
-        let (b_route, b) = start(b_config.clone(), &[BROWSER_JOB], "B").await;
-        let secret = b_config.keep.open_invite(now() + 600).expect("invite");
-        let code = Code {
-            public_key: b_config.identity.public,
-            secret,
-            addresses: Vec::new(),
-        };
-        let hello = Hello {
-            device: String::from("a"),
-            name: String::from("a"),
-            address: None,
-            window: false,
-        };
-        let address = b.hub.listening().expect("listening").to_string();
-        join(
-            &a_config.identity,
-            &hello,
-            &code,
-            std::slice::from_ref(&address),
-            a_config.keep.as_ref(),
-        )
-        .await
-        .expect("joined");
-        let (a_route, a) = start(a_config, &["main"], "A").await;
-        let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
-        let b_key = b.own.clone();
-        time::timeout(
-            Duration::from_secs(30),
-            holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
-        )
-        .await
-        .expect("a learns b holds the browser in time")
-        .expect("watched");
-        learns_main(&b, &a).await;
-
-        let mut browser = call("run_in_browser");
-        browser.input = String::from(r#"{"code":"1"}"#);
-        assert_eq!(
-            a_route.run(browser).await.expect("ran"),
-            ToolOutput::from(r#"B ran run_in_browser with {"code":"1"}"#)
-        );
-        assert_eq!(
-            a_route.run(call("fetch_url")).await.expect("ran"),
-            ToolOutput::from("A ran fetch_url with {}")
-        );
-        assert_eq!(
-            b_route.run(call("read_page")).await.expect("ran"),
-            ToolOutput::from("B ran read_page with {}")
-        );
-
-        for owner_tool in MAIN_TOOLS {
-            assert_eq!(
-                a_route
-                    .owner_route()
-                    .run(call(owner_tool))
-                    .await
-                    .expect("the main session's own tools run on the browser's PC"),
-                ToolOutput::from(format!("owner ran {owner_tool} with {{}}")),
-                "{owner_tool}"
-            );
-        }
-
-        let mut checked = call("run_in_browser");
-        checked.input = String::from(r#"{"code":"1"}"#);
-        let ran = a_route
-            .in_tab(Tab::Run(String::from("run1")), checked)
-            .await
-            .expect("a check's call runs in a tab of its own on the browser's PC");
-        let tab = ran
-            .text
-            .strip_prefix("B ran run_in_browser in tab ")
-            .and_then(|rest| rest.strip_suffix(r#" with {"code":"1"}"#))
-            .expect("ran in a tab on B");
-        assert!(tab.ends_with("-run1"), "{tab}");
-        assert!(Tab::run(tab).is_some(), "{tab}");
-        let logged_in = a_route
-            .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
-            .await
-            .expect("fill_login runs in a check's tab on the browser's PC, with the owner's tools");
-        let tab = logged_in
-            .text
-            .strip_prefix("owner ran fill_login in tab ")
-            .and_then(|rest| rest.strip_suffix(" with {}"))
-            .expect("ran in a tab on B");
-        assert!(tab.ends_with("-run1"), "{tab}");
-        for owner_only in ["ask_owner_to_fill", "ask_owner_in_browser", "upload_files"] {
-            let refused = a_route
-                .in_tab(Tab::Run(String::from("run1")), call(owner_only))
-                .await;
-            assert!(refused.is_err(), "{owner_only}: {refused:?}");
-        }
-        let in_the_owners_tab = a_route
-            .in_tab(Tab::Main, call("fill_login"))
-            .await
-            .expect_err("a check never logs in in the owner's tab");
-        assert!(
-            in_the_owners_tab
-                .detail
-                .contains("not a tool a run's tab has"),
-            "{in_the_owners_tab:?}"
-        );
-    }
-
-    struct Slow(Arc<std::sync::atomic::AtomicBool>);
-
-    impl Toolbox for Slow {
-        fn specs(&self) -> Vec<ToolSpec> {
-            Vec::new()
-        }
-
-        fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-            Box::pin(async move {
-                time::sleep(Duration::from_secs(3)).await;
-                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(ToolOutput::from("acted"))
-            })
-        }
-    }
-
-    impl InTab for Slow {
-        fn run_in(
-            &self,
-            _tab: String,
-            call: ToolCall,
-        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-            self.run(call)
-        }
-    }
-
-    #[tokio::test]
-    async fn a_call_given_up_on_another_pc_never_finishes_its_work() {
-        let b_config = config("slow-b", true);
-        let a_config = config("slow-a", false);
-        let acted = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (b_route, b) = start_with(
-            b_config.clone(),
-            &[BROWSER_JOB],
-            Arc::new(Slow(Arc::clone(&acted))),
-            None,
-        )
-        .await;
-        let secret = b_config.keep.open_invite(now() + 600).expect("invite");
-        let code = Code {
-            public_key: b_config.identity.public,
-            secret,
-            addresses: Vec::new(),
-        };
-        let hello = Hello {
-            device: String::from("slow-a"),
-            name: String::from("slow-a"),
-            address: None,
-            window: false,
-        };
-        let address = b.hub.listening().expect("listening").to_string();
-        join(
-            &a_config.identity,
-            &hello,
-            &code,
-            std::slice::from_ref(&address),
-            a_config.keep.as_ref(),
-        )
-        .await
-        .expect("joined");
-        let (a_route, a) = start(a_config, &["main"], "A").await;
-        let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
-        let b_key = b.own.clone();
-        time::timeout(
-            Duration::from_secs(30),
-            holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
-        )
-        .await
-        .expect("a learns b holds the browser in time")
-        .expect("watched");
-        learns_main(&b, &a).await;
-
-        let gave_up =
-            time::timeout(Duration::from_secs(1), a_route.run(call("run_in_browser"))).await;
-        assert!(
-            gave_up.is_err(),
-            "the call is still running when a gives up"
-        );
-        time::sleep(Duration::from_secs(4)).await;
-
-        assert!(
-            !acted.load(std::sync::atomic::Ordering::SeqCst),
-            "b stopped the call"
-        );
-        assert!(b_route.running.lock().expect("unpoisoned").is_empty());
-    }
-
-    async fn browser_on_b(name: &str, b_runs_a_job: bool) -> (Arc<BrowserRoute>, Linked) {
+    async fn pair(name: &str, a_wants: &[&str], b_browser: Arc<dyn InTab>, a_job: bool) -> Pair {
         let b_config = config(&format!("{name}-b"), true);
         let a_config = config(&format!("{name}-a"), false);
         let a_key = hex(&a_config.identity.public);
-        let (_, b) = start_with(
-            b_config.clone(),
-            &[BROWSER_JOB],
-            Arc::new(Named("B")),
-            b_runs_a_job.then_some(a_key),
-        )
-        .await;
+        let (b_route, b) =
+            start_with(b_config.clone(), &[], b_browser, a_job.then_some(a_key)).await;
         let secret = b_config.keep.open_invite(now() + 600).expect("invite");
         let code = Code {
             public_key: b_config.identity.public,
@@ -464,48 +272,267 @@ mod linked {
         )
         .await
         .expect("joined");
-        let (a_route, a) = start(a_config, &[], "A").await;
-        let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
-        let b_key = b.own.clone();
-        time::timeout(
-            Duration::from_secs(30),
-            holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
-        )
+        let (a_route, a) = start(a_config, a_wants, "A").await;
+        time::timeout(Duration::from_secs(30), async {
+            while a.hub.linked().is_empty() || b.hub.linked().is_empty() {
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
         .await
-        .expect("a learns b holds the browser in time")
-        .expect("watched");
-        (a_route, a)
+        .expect("linked in time");
+        if a_wants.contains(&"main") {
+            for learner in [&a, &b] {
+                let mut holder = learner.keeper.watch("main").expect("watched");
+                time::timeout(
+                    Duration::from_secs(30),
+                    holder.wait_for(|holder| holder.as_deref() == Some(a.own.as_str())),
+                )
+                .await
+                .expect("both learn who runs the main session in time")
+                .expect("watched");
+            }
+        }
+        Pair {
+            a_route,
+            a,
+            b_route,
+            b,
+        }
     }
 
-    fn browse(name: &str, run: &str) -> Browse {
+    fn with(name: &str, input: &Value) -> ToolCall {
+        ToolCall {
+            input: input.to_string(),
+            ..call(name)
+        }
+    }
+
+    fn ran_on(ran: &Result<ToolOutput, ToolError>) -> &str {
+        ran.as_ref()
+            .expect("ran")
+            .text
+            .split_once(' ')
+            .expect("a name")
+            .0
+    }
+
+    #[tokio::test]
+    async fn a_call_goes_to_the_browser_it_belongs_in_and_its_tab_stays_there() {
+        let Pair {
+            a_route,
+            a,
+            b_route,
+            b,
+        } = pair("belongs", &["main"], Arc::new(Named("B")), false).await;
+        let b_name = "belongs-b";
+
+        let first = a_route.run(with("read_page", &json!({}))).await;
+        assert_eq!(ran_on(&first), "A", "the main session's PC to start with");
+        let named = a_route
+            .run(with(
+                "read_page",
+                &json!({ "url": "https://work.example/", "pc": b_name }),
+            ))
+            .await;
+        assert_eq!(ran_on(&named), "B");
+        assert!(
+            named
+                .expect("ran")
+                .next
+                .is_some_and(|next| next.contains(b_name)),
+            "the model learns which PC the tab moved to"
+        );
+        let stayed = a_route
+            .run(with("run_in_browser", &json!({ "code": "1" })))
+            .await;
+        assert_eq!(ran_on(&stayed), "B");
+        assert_eq!(stayed.expect("ran").next, None);
+        for tool in MAIN_TOOLS {
+            let ran = a_route.owner_route().run(call(tool)).await;
+            assert_eq!(ran_on(&ran), "B", "{tool} acts on the page of its tab");
+        }
+
+        store(&a.own)
+            .keep_sites_of(
+                &b.own,
+                &[Visited {
+                    site: String::from("shop.example"),
+                    opened_ms: 5,
+                    logged_in_ms: Some(5),
+                }],
+            )
+            .expect("kept");
+        let checked = a_route
+            .in_tab(
+                Tab::Run(String::from("run1")),
+                with(
+                    "run_in_browser",
+                    &json!({ "code": "await page.goto('https://www.shop.example/cart')" }),
+                ),
+            )
+            .await;
+        assert_eq!(ran_on(&checked), "B", "the browser logged in to the site");
+        let text = checked.expect("ran").text;
+        let tab = text
+            .strip_prefix("B ran run_in_browser in tab ")
+            .and_then(|rest| rest.split_once(' '))
+            .expect("ran in a tab on B")
+            .0;
+        assert!(tab.ends_with("-run1"), "{tab}");
+        assert!(Tab::run(tab).is_some(), "{tab}");
+        let logged_in = a_route
+            .in_tab(Tab::Run(String::from("run1")), call("fill_login"))
+            .await;
+        assert_eq!(ran_on(&logged_in), "B");
+
+        assert_eq!(ran_on(&a_route.run(call("fetch_url")).await), "local");
+        assert_eq!(ran_on(&b_route.run(call("fetch_url")).await), "local");
+        for owner_only in ["ask_owner_to_fill", "ask_owner_in_browser", "upload_files"] {
+            let refused = a_route
+                .in_tab(Tab::Run(String::from("run1")), call(owner_only))
+                .await;
+            assert!(refused.is_err(), "{owner_only}: {refused:?}");
+        }
+        let in_the_owners_tab = a_route
+            .in_tab(Tab::Main, call("fill_login"))
+            .await
+            .expect_err("a check never logs in in the owner's tab");
+        assert!(
+            in_the_owners_tab
+                .detail
+                .contains("not a tool a run's tab has"),
+            "{in_the_owners_tab:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pc_that_goes_off_ends_the_call_waiting_on_its_browser() {
+        let Pair { a_route, b, .. } = pair(
+            "goes-off",
+            &["main"],
+            Arc::new(Slow {
+                acted: Arc::default(),
+                takes: Duration::from_secs(120),
+            }),
+            false,
+        )
+        .await;
+        let waiting = tokio::spawn(async move {
+            a_route
+                .run(with("read_page", &json!({ "pc": "goes-off-b" })))
+                .await
+        });
+        time::sleep(Duration::from_millis(500)).await;
+        b.hub.stop_listening();
+        b.hub.hang_up_all();
+
+        let ended = time::timeout(Duration::from_secs(60), waiting)
+            .await
+            .expect("ended long before the call's own wait")
+            .expect("joined")
+            .expect_err("no answer");
+
+        assert!(ended.detail.contains("goes-off-b went off"), "{ended:?}");
+    }
+
+    struct Slow {
+        acted: Arc<std::sync::atomic::AtomicBool>,
+        takes: Duration,
+    }
+
+    impl Toolbox for Slow {
+        fn specs(&self) -> Vec<ToolSpec> {
+            Vec::new()
+        }
+
+        fn run(&self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            Box::pin(async move {
+                time::sleep(self.takes).await;
+                self.acted.store(true, Ordering::SeqCst);
+                Ok(ToolOutput::from("acted"))
+            })
+        }
+    }
+
+    impl InTab for Slow {
+        fn run_in(
+            &self,
+            _tab: String,
+            call: ToolCall,
+        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            self.run(call)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_given_up_on_another_pc_never_finishes_its_work() {
+        let acted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let Pair {
+            a_route, b_route, ..
+        } = pair(
+            "slow",
+            &["main"],
+            Arc::new(Slow {
+                acted: Arc::clone(&acted),
+                takes: Duration::from_secs(3),
+            }),
+            false,
+        )
+        .await;
+
+        let gave_up = time::timeout(
+            Duration::from_secs(1),
+            a_route.run(with(
+                "run_in_browser",
+                &json!({ "code": "1", "pc": "slow-b" }),
+            )),
+        )
+        .await;
+        assert!(
+            gave_up.is_err(),
+            "the call is still running when a gives up"
+        );
+        time::sleep(Duration::from_secs(4)).await;
+
+        assert!(!acted.load(Ordering::SeqCst), "b stopped the call");
+        assert!(locked(&b_route.running).is_empty());
+    }
+
+    fn browse(name: &str, run: &str, pc: &str) -> Browse {
         Browse {
             name: name.to_owned(),
-            arguments: json!({ "code": "1" }),
+            arguments: json!({ "code": "1", "pc": pc }),
             tab: Tab::Run(run.to_owned()),
         }
     }
 
     #[tokio::test]
-    async fn a_sub_sessions_browser_call_runs_on_the_browsers_pc_while_its_pc_runs_a_job() {
-        let (a_route, _a) = browser_on_b("relay", true).await;
+    async fn a_sub_sessions_browser_call_runs_on_another_pc_while_its_pc_runs_a_job() {
+        let Pair { a_route, b, .. } = pair("relay", &[], Arc::new(Named("B")), true).await;
+        let linked = &a_route.links.get().expect("linked").linked;
 
+        let here = a_route
+            .for_sub_session(browse("run_in_browser", "third", "relay-a"))
+            .await
+            .expect("ran");
         let ran = a_route
-            .for_sub_session(browse("run_in_browser", "first"))
+            .for_sub_session(browse("run_in_browser", "first", "relay-b"))
             .await
             .expect("ran");
         let other = a_route
-            .for_sub_session(browse("run_in_browser", "second"))
+            .for_sub_session(browse("run_in_browser", "second", "relay-b"))
             .await
             .expect("ran");
-        let owner_only = a_route.for_sub_session(browse("fill", "first")).await;
-        let logging_in = a_route.for_sub_session(browse("fill_login", "first")).await;
-        let Where::Elsewhere(linked, pc) = a_route.browser_pc("fill_login") else {
-            panic!("the browser is on another PC");
-        };
+        let owner_only = a_route
+            .for_sub_session(browse("fill", "first", "relay-b"))
+            .await;
+        let logging_in = a_route
+            .for_sub_session(browse("fill_login", "first", "relay-b"))
+            .await;
         let sent = a_route
             .elsewhere(
                 linked,
-                &pc,
+                &b.own,
                 call("fill_login"),
                 Caller::SubSession(Tab::Run(String::from("first"))),
             )
@@ -514,10 +541,14 @@ mod linked {
 
         let tab = |said: &str| {
             said.strip_prefix("B ran run_in_browser in tab ")
-                .and_then(|rest| rest.strip_suffix(r#" with {"code":"1"}"#))
-                .map(str::to_owned)
+                .and_then(|rest| rest.split_once(' '))
+                .map(|(tab, _)| tab.to_owned())
                 .expect("ran in a tab on B")
         };
+        assert!(
+            here.starts_with("A ran run_in_browser in tab third "),
+            "{here}"
+        );
         assert!(tab(&ran).ends_with("-first"), "{ran}");
         assert!(tab(&other).ends_with("-second"), "{other}");
         assert_eq!(
@@ -533,10 +564,13 @@ mod linked {
 
     #[tokio::test]
     async fn a_checks_browser_call_from_a_pc_that_does_not_run_the_main_session_is_refused() {
-        let (a_route, _a) = browser_on_b("check-not-main", true).await;
+        let Pair { a_route, .. } = pair("check-not-main", &[], Arc::new(Named("B")), true).await;
 
         let refused = a_route
-            .in_tab(Tab::Run(String::from("run1")), call("run_in_browser"))
+            .in_tab(
+                Tab::Run(String::from("run1")),
+                with("run_in_browser", &json!({ "pc": "check-not-main-b" })),
+            )
             .await
             .expect_err("refused");
 
@@ -548,14 +582,143 @@ mod linked {
 
     #[tokio::test]
     async fn a_sub_sessions_browser_call_from_a_pc_running_no_job_is_refused() {
-        let (a_route, _a) = browser_on_b("no-job", false).await;
+        let Pair { a_route, .. } = pair("no-job", &[], Arc::new(Named("B")), false).await;
 
         let refused = a_route
-            .for_sub_session(browse("run_in_browser", "first"))
+            .for_sub_session(browse("run_in_browser", "first", "no-job-b"))
             .await
             .expect_err("refused");
 
         assert!(refused.contains("delegated job"), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn while_an_older_pc_has_the_shared_browser_unknown_sites_go_on_opening_there() {
+        let Pair { a_route, b, .. } = pair("older", &["main"], Arc::new(Named("B")), false).await;
+        b.keeper.want(OLD_BROWSER_JOB, true);
+        let mut holder = b.keeper.watch(OLD_BROWSER_JOB).expect("watched");
+        let mut heard = a_route
+            .links
+            .get()
+            .expect("linked")
+            .linked
+            .keeper
+            .watch(OLD_BROWSER_JOB)
+            .expect("watched");
+        time::timeout(Duration::from_secs(30), async {
+            let _ = holder.wait_for(Option::is_some).await;
+            let _ = heard.wait_for(Option::is_some).await;
+        })
+        .await
+        .expect("held in time");
+
+        let ran = a_route
+            .run(with("read_page", &json!({ "url": "https://new.example/" })))
+            .await;
+
+        assert_eq!(ran_on(&ran), "B");
+    }
+
+    fn visited(site: &str, opened_ms: i64, logged_in_ms: Option<i64>) -> Visited {
+        Visited {
+            site: site.to_owned(),
+            opened_ms,
+            logged_in_ms,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_site_opens_where_it_is_logged_in_and_else_where_it_was_last_open() {
+        let Pair {
+            a_route: _a_route,
+            a,
+            b,
+            ..
+        } = pair("sites", &["main"], Arc::new(Named("B")), false).await;
+        let sites = store(&a.own);
+        let from_b = [
+            visited("both.example", 1, Some(1)),
+            visited("opened.example", 9, None),
+            visited("kept.example", 1, None),
+        ];
+        sites.keep_sites_of(&b.own, &from_b).expect("kept");
+        let from_a = [
+            visited("both.example", 9, None),
+            visited("opened.example", 1, None),
+        ];
+        sites.keep_sites_of(&a.own, &from_a).expect("kept");
+        let gone = [visited("gone.example", 1, Some(1))];
+        sites.keep_sites_of("taken-away", &gone).expect("kept");
+        let links = BrowserLinks {
+            linked: a.clone(),
+            store: sites.clone(),
+            shown: watch::Sender::new(Some(b.own.clone())).subscribe(),
+            has_account: Arc::new(|site| site == "kept.example"),
+        };
+        let picks = Picks::default();
+        let run = |name: &str| Tab::Run(name.to_owned());
+        let pick = |tab: &Tab, input: Value| {
+            picks
+                .pick(&links, tab, &input.to_string())
+                .map(|picked| picked.pc)
+        };
+        let open = |site: &str| json!({ "url": format!("https://{site}/") });
+
+        assert_eq!(pick(&run("1"), open("both.example")), Ok(b.own.clone()));
+        assert_eq!(pick(&run("1"), open("opened.example")), Ok(b.own.clone()));
+        assert_eq!(
+            pick(&run("1"), open("gone.example")),
+            Ok(a.own.clone()),
+            "a PC the owner took away counts for nothing"
+        );
+        assert_eq!(pick(&run("1"), open("new.example")), Ok(a.own.clone()));
+        assert_eq!(pick(&run("2"), json!({})), Ok(a.own.clone()));
+        assert_eq!(
+            pick(&Tab::Main, json!({})),
+            Ok(b.own.clone()),
+            "the page the owner sees"
+        );
+
+        let named = json!({ "url": "https://both.example/", "pc": "Sites-A" });
+        assert_eq!(pick(&run("3"), named), Ok(a.own.clone()));
+        assert_eq!(
+            pick(&run("3"), open("www.both.example")),
+            Ok(a.own.clone()),
+            "the PC the owner named keeps the site"
+        );
+        let named = json!({ "url": "https://new.example/", "pc": "sites-b" });
+        assert_eq!(pick(&run("4"), named), Ok(b.own.clone()));
+        assert_eq!(
+            pick(&run("4"), open("unknown.example")),
+            Ok(b.own.clone()),
+            "and a site no PC knows"
+        );
+        assert!(pick(&run("4"), json!({ "pc": "nobody" })).is_err());
+
+        sites
+            .keep_sites_of(&b.own, &[visited("kept.example", 2, Some(2))])
+            .expect("kept");
+        b.hub.stop_listening();
+        b.hub.hang_up_all();
+        time::timeout(Duration::from_secs(30), async {
+            while !a.hub.linked().is_empty() {
+                time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("off in time");
+
+        let off = pick(&run("5"), open("both.example")).expect_err("logged in on a PC that is off");
+        assert!(off.contains("sites-b"), "{off}");
+        assert_eq!(
+            pick(&run("5"), open("kept.example")),
+            Ok(a.own.clone()),
+            "the vault can log in on another PC"
+        );
+        assert_eq!(pick(&run("5"), open("opened.example")), Ok(a.own.clone()));
+        let page = pick(&run("4"), json!({})).expect_err("its page is on a PC that is off");
+        assert!(page.contains("sites-b"), "{page}");
+        assert_eq!(pick(&run("4"), open("new.example")), Ok(a.own.clone()));
     }
 }
 
@@ -563,11 +726,7 @@ mod linked {
 async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
     let route = BrowserRoute::new(Arc::new(Echo), Arc::new(Echo));
     let task = tokio::spawn(time::sleep(Duration::from_secs(60)));
-    route
-        .running
-        .lock()
-        .expect("unpoisoned")
-        .insert((String::from("a"), 3), task.abort_handle());
+    locked(&route.running).insert((String::from("a"), 3), task.abort_handle());
     let from = |key: &str| Heard {
         line: 0,
         public_key: key.to_owned(),
@@ -580,74 +739,4 @@ async fn a_call_the_caller_gave_up_on_is_stopped_and_only_by_that_caller() {
     assert!(route.hear(&from("a")));
 
     assert!(task.await.expect_err("stopped").is_cancelled());
-}
-
-#[test]
-fn each_job_is_kept_apart() {
-    let home = crate::home::Home {
-        root: std::env::temp_dir().join(format!("dotori-jobs-{}", std::process::id())),
-    };
-    let _ = std::fs::remove_dir_all(&home.root);
-    let store = PcStore::new(&home);
-    write_job(&store, "linked", false);
-    write_job(&store, "browser", true);
-    assert_eq!(store.job("browser").expect("read"), Some(true));
-    assert_eq!(store.job("linked").expect("read"), Some(false));
-    let _ = std::fs::remove_dir_all(&home.root);
-}
-
-#[tokio::test]
-async fn busy_is_true_only_while_a_browser_tool_runs() {
-    struct Held(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
-    impl Toolbox for Held {
-        fn specs(&self) -> Vec<ToolSpec> {
-            Vec::new()
-        }
-
-        fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-            let started = Arc::clone(&self.0);
-            let release = Arc::clone(&self.1);
-            Box::pin(async move {
-                started.notify_one();
-                release.notified().await;
-                Ok(ToolOutput::from(call.name))
-            })
-        }
-    }
-    impl InTab for Held {
-        fn run_in(
-            &self,
-            _tab: String,
-            call: ToolCall,
-        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-            self.run(call)
-        }
-    }
-
-    let started = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let route = BrowserRoute::new(
-        Arc::new(Held(Arc::clone(&started), Arc::clone(&release))),
-        Arc::new(Echo),
-    );
-    assert!(!route.busy());
-
-    let non_browser = {
-        let route = Arc::clone(&route);
-        tokio::spawn(async move { route.run(call("fetch_url")).await })
-    };
-    started.notified().await;
-    assert!(!route.busy(), "non-browser tools never mark browser busy");
-    release.notify_one();
-    non_browser.await.expect("joined").expect("ran");
-
-    let browser = {
-        let route = Arc::clone(&route);
-        tokio::spawn(async move { route.run(call("run_in_browser")).await })
-    };
-    started.notified().await;
-    assert!(route.busy(), "an in-flight browser call marks browser busy");
-    release.notify_one();
-    browser.await.expect("joined").expect("ran");
-    assert!(!route.busy(), "browser is idle again once the call ends");
 }

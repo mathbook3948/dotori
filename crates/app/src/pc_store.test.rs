@@ -9,10 +9,10 @@ use dotori_connectors::peer::hub::Seen;
 use dotori_connectors::peer::hub::SeenPeer;
 use dotori_link::notice::Pusher;
 use dotori_link::notice::Seat;
-use dotori_mcp::browser::LoginCopy;
-use dotori_mcp::browser::Logins;
+use dotori_mcp::browser::Copied;
 use dotori_mcp::trail::Footprint;
 use dotori_mcp::trail::KEPT_FOR_MS;
+use dotori_mcp::trail::RETURN;
 use dotori_mcp::trail::Trail;
 use serde_json::json;
 
@@ -42,16 +42,6 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.home.root);
-    }
-}
-
-fn copy(at: i64) -> LoginCopy {
-    LoginCopy {
-        at,
-        cookies: Secret::new(vec![
-            json!({ "name": "sid", "value": format!("v{at}"), "domain": "example.com" }),
-        ]),
-        stayed: vec![String::from("bound.example")],
     }
 }
 
@@ -128,77 +118,12 @@ fn a_job_reads_back_as_the_daemon_set_it() {
     let scratch = Scratch::new();
     let store = scratch.store();
 
-    assert_eq!(store.job("browser").expect("read"), None);
-    store.set_job("browser", true).expect("set");
+    assert_eq!(store.job("main").expect("read"), None);
+    store.set_job("main", true).expect("set");
     store.set_job("linked", false).expect("set");
 
-    assert_eq!(store.job("browser").expect("read"), Some(true));
+    assert_eq!(store.job("main").expect("read"), Some(true));
     assert_eq!(store.job("linked").expect("read"), Some(false));
-}
-
-#[test]
-fn only_logins_newer_than_any_here_are_kept_and_each_is_taken_once() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
-    store.keep_ours(&copy(10)).expect("kept");
-
-    assert!(
-        !store.keep_theirs(&copy(5)).expect("checked"),
-        "older than this browser's own"
-    );
-    assert!(store.newer().is_none());
-    assert!(store.keep_theirs(&copy(20)).expect("kept"));
-    assert!(!store.keep_theirs(&copy(20)).expect("checked"));
-    assert_eq!(store.newer(), Some(copy(20)));
-
-    store.taken(20).expect("taken");
-
-    assert!(store.newer().is_none());
-    assert!(
-        !store.keep_theirs(&copy(20)).expect("checked"),
-        "a copy taken in is not kept again"
-    );
-    assert!(store.keep_theirs(&copy(30)).expect("kept"));
-    assert_eq!(store.ours(), Some(copy(10)));
-}
-
-#[test]
-fn a_new_copy_kept_here_moves_past_a_copy_taken_from_a_faster_clock() {
-    let a = Scratch::new();
-    let b = Scratch::new();
-    let (a_store, b_store) = (a.store(), b.store());
-
-    let from_a = copy(1_000_000);
-    a_store.keep_ours(&from_a).expect("a kept");
-    assert!(b_store.keep_theirs(&from_a).expect("b took"));
-    b_store.taken(from_a.at).expect("b marked taken");
-
-    let from_b = copy(999_000);
-    b_store.keep_ours(&from_b).expect("b kept");
-    let shared_by_b = b_store.ours().expect("b has ours");
-
-    assert!(
-        shared_by_b.at > from_a.at,
-        "a copy made after taking another PC's must outrank it even with a slower clock: {} <= {}",
-        shared_by_b.at,
-        from_a.at
-    );
-    assert!(
-        a_store.keep_theirs(&shared_by_b).expect("a checked"),
-        "the first PC must accept the newer copy from the PC with a slower clock"
-    );
-}
-
-#[test]
-fn keeping_ours_does_not_shadow_an_untaken_copy_from_another_pc() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
-    let incoming = copy(2_000);
-    assert!(store.keep_theirs(&incoming).expect("kept theirs"));
-
-    store.keep_ours(&copy(1_000)).expect("kept ours");
-
-    assert_eq!(store.newer(), Some(incoming));
 }
 
 fn copied(from: &Scratch) -> Scratch {
@@ -214,68 +139,26 @@ fn copied(from: &Scratch) -> Scratch {
 }
 
 #[test]
-fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_with_no_logins() {
+fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_that_opened_no_site() {
     let scratch = Scratch::new();
     let store = scratch.store();
     let here = store.identity().expect("made");
-    store.keep_ours(&copy(10)).expect("kept");
-    assert!(store.keep_theirs(&copy(20)).expect("kept"));
+    store.logged_in("https://example.com").expect("kept");
 
     let copy_elsewhere = copied(&scratch);
     let there = copy_elsewhere.store();
 
     assert_ne!(there.identity().expect("made").public, here.public);
-    assert_eq!(there.ours(), None);
-    assert_eq!(there.newer(), None);
+    assert_eq!(there.browsers_on("example.com").expect("read"), []);
     assert_eq!(store.identity().expect("read").public, here.public);
-    assert_eq!(store.ours(), Some(copy(10)));
+    assert_eq!(store.browsers_on("example.com").expect("read").len(), 1);
 }
 
 #[test]
-fn a_copy_kept_before_sites_could_stay_on_their_pc_still_reads() {
-    let scratch = Scratch::new();
-    let store = scratch.store();
-    let key = store.seal_key().expect("a key");
-    let sealed = crate::keychain::seal(
-        &key,
-        &logins::sealed_name("ours"),
-        br#"[{"name":"sid","value":"older","domain":"example.com"}]"#,
-    )
-    .expect("sealed");
-    store
-        .with(|connection| {
-            connection.execute(
-                "INSERT INTO logins (side, made_ms, sealed) VALUES ('ours', 7, ?1)",
-                [sealed],
-            )
-        })
-        .expect("written");
-
-    let read = store.ours().expect("read");
-
-    assert_eq!(read.at, 7);
-    assert_eq!(read.cookies.expose()[0]["value"], "older");
-    assert!(read.stayed.is_empty());
-}
-
-#[test]
-fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
+fn the_store_does_not_hold_the_link_key_in_plain_text() {
     let scratch = Scratch::new();
     let store = scratch.store();
     let written = store.identity().expect("made").written();
-    let cookie = |at: i64, value: &str| LoginCopy {
-        at,
-        cookies: Secret::new(vec![json!({ "name": "sid", "value": value })]),
-        stayed: Vec::new(),
-    };
-    store
-        .keep_ours(&cookie(10, "ours-session-0f3a9c"))
-        .expect("kept");
-    assert!(
-        store
-            .keep_theirs(&cookie(20, "theirs-session-7b21e4"))
-            .expect("kept")
-    );
     store
         .with(|connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
         .expect("checkpointed");
@@ -286,10 +169,8 @@ fn the_store_holds_neither_the_link_key_nor_the_cookies_in_plain_text() {
             .any(|window| window == text.as_bytes())
     };
 
-    assert!(holds("logins"));
+    assert!(holds("sealed"));
     assert!(!holds(&written.expose()[..16]));
-    assert!(!holds("ours-session-0f3a9c"));
-    assert!(!holds("theirs-session-7b21e4"));
 }
 
 #[test]
@@ -817,7 +698,7 @@ fn a_store_from_before_moves_were_kept_takes_them_once_opened() {
 
     let store = scratch.store();
 
-    assert_eq!(store.job("browser").expect("read"), Some(true));
+    assert_eq!(store.job("refresh").expect("read"), Some(true));
     store.keep_move(&moved(1_000, Some("slept"))).expect("kept");
     assert_eq!(moves_kept(&store).len(), 1);
 }
@@ -878,15 +759,7 @@ fn a_store_an_older_dotori_wrote_keeps_this_pc_and_its_logins_sealed() {
         [("bb", 1_700_000_000, 1_700_000_000)]
     );
     assert_eq!(book.removed.iter().collect::<Vec<_>>(), ["cc"]);
-    let ours = store.ours().expect("ours");
-    assert_eq!(ours.at, 10);
-    assert_eq!(ours.cookies.expose()[0]["value"], "ours-session-5d1e70");
-    assert_eq!(
-        store
-            .newer()
-            .map(|theirs| theirs.cookies.expose()[0]["value"].clone()),
-        Some(json!("theirs-session-c4a2b9"))
-    );
+    assert!(store.are_copies(), "another PC's logins were newer");
     store
         .with(|connection| connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
         .expect("checkpointed");
@@ -1001,4 +874,125 @@ fn a_store_that_cannot_be_moved_is_left_as_it_was() {
         scratch.store().identity().expect("moved").public,
         identity.public
     );
+}
+
+fn in_format_4(ours_ms: i64, theirs_ms: i64, ours: &serde_json::Value) -> (Scratch, PcStore) {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let key = store.seal_key().expect("a key");
+    let sealed = keychain::seal(&key, "logins ours", ours.to_string().as_bytes()).expect("sealed");
+    let old = std::fs::read_to_string(formats().join("4.sql")).expect("format 4");
+    store
+        .with(|connection| {
+            connection.execute_batch("DROP TABLE site_browsers;")?;
+            connection.execute_batch(&old)?;
+            connection.execute(
+                "INSERT INTO logins (side, made_ms, sealed) \
+                 VALUES ('ours', ?1, ?2), ('theirs', ?3, x'00')",
+                rusqlite::params![ours_ms, sealed, theirs_ms],
+            )?;
+            connection.execute_batch(
+                "INSERT INTO jobs (name, held) VALUES ('browser', 1), ('linked', 1); \
+                 PRAGMA user_version = 4;",
+            )
+        })
+        .expect("written");
+    let moved = copied(&scratch);
+    std::fs::create_dir_all(moved.home.pc_key().parent().expect("a folder")).expect("made");
+    std::fs::copy(scratch.home.pc_key(), moved.home.pc_key()).expect("copied");
+    let store = moved.store();
+    (moved, store)
+}
+
+#[test]
+fn the_pc_that_had_the_shared_browser_goes_on_with_its_sites() {
+    let cookies = json!({
+        "cookies": [
+            { "name": "sid", "value": "a", "domain": ".example.com" },
+            { "name": "sid", "value": "b", "domain": "mail.example.com" },
+            { "name": "sid", "value": "c", "domain": "wiki" },
+        ],
+        "stayed": [],
+    });
+    let (_scratch, store) = in_format_4(20, 10, &cookies);
+
+    store.take_over_shared_browser().expect("taken over");
+
+    assert!(!store.are_copies());
+    let sites = store.sites_here().expect("read");
+    assert_eq!(
+        sites
+            .iter()
+            .map(|visited| (
+                visited.site.as_str(),
+                visited.opened_ms,
+                visited.logged_in_ms
+            ))
+            .collect::<Vec<_>>(),
+        [("example.com", 20, None), ("wiki", 20, None)]
+    );
+    assert_eq!(store.sealed("logins ours").expect("read"), None);
+    assert_eq!(store.job("refresh").expect("read"), Some(true));
+    assert_eq!(store.job("linked").expect("read"), None);
+    store.take_over_shared_browser().expect("nothing left");
+}
+
+#[test]
+fn a_pc_with_a_copy_of_the_shared_browsers_logins_clears_it_once() {
+    let (_scratch, store) = in_format_4(10, 20, &json!([]));
+
+    store
+        .take_over_shared_browser()
+        .expect("nothing to take over");
+
+    assert!(store.are_copies());
+    assert_eq!(store.sites_here().expect("read"), []);
+    store.cleared().expect("cleared");
+    assert!(!store.are_copies());
+}
+
+#[test]
+fn a_site_is_known_by_the_pcs_whose_browsers_were_on_it() {
+    let scratch = Scratch::new();
+    let store = scratch.store();
+    let step = |origin: &str, tool: &str, at_ms: i64, ok: bool| {
+        store
+            .step(&Footprint {
+                ok,
+                ..footprint(origin, at_ms, tool)
+            })
+            .expect("kept");
+    };
+    step("https://mail.example.com", "run_in_browser", 10, true);
+    step("https://www.example.com", "run_in_browser", 5, true);
+    step("https://failed.example", "run_in_browser", 10, false);
+    step("https://login.example.org", RETURN, 30, true);
+    let theirs = |opened_ms, logged_in_ms| {
+        [Visited {
+            site: String::from("example.com"),
+            opened_ms,
+            logged_in_ms,
+        }]
+    };
+    store
+        .keep_sites_of("bb", &theirs(7, Some(7)))
+        .expect("kept");
+    store.keep_sites_of("bb", &theirs(9, None)).expect("kept");
+    let on = |pc: Option<&str>, opened_ms, logged_in_ms| On {
+        pc: pc.map(str::to_owned),
+        opened_ms,
+        logged_in_ms,
+    };
+
+    assert_eq!(
+        store.browsers_on("example.com").expect("read"),
+        [on(None, 10, None), on(Some("bb"), 9, Some(7))]
+    );
+    assert_eq!(store.browsers_on("failed.example").expect("read"), []);
+    assert_eq!(
+        store.browsers_on("example.org").expect("read"),
+        [on(None, 30, Some(30))]
+    );
+    assert_eq!(store.sites_here().expect("read").len(), 2);
+    assert!(store.keep_sites_of("", &theirs(1, None)).is_err());
 }

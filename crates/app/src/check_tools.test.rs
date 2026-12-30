@@ -308,7 +308,7 @@ async fn browser_calls_run_in_a_tab_of_the_runs_own_and_never_in_the_main_one() 
             .expect("ran");
     }
 
-    let calls = shed.tabs.calls.lock().expect("unpoisoned").clone();
+    let calls = shed.owner_tabs.calls.lock().expect("unpoisoned").clone();
     assert_eq!(calls.len(), 3);
     let tabs: Vec<String> = calls
         .iter()
@@ -337,13 +337,13 @@ async fn fill_login_runs_in_the_runs_own_tab_through_the_owners_tools_and_shows_
         .expect("ran");
 
     let owner_calls = shed.owner_tabs.calls.lock().expect("unpoisoned").clone();
-    let [(Some(tab), name)] = owner_calls.as_slice() else {
-        panic!("one call in a run's tab, never the main one: {owner_calls:?}");
+    let [(Some(tab), name), (other, _)] = owner_calls.as_slice() else {
+        panic!("calls in a run's tab, never the main one: {owner_calls:?}");
     };
     assert_eq!(name, "fill_login");
     assert_eq!(logged_in.text, format!("{tab} fill_login"));
     assert_eq!(
-        shed.tabs.calls.lock().expect("unpoisoned")[0].0.as_ref(),
+        other.as_ref(),
         Some(tab),
         "the check's other browser calls use the same tab"
     );

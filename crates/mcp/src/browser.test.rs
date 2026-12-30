@@ -9,7 +9,6 @@ use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
 
-use super::bound::Sites;
 use super::events::DOWNLOAD_SPAN;
 use super::events::Downloads;
 use super::events::MOST_DOWNLOADED;
@@ -44,6 +43,7 @@ use super::tool::recorded;
 use super::*;
 use crate::intranet::OwnerNamed;
 use crate::screen::ask_of;
+use dotori_secret::Secret;
 
 const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color:red}</style></head><body>\
 <h1>Hello</h1><p>Some text</p><input id=q placeholder=Search><input type=password value=hunter2>\
@@ -59,7 +59,7 @@ fn config() -> BrowserConfig {
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
     BrowserConfig {
         named: None,
-        logins: None,
+        copied: None,
         accounts: None,
         skills: None,
         trail: None,
@@ -130,7 +130,7 @@ fn used_profile(browser: &Browser) -> PathBuf {
 fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
     BrowserConfig {
         named: None,
-        logins: None,
+        copied: None,
         accounts: None,
         skills: None,
         trail: None,
@@ -183,24 +183,6 @@ async fn in_tab(running: &Running, tab: &Tab, expression: &str) -> Value {
         .pointer("/result/value")
         .cloned()
         .unwrap_or(Value::Null)
-}
-
-#[test]
-fn a_login_copy_keeps_its_cookies_out_of_debug_output() {
-    let copy = LoginCopy {
-        at: 7,
-        cookies: Secret::new(vec![json!({ "name": "sid", "value": "cookie-value-9f3" })]),
-        stayed: Vec::new(),
-    };
-
-    let shown = format!("{copy:?}");
-
-    assert!(!shown.contains("cookie-value-9f3"), "{shown}");
-    assert!(
-        serde_json::to_string(&copy)
-            .expect("json")
-            .contains("cookie-value-9f3")
-    );
 }
 
 #[test]
@@ -1524,174 +1506,17 @@ async fn a_popup_to_a_refused_address_never_loads_it() {
 }
 
 #[derive(Debug, Default)]
-struct HeldLogins {
-    ours: std::sync::Mutex<Option<LoginCopy>>,
-    theirs: std::sync::Mutex<Option<LoginCopy>>,
-    taken: std::sync::Mutex<i64>,
-}
+struct FromAnotherPc(std::sync::atomic::AtomicBool);
 
-impl HeldLogins {
-    fn carry(&self, copy: LoginCopy) {
-        *self.theirs.lock().expect("unpoisoned") = Some(copy);
-    }
-}
-
-impl Logins for HeldLogins {
-    fn ours(&self) -> Option<LoginCopy> {
-        self.ours.lock().expect("unpoisoned").clone()
+impl Copied for FromAnotherPc {
+    fn are_copies(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn keep_ours(&self, copy: &LoginCopy) -> Result<(), String> {
-        *self.ours.lock().expect("unpoisoned") = Some(copy.clone());
+    fn cleared(&self) -> Result<(), String> {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-
-    fn newer(&self) -> Option<LoginCopy> {
-        let ours = self.ours().map_or(0, |ours| ours.at);
-        let taken = *self.taken.lock().expect("unpoisoned");
-        self.theirs
-            .lock()
-            .expect("unpoisoned")
-            .clone()
-            .filter(|theirs| theirs.at > ours.max(taken))
-    }
-
-    fn taken(&self, at: i64) -> Result<(), String> {
-        let mut taken = self.taken.lock().expect("unpoisoned");
-        *taken = (*taken).max(at);
-        Ok(())
-    }
-}
-
-#[tokio::test]
-#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn logins_from_one_browser_are_taken_when_another_starts() {
-    let base = std::env::temp_dir().join(format!("dotori-logins-real-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let made = |name: &str, logins: Arc<HeldLogins>| {
-        Browser::new(BrowserConfig {
-            named: None,
-            executable: test_chrome(),
-            downloads: base.join("chrome"),
-            profiles: base.join(name).join("profile"),
-            hidden_env: Vec::new(),
-            logins: Some(logins),
-            accounts: None,
-            skills: None,
-            trail: None,
-            work: None,
-        })
-    };
-    let a_logins = Arc::new(HeldLogins::default());
-    let a = made("a", Arc::clone(&a_logins));
-    {
-        let (running, _) = a.open(&Tab::Main).await.expect("a started");
-        running
-            .cdp
-            .send(
-                "Storage.setCookies",
-                json!({ "cookies": [{
-                    "name": "sid", "value": "도토리-login", "domain": "example.com", "path": "/",
-                    "secure": true, "httpOnly": true, "expires": 4_102_444_800_i64
-                }] }),
-                None,
-            )
-            .await
-            .expect("cookie set");
-    }
-    tokio::spawn(Arc::clone(&a).share_logins(|| true));
-    for _ in 0..100 {
-        if a_logins.ours().is_some() {
-            break;
-        }
-        time::sleep(Duration::from_millis(100)).await;
-    }
-    let copied = a_logins.ours().expect("a kept its logins");
-    assert!(
-        copied
-            .cookies
-            .expose()
-            .iter()
-            .any(|cookie| cookie["name"] == "sid")
-    );
-
-    let b_logins = Arc::new(HeldLogins::default());
-    b_logins.carry(copied.clone());
-    let b = made("b", Arc::clone(&b_logins));
-    let (running, _) = b.open(&Tab::Main).await.expect("b started");
-    let cookies = running
-        .cdp
-        .send("Storage.getCookies", json!({}), None)
-        .await
-        .expect("cookies");
-    let sid = cookies["cookies"]
-        .as_array()
-        .and_then(|cookies| cookies.iter().find(|cookie| cookie["name"] == "sid"))
-        .cloned()
-        .expect("b has the login");
-    assert_eq!(sid["value"], "도토리-login");
-    assert_eq!(sid["httpOnly"], true);
-    assert!(b_logins.newer().is_none(), "a copy is taken once");
-
-    running
-        .cdp
-        .send(
-            "Storage.setCookies",
-            json!({ "cookies": [{ "name": "stale", "value": "x", "domain": "example.org", "path": "/" }] }),
-            None,
-        )
-        .await
-        .expect("stale set");
-    let newer = LoginCopy {
-        at: copied.at + 1,
-        cookies: Secret::new(
-            vec![json!({ "name": "fresh", "value": "y", "domain": "example.net", "path": "/", "partitionKey": "broken" })]
-                .into_iter()
-                .chain(copied.cookies.expose().clone())
-                .collect(),
-        ),
-        stayed: Vec::new(),
-    };
-    b_logins.carry(newer.clone());
-    take_logins(
-        &running.cdp,
-        b_logins.as_ref(),
-        &Bound::default(),
-        &Sites::default(),
-    )
-    .await;
-    let names: Vec<String> = running
-        .cdp
-        .send("Storage.getCookies", json!({}), None)
-        .await
-        .expect("cookies")["cookies"]
-        .as_array()
-        .expect("list")
-        .iter()
-        .filter_map(|cookie| cookie["name"].as_str().map(str::to_owned))
-        .collect();
-    assert!(names.contains(&String::from("sid")), "{names:?}");
-    assert!(
-        !names.contains(&String::from("stale")),
-        "a login the other PC no longer has is gone: {names:?}"
-    );
-    b_logins.carry(newer);
-    assert!(
-        b_logins.newer().is_none(),
-        "a copy already taken is not taken twice"
-    );
-}
-
-#[test]
-fn a_copy_from_a_pc_that_names_no_stayed_sites_reads_as_one_where_none_stayed() {
-    let copy: LoginCopy = serde_json::from_value(json!({
-        "at": 7,
-        "cookies": [{ "name": "sid", "value": "v", "domain": "example.com" }],
-    }))
-    .expect("read");
-
-    assert_eq!(copy.at, 7);
-    assert!(copy.stayed.is_empty());
 }
 
 fn login_cookie(name: &str, value: &str, domain: &str) -> Value {
@@ -1719,131 +1544,65 @@ async fn cookies_of(running: &Running) -> Vec<(String, String, String)> {
     cookies
 }
 
-fn bound_session(site: &str) -> Value {
-    json!({ "sessions": [{ "key": { "site": site, "id": "s1" } }] })
-}
-
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
-async fn a_login_bound_to_a_pc_stays_there_while_the_others_move() {
-    let base = std::env::temp_dir().join(format!("dotori-bound-real-{}", std::process::id()));
+async fn logins_copied_from_another_pc_are_cleared_once_and_those_made_here_stay() {
+    let base = std::env::temp_dir().join(format!("dotori-copied-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    let made = |name: &str, logins: Arc<HeldLogins>| {
+    let copied = Arc::new(FromAnotherPc::default());
+    let start = || {
         Browser::new(BrowserConfig {
-            named: None,
-            executable: test_chrome(),
-            downloads: base.join("chrome"),
-            profiles: base.join(name).join("profile"),
-            hidden_env: Vec::new(),
-            logins: Some(logins),
-            accounts: None,
-            skills: None,
-            trail: None,
-            work: None,
+            profiles: base.join("browser"),
+            copied: Some(Arc::clone(&copied) as Arc<dyn Copied>),
+            ..browser().config.clone()
         })
     };
-    let set = |running: Arc<Running>, cookies: Vec<Value>| async move {
+    let log_in = async |running: &Running, cookies: Value| {
         running
             .cdp
             .send("Storage.setCookies", json!({ "cookies": cookies }), None)
             .await
-            .expect("cookies set");
+            .expect("set");
+    };
+    let domains = async |running: &Running| {
+        let cookies = cookies_of(running).await;
+        cookies
+            .into_iter()
+            .map(|(domain, ..)| domain)
+            .collect::<Vec<_>>()
     };
 
-    let a_logins = Arc::new(HeldLogins::default());
-    let a = made("a", Arc::clone(&a_logins));
-    let (a_running, _) = a.open(&Tab::Main).await.expect("a started");
-    set(
-        Arc::clone(&a_running),
-        vec![
-            login_cookie("sid", "bound-on-a", ".bound.test"),
-            login_cookie("__Host-sid", "bound-on-a", "accounts.bound.test"),
-            login_cookie("sid", "from-a", ".plain.test"),
-        ],
-    )
-    .await;
-    a.bound.added(&bound_session("https://bound.test"));
-    tokio::spawn(Arc::clone(&a).share_logins(|| true));
-    for _ in 0..100 {
-        if a_logins.ours().is_some() {
-            break;
-        }
-        time::sleep(Duration::from_millis(100)).await;
-    }
-    let from_a = a_logins.ours().expect("a kept its logins");
-    let domains: Vec<&str> = from_a
-        .cookies
-        .expose()
-        .iter()
-        .filter_map(|cookie| cookie["domain"].as_str())
-        .collect();
-    assert_eq!(domains, [".plain.test"], "the bound login is not copied");
-    assert_eq!(from_a.stayed, ["bound.test"]);
-
-    let b_logins = Arc::new(HeldLogins::default());
-    let b = made("b", Arc::clone(&b_logins));
-    let (b_running, _) = b.open(&Tab::Main).await.expect("b started");
-    set(
-        Arc::clone(&b_running),
-        vec![
-            login_cookie("sid", "own-on-b", ".bound.test"),
-            login_cookie("sid", "stale-on-b", ".plain.test"),
-            login_cookie("old", "stale-on-b", ".gone.test"),
-            json!({ "name": "visit", "value": "stale-on-b", "domain": "gone.test", "path": "/", "secure": true }),
-        ],
-    )
-    .await;
-    b_logins.carry(from_a);
-    take_logins(
-        &b_running.cdp,
-        b_logins.as_ref(),
-        &b.bound,
-        &b.bound.sites(),
-    )
-    .await;
-    assert_eq!(
-        cookies_of(&b_running).await,
-        [
-            (".bound.test", "sid", "own-on-b"),
-            (".plain.test", "sid", "from-a"),
-        ]
-        .map(|(domain, name, value)| (
-            domain.to_owned(),
-            name.to_owned(),
-            value.to_owned()
-        )),
-        "b keeps its own login where a's is bound to a, and takes the rest from a"
-    );
-
-    let from_b = LoginCopy {
-        at: now_ms() + 60_000,
-        cookies: Secret::new(vec![
-            login_cookie("sid", "own-on-b", ".bound.test"),
-            login_cookie("sid", "from-b", ".plain.test"),
+    let first = start();
+    let (running, _) = first.open(&Tab::Main).await.expect("started");
+    log_in(
+        &running,
+        json!([
+            login_cookie("sid", "old", ".plain.test"),
+            login_cookie("sid", "here", ".bound.test"),
         ]),
-        stayed: Vec::new(),
-    };
-    a_logins.carry(from_b);
-    take_logins(
-        &a_running.cdp,
-        a_logins.as_ref(),
-        &a.bound,
-        &a.bound.sites(),
     )
     .await;
-    assert_eq!(
-        cookies_of(&a_running).await,
-        [
-            (".bound.test", "sid", "bound-on-a"),
-            (".plain.test", "sid", "from-b"),
-            ("accounts.bound.test", "__Host-sid", "bound-on-a"),
-        ]
-        .map(|(domain, name, value)| (
-            domain.to_owned(),
-            name.to_owned(),
-            value.to_owned()
-        )),
-        "another PC's cookies never replace a login bound to this PC"
+    let profile = used_profile(&first);
+    std::fs::write(profile.join("dotori-bound"), "bound.test s1\n").expect("written");
+    drop(running);
+    first.forget().await;
+    copied.0.store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let next = start();
+    let (running, _) = next.open(&Tab::Main).await.expect("started again");
+    let left = domains(&running).await;
+    assert!(
+        !left.iter().any(|domain| domain == ".plain.test"),
+        "{left:?}"
+    );
+    assert!(!copied.are_copies());
+    assert!(!profile.join("dotori-bound").exists());
+
+    log_in(&running, json!([login_cookie("sid", "new", ".plain.test")])).await;
+    let kept = domains(&running).await;
+    assert!(
+        kept.iter().any(|domain| domain == ".plain.test"),
+        "{kept:?}"
     );
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -2378,7 +2137,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
     let browser = Browser::with_screen(
         BrowserConfig {
             named: None,
-            logins: None,
+            copied: None,
             accounts: None,
             skills: None,
             trail: None,
@@ -2433,7 +2192,7 @@ async fn the_page_fills_the_owners_window_at_its_own_width_until_they_give_it_ba
     let browser = Browser::with_screen(
         BrowserConfig {
             named: None,
-            logins: None,
+            copied: None,
             accounts: None,
             skills: None,
             trail: None,
@@ -2836,7 +2595,7 @@ async fn watched_trailing(
     let browser = Browser::with_screen(
         BrowserConfig {
             named: None,
-            logins: None,
+            copied: None,
             accounts,
             skills,
             trail,
@@ -5022,6 +4781,10 @@ struct Left(std::sync::Mutex<Vec<Footprint>>);
 impl Trail for Left {
     fn step(&self, footprint: &Footprint) -> Result<(), String> {
         self.0.lock().expect("unpoisoned").push(footprint.clone());
+        Ok(())
+    }
+
+    fn logged_in(&self, _origin: &str) -> Result<(), String> {
         Ok(())
     }
 }

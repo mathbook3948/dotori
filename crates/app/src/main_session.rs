@@ -61,6 +61,9 @@ use crate::outbound::Outbound;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
+/// The job PCs on 0.1.17 and older hold for the one browser they share, whose holder also
+/// refreshes the connector logins. No newer PC takes it.
+pub(crate) const OLD_BROWSER_JOB: &str = "browser";
 const WAITING: usize = 100;
 const BACKLOG_ASK: &str = "window_backlog_ask";
 const BACKLOG: &str = "window_backlog";
@@ -122,10 +125,69 @@ impl Linked {
             .and_then(|holder| holder.borrow().clone())
     }
 
+    /// The names of the other PCs linked now.
+    pub(crate) fn others(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .hub
+            .linked()
+            .into_iter()
+            .map(|(key, _)| self.hub.name_of(&key))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The key of the PC the owner calls `pc`, this one included, when it is linked now.
+    pub(crate) fn pc_named(&self, pc: &str) -> Result<String, String> {
+        if same_name(&self.hub.name_of(&self.own), pc) {
+            return Ok(self.own.clone());
+        }
+        let named: Vec<String> = self
+            .hub
+            .approved()
+            .into_iter()
+            .filter(|key| same_name(&self.hub.name_of(key), pc))
+            .collect();
+        let [key] = named.as_slice() else {
+            return Err(if named.is_empty() {
+                let others = self.others();
+                if others.is_empty() {
+                    format!("no PC is named `{pc}`, and no other PC is linked now")
+                } else {
+                    format!(
+                        "no PC is named `{pc}`; the PCs you can name are {}",
+                        others.join(", ")
+                    )
+                }
+            } else {
+                format!("more than one PC is named `{pc}`, so none is used")
+            });
+        };
+        if !self.hub.linked().iter().any(|(linked, _)| linked == key) {
+            return Err(format!(
+                "{pc} is not linked now, as when it is off or asleep; try again once it is on"
+            ));
+        }
+        Ok(key.clone())
+    }
+
+    /// The PC whose browser serves what belongs in no PC's: the one that runs the main session,
+    /// or while older PCs are linked, the one with the browser they share.
+    pub(crate) fn browser_home(&self) -> Option<String> {
+        self.keeper
+            .watch(OLD_BROWSER_JOB)
+            .and_then(|holder| holder.borrow().clone())
+            .or_else(|| self.main_pc())
+    }
+
     fn other_main(&self) -> Option<String> {
         self.main_pc()
             .filter(|main| *main != self.own && self.hub.line_of(main).is_some())
     }
+}
+
+fn same_name(one: &str, other: &str) -> bool {
+    one.trim().to_lowercase() == other.trim().to_lowercase()
 }
 
 enum Target {

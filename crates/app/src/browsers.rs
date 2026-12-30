@@ -20,8 +20,9 @@ use tokio::sync::watch;
 use tokio::time;
 use tokio::time::Instant;
 
-use crate::browser_route::BROWSER_JOB;
 use crate::main_session::Linked;
+use crate::main_session::MAIN_JOB;
+use crate::main_session::OLD_BROWSER_JOB;
 use crate::screen_relay::BrowserScreen;
 
 const DOING: &str = "browser_doing";
@@ -124,18 +125,17 @@ impl Browsers {
     }
 
     async fn keep_picking(self: Arc<Self>, linked: Linked) {
-        let Some(mut home) = linked.keeper.watch(BROWSER_JOB) else {
+        let (Some(mut main), Some(mut old)) = (
+            linked.keeper.watch(MAIN_JOB),
+            linked.keeper.watch(OLD_BROWSER_JOB),
+        ) else {
             return;
         };
         let mut every = time::interval(LINKED_EVERY);
         loop {
             let moved = tokio::select! {
-                changed = home.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                    true
-                }
+                Ok(()) = main.changed() => true,
+                Ok(()) = old.changed() => true,
                 _ = every.tick() => {
                     linked.hub.broadcast(&locked(&self.own).message());
                     false
@@ -149,10 +149,7 @@ impl Browsers {
         let Some(linked) = self.linked.get() else {
             return;
         };
-        let home = linked
-            .keeper
-            .watch(BROWSER_JOB)
-            .and_then(|holder| holder.borrow().clone());
+        let home = linked.browser_home();
         let mut browsers = vec![(linked.own.clone(), *locked(&self.own))];
         browsers.extend(reached(
             &mut locked(&self.others),

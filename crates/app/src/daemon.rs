@@ -42,12 +42,12 @@ use dotori_mcp::tls::TlsDialer;
 use dotori_memory::Memory;
 use dotori_reach::Reach;
 
+use crate::accounts;
 use crate::accounts::VaultListing;
-use crate::browser_route::BROWSER_JOB;
+use crate::browser_route::BrowserLinks;
 use crate::browser_route::BrowserRoute;
 use crate::browser_route::InTab;
 use crate::browser_route::RunsJob;
-use crate::browser_route::write_job;
 use crate::browsers::Browsers;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_states;
@@ -94,7 +94,6 @@ use crate::live;
 use crate::live::Followed;
 use crate::live::LiveModel;
 use crate::lock::Exclusive;
-use crate::logins;
 use crate::main_session;
 use crate::main_session::Linked;
 use crate::main_session::MAIN_JOB;
@@ -134,6 +133,7 @@ use crate::settings::pages::Pages;
 use crate::settings_copies;
 use crate::settings_copies::SettingsCopies;
 use crate::silent_ends::SilentEnds;
+use crate::site_browsers;
 use crate::site_skills;
 use crate::site_skills::SiteSkills;
 use crate::skill_tools;
@@ -211,6 +211,9 @@ pub(crate) async fn serve(
     dotori_native::return_freed_memory_at_once();
     let _lock = lock;
     let store = PcStore::new(&home);
+    if let Err(error) = store.take_over_shared_browser() {
+        eprintln!("dotori: the sites of the browser all PCs shared were not kept: {error}");
+    }
     let seen = crate::settings::changes(&home.settings());
     live::take_settings(&home);
     let vault = Arc::new(Vault::new(&home));
@@ -787,7 +790,6 @@ pub(crate) async fn serve(
         ));
     }
     {
-        let linked = linked.clone();
         tokio::spawn(site_skills::follow(
             SiteSkills::new(
                 store.clone(),
@@ -795,11 +797,6 @@ pub(crate) async fn serve(
                 Arc::clone(&vault),
                 site_model,
             ),
-            move || {
-                linked
-                    .as_ref()
-                    .is_none_or(|linked| linked.keeper.holds(BROWSER_JOB))
-            },
             site_skills::Timing::DEFAULT,
         ));
     }
@@ -807,29 +804,29 @@ pub(crate) async fn serve(
         if let Err(error) = Handoff::close_open(records.as_ref(), &linked.own).await {
             eprintln!("dotori: the jobs this PC ran before it stopped stay open: {error}");
         }
-        browser.link(linked.clone(), runs_job(Arc::clone(&records)));
+        let accounts = Arc::clone(&vault);
+        browser.link(
+            BrowserLinks {
+                linked: linked.clone(),
+                store: store.clone(),
+                shown: browsers.shown(),
+                has_account: Arc::new(move |site| accounts::kept_on(&accounts, site)),
+            },
+            runs_job(Arc::clone(&records)),
+        );
         files.link(linked.clone());
         handoff.bring_files_with(Arc::clone(&files));
         handoff.link(linked.clone(), Arc::clone(&records));
         delegated.link(linked.clone());
-        fleet.set_bound_logins(logins::bound_logins_of(&home));
         fleet.link(linked.clone());
         desktops.link(linked.clone());
         seats.link(linked.clone());
         tokio::spawn(notices::seats::share(Arc::clone(&seats), linked.clone()));
     }
-    write_job(&store, BROWSER_JOB, linked.is_none());
-    write_job(&store, "linked", linked.is_some());
+    tokio::spawn(jobs::write_refresher(linked.clone(), store.clone()));
     if let Some(linked) = linked.clone() {
-        tokio::spawn(logins::share(
-            linked.clone(),
-            store.clone(),
-            Arc::clone(&fleet),
-            Arc::clone(&browser),
-            home.clone(),
-        ));
-        tokio::spawn(jobs::write_moves(linked.clone(), store.clone()));
-        tokio::spawn(jobs::write_browser_holder(linked, store.clone()));
+        tokio::spawn(site_browsers::share(linked.clone(), store.clone()));
+        tokio::spawn(jobs::write_moves(linked, store.clone()));
     }
     let replication = linked
         .clone()
@@ -1275,7 +1272,7 @@ fn link(
         Keeper::start_paced(
             Arc::clone(&hub),
             own.clone(),
-            &[BROWSER_JOB],
+            &[],
             crate::peers::lease_pace(),
         )
     };
