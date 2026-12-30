@@ -217,13 +217,16 @@ async fn a_file_shows_even_when_its_line_came_before_the_record_of_it() {
     let path = sent.to_string_lossy().into_owned();
     let set = set_of(&b.linked.own, &path);
     let kept = received::path(&a.relay.places.work, &set, "shot.pdf").expect("a place");
-    let away = b.folder.join("away.pdf");
+    say_with(&b, &sent).await;
+    let record = b.folder.join("record");
+    let (away, unwritten) = (b.folder.join("away.pdf"), b.folder.join("unwritten"));
+    std::fs::rename(&record, &unwritten).expect("moved");
     std::fs::rename(&sent, &away).expect("moved");
 
     let sought = tokio::spawn(Arc::clone(&a.relay).seek(path.clone(), false));
     time::sleep(Duration::from_millis(200)).await;
     std::fs::rename(&away, &sent).expect("moved back");
-    say_with(&b, &sent).await;
+    std::fs::rename(&unwritten, &record).expect("moved back");
     let sought = sought.await.expect("sought");
 
     let here = [
