@@ -5501,6 +5501,12 @@ fn a_quote_is_as_wide_as_the_words_or_files_under_it(cx: &mut TestAppContext) {
         answer("응", &["/tmp/회의.pdf"]),
         answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf"]),
         answer("", &["/tmp/회의.pdf", "/tmp/발표.pdf", "/tmp/예산.pdf"]),
+        Update::Event(ToWindow::Owner {
+            text: String::from("응"),
+            files: Vec::new(),
+            quote: None,
+            at: 0,
+        }),
         Update::Event(ToWindow::Live { at: 0 }),
     ] {
         wired.updates.send(update).expect("sent");
@@ -5530,6 +5536,17 @@ fn a_quote_is_as_wide_as_the_words_or_files_under_it(cx: &mut TestAppContext) {
             "the conversation stands in from the window"
         );
     }
+    let short = cx.debug_bounds("owner-0").expect("the bubble is drawn");
+    assert_eq!(
+        short.size.width,
+        px(QUOTE_LEAST),
+        "a bubble shorter than the least quote widens to it"
+    );
+    let plain = cx.debug_bounds("owner-5").expect("the bubble is drawn");
+    assert!(
+        plain.size.width < px(QUOTE_LEAST),
+        "a bubble that answers nothing hugs its words"
+    );
 }
 
 #[gpui::test]

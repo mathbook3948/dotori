@@ -350,7 +350,7 @@ size:
   attachment-sent-wide: 360px
   qr: 200px
   qr-beside: 280px
-  quote-least: 160px
+  quote-least: 120px
 motion:
   hover:
     duration: 120ms

@@ -1183,6 +1183,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.bubble,
     },
+    answerBubble: { minWidth: size["quote-least"] },
     quoteSaid: { flexGrow: 1, width: 0 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },

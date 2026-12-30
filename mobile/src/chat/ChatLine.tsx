@@ -131,6 +131,7 @@ function LineContent({
               ? styles.ownerBubble
               : styles.assistantBubble,
           whole ? styles.assistantWhole : null,
+          blank || line.quote === null ? null : styles.answerBubble,
         ]}
       >
         {blank ? null : <Said line={line} alone={false} styles={styles} />}

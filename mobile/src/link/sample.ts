@@ -1220,6 +1220,7 @@ export const SAMPLE_QUOTE_TEXT =
 
 export const SAMPLE_QUOTE_ANSWERS: readonly string[] = [
   "ㅇㅇ",
+  "리뷰는 했어?",
   "2번 구체적으로 뭔지 알려 줘",
   "2번부터 다듬고, 다 되면 1번이랑 3번도 같은 방식으로 다듬어서 하나로 합쳐 줘",
 ];
