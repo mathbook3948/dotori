@@ -75,6 +75,7 @@ mod memory_book;
 mod memory_cli;
 mod memory_search;
 mod notices;
+mod on_demand;
 mod os_files;
 mod outbound;
 mod own_work;

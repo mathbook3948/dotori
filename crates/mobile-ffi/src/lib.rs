@@ -4,16 +4,11 @@
 
 use std::sync::Arc;
 
-use dotori_core::markdown;
-use dotori_core::markdown::Align;
-use dotori_core::markdown::Block;
-use dotori_core::markdown::Cell;
-use dotori_core::markdown::Word;
-
 use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::KEY;
 use dotori_link::away;
+use dotori_link::drawn;
 use dotori_link::hex;
 use dotori_link::notice;
 use dotori_link::seal;
@@ -22,8 +17,6 @@ use dotori_link::window::FromWindow;
 use dotori_link::wire::Hello;
 use dotori_link::wire::Refused;
 use dotori_secret::Secret;
-use serde_json::Value;
-use serde_json::json;
 
 uniffi::setup_scaffolding!();
 
@@ -219,79 +212,14 @@ pub fn open_words(seal: String, place: String, sealed: String) -> Option<String>
 /// The blocks of a reply as JSON, read by the same rules a chat window on a PC draws it by.
 #[uniffi::export]
 pub fn blocks(text: String) -> String {
-    Value::Array(markdown::blocks(&text).iter().map(block).collect()).to_string()
+    drawn::blocks(&text)
 }
 
 /// The lines of a message a person typed as JSON blocks, every mark as typed and only its
 /// addresses links, read by the same rules a chat window on a PC draws it by.
 #[uniffi::export]
 pub fn typed(text: String) -> String {
-    let lines = markdown::typed(&text);
-    Value::Array(
-        lines
-            .iter()
-            .map(|line| json!({ "kind": "line", "words": words(line) }))
-            .collect(),
-    )
-    .to_string()
-}
-
-fn block(block: &Block) -> Value {
-    match block {
-        Block::Gap => json!({ "kind": "gap" }),
-        Block::Line(said) => json!({ "kind": "line", "words": words(said) }),
-        Block::Heading(said) => json!({ "kind": "heading", "words": words(said) }),
-        Block::Item {
-            depth,
-            mark,
-            words: said,
-        } => {
-            json!({ "kind": "item", "depth": depth, "mark": mark, "words": words(said) })
-        }
-        Block::Code(lines) => json!({ "kind": "code", "lines": lines }),
-        Block::Table {
-            columns,
-            head,
-            rows,
-        } => json!({
-            "kind": "table",
-            "columns": columns.iter().map(|align| match align {
-                Align::Start => "start",
-                Align::Center => "center",
-                Align::End => "end",
-            }).collect::<Vec<_>>(),
-            "head": cells(head),
-            "rows": rows.iter().map(|row| cells(row)).collect::<Vec<_>>(),
-        }),
-    }
-}
-
-fn cells(cells: &[Cell]) -> Value {
-    Value::Array(cells.iter().map(|cell| words(cell)).collect())
-}
-
-fn words(words: &[Word]) -> Value {
-    Value::Array(
-        words
-            .iter()
-            .map(|word| {
-                Value::Array(
-                    word.iter()
-                        .map(|run| {
-                            json!({
-                                "text": run.text,
-                                "bold": run.bold,
-                                "italic": run.italic,
-                                "strike": run.strike,
-                                "code": run.code,
-                                "link": run.link,
-                            })
-                        })
-                        .collect(),
-                )
-            })
-            .collect(),
-    )
+    drawn::typed(&text)
 }
 
 fn hello(device: &Device) -> Hello {

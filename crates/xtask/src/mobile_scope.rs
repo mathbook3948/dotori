@@ -238,6 +238,10 @@ pub fn decide(
             scope.ios = true;
             continue;
         }
+        if path.starts_with("crates/web-ffi/") {
+            scope.native = true;
+            continue;
+        }
         if linked_dirs
             .iter()
             .any(|dir| path.starts_with(&format!("{dir}/")))

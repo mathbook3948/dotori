@@ -111,14 +111,18 @@ async fn the_owner_talks_to_dotori_and_decides_on_a_command() {
         "ask_owner_to_fill",
         "fill_login",
         "upload_files",
-        "read_desktop",
-        "act_on_desktop",
+        "read_tools",
+        "call_tool",
     ] {
         assert!(
             named.iter().any(|name| name == owner),
             "the main session has {owner}: {named:?}"
         );
     }
+    assert!(
+        !named.iter().any(|name| name == "save_routine"),
+        "a tool the model read and called joins no later request's list: {named:?}"
+    );
     let misnamed: Vec<&String> = named
         .iter()
         .filter(|name| dotori_core::tool::ToolName::listed(name).is_none())

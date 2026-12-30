@@ -10,7 +10,7 @@
 
 - 직접 쓰는 `unsafe` 코드는 `crates/native`에만 둔다.
 - 다른 크레이트는 `#![forbid(unsafe_code)]`를 단다.
-- uniffi가 만든 코드가 `unsafe`를 쓰는 `crates/mobile-ffi`만 예외다.
+- 바인딩 도구가 만든 코드가 `unsafe`를 쓰는 `crates/mobile-ffi`와 `crates/web-ffi`만 예외다.
 - `unsafe` 블록마다 왜 안전한지 `SAFETY:` 주석으로 적고, 주석 금지 검사에서 빼도록 그 위에 `// ast-grep-ignore`를 단다.
 - dotori는 Windows에서 콘솔이 없는 창 프로그램으로 빌드해서, 실행해도 콘솔 창이 뜨지 않는다.
 - 다른 프로그램은 모두 `crates/native`의 함수로만 시작해서 Windows에서 콘솔 창 없이 띄운다.

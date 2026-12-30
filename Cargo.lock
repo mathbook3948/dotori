@@ -2161,6 +2161,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotori-web-ffi"
+version = "0.1.18"
+dependencies = [
+ "dotori-link",
+ "dotori-secret",
+ "getrandom 0.4.3",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
