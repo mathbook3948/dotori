@@ -12,6 +12,7 @@ use dotori_core::tool::ToolSpec;
 use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::attachment;
@@ -43,7 +44,9 @@ pub(crate) struct Trace {
     pub(crate) rejected: Vec<Rejected>,
 }
 
-/// The reply split into what core runs and what was turned down, in the provider's order.
+/// The reply split into what core runs and what was turned down, in the provider's order. Words
+/// that leave `done` out are not taken for the last ones, unless a call beside them already tells
+/// what the model waits for.
 #[derive(Debug, Default)]
 pub(crate) struct Decided {
     pub(crate) actions: Vec<Action>,
@@ -79,10 +82,15 @@ struct DelegateInput {
 
 pub(crate) fn decide(uses: Vec<Use>) -> Decided {
     let mut decided = Decided::default();
+    let only_says = uses.iter().all(|call| call.name == SAY);
     for call in uses {
         match action_of(&call) {
-            Ok(Asked { action, more }) => {
-                decided.more = more.unwrap_or(decided.more);
+            Ok(Asked { action, done }) => {
+                decided.more = match done {
+                    Done::Said(done) => !done,
+                    Done::LeftOut => only_says,
+                    Done::NotAsked => decided.more,
+                };
                 decided.ids.push(call.id);
                 decided.actions.push(action);
             }
@@ -98,15 +106,21 @@ pub(crate) fn decide(uses: Vec<Use>) -> Decided {
 
 struct Asked {
     action: Action,
-    more: Option<bool>,
+    done: Done,
+}
+
+enum Done {
+    Said(bool),
+    LeftOut,
+    NotAsked,
 }
 
 fn action_of(call: &Use) -> Result<Asked, String> {
-    let mut more = None;
+    let mut done = Done::NotAsked;
     let action = match call.name.as_str() {
         SAY => {
             let input: SayInput = parse(&call.input)?;
-            more = Some(input.done == Some(false));
+            done = input.done.map_or(Done::LeftOut, Done::Said);
             if input.files.len() > MAX_FILES {
                 return Err(format!("send at most {MAX_FILES} files at once"));
             }
@@ -159,11 +173,65 @@ fn action_of(call: &Use) -> Result<Asked, String> {
             input: call.input.clone(),
         }),
     };
-    Ok(Asked { action, more })
+    Ok(Asked { action, done })
 }
 
 fn parse<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T, String> {
     serde_json::from_str(input).map_err(|error| format!("invalid input: {error}"))
+}
+
+/// `raw`, a reply as its provider wrote it, with `done` put on each `say` that leaves it out. A
+/// model copies the shape of its own earlier calls, so one shown without `done` teaches it to leave
+/// `done` out again.
+pub(crate) fn with_done(raw: Box<RawValue>, done: bool) -> Box<RawValue> {
+    let Ok(mut reply) = serde_json::from_str::<Value>(raw.get()) else {
+        return raw;
+    };
+    if !fill_done(&mut reply, done) {
+        return raw;
+    }
+    serde_json::value::to_raw_value(&reply).unwrap_or(raw)
+}
+
+fn fill_done(value: &mut Value, done: bool) -> bool {
+    match value {
+        Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |filled, item| fill_done(item, done) | filled),
+        Value::Object(fields) if fields.get("name").is_some_and(|name| name == SAY) => {
+            ["input", "arguments"].iter().any(|key| {
+                fields
+                    .get_mut(*key)
+                    .is_some_and(|input| fill_input(input, done))
+            })
+        }
+        Value::Object(fields) => ["tool_calls", "function"].iter().any(|key| {
+            fields
+                .get_mut(*key)
+                .is_some_and(|inner| fill_done(inner, done))
+        }),
+        _ => false,
+    }
+}
+
+fn fill_input(input: &mut Value, done: bool) -> bool {
+    match input {
+        Value::Object(fields) if !fields.contains_key("done") => {
+            fields.insert(String::from("done"), Value::Bool(done));
+            true
+        }
+        Value::String(text) => {
+            let Ok(mut written @ Value::Object(_)) = serde_json::from_str(text) else {
+                return false;
+            };
+            let filled = fill_input(&mut written, done);
+            if filled {
+                *text = written.to_string();
+            }
+            filled
+        }
+        _ => false,
+    }
 }
 
 /// The system prompt with what the app added after it.

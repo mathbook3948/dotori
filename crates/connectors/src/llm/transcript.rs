@@ -28,6 +28,7 @@ use crate::llm::reply::DELEGATE;
 use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
+use crate::llm::reply::with_done;
 
 fn queued(thread: ThreadRef) -> String {
     format!(
@@ -35,6 +36,8 @@ fn queued(thread: ThreadRef) -> String {
         thread.get()
     )
 }
+const CALLED_AGAIN: &str = "You are called again now. Send what is still to come, without \
+                            repeating what went out. If that was all, reply with nothing.";
 const JOB_ANSWERS: &str = "Its result, or why it did not start, arrives as a message of its own.";
 const WHY_ARRIVES: &str = "Why arrives as a message of its own.";
 const LOST: &str = "No result was recorded for this call.";
@@ -419,7 +422,11 @@ impl Builder {
                     done.push(Outcome {
                         id: id.clone(),
                         from: None,
-                        text: queued(*thread),
+                        text: if done_talking {
+                            queued(*thread)
+                        } else {
+                            format!("{} {CALLED_AGAIN}", queued(*thread))
+                        },
                         failed: false,
                     });
                     let mut input =
@@ -483,7 +490,7 @@ impl Builder {
                         failed: true,
                     });
                 }
-                Some(trace.raw)
+                Some(with_done(trace.raw, done_talking))
             }
             None => None,
         };

@@ -312,9 +312,11 @@ fn run_reply(
         }
     }
     let calls = reply.actions.iter().any(|action| called(action).is_some());
+    let conversation = &state.topic_mut(topic).conversation;
     let more = reply.more
         && !calls
-        && !went_on_enough_since_it_heard(&state.topic_mut(topic).conversation);
+        && !only_repeats(conversation, &reply.actions)
+        && !went_on_enough_since_it_heard(conversation);
     state.topic_mut(topic).conversation.push(Entry::Acted {
         actions: reply.actions.clone(),
         answered,
@@ -370,11 +372,26 @@ fn went_on_enough_since_it_heard(conversation: &[Entry]) -> bool {
         >= MOST_TIMES_GOING_ON
 }
 
+fn only_repeats(conversation: &[Entry], actions: &[Action]) -> bool {
+    let mut says = actions
+        .iter()
+        .filter(|action| matches!(action, Action::Say { .. }))
+        .peekable();
+    says.peek().is_some()
+        && says.all(|say| said_since_it_heard(conversation).any(|earlier| earlier == say))
+}
+
 fn worth_asking(conversation: &[Entry], text: &str) -> bool {
     if !text.chars().any(char::is_alphanumeric) {
         return false;
     }
-    let mut said = conversation
+    !said_since_it_heard(conversation).any(
+        |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
+    )
+}
+
+fn said_since_it_heard(conversation: &[Entry]) -> impl Iterator<Item = &Action> {
+    conversation
         .iter()
         .rev()
         .take_while(|entry| !matches!(entry, Entry::Heard { .. }))
@@ -382,10 +399,7 @@ fn worth_asking(conversation: &[Entry], text: &str) -> bool {
             Entry::Acted { actions, .. } => Some(actions),
             _ => None,
         })
-        .flatten();
-    !said.any(
-        |action| matches!(action, Action::Say { content, .. } if content.as_str().contains(text)),
-    )
+        .flatten()
 }
 
 fn on_retry(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
