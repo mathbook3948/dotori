@@ -193,8 +193,12 @@ mod unix {
 
     #[test]
     fn a_command_that_never_answers_is_stopped_at_the_limit() {
-        let error = run(shell("sleep 30"), Duration::from_millis(200)).expect_err("timed out");
+        let ended = dotori_testing::place("ended");
+        let mut slow = shell("sleep 30; echo > \"$0\"");
+        slow.arg(&ended);
+        let error = run(slow, Duration::from_millis(200)).expect_err("timed out");
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(!ended.exists(), "the command ran to its end");
     }
 
     #[test]

@@ -1,4 +1,0 @@
-# The mark in crates/native/src/programs.rs. The first program a test starts would otherwise wait
-# for the startup files of whoever runs the tests, up to five seconds in every test process.
-[env]
-DOTORI_SEARCH_PATH_READ = "1"
