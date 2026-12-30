@@ -2722,7 +2722,7 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{plain}, MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test,http://1.1.1.1 --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{plain}, MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}, MAP nas.test 127.0.0.1:{plain}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test,http://1.1.1.1 --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
                 inside = self.inside,
                 plain = self.plain,
@@ -3132,11 +3132,14 @@ async fn fields_in_two_forms_or_a_form_that_sends_elsewhere_are_refused() {
 
     assert!(split.contains("not in one form"), "{split}");
     assert!(elsewhere.contains("another site"), "{elsewhere}");
+    for refused in [split, elsewhere] {
+        assert!(refused.contains("ask_owner_in_browser"), "{refused}");
+    }
 }
 
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
-async fn a_page_not_sent_over_https_gets_no_card() {
+async fn a_page_that_is_not_a_websites_gets_no_card_and_goes_to_the_owner() {
     let window = watched(&[], None).await;
     window
         .open(&format!("data:text/html,{}", LOGIN.replace('#', "")))
@@ -3149,7 +3152,100 @@ async fn a_page_not_sent_over_https_gets_no_card() {
         .expect("joined")
         .expect_err("refused");
 
-    assert!(refused.contains("only on https pages"), "{refused}");
+    let (happened, next) = refused.split_once("\n<next>").expect("set apart");
+    assert!(happened.contains("not on a website"), "{refused}");
+    assert!(next.contains("ask_owner_in_browser"), "{refused}");
+}
+
+const NAS_ORIGIN: &str = "http://nas.test:8080";
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_login_over_http_is_kept_for_its_exact_address_and_logs_in_there_again() {
+    let accounts = Arc::new(KeptHere::default());
+    let mut window = watched(
+        &[("/login", LEAVING), ("/welcome", WELCOME)],
+        Some(Arc::clone(&accounts) as Arc<dyn Accounts>),
+    )
+    .await;
+    window.open("http://nas.test:8080/login").await;
+    window.read().await;
+
+    let filling = window.call(FILL, bare_card());
+    let card = window.card().await;
+    assert_eq!(card["host"], NAS_ORIGIN, "the card says it is not https");
+    window
+        .answer(json!({
+            "kind": "fill", "id": card["id"], "press": 3,
+            "values": [{ "ref": 1, "value": "me@example.com" }, { "ref": 2, "value": "hunter22!" }],
+            "keep": {}
+        }))
+        .await;
+    let told = filling.await.expect("joined").expect("filled");
+    assert!(told.contains("Welcome back"), "{told}");
+    assert!(!told.contains("hunter22"), "{told}");
+    let origins: Vec<String> = accounts
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .map(|account| account.origin.clone())
+        .collect();
+    assert_eq!(origins, [NAS_ORIGIN]);
+
+    window.open("http://nas.test:8080/login").await;
+    window.read().await;
+    let again = window
+        .call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 3 }))
+        .await
+        .expect("joined")
+        .expect("logged in");
+    assert!(again.contains("Welcome back"), "{again}");
+
+    window.open("http://nas.test/login").await;
+    window.read().await;
+    let other_port = window
+        .call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 3 }))
+        .await
+        .expect("joined")
+        .expect_err("refused");
+    assert!(
+        other_port.contains("keeps no account for http://nas.test that"),
+        "{other_port}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_account_kept_over_https_is_never_filled_in_over_http() {
+    let accounts = KeptHere::default();
+    accounts
+        .keep(&card::Account {
+            origin: String::from("https://nas.test"),
+            trusted: true,
+            ..account("me@example.com", "hunter22!")
+        })
+        .expect("kept");
+    let window = watched(&[("/login", LOGIN)], Some(Arc::new(accounts))).await;
+    window.open("http://nas.test/login").await;
+    window.read().await;
+
+    let refused = window
+        .call(FILL_LOGIN, json!({ "id": 1, "password": 2, "submit": 4 }))
+        .await
+        .expect("joined")
+        .expect_err("refused");
+
+    assert!(
+        refused.contains("It keeps one for https://nas.test,"),
+        "{refused}"
+    );
+    assert_eq!(
+        window
+            .in_page("document.getElementById('word').value")
+            .await,
+        ""
+    );
 }
 
 #[tokio::test]

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Login cards and vault logins work on sites that have no https, such as a router or an admin page. The card and the vault show their address with `http://`, and an account goes only into the exact address it was saved on: one saved on https is never filled in over http.
+- When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
+
 ## 0.1.17
 
 - On Windows, facts come to mind for what you say again. Finding them took too long on most Windows PCs, so they were left out.

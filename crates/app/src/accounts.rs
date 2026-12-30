@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
+use dotori_mcp::card;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
 use dotori_mcp::card::Linked;
@@ -97,12 +98,10 @@ pub(crate) struct Site {
     pub(crate) can_trust: bool,
 }
 
-/// The host of `origin` as the windows show it, without the scheme.
+/// The host of `origin` as the windows show it. One that is not on HTTPS keeps its scheme, so it
+/// never passes for the site of that host on HTTPS.
 pub(crate) fn host(origin: &str) -> String {
-    origin
-        .split_once("://")
-        .map_or(origin, |(_, host)| host)
-        .to_owned()
+    card::address(origin).to_owned()
 }
 
 /// Whether `name` is where the vault keeps an account rather than a key.

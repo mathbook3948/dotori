@@ -81,7 +81,9 @@ impl Browser {
         for (at, _) in roles {
             nodes.push((*at, node_of(&page, refs, *at).await?));
         }
-        let checked = check_in_world(&page, &frame, id, roles, &nodes).await?;
+        let checked = check_in_world(&page, &frame, id, roles, &nodes)
+            .await
+            .map_err(|refused| refused.told())?;
         let text = |key: &str| {
             checked
                 .get(key)
@@ -92,7 +94,7 @@ impl Browser {
         let origin = text("origin")?;
         if !card::keepable(&origin) {
             return Err(format!(
-                "this page is at {origin}, and dotori shows cards and fills logins only on https pages. Nothing was shown to the owner."
+                "this page is at {origin}, which is not a website, so nothing was shown to the owner."
             ));
         }
         let ticked = checked
@@ -228,7 +230,7 @@ impl Browser {
         }
         let again = check_in_world(page, &frame, 0, &card.roles, &card.nodes)
             .await
-            .map_err(|error| format!("{error}. {CHANGED}"))?;
+            .map_err(|refused| format!("{}. {CHANGED}", refused.why))?;
         if again.get("origin").and_then(Value::as_str) != Some(card.origin.as_str()) {
             return Err(String::from(CHANGED));
         }
@@ -377,7 +379,7 @@ impl Browser {
         let offer = self.offer(&spec, &card.origin, card.account.clone().or(carried));
         let mut shown = spec.shown(
             id,
-            &card.host,
+            card::address(&card.origin),
             &card.ticked,
             offer.as_ref().map(|(_, offer)| offer),
         );
@@ -525,7 +527,14 @@ impl Browser {
                     .map(|id| format!(" with the id {id}"))
                     .unwrap_or_default()
             ))
-            .next("To link one, show the owner a login card with ask_owner_to_fill.")
+            .next(match kept_over_https(&*accounts, &origin)? {
+                Some(secure) => format!(
+                    "It keeps one for {secure}, which is never filled in over http: open that address and log in there. If it does not open, show the owner a login card here with ask_owner_to_fill."
+                ),
+                None => String::from(
+                    "To link one, show the owner a login card with ask_owner_to_fill.",
+                ),
+            })
             .text());
         }
         let Some(password) = spec.password else {
@@ -623,7 +632,7 @@ impl Browser {
                 .iter()
                 .map(|account| account.id.as_deref())
                 .collect::<Vec<_>>(),
-            "host": card.host,
+            "host": card::address(&card.origin),
             "path": card.path,
         });
         let (trust, picked) = match self.wait_card(id, shown).await {
@@ -707,13 +716,21 @@ impl Browser {
     }
 }
 
+fn kept_over_https(accounts: &dyn Accounts, origin: &str) -> Result<Option<String>, String> {
+    let Some(host) = origin.strip_prefix("http://") else {
+        return Ok(None);
+    };
+    let secure = format!("https://{host}");
+    Ok((!accounts.find(&secure)?.is_empty()).then_some(secure))
+}
+
 async fn check_in_world(
     page: &Page<'_>,
     frame: &str,
     id: u64,
     roles: &[(u64, Role)],
     nodes: &[(u64, i64)],
-) -> Result<Value, String> {
+) -> Result<Value, Refused> {
     let world = fresh_world(page, frame).await?;
     let mut arguments = vec![
         json!({ "value": "check" }),
@@ -734,8 +751,39 @@ async fn check_in_world(
     }
     let checked = page.call_in(world, FILL_JS, arguments).await?;
     match checked.get("error").and_then(Value::as_str) {
-        Some(error) => Err(format!("{error}. Nothing was shown to the owner.")),
+        Some(why) => Err(Refused {
+            why: why.to_owned(),
+            by_owner: checked.get("by_owner").and_then(Value::as_bool) == Some(true),
+        }),
         None => Ok(checked),
+    }
+}
+
+struct Refused {
+    why: String,
+    by_owner: bool,
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            by_owner: false,
+        }
+    }
+}
+
+impl Refused {
+    fn told(&self) -> String {
+        let told = Told::happened(format!("{}. Nothing was shown to the owner.", self.why));
+        if self.by_owner {
+            told.next(
+                "The owner can still do it on the page: hand it over with ask_owner_in_browser.",
+            )
+        } else {
+            told
+        }
+        .text()
     }
 }
 

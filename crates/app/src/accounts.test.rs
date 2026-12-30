@@ -94,6 +94,30 @@ fn an_account_is_found_only_by_the_origin_it_was_kept_for() {
 }
 
 #[test]
+fn an_account_kept_over_http_is_told_apart_from_the_same_host_on_https() {
+    let accounts = accounts(&folder());
+    accounts.keep(&coupang()).expect("kept");
+    accounts
+        .keep(&Account {
+            origin: String::from("http://www.coupang.com"),
+            password: Secret::from("other-pass"),
+            ..coupang()
+        })
+        .expect("kept");
+
+    let opened = logins(&accounts.vault, "www.coupang.com").expect("read");
+
+    assert_eq!(plain(opened), vec![coupang()]);
+    let mut shown: Vec<String> = sites(&accounts.vault)
+        .expect("read")
+        .iter()
+        .map(|site| host(&site.origin))
+        .collect();
+    shown.sort();
+    assert_eq!(shown, ["http://www.coupang.com", "www.coupang.com"]);
+}
+
+#[test]
 fn a_second_id_adds_an_account_and_the_same_id_replaces_it() {
     let accounts = accounts(&folder());
     accounts.keep(&coupang()).expect("kept");
