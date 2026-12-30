@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 use dotori_connectors::channel::DECISION;
 use dotori_link::form;
+use dotori_link::quote::QuoteForm;
 use dotori_link::room::RoomName;
 use dotori_link::room::Thread;
 use dotori_link::window::ToWindow;
@@ -25,6 +26,7 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::relative;
+use gpui::rems;
 
 use crate::routines;
 use crate::routines::ROUTINE;
@@ -51,6 +53,9 @@ use crate::window::rich::typed;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::QUOTE_LEAST;
+use crate::window::topped::Widest;
+use crate::window::topped::topped;
 use crate::worded::outcome::came;
 use crate::words::words;
 
@@ -454,38 +459,7 @@ impl ChatView {
             ToWindow::Owner {
                 text, files, quote, ..
             } => (
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap_2()
-                    .when_some(quote.clone(), |line, quote| {
-                        line.child(
-                            reply::quoted(theme, format!("quoted-{n}"), &quote)
-                                .max_w(relative(0.8))
-                                .in_tab_order(theme)
-                                .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                    view.go_to_quoted(&quote, cx);
-                                })),
-                        )
-                    })
-                    .when(!files.is_empty(), |line| {
-                        line.child(
-                            self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)
-                                .max_w(relative(0.8)),
-                        )
-                    })
-                    .when(!text.trim().is_empty(), |line| {
-                        line.child(
-                            hug(
-                                ("owner", n),
-                                text,
-                                Edge::End,
-                                owner_bubble(theme, text, &pen),
-                            )
-                            .max_w(relative(0.8)),
-                        )
-                    }),
+                self.owner_said(theme, n, (text, files, quote.as_ref()), &pen, cx),
                 Some(Hover {
                     copy: Some(text.clone()),
                     edge: Edge::End,
@@ -599,6 +573,51 @@ impl ChatView {
             )
             .into_any_element(),
         )
+    }
+
+    fn owner_said(
+        &self,
+        theme: &Theme,
+        n: usize,
+        (text, files, quote): (&str, &[String], Option<&QuoteForm>),
+        pen: &Pen,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let widest = Widest::default();
+        let said = div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap_2()
+            .when(!files.is_empty(), |line| {
+                line.child(
+                    self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)
+                        .telling(&widest)
+                        .max_w(relative(0.8)),
+                )
+            })
+            .when(!text.trim().is_empty(), |line| {
+                line.child(
+                    hug(
+                        ("owner", n),
+                        text,
+                        Edge::End,
+                        owner_bubble(theme, text, pen),
+                    )
+                    .telling(&widest)
+                    .max_w(relative(0.8)),
+                )
+            });
+        let Some(quote) = quote.cloned() else {
+            return said;
+        };
+        let quoted = reply::quoted(theme, format!("quoted-{n}"), &quote)
+            .w_full()
+            .in_tab_order(theme)
+            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                view.go_to_quoted(&quote, cx);
+            }));
+        div().child(topped(quoted, rems(0.5), px(QUOTE_LEAST), &widest, said))
     }
 
     fn card_result(&self, theme: &Theme, shown: Shown) -> Div {

@@ -1,7 +1,11 @@
 import { $ } from "bun";
 import { ubrn } from "./ubrn";
 import { moved, shade, turnedDark } from "./shade";
-import { SAMPLE_CODE_ASK, SAMPLE_WRAP_ASK } from "../src/link/sample";
+import {
+  SAMPLE_CODE_ASK,
+  SAMPLE_QUOTE_ASK,
+  SAMPLE_WRAP_ASK,
+} from "../src/link/sample";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -346,6 +350,12 @@ async function iosShot(): Promise<void> {
     {
       name: "code",
       asked: saying([SAMPLE_CODE_ASK]),
+      text: IOS_TEXT,
+      settle: SETTLE_TALK_MS,
+    },
+    {
+      name: "quotes",
+      asked: saying([SAMPLE_QUOTE_ASK]),
       text: IOS_TEXT,
       settle: SETTLE_TALK_MS,
     },

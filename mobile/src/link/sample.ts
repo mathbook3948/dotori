@@ -1205,6 +1205,17 @@ export function sampleBacklog(count: number): readonly SampleSaid[] {
   });
 }
 
+export const SAMPLE_QUOTE_ASK = "인용 샘플";
+
+export const SAMPLE_QUOTE_TEXT =
+  "회의 자료는 세 가지로 나눴어요. 1번은 지난달 매출, 2번은 고객 문의 요약, 3번은 다음 달 일정이에요.";
+
+export const SAMPLE_QUOTE_ANSWERS: readonly string[] = [
+  "ㅇㅇ",
+  "2번 구체적으로 뭔지 알려 줘",
+  "2번부터 다듬고, 다 되면 1번이랑 3번도 같은 방식으로 다듬어서 하나로 합쳐 줘",
+];
+
 export const SAMPLE_WRAP_ASK = "긴 답 샘플";
 
 export const SAMPLE_WRAP_TEXT = [

@@ -51,6 +51,7 @@ mod table;
 mod theme;
 mod themes;
 mod tokens;
+mod topped;
 mod wheel;
 
 use std::borrow::Cow;

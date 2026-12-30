@@ -365,5 +365,6 @@ export const tokens = {
     "attachment-sent-wide": 360,
     qr: 200,
     "qr-beside": 280,
+    "quote-least": 160,
   },
 } as const;

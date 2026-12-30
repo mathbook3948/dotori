@@ -35,6 +35,8 @@ import {
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
+  SAMPLE_QUOTE_ANSWERS,
+  SAMPLE_QUOTE_ASK,
   SAMPLE_ROUTINE,
   SAMPLE_ROUTINE_TOLD,
   SAMPLE_ROUTINES,
@@ -58,6 +60,7 @@ import {
 } from "../src/link/sample";
 import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
 import { SHOWN_FIRST } from "../src/chat/follow";
+import { tokens } from "../src/theme.gen";
 import { GLOW_MS } from "../src/chat/store";
 import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
@@ -88,6 +91,12 @@ function saying(page: Page, text: string) {
   return page.getByTestId("line").filter({
     has: page.getByTestId("said").getByText(drawnAs(text), { exact: true }),
   });
+}
+
+async function widths(line: Locator) {
+  const quote = await line.getByTestId("quote").boundingBox();
+  const bubble = await line.getByTestId("said").locator("..").boundingBox();
+  return { quote: quote?.width ?? 0, bubble: bubble?.width ?? 0 };
 }
 
 async function inView(page: Page, line: Locator) {
@@ -153,6 +162,21 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   expect(await page.getByTestId("replying").count()).toBe(0);
   const answer = saying(page, "김밥");
   expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
+});
+
+test("a quote is as wide as the message under it, and never too narrow to read", async () => {
+  const page = await opened("light");
+  await say(page, SAMPLE_QUOTE_ASK);
+  const [least = "", ...answers] = SAMPLE_QUOTE_ANSWERS;
+  await saying(page, least).waitFor();
+  const narrow = await widths(saying(page, least));
+  expect(narrow.quote).toBe(tokens.size["quote-least"]);
+  expect(narrow.bubble).toBeLessThan(narrow.quote);
+  for (const words of answers) {
+    const { quote, bubble } = await widths(saying(page, words));
+    expect(quote).toBeGreaterThan(tokens.size["quote-least"]);
+    expect(quote).toBeCloseTo(bubble, 0);
+  }
 });
 
 test("pulling the empty space beside a reply answers it, even where the hidden to-latest button sits", async () => {
