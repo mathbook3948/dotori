@@ -75,9 +75,7 @@ fn the_tray_loop_ticks_until_told_to_stop_and_refuses_off_the_main_thread_on_mac
 #[test]
 fn a_program_written_while_others_start_runs_at_once() {
     use std::os::unix::fs::PermissionsExt;
-    let folder = std::env::temp_dir().join(format!("dotori-native-busy-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("native-busy");
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let starters: Vec<_> = (0..3)
         .map(|_| {
@@ -106,7 +104,6 @@ fn a_program_written_while_others_start_runs_at_once() {
     for starter in starters {
         starter.join().expect("the starter ends");
     }
-    let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(busy, 0, "a run of a file written in writing found it busy");
 }
 
@@ -210,8 +207,7 @@ fn a_program_started_with_pipes_ends_when_the_process_that_started_it_is_ended()
         std::process::exit(0);
     }
 
-    let told = std::env::temp_dir().join(format!("dotori-started-{}", std::process::id()));
-    let _ = std::fs::remove_file(&told);
+    let told = dotori_testing::place("started");
     let own = std::env::current_exe().expect("this test program");
     let mut starter = command(&own);
     starter
@@ -248,7 +244,6 @@ fn a_program_started_with_pipes_ends_when_the_process_that_started_it_is_ended()
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let _ = std::fs::remove_file(&told);
 }
 
 #[cfg(windows)]

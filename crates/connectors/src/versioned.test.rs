@@ -4,10 +4,7 @@ const SCHEMA: &str =
     "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-versioned-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("versioned-{name}"))
 }
 
 fn version(path: &Path) -> i64 {

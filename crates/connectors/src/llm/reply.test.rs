@@ -219,8 +219,7 @@ fn continuing_a_job_needs_only_job_and_brief_while_a_new_job_still_needs_a_title
 
 #[test]
 fn say_sends_files_by_their_paths_and_needs_text_or_files() {
-    let folder = std::env::temp_dir().join(format!("dotori-say-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("say");
     let report = folder.join("report.pdf");
     std::fs::write(&report, b"%PDF report").expect("written");
     let report = report.to_string_lossy().into_owned();
@@ -271,9 +270,24 @@ fn the_last_say_tells_whether_more_is_to_come() {
     assert!(!decide(vec![said("a", true)]).more);
     assert!(decide(vec![said("a", false)]).more);
     assert!(!decide(vec![said("a", false), said("b", true)]).more);
-    assert!(decide(vec![said("a", false), hand_off()]).more);
     assert!(!decide(vec![hand_off()]).more);
     assert!(!decide(Vec::new()).more);
+}
+
+#[test]
+fn a_reply_that_hands_off_a_job_waits_for_its_result() {
+    let said = || call("a", SAY, r#"{"thread":1,"text":"on it","done":false}"#);
+    let hand_off = || call("d", DELEGATE, r#"{"title":"Build","brief":"Build it."}"#);
+
+    assert!(!decide(vec![said(), hand_off()]).more);
+    assert!(!decide(vec![hand_off(), said()]).more);
+
+    let no_brief = || call("e", DELEGATE, r#"{"title":"Build","brief":""}"#);
+    assert!(decide(vec![said(), no_brief()]).more, "no job started");
+    assert!(
+        decide(vec![said(), hand_off(), no_brief()]).more,
+        "one of the jobs is to be made right"
+    );
 }
 
 #[test]

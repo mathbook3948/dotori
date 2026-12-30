@@ -1,11 +1,7 @@
 use super::*;
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-shell-name-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("folder made");
-    folder
+    dotori_testing::folder(&format!("shell-name-{name}"))
 }
 
 fn shortcut(id: &str) -> Vec<u8> {

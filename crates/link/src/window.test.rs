@@ -19,6 +19,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
             }],
             cut: false,
             answerable: true,
+            pc: Some(String::from("work")),
         }),
     };
 
@@ -36,6 +37,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
                 "rows": [{ "label": "to", "value": "mina" }],
                 "cut": false,
                 "answerable": true,
+                "pc": "work",
             },
         })
     );

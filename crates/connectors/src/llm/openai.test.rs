@@ -2,69 +2,25 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
-use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
-use dotori_core::id::ChannelId;
-use dotori_core::id::ExternalMessageId;
-use dotori_core::id::ExternalUserId;
-use dotori_core::llm::Branch;
-use dotori_core::message::Address;
 use dotori_core::message::Content;
-use dotori_core::message::Message;
-use dotori_core::message::Place;
-use dotori_core::message::Role;
-use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
-use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
-use dotori_core::tool::ToolSpec;
 
 use super::*;
 use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::mock;
+use crate::llm::samples::branched;
+use crate::llm::samples::heard;
+use crate::llm::samples::last_asked;
+use crate::llm::samples::request;
+use crate::llm::samples::summary_request;
+use crate::llm::samples::task_request;
 
 const TOOL_REPLY: &str = r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"gAAA"},{"type":"function_call","id":"fc_1","call_id":"call_1","name":"say","arguments":"{\"thread\":0,\"text\":\"hello\",\"done\":true}","status":"completed"},{"type":"function_call","id":"fc_2","call_id":"call_2","name":"read_file","arguments":"{\"path\":\"a.txt\"}","status":"completed"}]}"#;
-
-fn heard(text: &str) -> Entry {
-    Entry::Heard {
-        thread: ThreadRef::new(0),
-        message: Message {
-            id: ExternalMessageId::new(text),
-            address: Address {
-                channel: ChannelId::parse("app").expect("valid"),
-                place: Place::new("main"),
-            },
-            sender: Sender {
-                id: ExternalUserId::new("me"),
-                name: String::from("Me"),
-                role: Role::Owner,
-            },
-            content: Content::parse(text).expect("non-empty"),
-            audience: None,
-            at: None,
-            host: None,
-            pc: None,
-        },
-    }
-}
-
-fn request(conversation: Vec<Entry>) -> ModelRequest {
-    ModelRequest {
-        conversation,
-        tools: vec![ToolSpec {
-            name: ToolName::own("read_file"),
-            description: String::from("Reads a file."),
-            input_schema: String::from(r#"{"type":"object"}"#),
-        }],
-        context: None,
-        attached: Vec::new(),
-        time_zone: None,
-        topic: None,
-    }
-}
 
 fn config() -> OpenAiConfig {
     OpenAiConfig::new(Secret::new(String::from("sk-test")), "gpt")
@@ -340,15 +296,6 @@ async fn the_models_that_write_text_are_listed_with_the_bearer_key_and_sorted_by
 
 const SUMMARY_REPLY: &str = r#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"  Open requests\n- none  "}]}]}"#;
 
-fn summary_request() -> SummaryRequest {
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("hi")],
-        time_zone: None,
-        branch: None,
-    }
-}
-
 #[test]
 fn the_summary_request_has_its_own_instructions_and_one_user_message_without_tools() {
     let mut config = config();
@@ -398,20 +345,6 @@ async fn a_summary_is_the_text_trimmed_and_an_empty_one_fails() {
         .head
         .to_ascii_lowercase();
     assert!(head.starts_with("post /v1/responses http/1.1"));
-}
-
-fn task_request() -> TaskRequest {
-    TaskRequest {
-        instructions: String::from("Find the facts."),
-        input: String::from("<conversation>hi</conversation>"),
-        tool: ToolSpec {
-            name: ToolName::own("add_facts"),
-            description: String::from("Records facts."),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
-            ),
-        },
-    }
 }
 
 #[test]
@@ -465,40 +398,6 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         OpenAi::new(config).expect("client").room(),
         Room::for_window(400_000, 8_000)
     );
-}
-
-fn said_back(answered: usize) -> Entry {
-    Entry::Acted {
-        actions: vec![Action::Say {
-            thread: ThreadRef::new(0),
-            content: Content::parse(String::from("noted")).expect("words"),
-            privately: false,
-        }],
-        answered,
-        trace: None,
-        more: false,
-    }
-}
-
-fn last_asked() -> Vec<Entry> {
-    vec![heard("one"), said_back(1), heard("two")]
-}
-
-fn branched(kept: &str) -> SummaryRequest {
-    let mut conversation = last_asked();
-    conversation.push(said_back(3));
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("one")],
-        time_zone: None,
-        branch: Some(Branch {
-            request: request(conversation),
-            kept: MessageRef {
-                channel: ChannelId::parse("app").expect("valid"),
-                id: ExternalMessageId::new(kept),
-            },
-        }),
-    }
 }
 
 #[test]

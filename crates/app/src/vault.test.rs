@@ -1,11 +1,6 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use dotori_secret::Secret;
 
 use super::*;
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 fn key_file(root: &Path) -> PathBuf {
     Home {
@@ -22,10 +17,7 @@ fn vault_file(root: &Path) -> PathBuf {
 }
 
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-vault-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("vault")
 }
 
 fn vault(folder: &Path) -> Vault {
@@ -63,7 +55,6 @@ fn a_kept_key_reads_back_and_is_not_in_the_file_as_written() {
         std::fs::read(key_file(&folder)).expect("a key").len(),
         KEY_BYTES
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -79,7 +70,6 @@ fn another_dotori_on_the_same_files_reads_the_same_keys() {
         again.get("SLACK_BOT_TOKEN").expect("read").shown(),
         Some("xoxb-1")
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -98,7 +88,6 @@ fn a_sealed_value_does_not_open_under_another_name() {
         .expect("moved");
 
     assert!(vault.get("B").is_err());
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -114,7 +103,6 @@ fn a_key_that_does_not_open_the_vault_is_never_used() {
     assert!(read.expect_err("refused").contains("another key"));
     assert!(kept.expect_err("refused").contains("another key"));
     assert_eq!(vault.names().expect("names"), vec!["A"]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -169,8 +157,6 @@ fn a_lost_key_lets_the_owner_give_keys_again_and_the_other_pcs_refill_the_rest()
     );
     assert_eq!(here_vault.get("A").expect("read").shown(), Some("one"));
     assert_eq!(here_vault.get("B").expect("read").shown(), Some("two"));
-    let _ = std::fs::remove_dir_all(&here);
-    let _ = std::fs::remove_dir_all(&there);
 }
 
 #[test]
@@ -209,8 +195,6 @@ fn a_removed_key_goes_from_every_pc() {
         std::fs::read(key_file(&there)).expect("key"),
         "each PC seals with its own key"
     );
-    let _ = std::fs::remove_dir_all(&here);
-    let _ = std::fs::remove_dir_all(&there);
 }
 
 #[test]
@@ -236,7 +220,6 @@ fn each_key_goes_by_its_own_time() {
     assert_eq!(vault.get("A").expect("read").shown(), Some("mine"));
     assert_eq!(vault.get("B").expect("read").shown(), Some("newest"));
     assert!(!vault.take(&vault.copy().expect("copy"), 50).expect("took"));
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -257,7 +240,6 @@ fn a_key_dated_far_ahead_is_left_out_and_the_rest_is_taken() {
 
     assert!(took);
     assert_eq!(vault.names().expect("names"), vec!["FINE"]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -273,7 +255,6 @@ fn names_removed_elsewhere_do_not_crowd_out_a_key_that_comes_after_them() {
     assert!(vault.take(&copies, now).expect("took"));
 
     assert_eq!(vault.names().expect("names"), vec!["ZED"]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -288,7 +269,6 @@ fn a_change_is_noticed_even_behind_a_key_dated_ahead() {
     vault.set("HERE", "y", 1_000).expect("kept");
 
     assert_ne!(vault.changes().expect("changes"), before);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -299,7 +279,6 @@ fn a_key_is_read_from_the_vault_whatever_the_environment_holds() {
 
     assert_eq!(lookup(&vault)("PATH").shown(), Some("from the vault"));
     assert_eq!(lookup(&vault)("ANOTHER"), None);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -314,7 +293,6 @@ fn a_message_from_another_pc_never_empties_a_vault_that_lost_its_key() {
     assert!(took.expect_err("no key").contains("give the keys again"));
     assert_eq!(vault.names().expect("names"), vec!["A"]);
     assert!(!key_file(&folder).exists());
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -326,7 +304,6 @@ fn a_full_vault_takes_no_new_name_but_still_removes() {
     assert!(vault.set("ONE_MORE", "v", 20).is_err());
     vault.remove("K0", 30).expect("removed");
     vault.set("ONE_MORE", "v", 40).expect("room again");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 fn on_disk(path: &Path) -> Vec<u8> {

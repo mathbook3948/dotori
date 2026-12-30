@@ -1,5 +1,3 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::conversation::AskedCard;
@@ -25,12 +23,8 @@ use crate::record::samples::every_entry;
 use crate::record::samples::record;
 use crate::record::samples::shown;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn scratch() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("dotori-sqlite-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = dotori_testing::place("sqlite");
     dir.join("nested").join("record")
 }
 
@@ -1199,6 +1193,7 @@ fn asked_card(card: u64, call: &str, input: &str) -> Record {
         to: None,
         origin: None,
         pc: None,
+        runs_on: None,
     }))
 }
 

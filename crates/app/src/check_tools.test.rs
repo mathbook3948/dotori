@@ -128,10 +128,7 @@ fn toolshed() -> Toolshed {
             _ => Answer::Failed(dotori_desktop::Failure::Other(String::from("not here"))),
         }),
         std::env::temp_dir(),
-        std::env::temp_dir().join(format!(
-            "dotori-check-tools-settings-{}.sqlite3",
-            std::process::id()
-        )),
+        dotori_testing::place("check-tools").join("settings.sqlite3"),
     );
     let tabs = Arc::new(Tabs {
         calls: Mutex::default(),
@@ -452,11 +449,7 @@ async fn a_check_that_reads_nothing_of_this_pc_still_runs_browser_code() {
 
 #[tokio::test]
 async fn a_check_can_call_a_script_connector_only_when_its_hosts_are_in_routine_hosts() {
-    let dir = std::env::temp_dir().join(format!(
-        "dotori-check-sc-{}-{}",
-        std::process::id(),
-        uuid::Uuid::now_v7()
-    ));
+    let dir = dotori_testing::place("check-sc");
     let home = crate::home::Home::closed(dir.clone()).expect("home");
     let connectors = crate::script_connectors::ScriptConnectors::of(&home);
     let meta = crate::script_connectors::ConnectorMeta {
@@ -518,8 +511,6 @@ async fn a_check_can_call_a_script_connector_only_when_its_hosts_are_in_routine_
         .call("mail__read", json!({}))
         .await
         .expect("listed script connector host is allowed");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

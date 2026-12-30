@@ -3532,6 +3532,7 @@ async fn a_topics_card_shows_in_the_default_conversation_after_its_words_and_clo
             rows: Vec::new(),
             cut: false,
             answerable: true,
+            pc: None,
         },
     );
     channel.lapsed(None, 7);

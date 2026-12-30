@@ -10,10 +10,7 @@ use super::STARTS_OVER_PAST;
 use super::keep;
 
 fn own_folder(name: &str) -> PathBuf {
-    let folder = env::temp_dir().join(format!("dotori-stall-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("a folder");
-    folder
+    dotori_testing::folder(&format!("stall-{name}"))
 }
 
 fn at_noon() -> ZonedDateTime {
@@ -54,7 +51,6 @@ fn a_stall_is_kept_with_its_times_and_calls_in_order() {
              2026-01-02 12:00:00 +09:00 they answer again after 4 s\n"
         )
     );
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -70,5 +66,4 @@ fn a_full_file_starts_over() {
         fs::read_to_string(&kept).expect("the file").lines().count(),
         1
     );
-    let _ = fs::remove_dir_all(folder);
 }

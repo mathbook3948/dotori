@@ -350,19 +350,12 @@ impl Desktops {
 
     pub(super) fn card(&self, call: ToolCall, bound: &Bound) -> Result<ToolCall, String> {
         let chat = &words().chat;
-        let pc = (!self.others().is_empty())
-            .then(|| {
-                self.place_at(bound.at.as_deref())
-                    .ok()
-                    .map(|place| self.name_of(&place))
-            })
-            .flatten();
         let app = if bound.window.app.trim().is_empty() {
             &bound.window.title
         } else {
             &bound.window.app
         };
-        let place = (chat.act_in)(pc.as_deref(), app);
+        let place = (chat.act_in)(app);
         let called = bound.shown();
         let line = match (&bound.aim, &bound.action) {
             (Aim::Spot(_), Action::DoubleClick) => (chat.act_spot_double)(&place),
@@ -375,6 +368,10 @@ impl Desktops {
         };
         let mut fields = serde_json::Map::new();
         fields.insert(String::from(shown::ACT), Value::from(line));
+        if let Some(key) = &bound.at {
+            let name = self.name_of(&Place::There(key.clone()));
+            fields.insert(String::from(shown::PC), Value::from(name));
+        }
         if let Aim::Spot(spot) = &bound.aim {
             let marked = self.marked(bound, spot).ok_or_else(|| {
                 String::from(

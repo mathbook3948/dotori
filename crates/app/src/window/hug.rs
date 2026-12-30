@@ -62,6 +62,7 @@ pub(crate) fn hug(
         content: hasher.finish(),
         edge,
         fills: false,
+        least: px(0.),
         widest: None,
         style: StyleRefinement::default().w_full(),
         child: child.into_any_element(),
@@ -74,6 +75,7 @@ pub(crate) struct Hug {
     content: u64,
     edge: Edge,
     fills: bool,
+    least: Pixels,
     widest: Option<Widest>,
     style: StyleRefinement,
     child: AnyElement,
@@ -83,6 +85,12 @@ impl Hug {
     /// Takes the whole room once `child` wraps, and hugs it only while it is one line.
     pub(crate) fn filling_once_wrapped(mut self) -> Self {
         self.fills = true;
+        self
+    }
+
+    /// Is never narrower than `least`, as far as the room goes.
+    pub(crate) fn at_least(mut self, least: Pixels) -> Self {
+        self.least = least;
         self
     }
 
@@ -158,7 +166,7 @@ impl Element for Hug {
         });
         let mut fit = Style::default();
         if let Some(fitted) = fitted {
-            fit.size.width = fitted.width.into();
+            fit.size.width = fitted.width.max(self.least).into();
             fit.max_size.width = relative(1.).into();
         }
         let fit = window.request_layout(fit, [child], cx);
@@ -234,6 +242,7 @@ impl Element for Hug {
             };
             ((), Some(fitted))
         });
+        let width = width.max(self.least).min(room);
         layout_at(f32::from(width), window, cx);
         self.tell(width);
         window.with_element_offset(point(self.edge.shift(room, width), px(0.)), |window| {

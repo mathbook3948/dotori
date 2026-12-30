@@ -3,10 +3,7 @@ use crate::settings::Ask;
 use crate::settings::PeerSettings;
 
 fn pc(name: &str) -> SettingsCopies {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-settings-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = dotori_testing::folder(&format!("settings-{name}"));
     SettingsCopies::new(folder.join("settings.sqlite3"))
 }
 

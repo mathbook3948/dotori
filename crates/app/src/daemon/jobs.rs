@@ -88,17 +88,14 @@ pub(super) async fn follow_main(
     }
 }
 
-/// Tells the windows which PC holds the shared browser, each time that changes.
-pub(super) async fn show_browser_holder(
+/// Tells the windows which PC's browser they show, each time that changes.
+pub(super) async fn tell_browser_shown(
     linked: Linked,
-    mut holder: Option<watch::Receiver<Option<String>>>,
+    mut shown: watch::Receiver<Option<String>>,
     app: Arc<AppChannel>,
 ) {
-    while let Some(holder) = holder.as_mut() {
-        if holder.changed().await.is_err() {
-            return;
-        }
-        let now = holder.borrow_and_update().clone();
+    while shown.changed().await.is_ok() {
+        let now = shown.borrow_and_update().clone();
         let key = now.unwrap_or_else(|| linked.own.clone());
         app.browser_at(linked.hub.name_of(&key), key == linked.own);
     }

@@ -165,17 +165,13 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
 });
 
-test("a quote is as wide as the message under it, and never too narrow to read", async () => {
+test("a quote and the message under it are as wide as each other, however short the message", async () => {
   const page = await opened("light");
   await say(page, SAMPLE_QUOTE_ASK);
-  const [least = "", ...answers] = SAMPLE_QUOTE_ANSWERS;
-  await saying(page, least).waitFor();
-  const narrow = await widths(saying(page, least));
-  expect(narrow.quote).toBe(tokens.size["quote-least"]);
-  expect(narrow.bubble).toBeLessThan(narrow.quote);
-  for (const words of answers) {
+  await saying(page, SAMPLE_QUOTE_ANSWERS[0] ?? "").waitFor();
+  for (const words of SAMPLE_QUOTE_ANSWERS) {
     const { quote, bubble } = await widths(saying(page, words));
-    expect(quote).toBeGreaterThan(tokens.size["quote-least"]);
+    expect(quote).toBeGreaterThanOrEqual(tokens.size["quote-least"]);
     expect(quote).toBeCloseTo(bubble, 0);
   }
 });
@@ -639,8 +635,10 @@ test("an allowed command shows what it printed on its card", async () => {
   await page.getByTestId("composer").fill(SAMPLE_SHELL_ASK);
   await page.getByTestId("send").click();
   expect(await page.getByTestId("came").count()).toBe(0);
+  expect(await read(page.getByTestId("ask-pc"))).toContain("맥북");
   await page.getByTestId("allow").click();
   await saying(page, SAMPLE_SHELL_SAID).waitFor();
+  expect(await read(page.getByTestId("ask-pc"))).toContain("맥북");
   expect(await read(page.getByTestId("came-output"))).toContain("244G");
   expect(await read(page.getByTestId("came"))).toContain("결과");
   expect(await page.getByTestId("long-open").count()).toBe(0);
