@@ -180,13 +180,16 @@ fn a_document_from_the_owners_network_comes_in_only_for_a_request_let_out_there(
         Some(Verdict::Let(pause("job")))
     );
 
-    documents.sent("loopback", None);
-    documents.let_inside("loopback");
-    documents.reached("loopback", Some("Loopback"));
-    assert_eq!(
-        answered(&mut documents, "loopback", "job"),
-        Some(Verdict::Refuse(pause("job")))
-    );
+    for space in ["Loopback", "Private"] {
+        documents.sent("other", None);
+        documents.let_inside("other");
+        documents.reached("other", Some(space));
+        assert_eq!(
+            answered(&mut documents, "other", "job"),
+            Some(Verdict::Refuse(pause("job"))),
+            "{space}"
+        );
+    }
 
     documents.sent("again", None);
     documents.let_inside("again");

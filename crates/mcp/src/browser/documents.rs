@@ -1,5 +1,8 @@
 //! Which documents may come into a page, by the address space Chrome gave the connection each one
-//! came over. One from the owner's network comes in only for a request let out as such. It holds no connection of its own, so every order of Chrome's events can be tried.
+//! came over. One from the owner's network comes in only for a request let out as such. An older
+//! Chrome named this PC `Local`; none of those starts here, as they cannot be denied the
+//! `loopback-network` permission. It holds no connection of its own, so every order of Chrome's
+//! events can be tried.
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -195,7 +198,7 @@ impl Documents {
     fn side(&self, request: &Request, space: Option<&str>) -> Option<Side> {
         let side = match space {
             Some("Public") => Side::Internet,
-            Some("Local" | "Private") if request.inside => Side::Inside,
+            Some("Local") if request.inside => Side::Inside,
             Some("Unknown") | None if self.proxied => return Some(Side::Internet),
             _ => return None,
         };
