@@ -31,17 +31,6 @@ fn each_language_has_its_own_model() {
     );
 }
 
-#[cfg(target_arch = "x86_64")]
-#[test]
-fn a_model_never_runs_on_amx() {
-    use tract_linalg::isa;
-
-    choose_kernels();
-    let kernels = isa::native();
-    assert!(!kernels.has(isa::Isa::X86_64AmxInt8), "{kernels:?}");
-    assert!(!kernels.has(isa::Isa::X86_64AmxBf16), "{kernels:?}");
-}
-
 #[tokio::test]
 #[ignore = "downloads both embedding models, about 76 MB, from Hugging Face"]
 async fn each_question_finds_the_record_that_answers_it() {
@@ -110,9 +99,9 @@ async fn each_question_finds_the_record_that_answers_it() {
     }
 }
 
-fn output(width: usize, rows: &[&[f32]]) -> Tensor {
+fn output(width: usize, rows: &[&[f32]]) -> Tensor<f32> {
     let values: Vec<f32> = rows.iter().flat_map(|row| row.iter().copied()).collect();
-    Tensor::from_shape(&[1, rows.len(), width], &values).expect("a tensor")
+    Tensor::from_data(&[1, rows.len(), width], values)
 }
 
 #[test]
@@ -121,7 +110,7 @@ fn a_text_the_model_gives_no_usable_vector_for_is_refused_by_that_text() {
     assert!(zero.by_text);
     let nan = pool(&output(2, &[&[f32::NAN, 1.0]]), Pooling::Mean).expect_err("nan");
     assert!(nan.by_text);
-    let flat = Tensor::from_shape(&[2, 2], &[1.0_f32; 4]).expect("a tensor");
+    let flat = Tensor::from_data(&[2, 2], vec![1.0_f32; 4]);
     assert!(pool(&flat, Pooling::First).expect_err("shape").by_text);
 }
 
