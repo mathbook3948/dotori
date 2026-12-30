@@ -20,6 +20,7 @@ use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
+use dotori_core::message::Attachment;
 use dotori_core::message::Message;
 use dotori_core::message::OwnerSaid;
 use dotori_core::message::Role;
@@ -146,6 +147,7 @@ struct TopicTurn {
     owner: Option<Turn>,
     topic_hop: u8,
     owner_said: Vec<OwnerSaid>,
+    files: Vec<Attachment>,
 }
 
 /// Whether the owner spoke last in each topic, as the main session's model last read it.
@@ -165,6 +167,7 @@ impl OwnerTurn {
                 }),
                 topic_hop: 0,
                 owner_said: Vec::new(),
+                files: Vec::new(),
             },
         );
         Self(Mutex::new(map))
@@ -202,6 +205,7 @@ impl OwnerTurn {
                     owner,
                     topic_hop: hop.unwrap_or(0),
                     owner_said: owner_said(conversation),
+                    files: files(conversation),
                 },
             );
         }
@@ -239,6 +243,14 @@ impl OwnerTurn {
         self.held()
             .get(&current_topic())
             .map(|turn| turn.owner_said.clone())
+            .unwrap_or_default()
+    }
+
+    /// The files the current conversation holds, oldest first, each with the PC it is on.
+    pub(crate) fn files(&self) -> Vec<Attachment> {
+        self.held()
+            .get(&current_topic())
+            .map(|turn| turn.files.clone())
             .unwrap_or_default()
     }
 
@@ -345,6 +357,20 @@ fn owner_said(conversation: &[Entry]) -> Vec<OwnerSaid> {
         .collect();
     said.reverse();
     said
+}
+
+fn files(conversation: &[Entry]) -> Vec<Attachment> {
+    conversation
+        .iter()
+        .flat_map(|entry| match entry {
+            Entry::Heard { message, .. } => message.content.attachments(),
+            Entry::ToolReturned {
+                result: Ok(output), ..
+            } => &output.attachments,
+            _ => &[],
+        })
+        .cloned()
+        .collect()
 }
 
 fn topic_hop(conversation: &[Entry]) -> Option<u8> {

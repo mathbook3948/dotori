@@ -454,3 +454,22 @@ fn a_call_still_waiting_and_one_whose_output_speaks_of_declining_say_so() {
     assert_eq!(shown[0]["outcome"], "it waits for the owner");
     assert_eq!(shown[1]["outcome"], "the owner allowed it");
 }
+
+#[test]
+fn a_request_from_another_topic_names_the_files_that_came_with_it() {
+    let mut request = heard_in(1, topics::TOPIC, "t1", "look at this");
+    if let Entry::Heard { message, .. } = &mut request {
+        message.content = Content::with_attachments(
+            "look at this",
+            vec![Attachment {
+                path: String::from("/a.zip"),
+                size: 3,
+                modified_ms: 1,
+                image: None,
+                pc: None,
+            }],
+        )
+        .expect("a file");
+    }
+    assert_eq!(lines(&[request])[0]["files"], json!(["/a.zip"]));
+}

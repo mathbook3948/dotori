@@ -646,3 +646,13 @@ fn a_file_card_uses_a_file_title_hides_all_false_and_localizes_all_true() {
         "{fields:?}"
     );
 }
+
+#[test]
+fn files_for_another_channel_are_named_with_the_pc_they_are_on() {
+    let input = r#"{"topic":"dev","message":"look","files":[{"path":"/a.zip"},{"path":"/b.zip","pc":"desk"}]}"#;
+    let (fields, _) = asked_fields(crate::topics::SAY, input, true);
+    assert!(
+        fields.contains(&(String::from("files"), String::from("/a.zip\n/b.zip (desk)"))),
+        "{fields:?}"
+    );
+}

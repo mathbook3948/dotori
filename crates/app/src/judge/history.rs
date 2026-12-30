@@ -308,7 +308,9 @@ fn spoken(message: &Message) -> Option<Value> {
     }
     if channel(message) == topics::TOPIC {
         let label = topics::sender_label(&message.sender.name).unwrap_or(&message.sender.name);
-        return Some(json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) }));
+        let mut line = json!({ "from": "topic", "topic": label, "said": cut(text, SAID_EACH) });
+        name_files(&mut line, message);
+        return Some(line);
     }
     if message.sender.role != Role::Owner {
         return Some(json!({ "from": "someone_else" }));
@@ -321,15 +323,20 @@ fn spoken(message: &Message) -> Option<Value> {
         };
         line["replying_to"] = json!({ "from": by, "said": cut(quote.text(), SAID_EACH) });
     }
-    let files = message.content.attachments();
-    if !files.is_empty() {
-        let paths = files.iter().take(FILES_EACH).map(|file| file.path.as_str());
-        line["files"] = paths.collect();
-        if files.len() > FILES_EACH {
-            line["files_left_out"] = Value::from(files.len() - FILES_EACH);
-        }
-    }
+    name_files(&mut line, message);
     Some(line)
+}
+
+fn name_files(line: &mut Value, message: &Message) {
+    let files = message.content.attachments();
+    if files.is_empty() {
+        return;
+    }
+    let paths = files.iter().take(FILES_EACH).map(|file| file.path.as_str());
+    line["files"] = paths.collect();
+    if files.len() > FILES_EACH {
+        line["files_left_out"] = Value::from(files.len() - FILES_EACH);
+    }
 }
 
 fn made(call: &ToolCall) -> Value {

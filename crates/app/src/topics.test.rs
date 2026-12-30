@@ -880,4 +880,97 @@ mod tools {
         runner.abort();
         let _ = std::fs::remove_dir_all(root);
     }
+
+    fn on(path: &Path, pc: Option<&str>, size: u64) -> Attachment {
+        Attachment {
+            path: path.to_string_lossy().into_owned(),
+            size,
+            modified_ms: 1,
+            image: None,
+            pc: pc.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_files_named_go_to_another_topic_each_with_the_pc_it_is_on() {
+        let root = dir();
+        std::fs::create_dir_all(&root).expect("a folder");
+        let here = root.join("here.zip");
+        std::fs::write(&here, b"here").expect("written");
+        let there = root.join("there.zip");
+        let both = root.join("both.zip");
+        std::fs::write(&both, b"both").expect("written");
+
+        let topics = Topics::new(root.join("topics.sqlite3"));
+        topics.add("개발", 100).expect("dev");
+        let (app, _) = AppChannel::bind().expect("bound");
+        let turn = Arc::new(OwnerTurn::default());
+        let (deliver, mut delivered) = mpsc::unbounded_channel();
+        let tools = TopicTools {
+            topics,
+            app: Arc::new(app),
+            record_folder: root.join("record"),
+            routines: Routines::new(root.join("routines.sqlite3"), root.join("routines")),
+            turn: Arc::clone(&turn),
+            deliver,
+        };
+        let mut asked = heard("m0", "개발에 이 파일 참고하라고 해");
+        if let Entry::Heard { message, .. } = &mut asked {
+            message.content = Content::with_attachments(
+                "개발에 이 파일 참고하라고 해",
+                vec![
+                    on(&here, None, 4),
+                    on(&there, Some("desk"), 7),
+                    on(&both, None, 4),
+                    on(&both, Some("desk"), 9),
+                ],
+            )
+            .expect("files");
+        }
+        turn.heard(None, &[asked]);
+
+        let mut say = async |files: Value| {
+            asked_from(
+                owner_origin(),
+                tools.run(
+                    SAY,
+                    &json!({ "topic": "개발", "message": "참고해 줘", "files": files }),
+                ),
+            )
+            .await
+            .map(|_| {
+                delivered
+                    .try_recv()
+                    .expect("delivered")
+                    .content
+                    .attachments()
+                    .iter()
+                    .map(|file| (file.path.clone(), file.size, file.pc.clone()))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let path = |path: &Path| path.to_string_lossy().into_owned();
+        let desk = Some(String::from("desk"));
+
+        assert_eq!(say(json!([])).await, Ok(Vec::new()));
+        assert_eq!(
+            say(json!([{ "path": here }, { "path": there, "pc": "desk" }])).await,
+            Ok(vec![
+                (path(&here), 4, None),
+                (path(&there), 7, desk.clone())
+            ])
+        );
+        assert_eq!(
+            say(json!([{ "path": there }])).await,
+            Ok(vec![(path(&there), 7, desk.clone())]),
+            "the conversation knows its PC when the model leaves it out"
+        );
+        assert_eq!(
+            say(json!([{ "path": both }, { "path": both, "pc": "desk" }])).await,
+            Ok(vec![(path(&both), 4, None), (path(&both), 9, desk)])
+        );
+        assert!(say(json!([{ "path": here, "pc": "desk" }])).await.is_err());
+        assert!(say(json!([{ "path": root.join("no.zip") }])).await.is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
