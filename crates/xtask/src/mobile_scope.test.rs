@@ -165,6 +165,24 @@ fn rust_ffi_dependency_with_mobile_change_triggers_native_builds() {
 }
 
 #[test]
+fn what_a_page_calls_in_rust_is_compiled_without_building_the_phone_app() {
+    let got = decide(
+        &["crates/web-ffi/src/lib.rs"],
+        &linked(),
+        &no_reanimated(),
+        false,
+        false,
+    );
+    assert_eq!(
+        got,
+        MobileScope {
+            native: true,
+            ..MobileScope::default()
+        }
+    );
+}
+
+#[test]
 fn mobile_ffi_crate_triggers_native_android_and_ios_without_js() {
     let got = decide(
         &["crates/mobile-ffi/src/lib.rs"],

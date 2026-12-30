@@ -4,16 +4,22 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod away;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod door;
+pub mod drawn;
 pub mod failure;
 pub mod form;
 pub mod notice;
+pub mod page;
 pub mod quote;
 pub mod room;
 pub mod screen;
 pub mod seal;
+pub mod talk;
 pub mod window;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod wire;
 
 use dotori_secret::Secret;
@@ -54,7 +60,7 @@ impl Identity {
 
     /// A new key pair from the operating system's random source.
     pub fn generate() -> Result<Self, String> {
-        let pair = snow::Builder::new(wire::LINK.parse().map_err(|error| format!("{error}"))?)
+        let pair = snow::Builder::new(talk::LINK.parse().map_err(|error| format!("{error}"))?)
             .generate_keypair()
             .map_err(|error| format!("cannot make a key: {error}"))?;
         let take =

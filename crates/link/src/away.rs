@@ -46,7 +46,7 @@ pub async fn join(
         identity,
         &code.public_key,
         Start::Join(code.secret),
-        &as_window(hello),
+        &hello.as_window(),
     )
     .await?;
     Ok(Joined {
@@ -109,7 +109,7 @@ async fn first_line(
             continue;
         };
         let opened = match stream {
-            Ok(stream) => wire::dial(stream, identity, key, Start::Link, &as_window(hello)).await,
+            Ok(stream) => wire::dial(stream, identity, key, Start::Link, &hello.as_window()).await,
             Err(refused) => Err(refused),
         };
         match opened {
@@ -148,13 +148,6 @@ impl Window {
                 return Some(line);
             }
         }
-    }
-}
-
-fn as_window(hello: &Hello) -> Hello {
-    Hello {
-        window: true,
-        ..hello.clone()
     }
 }
 

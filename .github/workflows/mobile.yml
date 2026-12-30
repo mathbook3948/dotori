@@ -10,6 +10,7 @@ on:
       - crates/secret/**
       - crates/link/**
       - crates/mobile-ffi/**
+      - crates/web-ffi/**
       - crates/connectors/src/peer/**
       - crates/connectors/src/channel/app.rs
       - crates/connectors/src/channel/app/**
@@ -30,6 +31,7 @@ on:
       - crates/secret/**
       - crates/link/**
       - crates/mobile-ffi/**
+      - crates/web-ffi/**
       - crates/connectors/src/peer/**
       - crates/connectors/src/channel/app.rs
       - crates/connectors/src/channel/app/**
@@ -184,6 +186,9 @@ jobs:
           path: target/ubrn-cli/kept
           key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - run: mise run mobile-native
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Compile what a page in a browser calls, which no other step builds for WebAssembly
+        run: cargo check --locked --package dotori-web-ffi --lib --target wasm32-unknown-unknown
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
         with:
