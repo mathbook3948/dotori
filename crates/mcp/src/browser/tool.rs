@@ -18,7 +18,6 @@ use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::fetch;
-use crate::intranet;
 use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
@@ -122,7 +121,7 @@ impl BrowserTool {
             (Action::Read, Some(url)) => {
                 let url = url.as_str().ok_or("`url` is an address")?;
                 let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
-                intranet::place(&url, self.browser.config.named.as_ref()).await?;
+                super::page::may_open(&url, self.browser.config.named.as_ref()).await?;
                 Some(url)
             }
             _ => None,
@@ -428,7 +427,8 @@ impl Tool for BrowserTool {
             Action::Run => {
                 "Runs Playwright JavaScript in your browser. Each PC of the owner has one, with its own \
                  logins, which every sub-session shares. The code runs on the PC that is logged in \
-                 to the site of its first page.goto, or else where the page now open is. `page` is ready to use, and \
+                 to the site of its first page.goto, or else where the page now open is. A server \
+                 running on a PC, such as http://localhost:3000, opens in that PC's browser. `page` is ready to use, and \
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
                  what the code returns come first in the result, then the page as read_page shows it. \
                  page.on('dialog'), page.once('dialog') and page.waitForEvent('dialog') hand the \
@@ -497,7 +497,7 @@ impl Tool for BrowserTool {
     }
 
     fn input_schema(&self) -> Value {
-        let pc = json!({ "type": "string", "description": "The PC whose browser to use, by its name as messages give it, when the owner named one or the site opens only from there. Leave it out otherwise, and dotori picks the PC." });
+        let pc = json!({ "type": "string", "description": "The PC whose browser to use, by its name as messages give it, when the owner named one, the site opens only from there, or the address is on the PC itself, such as http://localhost:3000. Leave it out otherwise, and dotori picks the PC." });
         let start = json!({ "type": "integer", "minimum": 0, "description": "Character of the page to start from." });
         match self.action {
             Action::Run => json!({

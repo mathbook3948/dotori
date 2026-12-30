@@ -18,7 +18,7 @@ impl WebAddress {
         let url = Url::parse(text).map_err(|error| format!("not a web address: {error}"))?;
         match url.scheme() {
             "https" => {}
-            "http" if loopback(&url) => {}
+            "http" if on_this_machine(&url) => {}
             "http" => return Err(String::from("a web address off this machine must be https")),
             other => return Err(format!("`{other}` addresses are not web pages")),
         }
@@ -36,7 +36,7 @@ impl WebAddress {
 
     /// Whether the address is on this machine.
     pub fn on_this_machine(&self) -> bool {
-        loopback(&self.0)
+        on_this_machine(&self.0)
     }
 }
 
@@ -80,7 +80,8 @@ fn names_only_a_host(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
-fn loopback(url: &Url) -> bool {
+/// Whether `url` names the machine it is opened on: a loopback address or a `localhost` name.
+pub fn on_this_machine(url: &Url) -> bool {
     match url.host() {
         Some(Host::Ipv4(address)) => address.is_loopback(),
         Some(Host::Ipv6(address)) => address.is_loopback(),

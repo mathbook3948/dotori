@@ -1,11 +1,13 @@
 //! Which documents may come into a page, by the address space Chrome gave the connection each one
-//! came over. One from the owner's network comes in only for a request let out as such. An older
-//! Chrome named this PC `Local`; none of those starts here, as they cannot be denied the
+//! came over. One from the owner's network or from this PC comes in only for a request let out as
+//! such. An older Chrome named this PC `Local`; none of those starts here, as they cannot be denied the
 //! `loopback-network` permission. It holds no connection of its own, so every order of Chrome's
 //! events can be tried.
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
+
+use crate::intranet::Place;
 
 /// The most documents followed at once; past it the oldest is dropped, and its response is
 /// refused when it comes.
@@ -30,32 +32,26 @@ pub(crate) enum Verdict {
 
 /// The document requests on their way, each by its network id, with what Chrome said about the
 /// address its response came from. A response is let in only once Chrome has named a public
-/// address space for it, one of the owner's network for a request let out to there, or, behind a
-/// proxy, an unknown one.
+/// address space for it, the one of the place inside a request was let out to, or, behind a proxy,
+/// an unknown one.
 pub(crate) struct Documents {
     proxied: bool,
     under_way: VecDeque<Request>,
-    from_inside: VecDeque<String>,
-    plain: HashMap<String, Side>,
+    from_inside: VecDeque<(String, Place)>,
+    plain: HashMap<String, Place>,
 }
 
 struct Request {
     network: String,
     plain: Option<String>,
-    inside: bool,
+    to: Place,
     leg: Leg,
 }
 
 enum Leg {
     Sent,
-    Reached(Option<Side>),
+    Reached(Option<Place>),
     Held(Pause),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
-    Internet,
-    Inside,
 }
 
 /// What became of telling [`Documents`] about a request that leaves.
@@ -63,8 +59,8 @@ enum Side {
 pub(crate) struct Left {
     /// The answer to a held response this request pushed out.
     pub(crate) pushed_out: Option<Verdict>,
-    /// Whether a page from the owner's network redirected here.
-    pub(crate) led: bool,
+    /// Where the page inside that redirected here is, if one did.
+    pub(crate) led: Option<Place>,
 }
 
 impl Documents {
@@ -86,13 +82,16 @@ impl Documents {
     /// cannot turn its name to the owner's network and read what is there as its own page.
     pub(crate) fn sent(&mut self, network: &str, plain: Option<&str>) -> Left {
         self.take(network);
-        let before = self.from_inside.len();
-        self.from_inside.retain(|led| led != network);
-        let led = self.from_inside.len() < before;
+        let led = self
+            .from_inside
+            .iter()
+            .position(|(led, _)| led == network)
+            .and_then(|at| self.from_inside.remove(at))
+            .map(|(_, place)| place);
         self.under_way.push_back(Request {
             network: network.to_owned(),
             plain: plain.map(str::to_owned),
-            inside: false,
+            to: Place::Internet,
             leg: Leg::Sent,
         });
         let pushed_out = if self.under_way.len() <= MOST_UNDER_WAY {
@@ -106,14 +105,14 @@ impl Documents {
         Left { pushed_out, led }
     }
 
-    /// The request `network` may be answered from inside the owner's network.
-    pub(crate) fn let_inside(&mut self, network: &str) {
+    /// The request `network` may be answered from `place`.
+    pub(crate) fn let_out(&mut self, network: &str, place: Place) {
         if let Some(request) = self
             .under_way
             .iter_mut()
             .find(|request| request.network == network)
         {
-            request.inside = true;
+            request.to = place;
         }
     }
 
@@ -184,7 +183,7 @@ impl Documents {
     /// Chrome finished or failed the request `network`, so nothing more comes for it.
     pub(crate) fn ended(&mut self, network: &str) {
         self.take(network);
-        self.from_inside.retain(|led| led != network);
+        self.from_inside.retain(|(led, _)| led != network);
     }
 
     fn take(&mut self, network: &str) -> Option<Request> {
@@ -195,22 +194,23 @@ impl Documents {
         self.under_way.remove(at)
     }
 
-    fn side(&self, request: &Request, space: Option<&str>) -> Option<Side> {
+    fn side(&self, request: &Request, space: Option<&str>) -> Option<Place> {
         let side = match space {
-            Some("Public") => Side::Internet,
-            Some("Local") if request.inside => Side::Inside,
-            Some("Unknown") | None if self.proxied => return Some(Side::Internet),
+            Some("Public") => Place::Internet,
+            Some("Local") if request.to == Place::Intranet => Place::Intranet,
+            Some("Loopback") if request.to == Place::ThisPc => Place::ThisPc,
+            Some("Unknown") | None if self.proxied => return Some(Place::Internet),
             _ => return None,
         };
         let kept = request.plain.as_ref().and_then(|name| self.plain.get(name));
         kept.is_none_or(|kept| *kept == side).then_some(side)
     }
 
-    fn decided(&mut self, network: &str, side: Option<Side>, pause: Pause) -> Verdict {
+    fn decided(&mut self, network: &str, side: Option<Place>, pause: Pause) -> Verdict {
         match side {
-            Some(Side::Internet) => Verdict::Let(pause),
-            Some(Side::Inside) => {
-                self.from_inside.push_back(network.to_owned());
+            Some(Place::Internet) => Verdict::Let(pause),
+            Some(place) => {
+                self.from_inside.push_back((network.to_owned(), place));
                 if self.from_inside.len() > MOST_UNDER_WAY {
                     self.from_inside.pop_front();
                 }

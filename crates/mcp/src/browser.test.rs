@@ -1032,15 +1032,39 @@ fn a_headless_agent_reads_as_a_windowed_chrome() {
     assert_eq!(shown["userAgentMetadata"]["fullVersion"], "158.0.8127.36");
 }
 
-fn document_allowed(url: &str) -> Result<(), String> {
+fn a_tab() -> OpenTab {
+    let name = || String::from("tab");
+    OpenTab::new(Tab::Main, name(), name(), name())
+}
+
+fn document_allowed(open: &OpenTab, url: &str) -> Result<(), String> {
     reqwest::Url::parse(url)
         .map_err(|error| error.to_string())
-        .and_then(|url| openable(&url))
+        .and_then(|url| openable(open, &url))
 }
 
 #[test]
-fn only_web_pages_away_from_this_pc_may_be_held() {
-    assert!(document_allowed("https://example.com/").is_ok());
+fn a_tab_holds_a_server_on_this_pc_only_after_it_opened_it_and_until_it_opens_another_page() {
+    let url = |text: &str| reqwest::Url::parse(text).expect("a url");
+    let open = a_tab();
+    open.opens(&url("http://localhost:3000/"));
+    for held in ["http://localhost:3000/a?b", "http://127.0.0.1:3000/"] {
+        assert!(document_allowed(&open, held).is_ok(), "{held}");
+    }
+    assert!(document_allowed(&open, "http://localhost:3001/").is_err());
+
+    open.led_to(&url("http://localhost:3001/"));
+    assert!(document_allowed(&open, "http://localhost:3001/").is_ok());
+    assert!(document_allowed(&open, "http://localhost:3000/").is_ok());
+
+    open.opens(&url("https://example.com/"));
+    assert!(document_allowed(&open, "http://localhost:3000/").is_err());
+}
+
+#[test]
+fn only_web_pages_away_from_this_pc_may_be_held_unasked() {
+    let open = a_tab();
+    assert!(document_allowed(&open, "https://example.com/").is_ok());
     for refused in [
         "http://127.0.0.1:9/",
         "http://localhost/",
@@ -1048,7 +1072,7 @@ fn only_web_pages_away_from_this_pc_may_be_held() {
         "file:///etc/passwd",
         "not a url",
     ] {
-        assert!(document_allowed(refused).is_err(), "{refused}");
+        assert!(document_allowed(&open, refused).is_err(), "{refused}");
     }
 }
 
@@ -1868,6 +1892,199 @@ async fn an_inside_site_the_owner_named_opens_with_where_it_redirects_and_no_oth
             .contains(&String::from("/secret")),
         "nothing asked for the page nobody named"
     );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_server_on_this_pc_opens_and_works_when_asked_and_no_page_opens_one() {
+    let agents = Arc::default();
+    let page = |title: &str, body: &str| {
+        format!("<html><head><title>{title}</title></head><body>{body}</body></html>")
+    };
+    let admin = vec![(String::from("/"), page("Admin", "admin panel"))];
+    let (admin, asked_admin) = serve_site(None, admin, &agents).await;
+    let led = vec![(String::from("/"), page("Led", "led page"))];
+    let (led, _) = serve_site(None, led, &agents).await;
+    let app = vec![
+        (
+            String::from("/"),
+            page(
+                "App",
+                &format!(
+                    "<a href=/next>Next</a> <a href=/log-in>Log in</a> <a href='http://localhost:{admin}/'>Admin</a>\
+                     <button onclick=\"fetch('/data').then((got) => got.text()).then((text) => {{ said.textContent = text }})\">Load</button><p id=said></p>"
+                ),
+            ),
+        ),
+        (String::from("/next"), page("Next", "next page")),
+        (String::from("/data"), String::from("{\"kept\":\"data\"}")),
+        (
+            String::from("/log-in"),
+            format!("redirect:http://127.0.0.1:{led}/"),
+        ),
+    ];
+    let (app, _) = serve_site(None, app, &agents).await;
+    let linking: &'static str = Box::leak(
+        page(
+            "Bad",
+            &format!(
+                "<a href='http://localhost:{admin}/'>Link</a><iframe src='http://localhost:{admin}/'></iframe>"
+            ),
+        )
+        .into_boxed_str(),
+    );
+    let away: &'static str =
+        Box::leak(format!("redirect:http://localhost:{admin}/").into_boxed_str());
+    let site = site(&[("/", linking), ("/away", away)]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+    let holds = |said: &Result<String, String>, words: &str| {
+        assert!(
+            said.as_ref().is_ok_and(|page| page.contains(words)),
+            "{words}: {said:?}"
+        );
+    };
+    let on_the_app = |act: &str| {
+        json!({ "code": format!(
+            "await page.goto('http://localhost:{app}/');\n\
+             await page.{act}.click();\n\
+             await page.waitForTimeout(700);"
+        ) })
+    };
+
+    let read = tools[1]
+        .call(json!({ "url": format!("http://127.0.0.1:{app}/") }))
+        .await;
+    holds(&read, "Title: App");
+    let next = tools[0]
+        .call(on_the_app("getByRole('link', { name: 'Next' })"))
+        .await;
+    holds(&next, "next page");
+    let loaded = tools[0]
+        .call(on_the_app("getByRole('button', { name: 'Load' })"))
+        .await;
+    holds(&loaded, "kept");
+    let redirected = tools[0]
+        .call(on_the_app("getByRole('link', { name: 'Log in' })"))
+        .await;
+    holds(&redirected, "led page");
+
+    let mut unasked = vec![
+        tools[0]
+            .call(on_the_app("getByRole('link', { name: 'Admin' })"))
+            .await,
+    ];
+    for code in [
+        "await page.goto('https://shop.test/');\n\
+         await page.getByRole('link', { name: 'Link' }).click();\n\
+         await page.waitForTimeout(700);",
+        "await page.goto('https://shop.test/away');",
+    ] {
+        unasked.push(tools[0].call(json!({ "code": code })).await);
+    }
+    let script = format!(
+        "await page.goto('https://shop.test/');\n\
+         await page.evaluate(() => {{ location.href = 'http://localhost:{admin}/'; }});\n\
+         await page.waitForTimeout(700);"
+    );
+    unasked.push(tools[0].call(json!({ "code": script })).await);
+    assert!(
+        !format!("{unasked:?}").contains("admin panel"),
+        "{unasked:?}"
+    );
+    assert_eq!(
+        *asked_admin.lock().expect("unpoisoned"),
+        Vec::<String>::new(),
+        "no page reached a server the session did not open"
+    );
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_an_opened_server_led_to_may_come_back_to_it_but_not_frame_it() {
+    let agents = Arc::default();
+    let page = |title: &str, body: &str| {
+        format!("<html><head><title>{title}</title></head><body>{body}</body></html>")
+    };
+    let app = vec![
+        (
+            String::from("/"),
+            page(
+                "App",
+                "<a href='https://shop.test/log-in'>Log in</a> <a href='https://shop.test/frames'>Out</a>\
+                 <iframe src=/part></iframe>",
+            ),
+        ),
+        (String::from("/part"), page("Part", "own part")),
+        (String::from("/framed"), page("Framed", "framed")),
+        (String::from("/callback"), page("Back", "logged in here")),
+    ];
+    let (app, asked) = serve_site(None, app, &agents).await;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let site = site(&[
+        (
+            "/log-in",
+            leak(format!("redirect:http://localhost:{app}/callback")),
+        ),
+        (
+            "/frames",
+            leak(page(
+                "Frames",
+                &format!("outside <iframe src='http://localhost:{app}/framed'></iframe>"),
+            )),
+        ),
+    ])
+    .await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let tools = browser.tools();
+    let click = |name: &str| {
+        json!({ "code": format!(
+            "await page.goto('http://localhost:{app}/');\n\
+             await page.getByRole('link', {{ name: '{name}' }}).click();\n\
+             await page.waitForTimeout(1000);"
+        ) })
+    };
+
+    let back = tools[0].call(click("Log in")).await;
+    assert!(
+        back.as_ref()
+            .is_ok_and(|page| page.contains("logged in here")),
+        "a login elsewhere comes back to the server: {back:?}"
+    );
+    let out = tools[0].call(click("Out")).await;
+    assert!(
+        out.as_ref().is_ok_and(|page| page.contains("outside")),
+        "{out:?}"
+    );
+    let asked = asked.lock().expect("unpoisoned").clone();
+    assert!(asked.contains(&String::from("/part")), "{asked:?}");
+    assert!(!asked.contains(&String::from("/framed")), "{asked:?}");
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn dotoris_own_server_shows_the_browser_nothing() {
+    let site = site(&[]).await;
+    let browser = Browser::new(config_in(&site.folder, Some(site.chrome())));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let port = listener.local_addr().expect("address").port();
+    let own = crate::server::Server::new(
+        dotori_secret::Secret::new(String::from("token")),
+        browser.tools().into_iter().map(Arc::from).collect(),
+    );
+    let _serving = tokio::spawn(own.serve(listener));
+
+    let asked = browser.tools()[0]
+        .call(json!({ "code": format!(
+            "await page.goto('http://127.0.0.1:{port}/mcp');\n\
+             return await page.evaluate(() => fetch('/mcp', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}}' }}).then((got) => got.status, () => 'refused'));"
+        ) }))
+        .await;
+    let shown = format!("{asked:?}");
+    assert!(!shown.contains("inputSchema"), "{shown}");
+    assert!(!shown.contains("Returned: 200"), "{shown}");
 }
 
 #[tokio::test]

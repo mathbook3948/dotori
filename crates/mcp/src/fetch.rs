@@ -119,9 +119,14 @@ impl WebFetch {
             .and_then(Value::as_str)
             .ok_or("`url` is required")?;
         let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
+        if self.browser && dotori_http::on_this_machine(&url) {
+            return Err(Told::happened("A server on a PC itself is not fetched.")
+                .next(format!("Open the address with {RUN}."))
+                .text());
+        }
         let client = match intranet::place(&url, self.named.as_ref()).await? {
             Place::Internet => &self.client,
-            Place::Intranet => &self.inside,
+            Place::Intranet | Place::ThisPc => &self.inside,
         };
         let start = number(&arguments, "start_index").unwrap_or(0);
         let length = number(&arguments, "max_length")

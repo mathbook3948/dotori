@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
+
 ## 0.1.18
 
 - Update every PC you have linked. PCs on 0.1.15 to 0.1.17 stay linked, but the browser of each PC and work on a PC you name need this version on every PC. While an older PC has the browser, dotori goes on using it for every site no updated PC knows.

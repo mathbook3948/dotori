@@ -8,6 +8,7 @@ fn a_call_wishes_for_the_site_it_opens_first_and_the_pc_it_names() {
     let site = |site: &str| Wish {
         pc: None,
         site: Some(site.to_owned()),
+        on_a_pc: false,
     };
 
     assert_eq!(wish(json!({})), Wish::default());
@@ -16,8 +17,23 @@ fn a_call_wishes_for_the_site_it_opens_first_and_the_pc_it_names() {
         Wish {
             pc: Some(String::from("Laptop")),
             site: Some(String::from("example.com")),
+            on_a_pc: false,
         }
     );
+    for on_a_pc in [
+        "http://localhost:3000/a",
+        "http://127.0.0.1:3000/",
+        "http://[::1]/",
+    ] {
+        assert_eq!(
+            wish(json!({ "url": on_a_pc })),
+            Wish {
+                on_a_pc: true,
+                ..site(ON_A_PC)
+            },
+            "{on_a_pc}"
+        );
+    }
     for (code, first) in [
         ("await page.goto('https://a.example/')", "a.example"),
         ("await page.goto(\n  \"http://wiki/x\", {})", "wiki"),

@@ -145,7 +145,7 @@ impl BrowserRoute {
         let picked = self
             .picks
             .pick(links, &tab, &call.input)
-            .map_err(ToolError::new)?;
+            .map_err(|text| ToolError::from(Told::read(&text)))?;
         let linked = &links.linked;
         let ran = if picked.pc == linked.own {
             self.here(run, call).await

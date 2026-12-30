@@ -1,6 +1,7 @@
 //! Which PC's browser a call goes to: the PC it names, else the one the site is logged in on,
 //! else the one that opened it last, else the one that serves what belongs in no PC's. A call that opens
-//! no site goes where its tab last was.
+//! no site goes where its tab last was. An address such as `localhost` means another server on each
+//! PC, so it goes to the PC the sub-session or routine runs on, and the main session names one.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::time::Duration;
 
 use dotori_core::lock::locked;
 use dotori_mcp::Tab;
+use dotori_mcp::fetch::Url;
 use dotori_mcp::site;
 use serde_json::Value;
 use tokio::sync::watch;
@@ -17,7 +19,9 @@ use tokio::time::Instant;
 use crate::main_session::Linked;
 use crate::pc_store::On;
 use crate::pc_store::PcStore;
+use crate::places;
 
+const ON_A_PC: &str = "localhost";
 const TAB_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What the browser calls of a linked PC go by.
@@ -50,6 +54,7 @@ pub(super) struct Picked {
 struct Wish {
     pc: Option<String>,
     site: Option<String>,
+    on_a_pc: bool,
 }
 
 #[derive(Default)]
@@ -74,6 +79,7 @@ impl Picks {
         };
         let pc = match (&named, &wish.site) {
             (Some(pc), _) => pc.clone(),
+            (None, Some(site)) if wish.on_a_pc => links.for_server(tab, site, stood.as_ref())?,
             (None, Some(site)) => links.for_site(site, stood.as_ref())?,
             (None, None) => links.for_open_page(tab, stood.as_ref())?,
         };
@@ -119,6 +125,19 @@ impl BrowserLinks {
                 .filter(|shown| self.runs(shown))
                 .unwrap_or_else(|| self.home())),
         }
+    }
+
+    fn for_server(&self, tab: &Tab, site: &str, stood: Option<&Stood>) -> Result<String, String> {
+        if let Some(stood) = stood
+            && stood.site.as_deref() == Some(site)
+            && self.runs(&stood.pc)
+        {
+            return Ok(stood.pc.clone());
+        }
+        if *tab == Tab::Main && !self.linked.hub.approved().is_empty() {
+            return Err(places::unsaid(&self.linked).text());
+        }
+        Ok(self.linked.own.clone())
     }
 
     fn for_site(&self, site: &str, stood: Option<&Stood>) -> Result<String, String> {
@@ -177,12 +196,20 @@ impl Wish {
         let input: Value = serde_json::from_str(input).unwrap_or_default();
         let text = |key: &str| input.get(key).and_then(Value::as_str);
         let address = text("url").or_else(|| text("code").and_then(first_opened));
+        let on_a_pc = address
+            .and_then(|address| Url::parse(address).ok())
+            .is_some_and(|url| dotori_http::on_this_machine(&url));
         Self {
             pc: text("pc")
                 .map(str::trim)
                 .filter(|pc| !pc.is_empty())
                 .map(str::to_owned),
-            site: address.and_then(site::site_of),
+            site: if on_a_pc {
+                Some(String::from(ON_A_PC))
+            } else {
+                address.and_then(site::site_of)
+            },
+            on_a_pc,
         }
     }
 }

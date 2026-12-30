@@ -387,7 +387,7 @@ pub(super) async fn watch(
                         .expect("unpoisoned")
                         .sent(network, plain_name(url).as_deref())
                 });
-                let led = left.as_ref().is_some_and(|left| left.led);
+                let led = left.as_ref().and_then(|left| left.led);
                 if let Some(verdict) = left.and_then(|left| left.pushed_out) {
                     tell(&cdp, verdict).await;
                 }
@@ -399,14 +399,26 @@ pub(super) async fn watch(
                         let named = named.clone();
                         let network = network.map(str::to_owned);
                         let documents = Arc::clone(&documents);
+                        let open = tabs.of_session(session.as_deref());
+                        if let (Some(Place::ThisPc), Some(open)) = (led, &open) {
+                            open.led_to(&url);
+                        }
+                        let served = open.is_some_and(|open| open.serves(&url));
                         tokio::spawn(async move {
-                            let place = if led && intranet::led_inside(&url).await {
+                            let place = if served {
+                                Ok(Place::ThisPc)
+                            } else if led == Some(Place::Intranet)
+                                && intranet::led_inside(&url).await
+                            {
                                 Ok(Place::Intranet)
                             } else {
                                 intranet::place(&url, named.as_ref()).await
                             };
-                            if let (Ok(Place::Intranet), Some(network)) = (&place, &network) {
-                                documents.lock().expect("unpoisoned").let_inside(network);
+                            if let (Ok(place), Some(network)) = (&place, &network) {
+                                documents
+                                    .lock()
+                                    .expect("unpoisoned")
+                                    .let_out(network, *place);
                             }
                             let (method, params) = match place {
                                 Ok(_) => (
@@ -422,10 +434,17 @@ pub(super) async fn watch(
                         });
                         None
                     }
-                    Ok(url) if openable(&url).is_ok() => Some((
-                        "Fetch.fulfillRequest",
-                        json!({ "requestId": id, "responseCode": 204 }),
-                    )),
+                    Ok(url)
+                        if tabs
+                            .of_session(session)
+                            .map_or_else(|| fetch::askable(&url), |open| openable(&open, &url))
+                            .is_ok() =>
+                    {
+                        Some((
+                            "Fetch.fulfillRequest",
+                            json!({ "requestId": id, "responseCode": 204 }),
+                        ))
+                    }
                     _ => Some((
                         "Fetch.failRequest",
                         json!({ "requestId": id, "errorReason": "BlockedByClient" }),
@@ -696,9 +715,13 @@ fn answered(params: &Value) -> bool {
     params.get("responseStatusCode").is_some() || params.get("responseErrorReason").is_some()
 }
 
-/// Whether the browser may hold a page at `url`: http or https, and not this PC. Where its host
-/// leads is settled by [`intranet::place`] before a page opens there.
-pub(crate) fn openable(url: &Url) -> Result<(), String> {
+/// Whether `open` may hold a page at `url`: http or https, and on this PC only from a server the
+/// session opened. Where another host leads is settled by [`intranet::place`] before a page opens
+/// there.
+pub(crate) fn openable(open: &OpenTab, url: &Url) -> Result<(), String> {
+    if open.serves(url) {
+        return Ok(());
+    }
     fetch::askable(url)
 }
 
