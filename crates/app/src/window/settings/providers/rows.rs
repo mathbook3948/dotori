@@ -61,6 +61,17 @@ pub(super) fn provider_model_placeholder(kind: RunnerKind) -> &'static str {
     }
 }
 
+fn provider_preset(kind: RunnerKind) -> &'static str {
+    match kind {
+        RunnerKind::ClaudeCode => "provider-preset-claude",
+        RunnerKind::Codex => "provider-preset-codex",
+        RunnerKind::OpenCode => "provider-preset-opencode",
+        RunnerKind::Pi => "provider-preset-pi",
+        RunnerKind::Gemini => "provider-preset-gemini",
+        RunnerKind::Antigravity => "provider-preset-antigravity",
+    }
+}
+
 fn provider_about(kind: RunnerKind) -> &'static str {
     let words = &words().settings;
     match kind {
@@ -260,62 +271,20 @@ impl SettingsView {
         divided: bool,
     ) -> AnyElement {
         let words = &words().settings;
-        let actions = vec![
-            picker::Action::new(
-                "provider-preset-claude",
-                words.claude_code,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::ClaudeCode, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::ClaudeCode))
-            .with_detail(words.runner_about_claude),
-            picker::Action::new(
-                "provider-preset-codex",
-                words.codex,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::Codex, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::Codex))
-            .with_detail(words.runner_about_codex),
-            picker::Action::new(
-                "provider-preset-opencode",
-                words.opencode,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::OpenCode, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::OpenCode))
-            .with_detail(words.runner_about_opencode),
-            picker::Action::new(
-                "provider-preset-pi",
-                words.pi,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::Pi, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::Pi))
-            .with_detail(words.runner_about_pi),
-            picker::Action::new(
-                "provider-preset-gemini",
-                words.gemini,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::Gemini, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::Gemini))
-            .with_detail(words.runner_about_gemini),
-            picker::Action::new(
-                "provider-preset-antigravity",
-                words.antigravity,
-                |view: &mut Self, cx: &mut Context<Self>| {
-                    view.begin_provider(RunnerKind::Antigravity, None, cx);
-                },
-            )
-            .with_icon(agent_icon(RunnerKind::Antigravity))
-            .with_detail(words.runner_about_antigravity),
-        ];
+        let actions = RunnerKind::ALL
+            .into_iter()
+            .map(|kind| {
+                picker::Action::new(
+                    provider_preset(kind),
+                    kind.name(),
+                    move |view: &mut Self, cx: &mut Context<Self>| {
+                        view.begin_provider(kind, None, cx);
+                    },
+                )
+                .with_icon(agent_icon(kind))
+                .with_detail(provider_about(kind))
+            })
+            .collect();
         let menu = (self.open_picker == Some("provider-add"))
             .then(|| self.actions_menu(theme, window, cx, "provider-add", actions))
             .flatten();

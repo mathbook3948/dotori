@@ -60,6 +60,7 @@ runs:
         PACKAGES: ${{ inputs.packages }}
         DOC_PACKAGES: ${{ inputs.doc_packages }}
         WINDOW: ${{ inputs.window }}
+        DOTORI_SEARCH_PATH_READ: "1"
       run: |
         set -euo pipefail
         read -r -a pkg_args <<< "$PACKAGES"
