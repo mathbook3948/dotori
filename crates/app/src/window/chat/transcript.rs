@@ -603,8 +603,9 @@ impl ChatView {
                         ("owner", n),
                         text,
                         Edge::End,
-                        owner_bubble(theme, text, pen),
+                        owner_bubble(theme, text, pen).debug_selector(move || format!("owner-{n}")),
                     )
+                    .at_least(px(if quote.is_some() { QUOTE_LEAST } else { 0. }))
                     .telling(&widest)
                     .max_w(relative(0.8)),
                 )
