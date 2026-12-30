@@ -82,6 +82,7 @@ struct Pc {
     reached: Arc<AtomicBool>,
     fails: Arc<AtomicBool>,
     connector: Arc<Mutex<String>>,
+    pc_named: Arc<Mutex<String>>,
     store: SqliteStore,
 }
 
@@ -119,6 +120,8 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
     let fails = Arc::new(AtomicBool::new(false));
     let connector = Arc::new(Mutex::new(String::from("mail-mcp")));
     let now = Arc::clone(&connector);
+    let pc_named = Arc::new(Mutex::new(String::from(HERE)));
+    let named = Arc::clone(&pc_named);
     let runs_main = Arc::clone(&main);
     asking.keep_in(Book {
         store: store.clone(),
@@ -132,6 +135,14 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
             let reached = Arc::clone(&reached);
             Box::new(move |_| reached.load(Ordering::SeqCst))
         },
+        pc_named: Box::new(move |_| {
+            let key = named.lock().expect("unpoisoned").clone();
+            let name = format!("{key} PC");
+            Some(KnownPc {
+                public_key: key,
+                name,
+            })
+        }),
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
         runs: Box::new(|_, _| Box::pin(async { None })),
@@ -154,6 +165,7 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
         reached,
         fails,
         connector,
+        pc_named,
         store: store.clone(),
     }
 }
@@ -407,6 +419,66 @@ async fn a_call_whose_connector_changed_since_the_card_does_not_run() {
 
     assert_eq!(again.hears().await.text, CHANGED);
     assert!(again.ran.inputs().is_empty());
+}
+
+async fn asked_for_a_named_pc(pc: &mut Pc) -> u64 {
+    pc.asking.restore().await;
+    let mut command = call(RUN_SHELL);
+    command.input = String::from(r#"{"pc":"office","command":"make"}"#);
+    pc.asking.run(command).await.expect("asks");
+    pc.card().await
+}
+
+#[tokio::test]
+async fn a_card_names_the_pc_its_command_goes_to_once_and_not_the_one_the_assistant_is_on() {
+    let mut pc = pc(&store(HERE), HERE);
+    *pc.pc_named.lock().expect("unpoisoned") = String::from(THERE);
+    pc.asking.restore().await;
+    let mut command = call(RUN_SHELL);
+    command.input = String::from(r#"{"pc":"THERE pc","command":"make"}"#);
+    pc.asking.run(command).await.expect("asks");
+
+    let ToWindow::Ask {
+        face: Some(face), ..
+    } = pc.line().await
+    else {
+        panic!("a card");
+    };
+    assert_eq!(face.pc.as_deref(), Some("there PC"));
+    assert!(
+        face.rows.iter().all(|row| !row.value.contains("THERE pc")),
+        "{face:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_for_a_named_pc_waits_on_where_the_main_session_goes() {
+    let (first, other) = (store(HERE), store(THERE));
+    let mut here = pc(&first, HERE);
+    let command = asked_for_a_named_pc(&mut here).await;
+    here.asking.let_go().await;
+    assert!(here.asking.pass_on(THERE).await);
+    copied(&first, &other, HERE).await;
+
+    let mut there = pc(&other, THERE);
+    there.asking.restore().await;
+    there.decides(command, true).await;
+
+    assert!(there.hears().await.text.ends_with("sent"));
+    assert_eq!(there.ran.inputs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_command_does_not_run_once_its_name_means_another_pc_than_the_card_did() {
+    let store = store(HERE);
+    let mut pc = pc(&store, HERE);
+    let command = asked_for_a_named_pc(&mut pc).await;
+
+    *pc.pc_named.lock().expect("unpoisoned") = String::from(THERE);
+    pc.decides(command, true).await;
+
+    assert_eq!(pc.hears().await.text, RENAMED);
+    assert!(pc.ran.inputs().is_empty());
 }
 
 #[tokio::test]

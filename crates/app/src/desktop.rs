@@ -41,6 +41,7 @@ use tokio::sync::oneshot;
 use crate::desktop_apps;
 use crate::desktop_apps::Leave;
 use crate::main_session::Linked;
+use crate::places::Place;
 pub(crate) use tools::WithDesktop;
 pub(crate) use tools::is_desktop_tool;
 pub(crate) use tools::only_reads;
@@ -172,20 +173,6 @@ pub(crate) const EFFECTS: &[(Effect, &[&str])] = &[
 pub(crate) type ReadHere = Arc<dyn Fn(Request) -> Answer + Send + Sync>;
 
 type Waiting = HashMap<u64, (String, oneshot::Sender<(Answer, Option<Leave>)>)>;
-
-enum Place {
-    Here,
-    There(String),
-}
-
-impl Place {
-    fn at(&self) -> Option<String> {
-        match self {
-            Self::Here => None,
-            Self::There(key) => Some(key.clone()),
-        }
-    }
-}
 
 struct Reading {
     at: Option<String>,

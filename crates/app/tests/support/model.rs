@@ -16,6 +16,8 @@ pub struct Script {
     pub command: String,
     /// What the command does, as the card shows it.
     pub purpose: String,
+    /// The PC the command names, when the owner has more than one.
+    pub pc: Option<String>,
     pub think: std::time::Duration,
     pub tools: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Each tool whose result the model was called with, in order.
@@ -520,7 +522,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             if said.text.contains("실행") || said.text.contains("옮겨") {
                 return call(
                     "run_shell",
-                    json!({ "command": script.command, "purpose": script.purpose }),
+                    json!({ "pc": script.pc, "command": script.command, "purpose": script.purpose }),
                 );
             }
             call(

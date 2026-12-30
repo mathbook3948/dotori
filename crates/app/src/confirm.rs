@@ -72,12 +72,15 @@ use crate::judge;
 use crate::judge::Judge;
 use crate::judge::Verdict;
 use crate::main_session::Linked;
+use crate::pc_tools::named_in;
+use crate::pc_tools::on_a_pc;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
 use crate::worded::outcome::ran_face;
 use kept::CHANGED;
 use kept::MAY_HAVE_RUN;
 use kept::NOT_WRITTEN;
+use kept::RENAMED;
 use kept::Turn;
 use kept::UNKNOWN;
 
@@ -455,6 +458,11 @@ impl Asking {
 
     fn acts_on(&self, call: &ToolCall) -> Option<String> {
         let name = call.name.as_str();
+        if COMMANDS.contains(&name)
+            && let Some(pc) = named_in(call)
+        {
+            return Some(self.called(pc));
+        }
         let there = (name == ACT_ON_DESKTOP)
             .then(|| serde_json::from_str::<Value>(&call.input).ok())
             .flatten()
@@ -664,14 +672,14 @@ impl Asking {
             call.input = Value::Object(input).to_string();
         }
         let same = match &asked {
-            Some(asked) if asked.to.is_some() => self.goes_to(&tool).await == asked.to,
+            Some(asked) if asked.to.is_some() => self.goes_to(&call).await == asked.to,
             _ => true,
         };
         let why = match turn {
             Turn::Taken => Some(UNKNOWN),
             _ if !written => Some(NOT_WRITTEN),
             Turn::Elsewhere => Some(MAY_HAVE_RUN),
-            Turn::Here => (!same).then_some(CHANGED),
+            Turn::Here => (!same).then_some(if on_a_pc(&tool) { RENAMED } else { CHANGED }),
         };
         if let Some(why) = why {
             let text = String::from(why);
@@ -738,6 +746,7 @@ impl Toolbox for Asking {
                 Verdict::Runs => self.inner.run(call).await,
                 Verdict::Stopped(why) => Err(judge::told(&why)),
                 Verdict::Asks => self.ask(call, Arc::clone(&self.inner), By::Tools).await,
+                Verdict::Fails(why) => Err(ToolError::new(why)),
             }
         })
     }

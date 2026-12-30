@@ -1,6 +1,7 @@
 //! The rules for a command line of the Windows shell, `cmd`. Only its own commands count as
 //! reading, since `cmd` looks for any other program in the folder it runs in first.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use super::command::Place;
@@ -15,7 +16,7 @@ pub(super) fn rule(line: &str, place: &Place) -> Rule {
         .split(['&', '|', '\n', '(', ')'])
         .find_map(|part| wreck(part, place))
     {
-        return Rule::Never(why);
+        return Rule::Never(Cow::Borrowed(why));
     }
     if reads(line, place) {
         return Rule::Reads;
