@@ -1930,6 +1930,37 @@ fn reply_to_an_unknown_thread_is_refused() {
 }
 
 #[test]
+fn a_job_that_did_not_start_calls_the_model_that_waited_for_it() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let main = h.thread_of("book a table");
+    h.model_answers(vec![
+        say(main, "on it"),
+        Action::Delegate(SubSessionSpec {
+            title: String::from("booking"),
+            brief: String::from("book a table for two"),
+            ..SubSessionSpec::default()
+        }),
+    ]);
+    let sub_session = h
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::SpawnSubSession { sub_session, .. } => Some(*sub_session),
+            _ => None,
+        })
+        .expect("sub-session spawned");
+    assert!(h.model_calls().is_empty(), "it waits for the job");
+
+    h.feed(Event::SubSessionDone {
+        sub_session,
+        reply: SubSessionOutcome::Failed(String::from("no PC could take it")).into(),
+    });
+
+    assert_eq!(h.model_calls().len(), 1);
+}
+
+#[test]
 fn sub_session_outcome_joins_the_next_call() {
     let mut h = Harness::new();
     h.owner_says("book a table");

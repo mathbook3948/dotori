@@ -271,9 +271,24 @@ fn the_last_say_tells_whether_more_is_to_come() {
     assert!(!decide(vec![said("a", true)]).more);
     assert!(decide(vec![said("a", false)]).more);
     assert!(!decide(vec![said("a", false), said("b", true)]).more);
-    assert!(decide(vec![said("a", false), hand_off()]).more);
     assert!(!decide(vec![hand_off()]).more);
     assert!(!decide(Vec::new()).more);
+}
+
+#[test]
+fn a_reply_that_hands_off_a_job_waits_for_its_result() {
+    let said = || call("a", SAY, r#"{"thread":1,"text":"on it","done":false}"#);
+    let hand_off = || call("d", DELEGATE, r#"{"title":"Build","brief":"Build it."}"#);
+
+    assert!(!decide(vec![said(), hand_off()]).more);
+    assert!(!decide(vec![hand_off(), said()]).more);
+
+    let no_brief = || call("e", DELEGATE, r#"{"title":"Build","brief":""}"#);
+    assert!(decide(vec![said(), no_brief()]).more, "no job started");
+    assert!(
+        decide(vec![said(), hand_off(), no_brief()]).more,
+        "one of the jobs is to be made right"
+    );
 }
 
 #[test]
