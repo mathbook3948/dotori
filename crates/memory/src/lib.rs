@@ -20,6 +20,7 @@ mod group;
 mod local;
 mod map;
 mod naming;
+mod passages;
 mod raw;
 mod redo;
 mod relink;
@@ -27,6 +28,7 @@ mod replication;
 mod restyle;
 mod vectors;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -588,6 +590,10 @@ impl Memory {
         let (by_meaning, note) = meaning.map_or((None, None), |meaning| {
             meaning.nearest(|model, wanted| graph.nearest_records(model, wanted, CANDIDATES))
         });
+        let (by_meaning, pieces) = by_meaning.map_or((None, HashMap::new()), |found| {
+            let ids = found.iter().map(|(id, _)| id.clone()).collect();
+            (Some(ids), found.into_iter().collect())
+        });
         if terms.is_empty() && by_meaning.is_none() {
             return Err(String::from(NO_WORDS));
         }
@@ -604,6 +610,7 @@ impl Memory {
         Ok(Some(Ranked {
             by_words,
             by_meaning,
+            pieces,
             note,
         }))
     }
@@ -613,6 +620,7 @@ impl Memory {
         let Some(Ranked {
             by_words,
             by_meaning,
+            pieces,
             note,
         }) = self.ranked(&mut state, query, limit, meaning.clone())?
         else {
@@ -634,7 +642,21 @@ impl Memory {
             return Ok(nothing);
         }
         let mut shown: Vec<String> = facts.facts.iter().map(FoundFact::line).collect();
-        shown.extend(graph.hits(&ids)?.iter().map(Hit::line));
+        let terms = state.analyzer.terms(query);
+        let embedder = self.embedder();
+        shown.extend(graph.hits(&ids)?.iter().map(|hit| {
+            let text = hit.text.as_deref().unwrap_or_default();
+            let near = pieces.get(&hit.record).and_then(|piece| {
+                let embedder = embedder.as_ref()?;
+                near_piece(embedder, hit.sender.as_deref(), text, *piece)
+            });
+            hit.line(&passages::shown(
+                text,
+                &terms,
+                &state.analyzer,
+                near.as_deref(),
+            ))
+        }));
         shown.extend(note);
         Ok(shown.join("\n"))
     }
@@ -731,10 +753,10 @@ struct Meaning {
 }
 
 impl Meaning {
-    fn nearest(
+    fn nearest<T>(
         self,
-        find: impl FnOnce(&str, &[f32]) -> Result<Vec<String>, String>,
-    ) -> (Option<Vec<String>>, Option<String>) {
+        find: impl FnOnce(&str, &[f32]) -> Result<Vec<T>, String>,
+    ) -> (Option<Vec<T>>, Option<String>) {
         match self.wanted.and_then(|wanted| find(&self.model, &wanted)) {
             Ok(found) => (Some(found), None),
             Err(error) => (
@@ -750,11 +772,12 @@ impl Meaning {
 struct Ranked {
     by_words: Vec<String>,
     by_meaning: Option<Vec<String>>,
+    pieces: HashMap<String, usize>,
     note: Option<String>,
 }
 
 impl Hit {
-    fn line(&self) -> String {
+    fn line(&self, shown: &str) -> String {
         let who = match (&self.sender, &self.role) {
             (Some(sender), Some(role)) => format!("{sender} ({role})"),
             _ if self.kind == "acted" => String::from("dotori"),
@@ -765,17 +788,26 @@ impl Hit {
             (Some(channel), None) => format!(" in {channel}"),
             _ => String::new(),
         };
-        let text = self.text.as_deref().unwrap_or_default().replace('\n', " ");
-        let mut cut: String = text.chars().take(SHOWN).collect();
-        if cut.len() < text.len() {
-            cut.push('…');
-        }
         format!(
-            "[record {}] {}{place}, {who}: {cut}",
+            "[record {}] {}{place}, {who}: {shown}",
             self.record,
             when(self.at_ms)
         )
     }
+}
+
+fn near_piece(
+    embedder: &Embedder,
+    sender: Option<&str>,
+    text: &str,
+    piece: usize,
+) -> Option<String> {
+    if text.chars().count() <= SHOWN {
+        return None;
+    }
+    let near = embedder.piece(&graph::spoken(sender, text), piece)?;
+    let named = graph::spoken(sender, "");
+    Some(near.strip_prefix(&named).unwrap_or(&near).to_owned())
 }
 
 fn catch_up(

@@ -8,6 +8,7 @@
 - When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
 - A channel that hands work to a coding agent says so once, instead of saying it again in other words.
 - A channel no longer answers something you said earlier in the default chat about another matter when a request is passed on to it.
+- When dotori searches its memory and finds a long message or answer, it reads the part that matches, not only the beginning.
 
 ## 0.1.17
 
