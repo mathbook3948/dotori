@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::JobInbox;
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::Steps;
 use dotori_core::sub_session::SubSessionOutcome;
@@ -74,14 +76,18 @@ impl std::fmt::Debug for CliRunner {
 }
 
 impl CliRunner {
-    async fn work(&self, spec: SubSessionSpec) -> SubSessionReply {
-        match self.attempt(&spec).await {
+    async fn work(&self, spec: SubSessionSpec, inbox: JobInbox) -> SubSessionReply {
+        match self.attempt(&spec, inbox).await {
             Ok(reply) => reply,
             Err(error) => SubSessionOutcome::Failed(error).into(),
         }
     }
 
-    async fn attempt(&self, spec: &SubSessionSpec) -> Result<SubSessionReply, String> {
+    async fn attempt(
+        &self,
+        spec: &SubSessionSpec,
+        inbox: JobInbox,
+    ) -> Result<SubSessionReply, String> {
         if spec.job.is_some() && spec.session.is_none() {
             return Ok(SubSessionOutcome::Failed(String::from(
                 "that job has no saved session to continue",
@@ -105,7 +111,7 @@ impl CliRunner {
         let outbox =
             Outbox::new().map_err(|error| format!("cannot make a folder for files: {error}"))?;
         let mut reply = self
-            .talk(spec, folder, address.as_ref(), protocol, &outbox)
+            .talk(spec, folder, address.as_ref(), protocol, &outbox, inbox)
             .await
             .unwrap_or_else(|error| SubSessionOutcome::Failed(error).into());
         let (work, run) = (self.private.open.clone(), spec.id.clone());
@@ -122,6 +128,7 @@ impl CliRunner {
         address: Option<&McpAddress>,
         protocol: Protocol,
         outbox: &Outbox,
+        inbox: JobInbox,
     ) -> Result<SubSessionReply, String> {
         let mut brief = if spec.session.is_some() {
             spec.brief.clone()
@@ -179,11 +186,11 @@ impl CliRunner {
             asker: &asking,
             silence: self.silence,
         };
-        let mut reply = job.run(protocol, reader, writer).await;
+        let mut reply = job.run(protocol, reader, writer, inbox).await;
         if let SubSessionOutcome::Failed(why) = reply.outcome {
             reply.outcome = SubSessionOutcome::Failed(running.failed(why).await);
         }
-        if spec.folder.is_none() {
+        if !spec.can_be_continued() {
             reply.session = None;
         }
         Ok(reply)
@@ -208,7 +215,11 @@ impl Asker for Asking<'_> {
 
 impl SubSessionRunner for CliRunner {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
-        Box::pin(self.work(spec))
+        self.run_reached(spec, JobLine::new().1)
+    }
+
+    fn run_reached(&self, spec: SubSessionSpec, inbox: JobInbox) -> BoxFuture<'_, SubSessionReply> {
+        Box::pin(self.work(spec, inbox))
     }
 }
 

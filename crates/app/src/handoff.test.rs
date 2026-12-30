@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use dotori_core::conversation::Action;
 use dotori_core::message::Audience;
 use dotori_core::message::Role;
+use dotori_core::sub_session::JobInbox;
 use dotori_core::sub_session::Ran;
 
 use super::*;
@@ -371,7 +372,7 @@ fn served() -> (
 #[tokio::test]
 async fn stop_job_is_offered_only_while_there_is_a_provider() {
     let fleet = Arc::new(Fleet::default());
-    let tools = JobStops {
+    let tools = RunningJobs {
         handoff: Arc::new(Handoff::default()),
         fleet: Arc::clone(&fleet),
         rest: Arc::new(Nothing),
@@ -389,7 +390,7 @@ async fn stop_job_is_offered_only_while_there_is_a_provider() {
         .map(|spec| spec.name.to_string())
         .collect();
 
-    assert_eq!(names, [STOP_JOB]);
+    assert_eq!(names, [STOP_JOB, SAY_TO_JOB]);
 }
 
 #[cfg(target_os = "linux")]
@@ -439,7 +440,7 @@ async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() 
     let (delegated, app) = served();
     let handoff = Arc::new(Handoff::new(Arc::clone(&delegated)));
     let runner = Arc::new(HandedOff::new(Arc::clone(&handoff), Arc::new(cli), fleet()));
-    let tools = JobStops {
+    let tools = RunningJobs {
         handoff: Arc::clone(&handoff),
         fleet: fleet(),
         rest: Arc::new(Nothing),
@@ -502,7 +503,7 @@ async fn stop_job_holds_words_and_rejects_empty_ids_without_stopping_unnamed_run
         Arc::new(Forever(Arc::clone(&dropped))),
         fleet(),
     ));
-    let tools = JobStops {
+    let tools = RunningJobs {
         handoff: Arc::clone(&handoff),
         fleet: fleet(),
         rest: Arc::new(Nothing),
@@ -518,7 +519,7 @@ async fn stop_job_holds_words_and_rejects_empty_ids_without_stopping_unnamed_run
             ..spec("unnamed")
         },
     );
-    assert_eq!(handoff.stop("").await, Err(NotStopped::Unknown));
+    assert_eq!(handoff.stop("").await, Err(NoJob::Unknown));
     let empty = tools.run(call).await;
     assert!(
         matches!(&empty, Err(error) if error.detail.contains("empty")),
@@ -585,12 +586,140 @@ async fn stopping_a_settling_local_job_returns_ended_and_resumed_job_stops_by_ca
             })
     })
     .await;
-    assert_eq!(finished.stop("fast-1").await, Err(NotStopped::Ended));
+    assert_eq!(finished.stop("fast-1").await, Err(NoJob::Ended));
 
     handoff.quit();
     handoff.stop_all();
     finished.quit();
     finished.stop_all();
+}
+
+fn tell_call(job: &str, message: &str) -> ToolCall {
+    ToolCall {
+        id: dotori_core::tool::ToolCallId::new("1"),
+        name: String::from(SAY_TO_JOB),
+        input: json!({ "job": job, "message": message }).to_string(),
+    }
+}
+
+struct Reached {
+    answer: Option<Result<Told, Untold>>,
+    heard: Arc<Mutex<Vec<String>>>,
+}
+
+fn reached(answer: Option<Result<Told, Untold>>) -> (Arc<Reached>, Arc<Mutex<Vec<String>>>) {
+    let heard = Arc::default();
+    let runner = Reached {
+        answer,
+        heard: Arc::clone(&heard),
+    };
+    (Arc::new(runner), heard)
+}
+
+impl SubSessionRunner for Reached {
+    fn run(&self, _spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
+        Box::pin(std::future::pending())
+    }
+
+    fn run_reached(
+        &self,
+        _spec: SubSessionSpec,
+        mut inbox: JobInbox,
+    ) -> BoxFuture<'_, SubSessionReply> {
+        Box::pin(async move {
+            inbox.keep_session("sess-cut");
+            let mut held = Vec::new();
+            while let Some(mut telling) = inbox.next().await {
+                self.heard
+                    .lock()
+                    .expect("unpoisoned")
+                    .push(telling.words.clone());
+                match self.answer {
+                    Some(answer) => telling.answer(answer),
+                    None => held.push(telling),
+                }
+            }
+            std::future::pending().await
+        })
+    }
+}
+
+fn running_job(id: &str, runner: Arc<dyn SubSessionRunner>) -> RunningJobs {
+    let (delegated, _app) = served();
+    let handoff = Arc::new(Handoff::new(delegated));
+    let handed = Arc::new(HandedOff::new(Arc::clone(&handoff), runner, fleet()));
+    drop(started(
+        &handed,
+        SubSessionSpec {
+            id: String::from(id),
+            ..spec("runs")
+        },
+    ));
+    RunningJobs {
+        handoff,
+        fleet: fleet(),
+        rest: Arc::new(Nothing),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn say_to_job_tells_only_words_the_agent_took_as_told() {
+    for (answer, told) in [
+        (Some(Ok(Told::Now)), Ok("got it")),
+        (Some(Ok(Told::AfterAnswer)), Ok("unless it ends first")),
+        (Some(Err(Untold::Cannot)), Err("stop_job")),
+        (Some(Err(Untold::Refused)), Err("turned this down")),
+        (Some(Err(Untold::Ended)), Err("already ended")),
+        (None, Err("did not confirm in time")),
+    ] {
+        let (runner, heard) = reached(answer);
+        let tools = running_job("job-1", runner);
+        until("the job runs", || !tools.handoff.running().is_empty()).await;
+        let call = tell_call("job-1", "Leave a.txt.");
+        assert!(tools.holds_words(&call));
+        assert!(!tools.waits_for_owner(&call));
+        let said = tools.run(call).await;
+
+        match (&said, told) {
+            (Ok(output), Ok(text)) => assert!(output.text.contains(text), "{}", output.text),
+            (Err(error), Err(text)) => assert!(error.detail.contains(text), "{}", error.detail),
+            _ => panic!("{answer:?} gave {said:?}"),
+        }
+        assert_eq!(*heard.lock().expect("unpoisoned"), ["Leave a.txt."]);
+        tools.handoff.quit();
+        tools.handoff.stop_all();
+    }
+}
+
+#[tokio::test]
+async fn say_to_job_fails_for_a_job_that_is_none_or_ended_and_for_no_words() {
+    let done = SubSessionOutcome::Finished(String::from("done"));
+    let tools = running_job("job-1", Arc::new(Ended(done)));
+    until("the job ends", || {
+        tools
+            .handoff
+            .running
+            .lock()
+            .expect("unpoisoned")
+            .iter()
+            .any(|run| run.work.as_ref().is_some_and(AbortHandle::is_finished))
+    })
+    .await;
+    for (job, words, why) in [
+        ("job-1", "Leave a.txt.", "already ended"),
+        ("job-2", "Leave a.txt.", "no job"),
+        (" ", "Leave a.txt.", "must not be empty"),
+        ("job-1", " ", "must not be empty"),
+        ("job-1", &"a".repeat(MAX_SEND_CHARS + 1), "at most 8000"),
+    ] {
+        let said = tools.run(tell_call(job, words)).await;
+        assert!(
+            matches!(&said, Err(error) if error.detail.contains(why)),
+            "{job:?} {words:?}: {said:?}"
+        );
+    }
+    tools.handoff.quit();
+    tools.handoff.stop_all();
 }
 
 mod linked {
@@ -1596,6 +1725,119 @@ mod linked {
         let _ = std::fs::remove_dir_all(&b.folder);
     }
 
+    async fn runs_there(name: &str, runner: Arc<dyn SubSessionRunner>, folder: bool) -> (Pc, Pc) {
+        let (a, b) = pair(&format!("{name}-a"), &format!("{name}-b")).await;
+        b.runner.swap(runner);
+        let job = SubSessionSpec {
+            id: String::from("job-far"),
+            provider: Some(String::from(WORK)),
+            pc: Some(b.linked.own.clone()),
+            folder: folder.then(|| std::env::temp_dir().display().to_string()),
+            ..spec("far")
+        };
+        drop(started(&a.runner, job));
+        until("a sees the job run on b", || {
+            let now = a.runner.handoff.delegated.now("job-far");
+            now.is_some_and(|now| now.ended.is_none())
+        })
+        .await;
+        (a, b)
+    }
+
+    fn gone(pcs: &[&Pc]) {
+        for pc in pcs {
+            pc.runner.handoff.quit();
+            pc.runner.handoff.stop_all();
+            let _ = std::fs::remove_dir_all(&pc.folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn words_for_a_job_on_another_pc_reach_it_there_and_how_it_went_comes_back() {
+        for (name, answer, told) in [
+            ("tell-now", Ok(Told::Now), Ok(Told::Now)),
+            ("tell-after", Ok(Told::AfterAnswer), Ok(Told::AfterAnswer)),
+            ("tell-cannot", Err(Untold::Cannot), Err(NotTold::Cannot)),
+        ] {
+            let (runner, heard) = reached(Some(answer));
+            let (a, b) = runs_there(name, runner, true).await;
+            let went = a.runner.handoff.tell("job-far", "Leave a.txt.").await;
+            assert_eq!(went, told);
+            a.runner.handoff.remote.lock().expect("unpoisoned").clear();
+            let again = a.runner.handoff.tell("job-far", "Skip b.txt.").await;
+            assert_eq!(again, told, "a job whose PC is not known is found");
+            assert_eq!(
+                *heard.lock().expect("unpoisoned"),
+                ["Leave a.txt.", "Skip b.txt."]
+            );
+            gone(&[&a, &b]);
+        }
+    }
+
+    #[tokio::test]
+    async fn words_a_pc_does_not_answer_for_are_not_told() {
+        let (runner, _heard) = reached(Some(Ok(Told::Now)));
+        let (a, b) = runs_there("tell-old", runner, true).await;
+        b.lost.lock().expect("unpoisoned").push(TELL);
+        time::pause();
+        assert_eq!(
+            a.runner.handoff.tell("job-far", "Leave a.txt.").await,
+            Err(NotTold::NoJob(NoJob::Unreachable))
+        );
+        time::resume();
+        a.linked.hub.hang_up_all();
+        until("b is no longer reached", || {
+            a.linked.hub.linked().is_empty()
+        })
+        .await;
+        assert_eq!(
+            a.runner.handoff.tell("job-far", "Leave a.txt.").await,
+            Err(NotTold::NoJob(NoJob::Unreachable))
+        );
+        gone(&[&a, &b]);
+    }
+
+    #[tokio::test]
+    async fn words_for_a_job_not_yet_started_are_not_told() {
+        let (a, b) = pair("tell-early-a", "tell-early-b").await;
+        let job = SubSessionSpec {
+            id: String::from("job-early"),
+            ..spec("early")
+        };
+        b.runner
+            .handoff
+            .offered
+            .lock()
+            .expect("unpoisoned")
+            .insert((a.linked.own.clone(), 11), waiting(&job));
+        assert_eq!(
+            a.runner.handoff.tell("job-early", "Leave a.txt.").await,
+            Err(NotTold::NotStarted)
+        );
+        gone(&[&a, &b]);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_job_keeps_its_session_unless_its_folder_went() {
+        for (name, folder, session) in [
+            ("keeps", true, Some("sess-cut")),
+            ("keeps-none", false, None),
+        ] {
+            let (runner, _heard) = reached(Some(Ok(Told::Now)));
+            let (mut a, b) = runs_there(name, runner, folder).await;
+            let told = a.runner.handoff.tell("job-far", "Leave a.txt.").await;
+            assert_eq!(told, Ok(Told::Now));
+            assert_eq!(a.runner.handoff.stop("job-far").await, Ok(Stopping::There));
+            let (_, reply) = time::timeout(Duration::from_secs(30), a.returned.recv())
+                .await
+                .expect("the result comes back in time")
+                .expect("a result");
+            assert!(matches!(reply.outcome, SubSessionOutcome::Stopped(_)));
+            assert_eq!(reply.session.as_deref(), session);
+            gone(&[&a, &b]);
+        }
+    }
+
     #[tokio::test]
     async fn stopping_a_pending_offer_withdraws_it_and_returns_stopped() {
         let (a, b) = pair("withdraw-a", "withdraw-b").await;
@@ -1702,7 +1944,7 @@ mod linked {
 
         assert_eq!(
             a.runner.handoff.stop("job-gone").await,
-            Err(NotStopped::Unreachable)
+            Err(NoJob::Unreachable)
         );
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
@@ -1712,14 +1954,14 @@ mod linked {
     async fn stopping_a_job_no_linked_pc_runs_never_says_it_stops() {
         let (a, b) = pair("ghost-a", "ghost-b").await;
         let handoff = &a.runner.handoff;
-        assert_eq!(handoff.stop("never-was").await, Err(NotStopped::Unknown));
+        assert_eq!(handoff.stop("never-was").await, Err(NoJob::Unknown));
 
         a.app.job_now(dotori_link::window::JobNow {
             id: String::from("job-off"),
             started: 1,
             ..Default::default()
         });
-        assert_eq!(handoff.stop("job-off").await, Err(NotStopped::Unreachable));
+        assert_eq!(handoff.stop("job-off").await, Err(NoJob::Unreachable));
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);
     }
@@ -1738,7 +1980,7 @@ mod linked {
         time::pause();
         assert_eq!(
             a.runner.handoff.stop("job-mute").await,
-            Err(NotStopped::Unreachable)
+            Err(NoJob::Unreachable)
         );
         let _ = std::fs::remove_dir_all(&a.folder);
         let _ = std::fs::remove_dir_all(&b.folder);

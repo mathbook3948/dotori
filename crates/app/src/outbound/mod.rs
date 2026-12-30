@@ -30,6 +30,7 @@ use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
+use dotori_core::sub_session::SAY_TO_JOB;
 use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -311,7 +312,7 @@ impl Carried {
         let input = serde_json::from_str::<Value>(&call.input).unwrap_or_default();
         let text = |key: &str| input.get(key).and_then(Value::as_str);
         match call.name.as_str() {
-            topics::SAY => !self.outside_since_owner,
+            topics::SAY | SAY_TO_JOB => !self.outside_since_owner,
             FETCH_URL | READ => {
                 !self.outside || text("url").is_none_or(|address| self.seen.frees(address))
             }

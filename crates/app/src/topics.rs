@@ -75,7 +75,7 @@ const REMOVE_NAME: ToolName = ToolName::own(REMOVE);
 
 pub(crate) const DEFAULT_PLACE: &str = "default";
 const SENDER_PREFIX: &str = "topic:";
-const MAX_SEND_CHARS: usize = 8_000;
+pub(crate) const MAX_SEND_CHARS: usize = 8_000;
 const MAX_SEND_FILES: usize = 10;
 const DEFAULT_LIMIT: usize = 20;
 const MAX_LIMIT: usize = 50;

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::JobInbox;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_secret::Secret;
@@ -88,6 +89,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) mcp: Option<&'a McpAddress>,
     pub(crate) model: Option<&'a str>,
     pub(crate) silence: Duration,
+    pub(crate) inbox: JobInbox,
 }
 
 /// Runs a conversation with a fake agent that answers with `answer`, and gives the outcome and
@@ -193,7 +195,12 @@ async fn talk_reply_with(
         silence: setup.silence,
     };
     let reply = job
-        .run(setup.protocol, BufReader::new(ours_read), ours_write)
+        .run(
+            setup.protocol,
+            BufReader::new(ours_read),
+            ours_write,
+            setup.inbox,
+        )
         .await;
     agent.abort();
     let heard = heard.lock().expect("unpoisoned").clone();

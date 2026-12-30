@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
@@ -29,6 +30,7 @@ async fn talk(
         mcp,
         model,
         silence,
+        inbox: JobLine::new().1,
     };
     fake::talk(setup, answer).await
 }
@@ -402,6 +404,7 @@ async fn resuming_a_thread_calls_thread_resume_with_the_saved_id() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         Some("thr-old"),
         answer,
@@ -434,6 +437,7 @@ async fn skip_permissions_starts_codex_without_approvals_or_sandbox() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         working(|_| {
             vec![

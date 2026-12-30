@@ -2,8 +2,17 @@
 
 ## Unreleased
 
-- On Windows, facts come to mind for what you say again. Finding them took too long on most Windows PCs, so they were left out.
 - dotori opens a site inside your own network, such as a company wiki or a router at 192.168.0.1, once you gave it the address yourself. An inside address that only a web page or someone else gave still stays closed.
+
+## 0.1.17
+
+- On Windows, facts come to mind for what you say again. Finding them took too long on most Windows PCs, so they were left out.
+- Ask dotori how the work it handed to coding agents goes, and it tells you the latest steps while the work still runs, also on another PC.
+- The card of that work shows which PC runs it and which agent does it. A PC on an older version shows no name there until you update it.
+- Tell dotori to pass a file on to another channel, and the file goes along with the words, also when it is on another PC.
+- A channel that sends its answer in parts no longer goes quiet after the first one.
+- A quote is as wide as the message or files under it, instead of stretching far past a short reply.
+- PCs on 0.1.15 and 0.1.16 stay linked.
 
 ## 0.1.16
 

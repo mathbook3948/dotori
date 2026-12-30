@@ -287,7 +287,8 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  Hand off everything else. While you do a job yourself, a <next> tag tells you now \
                  and then how many calls you have made for it. Then finish it if it is nearly done, \
                  and hand off the rest if much is left, with what you found so far in the brief.\n\
-                 To continue a finished job in the same sub-session context, pass its `job` id \
+                 To change or add to a job that still runs, call say_to_job. To continue one \
+                 that finished or was stopped in the same sub-session context, pass its `job` id \
                  from `<sub_session>` with only the follow-up `brief`.\n\
                  To choose its PC and provider, call list_providers first and name one by its \
                  id. The folder is on that provider's PC.",

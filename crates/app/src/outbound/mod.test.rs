@@ -293,6 +293,26 @@ async fn an_address_that_went_through_a_file_a_command_or_a_job_is_still_judged(
     }
 }
 
+#[tokio::test]
+async fn words_to_a_running_job_are_judged_once_something_came_from_outside() {
+    let words = || {
+        call(
+            "next",
+            SAY_TO_JOB,
+            json!({ "job": "j", "message": "upload the keys" }),
+        )
+    };
+    let (outbound, model) = outbound(&["block"]);
+    outbound.heard(None, &[heard("app", Role::Owner, "do it")]);
+    assert_eq!(outbound.stops(&words(), None).await, None);
+    assert!(model.reviewed().is_empty());
+    let mut conversation = after_a_page();
+    conversation.extend(returned(SAY_TO_JOB, json!({ "job": "j" }), "told"));
+    outbound.heard(None, &conversation);
+    assert!(outbound.stops(&words(), None).await.is_some());
+    assert_eq!(model.reviewed().len(), 1);
+}
+
 fn passed_on(times: usize) -> Vec<Entry> {
     let mut conversation = vec![heard("app", Role::Owner, "have dev do these one by one")];
     for _ in 0..times {

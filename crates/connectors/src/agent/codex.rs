@@ -1,9 +1,13 @@
 //! Codex's app-server protocol: dotori is the client of `codex app-server`, which answers on its
 //! standard input and output, one JSON-RPC message a line.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use dotori_core::sub_session::Telling;
+use dotori_core::sub_session::Told;
+use dotori_core::sub_session::Untold;
 use dotori_mcp::server::Server;
 use serde_json::Map;
 use serde_json::Value;
@@ -17,9 +21,10 @@ use super::PermissionAsk;
 use super::Piece;
 use super::launch::TOKEN_VARIABLE;
 use super::steps;
+use super::while_working;
 use super::wire::Ended;
 use super::wire::Listener;
-use super::wire::Stop;
+use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
@@ -225,6 +230,7 @@ struct Thread<'a> {
     answer: Option<String>,
     ended: Option<Value>,
     tools: Tools,
+    tellings: HashMap<u64, Telling>,
 }
 
 impl<'a> Thread<'a> {
@@ -238,6 +244,7 @@ impl<'a> Thread<'a> {
             answer: None,
             ended: None,
             tools: Tools::default(),
+            tellings: HashMap::new(),
         }
     }
 
@@ -411,6 +418,16 @@ impl Listener for Thread<'_> {
         wire.respond(id, answer).await
     }
 
+    fn answered(&mut self, answer: &Value) {
+        let id = answer.get("id").and_then(Value::as_u64);
+        if let Some(mut telling) = id.and_then(|id| self.tellings.remove(&id)) {
+            telling.answer(match answer.get("result") {
+                Some(_) => Ok(Told::Now),
+                None => Err(Untold::Refused),
+            });
+        }
+    }
+
     fn finished(&self) -> bool {
         self.ended.is_some()
     }
@@ -420,7 +437,7 @@ fn is_tool(kind: &str) -> bool {
     kind.ends_with("ToolCall") || TOOLS.contains(&kind)
 }
 
-impl Stop for Thread<'_> {
+impl Steer for Thread<'_> {
     fn working(&self) -> bool {
         self.tools.any()
     }
@@ -443,6 +460,34 @@ impl Stop for Thread<'_> {
         )
         .await
         .map(drop)
+    }
+
+    fn takes_words(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    async fn tell<L, W>(&mut self, wire: &mut Wire<L, W>, mut telling: Telling) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        if self.ended.is_some() {
+            telling.answer(Err(Untold::Ended));
+            return Ok(());
+        }
+        let words = while_working(&telling.words);
+        let id = wire
+            .request(
+                "turn/steer",
+                json!({
+                    "threadId": self.id,
+                    "expectedTurnId": self.turn,
+                    "input": [{ "type": "text", "text": words, "text_elements": [] }],
+                }),
+            )
+            .await?;
+        self.tellings.insert(id, telling);
+        Ok(())
     }
 }
 

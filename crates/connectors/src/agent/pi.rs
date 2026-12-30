@@ -1,6 +1,11 @@
 //! Pi's RPC mode: dotori writes the prompt as one command to `pi --mode rpc`, and takes the answer
 //! from the last message Pi ends before it settles.
 
+use std::collections::HashMap;
+
+use dotori_core::sub_session::Telling;
+use dotori_core::sub_session::Told;
+use dotori_core::sub_session::Untold;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
@@ -9,8 +14,9 @@ use tokio::io::AsyncWrite;
 use super::Opening;
 use super::Piece;
 use super::launch::tail;
+use super::while_working;
 use super::wire::Ended;
-use super::wire::Stop;
+use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
@@ -81,7 +87,9 @@ impl Session {
                     if message.pointer("/data/disposition") == Some(&json!("handled")) {
                         return Ok(String::new());
                     }
+                    turn.started = true;
                 }
+                Some("response") => turn.answered(&message),
                 Some("tool_execution_start") => turn.tools.started(message.get("toolCallId")),
                 Some("tool_execution_end") => turn.tools.ended(message.get("toolCallId")),
                 Some("message_end") => {
@@ -133,9 +141,26 @@ fn said(message: &Value) -> Option<Result<String, String>> {
 #[derive(Default)]
 struct Turn {
     tools: Tools,
+    started: bool,
+    told: usize,
+    tellings: HashMap<String, Telling>,
 }
 
-impl Stop for Turn {
+impl Turn {
+    fn answered(&mut self, message: &Value) {
+        let id = message.get("id").and_then(Value::as_str).unwrap_or("");
+        if let Some(mut telling) = self.tellings.remove(id) {
+            let took = message.get("success") == Some(&Value::Bool(true));
+            telling.answer(if took {
+                Ok(Told::Now)
+            } else {
+                Err(Untold::Refused)
+            });
+        }
+    }
+}
+
+impl Steer for Turn {
     fn working(&self) -> bool {
         self.tools.any()
     }
@@ -146,6 +171,23 @@ impl Stop for Turn {
         W: AsyncWrite + Unpin,
     {
         wire.send(json!({ "type": "abort" })).await
+    }
+
+    fn takes_words(&self) -> bool {
+        self.started
+    }
+
+    async fn tell<L, W>(&mut self, wire: &mut Wire<L, W>, telling: Telling) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        self.told += 1;
+        let id = format!("dotori-tell-{}", self.told);
+        let words = while_working(&telling.words);
+        self.tellings.insert(id.clone(), telling);
+        wire.send(json!({ "id": id, "type": "steer", "message": words }))
+            .await
     }
 }
 
