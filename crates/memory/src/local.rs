@@ -247,8 +247,8 @@ impl Local {
             .all(|source| source.pinned.present(&self.folder.join(source.path)))
     }
 
-    /// One unit-length vector per text, in the same order. Each text is run alone, so memory
-    /// stays the same however many there are.
+    /// One unit-length vector per text, in the same order. The texts are run one after
+    /// another, so memory stays the same however many there are. Another call runs beside this one.
     pub(crate) async fn embed(
         &self,
         texts: &[String],
@@ -275,7 +275,6 @@ impl Local {
                 } else {
                     loaded.vector(text, model.pooling)?
                 });
-                lock(held).used = Some(Instant::now());
             }
             Ok(made)
         })
@@ -300,7 +299,6 @@ impl Local {
                 for piece in &pieces {
                     let_queries_first(&queries);
                     vectors.push(loaded(held, model, &folder)?.vector(piece, model.pooling)?);
-                    lock(held).used = Some(Instant::now());
                 }
                 made.push(vectors);
             }
@@ -336,7 +334,6 @@ impl Local {
         let folder = self.folder.clone();
         self.on_model(move |held| {
             loaded(held, model, &folder)?;
-            lock(held).used = Some(Instant::now());
             Ok(())
         })
         .await?;
@@ -359,14 +356,17 @@ fn let_queries_first(queries: &AtomicUsize) {
 }
 
 /// The model, loaded once however many ask at the same time. It runs outside the lock, so texts
-/// asked about together are run together.
+/// asked about together are run together. Asking for it counts as using it, so it is not unloaded
+/// while it runs.
 fn loaded(held: &Mutex<Held>, model: &Model, folder: &Path) -> Result<Arc<Loaded>, Refused> {
     let mut held = lock(held);
-    let loaded = match &mut held.loaded {
-        Some(loaded) => loaded,
-        slot @ None => slot.insert(Arc::new(load(model, folder)?)),
+    let loaded = match &held.loaded {
+        Some(loaded) => Arc::clone(loaded),
+        None => Arc::new(load(model, folder)?),
     };
-    Ok(Arc::clone(loaded))
+    held.loaded = Some(Arc::clone(&loaded));
+    held.used = Some(Instant::now());
+    Ok(loaded)
 }
 
 impl Loaded {

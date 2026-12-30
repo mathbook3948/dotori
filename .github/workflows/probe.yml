@@ -39,7 +39,7 @@ jobs:
             for side in old new; do
               if [ $side = old ]; then cd "$here/../old"; else cd "$here"; fi
               echo "PROBE == $side, turn $turn"
-              PROBE_OUT="$here/$side.txt" cargo test -p dotori-memory --lib --locked probe_lookup -- --nocapture 2>&1 | grep -E 'PROBE|test result|panicked|^error'
+              PROBE_OUT="$here/$side.txt" cargo test -p dotori-memory --lib --locked probe_ -- --nocapture 2>&1 | grep -E 'PROBE|test result|panicked|^error'
             done
           done
           cd "$here"

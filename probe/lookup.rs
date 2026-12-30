@@ -35,3 +35,16 @@ async fn probe_lookup() {
     }
     std::fs::write(std::env::var("PROBE_OUT").expect("a file"), out).expect("written");
 }
+
+#[test]
+fn probe_kernels() {
+    use tract_onnx::tract_core::tract_linalg::MmmDispatch;
+    choose_kernels();
+    let names: Vec<String> = MmmDispatch::native()
+        .runnable()
+        .iter()
+        .map(|kernel| kernel.name().to_owned())
+        .filter(|name| name.contains("i32"))
+        .collect();
+    println!("PROBE kernels: {names:?}");
+}
