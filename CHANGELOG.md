@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16
+
+- Facts come to mind also for a short message that shares no words with them, and fewer unrelated ones come along. dotori prepares the facts it already keeps for this in the background after you update. This works with the two models that run on the PC, not with an embedding API.
+- An answer to a card is no longer lost when two linked PCs lost each other for a moment while the card was shown. A PC that quits right after the conversation moved away passes its open cards on too.
+- dotori no longer ends by itself while it looks for facts on PCs whose processor has Intel AMX, such as recent Xeon servers.
+- Long text in the instructions fields and the message field no longer runs under the scroll bar.
+- On Linux, one message from another program can no longer use up memory or cut dotori off from the desktop (RUSTSEC-2026-0740 and RUSTSEC-2026-0741).
+- PCs on 0.1.15 stay linked.
+
 ## 0.1.15
 
 - On Windows, letters no longer get lost when you type Korean or switch between Korean and English.
