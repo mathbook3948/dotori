@@ -7,6 +7,7 @@
 - Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
+- dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
 ## 0.1.18
 
