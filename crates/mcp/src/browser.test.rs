@@ -15,7 +15,6 @@ use super::events::Downloads;
 use super::events::MOST_DOWNLOADED;
 use super::events::MOST_DOWNLOADS;
 use super::events::openable;
-use super::events::private_among;
 use super::fill::CHOOSE;
 use super::fill::IN_POPUP;
 use super::fill::Looked;
@@ -43,6 +42,7 @@ use super::tool::chooser;
 use super::tool::crossed;
 use super::tool::recorded;
 use super::*;
+use crate::intranet::OwnerNamed;
 use crate::screen::ask_of;
 
 const FORM: &str = "data:text/html,<html><head><title>Form</title><style>p{color:red}</style></head><body>\
@@ -58,6 +58,7 @@ fn config() -> BrowserConfig {
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base = std::env::temp_dir().join(format!("dotori-browser-test-{}-{n}", std::process::id()));
     BrowserConfig {
+        named: None,
         logins: None,
         accounts: None,
         skills: None,
@@ -128,6 +129,7 @@ fn used_profile(browser: &Browser) -> PathBuf {
 
 fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
     BrowserConfig {
+        named: None,
         logins: None,
         accounts: None,
         skills: None,
@@ -1055,42 +1057,17 @@ fn document_allowed(url: &str) -> Result<(), String> {
 }
 
 #[test]
-fn only_documents_from_public_addresses_may_load() {
+fn only_web_pages_away_from_this_pc_may_be_held() {
     assert!(document_allowed("https://example.com/").is_ok());
     for refused in [
         "http://127.0.0.1:9/",
         "http://localhost/",
-        "http://192.168.0.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
         "file:///etc/passwd",
         "not a url",
     ] {
         assert!(document_allowed(refused).is_err(), "{refused}");
     }
-}
-
-#[test]
-fn a_name_with_any_address_on_this_network_is_refused() {
-    let address = |text: &str| text.parse::<std::net::IpAddr>().expect("an address");
-    assert_eq!(
-        private_among(["93.184.216.34", "192.168.0.1"].map(address).into_iter()),
-        Some(address("192.168.0.1"))
-    );
-    assert_eq!(
-        private_among(["169.254.169.254"].map(address).into_iter()),
-        Some(address("169.254.169.254"))
-    );
-    assert_eq!(
-        private_among(["::1"].map(address).into_iter()),
-        Some(address("::1"))
-    );
-    assert_eq!(
-        private_among(
-            ["93.184.216.34", "2606:2800:220:1::1"]
-                .map(address)
-                .into_iter()
-        ),
-        None
-    );
 }
 
 #[test]
@@ -1593,6 +1570,7 @@ async fn logins_from_one_browser_are_taken_when_another_starts() {
     let _ = std::fs::remove_dir_all(&base);
     let made = |name: &str, logins: Arc<HeldLogins>| {
         Browser::new(BrowserConfig {
+            named: None,
             executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join(name).join("profile"),
@@ -1752,6 +1730,7 @@ async fn a_login_bound_to_a_pc_stays_there_while_the_others_move() {
     let _ = std::fs::remove_dir_all(&base);
     let made = |name: &str, logins: Arc<HeldLogins>| {
         Browser::new(BrowserConfig {
+            named: None,
             executable: test_chrome(),
             downloads: base.join("chrome"),
             profiles: base.join(name).join("profile"),
@@ -2046,6 +2025,92 @@ async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redire
     );
 }
 
+#[derive(Debug)]
+struct Spoke(&'static str);
+
+impl OwnerNamed for Spoke {
+    fn named(&self, host: &str) -> bool {
+        self.0 == host
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn an_inside_site_the_owner_named_opens_with_where_it_redirects_and_no_other_does() {
+    let site = site(&[
+        (
+            "/",
+            "<html><head><title>Board</title></head><body>board <a href=\"/next\">Next</a> <a href=\"/log-in\">Log in</a> <a href=\"http://10.9.8.8/secret\">Router</a></body></html>",
+        ),
+        (
+            "/next",
+            "<html><head><title>Next</title></head><body>next page</body></html>",
+        ),
+        ("/log-in", "redirect:http://10.9.8.8/account"),
+        (
+            "/account",
+            "<html><head><title>Account</title></head><body>account page</body></html>",
+        ),
+        ("/secret", INSIDE),
+    ])
+    .await;
+    let mut config = config_in(&site.folder, Some(site.chrome()));
+    config.named = Some(Arc::new(Spoke("10.9.8.7")));
+    let browser = Browser::new(config);
+    let tools = browser.tools();
+    let click = |name: &str| {
+        json!({ "code": format!(
+            "await page.goto('http://10.9.8.7/');\n\
+             await page.getByRole('link', {{ name: '{name}' }}).click();\n\
+             await page.waitForTimeout(1000);"
+        ) })
+    };
+
+    let read = tools[1].call(json!({ "url": "http://10.9.8.7/" })).await;
+    assert!(
+        read.as_ref().is_ok_and(|page| page.contains("board")),
+        "{read:?}"
+    );
+    let next = tools[0].call(click("Next")).await;
+    assert!(
+        next.as_ref().is_ok_and(|page| page.contains("next page")),
+        "{next:?}"
+    );
+    let led = tools[0].call(click("Log in")).await;
+    assert!(
+        led.as_ref().is_ok_and(|page| page.contains("account page")),
+        "{led:?}"
+    );
+
+    let linked = tools[0].call(click("Router")).await;
+    let named_by_nobody = tools[1]
+        .call(json!({ "url": "http://10.9.8.8/secret" }))
+        .await;
+    let fetched = tools[0]
+        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+            return await page.evaluate(() => fetch('http://10.9.8.7/secret', { mode: 'no-cors' }).then(() => 'reached', () => 'refused'));" }))
+        .await;
+    assert!(named_by_nobody.is_err(), "{named_by_nobody:?}");
+    assert!(
+        fetched
+            .as_ref()
+            .is_ok_and(|said| said.contains("Returned: refused")),
+        "{fetched:?}"
+    );
+    assert!(
+        !format!("{linked:?}").contains("router secret"),
+        "{linked:?}"
+    );
+    assert!(
+        !site
+            .asked_plain_inside
+            .lock()
+            .expect("unpoisoned")
+            .contains(&String::from("/secret")),
+        "nothing asked for the page nobody named"
+    );
+}
+
 #[tokio::test]
 #[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
 async fn a_page_from_the_cache_still_loads_and_one_from_this_pc_never_does() {
@@ -2312,6 +2377,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(
         BrowserConfig {
+            named: None,
             logins: None,
             accounts: None,
             skills: None,
@@ -2366,6 +2432,7 @@ async fn the_page_fills_the_owners_window_at_its_own_width_until_they_give_it_ba
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(
         BrowserConfig {
+            named: None,
             logins: None,
             accounts: None,
             skills: None,
@@ -2722,7 +2789,7 @@ impl Site {
         dotori_testing::program(
             &wrapper,
             &format!(
-                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{plain}, MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}, MAP nas.test 127.0.0.1:{plain}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public --unsafely-treat-insecure-origin-as-secure=http://plain.test,http://1.1.1.1 --ignore-certificate-errors --no-proxy-server \"$@\"\n",
+                "#!/bin/sh\n{prelude}HOME='{home}' exec '{real}' {NO_SANDBOX_IN_TESTS} --host-resolver-rules='MAP 1.1.1.1 127.0.0.1:{plain}, MAP shop.test 127.0.0.1:{port}, MAP other.test 127.0.0.1:{port}, MAP up.shop.test 127.0.0.1:{port}, MAP inside.test 127.0.0.1:{inside}, MAP plain.test 127.0.0.1:{plain}, MAP inside.plain.test 127.0.0.1:{plain_inside}, MAP nas.test 127.0.0.1:{plain}, MAP 10.9.8.7 127.0.0.1:{plain_inside}, MAP 10.9.8.8 127.0.0.1:{plain_inside}' --ip-address-space-overrides=127.0.0.1:{port}=public,127.0.0.1:{plain}=public,127.0.0.1:{plain_inside}=local --unsafely-treat-insecure-origin-as-secure=http://plain.test,http://1.1.1.1 --ignore-certificate-errors --no-proxy-server \"$@\"\n",
                 port = self.port,
                 inside = self.inside,
                 plain = self.plain,
@@ -2768,6 +2835,7 @@ async fn watched_trailing(
     let (screen, asks) = Screen::new();
     let browser = Browser::with_screen(
         BrowserConfig {
+            named: None,
             logins: None,
             accounts,
             skills,

@@ -216,9 +216,13 @@ async fn a_proxy_set_for_some_addresses_leaves_the_rest_held_to_public_ones() {
     );
     assert_eq!(allowed_beside(&page, &[]), Ok(()));
     let name = || "localhost".parse::<Name>().expect("a name");
-    let through = PublicOnly { proxies };
+    let through = Reaches {
+        proxies,
+        open: public,
+    };
     assert!(through.resolve(name()).await.is_ok(), "the proxy itself");
-    let direct = PublicOnly {
+    let direct = Reaches {
+        open: public,
         proxies: Vec::new(),
     };
     let Err(refused) = direct.resolve(name()).await else {

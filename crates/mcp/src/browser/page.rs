@@ -21,6 +21,7 @@ use super::tabs::OpenTab;
 use super::tabs::Tabs;
 use super::tabs::Window;
 use crate::cdp::Cdp;
+use crate::intranet;
 use crate::screen::Screen;
 
 /// One page of the browser, for the tools and for scripts.
@@ -249,6 +250,13 @@ impl Page<'_> {
         })
         .await
         .unwrap_or(false)
+    }
+
+    /// Fails unless a page may open at `url`.
+    pub(crate) async fn may_open(&self, url: &Url) -> Result<(), String> {
+        intranet::place(url, self.running.named.as_ref())
+            .await
+            .map(drop)
     }
 
     pub(crate) async fn guard(&self) -> Result<(), String> {

@@ -6,6 +6,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::message::Address;
 use dotori_core::message::Content;
+use dotori_core::message::Message;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
 use rusqlite::Connection;
@@ -94,6 +95,37 @@ impl Past {
                     break;
                 }
                 before = last;
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands `each` every message sent to dotori whose text holds `part`, in any case of ASCII
+    /// letters, from the newest, until `each` breaks. `part` is given in lowercase.
+    pub fn heard_holding(
+        &self,
+        part: &str,
+        mut each: impl FnMut(&Message) -> ControlFlow<()>,
+    ) -> Result<(), RecordError> {
+        for year in self.years.iter().rev() {
+            let mut query = year
+                .prepare_cached(
+                    "SELECT line FROM records \
+                     WHERE kind = 'heard' AND role = 'owner' AND instr(lower(text), ?1) > 0 \
+                     ORDER BY id DESC",
+                )
+                .map_err(fail)?;
+            let mut rows = query.query([part]).map_err(fail)?;
+            while let Some(row) = rows.next().map_err(fail)? {
+                let line = row.get_ref(0).map_err(fail)?.as_str().map_err(fail)?;
+                if let Ok(Record {
+                    entry: Entry::Heard { message, .. },
+                    ..
+                }) = parse(line)
+                    && each(&message).is_break()
+                {
+                    return Ok(());
+                }
             }
         }
         Ok(())

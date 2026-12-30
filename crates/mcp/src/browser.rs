@@ -43,6 +43,7 @@ use crate::card::Carried;
 use crate::card::Hidden;
 use crate::card::Kept;
 use crate::cdp::Cdp;
+use crate::intranet::OwnerNamed;
 use crate::screen::Ask;
 use crate::screen::Fit;
 use crate::screen::Screen;
@@ -165,6 +166,9 @@ pub struct BrowserConfig {
     pub logins: Option<Arc<dyn Logins>>,
     /// Where the accounts the owner linked are kept.
     pub accounts: Option<Arc<dyn Accounts>>,
+    /// What the owner named themselves, which opens a site inside their network. Without it none
+    /// opens.
+    pub named: Option<Arc<dyn OwnerNamed>>,
     /// The skills folder, whose skill for a site is named in front of what a page shows.
     pub skills: Option<PathBuf>,
     /// Where each call, and the owner's taking over the browser, leaves a footprint.
@@ -711,8 +715,6 @@ mod profile;
 mod screenshot;
 mod tabs;
 mod tool;
-
-pub(crate) use events::reachable;
 
 #[cfg(test)]
 #[path = "browser.test.rs"]
