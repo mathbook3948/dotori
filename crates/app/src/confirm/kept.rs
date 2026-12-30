@@ -40,6 +40,7 @@ use crate::forms;
 use crate::forms::Forms;
 use crate::main_session::Linked;
 use crate::main_tools::ms;
+use crate::pc_tools::named_in;
 use crate::script_connectors::file::fingerprint;
 use crate::worded::outcome::ran_face;
 
@@ -433,7 +434,11 @@ impl Asking {
                         self.await_end(end(went_away()), asked.pc);
                         return;
                     }
-                    Some(By::Tools) if !here && COMMANDS.contains(&asked.call.name.as_str()) => {
+                    Some(By::Tools)
+                        if !here
+                            && COMMANDS.contains(&asked.call.name.as_str())
+                            && named_in(&asked.call).is_none() =>
+                    {
                         self.close(book, end(left_behind()));
                         return;
                     }

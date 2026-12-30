@@ -735,8 +735,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
     let judge = Arc::new(crate::judge::Judge::new(
         Arc::clone(&seen) as Arc<dyn Model>,
         Arc::clone(&instructions),
-        dotori_reach::Reach::here(None),
-        folder.clone(),
+        crate::judge::Ground::new(dotori_reach::Reach::here(None), folder.clone()),
     ));
     let model = MainModel {
         silent_ends: Arc::default(),
@@ -1731,8 +1730,7 @@ fn judging(
             folder.join("judged.sqlite3"),
             crate::topics::Topics::new(folder.join("topics.sqlite3")),
         )),
-        dotori_reach::Reach::here(None),
-        folder.to_path_buf(),
+        crate::judge::Ground::new(dotori_reach::Reach::here(None), folder.to_path_buf()),
     );
     judge.heard(None, conversation);
     granting.asking.judged_by(Arc::new(judge));
@@ -2020,8 +2018,7 @@ fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
     let judge = Arc::new(crate::judge::Judge::new(
         Arc::clone(reply) as Arc<dyn Model>,
         Arc::clone(&instructions),
-        dotori_reach::Reach::here(None),
-        folder.to_path_buf(),
+        crate::judge::Ground::new(dotori_reach::Reach::here(None), folder.to_path_buf()),
     ));
     MainModel {
         silent_ends: Arc::default(),

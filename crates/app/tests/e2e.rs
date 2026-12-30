@@ -1306,12 +1306,14 @@ impl CutOff {
                 ends.display()
             ),
             purpose: String::from("확인 문구를 써요"),
+            pc: Some(String::from("first-pc")),
             think: Duration::from_millis(50),
             ..Script::default()
         })
         .await;
         settings(&first, model);
         add_part(&first, "peers", &serde_json::json!({}));
+        add_part(&first, "pc", &serde_json::json!({ "name": "first-pc" }));
         chosen_now(&first);
         let first = Running {
             daemon: daemon(&first),

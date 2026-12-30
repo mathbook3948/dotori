@@ -16,12 +16,12 @@ use tokio::time;
 use crate::desktop_apps;
 use crate::desktop_apps::Leave;
 use crate::main_session::Linked;
+use crate::places;
+use crate::places::Place;
 
 use super::ALLOW_APP;
 use super::Asked;
 use super::Desktops;
-use super::Place;
-use super::same_name;
 
 const ASK: &str = "desktop_ask";
 const ANSWER: &str = "desktop_answer";
@@ -35,7 +35,7 @@ impl Desktops {
     }
 
     pub(super) fn place(&self, pc: Option<&str>) -> Result<Place, String> {
-        let Some(pc) = pc.map(str::trim) else {
+        let Some(pc) = pc else {
             let others = self.others();
             if others.is_empty() {
                 return Ok(Place::Here);
@@ -49,55 +49,11 @@ impl Desktops {
                 names.join(", ")
             ));
         };
-        let Some(linked) = self.linked.get() else {
-            return Err(String::from(
-                "no other PC is linked; leave out `pc` to read this PC",
-            ));
-        };
-        if same_name(&linked.hub.name_of(&linked.own), pc) {
-            return Ok(Place::Here);
-        }
-        let named: Vec<String> = linked
-            .hub
-            .approved()
-            .into_iter()
-            .filter(|key| same_name(&linked.hub.name_of(key), pc))
-            .collect();
-        let [key] = named.as_slice() else {
-            return Err(if named.is_empty() {
-                let others = self.others();
-                if others.is_empty() {
-                    format!("no PC is named `{pc}`, and no other PC is linked now")
-                } else {
-                    format!(
-                        "no PC is named `{pc}`; the PCs you can name are {}",
-                        others.join(", ")
-                    )
-                }
-            } else {
-                format!("more than one PC is named `{pc}`, so none is read")
-            });
-        };
-        if !linked.hub.linked().iter().any(|(linked, _)| linked == key) {
-            return Err(format!(
-                "{pc} is not linked now, as when it is off or asleep; try again once it is on"
-            ));
-        }
-        Ok(Place::There(key.clone()))
+        places::named(self.linked.get(), pc)
     }
 
     pub(super) fn others(&self) -> Vec<String> {
-        let Some(linked) = self.linked.get() else {
-            return Vec::new();
-        };
-        let mut names: Vec<String> = linked
-            .hub
-            .linked()
-            .into_iter()
-            .map(|(key, _)| linked.hub.name_of(&key))
-            .collect();
-        names.sort();
-        names
+        self.linked.get().map(places::others).unwrap_or_default()
     }
 
     pub(super) fn place_at(&self, at: Option<&str>) -> Result<Place, String> {
@@ -108,7 +64,7 @@ impl Desktops {
             .linked
             .get()
             .ok_or_else(|| String::from("no other PC is linked now"))?;
-        if !linked.hub.linked().iter().any(|(linked, _)| linked == key) {
+        if !places::is_reached(linked, key) {
             return Err(format!(
                 "{} is not linked now, as when it is off or asleep; try again once it is on",
                 linked.hub.name_of(key)

@@ -707,6 +707,7 @@ impl Toolbox for Asking {
                 Verdict::Runs => self.inner.run(call).await,
                 Verdict::Stopped(why) => Err(judge::told(&why)),
                 Verdict::Asks => self.ask(call, Arc::clone(&self.inner), By::Tools).await,
+                Verdict::Fails(why) => Err(ToolError::new(why)),
             }
         })
     }

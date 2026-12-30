@@ -134,8 +134,7 @@ fn judged_cards(verdict: &'static str) -> (CardAnswers, Arc<Judging>) {
             folder.join("settings.sqlite3"),
             Arc::clone(&topics),
         )),
-        dotori_reach::Reach::here(None),
-        folder,
+        crate::judge::Ground::new(dotori_reach::Reach::here(None), folder),
     );
     let cards = CardAnswers {
         judge: Arc::new(judge),

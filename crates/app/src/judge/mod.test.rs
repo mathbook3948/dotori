@@ -68,8 +68,7 @@ pub(crate) fn judge(answers: Vec<Result<String, ModelError>>) -> (Judge, Arc<Scr
             work.join("settings.sqlite3"),
             crate::topics::Topics::new(work.join("topics.sqlite3")),
         )),
-        Reach::here(None),
-        work,
+        Ground::new(Reach::here(None), work),
     );
     (judge, model)
 }

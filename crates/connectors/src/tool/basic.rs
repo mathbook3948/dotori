@@ -46,6 +46,8 @@ pub const RUN_SHELL: &str = "run_shell";
 pub const PURPOSE: &str = "purpose";
 /// The field of a file change that names the contents it was made against.
 pub const VERSION: &str = "version";
+const PC: &str = "The name of the PC that has what the owner is talking about. Leave it out only while \
+                  the owner has one PC.";
 const LINES: usize = 2000;
 const READ_BYTES: u64 = 10 * 1024 * 1024;
 const SHOWN: usize = 256 * 1024;
@@ -124,13 +126,14 @@ impl BasicTools {
         let mut specs = vec![spec(
             READ_FILE,
             &format!(
-                "Read a text file on the owner's PC. The first line gives the file's version, \
-                     which edit_file and write_file need to change it; then lines come numbered \
-                     from 1. A relative path starts in {folder}."
+                "Read a text file on one of the owner's PCs, named in `pc`. The first line gives \
+                     the file's version, which edit_file and write_file need to change it; then \
+                     lines come numbered from 1. A relative path starts in {folder}."
             ),
             json!({
                 "type": "object",
                 "properties": {
+                    "pc": { "type": "string", "description": PC },
                     "path": { "type": "string" },
                     "offset": { "type": "integer", "minimum": 1, "description": "The first line to read." },
                     "limit": { "type": "integer", "minimum": 1, "description": "How many lines to read." }
@@ -143,14 +146,15 @@ impl BasicTools {
             spec(
                 WRITE_FILE,
                 &format!(
-                    "Write a whole file on the owner's PC, making its folders. Without `version` \
-                     it only makes a new file. To replace an existing file, give the version \
+                    "Write a whole file on one of the owner's PCs, named in `pc`, making its \
+                     folders. Without `version` it only makes a new file. To replace an existing file, give the version \
                      read_file or your last change of it gave; if the file changed since, it is \
                      left alone. A relative path starts in {folder}."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
+                        "pc": { "type": "string", "description": PC },
                         "path": { "type": "string" },
                         "content": { "type": "string" },
                         "version": { "type": "string", "description": "The version of the file being replaced." }
@@ -162,14 +166,15 @@ impl BasicTools {
             spec(
                 EDIT_FILE,
                 &format!(
-                    "Replace text in a file on the owner's PC. Give the version read_file or your \
-                     last change of the file gave; if the file changed since, it is left alone. \
+                    "Replace text in a file on one of the owner's PCs, named in `pc`. Give the \
+                     version read_file or your last change of the file gave; if the file changed since, it is left alone. \
                      `old` must appear exactly once unless `all` is set. A relative path starts \
                      in {folder}."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
+                        "pc": { "type": "string", "description": PC },
                         "path": { "type": "string" },
                         "version": { "type": "string", "description": "The version of the file the edit was made against." },
                         "old": { "type": "string" },
@@ -183,14 +188,15 @@ impl BasicTools {
             spec(
                 RUN_SHELL,
                 &format!(
-                    "Run a shell command on the owner's PC as the owner and get its exit code and \
-                     output. It runs in {folder} unless `folder` says otherwise, gets no input, \
+                    "Run a shell command on one of the owner's PCs, named in `pc`, as the \
+                     owner and get its exit code and output. It runs in {folder} unless `folder` says otherwise, gets no input, \
                      and is stopped with everything it started when its time runs out. Hand long \
                      work to a sub-session instead."
                 ),
                 json!({
                     "type": "object",
                     "properties": {
+                        "pc": { "type": "string", "description": PC },
                         "command": { "type": "string" },
                         "purpose": {
                             "type": "string",
@@ -205,6 +211,14 @@ impl BasicTools {
             ),
         ]);
         specs
+    }
+
+    /// Runs `call` to one of these tools on this PC, whatever PC it names.
+    pub async fn run(&self, call: &ToolCall) -> Result<ToolOutput, ToolError> {
+        self.call(call)
+            .await
+            .map(ToolOutput::from)
+            .map_err(ToolError::from)
     }
 
     fn handles(&self, name: &str) -> bool {
@@ -553,13 +567,7 @@ impl Toolbox for WithBasic {
         if !self.basic.handles(&call.name) {
             return self.rest.run(call);
         }
-        Box::pin(async move {
-            self.basic
-                .call(&call)
-                .await
-                .map(ToolOutput::from)
-                .map_err(ToolError::from)
-        })
+        Box::pin(async move { self.basic.run(&call).await })
     }
 }
 
