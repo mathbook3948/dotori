@@ -465,6 +465,7 @@ function ask(id: number, answerable = true): Ask {
     rows: [{ id: "0:도구", label: "도구", value: "mail send", code: false }],
     cut: false,
     answerable,
+    pc: null,
   };
 }
 

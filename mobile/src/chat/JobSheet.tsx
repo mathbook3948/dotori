@@ -11,6 +11,7 @@ import { agentOf, going, ranOf, stepsHead, timeline, type Row } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet as Look } from "./look";
 import { AgentMark } from "./AgentMark";
+import { OnPc } from "./OnPc";
 import { JobSaid } from "./JobSaid";
 import { chat } from ".";
 
@@ -55,12 +56,7 @@ export function JobSheet({
           <View style={styles.jobWords}>
             <Text style={styles.jobSheetTitle}>
               {keptTogether(job.title)}
-              {ran === null ? null : (
-                <Text
-                  testID="job-pc"
-                  style={styles.jobPc}
-                >{`  ${ran.pc}`}</Text>
-              )}
+              <OnPc testID="job-pc" pc={ran?.pc} styles={styles} />
             </Text>
             <JobSaid
               testID="job-sheet-said"

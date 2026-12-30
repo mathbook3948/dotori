@@ -50,34 +50,34 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.waiting_cards", (chat.waiting_cards)(2)),
         ("chat.direct", (chat.direct)("Slack")),
         ("chat.thread", (chat.thread)("Slack #general")),
-        ("chat.act_in", (chat.act_in)(Some("Laptop"), "KakaoTalk")),
+        ("chat.act_in", (chat.act_in)("KakaoTalk")),
         (
             "chat.act_press",
-            (chat.act_press)(&(chat.act_in)(None, "KakaoTalk"), "Family"),
+            (chat.act_press)(&(chat.act_in)("KakaoTalk"), "Family"),
         ),
         (
             "chat.act_double_click",
-            (chat.act_double_click)(&(chat.act_in)(None, "KakaoTalk"), "Family"),
+            (chat.act_double_click)(&(chat.act_in)("KakaoTalk"), "Family"),
         ),
         (
             "chat.act_spot",
-            (chat.act_spot)(&(chat.act_in)(None, "KakaoTalk")),
+            (chat.act_spot)(&(chat.act_in)("KakaoTalk")),
         ),
         (
             "chat.act_spot_double",
-            (chat.act_spot_double)(&(chat.act_in)(None, "KakaoTalk")),
+            (chat.act_spot_double)(&(chat.act_in)("KakaoTalk")),
         ),
         (
             "chat.act_key",
-            (chat.act_key)(&(chat.act_in)(None, "KakaoTalk"), "Message", "Enter"),
+            (chat.act_key)(&(chat.act_in)("KakaoTalk"), "Message", "Enter"),
         ),
         (
             "chat.act_set_text",
-            (chat.act_set_text)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
+            (chat.act_set_text)(&(chat.act_in)("KakaoTalk"), "Message"),
         ),
         (
             "chat.act_focus",
-            (chat.act_focus)(&(chat.act_in)(None, "KakaoTalk"), "Message"),
+            (chat.act_focus)(&(chat.act_in)("KakaoTalk"), "Message"),
         ),
         (
             "chat.skill_origin_note",

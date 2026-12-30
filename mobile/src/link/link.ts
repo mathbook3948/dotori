@@ -92,6 +92,7 @@ export type Ask = {
   readonly rows: readonly AskRow[];
   readonly cut: boolean;
   readonly answerable: boolean;
+  readonly pc: string | null;
 };
 
 export type Tone = "quiet" | "warn" | "danger";

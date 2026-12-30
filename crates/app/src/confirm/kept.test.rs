@@ -106,6 +106,7 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
         Arc::clone(&app),
         RoomCards::new(Arc::clone(&app)).0,
     ));
+    asking.on_pc(format!("{key} PC"));
     let vault = folder();
     let forms = Arc::new(Forms::new(
         Arc::clone(&app),
@@ -237,6 +238,37 @@ async fn copied(from: &SqliteStore, to: &SqliteStore, device: &str) -> Vec<CardS
         .collect();
     to.copy_in(rows).await.expect("copied");
     steps
+}
+
+fn named(line: ToWindow) -> Option<String> {
+    match line {
+        ToWindow::Ask {
+            face: Some(face), ..
+        } => face.pc,
+        other => panic!("a card, not {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_commands_card_names_the_pc_it_runs_on_also_after_a_restart() {
+    for (tool, on) in [
+        ("run_shell", true),
+        ("write_file", true),
+        ("edit_file", true),
+        (SEND, false),
+    ] {
+        let on = on.then(|| format!("{HERE} PC"));
+        let store = store(HERE);
+        let mut first = pc(&store, HERE);
+        first.asking.restore().await;
+        first.asking.run(call(tool)).await.expect("asks");
+        assert_eq!(named(first.line().await), on, "{tool}");
+        assert_eq!(first.asking.waiting_cards()[0].pc, on, "{tool}");
+
+        let mut again = pc(&store, HERE);
+        again.asking.restore().await;
+        assert_eq!(named(again.line().await), on, "{tool} after a restart");
+    }
 }
 
 #[tokio::test]
@@ -457,7 +489,7 @@ async fn a_form_shows_again_and_keeps_nothing_typed_in_the_record() {
         ..call(SEND)
     };
     let first = pc(&store, HERE);
-    let card = asked_card(first.asking.next_id(), &asked, &By::Form, None);
+    let card = asked_card(first.asking.next_id(), &asked, &By::Form, None, None);
     let id = card.card;
     first.asking.keep_asked(None, card).await;
 
@@ -573,7 +605,7 @@ async fn apart(ask: ToolCall, by: Option<By>) -> (Pc, Pc, u64) {
     there.asking.restore().await;
     let id = match by {
         Some(by) => {
-            let card = asked_card(here.asking.next_id(), &ask, &by, None);
+            let card = asked_card(here.asking.next_id(), &ask, &by, None, None);
             let id = card.card;
             here.asking.keep_asked(None, card).await;
             id
@@ -615,7 +647,7 @@ async fn a_card_shown_while_both_pcs_ran_the_main_session_waits_where_it_goes_on
 async fn an_answer_that_comes_before_the_record_of_its_card_waits_for_it() {
     let (here, mut there, id) = apart(call(SEND), None).await;
     let shown = call(SEND);
-    let face = crate::asked::face(&shown.name, &shown.input);
+    let face = crate::asked::face(&shown.name, &shown.input, None);
     there.app.ask(None, id, shown.name, shown.input, face);
     assert_eq!(there.card().await, id);
 

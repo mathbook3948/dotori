@@ -1193,6 +1193,7 @@ fn asked_card(card: u64, call: &str, input: &str) -> Record {
         to: None,
         origin: None,
         pc: None,
+        runs_on: None,
     }))
 }
 

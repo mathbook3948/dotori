@@ -441,10 +441,21 @@ impl ChatView {
                 None,
             ),
             ToWindow::Ask {
-                id, tool, input, ..
+                id,
+                tool,
+                input,
+                face,
+                ..
             } => (
-                self.ask_card(theme, n, (*id, tool, input), &pen, cx)
-                    .into_element(),
+                self.ask_card(
+                    theme,
+                    n,
+                    (*id, tool, input),
+                    face.as_ref().and_then(|face| face.pc.as_deref()),
+                    &pen,
+                    cx,
+                )
+                .into_element(),
                 Some(Hover {
                     copy: match self.decided.get(id) {
                         Some(Some(true)) => self

@@ -177,6 +177,7 @@ export const SAMPLE_CHANNEL_CARD: Ask = {
   ],
   cut: false,
   answerable: true,
+  pc: "맥북",
 };
 
 export const SAMPLE_CARD_ASK = "허락 샘플";
@@ -208,6 +209,7 @@ export const SAMPLE_CARD: Ask = {
   ],
   cut: false,
   answerable: true,
+  pc: null,
 };
 
 export const SAMPLE_SENT = "민아에게 메일을 보냈어요.";
@@ -229,6 +231,7 @@ export const SAMPLE_SHELL: Ask = {
   ],
   cut: false,
   answerable: true,
+  pc: "맥북",
 };
 
 export const SAMPLE_SHELL_CAME: Came = {
@@ -269,6 +272,7 @@ export const SAMPLE_LONG: Ask = {
   ],
   cut: false,
   answerable: true,
+  pc: "맥북",
 };
 
 export const SAMPLE_LONG_CAME: Came = {
