@@ -29,18 +29,20 @@ pub struct ToolCall {
 }
 
 /// The verbs a tool of dotori's own starts with, each with one meaning. A tool is named as a
-/// verb, followed by what it acts on when the verb alone is unclear, such as `add_routine`,
+/// verb, followed by what it acts on when the verb alone is unclear, such as `remove_routine`,
 /// `read_page` or `say`. The meanings are in docs/architecture/agents.md.
-pub const TOOL_VERBS: [&str; 18] = [
+pub const TOOL_VERBS: [&str; 20] = [
     "add",
     "remove",
     "read",
     "write",
     "edit",
+    "save",
     "list",
     "search",
     "fetch",
     "run",
+    "call",
     "ask",
     "answer",
     "say",

@@ -1,5 +1,6 @@
 //! Main-session management tools for connectors: `list_connectors`, `read_connector`,
-//! `add_connector`, `edit_connector`, and `remove_connector`. All mutating calls run only in the
+//! `save_connector`, which comes here as `add_connector` or `edit_connector`, and
+//! `remove_connector`. All mutating calls run only in the
 //! owner's turn behind an anti-TOCTOU approval card, and `remove_connector` handles both external
 //! MCP connectors and script connectors.
 
@@ -29,6 +30,7 @@ use crate::connector_add;
 use crate::connector_states;
 use crate::grants;
 use crate::pc_store::PcStore;
+use crate::saves::EDITED;
 use crate::script_connectors::ConnectorMeta;
 use crate::script_connectors::Draft;
 use crate::script_connectors::ScriptConnectors;
@@ -44,10 +46,12 @@ use super::OwnerTurn;
 
 pub(crate) const LIST: &str = "list_connectors";
 pub(crate) const READ: &str = "read_connector";
+/// The one tool the model sees for [`ADD`] and [`EDIT`].
+pub(crate) const SAVE: &str = "save_connector";
 pub(crate) const ADD: &str = "add_connector";
 pub(crate) const EDIT: &str = "edit_connector";
 pub(crate) const REMOVE: &str = "remove_connector";
-pub(crate) const TOOLS: [&str; 5] = [LIST, READ, ADD, EDIT, REMOVE];
+pub(crate) const TOOLS: [&str; 6] = [LIST, READ, SAVE, ADD, EDIT, REMOVE];
 pub(crate) const MUTATING: [&str; 3] = [ADD, EDIT, REMOVE];
 
 /// Card field keys for connector approval cards.
@@ -121,7 +125,7 @@ enum RemoveTarget {
 }
 
 impl ConnectorTools {
-    pub(crate) fn specs() -> [ToolSpec; 5] {
+    pub(crate) fn specs() -> [ToolSpec; 4] {
         let tool_schema = json!({
             "type": "array",
             "minItems": 1,
@@ -175,50 +179,30 @@ impl ConnectorTools {
                 .to_string(),
             },
             ToolSpec {
-                name: ToolName::own(ADD),
+                name: ToolName::own(SAVE),
                 description: String::from(
                     "Creates a dynamic script connector in `data/connectors/<name>.js` for HTTP \
-                     APIs or implicit-TLS protocols (such as IMAP or SMTP). Always shows the owner \
-                     an approval card first. Read-only tools (`readOnly: true`) run without asking \
-                     under the default `auto` policy and can be called in routine checks; write \
-                     tools (`readOnly: false`) are judged automatically or ask on a card. \
+                     APIs or implicit-TLS protocols (such as IMAP or SMTP), or changes one. A new \
+                     one needs `name`, `description`, `hosts`, `tools` and `code`. To change one, \
+                     name it in `edit` and give only the fields that change. Always shows the \
+                     owner an approval card first. Read-only tools (`readOnly: true`) run without \
+                     asking under the default `auto` policy and can be called in routine checks; \
+                     write tools (`readOnly: false`) are judged automatically or ask on a card. \
                      Optionally pass `test` for a post-approval dry-run of a `readOnly: true` tool \
                      before saving.",
                 ),
                 input_schema: json!({
                     "type": "object",
                     "properties": {
-                        "name": { "type": "string", "maxLength": 32, "description": "Lowercase letters, digits, `_` or `-`, without `__`." },
+                        EDITED: { "type": "string", "maxLength": 32, "description": "Only to change a script connector: its name, which stays as it is." },
+                        "name": { "type": "string", "maxLength": 32, "description": "A new connector's name: lowercase letters, digits, `_` or `-`, without `__`." },
                         "description": { "type": "string", "maxLength": 200, "description": "One short line in the owner's language explaining what this connector does." },
                         "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8 },
                         "secrets": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "Vault secret or linked account host names opened via `vault(name)`." },
                         "tools": tool_schema,
                         "code": { "type": "string", "description": code_desc },
                         "test": test_schema
-                    },
-                    "required": ["name", "description", "hosts", "tools", "code"]
-                })
-                .to_string(),
-            },
-            ToolSpec {
-                name: ToolName::own(EDIT),
-                description: String::from(
-                    "Edits an existing script connector by name, updating only the fields you \
-                     provide. Always shows the owner an approval card first and re-grants the new \
-                     code hash.",
-                ),
-                input_schema: json!({
-                    "type": "object",
-                    "properties": {
-                        "name": { "type": "string", "maxLength": 32 },
-                        "description": { "type": "string", "maxLength": 200 },
-                        "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8 },
-                        "secrets": { "type": "array", "items": { "type": "string" }, "maxItems": 8 },
-                        "tools": tool_schema,
-                        "code": { "type": "string", "description": code_desc },
-                        "test": test_schema
-                    },
-                    "required": ["name"]
+                    }
                 })
                 .to_string(),
             },
@@ -416,6 +400,12 @@ impl ConnectorTools {
                 "`{name}` is not a valid connector name: use 1 to 32 lowercase letters, digits, `_` or `-`, without `__`"
             )));
         }
+        if obj.contains_key("new_name") {
+            return Err(Told::happened("a connector keeps its name").next(
+                "Leave out `name` when you give `edit`. For another name, save a new connector \
+                 and remove this one.",
+            ));
+        }
         let test = parse_test(obj.get("test"))?;
         let connectors = Arc::clone(&self.connectors);
         let settings_path = self.settings.clone();
@@ -426,7 +416,7 @@ impl ConnectorTools {
             let (meta_value, code_body, base_hash, prior_grant) = if adding {
                 if connector_add::taken_by_mcp(&settings.mcp, &name) || existing.is_some() {
                     return Err(Told::from(format!(
-                        "a connector named `{name}` already exists; pick another name or use `edit_connector`"
+                        "a connector named `{name}` already exists; pick another name, or give it as `edit` to change it"
                     )));
                 }
                 let listing = connectors.list()?;

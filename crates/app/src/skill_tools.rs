@@ -1,5 +1,5 @@
-//! The main session's tools for skills: `add_skill`, `edit_skill`, `remove_skill` and
-//! `fetch_skill`. Each always waits for the owner's card, so the owner decides on exactly what
+//! The main session's tools for skills: `save_skill`, which comes here as `add_skill` or
+//! `edit_skill`, `remove_skill` and `fetch_skill`. Each always waits for the owner's card, so the owner decides on exactly what
 //! would be saved.
 //!
 //! Before the card, `Drafted` works out what the call would leave in the skills folder: the
@@ -36,6 +36,7 @@ use serde::Serializer;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::saves::EDITED;
 use crate::skill_import;
 use crate::skill_import::Fetched;
 use crate::skill_import::Source;
@@ -44,6 +45,8 @@ use crate::skill_secrets::Secrets;
 use crate::skills::Skills;
 use crate::vault::Vault;
 
+/// The one tool the model sees for [`ADD`] and [`EDIT`].
+pub(crate) const SAVE: &str = "save_skill";
 pub(crate) const ADD: &str = "add_skill";
 pub(crate) const EDIT: &str = "edit_skill";
 pub(crate) const REMOVE: &str = "remove_skill";
@@ -316,7 +319,7 @@ impl Shelf {
         }
         if std::fs::symlink_metadata(self.skills.folder().join(name)).is_ok() {
             return Err(format!(
-                "there is already a skill named `{name}`: change it with edit_skill"
+                "there is already a skill named `{name}`: give it as `edit` to change it"
             ));
         }
         let main = skills::compose(name, description, body)?;
@@ -332,6 +335,11 @@ impl Shelf {
 
     fn edit(&self, input: &Value) -> Result<Draft, String> {
         let name = field(input, "name")?.trim();
+        if input.get("new_name").is_some() {
+            return Err(String::from(
+                "a skill keeps its name: leave out `name` when you give `edit`",
+            ));
+        }
         let edits = edits_in(input)?;
         let before = self.there(name)?;
         let secrets = skill_secrets::read(&self.vault)?;
@@ -446,10 +454,6 @@ impl Shelf {
     }
 }
 
-const ABOUT_SECRETS: &str = "Never put a secret or personal data in a skill: no password, key, \
-    token, card or account number, and nothing about the owner. Write \"log in with the vault \
-    account\" and leave the value out; dotori refuses to save a skill that holds a vault secret.";
-
 /// One of the four tools. It saves the draft that `Drafted` made, and nothing else.
 pub(crate) struct SkillTool {
     name: &'static str,
@@ -476,38 +480,27 @@ impl Tool for SkillTool {
 
     fn description(&self) -> &str {
         match self.name {
-            ADD => concat!(
-                "Writes a new skill: a procedure you learned or the owner gave you, such as how ",
-                "to file an expense report or set up a project. A skill is not a fact: facts ",
-                "about the owner or the world go to add_fact. Give a short lowercase `name` ",
-                "(letters, digits and single hyphens), a `description` that says in one sentence ",
-                "what the skill is for and when to use it (you are shown every skill's name and ",
-                "description on each request), and the instructions as Markdown in `body`. ",
+            ADD | EDIT => concat!(
+                "Writes a new skill or changes one. A skill is a procedure you learned or the ",
+                "owner gave you, such as how to file an expense report or set up a project. It is ",
+                "not a fact: facts about the owner or the world go to add_fact. Do not write a ",
+                "skill about how to use a website: dotori keeps those itself from your browser ",
+                "work.\n",
+                "For a new skill, give a `name`, a `description` (you are shown every skill's name ",
+                "and description on each request) and the instructions in `body`.\n",
+                "For a lasting improvement or a correction from the owner, name the skill in ",
+                "`edit` and give, in `changes`, every part to change, since the owner answers a ",
+                "card for each call. The changes are made in order, and either all or none are ",
+                "saved. SKILL.md starts with front matter that must stay valid, and its ",
+                "`dotori-origin` cannot be added, changed or taken out.\n",
                 "Never put a secret or personal data in a skill: no password, key, token, card ",
                 "or account number, and nothing about the owner. Write \"log in with the vault ",
-                "account\" and leave the value out. Do not write a skill about how to use a ",
-                "website: dotori keeps those itself from your browser work. A name already in ",
-                "use is refused: change that skill with edit_skill. The owner sees the whole ",
-                "skill on a card and decides in the chat window, and nothing is saved until they ",
+                "account\" and leave the value out; a skill that holds a vault secret is refused. ",
+                "The owner decides on a card in the chat window, and nothing is saved until they ",
                 "allow it."
             ),
-            EDIT => concat!(
-                "Changes a skill: a lasting improvement to how you do something, or a correction ",
-                "from the owner. Give the skill's `name` and, in `changes`, every part to change: ",
-                "the exact part as `old` and what it becomes as `new`. Put all you want to change ",
-                "in the skill in one call, since the owner answers a card for each call. The ",
-                "changes are made in order, and either all or none are saved. `old` must be in the ",
-                "file exactly once, so give enough words around it. Leave `new` empty to remove ",
-                "that part. Leave `old` empty to add `new` at the end of the file. `file` is ",
-                "SKILL.md unless you name another file of the skill, such as references/login.md, ",
-                "which is made when it is not there and `old` is empty. SKILL.md starts with front ",
-                "matter that must stay valid. Never put a secret or personal data in a skill: ",
-                "write \"log in with the vault account\" instead. It works on any skill, but the ",
-                "`dotori-origin` in the front matter cannot be added, changed or taken out. The ",
-                "owner decides in the chat window, and nothing is saved until they allow it."
-            ),
             REMOVE => concat!(
-                "Removes a skill, when the owner asks, or when it is wrong and edit_skill cannot ",
+                "Removes a skill, when the owner asks, or when it is wrong and no change can ",
                 "fix it. The owner sees its name and description and decides in the chat window."
             ),
             _ => concat!(
@@ -525,34 +518,28 @@ impl Tool for SkillTool {
 
     fn input_schema(&self) -> Value {
         match self.name {
-            ADD => json!({
+            ADD | EDIT => json!({
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "maxLength": 64, "description": "Lowercase letters, digits and single hyphens." },
-                    "description": { "type": "string", "maxLength": 1024, "description": "What the skill is for and when to use it, in one sentence." },
-                    "body": { "type": "string", "maxLength": skills::MAX_SKILL_MD, "description": ABOUT_SECRETS }
-                },
-                "required": ["name", "description", "body"]
-            }),
-            EDIT => json!({
-                "type": "object",
-                "properties": {
-                    "name": { "type": "string" },
+                    EDITED: { "type": "string", "description": "Only to change a skill: its name, which stays as it is." },
+                    "name": { "type": "string", "maxLength": 64, "description": "A new skill's name: lowercase letters, digits and single hyphens." },
+                    "description": { "type": "string", "maxLength": 1024, "description": "Of a new skill: what it is for and when to use it, in one sentence." },
+                    "body": { "type": "string", "maxLength": skills::MAX_SKILL_MD, "description": "Of a new skill: its instructions, as Markdown." },
                     "changes": {
                         "type": "array",
                         "minItems": 1,
+                        "description": "With `edit`: the parts to change.",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "file": { "type": "string", "description": "A file of the skill, such as references/login.md. SKILL.md when left out." },
-                                "old": { "type": "string", "description": "The part to change, exactly as written and once in the file. Empty to add `new` at the end." },
+                                "file": { "type": "string", "description": "A file of the skill, such as references/login.md, which is made when it is not there and `old` is empty. SKILL.md when left out." },
+                                "old": { "type": "string", "description": "The part to change, exactly as written and once in the file, so give enough words around it. Empty to add `new` at the end." },
                                 "new": { "type": "string", "description": "What it becomes. Empty to remove the part." }
                             },
                             "required": ["old", "new"]
                         }
                     }
-                },
-                "required": ["name", "changes"]
+                }
             }),
             REMOVE => json!({
                 "type": "object",
@@ -620,7 +607,14 @@ impl Drafted {
 
 impl Toolbox for Drafted {
     fn specs(&self) -> Vec<ToolSpec> {
-        self.inner.specs()
+        let mut specs = self.inner.specs();
+        specs.retain(|spec| spec.name.as_str() != EDIT);
+        for spec in &mut specs {
+            if spec.name.as_str() == ADD {
+                spec.name = ToolName::own(SAVE);
+            }
+        }
+        specs
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {

@@ -193,25 +193,30 @@ function AddTopicSheet({
 
 export function InstructionsSheet({
   target,
-  initialText,
+  kept,
   connected,
   styles,
   onClose,
 }: {
   readonly target: Channel;
-  readonly initialText: string;
+  readonly kept: string;
   readonly connected: boolean;
   readonly styles: Sheet;
   readonly onClose: () => void;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState(initialText);
+  const [typed, setTyped] = useState<{
+    readonly over: string;
+    readonly text: string;
+  } | null>(null);
+  const before = typed?.over ?? kept;
+  const draft = typed?.text ?? kept;
   const written = draft.trim();
   const tooLong = Array.from(written).length > MAX_INSTRUCTIONS;
   const ready = connected && !tooLong;
 
   function submit() {
-    if (written === initialText || chat.instructTopic(target.id, written)) {
+    if (written === before || chat.instructTopic(target.id, before, written)) {
       tick();
       sheetStore.leave(id, onClose);
     }
@@ -224,7 +229,7 @@ export function InstructionsSheet({
       title={filled(words.topicInstructionsOf, { name: target.name })}
       submitLabel={words.topicInstructionsSave}
       ready={ready}
-      holds={draft !== initialText}
+      holds={draft !== before}
       styles={styles}
       onSubmit={submit}
       onClose={onClose}
@@ -233,7 +238,9 @@ export function InstructionsSheet({
         testID="topic-instructions-input"
         accessibilityLabel={words.topicInstructions}
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={(text) =>
+          setTyped(text === before ? null : { over: before, text })
+        }
         multiline
         autoFocus
         style={[styles.topicAddInput, styles.topicInstructionsInput]}

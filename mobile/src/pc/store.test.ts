@@ -128,8 +128,8 @@ function testLink() {
       said.push(`remove-topic:${id}`);
       return true;
     },
-    instructTopic(id, instructions) {
-      said.push(`instruct-topic:${id ?? "default"}:${instructions}`);
+    instructTopic(id, before, instructions) {
+      said.push(`instruct-topic:${id ?? "default"}:${before}:${instructions}`);
       return true;
     },
     arrangeTopics(ids) {

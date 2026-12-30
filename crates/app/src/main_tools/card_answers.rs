@@ -23,6 +23,7 @@ use crate::confirm::Asking;
 use crate::confirm::WaitingCard;
 use crate::judge;
 use crate::judge::Judge;
+use crate::saves;
 use crate::topics::Topics;
 
 pub(crate) const LIST: &str = "list_cards";
@@ -122,7 +123,7 @@ impl CardAnswers {
                 json!({
                     "card": card.id.to_string(),
                     "channel": channel(&names, &card),
-                    "tool": card.tool,
+                    "tool": saves::known_as(&card.tool),
                     "pc": card.pc,
                     "input": card.input.chars().take(INPUT_CHARS).collect::<String>(),
                     "input_cut": card.input.chars().count() > INPUT_CHARS,

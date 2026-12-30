@@ -22,6 +22,8 @@ pub struct Script {
     pub tools: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Each tool whose result the model was called with, in order.
     pub results: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// The first request of the conversation, as dotori sent it.
+    pub first: std::sync::Arc<std::sync::OnceLock<Value>>,
     /// What dotori asked for besides the conversation, in order, for a test to wait on.
     pub asked: std::sync::Arc<tokio::sync::watch::Sender<Vec<Ask>>>,
 }
@@ -168,6 +170,9 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
                 seen.push(name);
             }
         }
+    }
+    if asked["tool_choice"]["function"].is_null() && !asked["tools"].is_null() {
+        let _ = script.first.set(asked.clone());
     }
     tokio::time::sleep(script.think).await;
     if breaks(&asked) {
@@ -325,7 +330,18 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 .iter()
                 .rev()
                 .find_map(|message| message["tool_calls"].as_array()?.last().cloned())
-                .and_then(|call| call["function"]["name"].as_str().map(str::to_owned));
+                .and_then(|call| {
+                    let function = &call["function"];
+                    let through = function["arguments"]
+                        .as_str()
+                        .filter(|_| function["name"] == "call_tool")
+                        .and_then(|given| serde_json::from_str::<Value>(given).ok());
+                    let name = match &through {
+                        Some(given) => &given["name"],
+                        None => &function["name"],
+                    };
+                    name.as_str().map(str::to_owned)
+                });
             if let (Some(called), Ok(mut results)) = (&called, script.results.lock()) {
                 results.push(called.clone());
             }
@@ -333,7 +349,8 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             match called.as_deref() {
                 Some("add_fact") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_fact") => to_owner(&result),
-                Some("add_routine") => to_owner(REMINDED),
+                Some("read_tools") if result.contains("# save_routine") => reminder(),
+                Some("save_routine") => to_owner(REMINDED),
                 Some("edit_instructions")
                     if result.contains("Kept as the owner's instructions") =>
                 {
@@ -405,15 +422,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 return to_owner(&format!("{CARRIED}{carried}"));
             }
             if said.text.contains("치과") {
-                return call(
-                    "add_routine",
-                    json!({
-                        "name": "치과 알림",
-                        "description": "치과 예약을 알려 줘요",
-                        "task": "오전 10시 30분 치과 예약을 알려 주기",
-                        "schedule": { "date": REMINDER_DATE, "at": "08:00" }
-                    }),
-                );
+                return call("read_tools", json!({ "names": ["save_routine"] }));
             }
             if said.text.contains("기억해") {
                 return call(
@@ -422,8 +431,8 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("할 일 루틴") {
-                return call(
-                    "add_routine",
+                return call_rare(
+                    "save_routine",
                     json!({
                         "name": "할 일",
                         "description": "오늘 할 일을 알려 줘요",
@@ -435,7 +444,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("커넥터") {
-                return call(
+                return call_rare(
                     "ask_owner_to_add",
                     json!({
                         "what": "connector",
@@ -446,7 +455,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("토큰") {
-                return call(
+                return call_rare(
                     "ask_owner_to_add",
                     json!({ "what": "secret", "name": "todoist", "hosts": ["api.todoist.com"] }),
                 );
@@ -496,13 +505,13 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("스킬 만들") {
-                return call("add_skill", skill());
+                return call_rare("save_skill", skill());
             }
             if said.text.contains("스킬 고쳐") {
-                return call(
-                    "edit_skill",
+                return call_rare(
+                    "save_skill",
                     json!({
-                        "name": skill()["name"],
+                        "edit": skill()["name"],
                         "changes": [{
                             "old": "3. 영수증을 하나씩 붙여요.",
                             "new": "3. 영수증을 PDF로 하나씩 붙여요.\n4. 제출을 누르고 접수 번호를 주인에게 알려요."
@@ -511,10 +520,10 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("스킬 지워") {
-                return call("remove_skill", json!({ "name": skill()["name"] }));
+                return call_rare("remove_skill", json!({ "name": skill()["name"] }));
             }
             if said.text.contains("스킬 가져") {
-                return call(
+                return call_rare(
                     "fetch_skill",
                     json!({ "url": "https://github.com/acme/skills/tree/main/pay" }),
                 );
@@ -579,6 +588,25 @@ fn call(name: &str, arguments: Value) -> Value {
             "function": { "name": name, "arguments": arguments.to_string() }
         }]
     })
+}
+
+/// Calls a tool dotori lists by name alone.
+fn call_rare(name: &str, input: Value) -> Value {
+    let mut message = call("call_tool", json!({ "name": name, "input": input }));
+    message["tool_calls"][0]["id"] = json!(format!("call_{name}"));
+    message
+}
+
+fn reminder() -> Value {
+    call_rare(
+        "save_routine",
+        json!({
+            "name": "치과 알림",
+            "description": "치과 예약을 알려 줘요",
+            "task": "오전 10시 30분 치과 예약을 알려 주기",
+            "schedule": { "date": REMINDER_DATE, "at": "08:00" }
+        }),
+    )
 }
 
 fn text_of(message: &Value) -> String {

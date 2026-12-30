@@ -119,9 +119,11 @@ pub enum TopicAction {
     Arrange {
         ids: Vec<String>,
     },
-    /// What the owner wrote for the assistant to keep in a topic, or in the default conversation.
+    /// What the owner wrote for the assistant to keep in a topic, or in the default conversation,
+    /// over what was kept there `before` they began.
     Instruct {
         id: Option<String>,
+        before: Option<String>,
         instructions: String,
     },
 }

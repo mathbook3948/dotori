@@ -521,8 +521,16 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     hub.topic_action(TopicAction::Arrange { ids });
                     continue;
                 }
-                Some(FromWindow::InstructTopic { id, instructions }) => {
-                    hub.topic_action(TopicAction::Instruct { id, instructions });
+                Some(FromWindow::InstructTopic {
+                    id,
+                    before,
+                    instructions,
+                }) => {
+                    hub.topic_action(TopicAction::Instruct {
+                        id,
+                        before,
+                        instructions,
+                    });
                     continue;
                 }
                 Some(FromWindow::Notices { stays, push }) => {

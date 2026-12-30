@@ -541,6 +541,14 @@ async fn edit_connector_rejects_non_string_code() {
             "unexpected error: {err:?}"
         );
     }
+
+    let renamed = json!({ "name": "ping", "new_name": "pong", "description": "Pong API" });
+    let err = h
+        .tools
+        .run(&h.owner, call(EDIT, renamed))
+        .await
+        .expect_err("a connector keeps its name");
+    assert!(err.detail.contains("keeps its name"), "{err:?}");
 }
 
 #[cfg(unix)]
