@@ -93,10 +93,13 @@ enum Answer {
     },
 }
 
+/// A call as its card shows it: its tool, its input and the PC it acts on, if it acts on one.
+pub(crate) type Call<'a> = (&'a str, &'a str, Option<&'a str>);
+
 type Face = (String, Vec<(String, String)>, Vec<String>);
 
-fn call_face(id: u64, tool: &str, input: &str) -> (Face, Vec<(Button, Answer)>) {
-    let face = asked::short_face(tool, input);
+fn call_face(id: u64, (tool, input, pc): Call<'_>) -> (Face, Vec<(Button, Answer)>) {
+    let face = asked::short_face(tool, input, pc);
     let (notes, choices) = if face.answerable {
         (
             Vec::new(),
@@ -119,7 +122,11 @@ fn call_face(id: u64, tool: &str, input: &str) -> (Face, Vec<(Button, Answer)>) 
         .into_iter()
         .map(|row| (row.label, row.value))
         .collect();
-    ((face.title, rows, notes), choices)
+    let title = match face.pc {
+        Some(pc) => format!("{} ({pc})", face.title),
+        None => face.title,
+    };
+    ((title, rows, notes), choices)
 }
 
 impl RoomCards {
@@ -173,8 +180,8 @@ impl RoomCards {
     /// Posts the call `id` that waits for the owner where `origin` says they asked, if it was a
     /// chat. A room only the owner reads gets the card. Any other room gets only a pointer, and
     /// the card goes to the place in that chat only the owner reads, or nowhere if it has none.
-    pub(crate) fn ask(self: &Arc<Self>, origin: Option<Origin>, id: u64, tool: &str, input: &str) {
-        self.ask_again(origin, id, tool, input, &[]);
+    pub(crate) fn ask(self: &Arc<Self>, origin: Option<Origin>, id: u64, call: Call<'_>) {
+        self.ask_again(origin, id, call, &[]);
     }
 
     /// Like [`RoomCards::ask`], but a card that is in the chat already, as `posted` says, waits
@@ -183,8 +190,7 @@ impl RoomCards {
         self: &Arc<Self>,
         origin: Option<Origin>,
         id: u64,
-        tool: &str,
-        input: &str,
+        call: Call<'_>,
         posted: &[CardStep],
     ) {
         let Some(origin) = origin else {
@@ -209,7 +215,7 @@ impl RoomCards {
                 _ => None,
             })
         };
-        let (face, choices) = call_face(id, tool, input);
+        let (face, choices) = call_face(id, call);
         let key = Key::Call(id);
         let room = self.room(&origin);
         let owner_only = origin.audience == Some(Audience::Owner);

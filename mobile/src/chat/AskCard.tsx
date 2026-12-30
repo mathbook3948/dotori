@@ -10,6 +10,7 @@ import { firstRows } from "./long";
 import { LongText, WholeText } from "./LongText";
 import type { Sheet } from "./look";
 import { moving } from "./motion";
+import { OnPc } from "./OnPc";
 import type { Asking } from "./store";
 import { chat } from ".";
 
@@ -34,6 +35,7 @@ export function AskCard({
     >
       <Text style={styles.askTitle}>
         {keptTogether(open ? ask.title : ask.settled)}
+        <OnPc testID="ask-pc" pc={ask.pc} styles={styles} />
       </Text>
       {ask.rows.map((row) => (
         <View key={row.id} style={styles.askRow}>

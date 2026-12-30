@@ -198,6 +198,41 @@ fn nothing_is_sent_before_the_window_reaches_dotori(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_command_card_names_its_pc_beside_the_title_also_once_answered(cx: &mut TestAppContext) {
+    let (_, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let input = r#"{"command":"ls -la"}"#;
+    for (id, pc) in [(7, Some("work")), (8, None)] {
+        wired
+            .updates
+            .send(Update::Event(ToWindow::Ask {
+                id,
+                tool: String::from("run_shell"),
+                input: String::from(input),
+                at: 0,
+                face: Some(crate::asked::face("run_shell", input, pc)),
+            }))
+            .expect("sent");
+    }
+    for answered in [false, true] {
+        if answered {
+            wired
+                .updates
+                .send(Update::Event(ToWindow::Decided { id: 7, ok: false }))
+                .expect("sent");
+        }
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let title = cx.debug_bounds("ask-title-7").expect("the title");
+        let pc = cx.debug_bounds("ask-pc-7").expect("the PC");
+        assert_eq!(pc.center().y, title.center().y);
+        assert!(pc.left() >= title.right());
+    }
+    assert!(cx.debug_bounds("ask-pc-8").is_none(), "no PC is guessed");
+}
+
+#[gpui::test]
 fn the_owner_lets_an_app_from_a_desktop_card_that_offers_it(cx: &mut TestAppContext) {
     let (_, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

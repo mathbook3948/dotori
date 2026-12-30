@@ -152,7 +152,7 @@ function sheet(scheme: Scheme) {
     jobMark: { marginTop: spacing.ring },
     jobWords: { flex: 1, gap: spacing.xs },
     jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
-    jobPc: { color: palette.muted, ...typography.small, fontWeight: 400 },
+    onPc: { color: palette.muted, ...typography.small, fontWeight: 400 },
     jobSaid: { color: palette.muted, ...typography.small },
     jobFailed: { color: palette.danger, ...typography.small },
     jobSheetHead: {

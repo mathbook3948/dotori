@@ -42,6 +42,7 @@ const ANSWERS_KEPT: usize = 64;
 struct Bound {
     asking: Arc<Asking>,
     linked: Option<Linked>,
+    pc: String,
 }
 
 /// The sub-sessions' requests for leave that wait for the owner.
@@ -64,10 +65,10 @@ struct Waiting {
 }
 
 impl Permits {
-    /// Shows cards through `asking`, and reaches the other PCs through `linked`. Until then every
-    /// request is refused.
-    pub(crate) fn bind(&self, asking: Arc<Asking>, linked: Option<Linked>) {
-        let _ = self.bound.set(Bound { asking, linked });
+    /// Shows cards through `asking`, and reaches the other PCs through `linked`. The cards of the
+    /// sub-sessions here name this PC as `pc`. Until then every request is refused.
+    pub(crate) fn bind(&self, asking: Arc<Asking>, linked: Option<Linked>, pc: String) {
+        let _ = self.bound.set(Bound { asking, linked, pc });
     }
 
     /// Takes a message from another PC about a sub-session's request for leave, and says whether
@@ -81,7 +82,13 @@ impl Permits {
         match kind {
             Some(ASK) => {
                 let input = message.get("input").and_then(Value::as_str).unwrap_or("{}");
-                self.show_for(heard.public_key.clone(), id, input.to_owned());
+                let on = message.get("pc").and_then(Value::as_str);
+                self.show_for(
+                    heard.public_key.clone(),
+                    id,
+                    input.to_owned(),
+                    on.map(str::to_owned),
+                );
                 true
             }
             Some(ANSWER) => {
@@ -108,7 +115,7 @@ impl Permits {
         }
     }
 
-    fn show_for(&self, pc: String, id: u64, input: String) {
+    fn show_for(&self, pc: String, id: u64, input: String, on: Option<String>) {
         let Some(bound) = self.bound.get() else {
             return;
         };
@@ -130,7 +137,7 @@ impl Permits {
         let task = tokio::spawn({
             let key = key.clone();
             async move {
-                let ok = asking.answered(None, SUB_SESSION_ASK, input).await;
+                let ok = asking.answered(None, SUB_SESSION_ASK, input, on).await;
                 {
                     let mut shown = lock(&shown);
                     shown.open.remove(&key);
@@ -154,7 +161,12 @@ impl Permits {
             return false;
         };
         let input = card_input(spec, &ask);
-        let here = || bound.asking.answered(None, SUB_SESSION_ASK, input.clone());
+        let here = || {
+            let on = Some(bound.pc.clone());
+            bound
+                .asking
+                .answered(None, SUB_SESSION_ASK, input.clone(), on)
+        };
         let Some(linked) = bound.linked.as_ref() else {
             loop {
                 if let Some(ok) = here().await {
@@ -180,7 +192,7 @@ impl Permits {
                 continue;
             }
             if let Some(main) = linked.main_pc() {
-                sent.offer(&main, &input);
+                sent.offer(&main, &input, &bound.pc);
             }
             tokio::select! {
                 ok = &mut answered => return ok.unwrap_or(false),
@@ -214,13 +226,14 @@ struct Sent<'a> {
 }
 
 impl Sent<'_> {
-    fn offer(&self, main: &str, input: &str) {
+    fn offer(&self, main: &str, input: &str, pc: &str) {
         let mut sent = self.permits.lock_sent();
         let Some(waiting) = sent.get_mut(&self.id) else {
             return;
         };
         let hub = &self.linked.hub;
-        if !hub.send(main, json!({ "kind": ASK, "id": self.id, "input": input })) {
+        let ask = json!({ "kind": ASK, "id": self.id, "input": input, "pc": pc });
+        if !hub.send(main, ask) {
             return;
         }
         if let Some(before) = waiting.to.replace(main.to_owned())

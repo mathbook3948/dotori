@@ -203,6 +203,7 @@ async fn the_owners_words_answer_a_channels_card_from_the_default_conversation()
     let card = &listed["cards"][0];
     assert_eq!(card["channel"], "개발");
     assert_eq!(card["tool"], "mail__send");
+    assert_eq!(card["pc"], serde_json::Value::Null);
 
     run(
         &cards,

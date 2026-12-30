@@ -1167,6 +1167,17 @@ mod linked {
             "the app there is not allowed yet"
         );
         let bound = pcs.main.desktops.bind(&stop.input).expect("bound");
+        let card = pcs.main.desktops.card(stop.clone(), &bound).expect("card");
+        let fields: Value = serde_json::from_str(&card.input).expect("fields");
+        assert_eq!(fields[shown::PC], "act-other");
+        assert_eq!(fields[shown::ACT], "Press \"Stop\" in Terminal");
+        pcs.main.asking.on_pc(String::from("act-main"));
+        pcs.main.run(stop.clone()).await.expect("asks");
+        assert_eq!(
+            pcs.main.asking.waiting_cards()[0].pc.as_deref(),
+            Some("act-other"),
+            "the card names the PC the window is on, not the one that asks"
+        );
         pcs.main.desktops.allow(&bound);
         let here = act(json!({ "window": "1", "element": 1, "action": "press" }));
         assert!(

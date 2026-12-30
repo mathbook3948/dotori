@@ -9,6 +9,7 @@ import { going, ranOf } from "./jobs";
 import { keptTogether } from "./keep";
 import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { moving } from "./motion";
+import { OnPc } from "./OnPc";
 import { AgentMark } from "./AgentMark";
 import { JobSaid } from "./JobSaid";
 import type { Handed } from "./store";
@@ -68,9 +69,7 @@ export function JobCard({
         <View style={styles.jobWords}>
           <Text style={styles.jobTitle}>
             {keptTogether(card.job.title)}
-            {ran === null ? null : (
-              <Text testID="job-pc" style={styles.jobPc}>{`  ${ran.pc}`}</Text>
-            )}
+            <OnPc testID="job-pc" pc={ran?.pc} styles={styles} />
           </Text>
           <JobSaid
             testID="job-said"

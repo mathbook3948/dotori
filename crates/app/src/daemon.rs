@@ -468,6 +468,7 @@ pub(crate) async fn serve(
         Arc::clone(&rooms),
     );
     asking.judged_by(Arc::clone(&judge));
+    asking.on_pc(here.clone());
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -831,7 +832,7 @@ pub(crate) async fn serve(
     let replication = linked
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
-    let route = Route::new(linked.clone(), here);
+    let route = Route::new(linked.clone(), here.clone());
     route.heeded_by(desktops.heed());
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
     {
@@ -852,7 +853,7 @@ pub(crate) async fn serve(
     }
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
-    permits.bind(Arc::clone(&asking), linked.clone());
+    permits.bind(Arc::clone(&asking), linked.clone(), here);
     tokio::spawn(asked::decide(
         decisions,
         Arc::clone(&asking),

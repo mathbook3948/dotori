@@ -19,7 +19,7 @@ fn bound() -> (Arc<Permits>, Arc<Asking>, Arc<AppChannel>) {
         RoomCards::new(Arc::clone(&app)).0,
     ));
     let permits = Arc::new(Permits::default());
-    permits.bind(Arc::clone(&asking), None);
+    permits.bind(Arc::clone(&asking), None, String::from("desk"));
     (permits, asking, app)
 }
 
@@ -172,6 +172,45 @@ async fn a_card_that_lapsed_with_the_main_session_asks_the_owner_again() {
 }
 
 #[tokio::test]
+async fn a_card_names_the_pc_its_sub_session_runs_on() {
+    let (permits, _, app) = bound();
+    let mut published = app.published();
+    let _here = tokio::spawn({
+        let permits = Arc::clone(&permits);
+        async move { permits.approve(&spec(), removing()).await }
+    });
+    let mut named = Vec::new();
+    for asked in [None, Some(json!("laptop")), Some(Value::Null)] {
+        if let Some(pc) = asked {
+            let input = card_input(&spec(), &removing());
+            assert!(permits.hear(&Heard {
+                line: 0,
+                public_key: String::from("laptop-key"),
+                device: String::from("Laptop"),
+                message: json!({ "kind": ASK, "id": named.len(), "input": input, "pc": pc }),
+            }));
+        }
+        let line = published.recv().await.expect("a card of its own").line;
+        let ToWindow::Ask {
+            face: Some(face), ..
+        } = shown(&line)
+        else {
+            panic!("an ask");
+        };
+        named.push(face.pc);
+    }
+
+    assert_eq!(
+        named,
+        [
+            Some(String::from("desk")),
+            Some(String::from("laptop")),
+            None
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_again() {
     let (permits, asking, app) = bound();
     let mut published = app.published();
@@ -319,7 +358,7 @@ async fn a_request_from_another_pc_shows_here_and_lapses_when_dropped() {
 
 #[test]
 fn the_card_says_a_handed_out_job_asks() {
-    let face = crate::asked::face(SUB_SESSION_ASK, &card_input(&spec(), &removing()));
+    let face = crate::asked::face(SUB_SESSION_ASK, &card_input(&spec(), &removing()), None);
     assert!(
         face.title.contains("맡긴 일") || face.title.contains("handed out"),
         "{}",

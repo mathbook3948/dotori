@@ -167,6 +167,8 @@ pub struct AskedCard {
     pub origin: Option<Origin>,
     /// The key of the PC that asked.
     pub pc: Option<String>,
+    /// What the owner calls the PC the call acts on, for a call that acts on one.
+    pub runs_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
