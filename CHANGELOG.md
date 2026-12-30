@@ -3,6 +3,7 @@
 ## Unreleased
 
 - dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
+- Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
 
 ## 0.1.18

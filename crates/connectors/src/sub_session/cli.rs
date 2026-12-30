@@ -143,7 +143,6 @@ impl CliRunner {
         let resume = spec.session.as_deref();
         let arguments = work_arguments(
             self.agent,
-            SUB_SESSION_SYSTEM,
             place.mcp,
             model,
             resume,
@@ -162,6 +161,7 @@ impl CliRunner {
             sandbox: self.sandbox.as_deref(),
             hidden_env: &self.hidden_env,
             mcp: place.mcp,
+            instructions: Some(SUB_SESSION_SYSTEM),
             arguments,
             env: settings.env,
         }

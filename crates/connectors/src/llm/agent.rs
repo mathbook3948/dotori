@@ -370,6 +370,7 @@ impl Live {
             sandbox: None,
             hidden_env: &config.hidden_env,
             mcp: None,
+            instructions: None,
             arguments,
             env,
         }
