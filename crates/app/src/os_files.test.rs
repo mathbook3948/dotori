@@ -1,9 +1,7 @@
 use super::*;
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let folder = env::temp_dir().join(format!("dotori-os-files-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("os-files-{name}"))
 }
 
 #[test]
@@ -19,6 +17,4 @@ fn an_entry_is_written_into_a_new_folder_and_taken_away_again() {
     place(&path, None).expect("taken away");
     assert!(!path.exists());
     place(&path, None).expect("nothing to take away");
-
-    let _ = fs::remove_dir_all(&folder);
 }

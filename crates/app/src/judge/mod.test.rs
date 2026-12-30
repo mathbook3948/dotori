@@ -1,6 +1,3 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use dotori_core::BoxFuture;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
@@ -10,8 +7,6 @@ use dotori_core::tool::ToolCallId;
 
 pub(crate) use super::history::tests::said;
 use super::*;
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default)]
 pub(crate) struct Scripted {
@@ -57,11 +52,7 @@ pub(crate) fn judge(answers: Vec<Result<String, ModelError>>) -> (Judge, Arc<Scr
         answers: Mutex::new(answers.into_iter().rev().collect()),
         ..Scripted::default()
     });
-    let work = std::env::temp_dir().join(format!(
-        "dotori-judges-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::SeqCst)
-    ));
+    let work = dotori_testing::place("judges");
     let judge = Judge::new(
         Arc::clone(&model) as Arc<dyn Model>,
         Arc::new(Attach::new(

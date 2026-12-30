@@ -2,11 +2,10 @@ use super::*;
 use dotori_connectors::channel::app::Keeping;
 use jiff::Timestamp;
 
-fn home(name: &str) -> (Home, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("dotori-side-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
-    (Home { root: root.clone() }, root)
+fn home(name: &str) -> Home {
+    Home {
+        root: dotori_testing::folder(&format!("side-{name}")),
+    }
 }
 
 fn add(home: &Home, name: &str, at: &str) {
@@ -22,7 +21,7 @@ fn add(home: &Home, name: &str, at: &str) {
 
 #[gpui::test]
 fn the_routines_come_soonest_first_and_at_most_three(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("routines");
+    let home = home("routines");
     for (name, at) in [
         ("A", "01:00"),
         ("B", "06:00"),
@@ -53,24 +52,22 @@ fn the_routines_come_soonest_first_and_at_most_three(cx: &mut gpui::TestAppConte
         .collect();
     assert_eq!(said, expected);
     assert!(held.remembered.is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_paused_routine_is_not_listed(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("paused");
+    let home = home("paused");
     add(&home, "Morning", "08:00");
     Routines::of(&home)
         .set_enabled("morning", false, 1)
         .expect("paused");
 
     assert!(cx.update(|cx| keeper(&home, cx)).read().routines.is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("days");
+    let home = home("days");
     add(&home, "Soon", "08:00");
     let zone = Routines::of(&home).zone();
     let held = cx.update(|cx| keeper(&home, cx)).read();
@@ -80,12 +77,11 @@ fn the_routines_are_read_with_the_day_they_are_read_on(cx: &mut gpui::TestAppCon
     assert_eq!(coming.name, "Soon");
     assert_eq!((coming.at.hour(), coming.at.minute()), (8, 0));
     assert!(coming.at.date() >= held.today);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("skills");
+    let home = home("skills");
     let store = Skills::of(&home);
     for (name, at) in [("delta", 1), ("alpha", 4), ("charlie", 2), ("bravo", 3)] {
         let folder = home.skill_files().join(name);
@@ -109,14 +105,13 @@ fn the_skills_come_by_name_newest_first_and_at_most_three(cx: &mut gpui::TestApp
         held.skills.iter().all(|skill| skill.on.is_some()),
         "a skill the store dated shows the day it changed"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
     cx: &mut gpui::TestAppContext,
 ) {
-    let (home, root) = home("phone-routines");
+    let home = home("phone-routines");
     add(&home, "Morning", "08:00");
     let keeper = cx.update(|cx| keeper(&home, cx));
 
@@ -143,12 +138,11 @@ fn a_phone_turns_a_routine_off_and_removes_it_as_the_routines_page_does(
         missing.failed.is_some(),
         "a change that did not take says why"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_skill_an_earlier_dotori_marked_unconfirmed_shows_as_any_other(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("phone-site-skill");
+    let home = home("phone-site-skill");
     let store = Skills::of(&home);
     let folder = home.skill_files().join("receipts");
     std::fs::create_dir_all(&folder).expect("a folder");
@@ -165,12 +159,11 @@ fn a_skill_an_earlier_dotori_marked_unconfirmed_shows_as_any_other(cx: &mut gpui
     let page = keeper.skill("receipts").expect("the skill");
     assert_eq!(page.body, "# Steps");
     assert!(page.confirmed);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestAppContext) {
-    let (home, root) = home("phone-skills");
+    let home = home("phone-skills");
     let store = Skills::of(&home);
     let folder = home.skill_files().join("receipts");
     std::fs::create_dir_all(folder.join("references")).expect("a folder");
@@ -200,5 +193,4 @@ fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestApp
     assert!(stale.failed.is_some());
     let gone = keeper.remove_skill("receipts", &page.base);
     assert!(gone.skills.is_empty() && gone.failed.is_none());
-    let _ = std::fs::remove_dir_all(&root);
 }

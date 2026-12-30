@@ -82,12 +82,14 @@ pub(crate) mod shown {
     /// The part of the window's picture around the point a click aims at, with the point marked,
     /// as a JPEG in base64.
     pub(crate) const SPOT: &str = "desktop_spot";
+    /// The name of the PC the window is on, when it is not the one that asks.
+    pub(crate) const PC: &str = "desktop_pc";
 }
 
 const SHOWN_LABEL: usize = 40;
 
-/// The fields of that card that only dotori reads.
-pub(crate) const HIDDEN: [&str; 3] = [BOUND, OFFERS_APP, shown::SPOT];
+/// The fields of that card that it does not list by name.
+pub(crate) const HIDDEN: [&str; 4] = [BOUND, OFFERS_APP, shown::SPOT, shown::PC];
 
 /// What a step causes that cannot be taken back, from the least costly to the most. A step
 /// that causes one asks the owner even in a window the owner allowed.

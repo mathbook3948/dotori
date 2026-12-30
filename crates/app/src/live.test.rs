@@ -2,6 +2,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -16,6 +17,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::handoff::Handoff;
+use crate::room_cards::RoomCards;
 use crate::settings::kept_at;
 
 use super::*;
@@ -127,9 +129,7 @@ fn the_room_follows_the_model_swapped_in() {
 
 #[test]
 fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none() {
-    let root = std::env::temp_dir().join(format!("dotori-live-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder("live");
     let vault = Vault::without_keychain(&root);
     let parse = |parts: Value| serde_json::from_value::<Settings>(parts).expect("settings");
 
@@ -148,7 +148,6 @@ fn turning_a_channel_on_changes_its_fingerprint_alone_and_the_model_changes_none
         .map(|(before, _)| before.0)
         .collect();
     assert_eq!(differ, [TELEGRAM]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 struct Idle;
@@ -176,9 +175,7 @@ fn named_desk() -> Value {
 }
 
 fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) -> Followed {
-    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a home");
+    let root = dotori_testing::folder(name);
     let home = Home { root };
     kept_at(&home.settings(), settings());
     let reloads = Arc::clone(reloads);
@@ -201,6 +198,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         keeper: Arc::default(),
         fleet: Arc::default(),
         meter: None,
+        asking: None,
     }
 }
 
@@ -249,6 +247,28 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
         "a change made after the stamps were taken is relayed"
     );
     following.abort();
+}
+
+#[tokio::test]
+async fn cards_name_this_pc_as_the_settings_call_it_now() {
+    let app = Arc::new(AppChannel::bind().expect("bound").0);
+    let asking = Arc::new(Asking::new(
+        Settings::default().asked(),
+        Arc::new(crate::idle::NoTools),
+        Arc::clone(&app),
+        RoomCards::new(app).0,
+    ));
+    asking.on_pc(String::from("attic"));
+    let followed = Followed {
+        asking: Some(Arc::clone(&asking)),
+        ..followed("live-named", None, &Arc::default())
+    };
+    kept_at(&followed.home.settings(), named_desk());
+    let settings = Settings::load(&followed.home.settings()).expect("settings");
+
+    apply(&followed, &settings, false);
+
+    assert_eq!(asking.here().as_deref(), Some("desk"));
 }
 
 #[test]
@@ -330,7 +350,6 @@ fn a_pc_that_joined_another_finishes_first_run_once_what_it_took_makes_a_model()
         false,
     );
     assert_eq!(first_run::read(&store), FirstRun::Done);
-    let _ = std::fs::remove_dir_all(&joined.home.root);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -384,7 +403,6 @@ async fn a_pc_that_joined_another_leaves_the_main_session_free_until_what_it_too
         time::sleep(Duration::from_millis(100)).await;
         waited += Duration::from_millis(100);
     }
-    let _ = std::fs::remove_dir_all(&joined.home.root);
 }
 
 #[test]

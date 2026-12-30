@@ -39,17 +39,10 @@ impl Inbox for Ignore {
 }
 
 struct Pc {
-    home: Home,
     store: PcStore,
     seats: Arc<Seats>,
     linked: Linked,
     identity: Identity,
-}
-
-impl Drop for Pc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.home.root);
-    }
 }
 
 impl Pc {
@@ -82,9 +75,8 @@ impl Pc {
 async fn pc(wanted: &[&str]) -> Pc {
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
     let home = Home {
-        root: std::env::temp_dir().join(format!("dotori-seats-{}-{n}", std::process::id())),
+        root: dotori_testing::place("seats"),
     };
-    let _ = std::fs::remove_dir_all(&home.root);
     let store = PcStore::new(&home);
     let identity = Identity::generate().expect("key");
     let (hub, mut heard) = Hub::start(HubConfig {
@@ -119,7 +111,6 @@ async fn pc(wanted: &[&str]) -> Pc {
         }
     });
     Pc {
-        home,
         store,
         seats,
         linked,

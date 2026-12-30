@@ -131,7 +131,7 @@ fn the_raised_tile_sits_inside_the_grid_margin() {
 
 #[test]
 fn the_icon_file_is_a_png_of_the_side_asked_for() {
-    let path = std::env::temp_dir().join(format!("dotori-icon-{}.png", std::process::id()));
+    let path = dotori_testing::folder("icon").join("icon.png");
 
     write_png(64, &path).expect("written");
 

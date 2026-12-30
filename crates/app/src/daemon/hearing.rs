@@ -18,6 +18,7 @@ use tokio::sync::watch;
 use tokio::time;
 
 use crate::browser_route::BrowserRoute;
+use crate::browsers::Browsers;
 use crate::confirm;
 use crate::delegated::Delegated;
 use crate::desktop::Desktops;
@@ -105,6 +106,7 @@ pub(super) struct Hearers {
     pub(super) vault: Arc<Vault>,
     pub(super) replication: Option<Arc<Replication>>,
     pub(super) browser: Arc<BrowserRoute>,
+    pub(super) browsers: Arc<Browsers>,
     pub(super) screen: Arc<ScreenRelay>,
     pub(super) files: Arc<FileRelay>,
     pub(super) store: PcStore,
@@ -163,7 +165,11 @@ impl Hearers {
             {
                 continue;
             }
-            if self.browser.hear(&heard) || self.screen.hear(&heard) || self.files.hear(&heard) {
+            if self.browsers.hear(&heard)
+                || self.browser.hear(&heard)
+                || self.screen.hear(&heard)
+                || self.files.hear(&heard)
+            {
                 continue;
             }
             if logins::hear(&self.linked, &self.store, &heard) {

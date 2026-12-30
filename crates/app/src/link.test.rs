@@ -63,16 +63,8 @@ struct Running {
     _lock: Exclusive,
 }
 
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.home.root);
-    }
-}
-
 fn running(name: &str, door: &Door) -> Running {
-    let root = std::env::temp_dir().join(format!("dotori-link-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("made");
+    let root = dotori_testing::folder(&format!("link-{name}"));
     let home = Home { root };
     let lock = Exclusive::try_take(&home.lock())
         .expect("checked")

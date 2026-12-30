@@ -118,10 +118,7 @@ fn refused_before_download(web: &Stand, folder: &Path) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-releases-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("releases-{name}"))
 }
 
 fn run<T>(work: impl Future<Output = T>) -> T {
@@ -337,7 +334,6 @@ fn an_installer_the_checksums_vouch_for_lands_whole_in_the_folder() {
     );
     assert_eq!(fs::read(&fetched.path).expect("read"), body);
     assert!(!folder.join(format!("{}.part", dmg().name)).exists());
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -350,7 +346,6 @@ fn an_installer_whose_hash_differs_is_not_kept() {
         Err(Unfetched::Unverified)
     );
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -386,7 +381,6 @@ fn a_fetched_installer_takes_the_place_of_the_one_before() {
         })
         .collect();
     assert_eq!(left, vec![dmg().name]);
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -425,7 +419,6 @@ fn a_failed_download_leaves_no_installer_behind() {
         Err(Unfetched::Failed(_))
     ));
     assert_eq!(fs::read_dir(&folder).expect("listed").count(), 0);
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]

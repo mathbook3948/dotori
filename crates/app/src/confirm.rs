@@ -63,6 +63,8 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio::time;
 
+use crate::desktop;
+use crate::desktop::ACT_ON_DESKTOP;
 use crate::desktop::Hand;
 use crate::forms;
 use crate::forms::Forms;
@@ -352,6 +354,7 @@ struct Card {
     shown: bool,
     seen: Option<Seen>,
     kept: bool,
+    runs_on: Option<String>,
     asked: Option<AskedCard>,
 }
 
@@ -367,6 +370,7 @@ pub(crate) struct WaitingCard {
     pub(crate) topic: Option<String>,
     pub(crate) tool: String,
     pub(crate) input: String,
+    pub(crate) pc: Option<String>,
     pub(crate) shown_ms: i64,
 }
 
@@ -390,6 +394,7 @@ pub(crate) struct Asking {
     next: AtomicU64,
     hand: OnceLock<Hand>,
     judge: OnceLock<Arc<Judge>>,
+    here: Mutex<Option<String>>,
     book: OnceLock<Book>,
     ready: watch::Sender<bool>,
     turns: tokio::sync::Mutex<()>,
@@ -423,6 +428,7 @@ impl Asking {
             next: AtomicU64::new(start),
             hand: OnceLock::new(),
             judge: OnceLock::new(),
+            here: Mutex::default(),
             book: OnceLock::new(),
             ready: watch::Sender::new(true),
             turns: tokio::sync::Mutex::default(),
@@ -437,6 +443,30 @@ impl Asking {
     /// the owner.
     pub(crate) fn judged_by(&self, judge: Arc<Judge>) {
         let _ = self.judge.set(judge);
+    }
+
+    /// Names this PC `name` on the cards that show from now on for work it does.
+    pub(crate) fn on_pc(&self, name: String) {
+        *locked(&self.here) = Some(name);
+    }
+
+    /// What the cards call this PC, or nothing while it has no name.
+    pub(crate) fn here(&self) -> Option<String> {
+        locked(&self.here).clone()
+    }
+
+    fn acts_on(&self, call: &ToolCall) -> Option<String> {
+        let name = call.name.as_str();
+        let there = (name == ACT_ON_DESKTOP)
+            .then(|| serde_json::from_str::<Value>(&call.input).ok())
+            .flatten()
+            .and_then(|input| input.get(desktop::shown::PC)?.as_str().map(str::to_owned));
+        let here = || {
+            (name == ACT_ON_DESKTOP || COMMANDS.contains(&name))
+                .then(|| self.here())
+                .flatten()
+        };
+        there.or_else(here)
     }
 
     /// Shows each card from now on only once no act holds `hand`.
@@ -495,6 +525,7 @@ impl Asking {
                     topic: card.topic.clone(),
                     tool,
                     input: seen.input.clone(),
+                    pc: card.runs_on.clone(),
                     shown_ms: seen.at_ms,
                 })
             })
@@ -779,6 +810,7 @@ impl Asking {
         let origin = origin();
         let topic = current_topic();
         let (tool, input) = (call.name.clone(), call.input.clone());
+        let runs_on = self.acts_on(&call);
         let (id, joins) = {
             let mut waiting = locked(&self.waiting);
             let shown = waiting.iter().find_map(|(id, card)| match &card.held {
@@ -795,7 +827,7 @@ impl Asking {
                 Some(id) => (id, true),
                 None => {
                     let id = self.next_id();
-                    let asked = kept::asked_card(id, &call, &by, origin.clone());
+                    let asked = kept::asked_card(id, &call, &by, origin.clone(), runs_on.clone());
                     waiting.insert(
                         id,
                         Card {
@@ -804,6 +836,7 @@ impl Asking {
                             shown: false,
                             seen: None,
                             kept: false,
+                            runs_on,
                             asked: Some(asked),
                         },
                     );
@@ -819,6 +852,7 @@ impl Asking {
 
     /// Shows the owner a card for `tool` with `input`, as a call shows it, and gives the owner's
     /// answer, or nothing when the card lapsed with the main session before the owner answered.
+    /// The card names `runs_on` as the PC the call acts on.
     /// While a card that asks the same still waits, this waits for that card's answer instead of
     /// showing another. A card nobody waits for any more lapses.
     pub(crate) fn answered(
@@ -826,6 +860,7 @@ impl Asking {
         origin: Option<Origin>,
         tool: &str,
         input: String,
+        runs_on: Option<String>,
     ) -> BoxFuture<'_, Option<bool>> {
         let wait = self.next_id();
         let topic = current_topic();
@@ -839,7 +874,11 @@ impl Asking {
                         tool: asked,
                         input: with,
                         waits,
-                    } if card.topic == topic && asked == tool && same_input(with, &input) => {
+                    } if card.topic == topic
+                        && card.runs_on == runs_on
+                        && asked == tool
+                        && same_input(with, &input) =>
+                    {
                         Some((*id, waits))
                     }
                     _ => None,
@@ -863,6 +902,7 @@ impl Asking {
                             shown: false,
                             seen: None,
                             kept: false,
+                            runs_on,
                             asked: None,
                         },
                     );
@@ -921,6 +961,7 @@ impl Asking {
             (!std::mem::replace(&mut card.shown, true)).then(|| card.asked.clone())
         });
         if let Some(asked) = first {
+            let mut runs_on = None;
             if let Some(asked) = asked
                 && let Some(to) = self.keep_asked(topic.clone(), asked).await
                 && let Some(card) = locked(&self.waiting).get_mut(&id)
@@ -935,8 +976,9 @@ impl Asking {
                     at_ms: now_ms(),
                     input: input.clone(),
                 });
+                runs_on.clone_from(&card.runs_on);
             }
-            self.show(origin, topic, id, tool, input);
+            self.show(origin, topic, id, (tool, input, runs_on));
         }
         drop(still);
     }
@@ -946,11 +988,11 @@ impl Asking {
         origin: Option<Origin>,
         topic: Option<String>,
         id: u64,
-        tool: String,
-        input: String,
+        (tool, input, pc): (String, String, Option<String>),
     ) {
-        self.rooms.ask(origin, id, &tool, &input);
-        let face = crate::asked::face(&tool, &input);
+        let pc = pc.as_deref();
+        self.rooms.ask(origin, id, (&tool, &input, pc));
+        let face = crate::asked::face(&tool, &input, pc);
         self.app.ask(topic.as_deref(), id, tool, input, face);
     }
 }
@@ -1015,7 +1057,7 @@ impl Toolbox for Waits {
         let id = self.asking.next_id();
         let topic = current_topic();
         let ticket = self.asking.rooms.browser_asked(origin());
-        let card = kept::asked_card(id, &call, &By::Screen, origin());
+        let card = kept::asked_card(id, &call, &By::Screen, origin(), None);
         let mut call = call;
         if let Ok(Value::Object(mut input)) = serde_json::from_str::<Value>(&call.input) {
             input.insert(String::from("ticket"), Value::from(ticket));
@@ -1061,7 +1103,7 @@ impl Waits {
             return Box::pin(async { Ok(ToolOutput::from(form_waits())) });
         }
         let id = self.asking.next_id();
-        let card = kept::asked_card(id, &call, &By::Form, None);
+        let card = kept::asked_card(id, &call, &By::Form, None, None);
         let (asking, forms) = (Arc::clone(&self.asking), Arc::clone(&self.forms));
         let outcomes = self.outcomes.clone();
         tokio::spawn(async move {

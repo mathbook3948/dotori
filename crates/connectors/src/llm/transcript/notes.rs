@@ -21,6 +21,9 @@ use super::markup::result;
 use super::markup::tagged;
 use super::next_note;
 
+const LED_TO_IT: &str = "owner_said";
+const BEFORE_THAT: &str = "owner_said_before";
+
 pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
     match entry {
         Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => {
@@ -59,8 +62,9 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             if let Some(quote) = message.content.quote() {
                 inner = format!("{}\n{inner}", replying_to(quote, zone));
             }
-            for said in message.content.owner_said().iter().rev() {
-                inner = format!("{}\n{inner}", owner_said(said, zone));
+            for (back, said) in message.content.owner_said().iter().rev().enumerate() {
+                let tag = if back == 0 { LED_TO_IT } else { BEFORE_THAT };
+                inner = format!("{}\n{inner}", owner_said(tag, said, zone));
             }
             element("message", &attributes, &inner)
         }
@@ -119,10 +123,10 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
     }
 }
 
-fn owner_said(said: &OwnerSaid, zone: &TimeZone) -> String {
+fn owner_said(tag: &str, said: &OwnerSaid, zone: &TimeZone) -> String {
     let time = said.at.and_then(|at| local_time(at, zone));
     let attributes: Vec<(&str, &str)> = time.iter().map(|time| ("time", time.as_str())).collect();
-    tagged("owner_said", &attributes, &said.text)
+    tagged(tag, &attributes, &said.text)
 }
 
 fn replying_to(quote: &Quote, zone: &TimeZone) -> String {

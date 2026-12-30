@@ -13,9 +13,7 @@ use crate::record::sqlite::SqliteStore;
 const JAN_1_2026: u64 = 1_767_225_600;
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dotori-stretch-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("stretch-{name}"))
 }
 
 fn said(second: u64, text: &str) -> Record {

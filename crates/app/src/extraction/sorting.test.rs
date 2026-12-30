@@ -1,26 +1,12 @@
-use dotori_memory::FactSource;
-
+use super::super::tests::found;
 use super::*;
-
-fn fact(id: &str, text: &str, about: &[&str]) -> FoundFact {
-    FoundFact {
-        id: id.to_owned(),
-        text: text.to_owned(),
-        valid_from_ms: 0,
-        valid_to_ms: None,
-        source: FactSource::Extracted,
-        created_ms: 0,
-        about: about.iter().map(|name| (*name).to_owned()).collect(),
-        evidence: Vec::new(),
-    }
-}
 
 #[test]
 fn a_fact_left_out_or_given_a_part_that_is_none_stays_unsorted() {
     let waiting = [
-        fact("a", "누리상사에서 일한다", &["누리상사"]),
-        fact("b", "등산을 좋아한다", &[]),
-        fact("c", "거실에 화분이 셋 있다", &["화분"]),
+        found("a", "누리상사에서 일한다", &["누리상사"]),
+        found("b", "등산을 좋아한다", &[]),
+        found("c", "거실에 화분이 셋 있다", &["화분"]),
     ];
     let answer = json!({
         "facts": [
@@ -38,7 +24,7 @@ fn a_fact_left_out_or_given_a_part_that_is_none_stays_unsorted() {
 
 #[test]
 fn an_answer_that_does_not_read_or_sorts_nothing_failed() {
-    let waiting = [fact("a", "누리상사에서 일한다", &[])];
+    let waiting = [found("a", "누리상사에서 일한다", &[])];
 
     assert!(decide("{}", &waiting).is_err());
     assert!(decide(r#"{"facts":[]}"#, &waiting).is_err());
@@ -46,7 +32,7 @@ fn an_answer_that_does_not_read_or_sorts_nothing_failed() {
 
 #[test]
 fn the_model_sees_each_fact_with_what_it_is_about() {
-    let input = facts_input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]);
+    let input = facts_input(&[found("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]);
 
     assert_eq!(
         input,

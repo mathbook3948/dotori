@@ -4,10 +4,7 @@ use std::time::Duration;
 use super::*;
 
 fn work(name: &str) -> PathBuf {
-    let work = std::env::temp_dir().join(format!("dotori-received-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).expect("made");
-    work
+    dotori_testing::folder(&format!("received-{name}"))
 }
 
 fn keep(work: &Path, set: &str, name: &str, bytes: &[u8]) -> PathBuf {

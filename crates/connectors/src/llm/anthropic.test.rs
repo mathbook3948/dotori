@@ -2,70 +2,25 @@ use std::time::Duration;
 
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
-use dotori_core::conversation::MessageRef;
 use dotori_core::conversation::ThreadRef;
-use dotori_core::id::ChannelId;
-use dotori_core::id::ExternalMessageId;
-use dotori_core::id::ExternalUserId;
-use dotori_core::llm::Branch;
-use dotori_core::message::Address;
 use dotori_core::message::Content;
-use dotori_core::message::Message;
-use dotori_core::message::Place;
-use dotori_core::message::Role;
-use dotori_core::message::Sender;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
-use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
-use dotori_core::tool::ToolSpec;
 
 use super::*;
 use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::mock;
+use crate::llm::samples::branched;
+use crate::llm::samples::heard;
+use crate::llm::samples::last_asked;
+use crate::llm::samples::nine_long_messages;
+use crate::llm::samples::request;
+use crate::llm::samples::said_back;
+use crate::llm::samples::task_request;
 
 const TOOL_REPLY: &str = r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-6","content":[{"type":"thinking","thinking":"They said hi.","signature":"sig"},{"type":"tool_use","id":"toolu_1","name":"say","input":{"thread":0,"text":"hello","done":true}},{"type":"tool_use","id":"toolu_2","name":"read_file","input":{"path":"a.txt"}}],"stop_reason":"tool_use","stop_details":null,"usage":{"input_tokens":10,"output_tokens":5}}"#;
-
-fn heard(text: &str) -> Entry {
-    Entry::Heard {
-        thread: ThreadRef::new(0),
-        message: Message {
-            id: ExternalMessageId::new(text),
-            address: Address {
-                channel: ChannelId::parse("app").expect("valid"),
-                place: Place::new("main"),
-            },
-            sender: Sender {
-                id: ExternalUserId::new("me"),
-                name: String::from("Me"),
-                role: Role::Owner,
-            },
-            content: Content::parse(text).expect("non-empty"),
-            audience: None,
-            at: None,
-            host: None,
-            pc: None,
-        },
-    }
-}
-
-fn request(conversation: Vec<Entry>) -> ModelRequest {
-    ModelRequest {
-        conversation,
-        tools: vec![ToolSpec {
-            name: ToolName::own("read_file"),
-            description: String::from("Reads a file."),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"path":{"type":"string"}}}"#,
-            ),
-        }],
-        context: None,
-        attached: Vec::new(),
-        time_zone: None,
-        topic: None,
-    }
-}
 
 fn room(config: &AnthropicConfig) -> Room {
     Anthropic::new(config.clone()).expect("client").room()
@@ -666,20 +621,6 @@ async fn summarize_posts_the_summary_request_to_the_messages_api() {
     assert_eq!(body["system"][0]["text"], SUMMARY_SYSTEM);
 }
 
-fn task_request() -> TaskRequest {
-    TaskRequest {
-        instructions: String::from("Find the facts."),
-        input: String::from("<conversation>hi</conversation>"),
-        tool: ToolSpec {
-            name: ToolName::own("add_facts"),
-            description: String::from("Records facts."),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"facts":{"type":"array"}}}"#,
-            ),
-        },
-    }
-}
-
 #[test]
 fn a_task_request_has_its_own_prompt_and_offers_its_one_tool_without_forcing_it() {
     let body: Value = serde_json::from_str(
@@ -722,12 +663,6 @@ async fn a_task_answers_with_the_input_of_its_tool_call() {
     );
 }
 
-fn nine_long_messages() -> Vec<Entry> {
-    (0..9)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
-        .collect()
-}
-
 #[test]
 fn a_context_window_makes_the_request_carry_less() {
     let conversation = nine_long_messages();
@@ -757,40 +692,6 @@ fn the_model_reports_the_room_its_context_window_leaves() {
         Anthropic::new(config).expect("client").room(),
         Room::for_window(400_000, 20_000)
     );
-}
-
-fn said_back(answered: usize) -> Entry {
-    Entry::Acted {
-        actions: vec![Action::Say {
-            thread: ThreadRef::new(0),
-            content: Content::parse(String::from("noted")).expect("words"),
-            privately: false,
-        }],
-        answered,
-        trace: None,
-        more: false,
-    }
-}
-
-fn last_asked() -> Vec<Entry> {
-    vec![heard("one"), said_back(1), heard("two")]
-}
-
-fn branched(kept: &str) -> SummaryRequest {
-    let mut conversation = last_asked();
-    conversation.push(said_back(3));
-    SummaryRequest {
-        previous: None,
-        conversation: vec![heard("one")],
-        time_zone: None,
-        branch: Some(Branch {
-            request: request(conversation),
-            kept: MessageRef {
-                channel: ChannelId::parse("app").expect("valid"),
-                id: ExternalMessageId::new(kept),
-            },
-        }),
-    }
 }
 
 fn unmarked(messages: &Value) -> Vec<Value> {

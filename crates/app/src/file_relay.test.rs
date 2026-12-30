@@ -38,12 +38,7 @@ fn config(name: &str, listen: bool) -> HubConfig {
 }
 
 async fn start(config: HubConfig) -> Pc {
-    let folder = std::env::temp_dir().join(format!(
-        "dotori-files-{}-{}",
-        config.name,
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place(&format!("files-{}", config.name));
     let work = folder.join("work");
     std::fs::create_dir_all(&work).expect("made");
     let relay = FileRelay::new(Places {

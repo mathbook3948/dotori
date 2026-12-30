@@ -27,6 +27,7 @@ mod asked;
 #[cfg(feature = "window")]
 mod autostart;
 mod browser_route;
+mod browsers;
 mod channel_slots;
 mod channel_states;
 mod character;

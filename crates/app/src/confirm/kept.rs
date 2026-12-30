@@ -235,6 +235,7 @@ pub(super) fn asked_card(
     call: &ToolCall,
     by: &By,
     origin: Option<dotori_core::tool::Origin>,
+    runs_on: Option<String>,
 ) -> AskedCard {
     let (by, with) = by.kept();
     AskedCard {
@@ -245,6 +246,7 @@ pub(super) fn asked_card(
         to: None,
         origin,
         pc: None,
+        runs_on,
     }
 }
 
@@ -571,13 +573,15 @@ impl Asking {
                     input: shown.input.clone(),
                 }),
                 kept: true,
+                runs_on: asked.runs_on.clone(),
                 asked: Some(asked.clone()),
             },
         );
+        let pc = asked.runs_on.as_deref();
         self.rooms
-            .ask_again(asked.origin, id, &shown.name, &shown.input, posted);
+            .ask_again(asked.origin, id, (&shown.name, &shown.input, pc), posted);
         if !self.app.shows_card(id) {
-            let face = crate::asked::face(&shown.name, &shown.input);
+            let face = crate::asked::face(&shown.name, &shown.input, pc);
             self.app
                 .ask(topic.as_deref(), id, shown.name, shown.input, face);
         }
