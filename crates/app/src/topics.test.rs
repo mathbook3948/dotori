@@ -898,6 +898,9 @@ mod tools {
         let here = root.join("here.zip");
         std::fs::write(&here, b"here").expect("written");
         let there = root.join("there.zip");
+        let since = root.join("since.zip");
+        std::fs::write(&since, b"since").expect("written");
+        let two = root.join("two.zip");
         let both = root.join("both.zip");
         std::fs::write(&both, b"both").expect("written");
 
@@ -923,6 +926,9 @@ mod tools {
                     on(&there, Some("desk"), 7),
                     on(&both, None, 4),
                     on(&both, Some("desk"), 9),
+                    on(&since, Some("desk"), 5),
+                    on(&two, Some("desk"), 5),
+                    on(&two, Some("laptop"), 6),
                 ],
             )
             .expect("files");
@@ -969,6 +975,13 @@ mod tools {
             say(json!([{ "path": both }, { "path": both, "pc": "desk" }])).await,
             Ok(vec![(path(&both), 4, None), (path(&both), 9, desk)])
         );
+        for unclear in [&since, &two] {
+            let refused = say(json!([{ "path": unclear }])).await;
+            assert!(
+                refused.is_err_and(|why| why.contains("more than one PC")),
+                "a file is not guessed when two PCs may have it"
+            );
+        }
         assert!(say(json!([{ "path": here, "pc": "desk" }])).await.is_err());
         assert!(say(json!([{ "path": root.join("no.zip") }])).await.is_err());
         let _ = std::fs::remove_dir_all(root);

@@ -1443,28 +1443,36 @@ struct FileInput {
 
 impl FileInput {
     /// The file as it goes along. One on another PC is known only from `known`, the files of the
-    /// conversation, which also tells the PC when the model left it out.
+    /// conversation, which also tells the PC when the model left it out and only one file fits.
     fn find(self, known: &[Attachment]) -> Result<Attachment, String> {
         let Self { path, pc } = self;
         let mut same = known.iter().rev().filter(|file| file.path == path);
-        let elsewhere = match &pc {
-            Some(pc) => Some(
-                same.find(|file| file.pc.as_ref() == Some(pc))
-                    .ok_or_else(|| {
-                        format!(
-                            "this conversation has no file {path} on {pc}. Leave `pc` out for a \
-                             file whose tag has none, or say in `message` where the file is."
-                        )
-                    })?,
-            ),
-            None if same.clone().any(|file| file.pc.is_none()) => None,
-            None => same.next(),
-        };
-        match elsewhere {
-            Some(file) => Ok(file.clone()),
-            None => attachment::named(Path::new(&path), dotori_reach::installed())
-                .map_err(|error| format!("cannot send {path}: {error}")),
+        if let Some(pc) = pc {
+            return same
+                .find(|file| file.pc.as_ref() == Some(&pc))
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "this conversation has no file {path} on {pc}. Leave `pc` out for a file \
+                         whose tag has none, or say in `message` where the file is."
+                    )
+                });
         }
+        let elsewhere = match same.clone().any(|file| file.pc.is_none()) {
+            true => None,
+            false => same.next(),
+        };
+        let Some(file) = elsewhere else {
+            return attachment::named(Path::new(&path), dotori_reach::installed())
+                .map_err(|error| format!("cannot send {path}: {error}"));
+        };
+        if Path::new(&path).exists() || same.any(|other| other.pc != file.pc) {
+            return Err(format!(
+                "more than one PC has a file {path}. Give the `pc` of the one you mean. To send \
+                 the one on the host PC, copy it to another path first."
+            ));
+        }
+        Ok(file.clone())
     }
 }
 
