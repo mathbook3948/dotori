@@ -95,8 +95,8 @@ impl Memory {
     }
 
     /// Keeps the first [`CUES`] cues of each fact, in one write. One written for a text the fact
-    /// no longer has is dropped. A fact given none keeps those it has for its text, and is not asked
-    /// about again.
+    /// no longer has is dropped. A fact that has cues for its text keeps those, and only whether it
+    /// is the home is new. A fact given none is not asked about again.
     pub async fn keep_cues(self: &Arc<Self>, foreseen: Vec<Foreseen>) -> Result<(), String> {
         if self.config.read_only {
             return Err(String::from("memory is only read here"));
@@ -122,14 +122,15 @@ impl Memory {
             let rows = Parameters::from([("rows", Value::List(rows))]);
             tx.execute(
                 "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) WHERE f.text = row.text \
-                 AND size(row.cues) = 0 AND f.cues IS NOT NULL AND f.cued_text = f.text \
-                 SET f.home = false",
+                 AND f.cued_text = f.text AND size(f.cues) > 0 \
+                 SET f.home = row.home, \
+                 f.cue_model = CASE WHEN row.home THEN NULL ELSE f.cue_model END",
                 &rows,
             )
             .map_err(fail)?;
             tx.execute(
                 "UNWIND $rows AS row MATCH (f:Fact {id: row.id}) WHERE f.text = row.text \
-                 AND (size(row.cues) > 0 OR f.cues IS NULL OR f.cued_text IS NULL \
+                 AND (f.cues IS NULL OR size(f.cues) = 0 OR f.cued_text IS NULL \
                  OR f.cued_text <> f.text) \
                  SET f.cues = row.cues, f.cued_text = row.text, f.cued_words = row.words, \
                  f.home = row.home, f.home_vectors = NULL, f.cue_vectors = NULL, \

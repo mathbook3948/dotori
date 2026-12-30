@@ -411,12 +411,14 @@ async fn an_ordinary_message_finds_the_home_by_what_is_said_at_home() {
 }
 
 #[tokio::test]
-async fn a_fact_from_before_the_home_was_asked_for_waits_for_cues_again() {
+async fn a_fact_from_before_the_home_was_asked_for_only_learns_whether_it_is() {
     let memory = never_downloaded();
-    memory.add_fact(fact("춘천에 산다")).await.expect("added");
+    let told = memory.add_fact(fact("춘천에 산다")).await.expect("added");
     let mut waiting = memory.facts_without_cues(10).await.expect("read");
-    let told = foreseen(waiting.pop().expect("a fact"), &["우산 챙겨?"]);
-    memory.keep_cues(vec![told]).await.expect("kept");
+    let first = foreseen(waiting.pop().expect("a fact"), &["우산 챙겨?"]);
+    memory.keep_cues(vec![first]).await.expect("kept");
+    let near: &[f32] = &[1.0, 0.0];
+    give_vectors(&memory, &told, near, &[("우산 챙겨?", near)]);
     let on_graph = |query: &str| {
         let state = memory.lock();
         let graph = state.graph.as_ref().expect("a graph");
@@ -426,25 +428,39 @@ async fn a_fact_from_before_the_home_was_asked_for_waits_for_cues_again() {
             .rows()[0][0]
             .clone()
     };
-    on_graph("MATCH (f:Fact) SET f.home = NULL RETURN count(f)");
 
-    let mut waiting = memory.facts_without_cues(10).await.expect("read");
-    assert_eq!(waiting.len(), 1);
+    for (written, home, made) in [
+        (&[][..], false, 1),
+        (&["오늘 추워?"][..], false, 1),
+        (&["오늘 추워?"][..], true, 0),
+    ] {
+        on_graph("MATCH (f:Fact) SET f.home = NULL RETURN count(f)");
+        let mut waiting = memory.facts_without_cues(10).await.expect("read");
+        assert_eq!(waiting.len(), 1);
+        let again = Foreseen {
+            home,
+            ..foreseen(waiting.pop().expect("a fact"), written)
+        };
+        memory.keep_cues(vec![again]).await.expect("kept");
 
-    let none = foreseen(waiting.pop().expect("a fact"), &[]);
-    memory.keep_cues(vec![none]).await.expect("kept");
-    assert!(
-        memory
-            .facts_without_cues(10)
-            .await
-            .expect("read")
-            .is_empty()
-    );
-    assert_eq!(
-        texts(&on_graph("MATCH (f:Fact) RETURN f.cues")),
-        ["우산 챙겨?"],
-        "a model that fails takes no cues away"
-    );
+        assert!(
+            memory
+                .facts_without_cues(10)
+                .await
+                .expect("read")
+                .is_empty()
+        );
+        assert_eq!(
+            texts(&on_graph("MATCH (f:Fact) RETURN f.cues")),
+            ["우산 챙겨?"]
+        );
+        assert_eq!(on_graph("MATCH (f:Fact) RETURN f.home"), Value::from(home));
+        assert_eq!(
+            on_graph("MATCH (f:Fact) RETURN count(f.cue_model)"),
+            Value::from(made),
+            "only the home waits for vectors again"
+        );
+    }
 }
 
 #[test]
