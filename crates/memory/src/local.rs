@@ -13,6 +13,7 @@ use std::time::Instant;
 use std::time::SystemTime;
 
 use dotori_pinned::Pinned;
+use rten::ModelOptions;
 use rten::NodeId;
 use rten::RunOptions;
 use rten::ThreadPool;
@@ -154,7 +155,7 @@ pub(crate) struct Local {
 #[derive(Default)]
 struct Held {
     loaded: Option<Arc<Loaded>>,
-    whole: Option<[SystemTime; 2]>,
+    whole: Option<[(SystemTime, u64); 2]>,
     used: Option<Instant>,
     sweeping: bool,
 }
@@ -377,10 +378,10 @@ fn loaded(held: &Mutex<Held>, model: &Model, folder: &Path) -> Result<Arc<Loaded
     Ok(loaded)
 }
 
-fn written(model: &Model, folder: &Path) -> Result<[SystemTime; 2], String> {
+fn written(model: &Model, folder: &Path) -> Result<[(SystemTime, u64); 2], String> {
     let written = |source: &Source| {
         std::fs::metadata(folder.join(source.path))
-            .and_then(|file| file.modified())
+            .and_then(|file| Ok((file.modified()?, file.len())))
             .map_err(|error| format!("the embedding model cannot be read: {error}"))
     };
     Ok([written(&model.weights)?, written(&model.tokenizer)?])
@@ -465,7 +466,9 @@ fn by_text(error: impl std::fmt::Display) -> Refused {
 }
 
 fn load(model: &Model, folder: &Path) -> Result<Loaded, String> {
-    let graph = rten::Model::load_file(folder.join(model.weights.path))
+    let graph = ModelOptions::with_all_ops()
+        .enable_optimization(false)
+        .load_file(folder.join(model.weights.path))
         .map_err(|error| format!("the embedding model cannot be read: {error}"))?;
     let inputs = graph
         .input_ids()
