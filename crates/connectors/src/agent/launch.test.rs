@@ -4,11 +4,13 @@ use serde_json::Value;
 use super::*;
 
 const SYSTEM: &str = "Be a sub-session.";
+const GEMINI_SETTINGS: &str = ".gemini/settings.json";
 
 fn address() -> McpAddress {
     McpAddress {
         url: String::from("http://127.0.0.1:4000/mcp"),
         token: Secret::new(String::from("secret")),
+        tools: vec![String::from("read_page")],
     }
 }
 
@@ -109,12 +111,20 @@ async fn claude_waits_for_dotoris_tools_and_a_job_s_long_commands() {
             said
         }
     };
+    let job = |agent: CodingAgent| {
+        let place = Place {
+            folder: &folder,
+            made: false,
+            mcp: None,
+        };
+        work_settings(agent, &place, None).expect("set up").env
+    };
     assert_eq!(
-        said(CodingAgent::ClaudeCode, work_env(CodingAgent::ClaudeCode)).await,
+        said(CodingAgent::ClaudeCode, job(CodingAgent::ClaudeCode)).await,
         "0 86400000"
     );
     assert_eq!(said(CodingAgent::ClaudeCode, Vec::new()).await, "0 ");
-    assert_eq!(said(CodingAgent::Pi, work_env(CodingAgent::Pi)).await, " ");
+    assert_eq!(said(CodingAgent::Pi, job(CodingAgent::Pi)).await, " ");
 }
 
 #[test]
@@ -213,7 +223,7 @@ fn antigravity_speaks_the_agent_client_protocol() {
         false,
         Path::new("/out"),
     );
-    assert_eq!(arguments, ["acp"]);
+    assert_eq!(arguments, ["acp", "--add-dir=/out"]);
 }
 
 #[test]
@@ -239,7 +249,10 @@ fn skip_permissions_switches_each_agent_to_its_non_interactive_approval_flag() {
         true,
         Path::new("/out"),
     );
-    assert_eq!(antigravity, ["acp", "--dangerously-skip-permissions"]);
+    assert_eq!(
+        antigravity,
+        ["acp", "--add-dir=/out", "--dangerously-skip-permissions"]
+    );
 
     let gemini = work_arguments(
         CodingAgent::Gemini,
@@ -466,8 +479,12 @@ fn gemini_reads_dotoris_instructions_trusts_only_dotoris_tools_and_waits_for_the
     );
     let system = std::fs::read_to_string(variable(&start, "GEMINI_SYSTEM_MD")).expect("read");
     assert_eq!(system, SYSTEM);
-    let written =
-        std::fs::read_to_string(variable(&start, "GEMINI_CLI_SYSTEM_SETTINGS_PATH")).expect("read");
+    let written = std::fs::read_to_string(start.folder.join(GEMINI_SETTINGS)).expect("read");
+    assert_eq!(
+        variable(&start, "GEMINI_CLI_TRUST_WORKSPACE"),
+        "true",
+        "Gemini CLI reads no settings of a folder it does not trust, and would use its own tools"
+    );
     assert!(!written.contains("secret"), "{written}");
     let settings: Value = serde_json::from_str(&written).expect("json");
     assert_eq!(
@@ -492,6 +509,7 @@ fn sessions_opened_together_each_read_their_own_files_which_go_with_them() {
     let other = McpAddress {
         url: String::from("http://127.0.0.1:5000/mcp"),
         token: Secret::new(String::from("other")),
+        tools: Vec::new(),
     };
     let chat = chat_start(
         CodingAgent::Gemini,
@@ -516,8 +534,11 @@ fn sessions_opened_together_each_read_their_own_files_which_go_with_them() {
     };
     assert_eq!(read(&chat, "GEMINI_SYSTEM_MD"), SYSTEM);
     assert_eq!(read(&summary, "GEMINI_SYSTEM_MD"), "Summarize.");
-    assert!(read(&chat, "GEMINI_CLI_SYSTEM_SETTINGS_PATH").contains("127.0.0.1:4000"));
-    assert!(read(&summary, "GEMINI_CLI_SYSTEM_SETTINGS_PATH").contains("127.0.0.1:5000"));
+    let settings = |start: &ChatStart| {
+        std::fs::read_to_string(start.folder.join(GEMINI_SETTINGS)).expect("read")
+    };
+    assert!(settings(&chat).contains("127.0.0.1:4000"));
+    assert!(settings(&summary).contains("127.0.0.1:5000"));
     let system = PathBuf::from(variable(&chat, "GEMINI_SYSTEM_MD"));
     drop(chat);
     assert!(!system.exists());
@@ -551,13 +572,7 @@ fn only_the_owner_reads_the_chat_files() {
     assert_eq!(mode(&folder), 0o700);
     assert_eq!(mode(own), 0o700);
     assert_eq!(mode(&system), 0o600);
-    assert_eq!(
-        mode(&PathBuf::from(variable(
-            &start,
-            "GEMINI_CLI_SYSTEM_SETTINGS_PATH"
-        ))),
-        0o600
-    );
+    assert_eq!(mode(&start.folder.join(GEMINI_SETTINGS)), 0o600);
 }
 
 #[test]

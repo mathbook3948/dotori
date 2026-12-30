@@ -16,6 +16,7 @@ async fn talk(answer: Answer) -> (SubSessionOutcome, Vec<Value>) {
         protocol: Protocol::Pi,
         approver: &AllowAll,
         mcp: None,
+        outbox: None,
         model: None,
         silence: Duration::from_secs(60),
         inbox: JobLine::new().1,
