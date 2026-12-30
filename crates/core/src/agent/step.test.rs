@@ -3571,6 +3571,8 @@ fn a_model_that_goes_on_only_to_repeat_itself_is_done_and_the_repeat_stays_unsen
 
     assert!(h.deliveries().is_empty());
     assert!(h.model_calls().is_empty());
+    let conversation = &h.state.topic(&None).expect("default").conversation;
+    assert_eq!(why_not_delivered(conversation), [REPEATED]);
     assert!(h.restarted().model_calls().is_empty(), "nothing is owed");
 }
 

@@ -1,6 +1,9 @@
 use std::sync::Mutex;
 
 use dotori_core::conversation::Action;
+use dotori_core::conversation::Entry;
+use dotori_core::conversation::ThreadRef;
+use dotori_core::message::Content;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
 use tokio::io::AsyncWriteExt;
@@ -302,6 +305,54 @@ fn new_words_after_a_finished_turn_are_the_next_prompt() {
     );
     assert_eq!(live.follow(&[Turn::User(vec![note("a")])]), None);
     assert_eq!(live.follow(&[Turn::User(vec![note("z"), note("b")])]), None);
+}
+
+#[test]
+fn an_agent_whose_repeat_was_held_back_hears_so_in_the_same_session() {
+    let thread = ThreadRef::new(0);
+    let said = |id: &str, answered: usize, more: bool| Entry::Acted {
+        actions: vec![Action::Say {
+            thread,
+            content: Content::parse("hi").expect("not blank"),
+            privately: false,
+        }],
+        answered,
+        trace: Some(trace(vec![String::from(id)])),
+        more,
+    };
+    let mut conversation = vec![Entry::ModelFailed {
+        failure: Failure::Other,
+        detail: String::from("asked again"),
+    }];
+    conversation.push(said("a", 1, true));
+    let built = |conversation: &[Entry]| {
+        transcript::build(
+            conversation,
+            &[],
+            &files::Files::default(),
+            PROVIDER,
+            &reply::zone(None),
+            Room::DEFAULT,
+        )
+    };
+    let mut live = idle(built(&conversation));
+    live.held.push(Held {
+        id: String::from("b"),
+        answer: oneshot::channel().0,
+    });
+    conversation.push(said("b", 2, false));
+    conversation.push(Entry::DeliveryFailed {
+        thread,
+        text: String::from("hi"),
+        detail: String::from("already sent"),
+    });
+
+    let Some(Step::Answer { results, notes, .. }) = live.follow(&built(&conversation)) else {
+        panic!("the call waits for its answer in the session it was made in");
+    };
+
+    assert_eq!(results[0].0, "b");
+    assert!(notes[0].contains("already sent"), "{notes:?}");
 }
 
 #[test]
