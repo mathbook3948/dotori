@@ -10,7 +10,7 @@ static RUNS: AtomicBool = AtomicBool::new(false);
 
 fn home() -> Home {
     Home {
-        root: std::env::temp_dir().join(format!("dotori-sandbox-step-{}", std::process::id())),
+        root: dotori_testing::place("sandbox-step"),
     }
 }
 

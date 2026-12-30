@@ -1,6 +1,3 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use dotori_connectors::peer::Invite;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::Keep;
@@ -18,30 +15,20 @@ use serde_json::json;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 struct Scratch {
     home: Home,
 }
 
 impl Scratch {
     fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let home = Home {
-            root: std::env::temp_dir().join(format!("dotori-pc-store-{}-{n}", std::process::id())),
+            root: dotori_testing::place("pc-store"),
         };
-        let _ = std::fs::remove_dir_all(&home.root);
         Self { home }
     }
 
     fn store(&self) -> PcStore {
         PcStore::new(&self.home)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.home.root);
     }
 }
 

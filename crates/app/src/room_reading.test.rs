@@ -2,8 +2,6 @@ use std::future;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use dotori_connectors::channel::card::Card;
 use dotori_connectors::channel::card::Posted;
@@ -49,14 +47,8 @@ fn page(said: Vec<Said>, older: bool) -> Page {
     }
 }
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-room-reading-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("room-reading")
 }
 
 fn utc() -> TimeZone {

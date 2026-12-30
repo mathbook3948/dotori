@@ -1,20 +1,11 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use rusqlite::Connection;
 use serde_json::json;
 
 use super::*;
 use crate::settings::UNCHOSEN_MS;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn settings_path() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-instructions-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("a folder");
+    let folder = dotori_testing::folder("instructions");
     folder.join("settings.sqlite3")
 }
 

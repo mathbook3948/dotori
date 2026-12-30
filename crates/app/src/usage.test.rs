@@ -1,17 +1,11 @@
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use jiff::civil::date;
 
 use super::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn kept() -> Arc<Usage> {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-usage-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("usage");
     Usage::new(folder.join("usage.sqlite3"))
 }
 

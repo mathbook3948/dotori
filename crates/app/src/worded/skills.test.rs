@@ -3,11 +3,7 @@ use std::path::PathBuf;
 use super::*;
 
 fn folders(name: &str) -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "dotori-worded-skills-{name}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = dotori_testing::place(&format!("worded-skills-{name}"));
     let (skills, icons) = (root.join("skills"), root.join("icons"));
     std::fs::create_dir_all(&skills).expect("the skills");
     std::fs::create_dir_all(&icons).expect("the icons");

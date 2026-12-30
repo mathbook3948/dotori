@@ -2,10 +2,7 @@ use super::*;
 
 #[test]
 fn a_second_process_cannot_take_the_lock_until_the_first_lets_go() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-{}", std::process::id()))
-        .join("daemon.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock").join("daemon.lock");
 
     assert!(!Exclusive::held(&path).expect("checked"));
     let first = Exclusive::try_take(&path).expect("checked").expect("free");
@@ -22,10 +19,7 @@ fn a_second_process_cannot_take_the_lock_until_the_first_lets_go() {
 
 #[test]
 fn a_lock_let_go_soon_is_taken_within_the_wait() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-soon-{}", std::process::id()))
-        .join("window-chat.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock-soon").join("window-chat.lock");
 
     let first = Exclusive::try_take(&path).expect("checked").expect("taken");
     assert!(
@@ -44,10 +38,7 @@ fn a_lock_let_go_soon_is_taken_within_the_wait() {
 
 #[test]
 fn a_check_that_stalls_does_not_pass_for_a_holder() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-stalled-{}", std::process::id()))
-        .join("daemon.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock-stalled").join("daemon.lock");
     drop(Exclusive::try_take(&path).expect("checked").expect("free"));
     let check = File::open(&path).expect("opened");
     check.try_lock_shared().expect("checking");
@@ -64,10 +55,7 @@ fn a_check_that_stalls_does_not_pass_for_a_holder() {
 
 #[test]
 fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-checked-{}", std::process::id()))
-        .join("daemon.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock-checked").join("daemon.lock");
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let checking: Vec<_> = (0..4)
         .map(|_| {
@@ -97,10 +85,7 @@ fn a_free_lock_is_taken_without_waiting_while_others_keep_checking_it() {
 
 #[test]
 fn concurrent_checks_on_a_free_lock_never_report_it_held() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-shared-{}", std::process::id()))
-        .join("daemon.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock-shared").join("daemon.lock");
     drop(Exclusive::try_take(&path).expect("checked").expect("free"));
 
     let threads: Vec<_> = (0..4)
@@ -120,10 +105,7 @@ fn concurrent_checks_on_a_free_lock_never_report_it_held() {
 
 #[test]
 fn a_turn_asked_for_while_another_holds_it_comes_once_that_one_lets_go() {
-    let path = std::env::temp_dir()
-        .join(format!("dotori-lock-turn-{}", std::process::id()))
-        .join("skills.lock");
-    let _ = fs::remove_file(&path);
+    let path = dotori_testing::place("lock-turn").join("skills.lock");
     let first = Turn::wait(&path).expect("taken");
     let (took, taken) = std::sync::mpsc::channel();
     let waiting = {

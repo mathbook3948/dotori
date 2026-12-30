@@ -88,10 +88,7 @@ struct Pc {
 fn folder() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let next = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-kept-cards-{}-{next}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("kept-cards-{next}"))
 }
 
 fn pc(store: &SqliteStore, key: &str) -> Pc {

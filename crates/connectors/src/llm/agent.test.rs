@@ -466,7 +466,7 @@ fn a_new_session_hears_the_conversation_retold() {
 
 #[tokio::test]
 async fn an_agent_missing_from_this_pc_fails_as_no_agent() {
-    let folder = std::env::temp_dir().join(format!("dotori-no-agent-{}", std::process::id()));
+    let folder = dotori_testing::place("no-agent");
     let model = AgentModel::new(AgentConfig {
         agent: CodingAgent::Codex,
         program: folder.join("codex"),

@@ -5,7 +5,6 @@ use dotori_link::window::SettingsPart;
 use crate::settings::ModelSettings;
 use crate::settings::served::Listed;
 
-use super::super::tests::Folder;
 use super::super::tests::pages;
 use super::super::tests::text_of;
 use super::*;
@@ -13,12 +12,12 @@ use super::*;
 const HERE: &str = "https://models.example.com/v1";
 const ELSEWHERE: &str = "https://elsewhere.example.com/v1";
 
-fn listing(list: fn(Asked) -> Listed) -> (Folder, Pages) {
-    let (folder, mut pages) = pages();
+fn listing(list: fn(Asked) -> Listed) -> Pages {
+    let mut pages = pages();
     std::sync::Arc::get_mut(&mut pages.lookups)
         .expect("one owner")
         .list = list;
-    (folder, pages)
+    pages
 }
 
 fn set(pages: &Pages, row: &str, value: &str) -> SettingsPage {
@@ -51,7 +50,7 @@ fn row_of<'a>(page: &'a SettingsPage, id: &str) -> &'a SettingsRow {
 
 #[test]
 fn the_part_holds_what_the_settings_window_shows_for_the_models_under_the_same_names() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let said = &words().settings;
 
     let page = pages.page(SettingsPart::Model);
@@ -78,7 +77,7 @@ fn the_part_holds_what_the_settings_window_shows_for_the_models_under_the_same_n
 
 #[test]
 fn a_provider_that_still_lacks_something_is_kept_only_once_it_is_whole() {
-    let (_folder, pages) = listing(|_| Ok(vec![(String::from("local"), String::from("local"))]));
+    let pages = listing(|_| Ok(vec![(String::from("local"), String::from("local"))]));
     set(&pages, CHAT_MODEL, "claude-opus-5-5");
 
     let chosen = set(&pages, PROVIDER, "openai_compatible");
@@ -106,7 +105,7 @@ fn a_provider_that_still_lacks_something_is_kept_only_once_it_is_whole() {
 
 #[test]
 fn a_change_made_on_the_pc_meanwhile_ends_what_a_phone_began() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     set(&pages, PROVIDER, "openai_compatible");
 
     Settings::change_part(&pages.path, MODEL, |settings| {
@@ -121,7 +120,7 @@ fn a_change_made_on_the_pc_meanwhile_ends_what_a_phone_began() {
 
 #[test]
 fn a_kept_key_never_follows_an_address_to_another_place() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let name = Provider::OpenaiCompatible.key_name();
     let key = || {
         pages
@@ -152,7 +151,7 @@ fn a_kept_key_never_follows_an_address_to_another_place() {
 
 #[test]
 fn a_key_kept_before_never_reaches_a_first_address_but_one_typed_for_it_does() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let name = Provider::OpenaiCompatible.key_name();
     pages.vault.set(name, "sk-old", 1).expect("kept");
     set(&pages, PROVIDER, "openai_compatible");
@@ -160,7 +159,7 @@ fn a_key_kept_before_never_reaches_a_first_address_but_one_typed_for_it_does() {
     set(&pages, ADDRESS, HERE);
     assert!(pages.vault.get(name).expect("vault").is_none());
 
-    let (_folder, fresh) = super::super::tests::pages();
+    let fresh = super::super::tests::pages();
     set(&fresh, PROVIDER, "openai_compatible");
     set(&fresh, API_KEY, "sk-new");
     set(&fresh, ADDRESS, HERE);
@@ -169,7 +168,7 @@ fn a_key_kept_before_never_reaches_a_first_address_but_one_typed_for_it_does() {
 
 #[test]
 fn an_address_that_would_send_a_key_in_the_clear_is_refused_with_the_windows_words() {
-    let (_folder, pages) = pages();
+    let pages = pages();
 
     let page = set(&pages, ADDRESS, "http://models.example.com");
 
@@ -182,7 +181,7 @@ fn an_address_that_would_send_a_key_in_the_clear_is_refused_with_the_windows_wor
 
 #[test]
 fn sizes_are_whole_numbers_and_a_reply_fits_the_window() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let said = &words().settings;
 
     let page = set(&pages, CONTEXT_WINDOW, "many");
@@ -202,7 +201,7 @@ fn sizes_are_whole_numbers_and_a_reply_fits_the_window() {
 
 #[test]
 fn summary_context_window_is_validated_kept_and_cleared() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let said = &words().settings;
 
     let page = set(&pages, SUMMARY_CONTEXT_WINDOW, "many");
@@ -232,7 +231,7 @@ fn summary_context_window_is_validated_kept_and_cleared() {
 
 #[test]
 fn effort_is_set_and_cleared_on_openai_and_openai_compatible_pages() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, MODEL, |settings| {
         settings.model = compatible(HERE, "qwen3");
     })
@@ -288,7 +287,7 @@ fn effort_is_set_and_cleared_on_openai_and_openai_compatible_pages() {
 
 #[test]
 fn the_models_of_a_server_come_after_the_page_and_can_be_typed_when_it_lists_none() {
-    let (_folder, pages) = listing(|asked| {
+    let pages = listing(|asked| {
         if asked.address == HERE {
             Ok(vec![(String::from("m1"), String::from("m1"))])
         } else {
@@ -340,7 +339,7 @@ fn the_models_of_a_server_come_after_the_page_and_can_be_typed_when_it_lists_non
 
 #[test]
 fn a_claude_model_is_only_picked() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, MODEL, |settings| {
         settings.model = ModelSettings::default();
     })
@@ -358,7 +357,7 @@ fn a_claude_model_is_only_picked() {
 
 #[test]
 fn a_coding_agent_chosen_on_the_pc_is_only_named() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     Settings::change_part(&pages.path, "chat_agent", |settings| {
         settings.chat_agent = Some(RunnerKind::Codex);
     })
@@ -375,7 +374,7 @@ fn a_coding_agent_chosen_on_the_pc_is_only_named() {
 
 #[test]
 fn memory_search_moves_to_an_api_once_it_has_an_address_and_a_model() {
-    let (_folder, pages) = pages();
+    let pages = pages();
     let page = set(&pages, "search:by", API);
     assert_eq!(text_of(&page, "search:by").as_deref(), Some(API));
     set(&pages, "search:base_url", HERE);

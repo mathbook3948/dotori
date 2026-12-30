@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use dotori_connectors::channel::app::AddConnector;
 use dotori_connectors::channel::app::ChangeConnector;
@@ -25,10 +23,7 @@ use crate::settings::RelayPart;
 use crate::settings::RelaySettings;
 use crate::vault::Vault;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 struct TestEnv {
-    root: PathBuf,
     settings: PathBuf,
     vault: Arc<Vault>,
     store: PcStore,
@@ -36,20 +31,8 @@ struct TestEnv {
     icons: PathBuf,
 }
 
-impl Drop for TestEnv {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn env() -> TestEnv {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let root = std::env::temp_dir().join(format!(
-        "dotori-worded-connectors-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("temp dir");
+    let root = dotori_testing::folder("worded-connectors");
     let home = Home { root: root.clone() };
     let settings = home.settings();
     let vault = Arc::new(Vault::without_keychain(&root.join("vault")));
@@ -57,7 +40,6 @@ fn env() -> TestEnv {
     let scripts = ScriptConnectors::of(&home);
     let icons = home.connector_icons();
     TestEnv {
-        root,
         settings,
         vault,
         store,

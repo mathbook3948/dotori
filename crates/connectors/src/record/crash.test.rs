@@ -112,9 +112,7 @@ fn recover(folder: &Path, reported: u64) -> Result<u64, String> {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dotori-crash-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("crash-{name}"))
 }
 
 #[test]
@@ -231,5 +229,4 @@ fn a_record_survives_the_writer_being_killed_at_varied_points() {
             .unwrap_or_else(|reason| panic!("trial {trial}: {reason}"));
         assert_eq!(again, survived, "trial {trial}: after reopening");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }

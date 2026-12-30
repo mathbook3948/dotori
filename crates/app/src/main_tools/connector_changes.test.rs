@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -55,26 +54,6 @@ use super::REMOVE;
 use super::ReloadScope;
 use super::shown;
 
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "dotori-{tag}-{}-{}",
-            std::process::id(),
-            uuid::Uuid::now_v7()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 struct Nothing;
 
 impl Toolbox for Nothing {
@@ -104,7 +83,6 @@ impl Web for StaticWeb {
 }
 
 struct Harness {
-    _dir: TempDir,
     home: Home,
     tools: ConnectorTools,
     vault: Arc<Vault>,
@@ -139,9 +117,9 @@ fn owner_entry(role: Role) -> Entry {
 }
 
 fn harness(tag: &str) -> Harness {
-    let dir = TempDir::new(tag);
-    let home = Home::closed(dir.0.clone()).expect("home");
-    let vault = Arc::new(Vault::without_keychain(&dir.0));
+    let dir = dotori_testing::folder(tag);
+    let home = Home::closed(dir.clone()).expect("home");
+    let vault = Arc::new(Vault::without_keychain(&dir));
     let connectors = ScriptConnectors::of(&home);
     let store = PcStore::new(&home);
     let (app, _) = AppChannel::bind().expect("bound");
@@ -176,7 +154,6 @@ fn harness(tag: &str) -> Harness {
     let owner = OwnerTurn::default();
     owner.heard(None, &[owner_entry(Role::Owner)]);
     Harness {
-        _dir: dir,
         home,
         tools,
         vault,
@@ -571,7 +548,7 @@ async fn edit_connector_rejects_non_string_code() {
 async fn read_connector_rejects_symlink() {
     let h = harness("sc-read-symlink");
     std::fs::create_dir_all(h.tools.connectors.folder()).expect("dir");
-    let secret_outside = h._dir.0.join("vault.key");
+    let secret_outside = h.home.root.join("vault.key");
     std::fs::write(&secret_outside, "SECRET_KEY_BYTES").expect("write");
     std::os::unix::fs::symlink(&secret_outside, h.tools.connectors.folder().join("leak.js"))
         .expect("symlink");

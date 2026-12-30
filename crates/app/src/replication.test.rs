@@ -1,6 +1,4 @@
 use std::path::Path;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::peer::copies::Copies;
@@ -33,7 +31,6 @@ use dotori_memory::Tidying;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 const WAIT: Duration = Duration::from_secs(60);
 
 struct Pc {
@@ -64,13 +61,7 @@ impl Pc {
 }
 
 fn config(name: &str, listen: bool) -> (HubConfig, PathBuf) {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder: PathBuf = std::env::temp_dir().join(format!(
-        "dotori-replication-{name}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder: PathBuf = dotori_testing::folder(&format!("replication-{name}"));
     let config = HubConfig {
         identity: Identity::generate().expect("key"),
         device: name.to_owned(),

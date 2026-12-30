@@ -121,7 +121,6 @@ async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
 }
 
 mod linked {
-    use std::path::PathBuf;
 
     use dotori_connectors::peer::hub::Hub;
     use dotori_connectors::peer::hub::HubConfig;
@@ -173,10 +172,6 @@ mod linked {
     }
 
     fn config(name: &str, listen: bool) -> HubConfig {
-        let folder: PathBuf =
-            std::env::temp_dir().join(format!("dotori-route-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("folder");
         HubConfig {
             identity: Identity::generate().expect("key"),
             device: name.to_owned(),
@@ -187,9 +182,9 @@ mod linked {
         }
     }
 
-    fn store(own: &str) -> PcStore {
+    fn store() -> PcStore {
         PcStore::new(&crate::home::Home {
-            root: std::env::temp_dir().join(format!("dotori-route-store-{own}")),
+            root: dotori_testing::place("route-store"),
         })
     }
 
@@ -215,7 +210,7 @@ mod linked {
         route.link(
             BrowserLinks {
                 linked: linked.clone(),
-                store: store(&linked.own),
+                store: store(),
                 shown: watch::Sender::new(None).subscribe(),
                 has_account: Arc::new(|site| site == "kept.example"),
             },
@@ -320,9 +315,9 @@ mod linked {
     async fn a_call_goes_to_the_browser_it_belongs_in_and_its_tab_stays_there() {
         let Pair {
             a_route,
-            a,
             b_route,
             b,
+            ..
         } = pair("belongs", &["main"], Arc::new(Named("B")), false).await;
         let b_name = "belongs-b";
 
@@ -352,7 +347,11 @@ mod linked {
             assert_eq!(ran_on(&ran), "B", "{tool} acts on the page of its tab");
         }
 
-        store(&a.own)
+        a_route
+            .links
+            .get()
+            .expect("linked")
+            .store
             .keep_sites_of(
                 &b.own,
                 &[Visited {
@@ -635,7 +634,7 @@ mod linked {
             b,
             ..
         } = pair("sites", &["main"], Arc::new(Named("B")), false).await;
-        let sites = store(&a.own);
+        let sites = store();
         let from_b = [
             visited("both.example", 1, Some(1)),
             visited("opened.example", 9, None),

@@ -28,7 +28,7 @@ fn config(name: &str, listen: bool) -> HubConfig {
 async fn start(config: HubConfig, told_of_links: bool) -> (Linked, PcStore) {
     let (hub, mut heard) = Hub::start(config).await.expect("started");
     let own = hub.own().to_owned();
-    let root = std::env::temp_dir().join(format!("dotori-site-browsers-{own}"));
+    let root = dotori_testing::place("site-browsers");
     let store = PcStore::new(&Home { root });
     let linked = Linked {
         keeper: Keeper::start(Arc::clone(&hub), own.clone(), &[]),

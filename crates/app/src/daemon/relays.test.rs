@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -38,26 +37,6 @@ use crate::vault::Vault;
 use super::LiveMcp;
 use super::RelayReloader;
 use super::ScriptReloader;
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "dotori-{tag}-{}-{}",
-            std::process::id(),
-            uuid::Uuid::now_v7()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 struct EmptyToolbox;
 
@@ -130,9 +109,9 @@ fn sample_script_draft(name: &str) -> Draft {
 
 #[tokio::test]
 async fn mcp_conflict_unloads_script_tools_before_relaxing_asking_policy() {
-    let dir = TempDir::new("relays-conflict");
-    let home = Home::closed(dir.0.clone()).expect("home");
-    let vault = Arc::new(Vault::without_keychain(&dir.0));
+    let dir = dotori_testing::folder("relays-conflict");
+    let home = Home::closed(dir.clone()).expect("home");
+    let vault = Arc::new(Vault::without_keychain(&dir));
     let connectors = ScriptConnectors::of(&home);
     let draft = sample_script_draft("foo");
     connectors.save(&draft, 1000).expect("saved");
@@ -206,9 +185,9 @@ async fn mcp_conflict_unloads_script_tools_before_relaxing_asking_policy() {
 
 #[tokio::test]
 async fn relay_reloader_apply_unloads_removed_mcp_tools_synchronously() {
-    let dir = TempDir::new("relays-remove-mcp");
-    let home = Home::closed(dir.0.clone()).expect("home");
-    let vault = Arc::new(Vault::without_keychain(&dir.0));
+    let dir = dotori_testing::folder("relays-remove-mcp");
+    let home = Home::closed(dir.clone()).expect("home");
+    let vault = Arc::new(Vault::without_keychain(&dir));
     let connectors = ScriptConnectors::of(&home);
     let store = PcStore::new(&home);
     let (app, _) = AppChannel::bind().expect("bound");

@@ -7,10 +7,7 @@ fn gate() -> dotori_reach::Reach {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-upload-test-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder");
-    folder
+    dotori_testing::folder(&format!("upload-test-{name}"))
 }
 
 #[test]

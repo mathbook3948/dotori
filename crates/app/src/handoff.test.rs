@@ -272,8 +272,7 @@ async fn quitting_stops_the_work_itself() {
 
 #[tokio::test]
 async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
-    let folder = std::env::temp_dir().join(format!("dotori-close-open-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("close-open");
     let store = dotori_connectors::record::sqlite::SqliteStore::new(folder.join("record"), "pc");
     let named = |title: &str, pc: &str| SubSessionSpec {
         pc: Some(pc.to_owned()),
@@ -313,7 +312,6 @@ async fn starting_closes_the_delegations_this_pc_ran_and_leaves_the_others() {
         })
         .collect();
     assert_eq!(closed, [named("mine", "me")]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 struct Forever(Arc<AtomicBool>);
@@ -404,9 +402,7 @@ async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() 
             Box::pin(async { true })
         }
     }
-    let folder = std::env::temp_dir().join(format!("dotori-stop-job-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("stop-job");
     let script = folder.join("slow");
     let child = folder.join("child.pid");
     let workplace = folder.join("workplace");
@@ -488,7 +484,6 @@ async fn stopping_a_job_ends_its_agent_with_its_children_and_shows_it_stopped() 
     );
     handoff.quit();
     handoff.stop_all();
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[tokio::test]
@@ -788,10 +783,7 @@ mod linked {
     }
 
     fn config(name: &str, listen: bool) -> (HubConfig, PathBuf) {
-        let folder: PathBuf =
-            std::env::temp_dir().join(format!("dotori-handoff-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder: PathBuf = dotori_testing::folder(&format!("handoff-{name}"));
         let config = HubConfig {
             identity: Identity::generate().expect("key"),
             device: name.to_owned(),
@@ -962,8 +954,6 @@ mod linked {
             )),
             "the PC that ran it recorded the result"
         );
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     async fn handed_while_words_are_lost(
@@ -1010,8 +1000,6 @@ mod linked {
         assert!(a.lost.lock().expect("unpoisoned").is_empty());
         assert!(b.lost.lock().expect("unpoisoned").is_empty());
         assert!(a.returned.try_recv().is_err(), "it ended once");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1066,8 +1054,6 @@ mod linked {
         );
         a.runner.handoff.quit();
         a.runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1110,8 +1096,6 @@ mod linked {
         );
         a.runner.handoff.quit();
         a.runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1150,8 +1134,6 @@ mod linked {
 
         assert_eq!(runs.load(Ordering::SeqCst), 0, "it never started");
         assert!(b.runner.handoff.running().is_empty(), "b records nothing");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1188,8 +1170,6 @@ mod linked {
         assert!(offers.running().is_empty(), "it was not refused");
         runner.handoff.quit();
         runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&runs_main.folder);
-        let _ = std::fs::remove_dir_all(&offered_before.folder);
     }
 
     struct Reads(mpsc::UnboundedSender<SubSessionOutcome>);
@@ -1386,8 +1366,6 @@ mod linked {
         assert!(a.runner.handoff.open_jobs().await.is_none(), "it stopped");
         b.runner.handoff.quit();
         b.runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1440,8 +1418,6 @@ mod linked {
         assert_eq!(heard, Some(done));
         agent.shutdown().await;
         assert!(read.try_recv().is_err(), "it is read once");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1472,8 +1448,6 @@ mod linked {
         assert!(b.runner.handoff.running().is_empty(), "b starts nothing");
         a.runner.handoff.quit();
         a.runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1511,8 +1485,6 @@ mod linked {
             "the offer is not said again"
         );
         a.runner.handoff.quit();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1558,8 +1530,6 @@ mod linked {
         );
         assert_eq!(ran, Some(known), "a stopped job still tells what ran it");
         assert!(dropped.load(Ordering::SeqCst), "the work on b ended");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1581,13 +1551,11 @@ mod linked {
             );
         };
         assert!(why.contains("list_providers"), "{why}");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
     async fn an_offer_from_a_pc_not_running_the_main_session_is_refused() {
-        let (a, b) = pair("refuse-a", "refuse-b").await;
+        let (_a, b) = pair("refuse-a", "refuse-b").await;
         let job = SubSessionSpec {
             provider: Some(String::from(WORK)),
             ..spec("sneaky")
@@ -1611,8 +1579,6 @@ mod linked {
                 .is_empty(),
             "nothing waits for a go"
         );
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1649,8 +1615,6 @@ mod linked {
             outcome,
             SubSessionOutcome::Finished(String::from("unsure on work"))
         );
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1668,8 +1632,6 @@ mod linked {
 
         assert!(b.runner.handoff.running().is_empty(), "the job is open");
         b.runner.handoff.quit();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1689,8 +1651,6 @@ mod linked {
             a.fleet.place(Some(WORK)) == Place::There(b.linked.own.clone())
         })
         .await;
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1719,8 +1679,6 @@ mod linked {
         })
         .await
         .expect("the PC taken away is no place for a job");
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     async fn runs_there(name: &str, runner: Arc<dyn SubSessionRunner>, folder: bool) -> (Pc, Pc) {
@@ -1746,7 +1704,6 @@ mod linked {
         for pc in pcs {
             pc.runner.handoff.quit();
             pc.runner.handoff.stop_all();
-            let _ = std::fs::remove_dir_all(&pc.folder);
         }
     }
 
@@ -1878,8 +1835,6 @@ mod linked {
         .await;
         a.runner.handoff.quit();
         a.runner.handoff.stop_all();
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1921,8 +1876,6 @@ mod linked {
         );
         assert!(!dropped.load(Ordering::SeqCst), "the runner never started");
         assert_eq!(b.runner.handoff.waits(&a.linked.own, 11), Some(false));
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1944,13 +1897,11 @@ mod linked {
             a.runner.handoff.stop("job-gone").await,
             Err(NoJob::Unreachable)
         );
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
     async fn stopping_a_job_no_linked_pc_runs_never_says_it_stops() {
-        let (a, b) = pair("ghost-a", "ghost-b").await;
+        let (a, _b) = pair("ghost-a", "ghost-b").await;
         let handoff = &a.runner.handoff;
         assert_eq!(handoff.stop("never-was").await, Err(NoJob::Unknown));
 
@@ -1960,8 +1911,6 @@ mod linked {
             ..Default::default()
         });
         assert_eq!(handoff.stop("job-off").await, Err(NoJob::Unreachable));
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -1980,8 +1929,6 @@ mod linked {
             a.runner.handoff.stop("job-mute").await,
             Err(NoJob::Unreachable)
         );
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 
     #[tokio::test]
@@ -2015,7 +1962,5 @@ mod linked {
             "{outcome:?}"
         );
         assert!(dropped.load(Ordering::SeqCst));
-        let _ = std::fs::remove_dir_all(&a.folder);
-        let _ = std::fs::remove_dir_all(&b.folder);
     }
 }

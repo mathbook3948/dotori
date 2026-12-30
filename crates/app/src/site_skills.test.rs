@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -19,7 +18,6 @@ use crate::episode::HELD_MOST_MS;
 use crate::episode::MOST_CALLS;
 use crate::home::Home;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
 const SHOP: &str = "https://shop.example";
 const T0: i64 = 10_000_000_000;
 const LATER: i64 = T0 + 60 * 60 * 1000;
@@ -66,7 +64,6 @@ impl Model for Scripted {
 }
 
 struct Setup {
-    root: PathBuf,
     store: PcStore,
     skills: Arc<Skills>,
     vault: Arc<Vault>,
@@ -74,13 +71,7 @@ struct Setup {
 
 impl Setup {
     fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!(
-            "dotori-skills-for-sites-{}-{n}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("a folder");
+        let root = dotori_testing::folder("skills-for-sites");
         Self {
             store: PcStore::new(&Home { root: root.clone() }),
             skills: Skills::new(
@@ -89,7 +80,6 @@ impl Setup {
                 root.join("skills.lock"),
             ),
             vault: Arc::new(Vault::without_keychain(&root)),
-            root,
         }
     }
 
@@ -154,12 +144,6 @@ impl Setup {
 
     fn unread(&self) -> usize {
         self.store.unread().expect("read").len()
-    }
-}
-
-impl Drop for Setup {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

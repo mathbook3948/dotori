@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -17,15 +16,12 @@ use crate::peer::hub::join;
 use crate::peer::now;
 
 struct Pc {
-    folder: PathBuf,
     config: HubConfig,
     store: SqliteStore,
 }
 
 fn pc(name: &str, listen: bool) -> Pc {
-    let folder = std::env::temp_dir().join(format!("dotori-copies-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = dotori_testing::folder(&format!("copies-{name}"));
     let config = HubConfig {
         identity: Identity::generate().expect("key"),
         device: name.to_owned(),
@@ -35,11 +31,7 @@ fn pc(name: &str, listen: bool) -> Pc {
         keep: Arc::new(KeptInMemory::default()),
     };
     let store = SqliteStore::new(folder.join("record"), name);
-    Pc {
-        folder,
-        config,
-        store,
-    }
+    Pc { config, store }
 }
 
 fn failed(detail: &str) -> Record {
@@ -167,10 +159,6 @@ async fn linked_pcs_catch_up_and_then_copy_each_new_record() {
     a.store.append(vec![failed("unsent")]).await.expect("a4");
     let unsent = time::timeout(Duration::from_millis(300), a_copies.stored_by(&pcs)).await;
     assert!(unsent.is_err(), "b does not hold the newest record");
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }
 
 #[tokio::test]
@@ -239,8 +227,4 @@ async fn what_one_pc_forgets_the_other_forgets_too_and_never_takes_back() {
     a_copies.made();
     time::sleep(Duration::from_millis(300)).await;
     until_holds(&b.store, &["kept"]).await;
-
-    for folder in [a.folder, b.folder] {
-        let _ = std::fs::remove_dir_all(folder);
-    }
 }

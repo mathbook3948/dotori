@@ -4,13 +4,7 @@ use super::super::tests::config;
 use super::super::tests::memory;
 use super::super::tests::record;
 use super::*;
-
-fn entity(kind: &str, name: &str) -> EntityName {
-    EntityName {
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-    }
-}
+use crate::tests::named;
 
 fn fact(text: &str, about: Vec<EntityName>) -> NewFact {
     NewFact {
@@ -35,14 +29,14 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
     let mail = memory
         .add_fact(fact(
             "회사 프린터는 3층에 있다",
-            vec![entity("thing", "회사 프린터")],
+            vec![named("thing", "회사 프린터")],
         ))
         .await
         .expect("added");
     memory
         .add_fact(fact(
             "누리상사에서 일한다",
-            vec![entity("organization", "누리상사")],
+            vec![named("organization", "누리상사")],
         ))
         .await
         .expect("added");
@@ -58,10 +52,10 @@ async fn a_fact_linked_again_keeps_its_links_and_takes_the_new_ones_once() {
             vec![Linked {
                 id: mail.clone(),
                 about: vec![
-                    entity("organization", "누리상사"),
-                    entity("thing", "회사 프린터"),
+                    named("organization", "누리상사"),
+                    named("thing", "회사 프린터"),
                 ],
-                mentions: vec![entity("thing", "3층")],
+                mentions: vec![named("thing", "3층")],
             }],
         )
         .await
@@ -105,7 +99,7 @@ async fn a_fact_erased_while_the_model_thinks_names_nothing_new() {
             read.into_iter().map(|old| old.fact.id).collect(),
             vec![Linked {
                 id: cat,
-                about: vec![entity("thing", "나비")],
+                about: vec![named("thing", "나비")],
                 mentions: Vec::new(),
             }],
         )

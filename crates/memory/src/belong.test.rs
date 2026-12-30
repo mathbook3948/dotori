@@ -8,13 +8,7 @@ use super::super::tests::memory;
 use super::super::tests::record;
 use super::super::tests::rows;
 use super::*;
-
-fn named(kind: &str, name: &str) -> EntityName {
-    EntityName {
-        kind: kind.to_owned(),
-        name: name.to_owned(),
-    }
-}
+use crate::tests::named;
 
 fn about(text: &str, about: &[EntityName]) -> NewFact {
     NewFact {

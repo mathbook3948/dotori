@@ -511,8 +511,7 @@ async fn a_server_started_through_a_wrapper_ends_with_its_connection() {
     let Some(python) = python() else {
         return;
     };
-    let beat = std::env::temp_dir().join(format!("dotori-relay-beat-{}", std::process::id()));
-    let _ = std::fs::remove_file(&beat);
+    let beat = dotori_testing::place("relay-beat");
     let mut set = RelaySet::default();
     let failed = set
         .connect(vec![RelayConfig {
@@ -543,7 +542,6 @@ async fn a_server_started_through_a_wrapper_ends_with_its_connection() {
         after,
         "the server behind the wrapper went on running"
     );
-    let _ = std::fs::remove_file(&beat);
 }
 
 #[tokio::test]
@@ -572,7 +570,7 @@ async fn a_changed_command_server_stops_before_its_replacement_starts() {
     let Some(python) = python() else {
         return;
     };
-    let lock = std::env::temp_dir().join(format!("dotori-relay-lock-{}", std::process::id()));
+    let lock = dotori_testing::place("relay-lock");
     let lock = lock.to_str().expect("a path").to_owned();
     let mut set = RelaySet::default();
     assert!(
@@ -588,7 +586,6 @@ async fn a_changed_command_server_stops_before_its_replacement_starts() {
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_ne!(process_of(&set, "one__who").await, first);
-    let _ = std::fs::remove_file(&lock);
 }
 
 #[tokio::test]
@@ -1744,8 +1741,7 @@ async fn a_server_that_was_down_is_connected_by_a_retry_and_one_that_needs_a_cha
     let Some(python) = python() else {
         return;
     };
-    let ready = std::env::temp_dir().join(format!("dotori-relay-up-{}", std::process::id()));
-    let _ = std::fs::remove_file(&ready);
+    let ready = dotori_testing::place("relay-up");
     let waiting = format!(
         "import os, sys\nif not os.path.exists({:?}):\n    sys.exit(3)\n{WHO}",
         ready.display().to_string()
@@ -1781,7 +1777,6 @@ async fn a_server_that_was_down_is_connected_by_a_retry_and_one_that_needs_a_cha
         ),
         "{states:?}"
     );
-    let _ = std::fs::remove_file(&ready);
 }
 
 #[test]
