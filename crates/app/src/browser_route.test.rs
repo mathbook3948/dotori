@@ -694,6 +694,28 @@ mod linked {
         );
         assert!(pick(&run("4"), json!({ "pc": "nobody" })).is_err());
 
+        let server = |port: u16| json!({ "url": format!("http://localhost:{port}/") });
+        sites
+            .keep_sites_of(&b.own, &[visited("localhost", 9, Some(9))])
+            .expect("kept");
+        assert_eq!(
+            pick(&run("6"), server(3000)),
+            Ok(a.own.clone()),
+            "a run means the PC it is on"
+        );
+        let unsaid = pick(&Tab::Main, server(3000)).expect_err("which PC is not said");
+        assert!(
+            unsaid.contains("sites-a") && unsaid.contains("sites-b"),
+            "{unsaid}"
+        );
+        let said = json!({ "url": "http://127.0.0.1:3000/", "pc": "sites-b" });
+        assert_eq!(pick(&Tab::Main, said), Ok(b.own.clone()));
+        assert_eq!(
+            pick(&Tab::Main, server(3000)),
+            Ok(b.own.clone()),
+            "the PC named for it stays"
+        );
+
         sites
             .keep_sites_of(&b.own, &[visited("kept.example", 2, Some(2))])
             .expect("kept");

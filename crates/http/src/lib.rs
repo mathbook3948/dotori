@@ -10,6 +10,7 @@ use reqwest::redirect::Policy;
 
 pub use address::WebAddress;
 pub use address::WebPage;
+pub use address::on_this_machine;
 
 /// A client for requests that may carry a credential. A redirect comes back as the answer
 /// instead of being followed.

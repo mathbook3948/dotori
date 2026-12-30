@@ -23,7 +23,6 @@ use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
-use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -173,16 +172,7 @@ impl PcTools {
             && let Some(linked) = self.linked.get()
             && !linked.hub.approved().is_empty()
         {
-            return Err(Told::happened(
-                "Nothing was done, because the owner has more than one PC and the call does not \
-                 say which one it is for.",
-            )
-            .next(format!(
-                "Name in `pc` the PC that has what the owner is talking about, most often the one \
-                 they typed on or the one this conversation already worked on. The PCs are {}.",
-                places::listed(linked)
-            ))
-            .into());
+            return Err(places::unsaid(linked).into());
         }
         self.place(call).map_err(ToolError::new)
     }

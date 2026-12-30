@@ -22,7 +22,17 @@ use super::tabs::Tabs;
 use super::tabs::Window;
 use crate::cdp::Cdp;
 use crate::intranet;
+use crate::intranet::OwnerNamed;
 use crate::screen::Screen;
+
+/// Fails unless a session may open `url` itself: a server on this PC, or where [`intranet::place`]
+/// lets it.
+pub(super) async fn may_open(url: &Url, named: Option<&Arc<dyn OwnerNamed>>) -> Result<(), String> {
+    if matches!(url.scheme(), "http" | "https") && dotori_http::on_this_machine(url) {
+        return Ok(());
+    }
+    intranet::place(url, named).await.map(drop)
+}
 
 /// One page of the browser, for the tools and for scripts.
 pub(crate) struct Page<'a> {
@@ -200,6 +210,9 @@ impl Page<'_> {
     }
 
     pub(crate) async fn go(&self, url: &str) -> Result<(), String> {
+        if let Ok(url) = Url::parse(url) {
+            self.tab.opens(&url);
+        }
         let reply = self.send("Page.navigate", json!({ "url": url })).await?;
         if let Some(error) = reply.get("errorText").and_then(Value::as_str) {
             return Err(format!("could not open {url}: {error}"));
@@ -254,9 +267,7 @@ impl Page<'_> {
 
     /// Fails unless a page may open at `url`.
     pub(crate) async fn may_open(&self, url: &Url) -> Result<(), String> {
-        intranet::place(url, self.running.named.as_ref())
-            .await
-            .map(drop)
+        may_open(url, self.running.named.as_ref()).await
     }
 
     pub(crate) async fn guard(&self) -> Result<(), String> {
@@ -266,7 +277,7 @@ impl Page<'_> {
             return Ok(());
         }
         let refused = match Url::parse(at) {
-            Ok(url) => super::events::openable(&url).err(),
+            Ok(url) => super::events::openable(self.tab, &url).err(),
             Err(error) => Some(error.to_string()),
         };
         let Some(refused) = refused else {

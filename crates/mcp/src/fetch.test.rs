@@ -40,6 +40,17 @@ fn only_public_addresses_are_public() {
     }
 }
 
+#[tokio::test]
+async fn a_server_on_a_pc_is_left_to_the_browser() {
+    let refused = WebFetch::new()
+        .expect("made")
+        .with_browser()
+        .fetch(json!({ "url": "http://localhost:3000/" }))
+        .await
+        .expect_err("refused");
+    assert!(refused.contains(RUN), "{refused}");
+}
+
 #[test]
 fn only_http_to_hosts_not_written_as_private_is_allowed() {
     let url = |text: &str| Url::parse(text).expect("a URL");

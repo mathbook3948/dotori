@@ -66,3 +66,30 @@ fn a_search_is_free_and_nothing_else_there_is() {
     assert!(!seen.frees("https://www.google.com/url?q=https://evil.example"));
     assert!(!seen.frees("https://www.google.com.evil.example/search?q=weather"));
 }
+
+#[test]
+fn a_server_on_the_pc_is_free_by_the_port_the_owner_wrote_and_by_no_page() {
+    for wrote in [
+        "http://localhost:3000/a 열어줘",
+        "localhost:3000이 안 떠",
+        "(127.0.0.1:3000)",
+        "`localhost:3000`, 확인해.",
+        "[::1]:3000",
+    ] {
+        let mut seen = Seen::default();
+        seen.owner_wrote(wrote);
+        assert!(seen.frees("http://localhost:3000/b?c=d"), "{wrote}");
+        assert!(!seen.frees("http://localhost:3001/"), "{wrote}");
+        assert!(!seen.frees("http://localhost/"), "{wrote}");
+    }
+    let mut portless = Seen::default();
+    portless.owner_wrote("localhost 열어줘");
+    assert!(portless.frees("http://localhost/"));
+    assert!(!seen("http://localhost:3000/").frees("http://localhost:3000/"));
+
+    let mut later = Seen::default();
+    let mut before = Seen::default();
+    before.owner_wrote("localhost:3000");
+    later.also(before);
+    assert!(later.frees("http://localhost:3000/"));
+}

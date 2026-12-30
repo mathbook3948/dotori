@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use reqwest::Url;
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::sync::watch;
@@ -127,6 +128,7 @@ pub(crate) struct OpenTab {
     pub(super) dialogs_seen: AtomicU64,
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
+    servers: std::sync::Mutex<HashSet<u16>>,
 }
 
 impl OpenTab {
@@ -145,7 +147,28 @@ impl OpenTab {
             dialogs_seen: AtomicU64::new(0),
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
+            servers: std::sync::Mutex::default(),
         }
+    }
+
+    /// The session itself opens `url`. A server on this PC stays open to the page and to what it
+    /// leads to until the session opens another address; no page opens one on its own.
+    pub(super) fn opens(&self, url: &Url) {
+        self.servers.lock().expect("unpoisoned").clear();
+        self.led_to(url);
+    }
+
+    /// A page of an opened server on this PC redirected to `url`.
+    pub(super) fn led_to(&self, url: &Url) {
+        if let Some(port) = server_port(url) {
+            self.servers.lock().expect("unpoisoned").insert(port);
+        }
+    }
+
+    /// Whether `url` is on a server on this PC that is open to this tab.
+    pub(super) fn serves(&self, url: &Url) -> bool {
+        server_port(url)
+            .is_some_and(|port| self.servers.lock().expect("unpoisoned").contains(&port))
     }
 
     /// Keeps `dialog` for the next tool result, dropping the oldest past [`MOST_DIALOGS`].
@@ -316,6 +339,11 @@ impl OpenTab {
             && self.used.lock().expect("unpoisoned").elapsed() > TAB_IDLE
             && self.acting.try_lock().is_ok()
     }
+}
+
+fn server_port(url: &Url) -> Option<u16> {
+    let served = matches!(url.scheme(), "http" | "https") && dotori_http::on_this_machine(url);
+    served.then(|| url.port_or_known_default()).flatten()
 }
 
 #[derive(Default)]

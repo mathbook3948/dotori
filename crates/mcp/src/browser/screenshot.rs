@@ -151,14 +151,7 @@ impl Source {
 }
 
 fn on_this_pc(url: &Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    matches!(url.scheme(), "http" | "https")
-        && (bare == "localhost"
-            || bare.ends_with(".localhost")
-            || bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+    matches!(url.scheme(), "http" | "https") && dotori_http::on_this_machine(url)
 }
 
 fn file_in_reach(url: &Url) -> Result<(), String> {

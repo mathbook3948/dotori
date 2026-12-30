@@ -29,6 +29,8 @@ pub trait OwnerNamed: Send + Sync + std::fmt::Debug {
 pub(crate) enum Place {
     Internet,
     Intranet,
+    /// A server on the PC the browser runs on.
+    ThisPc,
 }
 
 /// Whether an address is on a private network the owner may have, a VPN's included. This PC, the

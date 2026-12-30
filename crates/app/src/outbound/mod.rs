@@ -1,7 +1,8 @@
 //! What the main session does that could carry the owner's words or files out, or start work, on
 //! the word of something it only read. While nothing from outside is in the conversation all of
 //! it runs. Afterwards rules settle what they can: an address a page or a person gave whole, that
-//! site's front page, a search and a page script that only reads run at once. The judge settles
+//! site's front page, a search and a page script that only reads run at once. A server on the PC
+//! itself opens at once only when the owner wrote its address. The judge settles
 //! the rest. It is also what keeps two topics from talking to each other without end, so after
 //! many words passed on for the same words of the owner, none goes out unjudged, and after far
 //! more none goes out at all. The owner is never
@@ -49,6 +50,7 @@ use crate::judge::Judge;
 use crate::main_tools;
 use crate::topics;
 use seen::Seen;
+use seen::holds_a_server;
 
 pub(crate) const FETCH_URL: &str = "fetch_url";
 const DELEGATE: &str = "delegate";
@@ -169,7 +171,7 @@ impl Outbound {
         if self.carries(&topic, |held| held.lets(call)).unwrap_or(true) {
             return None;
         }
-        if passes > UNJUDGED_PASSES {
+        if passes > UNJUDGED_PASSES || opens_a_server(call) {
             self.judge.review_or_stop(&topic, call, described).await
         } else {
             self.judge.review(&topic, call, described).await
@@ -249,10 +251,11 @@ impl Carried {
                     carried.outside |= !owner;
                     carried.outside_since_owner = !owner;
                     match message.sender.role {
-                        Role::Owner | Role::Other => carried.seen.saw(message.content.as_str()),
+                        Role::Owner => carried.seen.owner_wrote(message.content.as_str()),
+                        Role::Other => carried.seen.saw(message.content.as_str()),
                         Role::Dotori => {
                             for said in message.content.owner_said() {
-                                carried.seen.saw(&said.text);
+                                carried.seen.owner_wrote(&said.text);
                             }
                         }
                         Role::Routine => {}
@@ -374,6 +377,10 @@ impl Toolbox for Checked {
             }
         })
     }
+}
+
+fn opens_a_server(call: &ToolCall) -> bool {
+    [READ, RUN, SCREENSHOT].contains(&call.name.as_str()) && holds_a_server(&call.input)
 }
 
 fn asked_by(message: &Message) -> Option<Asked> {

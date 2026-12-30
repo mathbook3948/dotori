@@ -1,5 +1,7 @@
 //! Which of the owner's PCs a name the model gives in `pc` means.
 
+use dotori_core::tool::Told;
+
 use crate::main_session::Linked;
 
 /// A PC a call works on: this one, or the linked PC with this key.
@@ -94,6 +96,19 @@ pub(crate) fn others(linked: &Linked) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// What a call that must say which PC it is for hears when it does not.
+pub(crate) fn unsaid(linked: &Linked) -> Told {
+    Told::happened(
+        "Nothing was done, because the owner has more than one PC and the call does not say which \
+         one it is for.",
+    )
+    .next(format!(
+        "Name in `pc` the PC that has what the owner is talking about, most often the one they \
+         typed on or the one this conversation already worked on. The PCs are {}.",
+        listed(linked)
+    ))
 }
 
 /// Every PC of the owner's by name, sorted, with those not reached now marked.

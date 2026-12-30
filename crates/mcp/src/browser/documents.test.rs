@@ -167,7 +167,7 @@ fn a_finished_request_leaves_room_and_its_late_word_is_ignored() {
 
 fn inside(documents: &mut Documents, network: &str, plain: Option<&str>) -> Option<Verdict> {
     documents.sent(network, plain);
-    documents.let_inside(network);
+    documents.let_out(network, Place::Intranet);
     documents.reached(network, Some("Local"));
     answered(documents, network, "job")
 }
@@ -182,7 +182,7 @@ fn a_document_from_the_owners_network_comes_in_only_for_a_request_let_out_there(
 
     for space in ["Loopback", "Private"] {
         documents.sent("other", None);
-        documents.let_inside("other");
+        documents.let_out("other", Place::Intranet);
         documents.reached("other", Some(space));
         assert_eq!(
             answered(&mut documents, "other", "job"),
@@ -192,7 +192,7 @@ fn a_document_from_the_owners_network_comes_in_only_for_a_request_let_out_there(
     }
 
     documents.sent("again", None);
-    documents.let_inside("again");
+    documents.let_out("again", Place::Intranet);
     documents.sent("again", None);
     documents.reached("again", Some("Local"));
     assert_eq!(
@@ -206,16 +206,37 @@ fn a_document_from_the_owners_network_comes_in_only_for_a_request_let_out_there(
 fn only_a_redirect_from_an_inside_page_leads_on() {
     let mut documents = Documents::new(false);
     inside(&mut documents, "page", None);
-    assert!(documents.sent("page", None).led);
-    assert!(!documents.sent("page", None).led, "one step at a time");
+    assert_eq!(documents.sent("page", None).led, Some(Place::Intranet));
+    assert_eq!(documents.sent("page", None).led, None, "one step at a time");
 
     documents.reached("page", Some("Public"));
     answered(&mut documents, "page", "job");
-    assert!(!documents.sent("page", None).led);
+    assert_eq!(documents.sent("page", None).led, None);
 
     inside(&mut documents, "done", None);
     documents.ended("done");
-    assert!(!documents.sent("done", None).led);
+    assert_eq!(documents.sent("done", None).led, None);
+}
+
+#[test]
+fn a_document_from_this_pc_comes_in_only_for_a_request_let_out_there_and_leads_on() {
+    let mut documents = Documents::new(false);
+    documents.sent("server", None);
+    documents.let_out("server", Place::ThisPc);
+    documents.reached("server", Some("Loopback"));
+    assert_eq!(
+        answered(&mut documents, "server", "job"),
+        Some(Verdict::Let(pause("job")))
+    );
+    assert_eq!(documents.sent("server", None).led, Some(Place::ThisPc));
+
+    documents.sent("network", None);
+    documents.let_out("network", Place::ThisPc);
+    documents.reached("network", Some("Local"));
+    assert_eq!(
+        answered(&mut documents, "network", "job"),
+        Some(Verdict::Refuse(pause("job")))
+    );
 }
 
 #[test]

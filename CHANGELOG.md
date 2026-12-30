@@ -7,6 +7,7 @@
 - Each of your PCs now has a browser of its own, with the logins you made there. dotori opens a site on the PC that is logged in to it, or on the PC you name, so a site that only opens from your work PC works. The PC that had the browser keeps its logins, and the copies on your other PCs are cleared.
 - PCs on 0.1.15 to 0.1.17 stay linked. While one of them has the browser, dotori goes on using it for every site no updated PC knows, so update every PC to use the browser of each.
 - dotori opens a site inside your own network, such as a company wiki or a router at 192.168.0.1, once you gave it the address yourself. An inside address that only a web page or someone else gave still stays closed.
+- dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
 - Login cards and vault logins work on sites that have no https, such as a router or an admin page. The card and the vault show their address with `http://`, and an account goes only into the exact address it was saved on: one saved on https is never filled in over http.
 - When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
 - A channel that hands work to a coding agent says so once, instead of saying it again in other words.

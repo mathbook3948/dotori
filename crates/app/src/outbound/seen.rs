@@ -1,8 +1,11 @@
 //! Which addresses carry nothing of the assistant's own: one it saw whole, the front page of a
-//! site it saw named, and a search at a well known search engine, which only that engine reads.
+//! site it saw named, and a search at a well known search engine, which only that engine reads. An
+//! address on the PC itself carries nothing out, but a page could steer the assistant into a server
+//! there with one, so it is free only on a port the owner wrote.
 
 use std::collections::HashSet;
 
+use dotori_http::on_this_machine;
 use dotori_mcp::fetch::Url;
 
 const SEARCHES: [(&str, &str); 4] = [
@@ -17,6 +20,7 @@ pub(super) struct Seen {
     whole: HashSet<String>,
     hosts: HashSet<String>,
     written: String,
+    ports: HashSet<u16>,
 }
 
 impl Seen {
@@ -25,6 +29,13 @@ impl Seen {
     pub(super) fn wrote(&mut self, text: &str) {
         self.written.push('\n');
         self.written.push_str(&told_back(text));
+    }
+
+    /// Takes the addresses in `text`, which the owner wrote, and the servers on a PC in it, such as
+    /// `localhost:3000`.
+    pub(super) fn owner_wrote(&mut self, text: &str) {
+        self.saw(text);
+        self.ports.extend(servers(text));
     }
 
     /// Takes the addresses in `text`, which someone other than the assistant wrote.
@@ -50,6 +61,7 @@ impl Seen {
     pub(super) fn also(&mut self, before: Self) {
         self.whole.extend(before.whole);
         self.hosts.extend(before.hosts);
+        self.ports.extend(before.ports);
     }
 
     fn is_written(&self, address: &str) -> bool {
@@ -64,6 +76,11 @@ impl Seen {
         let Some(url) = web(address.trim()) else {
             return false;
         };
+        if on_this_machine(&url) {
+            return url
+                .port_or_known_default()
+                .is_some_and(|port| self.ports.contains(&port));
+        }
         self.whole.contains(url.as_str()) || self.front(&url) || searches(&url)
     }
 
@@ -74,6 +91,25 @@ impl Seen {
             && url.fragment().is_none()
             && url.host_str().is_some_and(|host| self.hosts.contains(host))
     }
+}
+
+/// Whether `text`, an address or a page script, writes out an address on the PC itself.
+pub(super) fn holds_a_server(text: &str) -> bool {
+    servers(text).next().is_some()
+}
+
+fn servers(text: &str) -> impl Iterator<Item = u16> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || ".:/[]-_@".contains(c)))
+        .filter_map(|word| {
+            let word = word.trim_end_matches(['.', ':']);
+            let whole = if word.contains("://") {
+                Url::parse(word)
+            } else {
+                Url::parse(&format!("http://{word}"))
+            };
+            let url = whole.ok().filter(on_this_machine)?;
+            url.port_or_known_default()
+        })
 }
 
 fn told_back(text: &str) -> String {
