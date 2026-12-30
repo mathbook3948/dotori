@@ -1086,6 +1086,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
                 at: 3,
                 finished: true,
                 stopped: false,
+                limit: None,
             }),
             ran: None,
         }))
@@ -6099,6 +6100,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                     at: 200,
                     finished: true,
                     stopped: false,
+                    limit: None,
                 }),
                 ran: None,
             },
@@ -6274,6 +6276,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
                     at: 180,
                     finished: false,
                     stopped: true,
+                    limit: None,
                 }),
                 ran: None,
             },

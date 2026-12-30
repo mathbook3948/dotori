@@ -493,6 +493,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                     at: 70_000,
                     finished: true,
                     stopped: false,
+                    limit: None,
                 }),
                 ran: None,
             },
@@ -513,6 +514,7 @@ fn a_handed_job_shows_where_it_was_handed_with_how_it_ended() {
                     at: 80_000,
                     finished: false,
                     stopped: false,
+                    limit: None,
                 }),
                 ran: None,
             },
@@ -613,6 +615,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 at: 40_000,
                 finished: true,
                 stopped: false,
+                limit: None,
             }),
             ran: None,
         }]
@@ -649,6 +652,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 at: 20_000,
                 finished: true,
                 stopped: false,
+                limit: None,
             }),
             ran: None,
         }]
@@ -672,6 +676,7 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
                 at: 25_000,
                 finished: false,
                 stopped: true,
+                limit: None,
             }),
             ran: None,
         }]

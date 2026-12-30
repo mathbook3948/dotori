@@ -62,6 +62,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_link::window::JobLimit;
 use dotori_link::window::JobNow;
 use dotori_link::window::JobRan;
 use serde::Deserialize;
@@ -1584,6 +1585,9 @@ pub(crate) fn message(
     if matches!(outcome, SubSessionOutcome::Stopped(_)) {
         message["stopped"] = json!(true);
     }
+    if let Some(limit) = JobLimit::of(outcome) {
+        message["limit"] = json!(limit);
+    }
     message["text"] = json!(outcome.text());
     if let Some(session) = session {
         message["returned_session"] = json!(session);
@@ -1610,7 +1614,10 @@ pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionReply)
     } else if message.get("stopped").and_then(Value::as_bool) == Some(true) {
         SubSessionOutcome::Stopped(said)
     } else {
-        SubSessionOutcome::Failed(said)
+        let limit = message
+            .get("limit")
+            .and_then(|limit| JobLimit::deserialize(limit).ok());
+        JobLimit::ended(limit, said)
     };
     let session = message
         .get("returned_session")

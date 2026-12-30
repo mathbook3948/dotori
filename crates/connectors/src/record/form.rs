@@ -29,6 +29,7 @@ use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::JobLimit;
 use dotori_link::window::JobRan;
 use serde::Deserialize;
 use serde::Serialize;
@@ -78,6 +79,8 @@ enum EntryForm {
         session: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stopped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<JobLimit>,
         #[serde(default, skip_serializing_if = "ResultFilesForm::is_empty")]
         files: ResultFilesForm,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -409,12 +412,13 @@ fn entry_form(entry: &Entry) -> EntryForm {
             spec: spec_form(spec),
             result: match outcome {
                 SubSessionOutcome::Finished(text) => OutcomeForm::Ok(text.clone()),
-                SubSessionOutcome::Failed(text) | SubSessionOutcome::Stopped(text) => {
-                    OutcomeForm::Failed(text.clone())
-                }
+                SubSessionOutcome::Failed(text)
+                | SubSessionOutcome::Stopped(text)
+                | SubSessionOutcome::Limited { why: text, .. } => OutcomeForm::Failed(text.clone()),
             },
             session: session.clone(),
             stopped: matches!(outcome, SubSessionOutcome::Stopped(_)),
+            limit: JobLimit::of(outcome),
             files: ResultFilesForm::of(files),
             ran: ran.as_ref().map(JobRan::of),
         },
@@ -709,6 +713,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             result,
             session,
             stopped,
+            limit,
             files,
             ran,
         } => Entry::SubSessionReturned {
@@ -716,7 +721,7 @@ fn entry(form: EntryForm) -> Result<Entry, String> {
             outcome: match result {
                 OutcomeForm::Ok(text) => SubSessionOutcome::Finished(text),
                 OutcomeForm::Failed(text) if stopped => SubSessionOutcome::Stopped(text),
-                OutcomeForm::Failed(text) => SubSessionOutcome::Failed(text),
+                OutcomeForm::Failed(text) => JobLimit::ended(limit, text),
             },
             session,
             files: files.into_files(),

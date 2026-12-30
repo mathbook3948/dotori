@@ -148,6 +148,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.topic_instructions", (chat.topic_instructions)("work")),
         ("chat.job_handed", (chat.job_handed)("Dotori")),
         ("chat.job_count", (chat.job_count)(3)),
+        ("chat.job_limited_today", (chat.job_limited_today)("5:00")),
+        (
+            "chat.job_limited_tomorrow",
+            (chat.job_limited_tomorrow)("3:00"),
+        ),
+        ("chat.job_limited_on", (chat.job_limited_on)("12/9", "3:00")),
         ("chat.cut_note", (chat.cut_note)(700)),
         (
             "chat.decided_by",

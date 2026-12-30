@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Line } from "../link/link";
 import { wordsFor } from "../words";
-import { dayName, daysOf } from "./days";
+import { dayName, daysOf, limitSaid } from "./days";
 
 const ko = wordsFor("ko");
 const en = wordsFor("en");
@@ -45,4 +45,24 @@ test("only the first line of each day carries the day", () => {
     ["a", ko.yesterday],
     ["c", ko.today],
   ]);
+});
+
+test("a usage limit says when it lifts by the day and the clock, until it did", () => {
+  const now = NOW.getTime();
+  const said = (at: Date | null, words = ko) =>
+    limitSaid(at === null ? null : at.getTime(), now, words);
+  expect(said(null)).toBe(ko.jobLimited);
+  expect(said(NOW)).toBe(ko.jobLimited);
+  expect(said(new Date(2026, 11, 19, 17, 5))).toBe(
+    "사용 한도에 걸렸어요. 오후 5:05에 풀려요.",
+  );
+  expect(said(new Date(2026, 11, 20, 0, 30))).toBe(
+    "사용 한도에 걸렸어요. 내일 오전 12:30에 풀려요.",
+  );
+  expect(said(new Date(2027, 0, 2, 12, 0))).toBe(
+    "사용 한도에 걸렸어요. 1월 2일 오후 12:00에 풀려요.",
+  );
+  expect(said(new Date(2027, 0, 2, 9, 0), en)).toBe(
+    "Hit the usage limit. It resets on January 2 at 9:00 AM.",
+  );
 });

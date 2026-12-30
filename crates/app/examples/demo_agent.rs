@@ -2,7 +2,8 @@
 //! to it shows its steps in the real windows without a real agent or model. It speaks Claude
 //! Code's stream-json on its standard input and output: for each message it reads, it calls a
 //! few made-up tools a couple of seconds apart, leaves a picture and a document in the folder
-//! `--add-dir` names, and then gives a made-up result. It never runs what its tools name. Usage: as the provider's command, `<target>/debug/examples/demo_agent`.
+//! `--add-dir` names, and then gives a made-up result. It never runs what its tools name. With `DEMO_LIMIT` set,
+//! it runs out of usage for two hours instead, after its first steps. Usage: as the provider's command, `<target>/debug/examples/demo_agent`.
 
 use std::io::BufRead;
 use std::io::Write;
@@ -26,6 +27,30 @@ fn tool(name: &str, input: Value) -> Value {
         "type": "assistant",
         "message": { "content": [{ "type": "tool_use", "id": name, "name": name, "input": input }] },
     })
+}
+
+fn out_of_usage() -> [Value; 2] {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    [
+        json!({
+            "type": "rate_limit_event",
+            "rate_limit_info": {
+                "status": "rejected",
+                "resetsAt": now + 2 * 60 * 60,
+                "rateLimitType": "five_hour",
+                "isUsingOverage": false,
+            },
+        }),
+        json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "api_error_status": 429,
+            "result": "You've hit your 5-hour limit",
+        }),
+    ]
 }
 
 fn main() {
@@ -60,11 +85,18 @@ fn main() {
                 json!({ "file_path": "/tmp/날씨.md", "content": "" }),
             ),
         ];
-        for step in steps {
+        let limited = std::env::var_os("DEMO_LIMIT").is_some();
+        for step in steps.iter().take(if limited { 3 } else { steps.len() }) {
             std::thread::sleep(PAUSE);
-            said(&mut out, &step);
+            said(&mut out, step);
         }
         std::thread::sleep(PAUSE);
+        if limited {
+            for message in out_of_usage() {
+                said(&mut out, &message);
+            }
+            continue;
+        }
         for folder in std::env::args().filter_map(|argument| {
             argument
                 .strip_prefix("--add-dir=")

@@ -2,6 +2,7 @@
 //! and a window on another device over the Noise wire.
 
 use dotori_core::sub_session::Ran;
+use dotori_core::sub_session::SubSessionOutcome;
 use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
@@ -934,14 +935,41 @@ pub struct RanOutput {
     pub text: String,
 }
 
-/// How a job dotori handed to a sub-session ended: when, whether it finished, and whether it was
-/// stopped on request before it finished.
+/// How a job dotori handed to a sub-session ended: when, whether it finished, whether it was
+/// stopped on request before it finished, and the usage limit that ended it, if one did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobEnd {
     pub at: i64,
     pub finished: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<JobLimit>,
+}
+
+/// The usage limit of a coding agent that ended a job. `resets` is when the agent has usage
+/// again, in milliseconds since the Unix epoch, or `None` when it did not tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobLimit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets: Option<i64>,
+}
+
+impl JobLimit {
+    pub fn of(outcome: &SubSessionOutcome) -> Option<Self> {
+        match outcome {
+            SubSessionOutcome::Limited { resets, .. } => Some(Self { resets: *resets }),
+            _ => None,
+        }
+    }
+
+    /// The outcome of a job that did not finish for `why`, with `limit` if one ended it.
+    pub fn ended(limit: Option<Self>, why: String) -> SubSessionOutcome {
+        match limit {
+            Some(Self { resets }) => SubSessionOutcome::Limited { why, resets },
+            None => SubSessionOutcome::Failed(why),
+        }
+    }
 }
 
 /// Where a job ran and what ran it, for the owner to see on its card.

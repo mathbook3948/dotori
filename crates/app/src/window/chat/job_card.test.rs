@@ -21,6 +21,7 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
         at: 61_000,
         finished: true,
         stopped: false,
+        limit: None,
     };
     assert_eq!(Going::of(None, Some(end)), Going::Ended(None, end));
     let told = JobNow {
@@ -62,6 +63,7 @@ fn a_stopped_job_reads_muted_and_only_active_jobs_are_stoppable() {
             at: 2_000,
             finished: false,
             stopped: true,
+            limit: None,
         },
     );
     assert!(!stopped.stoppable());
@@ -74,9 +76,43 @@ fn a_stopped_job_reads_muted_and_only_active_jobs_are_stoppable() {
             at: 2_000,
             finished: false,
             stopped: false,
+            limit: None,
         },
     );
     assert!(!failed.stoppable());
     assert_eq!(failed.said(false), chat.job_failed);
     assert_eq!(failed.tone(&theme), theme.danger);
+}
+
+#[test]
+fn a_usage_limit_says_when_it_resets_until_it_did() {
+    let zone = TimeZone::UTC;
+    let chat = &words().chat;
+    let clock = words().routines.clock;
+    let now = 1_700_000_000_000;
+    let hour = 3_600_000;
+    let said = |resets| {
+        let end = JobEnd {
+            at: now,
+            finished: false,
+            stopped: false,
+            limit: Some(dotori_link::window::JobLimit { resets }),
+        };
+        ended(&end, now, &zone)
+    };
+    assert_eq!(said(None), chat.job_limited);
+    assert_eq!(said(Some(now)), chat.job_limited);
+    assert_eq!(
+        said(Some(now + hour)),
+        (chat.job_limited_today)(&clock(23, 13))
+    );
+    assert_eq!(
+        said(Some(now + 2 * hour)),
+        (chat.job_limited_tomorrow)(&clock(0, 13))
+    );
+    let day = (words().routines.short_day)(jiff::civil::date(2023, 11, 16));
+    assert_eq!(
+        said(Some(now + 48 * hour)),
+        (chat.job_limited_on)(&day, &clock(22, 13))
+    );
 }

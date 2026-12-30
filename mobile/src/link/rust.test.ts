@@ -1908,7 +1908,7 @@ test("a handed job reads as its card, and how it goes as its news", () => {
         { id: "4", at: 30, said: "Wrote notes.md" },
       ],
       count: 5,
-      ended: { at: 40, finished: true, stopped: false },
+      ended: { at: 40, finished: true, stopped: false, limit: null },
       ran: {
         pc: "work",
         agent: "claude-code",
@@ -1930,7 +1930,7 @@ test("a handed job reads as its card, and how it goes as its news", () => {
       started: 10,
       steps: [],
       count: 0,
-      ended: { at: 45, finished: false, stopped: true },
+      ended: { at: 45, finished: false, stopped: true, limit: null },
       ran: null,
     },
   });
@@ -2337,4 +2337,18 @@ test("a file is read by its place on the PC, a piece at a time", () => {
     path: "C:\\a\\b.png",
     at: 3,
   });
+});
+
+test("a usage limit that ended a job is read with its reset, or without one", () => {
+  const limitOf = (limit: string) => {
+    const event = heardEvent(
+      `{"kind":"job_now","now":{"id":"j1","started":10,"steps":[],"count":0,"ended":{"at":45,"finished":false${limit}}}}`,
+      "1",
+      read,
+    );
+    return event?.kind === "jobNow" ? event.now.ended?.limit : undefined;
+  };
+  expect(limitOf(',"limit":{"resets":90}')).toEqual({ resets: 90 });
+  expect(limitOf(',"limit":{}')).toEqual({ resets: null });
+  expect(limitOf("")).toBeNull();
 });

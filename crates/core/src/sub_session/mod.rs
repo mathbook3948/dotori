@@ -75,12 +75,22 @@ pub enum SubSessionOutcome {
     Failed(String),
     /// Ended on request before it finished.
     Stopped(String),
+    /// Ended because the agent's plan had no usage left, as the agent itself told apart from
+    /// other failures. `resets` is when it has some again, in milliseconds since the Unix epoch,
+    /// when the agent told that too.
+    Limited {
+        why: String,
+        resets: Option<i64>,
+    },
 }
 
 impl SubSessionOutcome {
     pub fn text(&self) -> &str {
         match self {
-            Self::Finished(text) | Self::Failed(text) | Self::Stopped(text) => text,
+            Self::Finished(text)
+            | Self::Failed(text)
+            | Self::Stopped(text)
+            | Self::Limited { why: text, .. } => text,
         }
     }
 }

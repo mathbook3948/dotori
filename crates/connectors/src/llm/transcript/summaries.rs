@@ -10,6 +10,7 @@ use super::markup::clip_to;
 use super::markup::element;
 use super::markup::tagged;
 use super::notes::note;
+use super::notes::resets;
 use super::notes::sub_session_result;
 use super::order;
 
@@ -78,11 +79,12 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
         }
         Entry::SubSessionReturned { spec, outcome, .. } => {
             let (status, text) = sub_session_result(outcome);
-            vec![tagged(
-                "sub_session",
-                &[("title", &spec.title), ("status", status)],
-                &clip(text),
-            )]
+            let resets = resets(outcome, zone);
+            let mut attributes = vec![("title", spec.title.as_str()), ("status", status)];
+            if let Some(resets) = &resets {
+                attributes.push(("resets", resets));
+            }
+            vec![tagged("sub_session", &attributes, &clip(text))]
         }
         Entry::Refused(Action::UseTool(call)) => {
             vec![tagged(

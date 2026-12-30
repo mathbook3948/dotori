@@ -203,3 +203,24 @@ async fn resuming_a_job_replaces_its_ended_state_on_the_same_card_id() {
     delegated.ended(&resumed, &SubSessionOutcome::Finished(String::from("done")));
     assert!(app.jobs_now()[0].ended.expect("second ended").finished);
 }
+
+#[test]
+fn a_job_ended_by_a_usage_limit_shows_when_it_resets() {
+    let outcome = SubSessionOutcome::Limited {
+        why: String::from("used up"),
+        resets: Some(9),
+    };
+    let shown = end(5, &outcome);
+    assert_eq!(shown.limit, Some(JobLimit { resets: Some(9) }));
+    assert!(!shown.finished && !shown.stopped);
+    let sent = serde_json::to_string(&shown).expect("JSON");
+    assert_eq!(
+        serde_json::from_str::<JobEnd>(&sent).expect("an end"),
+        shown
+    );
+
+    let old = r#"{"at":5,"finished":false}"#;
+    let plain = end(5, &SubSessionOutcome::Failed(String::new()));
+    assert_eq!(serde_json::to_string(&plain).expect("JSON"), old);
+    assert_eq!(serde_json::from_str::<JobEnd>(old).expect("an end"), plain);
+}

@@ -28,6 +28,7 @@ import {
   Job,
   JobRan,
   JobEnd,
+  JobLimit,
   JobNow,
   JobStep,
   KnownPc,
@@ -543,12 +544,21 @@ export function previewOf(preview: unknown): Preview | null {
     : null;
 }
 
+function limitOf(limit: unknown): JobLimit | null {
+  if (typeof limit !== "object" || limit === null) {
+    return null;
+  }
+  const resets = time(field(limit, "resets"));
+  return { resets: resets > 0 ? resets : null };
+}
+
 function endOf(ended: unknown): JobEnd | null {
   return typeof ended === "object" && ended !== null
     ? {
         at: time(field(ended, "at")),
         finished: field(ended, "finished") === true,
         stopped: field(ended, "stopped") === true,
+        limit: limitOf(field(ended, "limit")),
       }
     : null;
 }

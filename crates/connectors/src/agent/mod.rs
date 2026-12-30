@@ -273,9 +273,9 @@ pub(crate) struct Job<'a> {
 
 impl Job<'_> {
     /// Opens a session over `protocol` with the agent that reads `writer` and writes `reader`,
-    /// hands it the brief, and gives its answer. A session that finished or got stuck can be
-    /// resumed, so its id comes along when the agent gave one. What is said to the job meanwhile
-    /// comes from `inbox`, which also keeps the id for a run that is cut short.
+    /// hands it the brief, and gives its answer. A session that finished, got stuck or ran out of
+    /// usage can be resumed, so its id comes along when the agent gave one. What is said to the
+    /// job meanwhile comes from `inbox`, which also keeps the id for a run that is cut short.
     pub(crate) async fn run<R, W>(
         &self,
         protocol: Protocol,
@@ -292,7 +292,7 @@ impl Job<'_> {
         let mut session = match Session::open(protocol, &mut wire, &self.opening, self.asker).await
         {
             Ok(session) => session,
-            Err(ended) => return SubSessionOutcome::Failed(self.why(ended)).into(),
+            Err(ended) => return self.outcome(ended).into(),
         };
         wire.reached_through(inbox);
         if let Some(id) = session.id() {
@@ -312,23 +312,26 @@ impl Job<'_> {
                 ran: None,
             },
             Err(ended) => SubSessionReply {
-                session: matches!(ended, Ended::Stuck).then(id).flatten(),
-                outcome: SubSessionOutcome::Failed(self.why(ended)),
+                session: matches!(ended, Ended::Stuck | Ended::Limited { .. })
+                    .then(id)
+                    .flatten(),
+                outcome: self.outcome(ended),
                 files: ResultFiles::default(),
                 ran: None,
             },
         }
     }
 
-    fn why(&self, ended: Ended) -> String {
+    fn outcome(&self, ended: Ended) -> SubSessionOutcome {
         match ended {
-            Ended::Failed(why) => why,
-            Ended::Stuck => format!(
+            Ended::Failed(why) => SubSessionOutcome::Failed(why),
+            Ended::Limited { why, resets } => SubSessionOutcome::Limited { why, resets },
+            Ended::Stuck => SubSessionOutcome::Failed(format!(
                 "{} got stuck: it said nothing for {} minutes while no tool of its own ran, so \
                  dotori ended it. What it did until then stands",
                 self.opening.agent.program(),
                 self.silence.as_secs() / 60
-            ),
+            )),
         }
     }
 }

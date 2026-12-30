@@ -1918,3 +1918,33 @@ fn a_job_that_cannot_be_continued_never_reads_as_started() {
         outcome.text
     );
 }
+
+#[test]
+fn a_job_ended_by_a_usage_limit_tells_when_it_resets_in_the_owners_zone() {
+    let zone = TimeZone::fixed(jiff::tz::offset(9));
+    let ended = |resets| {
+        vec![Entry::SubSessionReturned {
+            spec: SubSessionSpec {
+                title: String::from("Check"),
+                ..SubSessionSpec::default()
+            },
+            outcome: SubSessionOutcome::Limited {
+                why: String::from("used up"),
+                resets,
+            },
+            session: None,
+            files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
+        }]
+    };
+
+    let known = "<sub_session title=\"Check\" status=\"usage_limit\" \
+                 resets=\"2023-11-15 Wed 07:23 +09:00\">\nused up\n</sub_session>";
+    let unknown = "<sub_session title=\"Check\" status=\"usage_limit\">\nused up\n</sub_session>";
+    for (resets, told) in [(Some(1_700_000_600_000), known), (None, unknown)] {
+        let entries = ended(resets);
+        assert_eq!(super::notes::note(&entries[0], &zone), told);
+        let input = summary_input(None, &entries, &zone, Room::DEFAULT);
+        assert!(input.contains(told), "{input}");
+    }
+}

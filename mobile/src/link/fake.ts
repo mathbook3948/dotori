@@ -38,6 +38,9 @@ import {
   SAMPLE_JOB_BRIEF,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
+  SAMPLE_JOB_LIMIT_ASK,
+  SAMPLE_JOB_LIMITED,
+  SAMPLE_LIMIT_MS,
   SAMPLE_JOB_STEP_MS,
   SAMPLE_JOB_RAN,
   SAMPLE_JOB_STEPS,
@@ -577,7 +580,7 @@ export function fakeLink(
     inChannel({ kind: "ask", ask: SAMPLE_CHANNEL_CARD });
   }
 
-  function handOff() {
+  function handOff(limited: boolean) {
     clearActiveJob();
     const id = "sample-job";
     const started = Date.now();
@@ -629,7 +632,12 @@ export function fakeLink(
           ended:
             ended === null
               ? null
-              : { at: ended, finished: true, stopped: false },
+              : {
+                  at: ended,
+                  finished: !limited,
+                  stopped: false,
+                  limit: limited ? { resets: ended + SAMPLE_LIMIT_MS } : null,
+                },
           ran: SAMPLE_JOB_RAN,
         },
       });
@@ -650,12 +658,8 @@ export function fakeLink(
       }
       activeJob = null;
       news(steps.length, started + end);
-      broadcast(
-        "assistant",
-        SAMPLE_JOB_BACK,
-        plainBlocks(SAMPLE_JOB_BACK),
-        null,
-      );
+      const back = limited ? SAMPLE_JOB_LIMITED : SAMPLE_JOB_BACK;
+      broadcast("assistant", back, plainBlocks(back), null);
     }, end);
     current.timers = [...stepTimers, endTimer];
   }
@@ -766,8 +770,8 @@ export function fakeLink(
           tell({ kind: "working", busy: false });
           return;
         }
-        if (text === SAMPLE_JOB_ASK) {
-          handOff();
+        if (text === SAMPLE_JOB_ASK || text === SAMPLE_JOB_LIMIT_ASK) {
+          handOff(text === SAMPLE_JOB_LIMIT_ASK);
           return;
         }
         if (text === SAMPLE_TRAFFIC_ASK) {

@@ -238,6 +238,26 @@ pub(crate) fn every_entry() -> Vec<Entry> {
             files: ResultFiles::default(),
             ran: None,
         },
+        Entry::SubSessionReturned {
+            spec: spec(),
+            outcome: SubSessionOutcome::Limited {
+                why: String::from("used up"),
+                resets: Some(1_700_000_600_000),
+            },
+            session: Some(String::from("sess-next")),
+            files: ResultFiles::default(),
+            ran: None,
+        },
+        Entry::SubSessionReturned {
+            spec: spec(),
+            outcome: SubSessionOutcome::Limited {
+                why: String::from("used up"),
+                resets: None,
+            },
+            session: None,
+            files: ResultFiles::default(),
+            ran: None,
+        },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),
             content: Content::parse("lost").expect("non-empty"),

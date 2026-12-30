@@ -165,6 +165,30 @@ pub(crate) fn moment(at: i64, zone: &TimeZone, today: Date) -> String {
         .unwrap_or_default()
 }
 
+/// The day of a time still to come, for a sentence that says when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Ahead {
+    Today,
+    Tomorrow,
+    /// Any later day, named as [`near_day`] does.
+    On(String),
+}
+
+/// The day and the time of `at`, seen from `now`, both in milliseconds since the Unix epoch.
+pub(crate) fn ahead(at: i64, now: i64, zone: &TimeZone) -> Option<(Ahead, String)> {
+    let at = local(at, zone)?;
+    let today = local(now, zone)?.date();
+    let day = at.date();
+    let ahead = if day == today {
+        Ahead::Today
+    } else if today.tomorrow().ok() == Some(day) {
+        Ahead::Tomorrow
+    } else {
+        Ahead::On(near_day(day, today))
+    };
+    Some((ahead, clock(&at)))
+}
+
 #[cfg(test)]
 #[path = "when.test.rs"]
 mod tests;

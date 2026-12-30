@@ -98,7 +98,7 @@ export function JobSheet({
         testID="job-sheet-list"
         style={styles.jobSheetList}
         contentContainerStyle={styles.jobSheetBody}
-        data={timeline(job, now)}
+        data={timeline(job, now, clock)}
         keyExtractor={(row) => row.id}
         ListHeaderComponent={
           <View>
