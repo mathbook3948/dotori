@@ -122,7 +122,7 @@ How to write
 - Turn relative times into dates against the time and weekday of the owner's message: write a date such as 2026-12-24, never next Friday.
 - `scope`: ",
     scope_meaning!(),
-    ". Only `life` facts are kept.
+    ". Only `life` facts are kept, and a `task` fact only when it `replaces` a known one.
 - `said`: `stated` when the owner stated or plainly confirmed the fact, `asked` when they only asked or wondered about it, and `unsure` when they guessed or were not sure. Only `stated` facts are kept.
 - `evidence`: the ids of the owner's other messages that state the fact too. Give a fact once, in the entry of the message that states it most fully.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
@@ -928,10 +928,12 @@ impl Found {
             .collect();
         if ends_too_many(ended.len(), known) {
             eprintln!(
-                "dotori: memory extraction would end {} of {known} facts at once, so it ends none",
+                "dotori: memory extraction would end {} of {known} facts at once, so it leaves that to tidying",
                 ended.len()
             );
-            found.retain(|found| found.replaces.is_none());
+            for found in &mut found {
+                found.replaces = None;
+            }
         }
         found
     }

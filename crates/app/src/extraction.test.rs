@@ -535,8 +535,8 @@ fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
 
     let found = decide(&answer, &batch_of_one(), &known, &[], &TimeZone::UTC).expect("read");
 
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].fact.text, "따로 된 사실");
+    assert_eq!(found.len(), 5, "what the owner said is never lost");
+    assert!(found.iter().all(|found| found.replaces.is_none()));
     let three = json!({ "facts": [
         { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
         { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
