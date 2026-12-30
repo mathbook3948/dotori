@@ -323,7 +323,11 @@ export type ChatStore = {
   readonly arrived: (id: string) => void;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => void;
-  readonly instructTopic: (id: string | null, instructions: string) => boolean;
+  readonly instructTopic: (
+    id: string | null,
+    before: string,
+    instructions: string,
+  ) => boolean;
   readonly arrangeTopics: (ids: readonly string[]) => void;
 };
 
@@ -1025,12 +1029,12 @@ export function chatStore(
       }
       link.removeTopic(id);
     },
-    instructTopic(id, instructions) {
+    instructTopic(id, before, instructions) {
       const written = instructions.trim();
       return (
         chat.instructs &&
         Array.from(written).length <= MAX_INSTRUCTIONS &&
-        link.instructTopic(id, written)
+        link.instructTopic(id, before, written)
       );
     },
     arrangeTopics(ids) {

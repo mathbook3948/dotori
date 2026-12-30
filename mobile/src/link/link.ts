@@ -804,7 +804,11 @@ export type Link = {
   readonly recall: (topic: string | null) => boolean;
   readonly addTopic: (name: string) => boolean;
   readonly removeTopic: (id: string) => boolean;
-  readonly instructTopic: (id: string | null, instructions: string) => boolean;
+  readonly instructTopic: (
+    id: string | null,
+    before: string,
+    instructions: string,
+  ) => boolean;
   readonly arrangeTopics: (ids: readonly string[]) => boolean;
   readonly close: () => void;
 };

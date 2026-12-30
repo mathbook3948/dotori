@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- Ask dotori to change the instructions of one channel, in that channel or from another, and it changes them for that channel alone. Without a channel it changes the ones that hold everywhere. If you have a channel's instructions open on your PC or phone meanwhile, saving keeps both changes.
 - dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
 - Dictate in the PC chat: press the microphone that stands in the send button's place while nothing is written, and your words appear as you speak. Press it again to stop, then send them yourself. Speech is heard on this PC, with a model of about 40 MB downloaded on first use.
+- Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
 
 ## 0.1.18

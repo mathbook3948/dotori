@@ -65,7 +65,7 @@ impl Folders {
     }
 
     fn arguments(&self, agent: CodingAgent) -> Vec<String> {
-        work_arguments(agent, "", Some(&address()), None, None, false, &self.out())
+        work_arguments(agent, Some(&address()), None, None, false, &self.out())
     }
 }
 

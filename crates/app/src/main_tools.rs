@@ -73,16 +73,19 @@ use dotori_mcp::routine::Web;
 
 pub(crate) const ADD_FACT: &str = "add_fact";
 pub(crate) const EDIT_INSTRUCTIONS: &str = "edit_instructions";
+/// The field of [`EDIT_INSTRUCTIONS`] that names the one topic whose instructions change.
+pub(crate) const TOPIC: &str = "topic";
 const WRITTEN_WAIT: Duration = Duration::from_secs(30);
 const LIST_ROUTINES: &str = "list_routines";
 const LIST_VAULT: &str = "list_vault";
-const OWN_TOOLS: [&str; 9] = [
+const OWN_TOOLS: [&str; 10] = [
     READ_MEMORY,
     EDIT_MEMORY,
     ADD_FACT,
     EDIT_INSTRUCTIONS,
     LIST_ROUTINES,
     LIST_VAULT,
+    routines::SAVE,
     routines::ADD,
     routines::EDIT,
     routines::REMOVE,
@@ -91,7 +94,7 @@ const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
 const SAYS_ONLY_ITS_OWN: [&str; 3] = [FORGET, STOP_JOB, SAY_TO_JOB];
 const JUDGED_AFTER_OUTSIDE: [&str; 2] = [ADD_FACT, EDIT_MEMORY];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
-const OWN_CONNECTOR_TOOLS: [&str; 5] = connector_changes::TOOLS;
+const OWN_CONNECTOR_TOOLS: [&str; 6] = connector_changes::TOOLS;
 const CHANGES: [&str; 11] = [
     EDIT_MEMORY,
     ADD_FACT,
@@ -151,6 +154,7 @@ struct TopicTurn {
     topic_hop: u8,
     owner_said: Vec<OwnerSaid>,
     files: Vec<Attachment>,
+    allowed: bool,
 }
 
 /// Whether the owner spoke last in each topic, as the main session's model last read it.
@@ -171,6 +175,7 @@ impl OwnerTurn {
                 topic_hop: 0,
                 owner_said: Vec::new(),
                 files: Vec::new(),
+                allowed: true,
             },
         );
         Self(Mutex::new(map))
@@ -209,6 +214,7 @@ impl OwnerTurn {
                     topic_hop: hop.unwrap_or(0),
                     owner_said: owner_said(conversation),
                     files: files(conversation),
+                    allowed: false,
                 },
             );
         }
@@ -228,6 +234,12 @@ impl OwnerTurn {
         self.held()
             .get(&current_topic())
             .map_or(0, |turn| turn.topic_hop)
+    }
+
+    fn allowed_already(&self) -> bool {
+        self.held()
+            .get(&current_topic())
+            .is_some_and(|turn| turn.allowed)
     }
 
     fn said(&self) -> Result<String, String> {
@@ -537,8 +549,8 @@ pub(crate) struct MainTools {
     pub(crate) topics: Option<Arc<TopicTools>>,
     /// The tools for a card the owner answers in words (`list_cards`, `answer_card`).
     pub(crate) cards: Option<Arc<CardAnswers>>,
-    /// The connector management tools (`list_connectors`, `read_connector`, `add_connector`,
-    /// `edit_connector`, `remove_connector`).
+    /// The connector management tools (`list_connectors`, `read_connector`,
+    /// `save_connector`, `remove_connector`).
     pub(crate) connectors: Option<Arc<ConnectorTools>>,
     pub(crate) shared: Arc<dyn Toolbox>,
 }
@@ -756,7 +768,8 @@ fn edit_instructions_description(language: Language) -> String {
     format!(
         "Changes the owner's instructions when the owner asks for a lasting change in how you \
          answer or work, such as which channel a kind of work goes to, or to drop something they \
-         told you to keep. Give the exact part to change as `from` and what it becomes as `to`. \
+         told you to keep. Leave `topic` out for what holds in every channel, and give it only \
+         when the owner means one channel alone, such as \"in this channel\". Give the exact part to change as `from` and what it becomes as `to`. \
          Write `to` in {language}; keep a name or a phrase the owner asked for exactly as they \
          gave it. Leave `to` empty to remove that part, with its line break when a whole line \
          goes. Leave `from` empty to add `to` after what is already there.",
@@ -799,7 +812,11 @@ impl Toolbox for MainTools {
                     "type": "object",
                     "properties": {
                         "from": { "type": "string", "maxLength": instructions::MAX_LENGTH },
-                        "to": { "type": "string", "maxLength": instructions::MAX_LENGTH }
+                        "to": { "type": "string", "maxLength": instructions::MAX_LENGTH },
+                        TOPIC: {
+                            "type": "string",
+                            "description": "That channel's name or id, or `default` for the default conversation."
+                        }
                     },
                     "required": ["to"]
                 })
@@ -874,6 +891,9 @@ impl Toolbox for MainTools {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        if call.name == EDIT_INSTRUCTIONS {
+            return Box::pin(self.edit_instructions(call));
+        }
         if let Some((asking, spoke)) = self.after_outside(&call) {
             return Box::pin(self.run_after_outside(call, asking, spoke));
         }
@@ -945,13 +965,8 @@ impl Toolbox for MainTools {
                     let turn = Arc::clone(&self.turn);
                     let routines = Arc::clone(&self.routines);
                     let sites = self.sites.clone();
-                    let settings = self.settings.clone();
                     let vault = self.leave.as_ref().map(|leave| Arc::clone(&leave.vault));
                     tokio::task::spawn_blocking(move || match call.name.as_str() {
-                        EDIT_INSTRUCTIONS => turn
-                            .spoke()
-                            .and_then(|_| instructions::edit_told(&settings, &input))
-                            .map(Told::happened),
                         LIST_ROUTINES => Ok(Told::happened(routines.listed())),
                         LIST_VAULT => Ok(sites.map_or_else(
                             || Told::happened("The vault cannot be read here."),
@@ -982,6 +997,7 @@ impl Toolbox for MainTools {
 mod belonging;
 pub(crate) mod card_answers;
 pub(crate) mod connector_changes;
+mod instructing;
 mod model;
 mod routine_changes;
 

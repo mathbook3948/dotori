@@ -535,3 +535,60 @@ async fn files_put_in_the_folder_the_brief_names_come_back_from_a_job_without_a_
     let kept = dotori_document::received::path(&work, "job-1", "shot.png").expect("a place");
     assert_eq!(std::fs::read(kept).expect("read"), b"shot");
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_job_reaches_pi_through_the_cmd_file_npm_installs() {
+    let folder = dotori_testing::folder("cli cmd");
+    let shim = folder.join("pi.cmd");
+    dotori_testing::npm_shim(
+        &shim,
+        r#"
+const fs = require("node:fs");
+const given = process.argv.slice(2);
+const system = fs.readFileSync(given[given.indexOf("--append-system-prompt") + 1], "utf8");
+require("node:readline").createInterface({ input: process.stdin }).once("line", (line) => {
+  const text = JSON.stringify({ system, prompt: JSON.parse(line).message });
+  const say = (one) => process.stdout.write(`${JSON.stringify(one)}\n`);
+  say({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }] } });
+  say({ type: "agent_settled" });
+});
+"#,
+    );
+    let runner = CliRunner {
+        agent: CodingAgent::Pi,
+        program: shim,
+        model: Some(String::from("local/qwen")),
+        account: None,
+        private: Private {
+            folder: folder.join("dotori"),
+            open: folder.join("dotori").join("work"),
+        },
+        sandbox: None,
+        mcp: None,
+        silence: Duration::from_secs(60),
+        hidden_env: Vec::new(),
+        approver: Arc::new(AllowAll),
+        steps: Arc::new(()),
+        skip_permissions: false,
+    };
+    let brief = "Find \"100%\" & %PATH%.\nThen ^stop.";
+    let outcome = runner
+        .run(SubSessionSpec {
+            title: String::from("날씨"),
+            brief: String::from(brief),
+            ..SubSessionSpec::default()
+        })
+        .await
+        .outcome;
+    let SubSessionOutcome::Finished(text) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let heard: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(heard["system"], SUB_SESSION_SYSTEM);
+    let prompt = heard["prompt"].as_str().expect("a prompt");
+    assert!(
+        prompt.starts_with(&format!("# 날씨\n\n{brief}")),
+        "{prompt}"
+    );
+}

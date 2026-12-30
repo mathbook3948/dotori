@@ -86,6 +86,42 @@ pub fn program(path: &Path, script: &str) {
     std::fs::write(path, script).expect("the script is written");
 }
 
+/// Writes `script`, a Node.js program, next to `path` and at `path` the `.cmd` file npm makes on
+/// Windows for a program it installs. Running it needs `node`, as it does for npm's.
+///
+/// # Panics
+///
+/// When a file cannot be written.
+#[cfg(windows)]
+pub fn npm_shim(path: &Path, script: &str) {
+    let script_path = path.with_extension("js");
+    std::fs::write(&script_path, script).expect("the script is written");
+    let target = script_path.file_name().expect("a name").to_string_lossy();
+    let lines = [
+        "@ECHO off",
+        "GOTO start",
+        ":find_dp0",
+        "SET dp0=%~dp0",
+        "EXIT /b",
+        ":start",
+        "SETLOCAL",
+        "CALL :find_dp0",
+        "",
+        "IF EXIST \"%dp0%\\node.exe\" (",
+        "  SET \"_prog=%dp0%\\node.exe\"",
+        ") ELSE (",
+        "  SET \"_prog=node\"",
+        "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+        ")",
+        "",
+        &format!(
+            "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\{target}\" %*"
+        ),
+        "",
+    ];
+    std::fs::write(path, lines.join("\r\n")).expect("the shim is written");
+}
+
 /// Waits until the process `pid` has ended, for a test that had it stopped, and gives its line of
 /// `/proc` when it still runs ten seconds later. Start one that would run far longer on its own.
 ///

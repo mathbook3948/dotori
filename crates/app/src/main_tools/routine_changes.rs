@@ -22,11 +22,12 @@ use crate::grants;
 use crate::grants::Uses;
 use crate::routines;
 use crate::routines::Draft;
+use crate::saves::EDITED;
 
 use super::MainTools;
 use super::ms;
 
-pub(super) fn routine_specs() -> [ToolSpec; 3] {
+pub(super) fn routine_specs() -> [ToolSpec; 2] {
     let schedule = json!({
         "type": "object",
         "description": "When it runs, in the owner's time zone. Once: {\"date\": \"2026-12-24\", \"at\": \"14:00\"}. On days: {\"at\": [\"08:00\", \"20:00\"]} with one of `days` ([\"mon\", \"fri\"], every day when left out), `month_days` ([1, 15, -1], -1 is the last day) or `month_weekday` ({\"nth\": -1, \"day\": \"fri\"}, nth 1 to 5 or -1 for the last), and `every_weeks` (2 for every other week). Repeating: {\"every_minutes\": 5, \"between\": [\"09:00\", \"15:30\"], \"days\": [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]}. Any of them but once can have `from` and `until` dates.",
@@ -49,7 +50,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
     });
     let check = json!({
         "type": "string",
-        "description": "JavaScript with `async function check({ fetch, state, now, vault, tools })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. `tools.<name>(input)` calls a tool `tools` lists, by the name and with the input you would give it, and gives `{ text, files, json() }`, or throws the tool's error; a call that would wait for the owner's OK fails, and a placeholder from the vault is refused in its input. `tools.fill_login({ id, password, submit })` logs in in the check's own browser tab, after `tools.read_page({ url })`, and never asks the owner: it fills only when one trusted account the vault keeps for that page fits (with several trusted, name one with `account`), or one kept id on a page that asks for the id alone, and otherwise throws, so use it only for a site the owner already let you log in to without asking. A check that lists tools may run 5 minutes and call 30 times. The trial run before saving runs only tools that read, and stops, passing, before the first that changes things. Use it for anything a script can decide alone, so you are not woken for nothing."
+        "description": "JavaScript with `async function check({ fetch, state, now, vault, tools })`, run before the routine to see whether you are needed. Return a value, such as the price that crossed a line, to run the routine with it; return nothing to skip this time without waking you. `fetch(url, { method, headers, body })` reaches public addresses and gives `{ status, ok, headers, text(), json(), secret(path) }`; an object `body` is sent as JSON. `state.get(key)` and `state.set(key, value)` keep values from one run to the next, such as whether it already told the owner. `now` is a Date. `vault(name)` opens a secret `secrets` lists: `.secret()` gives a placeholder text that dotori swaps for the value only in a fetch over https to the secret's hosts, so put it in a header or body as it is, as in `headers: { Authorization: 'Bearer ' + vault('todoist').secret() }`. A linked site's login opens by its host, as `vault('www.example.com')`, and also has `.id`; `vault(host, id)` picks one of several. `vault.base64(text)` encodes text with placeholders, as for Basic auth. `res.secret('access_token')` takes a token from a JSON answer as a placeholder for that host, before `text()` or `json()`. Cookies a server sets go back to it on their own. `tools.<name>(input)` calls a tool `tools` lists, by the name and with the input you would give it, and gives `{ text, files, json() }`, or throws the tool's error; a call that would wait for the owner's OK fails, and a placeholder from the vault is refused in its input. `tools.fill_login({ id, password, submit })` logs in in the check's own browser tab, after `tools.read_page({ url })`, and never asks the owner: it fills only when one trusted account the vault keeps for that page fits (with several trusted, name one with `account`), or one kept id on a page that asks for the id alone, and otherwise throws, so use it only for a site the owner already let you log in to without asking. A check that lists tools may run 5 minutes and call 30 times. The trial run before saving runs only tools that read, and stops, passing, before the first that changes things. Use it for anything a script can decide alone, so you are not woken for nothing. With `edit`, it replaces the routine's check, and an empty text removes it."
     });
     let secrets = json!({
         "type": "array",
@@ -76,7 +77,7 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
     });
     let watch = json!({
         "type": "object",
-        "description": "For something the owner waits for once, such as \"답장 오면 알려 줘\" or a parcel's arrival: one read dotori repeats without you until it happens. dotori then sends you what happened, with the owner's words, and the routine ends by itself. Read the place first, so you know the call shows what matters, and give that same call here. It goes with no `check` and no `task`.",
+        "description": "For something the owner waits for once, such as \"답장 오면 알려 줘\" or a parcel's arrival: one read dotori repeats without you until it happens. dotori then sends you what happened, with the owner's words, and the routine ends by itself. Read the place first, so you know the call shows what matters, and give that same call here. It goes with no `check` and no `task`, and only on a new routine.",
         "properties": {
             "tool": { "type": "string", "description": "A tool that only reads and needs nobody's OK: fetch_url or read_page with a `url`, or a connector's read tool." },
             "input": { "type": "object", "description": "The input of that tool, as you gave it, such as the address of the mail thread." },
@@ -87,22 +88,25 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
     let topic = json!({
         "type": "string",
         "maxLength": 40,
-        "description": "Optional conversation channel id (from `list_topics`) where this routine runs and posts its messages. Leave out (or empty string on edit) for the default conversation."
+        "description": "Optional conversation channel id (from `list_topics`) where this routine runs and posts its messages. Leave out for the default conversation; an empty string moves a routine back to it."
     });
     [
         ToolSpec {
-            name: ToolName::own(routines::ADD),
+            name: ToolName::own(routines::SAVE),
             description: String::from(
                 "Sets up a routine when the owner asks for something to happen regularly, at a \
-                 set time, or when something changes, such as a price going below a line. When \
+                 set time, or when something changes, such as a price going below a line, or \
+                 changes one they have. A new routine needs a `name` and a `description`. To \
+                 change one, name it in `edit` and give only the fields that change. When \
                  it runs, `task` comes to you as a message on the `routine` channel, in a thread \
                  named after the routine, with what the check returned if it has one: do the \
                  task then and say the result in that thread. The message starts with \
                  `<routine_delivery>`, which names where that answer also goes. A routine \
                  that watches for a change has a `check`, which runs every few minutes without \
                  you. A routine without a check runs at most every 30 minutes. A routine \
-                 whose check opens the vault or calls tools is shown to the owner on a card \
-                 first and saved only when they allow it; any other is saved at once. To \
+                 whose check opens the vault or calls tools it was not allowed before is shown \
+                 to the owner on a card first and saved only when they allow it; any other is \
+                 saved at once. To \
                  wait for one thing and tell the owner once, give `watch` instead of \
                  `check` and `task`: it needs no card, and you may add it after you read \
                  the place. Its `schedule` may be left out: every 30 minutes in the day, \
@@ -111,49 +115,20 @@ pub(super) fn routine_specs() -> [ToolSpec; 3] {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "maxLength": 60, "description": "A short name, such as \"아침 브리핑\"." },
+                    EDITED: { "type": "string", "description": "Only to change a routine: its name now." },
+                    "name": { "type": "string", "maxLength": 60, "description": "A short name, such as \"아침 브리핑\". With `edit`, its new name." },
                     "schedule": schedule,
                     "task": { "type": "string", "maxLength": 1000, "description": "What to do when it runs, in the owner's words." },
                     "deliver_to": deliver,
                     "topic": topic,
+                    "enabled": { "type": "boolean", "description": "Only with `edit`: false pauses it and true starts it again." },
                     "description": description,
                     "check": check,
                     "secrets": secrets,
                     "tools": tools,
                     "hosts": hosts,
                     "watch": watch
-                },
-                "required": ["name", "description"]
-            })
-            .to_string(),
-        },
-        ToolSpec {
-            name: ToolName::own(routines::EDIT),
-            description: String::from(
-                "Changes a routine when the owner asks: give its `name` now and only the fields \
-                 that change. `new_name` renames it, `enabled` false pauses it and true starts \
-                 it again, `check` replaces its check, and an empty `check` removes it. When \
-                 a change alters what the routine does, give a `description` that says it. A \
-                 change that makes the check open the vault or call tools it was not allowed \
-                 before is shown to the owner on a card first; any other is saved at once.",
-            ),
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "name": { "type": "string" },
-                    "new_name": { "type": "string", "maxLength": 60 },
-                    "schedule": schedule,
-                    "task": { "type": "string", "maxLength": 1000 },
-                    "deliver_to": deliver,
-                    "topic": topic,
-                    "enabled": { "type": "boolean" },
-                    "description": description,
-                    "check": check,
-                    "secrets": secrets,
-                    "tools": tools,
-                    "hosts": hosts
-                },
-                "required": ["name"]
+                }
             })
             .to_string(),
         },

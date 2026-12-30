@@ -910,11 +910,13 @@ export function removeTopicLine(id: string): string {
 
 export function instructTopicLine(
   id: string | null,
+  before: string,
   instructions: string,
 ): string {
   return JSON.stringify({
     kind: "instruct_topic",
     ...(id === null ? {} : { id }),
+    before,
     instructions,
   });
 }
@@ -1984,8 +1986,8 @@ export function rustLink(
     removeTopic(id) {
       return line.say(removeTopicLine(id));
     },
-    instructTopic(id, instructions) {
-      return line.say(instructTopicLine(id, instructions));
+    instructTopic(id, before, instructions) {
+      return line.say(instructTopicLine(id, before, instructions));
     },
     arrangeTopics(ids) {
       return line.say(arrangeTopicsLine(ids));

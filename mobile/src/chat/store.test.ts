@@ -50,7 +50,7 @@ function recordingLink() {
   const openedTopics: (string | null)[] = [];
   const addedTopics: string[] = [];
   const removedTopics: string[] = [];
-  const instructed: (readonly [string | null, string])[] = [];
+  const instructed: (readonly [string | null, string, string])[] = [];
   const arrangedTopics: (readonly string[])[] = [];
   let receiver: ((event: LinkEvent) => void) | null = null;
   let opened = 0;
@@ -98,8 +98,8 @@ function recordingLink() {
       removedTopics.push(id);
       return true;
     },
-    instructTopic(id, instructions) {
-      instructed.push([id, instructions]);
+    instructTopic(id, before, instructions) {
+      instructed.push([id, before, instructions]);
       return true;
     },
     arrangeTopics(ids) {
@@ -1301,7 +1301,7 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     "work",
   ]);
 
-  expect(store.instructTopic("work", "짧게 답해 줘")).toBe(false);
+  expect(store.instructTopic("work", "", "짧게 답해 줘")).toBe(false);
   fake.send({
     kind: "topics",
     list: store.snapshot().topics,
@@ -1310,14 +1310,14 @@ test("topics switch, carry the active topic on say and retry, and track unread o
     defaultInstructions: "존댓말로",
   });
   expect(store.snapshot().defaultInstructions).toBe("존댓말로");
-  expect(store.instructTopic(null, "반말로")).toBe(true);
-  expect(store.instructTopic("work", "가".repeat(2001))).toBe(false);
-  expect(store.instructTopic("work", " 짧게 답해 줘\n")).toBe(true);
-  expect(store.instructTopic("work", "")).toBe(true);
+  expect(store.instructTopic(null, "존댓말로", "반말로")).toBe(true);
+  expect(store.instructTopic("work", "", "가".repeat(2001))).toBe(false);
+  expect(store.instructTopic("work", "", " 짧게 답해 줘\n")).toBe(true);
+  expect(store.instructTopic("work", "짧게 답해 줘", "")).toBe(true);
   expect(fake.instructed).toEqual([
-    [null, "반말로"],
-    ["work", "짧게 답해 줘"],
-    ["work", ""],
+    [null, "존댓말로", "반말로"],
+    ["work", "", "짧게 답해 줘"],
+    ["work", "짧게 답해 줘", ""],
   ]);
 
   store.reply(line("1", "assistant", "업무 대화"));

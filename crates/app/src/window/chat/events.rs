@@ -342,6 +342,7 @@ impl ChatView {
                 self.default_unread = default_unread;
                 self.default_instructions = default_instructions;
                 self.instructs = instructs;
+                self.follow_instructions(cx);
                 if let Some(find) = &self.find {
                     let names = self.find_topic_names();
                     find.update(cx, |find, cx| {

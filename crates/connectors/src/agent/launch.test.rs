@@ -4,6 +4,7 @@ use serde_json::Value;
 use super::*;
 
 const SYSTEM: &str = "Be a sub-session.";
+const LINES: &str = "Say \"100%\" & %PATH%.\nThen ^stop.";
 const GEMINI_SETTINGS: &str = ".gemini/settings.json";
 
 fn address() -> McpAddress {
@@ -18,7 +19,6 @@ fn address() -> McpAddress {
 fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the_command_line() {
     let arguments = work_arguments(
         CodingAgent::ClaudeCode,
-        SYSTEM,
         Some(&address()),
         None,
         None,
@@ -67,7 +67,6 @@ fn claude_runs_in_auto_mode_over_stream_json_with_the_server_and_no_token_on_the
 fn claude_passes_resume_when_continuing_a_session() {
     let arguments = work_arguments(
         CodingAgent::ClaudeCode,
-        SYSTEM,
         None,
         None,
         Some("sess-123"),
@@ -100,6 +99,7 @@ async fn claude_waits_for_dotoris_tools_and_a_job_s_long_commands() {
             sandbox: None,
             hidden_env: &[],
             mcp: None,
+            instructions: None,
             arguments: Vec::new(),
             env,
         };
@@ -131,7 +131,6 @@ async fn claude_waits_for_dotoris_tools_and_a_job_s_long_commands() {
 fn codex_serves_its_app_server_protocol() {
     let arguments = work_arguments(
         CodingAgent::Codex,
-        SYSTEM,
         Some(&address()),
         Some("chosen-model"),
         None,
@@ -145,7 +144,6 @@ fn codex_serves_its_app_server_protocol() {
 fn no_server_means_no_server_arguments() {
     let claude = work_arguments(
         CodingAgent::ClaudeCode,
-        SYSTEM,
         None,
         None,
         None,
@@ -160,7 +158,6 @@ fn no_server_means_no_server_arguments() {
 fn opencode_speaks_the_agent_client_protocol() {
     let arguments = work_arguments(
         CodingAgent::OpenCode,
-        SYSTEM,
         Some(&address()),
         Some("chosen-model"),
         None,
@@ -174,7 +171,6 @@ fn opencode_speaks_the_agent_client_protocol() {
 fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() {
     let chosen = work_arguments(
         CodingAgent::Gemini,
-        SYSTEM,
         Some(&address()),
         Some("chosen-model"),
         None,
@@ -194,7 +190,6 @@ fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() 
     );
     let default = work_arguments(
         CodingAgent::Gemini,
-        SYSTEM,
         None,
         None,
         None,
@@ -216,7 +211,6 @@ fn gemini_speaks_the_agent_client_protocol_with_its_model_on_the_command_line() 
 fn antigravity_speaks_the_agent_client_protocol() {
     let arguments = work_arguments(
         CodingAgent::Antigravity,
-        SYSTEM,
         Some(&address()),
         Some("chosen-model"),
         None,
@@ -230,7 +224,6 @@ fn antigravity_speaks_the_agent_client_protocol() {
 fn skip_permissions_switches_each_agent_to_its_non_interactive_approval_flag() {
     let claude = work_arguments(
         CodingAgent::ClaudeCode,
-        SYSTEM,
         None,
         None,
         None,
@@ -242,7 +235,6 @@ fn skip_permissions_switches_each_agent_to_its_non_interactive_approval_flag() {
 
     let antigravity = work_arguments(
         CodingAgent::Antigravity,
-        SYSTEM,
         None,
         None,
         None,
@@ -256,7 +248,6 @@ fn skip_permissions_switches_each_agent_to_its_non_interactive_approval_flag() {
 
     let gemini = work_arguments(
         CodingAgent::Gemini,
-        SYSTEM,
         None,
         None,
         None,
@@ -300,24 +291,130 @@ fn antigravity_has_no_folder_of_its_own_to_point_at() {
 }
 
 #[test]
-fn pi_serves_its_rpc_mode_with_dotoris_instructions() {
-    let arguments = work_arguments(
-        CodingAgent::Pi,
-        SYSTEM,
-        None,
-        None,
-        None,
-        false,
-        Path::new("/out"),
-    );
+fn pi_serves_its_rpc_mode() {
+    let arguments = work_arguments(CodingAgent::Pi, None, None, None, false, Path::new("/out"));
     assert_eq!(arguments[..2], ["--mode", "rpc"]);
     assert!(arguments.contains(&String::from("--no-session")));
     assert!(arguments.contains(&String::from("--no-approve")));
-    let at = arguments
-        .iter()
-        .position(|argument| argument == "--append-system-prompt")
-        .expect("the instructions");
-    assert_eq!(arguments[at + 1], SYSTEM);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_reads_a_job_s_instructions_from_a_file_that_goes_with_it() {
+    let folder = dotori_testing::folder("instructions");
+    let script = folder.join("fake-agent");
+    dotori_testing::program(
+        &script,
+        "#!/bin/sh\n[ $# = 0 ] && exit\necho \"$1\"; echo \"$2\"; cat \"$2\"\n",
+    );
+    for (agent, flag) in [
+        (CodingAgent::ClaudeCode, Some("--append-system-prompt-file")),
+        (CodingAgent::Pi, Some("--append-system-prompt")),
+        (CodingAgent::Codex, None),
+        (CodingAgent::OpenCode, None),
+        (CodingAgent::Gemini, None),
+        (CodingAgent::Antigravity, None),
+    ] {
+        let launch = Launch {
+            agent,
+            program: &script,
+            folder: &folder,
+            account: None,
+            sandbox: None,
+            hidden_env: &[],
+            mcp: None,
+            instructions: Some(LINES),
+            arguments: Vec::new(),
+            env: Vec::new(),
+        };
+        let mut running = launch.start().await.expect("started");
+        let (mut reader, _writer) = running.talk().expect("an output");
+        let mut said = String::new();
+        reader.read_to_string(&mut said).await.expect("text");
+        let Some(flag) = flag else {
+            assert_eq!(said, "", "{agent:?} is told over its protocol");
+            continue;
+        };
+        let mut parts = said.splitn(3, '\n');
+        assert_eq!(parts.next(), Some(flag));
+        let file = PathBuf::from(parts.next().expect("a file"));
+        assert_eq!(parts.next(), Some(LINES));
+        drop(running);
+        assert!(!file.exists(), "{}", file.display());
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn every_agent_npm_installed_as_a_cmd_file_starts_with_all_it_is_given() {
+    let folder = dotori_testing::folder("cmd shim");
+    let shim = folder.join("agent.cmd");
+    dotori_testing::npm_shim(
+        &shim,
+        r#"
+const fs = require("node:fs");
+const given = process.argv.slice(2);
+const at = given.findIndex((one) => /^--(append-)?system-prompt(-file)?$/.test(one));
+const file = at < 0 ? process.env.GEMINI_SYSTEM_MD : given[at + 1];
+const read = file ? fs.readFileSync(file, "utf8") : null;
+process.stdout.write(JSON.stringify({ given, read }));
+"#,
+    );
+    let model = r#"a "b" %PATH% 100% & c | d > e ^f \"#;
+    let outbox = folder.join("out %TEMP%");
+    let mut starts = Vec::new();
+    for agent in [
+        CodingAgent::ClaudeCode,
+        CodingAgent::Codex,
+        CodingAgent::OpenCode,
+        CodingAgent::Pi,
+        CodingAgent::Gemini,
+        CodingAgent::Antigravity,
+    ] {
+        let address = address();
+        let arguments = work_arguments(agent, Some(&address), Some(model), None, false, &outbox);
+        let read = instructions_flag(agent).map(|_| LINES);
+        starts.push((agent, Some(LINES), arguments, Vec::new(), read, None));
+        if agent.chats() {
+            let chat = chat_start(
+                agent,
+                &folder.join("chat"),
+                LINES,
+                &["say"],
+                Some(&address),
+                Some(model),
+            )
+            .expect("chats");
+            let read = (agent != CodingAgent::Codex).then_some(LINES);
+            starts.push((agent, None, chat.arguments, chat.env, read, chat.files));
+        }
+    }
+    for (agent, instructions, arguments, env, read, _files) in starts {
+        let expected = arguments.clone();
+        let launch = Launch {
+            agent,
+            program: &shim,
+            folder: &folder,
+            account: None,
+            sandbox: None,
+            hidden_env: &[],
+            mcp: None,
+            instructions,
+            arguments,
+            env,
+        };
+        let mut running = launch.start().await.expect("started");
+        let (mut reader, _writer) = running.talk().expect("an output");
+        let mut said = String::new();
+        reader.read_to_string(&mut said).await.expect("text");
+        let said: Value = match serde_json::from_str(&said) {
+            Ok(said) => said,
+            Err(error) => panic!("{agent:?}: {}", running.failed(error.to_string()).await),
+        };
+        let given: Vec<String> = serde_json::from_value(said["given"].clone()).expect("texts");
+        assert_eq!(given[..expected.len()], expected, "{agent:?}");
+        assert_eq!(said["read"].as_str(), read, "{agent:?}");
+    }
 }
 
 #[test]
@@ -333,7 +430,6 @@ fn a_model_is_asked_for_when_the_provider_names_one() {
     for agent in [CodingAgent::ClaudeCode, CodingAgent::Pi] {
         let with = work_arguments(
             agent,
-            SYSTEM,
             None,
             Some("chosen-model"),
             None,
@@ -345,7 +441,7 @@ fn a_model_is_asked_for_when_the_provider_names_one() {
             .position(|argument| argument == "--model")
             .expect("a model");
         assert_eq!(with[at + 1], "chosen-model");
-        let without = work_arguments(agent, SYSTEM, None, None, None, false, Path::new("/out"));
+        let without = work_arguments(agent, None, None, None, false, Path::new("/out"));
         assert!(!without.contains(&String::from("--model")));
     }
 }
