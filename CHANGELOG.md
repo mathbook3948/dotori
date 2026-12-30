@@ -1,17 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.1.18
 
+- Update every PC you have linked. PCs on 0.1.15 to 0.1.17 stay linked, but the browser of each PC and work on a PC you name need this version on every PC. While an older PC has the browser, dotori goes on using it for every site no updated PC knows.
+- dotori runs commands and reads, writes and edits files on the PC you mean, not only on the one that runs the conversation. With several PCs it has to name one, and a PC that is off or unknown gets nothing done on it.
+- The card of a command, a file change or a desktop action shows which PC it runs on.
 - Fewer unrelated facts come along with a message. A word you say all the time, such as "first" or "add", now counts for little when dotori looks for facts by the words they share.
 - Facts come to mind for long messages too, also on slow PCs. Finding them took longer the longer the message was, and on some PCs any message over about 200 characters got none. It is now several times faster, the most for long messages.
-- Each of your PCs now has a browser of its own, with the logins you made there. dotori opens a site on the PC that is logged in to it, or on the PC you name, so a site that only opens from your work PC works. The PC that had the browser keeps its logins, and the copies on your other PCs are cleared.
-- PCs on 0.1.15 to 0.1.17 stay linked. While one of them has the browser, dotori goes on using it for every site no updated PC knows, so update every PC to use the browser of each.
+- Each of your PCs now has a browser of its own, with the logins you made there. dotori opens a site on the PC that is logged in to it, or on the PC you name, so a site that only opens from your work PC works. The PC that had the browser keeps its logins, and older logins that were copied to your other PCs are cleared once after the update. Log in again on a PC where you want to use such a site from there.
 - dotori opens a site inside your own network, such as a company wiki or a router at 192.168.0.1, once you gave it the address yourself. An inside address that only a web page or someone else gave still stays closed.
 - Login cards and vault logins work on sites that have no https, such as a router or an admin page. The card and the vault show their address with `http://`, and an account goes only into the exact address it was saved on: one saved on https is never filled in over http.
-- When a page is built so that no card can fill it, dotori hands you the browser to log in there yourself.
+- Login cards also work on pages that use a service worker, that split a login over two forms, or that send it to another address of the same site. When a page is still built so that no card can fill it, dotori hands you the browser to log in there yourself.
 - A channel that hands work to a coding agent says so once, instead of saying it again in other words.
 - A channel no longer answers something you said earlier in the default chat about another matter when a request is passed on to it.
 - When dotori searches its memory and finds a long message or answer, it reads the part that matches, not only the beginning.
+- You can tell dotori something about work a coding agent is doing, and the agent hears it while it works, with Claude Code, Codex and Pi. Work that was stopped in a folder can be continued.
+- When a job ends because the plan's usage ran out, its card says so, with the time it resets if the agent gives one. This works for Claude Code and Codex.
+- Codex can use dotori's tools in the work it is handed, and Gemini CLI as the main conversation uses dotori's tools instead of its own. OpenCode, Gemini CLI and Pi no longer give up on a tool that takes long.
+- With automatic approval, Codex judges its own actions instead of showing a card for each. What it declines goes back to Codex with the reason.
+- dotori stops ordinary work less often: commands such as `cat *.txt`, coding agents in folders with a dot in their path, and file uploads to sites without https. When something is held back, it tells you what and why.
+- Models on OpenAI-compatible servers, such as DeepSeek, get their earlier thinking back, so they no longer start over at every step.
+- Conversations with many pictures answer sooner, and a long conversation is summarized by a closer estimate of its length: later in English, a little earlier in Korean.
 
 ## 0.1.17
 
