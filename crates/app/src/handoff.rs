@@ -18,7 +18,7 @@
 //! is told each word once.
 //!
 //! A stop for a job on another PC waits for that PC's answer, so a stop nobody took never counts
-//! as one that worked.
+//! as one that worked. Words said to a job that runs elsewhere go the same way.
 
 use std::collections::HashMap;
 use std::hash::DefaultHasher;
@@ -45,12 +45,16 @@ use dotori_core::record::RecordStore;
 use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Returns;
 use dotori_core::sub_session::CUT_OFF;
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::ResultFiles;
+use dotori_core::sub_session::SAY_TO_JOB;
 use dotori_core::sub_session::STOP_JOB;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::SubSessionSpec;
+use dotori_core::sub_session::Told;
+use dotori_core::sub_session::Untold;
 use dotori_core::sub_session::open_here;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
@@ -62,9 +66,11 @@ use dotori_link::window::JobNow;
 use dotori_link::window::JobRan;
 use serde::Deserialize;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 use tokio::time;
 
@@ -76,6 +82,7 @@ use crate::fleet::Place;
 use crate::judge;
 use crate::main_session::Linked;
 use crate::outbound::Outbound;
+use crate::topics::MAX_SEND_CHARS;
 
 /// The kind of message that carries a sub-session's result to the PC running the main session.
 pub(crate) const RETURNED: &str = "sub_session_returned";
@@ -87,7 +94,9 @@ const WITHDRAWN: &str = "delegate_withdrawn";
 const TAKEN: &str = "delegate_taken";
 const STOP: &str = "delegate_stop";
 const STOP_ANSWERED: &str = "delegate_stop_answered";
-const WORDS: [&str; 8] = [
+const TELL: &str = "delegate_tell";
+const TELL_ANSWERED: &str = "delegate_tell_answered";
+const WORDS: [&str; 10] = [
     OFFER,
     READY,
     REFUSED,
@@ -96,6 +105,8 @@ const WORDS: [&str; 8] = [
     TAKEN,
     STOP,
     STOP_ANSWERED,
+    TELL,
+    TELL_ANSWERED,
 ];
 const FOR_NOW: &str = "for_now";
 const SAY_AGAIN: Duration = Duration::from_secs(2);
@@ -104,6 +115,8 @@ const FORWARD_TRIES: usize = 120;
 const READY_WAIT: Duration = Duration::from_secs(30);
 const GO_WAIT: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(10);
+const TELL_WAIT: Duration = Duration::from_secs(10);
+const TELL_THERE_WAIT: Duration = Duration::from_secs(15);
 const STARTED_AGAIN: &str = "dotori started again there, so the job is not running. What it may \
     have done until then stands. Check that before you start it again.";
 const TAKEN_AWAY: &str = "the PC it was handed to is no longer one of the owner's PCs, and it \
@@ -120,12 +133,24 @@ pub(crate) enum Stopping {
     There,
 }
 
-/// Why a job was not stopped.
+/// Why no job took a stop or words.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum NotStopped {
+pub(crate) enum NoJob {
     Ended,
     Unknown,
     Unreachable,
+}
+
+/// Why words said to a job did not reach it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotTold {
+    NoJob(NoJob),
+    NotStarted,
+    /// Its agent takes no words while it works.
+    Cannot,
+    Refused,
+    /// Its agent did not say in time that it took them, so they may have reached it or not.
+    Unconfirmed,
 }
 
 /// A job with no result yet.
@@ -159,7 +184,60 @@ enum LocalStop {
     Absent,
 }
 
-type StopAnswer = (String, LocalStop);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum LocalTell {
+    Told,
+    AfterAnswer,
+    Ending,
+    NotStarted,
+    Cannot,
+    Refused,
+    Unconfirmed,
+    Absent,
+}
+
+impl From<Result<Told, Untold>> for LocalTell {
+    fn from(went: Result<Told, Untold>) -> Self {
+        match went {
+            Ok(Told::Now) => Self::Told,
+            Ok(Told::AfterAnswer) => Self::AfterAnswer,
+            Err(Untold::Ended) => Self::Ending,
+            Err(Untold::Cannot) => Self::Cannot,
+            Err(Untold::Refused) => Self::Refused,
+        }
+    }
+}
+
+impl LocalTell {
+    fn told(self) -> Result<Told, NotTold> {
+        match self {
+            Self::Told => Ok(Told::Now),
+            Self::AfterAnswer => Ok(Told::AfterAnswer),
+            Self::Ending => Err(NotTold::NoJob(NoJob::Ended)),
+            Self::Absent => Err(NotTold::NoJob(NoJob::Unknown)),
+            Self::NotStarted => Err(NotTold::NotStarted),
+            Self::Cannot => Err(NotTold::Cannot),
+            Self::Refused => Err(NotTold::Refused),
+            Self::Unconfirmed => Err(NotTold::Unconfirmed),
+        }
+    }
+}
+
+type Answer = (String, Value);
+
+type Went = oneshot::Receiver<Result<Told, Untold>>;
+
+async fn heard_back(told: Result<Went, LocalTell>) -> LocalTell {
+    match told {
+        Ok(went) => match time::timeout(TELL_WAIT, went).await {
+            Ok(Ok(went)) => went.into(),
+            Ok(Err(_)) => LocalTell::Ending,
+            Err(_) => LocalTell::Unconfirmed,
+        },
+        Err(untold) => untold,
+    }
+}
 
 struct Asked {
     pc: String,
@@ -193,6 +271,7 @@ struct Run {
     spec: SubSessionSpec,
     settling: AbortHandle,
     work: Option<AbortHandle>,
+    line: JobLine,
 }
 
 /// Runs sub-sessions as tasks of the daemon and brings each result to the agent that runs the
@@ -209,7 +288,7 @@ pub(crate) struct Handoff {
     asked: Mutex<HashMap<u64, Asked>>,
     offered: Mutex<HashMap<(String, u64), Offered>>,
     remote: Mutex<HashMap<String, String>>,
-    stops: Mutex<HashMap<u64, mpsc::UnboundedSender<StopAnswer>>>,
+    answers: Mutex<HashMap<u64, mpsc::UnboundedSender<Answer>>>,
     delegated: Arc<Delegated>,
     files: OnceLock<Arc<FileRelay>>,
 }
@@ -315,25 +394,93 @@ impl Handoff {
     /// Ends the job whose card id is `job`, wherever it runs. Its result reaches the main session
     /// marked stopped, as any result does. A job that already ended or never was says so, and so
     /// does one whose PC does not answer, as one that is off or runs an older dotori.
-    pub(crate) async fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NotStopped> {
+    pub(crate) async fn stop(self: &Arc<Self>, job: &str) -> Result<Stopping, NoJob> {
         if job.is_empty() {
-            return Err(NotStopped::Unknown);
+            return Err(NoJob::Unknown);
         }
         match self.stop_here(job) {
             LocalStop::Stopping => return Ok(Stopping::Here),
-            LocalStop::Ending => return Err(NotStopped::Ended),
+            LocalStop::Ending => return Err(NoJob::Ended),
             LocalStop::Absent => {}
         }
+        let word = json!({ "kind": STOP, "job": job });
+        let answer = self.ask_there(job, &word, STOP_WAIT, LocalStop::Absent);
+        match answer.await? {
+            LocalStop::Stopping => Ok(Stopping::There),
+            LocalStop::Ending | LocalStop::Absent => Err(NoJob::Ended),
+        }
+    }
+
+    /// Says `words` to the job whose card id is `job`, wherever it runs. It counts as told only
+    /// once the PC that runs it says that its agent took the words or is sure to get them.
+    pub(crate) async fn tell(&self, job: &str, words: &str) -> Result<Told, NotTold> {
+        if job.is_empty() {
+            return Err(NotTold::NoJob(NoJob::Unknown));
+        }
+        let here = heard_back(self.tell_here(job, words)).await;
+        if here != LocalTell::Absent {
+            return here.told();
+        }
+        let word = json!({ "kind": TELL, "job": job, "words": words });
+        let answer = self.ask_there(job, &word, TELL_THERE_WAIT, LocalTell::Absent);
+        answer.await.map_err(NotTold::NoJob)?.told()
+    }
+
+    fn tell_here(&self, job: &str, words: &str) -> Result<Went, LocalTell> {
+        if job.is_empty() {
+            return Err(LocalTell::Absent);
+        }
+        {
+            let running = self.running.lock().expect("unpoisoned");
+            let mut ending = false;
+            for run in running.iter().filter(|run| run.spec.card_id() == job) {
+                if run.work.as_ref().is_some_and(|work| !work.is_finished()) {
+                    let told = run.line.tell(words.to_owned());
+                    return told.map_err(|untold| Err(untold).into());
+                }
+                ending = true;
+            }
+            if ending {
+                return Err(LocalTell::Ending);
+            }
+        }
+        let asked = {
+            let asked = self.asked.lock().expect("unpoisoned");
+            asked
+                .values()
+                .any(|asked| !asked.went && asked.spec.card_id() == job)
+        };
+        let offered = {
+            let offered = self.offered.lock().expect("unpoisoned");
+            offered
+                .values()
+                .filter_map(|offered| offered.waiting.as_ref())
+                .any(|spec| spec.card_id() == job)
+        };
+        Err(if asked || offered {
+            LocalTell::NotStarted
+        } else {
+            LocalTell::Absent
+        })
+    }
+
+    async fn ask_there<A: DeserializeOwned + PartialEq>(
+        &self,
+        job: &str,
+        word: &Value,
+        wait: Duration,
+        absent: A,
+    ) -> Result<A, NoJob> {
         let now = self.delegated.now(job);
         if matches!(&now, Some(now) if now.ended.is_some()) {
             self.remote.lock().expect("unpoisoned").remove(job);
-            return Err(NotStopped::Ended);
+            return Err(NoJob::Ended);
         }
         let runs_on = self.remote.lock().expect("unpoisoned").get(job).cloned();
         let nowhere = match (&runs_on, &now) {
-            (Some(_), _) => NotStopped::Ended,
-            (None, Some(_)) => NotStopped::Unreachable,
-            (None, None) => NotStopped::Unknown,
+            (Some(_), _) => NoJob::Ended,
+            (None, Some(_)) => NoJob::Unreachable,
+            (None, None) => NoJob::Unknown,
         };
         let Some((linked, _)) = self.peers.get() else {
             return Err(nowhere);
@@ -342,23 +489,33 @@ impl Handoff {
             Some(pc) => vec![pc],
             None => linked.hub.linked().into_iter().map(|(pc, _)| pc).collect(),
         };
-        match self.stop_there(&linked.hub, asked, job).await {
-            Some(LocalStop::Stopping) => Ok(Stopping::There),
-            Some(LocalStop::Ending) => Err(NotStopped::Ended),
-            Some(LocalStop::Absent) => Err(nowhere),
-            None => Err(NotStopped::Unreachable),
+        match self
+            .answer_from(&linked.hub, asked, word, wait, absent)
+            .await
+        {
+            Some(Some(answer)) => Ok(answer),
+            Some(None) => Err(nowhere),
+            None => Err(NoJob::Unreachable),
         }
     }
 
-    async fn stop_there(&self, hub: &Hub, pcs: Vec<String>, job: &str) -> Option<LocalStop> {
+    async fn answer_from<A: DeserializeOwned + PartialEq>(
+        &self,
+        hub: &Hub,
+        pcs: Vec<String>,
+        word: &Value,
+        wait: Duration,
+        absent: A,
+    ) -> Option<Option<A>> {
         let ask = self.next.fetch_add(1, Ordering::SeqCst);
         let (answer, mut answers) = mpsc::unbounded_channel();
         {
-            let mut stops = self.stops.lock().expect("unpoisoned");
-            stops.retain(|_, waiting| !waiting.is_closed());
-            stops.insert(ask, answer);
+            let mut waiting = self.answers.lock().expect("unpoisoned");
+            waiting.retain(|_, waiting| !waiting.is_closed());
+            waiting.insert(ask, answer);
         }
-        let said = json!({ "kind": STOP, "ask": ask, "job": job });
+        let mut said = word.clone();
+        said["ask"] = json!(ask);
         let mut silent = pcs;
         let mut all_reached = true;
         silent.retain(|pc| {
@@ -366,18 +523,21 @@ impl Handoff {
             all_reached &= reached;
             reached
         });
-        let heard = time::timeout(STOP_WAIT, async {
+        let heard = time::timeout(wait, async {
             while !silent.is_empty() {
                 let (pc, answer) = answers.recv().await?;
+                let Ok(answer) = serde_json::from_value::<A>(answer) else {
+                    continue;
+                };
                 if !silent.contains(&pc) {
                     continue;
                 }
-                if answer != LocalStop::Absent {
-                    return Some(answer);
+                if answer != absent {
+                    return Some(Some(answer));
                 }
                 silent.retain(|waiting| *waiting != pc);
             }
-            all_reached.then_some(LocalStop::Absent)
+            all_reached.then_some(None)
         })
         .await;
         heard.ok().flatten()
@@ -733,6 +893,7 @@ impl Handoff {
             spec: running,
             settling: task.abort_handle(),
             work: None,
+            line: JobLine::new().0,
         });
     }
 
@@ -912,15 +1073,20 @@ impl Handoff {
         let running = spec.clone();
         let mut held = self.running.lock().expect("unpoisoned");
         self.delegated.started(&spec);
+        let (line, inbox) = JobLine::new();
+        let session = line.session_kept();
         let work = {
             let spec = spec.clone();
-            tokio::spawn(async move { inner.run(spec).await })
+            tokio::spawn(async move { inner.run_reached(spec, inbox).await })
         };
         let stops = work.abort_handle();
         let task = tokio::spawn(async move {
             let mut reply = work.await.unwrap_or_else(|error| {
                 if error.is_cancelled() {
-                    SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST)).into()
+                    SubSessionReply {
+                        session: session.get().filter(|_| spec.can_be_continued()),
+                        ..SubSessionOutcome::Stopped(String::from(STOPPED_ON_REQUEST)).into()
+                    }
                 } else {
                     SubSessionOutcome::Failed(format!("the sub-session broke down: {error}")).into()
                 }
@@ -937,6 +1103,7 @@ impl Handoff {
             spec: running,
             settling: task.abort_handle(),
             work: Some(stops),
+            line,
         });
     }
 }
@@ -995,8 +1162,12 @@ impl HandedOff {
             self.answer_stop(heard);
             return true;
         }
-        if kind == Some(STOP_ANSWERED) {
-            self.take_stop_answer(heard);
+        if kind == Some(TELL) {
+            self.answer_tell(heard);
+            return true;
+        }
+        if matches!(kind, Some(STOP_ANSWERED | TELL_ANSWERED)) {
+            self.take_answer(heard);
             return true;
         }
         if !of_a_job(heard) {
@@ -1115,16 +1286,33 @@ impl HandedOff {
         }
     }
 
-    fn take_stop_answer(&self, heard: &Heard) {
+    fn answer_tell(&self, heard: &Heard) {
+        let text = |name: &str| heard.message.get(name).and_then(Value::as_str);
         let ask = heard.message.get("ask").and_then(Value::as_u64);
-        let answer = heard
-            .message
-            .get("answer")
-            .and_then(|answer| LocalStop::deserialize(answer).ok());
-        if let (Some(ask), Some(answer)) = (ask, answer)
-            && let Some(waiting) = self.handoff.stops.lock().expect("unpoisoned").get(&ask)
+        let (Some(job), Some(words), Some(ask)) = (text("job"), text("words"), ask) else {
+            return;
+        };
+        let Some((linked, _)) = self.handoff.peers.get() else {
+            return;
+        };
+        let told = self.handoff.tell_here(job, words);
+        let hub = Arc::clone(&linked.hub);
+        let from = heard.public_key.clone();
+        tokio::spawn(async move {
+            let answer = heard_back(told).await;
+            hub.send(
+                &from,
+                json!({ "kind": TELL_ANSWERED, "ask": ask, "answer": answer }),
+            );
+        });
+    }
+
+    fn take_answer(&self, heard: &Heard) {
+        let ask = heard.message.get("ask").and_then(Value::as_u64);
+        if let (Some(ask), Some(answer)) = (ask, heard.message.get("answer"))
+            && let Some(waiting) = self.handoff.answers.lock().expect("unpoisoned").get(&ask)
         {
-            let _ = waiting.send((heard.public_key.clone(), answer));
+            let _ = waiting.send((heard.public_key.clone(), answer.clone()));
         }
     }
 
@@ -1138,8 +1326,8 @@ impl SubSessionRunner for HandedOff {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
         if spec.job.is_some() && spec.session.is_none() {
             let why = if self.handoff.still_runs(spec.card_id()) {
-                "that job has not ended yet, so nothing was added to it. Continue it once its \
-                 result arrives."
+                "that job has not ended yet, so nothing was added to it. Say it to the job with \
+                 say_to_job, or continue it once its result arrives."
             } else {
                 "that job kept no session to continue, as when it never started, so nothing \
                  started and nothing is running. Hand it out as a new job without `job` if it is \
@@ -1192,8 +1380,8 @@ impl SubSessionRunner for Ended {
     }
 }
 
-/// The main session's toolbox with `stop_job` added while any provider is there to name.
-pub(crate) struct JobStops {
+/// The main session's toolbox with `stop_job` and `say_to_job` added while any provider is there to name.
+pub(crate) struct RunningJobs {
     pub(crate) handoff: Arc<Handoff>,
     pub(crate) fleet: Arc<Fleet>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -1204,7 +1392,97 @@ struct StopInput {
     job: String,
 }
 
-impl Toolbox for JobStops {
+#[derive(Deserialize)]
+struct TellInput {
+    job: String,
+    message: String,
+}
+
+fn of_running_jobs(call: &ToolCall) -> bool {
+    [STOP_JOB, SAY_TO_JOB].contains(&call.name.as_str())
+}
+
+fn no_job(job: &str, why: &NoJob) -> String {
+    match why {
+        NoJob::Ended => format!("job `{job}` already ended"),
+        NoJob::Unknown => format!("no job has the id `{job}`"),
+        NoJob::Unreachable => format!("the PC that runs job `{job}` did not answer"),
+    }
+}
+
+async fn stop_job(handoff: &Arc<Handoff>, input: &StopInput) -> Result<String, String> {
+    let job = input.job.trim();
+    match handoff.stop(job).await {
+        Ok(Stopping::Here) => Ok(format!(
+            "Job `{job}` is stopping. Its result arrives as a message of its own."
+        )),
+        Ok(Stopping::There) => Ok(format!(
+            "Job `{job}` is stopping on the PC that runs it. Its result arrives as a message of \
+             its own."
+        )),
+        Err(_) if job.is_empty() => Err(String::from("job must not be empty")),
+        Err(why @ NoJob::Unreachable) => Err(format!(
+            "{}, so it may still be running. If it did stop, its result arrives as a message of \
+             its own.",
+            no_job(job, &why)
+        )),
+        Err(why) => Err(no_job(job, &why)),
+    }
+}
+
+async fn say_to_job(handoff: &Handoff, input: &TellInput) -> Result<String, String> {
+    let job = input.job.trim();
+    let words = input.message.trim();
+    if job.is_empty() || words.is_empty() {
+        return Err(String::from("job and message must not be empty"));
+    }
+    if words.chars().count() > MAX_SEND_CHARS {
+        return Err(format!(
+            "message must be at most {MAX_SEND_CHARS} characters"
+        ));
+    }
+    match handoff.tell(job, words).await {
+        Ok(Told::Now) => Ok(format!(
+            "Job `{job}` got it and reads it once the tool it runs now ends."
+        )),
+        Ok(Told::AfterAnswer) => Ok(format!(
+            "Job `{job}` waits for the owner's answer to a card now, and is handed it right after \
+             that, unless it ends first."
+        )),
+        Err(NotTold::NoJob(NoJob::Ended)) => Err(format!(
+            "job `{job}` already ended, so it did not get this. Once its result is here, continue \
+             it with delegate and its `job` id if this is still needed."
+        )),
+        Err(NotTold::NoJob(why @ NoJob::Unreachable)) => Err(format!(
+            "{}, so it is not known to have got this. That PC may be off, or run a dotori too old \
+             for this.",
+            no_job(job, &why)
+        )),
+        Err(NotTold::NoJob(why)) => Err(no_job(job, &why)),
+        Err(NotTold::NotStarted) => Err(format!(
+            "job `{job}` has not started yet, so it did not get this. Say it again once it runs."
+        )),
+        Err(NotTold::Cannot) => Err(format!(
+            "the coding agent of job `{job}` takes no messages while it works, so it did not get \
+             this. If this cannot wait for the result, stop the job with stop_job and, once its \
+             stopped result is here, continue it with delegate and its `job` id. A job that was given no \
+             folder starts over as a new one."
+        )),
+        Err(NotTold::Refused) => Err(format!(
+            "the coding agent of job `{job}` turned this down, as when it is just finishing."
+        )),
+        Err(NotTold::Unconfirmed) => Err(format!(
+            "the coding agent of job `{job}` did not confirm in time, so it may not have got this."
+        )),
+    }
+}
+
+fn input<T: DeserializeOwned>(call: &ToolCall) -> Result<T, ToolError> {
+    serde_json::from_str(&call.input)
+        .map_err(|error| ToolError::new(format!("invalid input: {error}")))
+}
+
+impl Toolbox for RunningJobs {
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs = self.rest.specs();
         if self.fleet.any() {
@@ -1214,10 +1492,24 @@ impl Toolbox for JobStops {
                     "Stops a sub-session job that is still running, on whichever PC runs it, \
                      and ends its coding agent. Use it when the owner asks to stop a job or the \
                      job is no longer needed. Its result still arrives as a message of its own, \
-                     marked stopped. What it already changed stays.",
+                     marked stopped. What it already changed stays, and a job that was given a \
+                     folder can then be continued with delegate.",
                 ),
                 input_schema: String::from(
                     r#"{"type":"object","properties":{"job":{"type":"string","description":"The job id the `delegate` call returned, or the `job` of a `<sub_session>`."}},"required":["job"],"additionalProperties":false}"#,
+                ),
+            });
+            specs.push(ToolSpec {
+                name: ToolName::own(SAY_TO_JOB),
+                description: String::from(
+                    "Says something to a sub-session job while it runs, on whichever PC runs it, \
+                     to change its course or add what it needs to know. It goes on with the same \
+                     work and reads this once the tool it runs now ends. It does not answer you: \
+                     its one result still arrives as a message of its own. Some coding agents take \
+                     nothing while they work, and the result of this call says so.",
+                ),
+                input_schema: String::from(
+                    r#"{"type":"object","properties":{"job":{"type":"string","description":"The job id the `delegate` call returned, or the `job` list_jobs shows."},"message":{"type":"string","description":"What to tell it. It knows only its brief and what it did so far."}},"required":["job","message"],"additionalProperties":false}"#,
                 ),
             });
         }
@@ -1225,39 +1517,25 @@ impl Toolbox for JobStops {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if call.name != STOP_JOB {
+        if !of_running_jobs(&call) {
             return self.rest.run(call);
         }
         Box::pin(async move {
-            let input: StopInput = serde_json::from_str(&call.input)
-                .map_err(|error| ToolError::new(format!("invalid input: {error}")))?;
-            let job = input.job.trim();
-            let told = match self.handoff.stop(job).await {
-                Ok(Stopping::Here) => Ok(format!(
-                    "Job `{job}` is stopping. Its result arrives as a message of its own."
-                )),
-                Ok(Stopping::There) => Ok(format!(
-                    "Job `{job}` is stopping on the PC that runs it. Its result arrives as a \
-                     message of its own."
-                )),
-                Err(_) if job.is_empty() => Err(String::from("job must not be empty")),
-                Err(NotStopped::Ended) => Err(format!("job `{job}` already ended")),
-                Err(NotStopped::Unknown) => Err(format!("no job has the id `{job}`")),
-                Err(NotStopped::Unreachable) => Err(format!(
-                    "the PC that runs job `{job}` did not answer, so it may still be running. If it did \
-                     stop, its result arrives as a message of its own."
-                )),
+            let told = if call.name == STOP_JOB {
+                stop_job(&self.handoff, &input(&call)?).await
+            } else {
+                say_to_job(&self.handoff, &input(&call)?).await
             };
             told.map(ToolOutput::from).map_err(ToolError::new)
         })
     }
 
     fn waits_for_owner(&self, call: &ToolCall) -> bool {
-        call.name != STOP_JOB && self.rest.waits_for_owner(call)
+        !of_running_jobs(call) && self.rest.waits_for_owner(call)
     }
 
     fn holds_words(&self, call: &ToolCall) -> bool {
-        call.name == STOP_JOB || self.rest.holds_words(call)
+        of_running_jobs(call) || self.rest.holds_words(call)
     }
 }
 

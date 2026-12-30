@@ -9,6 +9,8 @@ use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::sub_session::Approver;
 use dotori_connectors::sub_session::cli::CliRunner;
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::JobInbox;
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::Ran;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
@@ -68,7 +70,7 @@ impl Providers {
         }
     }
 
-    async fn work(&self, spec: SubSessionSpec) -> SubSessionReply {
+    async fn work(&self, spec: SubSessionSpec, inbox: JobInbox) -> SubSessionReply {
         let provider = match self.chosen(spec.provider.as_deref()) {
             Ok(provider) => provider,
             Err(error) => return SubSessionOutcome::Failed(error).into(),
@@ -105,7 +107,7 @@ impl Providers {
             steps: self.delegated.steps(&spec),
             skip_permissions: provider.skip_permissions,
         }
-        .run(spec)
+        .run_reached(spec, inbox)
         .await;
         SubSessionReply {
             ran: Some(ran),
@@ -116,7 +118,11 @@ impl Providers {
 
 impl SubSessionRunner for Providers {
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply> {
-        Box::pin(self.work(spec))
+        self.run_reached(spec, JobLine::new().1)
+    }
+
+    fn run_reached(&self, spec: SubSessionSpec, inbox: JobInbox) -> BoxFuture<'_, SubSessionReply> {
+        Box::pin(self.work(spec, inbox))
     }
 }
 

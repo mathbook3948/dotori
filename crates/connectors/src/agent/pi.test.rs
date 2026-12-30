@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::SubSessionOutcome;
 
 use super::super::AllowAll;
@@ -17,6 +18,7 @@ async fn talk(answer: Answer) -> (SubSessionOutcome, Vec<Value>) {
         mcp: None,
         model: None,
         silence: Duration::from_secs(60),
+        inbox: JobLine::new().1,
     };
     fake::talk(setup, answer).await
 }

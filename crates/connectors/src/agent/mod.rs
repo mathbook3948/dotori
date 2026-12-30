@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::JobInbox;
 use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
@@ -113,6 +114,22 @@ pub(crate) enum Protocol {
     Claude,
     Codex,
     Pi,
+}
+
+impl Protocol {
+    /// Whether an agent talked to this way takes more words while it works. The Agent Client
+    /// Protocol leaves a second prompt during a turn to each agent, and some drop the turn for it.
+    pub(crate) fn takes_words(self) -> bool {
+        self != Self::Acp
+    }
+}
+
+/// `words` as an agent at work reads them, which gives one final answer for all it was told.
+pub(crate) fn while_working(words: &str) -> String {
+    format!(
+        "The main session says this while you work:\n\n{words}\n\nGo on with your task with this \
+         in mind. Your final answer must still give your whole result."
+    )
 }
 
 /// What a coding agent asks leave to do, as the agent words it.
@@ -248,12 +265,14 @@ pub(crate) struct Job<'a> {
 impl Job<'_> {
     /// Opens a session over `protocol` with the agent that reads `writer` and writes `reader`,
     /// hands it the brief, and gives its answer. A session that finished or got stuck can be
-    /// resumed, so its id comes along when the agent gave one.
+    /// resumed, so its id comes along when the agent gave one. What is said to the job meanwhile
+    /// comes from `inbox`, which also keeps the id for a run that is cut short.
     pub(crate) async fn run<R, W>(
         &self,
         protocol: Protocol,
         reader: R,
         writer: W,
+        inbox: JobInbox,
     ) -> SubSessionReply
     where
         R: AsyncBufRead + Unpin,
@@ -266,6 +285,10 @@ impl Job<'_> {
             Ok(session) => session,
             Err(ended) => return SubSessionOutcome::Failed(self.why(ended)).into(),
         };
+        wire.reached_through(inbox);
+        if let Some(id) = session.id() {
+            wire.keep_session(id);
+        }
         let brief = [Piece::Text(self.brief.clone())];
         let answer = session.prompt(&mut wire, &brief, self.asker).await;
         let id = || session.id().map(str::to_owned);

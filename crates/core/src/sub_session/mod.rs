@@ -1,3 +1,12 @@
+mod told;
+
+pub use told::JobInbox;
+pub use told::JobLine;
+pub use told::KeptSession;
+pub use told::Telling;
+pub use told::Told;
+pub use told::Untold;
+
 use crate::BoxFuture;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -35,6 +44,12 @@ impl SubSessionSpec {
     pub fn card_id(&self) -> &str {
         self.job.as_deref().unwrap_or(&self.id)
     }
+
+    /// Whether its coding agent's session can be continued later. The folder dotori makes for a
+    /// job that names none goes when the job ends, and its session with it.
+    pub fn can_be_continued(&self) -> bool {
+        self.folder.is_some()
+    }
 }
 
 /// The tool that hands a job to a sub-session.
@@ -49,6 +64,9 @@ pub const STOP_JOB: &str = "stop_job";
 
 /// The tool that tells how the jobs with no result yet go, offered along with `list_providers`.
 pub const LIST_JOBS: &str = "list_jobs";
+
+/// The tool that says words to a job still running, offered along with `list_providers`.
+pub const SAY_TO_JOB: &str = "say_to_job";
 
 /// The only thing that flows back to the main session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +180,13 @@ impl Steps for () {
 pub trait SubSessionRunner: Send + Sync + 'static {
     /// Core supervises the returned future and reports exactly one outcome, `Failed` on panic.
     fn run(&self, spec: SubSessionSpec) -> BoxFuture<'_, SubSessionReply>;
+
+    /// Runs `spec` as [`SubSessionRunner::run`] does and takes what is said to it through `inbox`
+    /// meanwhile. A runner that takes no words drops the inbox, so saying any fails.
+    fn run_reached(&self, spec: SubSessionSpec, inbox: JobInbox) -> BoxFuture<'_, SubSessionReply> {
+        drop(inbox);
+        self.run(spec)
+    }
 }
 
 /// The delegations in `marked` that the PC whose key is `pc` runs and that have no result yet,

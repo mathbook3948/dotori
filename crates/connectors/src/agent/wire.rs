@@ -5,6 +5,10 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use dotori_core::sub_session::JobInbox;
+use dotori_core::sub_session::Telling;
+use dotori_core::sub_session::Told;
+use dotori_core::sub_session::Untold;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufRead;
@@ -67,8 +71,9 @@ impl Tools {
     }
 }
 
-/// What tells an agent at work from a stuck one, and asks a stuck one to stop.
-pub(crate) trait Stop {
+/// What tells an agent at work from a stuck one, asks a stuck one to stop, and hands an agent at
+/// work more words.
+pub(crate) trait Steer {
     /// Whether a tool of the agent runs. A build or a test may say nothing for hours, and the
     /// agent itself ends one that takes too long, so its silence then does not count.
     fn working(&self) -> bool;
@@ -79,15 +84,37 @@ pub(crate) trait Stop {
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin;
+
+    /// Whether the agent is far enough into its turn to take more words.
+    fn takes_words(&self) -> bool {
+        true
+    }
+
+    /// Hands the agent words said to it while it works, and answers `telling` once it took them.
+    async fn tell<L, W>(
+        &mut self,
+        _wire: &mut Wire<L, W>,
+        mut telling: Telling,
+    ) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        telling.answer(Err(Untold::Cannot));
+        Ok(())
+    }
 }
 
 /// What hears the agent's own requests and notifications while dotori waits for an answer.
-pub(crate) trait Listener: Stop {
+pub(crate) trait Listener: Steer {
     /// Takes one request or notification from the agent.
     async fn heard<L, W>(&mut self, wire: &mut Wire<L, W>, message: Value) -> Result<(), Ended>
     where
         L: AsyncBufRead + Unpin,
         W: AsyncWrite + Unpin;
+
+    /// Takes the agent's answer to a request nobody waits for in place.
+    fn answered(&mut self, _answer: &Value) {}
 
     /// Whether the work is over, for a conversation that waits on notifications.
     fn finished(&self) -> bool {
@@ -98,10 +125,11 @@ pub(crate) trait Listener: Stop {
 /// One conversation with an agent.
 pub(crate) struct Wire<L, W> {
     pub(crate) agent: String,
-    reader: L,
-    line: Vec<u8>,
+    incoming: Incoming<L>,
     held: VecDeque<Value>,
     writer: W,
+    inbox: Option<JobInbox>,
+    untold: VecDeque<Telling>,
     protocol: Protocol,
     next: u64,
     silence: Option<Duration>,
@@ -126,14 +154,32 @@ where
     ) -> Self {
         Self {
             agent: agent.to_owned(),
-            reader,
-            line: Vec::new(),
+            incoming: Incoming {
+                agent: agent.to_owned(),
+                reader,
+                line: Vec::new(),
+                protocol,
+            },
             held: VecDeque::new(),
             writer,
+            inbox: None,
+            untold: VecDeque::new(),
             protocol,
             next: 0,
             silence,
             stopping: None,
+        }
+    }
+
+    /// Takes words for the agent from `inbox` from now on, and keeps its session id there.
+    pub(crate) fn reached_through(&mut self, inbox: JobInbox) {
+        self.inbox = Some(inbox);
+    }
+
+    /// Keeps `id` as the session a run cut short can be continued with.
+    pub(crate) fn keep_session(&self, id: &str) {
+        if let Some(inbox) = &self.inbox {
+            inbox.keep_session(id);
         }
     }
 
@@ -158,6 +204,7 @@ where
                 continue;
             }
             if message.get("id").and_then(Value::as_u64) != Some(id) {
+                listener.answered(&message);
                 continue;
             }
             if let Some(result) = message.get("result") {
@@ -181,6 +228,8 @@ where
             let message = self.receive(listener).await?;
             if message.get("method").is_some() {
                 listener.heard(self, message).await?;
+            } else {
+                listener.answered(&message);
             }
         }
         Ok(())
@@ -189,6 +238,8 @@ where
     /// Waits for `answer`, which the agent waits for too, for as long as it takes. Gives `None`
     /// when the agent was already asked to stop, and fails once the agent ended. What the agent
     /// says meanwhile is held for [`Wire::receive`], up to a limit past which it is left unread.
+    /// Words said to the agent meanwhile wait there too, so they never take the place of the
+    /// answer.
     pub(crate) async fn owing<T>(
         &mut self,
         answer: impl Future<Output = T>,
@@ -202,10 +253,18 @@ where
             tokio::select! {
                 biased;
                 answer = &mut answer => return Ok(Some(answer)),
-                message = self.read(), if held < HELD_LIMIT => {
-                    let (message, size) = message?;
+                message = self.incoming.read(), if held < HELD_LIMIT => {
+                    let (message, size) = message?.ok_or_else(|| gone(&self.agent, false))?;
                     held += size;
                     self.held.push_back(message);
+                }
+                mut telling = said(&mut self.inbox) => {
+                    if self.protocol.takes_words() {
+                        telling.answer(Ok(Told::AfterAnswer));
+                        self.untold.push_back(telling);
+                    } else {
+                        telling.answer(Err(Untold::Cannot));
+                    }
                 }
             }
         }
@@ -246,8 +305,23 @@ where
         .await
     }
 
+    async fn tell_waiting(&mut self, listener: &mut impl Steer) -> Result<(), Ended> {
+        while listener.takes_words()
+            && let Some(mut telling) = self.untold.pop_front()
+        {
+            if self.stopping() {
+                telling.answer(Err(Untold::Ended));
+            } else if !telling.given_up() {
+                listener.tell(self, telling).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// The next message from the agent, asking it to stop through `listener` once it is stuck.
-    pub(crate) async fn receive(&mut self, listener: &mut impl Stop) -> Result<Value, Ended> {
+    /// What is said to the agent meanwhile goes to it through `listener` in the order it was said.
+    pub(crate) async fn receive(&mut self, listener: &mut impl Steer) -> Result<Value, Ended> {
+        self.tell_waiting(listener).await?;
         if let Some(message) = self.held.pop_front() {
             return Ok(message);
         }
@@ -259,7 +333,14 @@ where
             let look = allowed.map(|allowed| LOOK_EVERY.min(allowed.saturating_sub(silent)));
             let stopping = self.stopping;
             tokio::select! {
-                message = self.read() => return message.map(|(message, _)| message),
+                message = self.incoming.read() => {
+                    let (message, _) = message?.ok_or_else(|| gone(&self.agent, stopping.is_some()))?;
+                    return Ok(message);
+                }
+                telling = said(&mut self.inbox) => {
+                    self.untold.push_back(telling);
+                    self.tell_waiting(listener).await?;
+                }
                 () = passed(stopping) => return Err(Ended::Stuck),
                 () = elapsed(look) => {
                     silent += look.unwrap_or_default();
@@ -270,40 +351,6 @@ where
                 }
             }
         }
-    }
-
-    async fn read(&mut self) -> Result<(Value, usize), Ended> {
-        loop {
-            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
-            let read = read_capped(&mut self.reader, &mut self.line, room).await;
-            let agent = &self.agent;
-            let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
-            if self.line.last() != Some(&b'\n') {
-                if read == 0 {
-                    return Err(self.gone());
-                }
-                if self.line.len() > LINE_LIMIT {
-                    if self.protocol != Protocol::Pi || self.line.starts_with(PI_ANSWER) {
-                        return Err(Ended::Failed(format!(
-                            "{agent} sent a message over {LINE_LIMIT} bytes"
-                        )));
-                    }
-                    self.line.clear();
-                }
-                continue;
-            }
-            let line = std::mem::take(&mut self.line);
-            if let Ok(message @ Value::Object(_)) = serde_json::from_slice::<Value>(&line) {
-                return Ok((message, line.len()));
-            }
-        }
-    }
-
-    fn gone(&self) -> Ended {
-        if self.stopping() {
-            return Ended::Stuck;
-        }
-        Ended::Failed(format!("{} ended before it answered", self.agent))
     }
 
     /// Sends one message as it is.
@@ -321,6 +368,63 @@ where
             .map_err(stopped)?;
         self.writer.flush().await.map_err(stopped)?;
         Ok(())
+    }
+}
+
+struct Incoming<L> {
+    agent: String,
+    reader: L,
+    line: Vec<u8>,
+    protocol: Protocol,
+}
+
+impl<L> Incoming<L>
+where
+    L: AsyncBufRead + Unpin,
+{
+    async fn read(&mut self) -> Result<Option<(Value, usize)>, Ended> {
+        loop {
+            let room = (LINE_LIMIT + 1).saturating_sub(self.line.len()) as u64;
+            let read = read_capped(&mut self.reader, &mut self.line, room).await;
+            let agent = &self.agent;
+            let read = read.map_err(|error| format!("{agent} could not be read: {error}"))?;
+            if self.line.last() != Some(&b'\n') {
+                if read == 0 {
+                    return Ok(None);
+                }
+                if self.line.len() > LINE_LIMIT {
+                    if self.protocol != Protocol::Pi || self.line.starts_with(PI_ANSWER) {
+                        return Err(Ended::Failed(format!(
+                            "{agent} sent a message over {LINE_LIMIT} bytes"
+                        )));
+                    }
+                    self.line.clear();
+                }
+                continue;
+            }
+            let line = std::mem::take(&mut self.line);
+            if let Ok(message @ Value::Object(_)) = serde_json::from_slice::<Value>(&line) {
+                return Ok(Some((message, line.len())));
+            }
+        }
+    }
+}
+
+fn gone(agent: &str, stopping: bool) -> Ended {
+    if stopping {
+        return Ended::Stuck;
+    }
+    Ended::Failed(format!("{agent} ended before it answered"))
+}
+
+async fn said(inbox: &mut Option<JobInbox>) -> Telling {
+    let told = match inbox {
+        Some(inbox) => inbox.next().await,
+        None => None,
+    };
+    match told {
+        Some(telling) => telling,
+        None => std::future::pending().await,
     }
 }
 
