@@ -119,6 +119,25 @@ fn a_search_finds_records_by_their_words_and_names_them() {
 }
 
 #[test]
+fn a_long_record_shows_the_part_that_matches() {
+    let config = config();
+    let filler = "오늘은 별일 없이 지나갔어요. ".repeat(80);
+    let text = format!("{filler}\n수영장은 화요일에 쉬어요.\n{filler}");
+    record(&config, &[("heard", Some("민지"), Some(&text))]);
+    let memory = memory(config);
+
+    let found = memory.found("수영장", 10, None).expect("searched");
+
+    assert!(
+        found.starts_with("[record r0001] 2023-11-14 22:13 UTC in slack C1, 민지 (other): … "),
+        "{found}"
+    );
+    assert!(found.contains("수영장은 화요일에 쉬어요."), "{found}");
+    assert!(found.ends_with('…'), "{found}");
+    assert!(found.chars().count() < 500, "{found}");
+}
+
+#[test]
 fn nothing_recorded_yet_is_not_an_error() {
     let memory = memory(config());
     assert_eq!(
