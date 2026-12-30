@@ -139,7 +139,9 @@ impl Toolbox for JobList {
                      the owner asks how a job is going or how far it got, since nothing else \
                      tells you. When a job's status is unknown, say that you cannot tell.",
                 ),
-                input_schema: String::from(r#"{"type":"object","properties":{}}"#),
+                input_schema: String::from(
+                    r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+                ),
             });
         }
         specs

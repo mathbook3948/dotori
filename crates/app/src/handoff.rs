@@ -143,7 +143,8 @@ pub(crate) enum Going {
     Running(JobNow),
     /// It ended, and its result is on its way.
     Ended,
-    /// Its PC is linked but told nothing of it, as an older dotori does not.
+    /// Its PC told nothing of it, as an older dotori does not, or is not known, as for a job from
+    /// before PCs were written down.
     Untold,
     /// Its PC is not linked now, so how it goes is known only as last told, if at all.
     OutOfReach(Option<JobNow>),
@@ -305,8 +306,8 @@ impl Handoff {
             (Some(false), now) => Going::OutOfReach(now.filter(|now| now.ended.is_none())),
             (_, Some(now)) if now.ended.is_some() => Going::Ended,
             (_, Some(now)) => Going::Running(now),
-            (Some(true), None) => Going::Untold,
-            (None, None) => Going::NotStarted,
+            (None, None) if spec.pc.is_some() || self.peers.get().is_none() => Going::NotStarted,
+            (_, None) => Going::Untold,
         }
     }
 

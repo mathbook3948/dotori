@@ -1120,6 +1120,10 @@ mod linked {
         let told = on("told", None, &b_key);
         let untold = on("untold", Some("dev"), &b_key);
         let gone = on("gone", None, "a-pc-the-owner-took-away");
+        let unnamed = SubSessionSpec {
+            pc: None,
+            ..on("unnamed", None, "")
+        };
         let records = Arc::new(SqliteStore::new(a.folder.join("agent"), "pc"));
         let handed = |job: &SubSessionSpec| Record {
             at: SystemTime::now(),
@@ -1202,6 +1206,13 @@ mod linked {
         );
         assert_eq!(shared[0]["channel"], Value::Null);
 
+        assert_eq!(
+            a.runner.handoff.going(&unnamed, None),
+            Going::Untold,
+            "which PC runs it was never written down"
+        );
+        let own = on("own", None, &a.linked.own);
+        assert_eq!(a.runner.handoff.going(&own, None), Going::NotStarted);
         a.linked.hub.hang_up_all();
         until("b is no longer reached", || {
             a.linked.hub.linked().is_empty()
