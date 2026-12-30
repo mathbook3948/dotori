@@ -62,3 +62,22 @@ fn a_download_is_unpacked_into_place_only_when_it_is_the_right_file() {
     assert_eq!(left, ["small", "small.gz"]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_download_left_beside_its_unpacked_file_is_removed() {
+    let folder = folder("left");
+    let packed = folder.join("silero_vad.onnx.gz");
+    std::fs::write(&packed, b"left").expect("written");
+    std::fs::File::create(folder.join(SPEECH.name))
+        .and_then(|file| file.set_len(SPEECH.unpacked.size))
+        .expect("made");
+
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime")
+        .block_on(SPEECH.fetch(&folder))
+        .expect("here already");
+
+    assert!(!packed.exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}

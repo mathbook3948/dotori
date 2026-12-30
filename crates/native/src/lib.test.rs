@@ -39,9 +39,13 @@ fn freed_memory_goes_back_at_once_while_or_after_it_is_asked_for() {
         unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) }
     };
     let before = delay();
-    let returning = ReturningMemory::start();
+    assert_ne!(before, 0, "mimalloc waits by default");
+    let first = ReturningMemory::start();
+    let second = ReturningMemory::start();
     assert_eq!(delay(), 0);
-    drop(returning);
+    drop(first);
+    assert_eq!(delay(), 0, "the second still runs");
+    drop(second);
     assert_eq!(delay(), before);
 
     return_freed_memory_at_once();

@@ -102,10 +102,11 @@ impl Models {
 
 impl File {
     async fn fetch(&self, folder: &Path) -> Result<(), String> {
+        let packed = folder.join(format!("{}.gz", self.name));
         if self.unpacked.present(&folder.join(self.name)) {
+            let _ = std::fs::remove_file(&packed);
             return Ok(());
         }
-        let packed = folder.join(format!("{}.gz", self.name));
         let url = format!("{SOURCE}/{}.gz", self.name);
         self.packed.fetch(&url, &packed, WHAT).await?;
         let unpacked = self.unpack(&packed, folder);
