@@ -26,6 +26,7 @@ use crate::own_work::OwnWork;
 use crate::recall::Late;
 use crate::recall::Recall;
 use crate::routines::Routines;
+use crate::saves;
 use crate::skills::Skills;
 use crate::topics::Topics;
 
@@ -86,6 +87,7 @@ impl MainModel {
             request.topic.as_deref(),
             &request.conversation,
         ));
+        saves::as_known(&mut request.conversation);
         request
     }
 }
@@ -108,6 +110,7 @@ impl Model for MainModel {
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
+                saves::told_apart(&mut reply.actions);
                 if let Some(conversation) = &conversation {
                     answer_place::settle(conversation, &mut reply.actions);
                 }

@@ -101,7 +101,7 @@ impl Forms {
                  `token` when the server takes a token the owner makes on its site; otherwise the \
                  owner signs in to it in the browser when it asks for that. For a custom HTTP API \
                  or implicit-TLS protocol (such as IMAP) without an external MCP server, use \
-                 `add_connector` instead. To delete any connector, use `remove_connector`.",
+                 `save_connector` instead. To delete any connector, use `remove_connector`.",
             ),
             input_schema: json!({
                 "type": "object",

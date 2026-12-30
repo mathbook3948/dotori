@@ -22,6 +22,8 @@ pub struct Script {
     pub tools: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Each tool whose result the model was called with, in order.
     pub results: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// The first request of the conversation, as dotori sent it.
+    pub first: std::sync::Arc<std::sync::OnceLock<Value>>,
     /// What dotori asked for besides the conversation, in order, for a test to wait on.
     pub asked: std::sync::Arc<tokio::sync::watch::Sender<Vec<Ask>>>,
 }
@@ -168,6 +170,9 @@ async fn serve(mut stream: TcpStream, script: &Script) -> std::io::Result<()> {
                 seen.push(name);
             }
         }
+    }
+    if asked["tool_choice"]["function"].is_null() && !asked["tools"].is_null() {
+        let _ = script.first.set(asked.clone());
     }
     tokio::time::sleep(script.think).await;
     if breaks(&asked) {
@@ -333,7 +338,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             match called.as_deref() {
                 Some("add_fact") if result.contains("Kept as fact ") => to_owner(KEPT),
                 Some("add_fact") => to_owner(&result),
-                Some("add_routine") => to_owner(REMINDED),
+                Some("save_routine") => to_owner(REMINDED),
                 Some("edit_instructions")
                     if result.contains("Kept as the owner's instructions") =>
                 {
@@ -406,7 +411,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("치과") {
                 return call(
-                    "add_routine",
+                    "save_routine",
                     json!({
                         "name": "치과 알림",
                         "description": "치과 예약을 알려 줘요",
@@ -423,7 +428,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             }
             if said.text.contains("할 일 루틴") {
                 return call(
-                    "add_routine",
+                    "save_routine",
                     json!({
                         "name": "할 일",
                         "description": "오늘 할 일을 알려 줘요",
@@ -496,13 +501,13 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 );
             }
             if said.text.contains("스킬 만들") {
-                return call("add_skill", skill());
+                return call("save_skill", skill());
             }
             if said.text.contains("스킬 고쳐") {
                 return call(
-                    "edit_skill",
+                    "save_skill",
                     json!({
-                        "name": skill()["name"],
+                        "edit": skill()["name"],
                         "changes": [{
                             "old": "3. 영수증을 하나씩 붙여요.",
                             "new": "3. 영수증을 PDF로 하나씩 붙여요.\n4. 제출을 누르고 접수 번호를 주인에게 알려요."

@@ -250,15 +250,6 @@ async fn the_four_tools_wait_whatever_the_settings_name_and_sub_sessions_are_nev
         );
         assert!(confirm::ALWAYS.contains(&tool));
     }
-    let main_session: Vec<String> = stack
-        .drafted
-        .specs()
-        .into_iter()
-        .map(|spec| spec.name.to_string())
-        .collect();
-    for tool in TOOLS {
-        assert!(main_session.iter().any(|name| name == tool), "{tool}");
-    }
     let shared = include_str!("tools.rs");
     for tool in TOOLS {
         assert!(
@@ -930,6 +921,32 @@ async fn a_secret_from_the_vault_is_refused_before_the_card_and_again_at_approva
             .await
             .contains("vault")
     );
+}
+
+#[tokio::test]
+async fn the_model_sees_one_tool_that_adds_and_edits_and_an_edit_keeps_the_name() {
+    let mut stack = stack();
+    let names: Vec<String> = stack
+        .drafted
+        .specs()
+        .into_iter()
+        .map(|spec| spec.name.to_string())
+        .collect();
+    assert_eq!(names, [SAVE, REMOVE, FETCH]);
+
+    keep(
+        &stack.folder,
+        "pay",
+        "SKILL.md",
+        &text("pay", "Pays.", "", "Pay."),
+    );
+    let refused = stack
+        .refused(
+            EDIT,
+            json!({ "name": "pay", "new_name": "bills", "changes": [{ "old": "Pay.", "new": "Pay it." }] }),
+        )
+        .await;
+    assert!(refused.contains("keeps its name"), "{refused}");
 }
 
 #[tokio::test]
