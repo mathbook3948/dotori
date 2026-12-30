@@ -161,6 +161,7 @@ struct Setup {
     memory: Arc<Memory>,
     routines: Arc<Routines>,
     said: usize,
+    topic: Option<String>,
 }
 
 impl Setup {
@@ -181,6 +182,7 @@ impl Setup {
             routines,
             folder,
             said: 0,
+            topic: None,
         }
     }
 
@@ -198,7 +200,7 @@ impl Setup {
             .append(vec![Record {
                 at: UNIX_EPOCH + Duration::from_millis(AT_MS + self.said as u64 * 60_000),
                 entry,
-                topic: None,
+                topic: self.topic.clone(),
             }])
             .await
             .expect("recorded");
@@ -444,6 +446,76 @@ async fn a_message_that_leaves_out_what_changed_shows_the_fact_the_line_before_i
 }
 
 #[tokio::test]
+async fn a_message_that_opens_a_batch_is_read_after_the_lines_before_it() {
+    let mut setup = Setup::new();
+    setup.owner("도자기 공방 수업은 화요일이야").await;
+    setup.dotori("도자기 공방 수업을 적어 둘게요").await;
+    let first = Scripted::answering(json!([
+        { "text": "도자기 공방 수업은 화요일이다", "scope": "life", "evidence": ["m1"] }
+    ]));
+    setup.extraction(&first).batch().await.expect("read");
+    setup.owner("금요일로 바뀌었어").await;
+    let model = Scripted::answering(json!([
+        { "text": "도자기 공방 수업은 금요일이다", "scope": "life", "evidence": ["m1"], "replaces": "f1" }
+    ]));
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    assert!(!first.asked()[0].input.contains("<earlier>"));
+    let asked = model.asked();
+    let input = &asked[0].input;
+    let (earlier, part) = input.split_once("</earlier>").expect("earlier lines");
+    assert!(earlier.contains("도자기 공방 수업은 화요일이야"));
+    assert!(earlier.contains("도자기 공방 수업을 적어 둘게요"));
+    assert!(!earlier.contains("<owner id="));
+    assert!(part.contains("<owner id=\"m1\"") && part.contains("금요일로 바뀌었어"));
+    let facts = setup.facts("도자기 공방 수업").await;
+    let tuesday = facts
+        .iter()
+        .find(|fact| fact.text.contains("화요일"))
+        .expect("tuesday");
+    assert!(tuesday.valid_to_ms.is_some());
+}
+
+#[tokio::test]
+async fn each_channel_is_read_as_a_conversation_of_its_own() {
+    let mut setup = Setup::new();
+    for (topic, text) in [
+        (None, "점심은 김밥으로 할게"),
+        (Some("baseball"), "야구 표는 3월 6일이야"),
+    ] {
+        setup.topic = topic.map(str::to_owned);
+        setup.owner(text).await;
+    }
+    setup
+        .extraction(&Scripted::answering(json!([])))
+        .batch()
+        .await
+        .expect("read");
+    for (topic, text) in [
+        (Some("work"), "발표 자료는 31일까지야"),
+        (Some("baseball"), "그거 20일로 바뀌었어"),
+        (Some("work"), "발표는 내가 해"),
+    ] {
+        setup.topic = topic.map(str::to_owned);
+        setup.owner(text).await;
+    }
+    let model = Scripted::answering(json!([]));
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let asked = model.asked();
+    let parts: Vec<&str> = asked[0].input.split("<conversation>").skip(1).collect();
+    assert_eq!(parts.len(), 2);
+    assert!(parts[0].contains("발표 자료는 31일까지야"));
+    assert!(parts[0].contains("id=\"m2\"") && parts[0].contains("발표는 내가 해"));
+    assert!(!parts[0].contains("<earlier>"));
+    let (earlier, part) = parts[1].split_once("</earlier>").expect("earlier lines");
+    assert!(earlier.contains("야구 표는 3월 6일이야") && !earlier.contains("김밥"));
+    assert!(part.contains("id=\"m3\"") && part.contains("그거 20일로 바뀌었어"));
+}
+
+#[tokio::test]
 async fn a_fact_already_known_rests_on_the_new_message_too() {
     let mut setup = Setup::new();
     let first = setup.owner("나 커피는 아이스로 마셔").await;
@@ -533,7 +605,7 @@ fn batch_of_one() -> Batch {
     Batch {
         read: vec![String::from("r1")],
         owners: vec![(String::from("r1"), 1_000)],
-        lines: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -551,6 +623,14 @@ fn every_message_of_a_long_part_shows_its_nearest_fact() {
         assert!(ids.contains(&format!("fact-{nearest}").as_str()));
     }
     assert_eq!(ids.iter().filter(|id| **id == "fact-1").count(), 1);
+}
+
+#[test]
+fn a_short_part_shows_as_many_known_facts_as_a_long_one() {
+    assert_eq!(most_each(1), 30);
+    assert_eq!(most_each(2), 15);
+    assert_eq!(most_each(6), 5);
+    assert_eq!(most_each(100), 5);
 }
 
 #[test]
@@ -1026,8 +1106,8 @@ async fn after_a_failure_extraction_waits_and_then_tries_again_on_its_own() {
     follow.abort();
 }
 
-fn unread(n: usize, role: &str, length: usize) -> Unread {
-    Unread {
+fn unread(n: usize, role: &str, length: usize) -> RecordLine {
+    RecordLine {
         id: format!("r{n}"),
         at_ms: n as i64,
         kind: String::from(if role == "assistant" {
@@ -1039,12 +1119,13 @@ fn unread(n: usize, role: &str, length: usize) -> Unread {
         role: Some(String::from(role)),
         text: Some("가".repeat(length)),
         pc: None,
+        topic: None,
     }
 }
 
 #[test]
 fn a_narrowed_batch_holds_no_more_records_than_it_may() {
-    let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 10)).collect();
+    let records: Vec<RecordLine> = (1..=8).map(|n| unread(n, "owner", 10)).collect();
     assert_eq!(Batch::of(&records, 3).read, ["r1", "r2", "r3"]);
 }
 
@@ -1085,6 +1166,17 @@ async fn a_batch_that_keeps_failing_narrows_until_its_first_record_is_read_alone
         "only {first} is read without its facts"
     );
     assert!(extraction.batch().await.expect("read"));
+    assert_eq!(setup.unread().await, 0);
+
+    setup.owner("아빠 생일은 6월 1일이야").await;
+    let restarted = setup.extraction(&model);
+    assert!(restarted.batch().await.is_err());
+    assert!(
+        restarted
+            .batch()
+            .await
+            .expect("read without the lines before")
+    );
     assert_eq!(setup.unread().await, 0);
 }
 
@@ -1138,7 +1230,7 @@ async fn a_run_reads_no_more_than_its_most_batches() {
 
 #[test]
 fn a_batch_holds_as_many_records_as_fit_in_its_characters() {
-    let records: Vec<Unread> = (1..=8).map(|n| unread(n, "owner", 2_000)).collect();
+    let records: Vec<RecordLine> = (1..=8).map(|n| unread(n, "owner", 2_000)).collect();
     let batch = Batch::of(&records, usize::MAX);
     assert_eq!(batch.read.len(), 6);
     assert_eq!(batch.owners.len(), 6);
@@ -1146,9 +1238,12 @@ fn a_batch_holds_as_many_records_as_fit_in_its_characters() {
     let long = [unread(1, "owner", 50_000), unread(2, "owner", 10)];
     let batch = Batch::of(&long, usize::MAX);
     assert_eq!(batch.read, ["r1"], "a long message is cut to a whole batch");
-    assert_eq!(batch.lines[0].text.chars().count(), OWNER_LENGTH + 1);
+    assert_eq!(
+        batch.parts[0].lines[0].text.chars().count(),
+        OWNER_LENGTH + 1
+    );
 
-    let replies: Vec<Unread> = (1..=30).map(|n| unread(n, "assistant", 500)).collect();
+    let replies: Vec<RecordLine> = (1..=30).map(|n| unread(n, "assistant", 500)).collect();
     let batch = Batch::of(&replies, usize::MAX);
     assert_eq!(batch.read.len(), 24);
     assert!(batch.owners.is_empty());
@@ -2151,7 +2246,7 @@ fn a_start_on_the_day_of_the_message_keeps_the_moment_of_the_message() {
     let batch = Batch {
         read: vec![String::from("r1")],
         owners: vec![(String::from("r1"), said_ms)],
-        lines: Vec::new(),
+        parts: Vec::new(),
     };
     let answer = json!({ "facts": [
         { "text": "오늘부터 수영을 다닌다", "scope": "life", "evidence": ["m1"], "valid_from": "2026-01-01" },

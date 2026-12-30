@@ -61,7 +61,9 @@ macro_rules! scope_meaning {
          now, what to get done today, how one file, text or program is made, what was done, \
          tried, fixed or decided along the way, or a count from that day; \
          `dotori` for how dotori should talk or work, such as its tone, what to call the owner, \
-         or when and where to send a briefing, which instructions and routines keep"
+         or when and where to send a briefing, which instructions and routines keep, but not \
+         what the owner does, avoids or keeps to, which is `life` also when they tell dotori to \
+         mind it"
     };
 }
 pub(crate) use scope_meaning;
