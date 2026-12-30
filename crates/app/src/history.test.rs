@@ -620,7 +620,6 @@ fn a_resumed_job_reuses_its_original_card_in_place() {
     let rejected = SubSessionSpec {
         id: String::from("job-a-3"),
         job: Some(String::from("job-a")),
-        session: None,
         title: String::from("Weather"),
         brief: String::from("Should not replace"),
         ..SubSessionSpec::default()

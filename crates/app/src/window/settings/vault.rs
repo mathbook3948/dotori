@@ -37,6 +37,7 @@ use crate::window::table::Row;
 use crate::window::table::Width;
 use crate::window::table::table;
 use crate::window::theme::Theme;
+use crate::worded::vault::vault_failed;
 use crate::words::words;
 
 impl SettingsView {
@@ -490,17 +491,6 @@ pub(super) fn typed_hosts(text: &str) -> Vec<String> {
         .filter(|host| !host.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-pub(super) fn vault_failed(keeping: bool, error: &str) -> String {
-    eprintln!("dotori: the vault: {error}");
-    let words = &words().settings;
-    String::from(match (error.contains("another key"), keeping) {
-        (true, true) => words.vault_mismatch_keep,
-        (true, false) => words.vault_mismatch_remove,
-        (false, true) => words.vault_failed_keep,
-        (false, false) => words.vault_failed_remove,
-    })
 }
 
 const VAULT_TRUSTED: &str = "vault-trusted";

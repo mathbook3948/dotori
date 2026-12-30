@@ -15,6 +15,7 @@ use dotori_core::BoxFuture;
 use dotori_core::conversation::AskedCard;
 use dotori_core::conversation::CardStep;
 use dotori_core::conversation::Entry;
+use dotori_core::lock::locked;
 use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
@@ -311,17 +312,11 @@ impl Asking {
     }
 
     pub(super) fn start(&self, id: u64) {
-        self.running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id);
+        locked(&self.running).insert(id);
     }
 
     fn is_running(&self, id: u64) -> bool {
-        self.running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&id)
+        locked(&self.running).contains(&id)
     }
 
     /// Hands `outcome` to the main session: the one here, or through the record to the one on
@@ -335,10 +330,7 @@ impl Asking {
         if here() {
             let _ = outcomes.send(outcome);
         }
-        self.running
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        locked(&self.running).remove(&id);
     }
 
     /// Writes down `outcome` for the next main session, as no main session here hears it.
@@ -359,10 +351,7 @@ impl Asking {
         }
         let _turns = self.turns.lock().await;
         let kept: Vec<u64> = {
-            let mut waiting = self
-                .waiting
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut waiting = locked(&self.waiting);
             let kept = waiting
                 .iter()
                 .filter(|(_, card)| card.kept)
@@ -371,14 +360,8 @@ impl Asking {
             waiting.clear();
             kept
         };
-        self.abroad
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
-        self.taken_up
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+        locked(&self.abroad).clear();
+        locked(&self.taken_up).clear();
         self.rooms.let_go(&kept);
         if let Some(book) = self.book.get() {
             book.forms.let_go();
@@ -471,10 +454,7 @@ impl Asking {
     }
 
     fn take_up_once(&self, id: u64) -> bool {
-        self.taken_up
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id)
+        locked(&self.taken_up).insert(id)
     }
 
     /// Waits a little for the card `id` when the windows show it and its record is not here yet,
@@ -496,17 +476,11 @@ impl Asking {
     }
 
     fn has_taken_up(&self, id: u64) -> bool {
-        self.taken_up
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&id)
+        locked(&self.taken_up).contains(&id)
     }
 
     fn waits_on(&self, id: u64) -> bool {
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains_key(&id)
+        locked(&self.waiting).contains_key(&id)
     }
 
     /// Lets the PC with the key `to` run the calls of the cards that still wait, instead of this
@@ -569,24 +543,21 @@ impl Asking {
     ) {
         let id = asked.card;
         let shown = (book.words)(asked.call.clone()).await;
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                id,
-                Card {
-                    held: Held::Call(asked.call.clone(), runs),
-                    topic: topic.clone(),
-                    shown: true,
-                    seen: Some(Seen {
-                        at_ms: asked_ms,
-                        input: shown.input.clone(),
-                    }),
-                    kept: true,
-                    runs_on: asked.runs_on.clone(),
-                    asked: Some(asked.clone()),
-                },
-            );
+        locked(&self.waiting).insert(
+            id,
+            Card {
+                held: Held::Call(asked.call.clone(), runs),
+                topic: topic.clone(),
+                shown: true,
+                seen: Some(Seen {
+                    at_ms: asked_ms,
+                    input: shown.input.clone(),
+                }),
+                kept: true,
+                runs_on: asked.runs_on.clone(),
+                asked: Some(asked.clone()),
+            },
+        );
         let pc = asked.runs_on.as_deref();
         self.rooms
             .ask_again(asked.origin, id, (&shown.name, &shown.input, pc), posted);
@@ -657,11 +628,7 @@ impl Asking {
     }
 
     fn end_abroad(&self, id: u64, text: Option<String>) {
-        let unknown = self
-            .abroad
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        let unknown = locked(&self.abroad).remove(&id);
         let (Some(unknown), Some(book)) = (unknown, self.book.get()) else {
             return;
         };
@@ -678,10 +645,7 @@ impl Asking {
 
     fn await_end(self: &Arc<Self>, unknown: Outcome, on: Option<String>) {
         let id = unknown.id;
-        self.abroad
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, unknown);
+        locked(&self.abroad).insert(id, unknown);
         let asking = Arc::clone(self);
         tokio::spawn(async move {
             match on {

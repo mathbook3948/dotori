@@ -24,6 +24,9 @@ use super::fields::SEGMENT_TEXT;
 use super::fields::field_box;
 use super::fields::segment;
 use super::fields::switch;
+use super::picker::LANGUAGE_PICKER;
+use super::picker::Sits;
+use super::picker::ZONE_PICKER;
 use crate::autostart;
 use crate::language;
 use crate::language::Language;
@@ -221,9 +224,13 @@ impl SettingsView {
         form::row_beside(
             theme,
             words().common.language,
-            div()
-                .w(px(PICKER))
-                .child(self.language_picker(theme, window, cx)),
+            div().w(px(PICKER)).child(self.picker(
+                theme,
+                window,
+                cx,
+                LANGUAGE_PICKER,
+                Sits::Settings,
+            )),
             [],
         )
     }
@@ -235,7 +242,7 @@ impl SettingsView {
             said.zone_title,
             div()
                 .w(px(PICKER))
-                .child(self.zone_picker(theme, window, cx)),
+                .child(self.picker(theme, window, cx, ZONE_PICKER, Sits::Settings)),
             [form::about(said.zone_about)],
         )
     }

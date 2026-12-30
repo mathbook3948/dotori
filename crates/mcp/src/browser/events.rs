@@ -2,7 +2,6 @@
 //! they show, and the tabs that attach to it.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -36,6 +35,9 @@ use crate::auth::asker;
 use crate::card::Hidden;
 use crate::cdp::Cdp;
 use crate::fetch;
+use crate::intranet;
+use crate::intranet::OwnerNamed;
+use crate::intranet::Place;
 use crate::screen::Screen;
 
 fn held_for_code(tabs: &Tabs, session: Option<&str>, kind: Option<&str>, params: &Value) -> bool {
@@ -60,7 +62,7 @@ pub(super) async fn watch(
     screen: Arc<Screen>,
     logins: SharedChallenges,
     (tabs, hidden, bound): (Arc<Tabs>, Arc<std::sync::Mutex<Hidden>>, Arc<Bound>),
-    agent: Option<Value>,
+    (agent, named): (Option<Value>, Option<Arc<dyn OwnerNamed>>),
     held: tokio::sync::watch::Receiver<Option<Tab>>,
 ) {
     let mut outside_checked = false;
@@ -402,11 +404,15 @@ pub(super) async fn watch(
                         }),
                     }
                 }
-                let pushed_out = params
-                    .get("networkId")
-                    .and_then(Value::as_str)
-                    .and_then(|network| documents.lock().expect("unpoisoned").sent(network));
-                if let Some(verdict) = pushed_out {
+                let network = params.get("networkId").and_then(Value::as_str);
+                let left = network.map(|network| {
+                    documents
+                        .lock()
+                        .expect("unpoisoned")
+                        .sent(network, plain_name(url).as_deref())
+                });
+                let led = left.as_ref().is_some_and(|left| left.led);
+                if let Some(verdict) = left.and_then(|left| left.pushed_out) {
                     tell(&cdp, verdict).await;
                 }
                 let headers = uncached(&params);
@@ -414,9 +420,20 @@ pub(super) async fn watch(
                     Ok(url) if !secret => {
                         let cdp = Arc::clone(&cdp);
                         let session = session.map(str::to_owned);
+                        let named = named.clone();
+                        let network = network.map(str::to_owned);
+                        let documents = Arc::clone(&documents);
                         tokio::spawn(async move {
-                            let (method, params) = match reachable(&url).await {
-                                Ok(()) => (
+                            let place = if led && intranet::led_inside(&url).await {
+                                Ok(Place::Intranet)
+                            } else {
+                                intranet::place(&url, named.as_ref()).await
+                            };
+                            if let (Ok(Place::Intranet), Some(network)) = (&place, &network) {
+                                documents.lock().expect("unpoisoned").let_inside(network);
+                            }
+                            let (method, params) = match place {
+                                Ok(_) => (
                                     "Fetch.continueRequest",
                                     json!({ "requestId": id, "headers": headers }),
                                 ),
@@ -606,40 +623,10 @@ pub(super) async fn window_closed(cdp: &Cdp, screen: &Screen, open: &OpenTab, ta
 }
 
 const AUTH_WAIT: Duration = Duration::from_secs(90);
-const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 const ADDRESS_WAIT: Duration = Duration::from_secs(2);
 pub(crate) const MOST_DOWNLOADS: usize = 20;
 pub(crate) const DOWNLOAD_SPAN: Duration = Duration::from_secs(60 * 60);
 pub(crate) const MOST_DOWNLOADED: f64 = 2.0 * 1024.0 * 1024.0 * 1024.0;
-
-/// Whether the browser may load a page from `url`: [`openable`], and no address the host has
-/// now is on this PC or its local network. A name that does not resolve here is left to the
-/// check on the address Chrome reached.
-pub(crate) async fn reachable(url: &Url) -> Result<(), String> {
-    openable(url)?;
-    if fetch::proxied() {
-        return Ok(());
-    }
-    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
-        return Ok(());
-    };
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    let found = time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((bare, port))).await;
-    let Ok(Ok(found)) = found else {
-        return Ok(());
-    };
-    match private_among(found.map(|address| address.ip())) {
-        Some(address) => Err(format!(
-            "{host} is at {address}, which is not a public address"
-        )),
-        None => Ok(()),
-    }
-}
-
-/// The first of `addresses` that is not on the public internet.
-pub(crate) fn private_among(mut addresses: impl Iterator<Item = IpAddr>) -> Option<IpAddr> {
-    addresses.find(|address| !fetch::public(*address))
-}
 
 /// What pages downloaded in the last [`DOWNLOAD_SPAN`] or still download: each file by its id,
 /// with when it began, how many bytes it has or says it will have, and whether it still runs.
@@ -733,7 +720,15 @@ fn answered(params: &Value) -> bool {
     params.get("responseStatusCode").is_some() || params.get("responseErrorReason").is_some()
 }
 
-/// Whether the browser may open a page at `url`: by the same rule as fetch_url.
+/// Whether the browser may hold a page at `url`: http or https, and not this PC. Where its host
+/// leads is settled by [`intranet::place`] before a page opens there.
 pub(crate) fn openable(url: &Url) -> Result<(), String> {
-    fetch::allowed(url)
+    fetch::askable(url)
+}
+
+fn plain_name(url: &str) -> Option<String> {
+    let url = Url::parse(url).ok()?;
+    (url.scheme() == "http" && intranet::literal(&url).is_none())
+        .then(|| url.host_str().map(str::to_ascii_lowercase))
+        .flatten()
 }

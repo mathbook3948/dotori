@@ -22,7 +22,7 @@ pub(crate) struct Scripted {
 impl Scripted {
     /// What was under review each time, oldest first.
     pub(crate) fn reviewed(&self) -> Vec<Value> {
-        held(&self.asked)
+        locked(&self.asked)
             .iter()
             .filter_map(|asked| asked.input.lines().last())
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -37,8 +37,8 @@ impl Model for Scripted {
     }
 
     fn task(&self, request: TaskRequest) -> BoxFuture<'_, Result<String, ModelError>> {
-        held(&self.asked).push(request);
-        let answer = held(&self.answers).pop();
+        locked(&self.asked).push(request);
+        let answer = locked(&self.answers).pop();
         Box::pin(async move {
             match answer {
                 Some(answer) => answer,
@@ -102,7 +102,7 @@ async fn the_model_decides_what_the_rules_do_not_and_sees_who_asked() {
         judge.verdict(&delete(), None).await,
         Verdict::Stopped(String::from("it deletes the photos"))
     );
-    let asked = held(&model.asked);
+    let asked = locked(&model.asked);
     let lines: Vec<Value> = asked[0]
         .input
         .lines()
@@ -138,7 +138,7 @@ async fn the_rules_settle_a_call_without_the_model() {
             Verdict::Stopped(_)
         ));
     }
-    assert!(held(&model.asked).is_empty());
+    assert!(locked(&model.asked).is_empty());
 }
 
 #[tokio::test]
@@ -146,7 +146,7 @@ async fn a_file_outside_the_work_folder_is_judged() {
     let (judge, model) = judge(vec![says("allow")]);
     let write = call(WRITE_FILE, json!({ "path": "../a.txt", "content": "x" }));
     assert_eq!(judge.verdict(&write, None).await, Verdict::Runs);
-    assert_eq!(held(&model.asked).len(), 1);
+    assert_eq!(locked(&model.asked).len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -169,7 +169,7 @@ async fn a_call_too_long_to_show_whole_goes_to_the_owner() {
         json!({ "command": format!("python -c '{}'", "x".repeat(LONGEST)) }),
     );
     assert_eq!(judge.verdict(&long, None).await, Verdict::Asks);
-    assert!(held(&model.asked).is_empty());
+    assert!(locked(&model.asked).is_empty());
 }
 
 #[tokio::test]
@@ -205,7 +205,7 @@ fn passed_on(place: &str, text: &str) -> Entry {
 
 async fn read_for(judge: &Judge, model: &Scripted, topic: Option<&str>) -> Vec<Value> {
     dotori_core::tool::in_topic(topic.map(str::to_owned), judge.verdict(&delete(), None)).await;
-    held(&model.asked)
+    locked(&model.asked)
         .pop()
         .expect("asked")
         .input
@@ -269,7 +269,7 @@ async fn a_review_never_asks_the_owner() {
     );
     assert_eq!(judge.review(&None, &delete(), None).await, None);
     assert_eq!(judge.review(&None, &delete(), None).await, None);
-    assert_eq!(held(&model.asked).len(), 4);
+    assert_eq!(locked(&model.asked).len(), 4);
     let long = call(RUN_SHELL, json!({ "command": "x".repeat(LONGEST) }));
     assert!(judge.review(&None, &long, None).await.is_some());
 }

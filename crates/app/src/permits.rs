@@ -19,6 +19,7 @@ use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::sub_session::Approver;
 use dotori_connectors::tool::basic::PURPOSE;
 use dotori_core::BoxFuture;
+use dotori_core::lock::locked;
 use dotori_core::sub_session::SubSessionSpec;
 use serde_json::Map;
 use serde_json::Value;
@@ -42,7 +43,6 @@ const ANSWERS_KEPT: usize = 64;
 struct Bound {
     asking: Arc<Asking>,
     linked: Option<Linked>,
-    pc: String,
 }
 
 /// The sub-sessions' requests for leave that wait for the owner.
@@ -65,10 +65,10 @@ struct Waiting {
 }
 
 impl Permits {
-    /// Shows cards through `asking`, and reaches the other PCs through `linked`. The cards of the
-    /// sub-sessions here name this PC as `pc`. Until then every request is refused.
-    pub(crate) fn bind(&self, asking: Arc<Asking>, linked: Option<Linked>, pc: String) {
-        let _ = self.bound.set(Bound { asking, linked, pc });
+    /// Shows cards through `asking`, and reaches the other PCs through `linked`. Until then every
+    /// request is refused.
+    pub(crate) fn bind(&self, asking: Arc<Asking>, linked: Option<Linked>) {
+        let _ = self.bound.set(Bound { asking, linked });
     }
 
     /// Takes a message from another PC about a sub-session's request for leave, and says whether
@@ -103,7 +103,7 @@ impl Permits {
                 true
             }
             Some(DROP) => {
-                let shown = lock(&self.shown)
+                let shown = locked(&self.shown)
                     .open
                     .remove(&(heard.public_key.clone(), id));
                 if let Some(shown) = shown {
@@ -121,9 +121,10 @@ impl Permits {
         };
         let asking = Arc::clone(&bound.asking);
         let hub = bound.linked.as_ref().map(|linked| Arc::clone(&linked.hub));
+        let on = on.or_else(|| hub.as_ref().map(|hub| hub.name_of(&pc)));
         let shown = Arc::clone(&self.shown);
         let key = (pc, id);
-        let mut held = lock(&self.shown);
+        let mut held = locked(&self.shown);
         if let Some((_, ok)) = held.answered.iter().find(|(answered, _)| *answered == key) {
             if let Some(hub) = &hub {
                 hub.send(&key.0, json!({ "kind": ANSWER, "id": key.1, "ok": ok }));
@@ -139,7 +140,7 @@ impl Permits {
             async move {
                 let ok = asking.answered(None, SUB_SESSION_ASK, input, on).await;
                 {
-                    let mut shown = lock(&shown);
+                    let mut shown = locked(&shown);
                     shown.open.remove(&key);
                     if let Some(ok) = ok {
                         if shown.answered.len() == ANSWERS_KEPT {
@@ -162,7 +163,7 @@ impl Permits {
         };
         let input = card_input(spec, &ask);
         let here = || {
-            let on = Some(bound.pc.clone());
+            let on = bound.asking.here();
             bound
                 .asking
                 .answered(None, SUB_SESSION_ASK, input.clone(), on)
@@ -192,7 +193,7 @@ impl Permits {
                 continue;
             }
             if let Some(main) = linked.main_pc() {
-                sent.offer(&main, &input, &bound.pc);
+                sent.offer(&main, &input, bound.asking.here());
             }
             tokio::select! {
                 ok = &mut answered => return ok.unwrap_or(false),
@@ -202,7 +203,7 @@ impl Permits {
     }
 
     fn lock_sent(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Waiting>> {
-        lock(&self.sent)
+        locked(&self.sent)
     }
 }
 
@@ -213,12 +214,6 @@ impl Approver for Permits {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 struct Sent<'a> {
     permits: &'a Permits,
     linked: &'a Linked,
@@ -226,7 +221,7 @@ struct Sent<'a> {
 }
 
 impl Sent<'_> {
-    fn offer(&self, main: &str, input: &str, pc: &str) {
+    fn offer(&self, main: &str, input: &str, pc: Option<String>) {
         let mut sent = self.permits.lock_sent();
         let Some(waiting) = sent.get_mut(&self.id) else {
             return;

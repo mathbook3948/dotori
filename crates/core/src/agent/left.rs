@@ -1,4 +1,3 @@
-use crate::agent::cut::called;
 use crate::agent::state::TopicState;
 use crate::conversation::Action;
 use crate::conversation::Entry;
@@ -63,7 +62,7 @@ fn turn_start(conversation: &[Entry]) -> usize {
                 more,
                 ..
             } => {
-                if !open && !more && !actions.iter().any(|action| called(action).is_some()) {
+                if !open && !more && !actions.iter().any(|action| action.tool_call().is_some()) {
                     let unread =
                         conversation[(*answered).min(index)..index]
                             .iter()

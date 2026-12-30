@@ -46,7 +46,7 @@ fn an_answer_that_does_not_read_or_sorts_nothing_failed() {
 
 #[test]
 fn the_model_sees_each_fact_with_what_it_is_about() {
-    let input = input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]);
+    let input = facts_input(&[fact("a", "3층 <프린터>를 쓴다", &["회사 프린터"])]);
 
     assert_eq!(
         input,

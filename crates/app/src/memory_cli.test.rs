@@ -112,10 +112,10 @@ fn the_status_lines_up_counts_and_the_latest_record() {
          latest record: 1970-01-01 00:00 UTC\n\
          vectors: koen-e5-tiny\n"
     );
-    assert_eq!(thousands(0), "0");
-    assert_eq!(thousands(999), "999");
-    assert_eq!(thousands(1_000), "1,000");
-    assert_eq!(thousands(1_234_567), "1,234,567");
+    assert_eq!(grouped(0), "0");
+    assert_eq!(grouped(999), "999");
+    assert_eq!(grouped(1_000), "1,000");
+    assert_eq!(grouped(1_234_567), "1,234,567");
 }
 
 #[test]

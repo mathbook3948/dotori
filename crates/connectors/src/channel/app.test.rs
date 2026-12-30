@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_core::channel::InboxClosedError;
+use dotori_core::lock::locked;
 use dotori_core::message::Address;
 use dotori_link::Code;
 use dotori_link::Identity;
@@ -2167,17 +2168,11 @@ impl Keeping for Shelf {
     }
 
     fn routines(&self) -> RoutineList {
-        self.routines
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        locked(&self.routines).clone()
     }
 
     fn turn_routine(&self, id: &str, on: bool) -> RoutineList {
-        let mut list = self
-            .routines
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut list = locked(&self.routines);
         for row in list.routines.iter_mut().filter(|row| row.id == id) {
             row.on = on;
         }
@@ -2185,10 +2180,7 @@ impl Keeping for Shelf {
     }
 
     fn remove_routine(&self, id: &str) -> RoutineList {
-        let mut list = self
-            .routines
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut list = locked(&self.routines);
         list.routines.retain(|row| row.id != id);
         list.clone()
     }

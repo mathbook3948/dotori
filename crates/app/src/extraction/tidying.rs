@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_memory::EntityCard;
 use dotori_memory::EntityTidying;
 use dotori_memory::FoundFact;
@@ -19,7 +20,6 @@ use super::Extraction;
 use super::Missed;
 use super::Narrowed;
 use super::TRIES_ALONE;
-use super::held;
 
 impl Extraction {
     /// Compares the next group not compared yet with the groups near it, those sharing its
@@ -66,7 +66,7 @@ impl Extraction {
         self.memory
             .join_groups(tidy::GROUP_ROUND, vec![group.id], joins)
             .await?;
-        *held(&self.tidy_failed) = None;
+        *locked(&self.tidy_failed) = None;
         Ok(true)
     }
 
@@ -127,7 +127,7 @@ impl Extraction {
         self.memory
             .tidy_facts(tidy::ROUND, vec![fact.id], tidying)
             .await?;
-        *held(&self.tidy_failed) = None;
+        *locked(&self.tidy_failed) = None;
         Ok(true)
     }
 
@@ -174,7 +174,7 @@ impl Extraction {
         self.memory
             .tidy_entities(tidy::ENTITY_ROUND, vec![entity.id], tidying)
             .await?;
-        *held(&self.tidy_failed) = None;
+        *locked(&self.tidy_failed) = None;
         Ok(true)
     }
 
@@ -202,7 +202,7 @@ impl Extraction {
     }
 
     fn tidy_failed_again(&self, id: &str) -> u32 {
-        let mut held = held(&self.tidy_failed);
+        let mut held = locked(&self.tidy_failed);
         let failed = held
             .as_ref()
             .filter(|(failed_id, _)| failed_id == id)
@@ -281,7 +281,7 @@ impl Extraction {
             self.restyled.store(true, Ordering::SeqCst);
             return Ok(false);
         };
-        let narrowed = held(&self.reword_narrowed)
+        let narrowed = locked(&self.reword_narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         old.truncate(narrowed.as_ref().map_or(old.len(), |it| it.most));
@@ -292,7 +292,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(old.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *held(&self.reword_narrowed) = Some(Narrowed {
+                    *locked(&self.reword_narrowed) = Some(Narrowed {
                         first,
                         most: (old.len() / 2).max(1),
                         failed_alone,
@@ -307,7 +307,7 @@ impl Extraction {
         self.memory
             .reword_facts(fact_style::STYLE, read, reworded)
             .await?;
-        *held(&self.reword_narrowed) = None;
+        *locked(&self.reword_narrowed) = None;
         Ok(true)
     }
 

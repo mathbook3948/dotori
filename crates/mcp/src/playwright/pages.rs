@@ -35,7 +35,7 @@ impl Driver<'_> {
             "goto" => {
                 let url =
                     Url::parse(&string(&first)).map_err(|error| format!("not a URL: {error}"))?;
-                crate::browser::reachable(&url).await?;
+                self.page.may_open(&url).await?;
                 self.page.go(url.as_str()).await?;
                 self.page.guard().await?;
                 Value::Undefined

@@ -568,6 +568,7 @@ pub(crate) async fn serve(
         keeper: Arc::clone(&main_keeper),
         fleet: Arc::clone(&fleet),
         meter,
+        asking: Some(Arc::clone(&asking)),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));
@@ -832,7 +833,7 @@ pub(crate) async fn serve(
     let replication = linked
         .clone()
         .map(|linked| Replication::start(linked, Arc::clone(&memory), home.graph()));
-    let route = Route::new(linked.clone(), here.clone());
+    let route = Route::new(linked.clone(), here);
     route.heeded_by(desktops.heed());
     tokio::spawn(asked::retry_when_asked(app.retries(), Arc::clone(&route)));
     {
@@ -853,7 +854,7 @@ pub(crate) async fn serve(
     }
     let (decide_tx, decisions) = mpsc::unbounded_channel::<(Decision, bool)>();
     tokio::spawn(asked::pass_clicks(app.decisions(), decide_tx.clone()));
-    permits.bind(Arc::clone(&asking), linked.clone(), here);
+    permits.bind(Arc::clone(&asking), linked.clone());
     tokio::spawn(asked::decide(
         decisions,
         Arc::clone(&asking),

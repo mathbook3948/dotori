@@ -2,6 +2,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::KeptInMemory;
@@ -16,6 +17,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::handoff::Handoff;
+use crate::room_cards::RoomCards;
 use crate::settings::kept_at;
 
 use super::*;
@@ -201,6 +203,7 @@ fn followed(name: &str, relayed_at: Option<Looked>, reloads: &Arc<AtomicUsize>) 
         keeper: Arc::default(),
         fleet: Arc::default(),
         meter: None,
+        asking: None,
     }
 }
 
@@ -249,6 +252,28 @@ async fn a_change_made_while_the_servers_connected_is_relayed_again_and_none_mad
         "a change made after the stamps were taken is relayed"
     );
     following.abort();
+}
+
+#[tokio::test]
+async fn cards_name_this_pc_as_the_settings_call_it_now() {
+    let app = Arc::new(AppChannel::bind().expect("bound").0);
+    let asking = Arc::new(Asking::new(
+        Settings::default().asked(),
+        Arc::new(crate::idle::NoTools),
+        Arc::clone(&app),
+        RoomCards::new(app).0,
+    ));
+    asking.on_pc(String::from("attic"));
+    let followed = Followed {
+        asking: Some(Arc::clone(&asking)),
+        ..followed("live-named", None, &Arc::default())
+    };
+    kept_at(&followed.home.settings(), named_desk());
+    let settings = Settings::load(&followed.home.settings()).expect("settings");
+
+    apply(&followed, &settings, false);
+
+    assert_eq!(asking.here().as_deref(), Some("desk"));
 }
 
 #[test]

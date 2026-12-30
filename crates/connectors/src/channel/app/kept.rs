@@ -375,120 +375,69 @@ impl OpenParts {
     }
 }
 
-/// The skills page one window on another device has open. The page is answered at once, with
+/// A page of sites one window on another device has open. The page is answered at once, with
 /// the icons this PC keeps of its sites just before it, so the page never draws a site twice. The
 /// icons follow once more when this PC had to ask a site, which never holds up the page or the
 /// line, and none of them is still being read then, whether or not the asking took. Asking stops
 /// when the window goes or asks for the page again.
-pub(super) struct OpenSkills {
+pub(super) struct OpenSites {
     out: mpsc::UnboundedSender<String>,
     asking: JoinSet<()>,
-}
-
-impl OpenSkills {
-    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
-        Self {
-            out,
-            asking: JoinSet::new(),
-        }
-    }
-
-    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
-        open_with_icons(
-            &mut self.asking,
-            &self.out,
-            keeping,
-            Asked::Skills,
-            Keeping::skill_icons,
-            Keeping::read_skill_icons,
-        )
-        .await;
-    }
-}
-
-/// The vault page one window on another device has open, with the same cached-then-fetched site
-/// icon delivery as [`OpenSkills`].
-pub(super) struct OpenVault {
-    out: mpsc::UnboundedSender<String>,
-    asking: JoinSet<()>,
-}
-
-impl OpenVault {
-    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
-        Self {
-            out,
-            asking: JoinSet::new(),
-        }
-    }
-
-    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
-        open_with_icons(
-            &mut self.asking,
-            &self.out,
-            keeping,
-            Asked::Vault,
-            Keeping::vault_icons,
-            Keeping::read_vault_icons,
-        )
-        .await;
-    }
-}
-
-/// The connectors page one window on another device has open, with the same cached-then-fetched
-/// icon delivery as [`OpenSkills`].
-pub(super) struct OpenConnectors {
-    out: mpsc::UnboundedSender<String>,
-    asking: JoinSet<()>,
-}
-
-impl OpenConnectors {
-    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
-        Self {
-            out,
-            asking: JoinSet::new(),
-        }
-    }
-
-    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
-        open_with_icons(
-            &mut self.asking,
-            &self.out,
-            keeping,
-            Asked::Connectors,
-            Keeping::connector_icons,
-            Keeping::read_connector_icons,
-        )
-        .await;
-    }
-}
-
-async fn open_with_icons(
-    asking: &mut JoinSet<()>,
-    out: &mpsc::UnboundedSender<String>,
-    keeping: &Arc<dyn Keeping>,
-    asked: Asked,
+    asked: fn() -> Asked,
     current: fn(&dyn Keeping) -> Vec<SiteIcon>,
     read: fn(&dyn Keeping),
-) {
-    *asking = JoinSet::new();
-    let icons = worked(keeping, current).await.unwrap_or_default();
-    let waiting = icons.iter().any(|icon| icon.reading);
-    say_icons(out, icons);
-    answer(keeping, asked, out).await;
-    if waiting {
-        let (keeping, out) = (Arc::clone(keeping), out.clone());
-        asking.spawn(async move {
-            let fetched = worked(&keeping, move |keeping| {
-                read(keeping);
-                current(keeping)
-            });
-            if let Some(mut icons) = fetched.await {
-                for icon in &mut icons {
-                    icon.reading = false;
+}
+impl OpenSites {
+    pub(super) fn skills(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            asking: JoinSet::new(),
+            asked: || Asked::Skills,
+            current: Keeping::skill_icons,
+            read: Keeping::read_skill_icons,
+        }
+    }
+
+    pub(super) fn vault(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            asked: || Asked::Vault,
+            current: Keeping::vault_icons,
+            read: Keeping::read_vault_icons,
+            ..Self::skills(out)
+        }
+    }
+
+    pub(super) fn connectors(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            asked: || Asked::Connectors,
+            current: Keeping::connector_icons,
+            read: Keeping::read_connector_icons,
+            ..Self::skills(out)
+        }
+    }
+
+    pub(super) async fn open(&mut self, keeping: &Arc<dyn Keeping>) {
+        let (current, read) = (self.current, self.read);
+        self.asking = JoinSet::new();
+        let icons = worked(keeping, current).await.unwrap_or_default();
+        let waiting = icons.iter().any(|icon| icon.reading);
+        say_icons(&self.out, icons);
+        answer(keeping, (self.asked)(), &self.out).await;
+        if waiting {
+            let (keeping, out) = (Arc::clone(keeping), self.out.clone());
+            self.asking.spawn(async move {
+                let fetched = worked(&keeping, move |keeping| {
+                    read(keeping);
+                    current(keeping)
+                });
+                if let Some(mut icons) = fetched.await {
+                    for icon in &mut icons {
+                        icon.reading = false;
+                    }
+                    say_icons(&out, icons);
                 }
-                say_icons(&out, icons);
-            }
-        });
+            });
+        }
     }
 }
 

@@ -3,6 +3,7 @@ use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_core::tool::Told;
@@ -27,6 +28,9 @@ use crate::Tool;
 use crate::ToolFuture;
 use crate::browser::RUN;
 use crate::downloads;
+use crate::intranet;
+use crate::intranet::OwnerNamed;
+use crate::intranet::Place;
 use crate::skills;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -46,12 +50,14 @@ const METHODS: [Method; 6] = [
 ];
 const AGENT: &str = concat!("dotori/", env!("CARGO_PKG_VERSION"));
 
-/// Reads a web page as Markdown. It reaches only public addresses, so a page cannot steer it
-/// into this machine or the local network.
+/// Reads a web page as Markdown. It reaches public addresses, and inside the owner's network only
+/// a site the owner named, so a page cannot steer it into this machine or the local network.
 #[derive(Debug)]
 pub struct WebFetch {
     client: Client,
     staying: Client,
+    inside: Client,
+    named: Option<Arc<dyn OwnerNamed>>,
     skills: Option<PathBuf>,
     work: Option<PathBuf>,
     browser: bool,
@@ -62,10 +68,19 @@ impl WebFetch {
         Ok(Self {
             client: public_client(TIMEOUT)?,
             staying: client(TIMEOUT, redirect::Policy::none())?,
+            inside: inside_client(TIMEOUT)?,
+            named: None,
             skills: None,
             work: None,
             browser: false,
         })
+    }
+
+    /// Reads a site inside the owner's network too, when `named` says the owner named it.
+    #[must_use]
+    pub fn with_named(mut self, named: Arc<dyn OwnerNamed>) -> Self {
+        self.named = Some(named);
+        self
     }
 
     /// Points the model at the browser, with its tools beside this one, when a site refuses
@@ -104,7 +119,10 @@ impl WebFetch {
             .and_then(Value::as_str)
             .ok_or("`url` is required")?;
         let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
-        allowed(&url)?;
+        let client = match intranet::place(&url, self.named.as_ref()).await? {
+            Place::Internet => &self.client,
+            Place::Intranet => &self.inside,
+        };
         let start = number(&arguments, "start_index").unwrap_or(0);
         let length = number(&arguments, "max_length")
             .unwrap_or(DEFAULT_LENGTH)
@@ -113,7 +131,7 @@ impl WebFetch {
             .get("raw")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let mut response = self.client.get(url).send().await.map_err(|error| {
+        let mut response = client.get(url).send().await.map_err(|error| {
             self.refused(
                 None,
                 format!("could not fetch: {}", chain(&error.without_url())),
@@ -446,6 +464,29 @@ fn public_client(timeout: Duration) -> Result<Client, String> {
     )
 }
 
+fn inside_client(timeout: Duration) -> Result<Client, String> {
+    let host = |url: &Url| url.host_str().map(str::to_ascii_lowercase);
+    dotori_http::credential_free(redirect::Policy::custom(move |attempt| {
+        let first = attempt.previous().first().and_then(host);
+        if attempt.previous().len() >= MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if first == host(attempt.url()) {
+            attempt.follow()
+        } else {
+            let to = attempt.url().host_str().unwrap_or_default().to_owned();
+            attempt.error(format!("it sends its readers on to {to}"))
+        }
+    }))
+    .timeout(timeout)
+    .user_agent(AGENT)
+    .dns_resolver(Reaches {
+        proxies: named_proxies(),
+        open: |address| public(address) || intranet::inside(address),
+    })
+    .build()
+    .map_err(|error| error.to_string())
+}
+
 fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, String> {
     public_only(
         dotori_http::credential_free(redirects)
@@ -459,8 +500,9 @@ fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, Stri
 /// `builder` made to reach only public addresses, whatever a name resolves to. A proxy the
 /// environment names may be anywhere, and it resolves the names of what goes through it.
 pub(crate) fn public_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    builder.dns_resolver(PublicOnly {
+    builder.dns_resolver(Reaches {
         proxies: named_proxies(),
+        open: public,
     })
 }
 
@@ -509,14 +551,29 @@ fn named_proxies() -> Vec<String> {
     proxy_hosts(PROXIES.iter().filter_map(|name| std::env::var(name).ok()))
 }
 
+/// As [`allowed`], but also a host written as an address inside a private network, which opens
+/// only when the owner named it.
+pub(crate) fn askable(url: &Url) -> Result<(), String> {
+    askable_beside(url, &named_proxies(), |address| {
+        public(address) || intranet::inside(address)
+    })
+}
+
 fn allowed_beside(url: &Url, proxies: &[String]) -> Result<(), String> {
+    askable_beside(url, proxies, public)
+}
+
+fn askable_beside(
+    url: &Url,
+    proxies: &[String],
+    open: impl Fn(IpAddr) -> bool,
+) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("`{}` URLs are not fetched", url.scheme()));
     }
     let host = url.host_str().ok_or("the URL has no host")?;
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    if let Ok(address) = bare.parse::<IpAddr>()
-        && !public(address)
+    if let Some(address) = intranet::literal(url)
+        && !open(address)
     {
         return Err(format!("{host} is not a public address"));
     }
@@ -661,20 +718,22 @@ fn chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-struct PublicOnly {
+struct Reaches {
     proxies: Vec<String>,
+    open: fn(IpAddr) -> bool,
 }
 
-impl Resolve for PublicOnly {
+impl Resolve for Reaches {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
         let proxy = self
             .proxies
             .contains(&host.trim_end_matches('.').to_ascii_lowercase());
+        let open = self.open;
         Box::pin(async move {
             let found = tokio::net::lookup_host((host.as_str(), 0)).await?;
             let addresses: Vec<SocketAddr> = found
-                .filter(|address| proxy || public(address.ip()))
+                .filter(|address| proxy || open(address.ip()))
                 .collect();
             if addresses.is_empty() {
                 return Err(format!("{host} has no public address").into());

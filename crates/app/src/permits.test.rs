@@ -1,5 +1,13 @@
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
+use dotori_connectors::peer::Book;
+use dotori_connectors::peer::Peer;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_connectors::peer::lease::Keeper;
+use dotori_link::Identity;
 use dotori_link::window::ToWindow;
 use tokio::sync::mpsc;
 
@@ -19,7 +27,8 @@ fn bound() -> (Arc<Permits>, Arc<Asking>, Arc<AppChannel>) {
         RoomCards::new(Arc::clone(&app)).0,
     ));
     let permits = Arc::new(Permits::default());
-    permits.bind(Arc::clone(&asking), None, String::from("desk"));
+    asking.on_pc(String::from("desk"));
+    permits.bind(Arc::clone(&asking), None);
     (permits, asking, app)
 }
 
@@ -27,9 +36,6 @@ fn spec() -> SubSessionSpec {
     SubSessionSpec {
         title: String::from("Tidy the downloads"),
         brief: String::from("Tidy."),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     }
 }
@@ -211,6 +217,54 @@ async fn a_card_names_the_pc_its_sub_session_runs_on() {
 }
 
 #[tokio::test]
+async fn a_card_asked_for_by_an_older_pc_names_it_as_the_owner_calls_it() {
+    let (_, asking, app) = bound();
+    let keep = KeptInMemory::default();
+    keep.edit_book(&mut |book: &mut Book| {
+        book.approve(Peer {
+            name: String::from("laptop"),
+            public_key: String::from("laptop-key"),
+            ..Peer::default()
+        })
+    })
+    .expect("kept");
+    let config = HubConfig {
+        identity: Identity::generate().expect("key"),
+        device: String::from("desk"),
+        name: String::from("desk"),
+        address: None,
+        listen: None,
+        keep: Arc::new(keep),
+    };
+    let (hub, _heard) = Hub::start(config).await.expect("started");
+    let own = hub.own().to_owned();
+    let linked = Linked {
+        keeper: Keeper::start(Arc::clone(&hub), own.clone(), &[]),
+        hub,
+        own,
+    };
+    let permits = Permits::default();
+    permits.bind(asking, Some(linked));
+    let mut published = app.published();
+
+    assert!(permits.hear(&Heard {
+        line: 0,
+        public_key: String::from("laptop-key"),
+        device: String::from("Laptop"),
+        message: json!({ "kind": ASK, "id": 1, "input": card_input(&spec(), &removing()) }),
+    }));
+
+    let line = published.recv().await.expect("a card").line;
+    let ToWindow::Ask {
+        face: Some(face), ..
+    } = shown(&line)
+    else {
+        panic!("an ask");
+    };
+    assert_eq!(face.pc.as_deref(), Some("laptop"));
+}
+
+#[tokio::test]
 async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_again() {
     let (permits, asking, app) = bound();
     let mut published = app.published();
@@ -227,7 +281,7 @@ async fn a_request_from_another_pc_whose_card_lapsed_shows_again_when_it_asks_ag
     };
 
     asking.let_go().await;
-    while lock(&permits.shown)
+    while locked(&permits.shown)
         .open
         .contains_key(&(String::from("laptop"), 9))
     {
@@ -272,7 +326,7 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
             face: Some(dotori_link::window::RanFace::default()),
         }
     );
-    while lock(&permits.shown).answered.is_empty() {
+    while locked(&permits.shown).answered.is_empty() {
         tokio::task::yield_now().await;
     }
 
@@ -280,7 +334,7 @@ async fn a_request_the_owner_answered_shows_no_second_card_when_it_is_asked_agai
     tokio::task::yield_now().await;
 
     assert!(published.try_recv().is_err(), "no second card");
-    assert!(lock(&permits.shown).open.is_empty());
+    assert!(locked(&permits.shown).open.is_empty());
 }
 
 #[tokio::test]
@@ -379,7 +433,7 @@ async fn another_pc_keeps_only_so_many_cards_open() {
         };
         assert!(permits.hear(&heard));
     }
-    assert_eq!(lock(&permits.shown).open.len(), OPEN_PER_PC);
+    assert_eq!(locked(&permits.shown).open.len(), OPEN_PER_PC);
 }
 
 #[test]

@@ -8,6 +8,7 @@ pub mod clock;
 pub mod conversation;
 pub mod id;
 pub mod llm;
+pub mod lock;
 pub mod markdown;
 pub mod message;
 pub mod record;

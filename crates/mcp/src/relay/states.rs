@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use dotori_core::lock::locked;
 use tokio::sync::watch;
 
 /// How a relayed server is doing.
@@ -111,12 +112,7 @@ impl Default for Board {
 impl States {
     /// How each server is doing, in no set order.
     pub fn get(&self) -> Vec<(String, State)> {
-        self.0
-            .kept
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .list
-            .clone()
+        locked(&self.0.kept).list.clone()
     }
 
     /// A receiver that is told whenever a state changes.
@@ -125,13 +121,7 @@ impl States {
     }
 
     fn change(&self, edit: impl FnOnce(&mut Kept) -> bool) {
-        let changed = edit(
-            &mut self
-                .0
-                .kept
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+        let changed = edit(&mut locked(&self.0.kept));
         if changed {
             self.0.changed.send_replace(());
         }

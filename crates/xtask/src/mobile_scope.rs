@@ -19,9 +19,10 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
+
+use crate::systems::workspace_metadata;
 
 const MOBILE_FFI_PACKAGE: &str = "dotori-mobile-ffi";
 const TOO_MANY_TO_LIST: usize = 3000;
@@ -181,27 +182,9 @@ impl MobileMetadata {
         })
     }
 
-    /// Loads mobile metadata by running `cargo metadata --no-deps --format-version 1 --offline`.
+    /// Loads mobile metadata with [`workspace_metadata`].
     pub fn load(workspace_root: &Path) -> Result<Self, Box<dyn Error>> {
-        let output = Command::new("cargo")
-            .args([
-                "metadata",
-                "--no-deps",
-                "--format-version",
-                "1",
-                "--offline",
-            ])
-            .current_dir(workspace_root)
-            .output()?;
-        if !output.status.success() {
-            return Err(format!(
-                "cargo metadata failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            )
-            .into());
-        }
-        let meta: Value = serde_json::from_slice(&output.stdout)?;
-        Ok(Self::from_metadata(&meta)?)
+        Ok(Self::from_metadata(&workspace_metadata(workspace_root)?)?)
     }
 }
 

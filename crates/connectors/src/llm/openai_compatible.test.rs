@@ -842,9 +842,9 @@ fn a_summary_that_calls_a_tool_is_a_failure() {
 
 #[test]
 fn the_cache_the_server_read_is_told_from_its_usage() {
-    let line = cache_line(
+    let line = tokens(
         r#"{"choices":[],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":900,"cache_write_tokens":0}}}"#,
-    );
+    ).map(|tokens| cache_line(PROVIDER, &tokens));
 
     assert_eq!(
         line.as_deref(),

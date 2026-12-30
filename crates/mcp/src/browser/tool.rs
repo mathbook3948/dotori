@@ -18,6 +18,7 @@ use crate::Tool;
 use crate::ToolFuture;
 use crate::card::Kept;
 use crate::fetch;
+use crate::intranet;
 use crate::playwright::Driver;
 use crate::script;
 use crate::script::value::Native;
@@ -125,7 +126,7 @@ impl BrowserTool {
             (Action::Read, Some(url)) => {
                 let url = url.as_str().ok_or("`url` is an address")?;
                 let url = Url::parse(url).map_err(|error| format!("not a URL: {error}"))?;
-                super::events::reachable(&url).await?;
+                intranet::place(&url, self.browser.config.named.as_ref()).await?;
                 Some(url)
             }
             _ => None,

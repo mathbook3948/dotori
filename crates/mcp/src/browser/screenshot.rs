@@ -35,11 +35,11 @@ use crate::ToolFuture;
 use crate::cdp::Cdp;
 use crate::downloads;
 use crate::fetch;
+use crate::intranet;
 
 use super::Browser;
 use super::POLL;
 use super::START_WAIT;
-use super::events::reachable;
 use super::install::Chosen;
 use super::install::Kind;
 use super::install::needs_chrome;
@@ -108,7 +108,7 @@ impl Source {
                 if on_this_pc(&url) {
                     return Ok(Self::ThisPc(url));
                 }
-                reachable(&url).await?;
+                intranet::place(&url, None).await?;
                 Ok(Self::Internet(url))
             }
             (None, Some(path)) => {
@@ -132,7 +132,7 @@ impl Source {
         match (url.scheme(), self) {
             ("file", Self::File(_)) => file_in_reach(url).is_ok(),
             ("http" | "https", Self::ThisPc(_)) if on_this_pc(url) => true,
-            ("http" | "https", _) => reachable(url).await.is_ok(),
+            ("http" | "https", _) => intranet::place(url, None).await.is_ok(),
             ("data" | "blob", _) => true,
             _ => false,
         }
