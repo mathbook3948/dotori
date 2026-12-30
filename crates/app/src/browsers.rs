@@ -1,6 +1,7 @@
 //! What the browser on each linked PC is doing. Every PC tells the others about its own, and each
 //! picks from that the browser its windows show: the one that waits for the owner, else the one
-//! at work. The pick stays while no browser does anything, so a window keeps the page it showed.
+//! at work. The pick stays while it waits for the owner, so the page they use is never taken from
+//! them, and while no browser does anything.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::lock::locked;
 use dotori_link::door::Door;
 use dotori_link::door::Lines;
 use serde_json::Value;
@@ -101,7 +103,7 @@ impl Browsers {
         match message.get("kind").and_then(Value::as_str) {
             Some("linked") => {
                 if let Some(linked) = self.linked.get() {
-                    let own = *self.own.lock().expect("unpoisoned");
+                    let own = *locked(&self.own);
                     linked.hub.send(&heard.public_key, own.message());
                 }
                 false
@@ -110,7 +112,7 @@ impl Browsers {
                 let waits = message.get(WAITS).and_then(Value::as_u64);
                 let works = message.get(WORKS).and_then(Value::as_bool) == Some(true);
                 {
-                    let mut others = self.others.lock().expect("unpoisoned");
+                    let mut others = locked(&self.others);
                     let doing = others.entry(heard.public_key.clone()).or_default();
                     *doing = doing.with(waits.map(Duration::from_millis), works);
                 }
@@ -134,7 +136,10 @@ impl Browsers {
                     }
                     true
                 }
-                _ = every.tick() => false,
+                _ = every.tick() => {
+                    linked.hub.broadcast(&locked(&self.own).message());
+                    false
+                }
             };
             self.pick(moved);
         }
@@ -148,17 +153,13 @@ impl Browsers {
             .keeper
             .watch(BROWSER_JOB)
             .and_then(|holder| holder.borrow().clone());
-        let mut browsers = vec![(linked.own.clone(), *self.own.lock().expect("unpoisoned"))];
-        {
-            let others = self.others.lock().expect("unpoisoned");
-            browsers.extend(linked.hub.linked().into_iter().map(|(key, _)| {
-                let doing = others.get(&key).copied().unwrap_or_default();
-                (key, doing)
-            }));
-        }
+        let mut browsers = vec![(linked.own.clone(), *locked(&self.own))];
+        browsers.extend(reached(
+            &mut locked(&self.others),
+            linked.hub.linked().into_iter().map(|(key, _)| key),
+        ));
         self.shown.send_if_modified(|shown| {
-            let current = shown.as_deref().filter(|_| !home_moved);
-            let now = picked(current, &browsers, home);
+            let now = picked(shown.as_deref(), &browsers, home, home_moved);
             let changed = *shown != now;
             *shown = now;
             changed
@@ -175,7 +176,7 @@ impl Browsers {
 
     fn tell(&self, waits: Option<Duration>, works: bool) {
         let own = {
-            let mut own = self.own.lock().expect("unpoisoned");
+            let mut own = locked(&self.own);
             let now = own.with(waits, works);
             if *own == now {
                 return;
@@ -216,26 +217,44 @@ impl Browsers {
     }
 }
 
+fn reached(
+    others: &mut HashMap<String, Doing>,
+    reached: impl Iterator<Item = String>,
+) -> Vec<(String, Doing)> {
+    let now: Vec<(String, Doing)> = reached
+        .map(|key| {
+            let doing = others.get(&key).copied().unwrap_or_default();
+            (key, doing)
+        })
+        .collect();
+    *others = now.iter().cloned().collect();
+    now
+}
+
 fn picked(
     current: Option<&str>,
     browsers: &[(String, Doing)],
     home: Option<String>,
+    home_moved: bool,
 ) -> Option<String> {
     let current = current.and_then(|key| browsers.iter().find(|(pc, _)| pc == key));
-    browsers
-        .iter()
-        .filter_map(|(pc, doing)| doing.waits_since.map(|since| (since, pc)))
-        .min()
-        .map(|(_, pc)| pc)
+    let waiting = |(_, doing): &&(String, Doing)| doing.waits_since.is_some();
+    let kept = current.filter(|_| !home_moved);
+    current
+        .filter(waiting)
         .or_else(|| {
-            current
-                .into_iter()
+            browsers
+                .iter()
+                .filter(waiting)
+                .min_by_key(|(_, doing)| doing.waits_since)
+        })
+        .or_else(|| {
+            kept.into_iter()
                 .chain(browsers)
                 .find(|(_, doing)| doing.works)
-                .or(current)
-                .map(|(pc, _)| pc)
         })
-        .cloned()
+        .or(kept)
+        .map(|(pc, _)| pc.clone())
         .or(home)
 }
 
