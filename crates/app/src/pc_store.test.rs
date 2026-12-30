@@ -919,7 +919,7 @@ fn the_pc_that_had_the_shared_browser_goes_on_with_its_sites() {
     store.take_over_shared_browser().expect("taken over");
 
     assert!(!store.are_copies());
-    let sites = store.sites_here().expect("read");
+    let sites = store.sites_here(i64::MIN).expect("read");
     assert_eq!(
         sites
             .iter()
@@ -946,7 +946,7 @@ fn a_pc_with_a_copy_of_the_shared_browsers_logins_clears_it_once() {
         .expect("nothing to take over");
 
     assert!(store.are_copies());
-    assert_eq!(store.sites_here().expect("read"), []);
+    assert_eq!(store.sites_here(i64::MIN).expect("read"), []);
     store.cleared().expect("cleared");
     assert!(!store.are_copies());
 }
@@ -993,6 +993,6 @@ fn a_site_is_known_by_the_pcs_whose_browsers_were_on_it() {
         store.browsers_on("example.org").expect("read"),
         [on(None, 30, Some(30))]
     );
-    assert_eq!(store.sites_here().expect("read").len(), 2);
+    assert_eq!(store.sites_here(i64::MIN).expect("read").len(), 2);
     assert!(store.keep_sites_of("", &theirs(1, None)).is_err());
 }

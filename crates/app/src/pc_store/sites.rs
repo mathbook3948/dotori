@@ -67,15 +67,15 @@ impl PcStore {
         self.with(|connection| visit(connection, HERE, &visited))
     }
 
-    /// The sites the browser here was on.
-    pub(crate) fn sites_here(&self) -> Result<Vec<Visited>, String> {
+    /// The sites the browser here was on at `since_ms` or later.
+    pub(crate) fn sites_here(&self, since_ms: i64) -> Result<Vec<Visited>, String> {
         self.with(|connection| {
             let mut select = connection.prepare_cached(
                 "SELECT site, opened_ms, logged_in_ms FROM site_browsers WHERE pc = ?1 \
-                 ORDER BY site",
+                 AND opened_ms >= ?2 ORDER BY site",
             )?;
             select
-                .query_map([HERE], |row| {
+                .query_map(params![HERE, since_ms], |row| {
                     Ok(Visited {
                         site: row.get(0)?,
                         opened_ms: row.get(1)?,

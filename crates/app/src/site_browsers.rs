@@ -1,9 +1,11 @@
 //! Telling the linked PCs which sites the browser here was on, so each of them sends a site to
 //! the PC that is logged in to it.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::clock::now_ms;
 use serde_json::Value;
 use serde_json::json;
 use tokio::time;
@@ -15,19 +17,33 @@ use crate::pc_store::Visited;
 const KIND: &str = "site_browsers";
 const SITES: &str = "sites";
 const LOOK: Duration = Duration::from_secs(2);
+const CLOCK_BACK_MS: i64 = 60_000;
 
 fn message(sites: &[Visited]) -> Value {
     json!({ "kind": KIND, SITES: sites })
 }
 
 /// Tells the linked PCs each site the browser here was on since the last look, as the MCP server
-/// writes them down.
+/// writes them down, and every site to a PC reached again, also through another one.
 pub(crate) async fn share(linked: Linked, store: PcStore) {
-    let mut told = here(&store).unwrap_or_default();
+    let mut looked = now_ms();
+    let mut told = here(&store, looked - CLOCK_BACK_MS).unwrap_or_default();
+    let mut reached = HashSet::new();
     let mut every = time::interval(LOOK);
     loop {
         every.tick().await;
-        let Some(sites) = here(&store) else {
+        let now: HashSet<String> = linked
+            .hub
+            .linked()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        for pc in now.difference(&reached) {
+            tell_all(&linked, &store, pc);
+        }
+        reached = now;
+        let at = now_ms();
+        let Some(sites) = here(&store, looked.min(at) - CLOCK_BACK_MS) else {
             continue;
         };
         let news: Vec<Visited> = sites
@@ -37,8 +53,9 @@ pub(crate) async fn share(linked: Linked, store: PcStore) {
             .collect();
         if !news.is_empty() {
             linked.hub.broadcast(&message(&news));
-            told = sites;
         }
+        told = sites;
+        looked = at;
     }
 }
 
@@ -47,9 +64,7 @@ pub(crate) async fn share(linked: Linked, store: PcStore) {
 pub(crate) fn hear(linked: &Linked, store: &PcStore, heard: &Heard) -> bool {
     match heard.message.get("kind").and_then(Value::as_str) {
         Some("linked") => {
-            if let Some(sites) = here(store) {
-                linked.hub.send(&heard.public_key, message(&sites));
-            }
+            tell_all(linked, store, &heard.public_key);
             false
         }
         Some(KIND) => {
@@ -66,9 +81,15 @@ pub(crate) fn hear(linked: &Linked, store: &PcStore, heard: &Heard) -> bool {
     }
 }
 
-fn here(store: &PcStore) -> Option<Vec<Visited>> {
+fn tell_all(linked: &Linked, store: &PcStore, pc: &str) {
+    if let Some(sites) = here(store, i64::MIN) {
+        linked.hub.send(pc, message(&sites));
+    }
+}
+
+fn here(store: &PcStore, since_ms: i64) -> Option<Vec<Visited>> {
     store
-        .sites_here()
+        .sites_here(since_ms)
         .inspect_err(|error| {
             eprintln!("dotori: the sites the browser here was on could not be read: {error}");
         })
