@@ -167,7 +167,8 @@ async fn linked(
 }
 
 async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
-    let (office, home) = linked(prefix, &["main"], SOON, office_is_deaf).await;
+    let silent = if office_is_deaf { SOON } else { SILENT };
+    let (office, home) = linked(prefix, &["main"], silent, office_is_deaf).await;
     let mut holder = office.linked.keeper.watch("main").expect("watched");
     let key = home.linked.own.clone();
     time::timeout(

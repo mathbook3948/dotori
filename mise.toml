@@ -10,6 +10,7 @@ postinstall = "git config core.hooksPath .githooks"
 
 [tasks.quick]
 description = "The local check: format, lint, test, and guard checks, without the window tests and licenses"
+env = { DOTORI_SEARCH_PATH_READ = "1" }
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -41,6 +42,7 @@ run = "cargo clippy --package dotori --no-default-features --locked -- -D warnin
 
 [tasks.window-test]
 description = "The window tests, which drive GPUI windows"
+env = { DOTORI_SEARCH_PATH_READ = "1" }
 run = "cargo nextest run --workspace --profile window --locked"
 
 [tasks.check]
