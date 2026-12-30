@@ -135,7 +135,14 @@ fn pc(store: &SqliteStore, key: &str) -> Pc {
             let reached = Arc::clone(&reached);
             Box::new(move |_| reached.load(Ordering::SeqCst))
         },
-        pc_named: Box::new(move |_| Some(named.lock().expect("unpoisoned").clone())),
+        pc_named: Box::new(move |_| {
+            let key = named.lock().expect("unpoisoned").clone();
+            let name = format!("{key} PC");
+            Some(KnownPc {
+                public_key: key,
+                name,
+            })
+        }),
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),
         runs: Box::new(|_, _| Box::pin(async { None })),
@@ -420,6 +427,28 @@ async fn asked_for_a_named_pc(pc: &mut Pc) -> u64 {
     command.input = String::from(r#"{"pc":"office","command":"make"}"#);
     pc.asking.run(command).await.expect("asks");
     pc.card().await
+}
+
+#[tokio::test]
+async fn a_card_names_the_pc_its_command_goes_to_once_and_not_the_one_the_assistant_is_on() {
+    let mut pc = pc(&store(HERE), HERE);
+    *pc.pc_named.lock().expect("unpoisoned") = String::from(THERE);
+    pc.asking.restore().await;
+    let mut command = call(RUN_SHELL);
+    command.input = String::from(r#"{"pc":"THERE pc","command":"make"}"#);
+    pc.asking.run(command).await.expect("asks");
+
+    let ToWindow::Ask {
+        face: Some(face), ..
+    } = pc.line().await
+    else {
+        panic!("a card");
+    };
+    assert_eq!(face.pc.as_deref(), Some("there PC"));
+    assert!(
+        face.rows.iter().all(|row| !row.value.contains("THERE pc")),
+        "{face:?}"
+    );
 }
 
 #[tokio::test]

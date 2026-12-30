@@ -56,15 +56,27 @@ pub(crate) fn named(linked: Option<&Linked>, pc: &str) -> Result<Place, String> 
     }
 }
 
-/// The key of the one PC of the owner's named `pc`, reached now or not.
-pub(crate) fn key_of(linked: &Linked, pc: &str) -> Option<String> {
+/// A PC of the owner's, by its key and what the owner calls it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Known {
+    pub(crate) public_key: String,
+    pub(crate) name: String,
+}
+
+/// The one PC of the owner's named `pc`, reached now or not.
+pub(crate) fn known(linked: &Linked, pc: &str) -> Option<Known> {
     let mut named = linked
         .hub
         .approved()
         .into_iter()
         .chain([linked.own.clone()])
         .filter(|key| same_name(&linked.hub.name_of(key), pc));
-    named.next().filter(|_| named.next().is_none())
+    let key = named.next().filter(|_| named.next().is_none())?;
+    let name = linked.hub.name_of(&key);
+    Some(Known {
+        public_key: key,
+        name,
+    })
 }
 
 /// Whether the PC with `key` is reached now.

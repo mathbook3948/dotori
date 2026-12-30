@@ -72,6 +72,7 @@ use crate::judge;
 use crate::judge::Judge;
 use crate::judge::Verdict;
 use crate::main_session::Linked;
+use crate::pc_tools::named_in;
 use crate::pc_tools::on_a_pc;
 use crate::room_cards::RoomCards;
 use crate::settings::Asked;
@@ -457,6 +458,11 @@ impl Asking {
 
     fn acts_on(&self, call: &ToolCall) -> Option<String> {
         let name = call.name.as_str();
+        if COMMANDS.contains(&name)
+            && let Some(pc) = named_in(call)
+        {
+            return Some(self.called(pc));
+        }
         let there = (name == ACT_ON_DESKTOP)
             .then(|| serde_json::from_str::<Value>(&call.input).ok())
             .flatten()

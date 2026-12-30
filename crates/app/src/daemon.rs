@@ -747,7 +747,7 @@ pub(crate) async fn serve(
         },
         pc_named: {
             let linked = linked.clone();
-            Box::new(move |pc| places::key_of(linked.as_ref()?, pc))
+            Box::new(move |pc| places::known(linked.as_ref()?, pc))
         },
         outcomes: outcomes.clone(),
         forms: Arc::clone(&forms),

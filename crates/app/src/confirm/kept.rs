@@ -42,6 +42,7 @@ use crate::main_session::Linked;
 use crate::main_tools::ms;
 use crate::pc_tools::named_in;
 use crate::pc_tools::on_a_pc;
+use crate::places::Known as KnownPc;
 use crate::script_connectors::file::fingerprint;
 use crate::worded::outcome::ran_face;
 
@@ -133,7 +134,7 @@ impl By {
 type Runs =
     Box<dyn Fn(By, Option<String>) -> BoxFuture<'static, Option<Arc<dyn Toolbox>>> + Send + Sync>;
 type Connector = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-type PcNamed = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type PcNamed = Box<dyn Fn(&str) -> Option<KnownPc> + Send + Sync>;
 type Words = Box<dyn Fn(ToolCall) -> BoxFuture<'static, ToolCall> + Send + Sync>;
 
 /// Where the steps of the cards are kept, and what lets a kept card wait again.
@@ -146,7 +147,7 @@ pub(crate) struct Book {
     pub(crate) main: Box<dyn Fn() -> bool + Send + Sync>,
     /// Whether the PC with this key is linked now.
     pub(crate) reached: Box<dyn Fn(&str) -> bool + Send + Sync>,
-    /// The key of the PC with this name now.
+    /// The PC with this name now.
     pub(crate) pc_named: PcNamed,
     pub(crate) outcomes: mpsc::UnboundedSender<Outcome>,
     pub(crate) forms: Arc<Forms>,
@@ -251,6 +252,21 @@ pub(super) fn asked_card(
 }
 
 impl Asking {
+    /// What the cards call the PC a call names as `pc`. The name comes from the PC the call would
+    /// go to, so a card never names another.
+    pub(super) fn called(&self, pc: String) -> String {
+        let Some(book) = self.book.get() else {
+            return pc;
+        };
+        match (book.pc_named)(&pc) {
+            Some(found) if book.pc.as_ref() == Some(&found.public_key) => {
+                self.here().unwrap_or(found.name)
+            }
+            Some(found) => found.name,
+            None => pc,
+        }
+    }
+
     /// Keeps the cards in `book` from now on. Until [`Asking::restore`] ran, no decision is
     /// taken.
     pub(crate) fn keep_in(self: &Arc<Self>, book: Book) {
@@ -309,7 +325,8 @@ impl Asking {
     pub(super) async fn goes_to(&self, call: &ToolCall) -> Option<String> {
         let book = self.book.get()?;
         if on_a_pc(&call.name) {
-            return named_in(call).map(|pc| (book.pc_named)(&pc).unwrap_or_default());
+            return named_in(call)
+                .map(|pc| (book.pc_named)(&pc).map_or_else(String::new, |found| found.public_key));
         }
         let connector = Arc::clone(&book.connector);
         let tool = call.name.as_str();
