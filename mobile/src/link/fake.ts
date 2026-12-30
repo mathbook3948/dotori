@@ -132,6 +132,9 @@ import {
   SAMPLE_LINK_BLOCKS,
   SAMPLE_LINK_TEXT,
   sampleTyped,
+  SAMPLE_QUOTE_ANSWERS,
+  SAMPLE_QUOTE_ASK,
+  SAMPLE_QUOTE_TEXT,
   SAMPLE_WRAP_ASK,
   SAMPLE_WRAP_BLOCKS,
   SAMPLE_WRAP_TEXT,
@@ -794,6 +797,20 @@ export function fakeLink(
           broadcast("assistant", SAMPLE_CODE_TEXT, SAMPLE_CODE_BLOCKS, null);
         } else if (text === SAMPLE_LINK_ASK) {
           broadcast("assistant", SAMPLE_LINK_TEXT, SAMPLE_LINK_BLOCKS, null);
+        } else if (text === SAMPLE_QUOTE_ASK) {
+          broadcast(
+            "assistant",
+            SAMPLE_QUOTE_TEXT,
+            sampleTyped(SAMPLE_QUOTE_TEXT),
+            null,
+          );
+          for (const said of SAMPLE_QUOTE_ANSWERS) {
+            broadcast("owner", said, sampleTyped(said), {
+              by: "assistant",
+              text: SAMPLE_QUOTE_TEXT,
+              at: 0,
+            });
+          }
         } else if (text === SAMPLE_WRAP_ASK) {
           broadcast("assistant", SAMPLE_WRAP_TEXT, SAMPLE_WRAP_BLOCKS, null);
         } else {

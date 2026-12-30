@@ -348,6 +348,64 @@ fn words_the_app_sent_elsewhere_are_replayed_with_the_thread_they_went_to() {
 }
 
 #[test]
+fn a_say_that_left_done_out_is_replayed_with_whether_it_went_on() {
+    let raw = r#"{"tool_calls":[{"id":"call_a","function":{"name":"say","arguments":"{\"thread\":0,\"text\":\"one\"}"}}]}"#;
+    for went_on in [false, true] {
+        let mut said = acted(
+            1,
+            vec![say(0, "one")],
+            Some(trace("openai-compatible", raw, &["call_a"], &[])),
+        );
+        if let Entry::Acted { more, .. } = &mut said {
+            *more = went_on;
+        }
+
+        let turns = build(
+            &[heard(0, "three ideas please"), said],
+            &[],
+            &Files::default(),
+            "openai-compatible",
+            &TimeZone::UTC,
+            Room::DEFAULT,
+        );
+
+        let Turn::Assistant(said) = &turns[1] else {
+            panic!("expected the reply");
+        };
+        let shown: serde_json::Value =
+            serde_json::from_str(said.raw.as_ref().expect("raw").get()).expect("json");
+        let arguments = shown["tool_calls"][0]["function"]["arguments"]
+            .as_str()
+            .expect("arguments");
+        assert!(arguments.ends_with(&format!(r#""done":{}}}"#, !went_on)));
+        assert_eq!(results(&turns[2])[0].1.contains(CALLED_AGAIN), went_on);
+    }
+}
+
+#[test]
+fn a_coding_agent_that_has_more_to_say_is_not_told_it_is_called_again() {
+    let mut said = acted(
+        1,
+        vec![say(0, "one")],
+        Some(trace("agent", "null", &["agent-a"], &[])),
+    );
+    if let Entry::Acted { more, .. } = &mut said {
+        *more = true;
+    }
+
+    let turns = build(
+        &[heard(0, "three ideas please"), said],
+        &[],
+        &Files::default(),
+        "agent",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(results(&turns[2])[0].1, queued(ThreadRef::new(0)));
+}
+
+#[test]
 fn a_trace_from_another_provider_is_ignored() {
     let conversation = vec![
         heard(0, "go"),
