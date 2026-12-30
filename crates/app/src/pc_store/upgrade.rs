@@ -13,7 +13,6 @@ use crate::keychain::Key;
 
 use super::IDENTITY;
 use super::PcStore;
-use super::logins::sealed_name;
 use super::sealed;
 
 const PEER_KEY: &str = "peer_key";
@@ -32,6 +31,20 @@ fn job_moves_from_format_2(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(FORMAT_3)
 }
 
+const LOGINS_OF_THEIR_OWN: &str = "
+INSERT INTO kept (key, value) SELECT 'copied_logins', made_ms FROM logins
+    WHERE side = 'theirs'
+    AND made_ms > COALESCE((SELECT made_ms FROM logins WHERE side = 'ours'), 0);
+INSERT INTO sealed (name, sealed) SELECT 'logins ours', sealed FROM logins
+    WHERE side = 'ours' AND NOT EXISTS (SELECT 1 FROM kept WHERE key = 'copied_logins');
+INSERT INTO kept (key, value) SELECT 'logins_ours_ms', made_ms FROM logins
+    WHERE side = 'ours' AND NOT EXISTS (SELECT 1 FROM kept WHERE key = 'copied_logins');
+DROP TABLE logins;
+DELETE FROM kept WHERE key = 'logins_taken_ms';
+DELETE FROM jobs WHERE name = 'linked';
+UPDATE jobs SET name = 'refresh' WHERE name = 'browser';
+";
+
 const RENAMED: [&str; 3] = ["peers", "removed_peers", "logins"];
 
 impl PcStore {
@@ -47,6 +60,7 @@ impl PcStore {
             &from_1,
             &job_moves_from_format_2,
             &seats_with_when_they_were_said,
+            &logins_of_each_pcs_own_browser,
         ])
     }
 
@@ -140,8 +154,8 @@ fn sealed_from_format_1(
             )?;
         }
         for (side, made_ms, cookies) in logins {
-            let kept =
-                keychain::seal(key, &sealed_name(&side), cookies.as_bytes()).map_err(failed)?;
+            let kept = keychain::seal(key, &format!("logins {side}"), cookies.as_bytes())
+                .map_err(failed)?;
             connection.execute(
                 "INSERT INTO logins (side, made_ms, sealed) VALUES (?1, ?2, ?3)",
                 params![side, made_ms, kept],
@@ -163,6 +177,10 @@ fn seats_with_when_they_were_said(connection: &Connection) -> rusqlite::Result<(
              SELECT phone, 0, address, seal, pusher FROM old_push_seats; \
              DROP TABLE old_push_seats;",
     )
+}
+
+fn logins_of_each_pcs_own_browser(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(LOGINS_OF_THEIR_OWN)
 }
 
 fn failed(error: String) -> rusqlite::Error {

@@ -19,6 +19,7 @@ use super::cues;
 use super::raw::RawRecord;
 pub(crate) use erasing::erase_facts;
 pub(crate) use erasing::erase_orphans;
+pub(crate) use meaning::spoken;
 use meaning::vector_indexes;
 pub(crate) use values::count_value;
 pub(crate) use values::fail;

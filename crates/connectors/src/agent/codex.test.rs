@@ -28,6 +28,7 @@ async fn talk(
         protocol: Protocol::Codex,
         approver,
         mcp,
+        outbox: None,
         model,
         silence,
         inbox: JobLine::new().1,
@@ -402,6 +403,7 @@ async fn resuming_a_thread_calls_thread_resume_with_the_saved_id() {
             protocol: Protocol::Codex,
             approver: &AllowAll,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -435,6 +437,7 @@ async fn skip_permissions_starts_codex_without_approvals_or_sandbox() {
             protocol: Protocol::Codex,
             approver: &AllowAll,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -471,6 +474,7 @@ async fn failed_with(
         limits.into_iter().chain([ended("failed", error)]).collect()
     });
     let setup = Setup {
+        outbox: None,
         protocol: Protocol::Codex,
         approver: &AllowAll,
         mcp: None,

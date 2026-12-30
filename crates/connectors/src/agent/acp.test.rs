@@ -69,6 +69,7 @@ async fn talk(
         protocol: Protocol::Acp,
         approver,
         mcp,
+        outbox: None,
         model,
         silence,
         inbox: JobLine::new().1,
@@ -462,6 +463,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             protocol: Protocol::Acp,
             approver: &AllowAll,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -521,6 +523,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             protocol: Protocol::Acp,
             approver: &approver,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -554,6 +557,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             protocol: Protocol::Acp,
             approver: &AllowAll,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -591,6 +595,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             protocol: Protocol::Acp,
             approver: &AllowAll,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(5),
             inbox: JobLine::new().1,
@@ -650,6 +655,7 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 protocol: Protocol::Acp,
                 approver: &approver,
                 mcp: mcp.as_ref(),
+                outbox: None,
                 model: None,
                 silence: Duration::from_secs(10),
                 inbox: JobLine::new().1,
@@ -971,7 +977,7 @@ async fn a_sub_session_switches_to_auto_mode_and_falls_back_to_accept_edits() {
             "currentModeId": "default",
             "availableModes": [
                 { "id": "default", "name": "Default" },
-                { "id": "auto_edit", "name": "Auto edit" },
+                { "id": "autoEdit", "name": "Auto Edit" },
             ],
         },
     });
@@ -979,16 +985,16 @@ async fn a_sub_session_switches_to_auto_mode_and_falls_back_to_accept_edits() {
     assert_eq!(outcome, SubSessionOutcome::Finished(String::from("Done.")));
     assert_eq!(
         sent(&heard, "session/set_mode")["params"]["modeId"],
-        "auto_edit"
+        "autoEdit"
     );
 
     let already = json!({
         "sessionId": "s1",
         "modes": {
-            "currentModeId": "auto_edit",
+            "currentModeId": "autoEdit",
             "availableModes": [
                 { "id": "default", "name": "Default" },
-                { "id": "auto_edit", "name": "Auto edit" },
+                { "id": "autoEdit", "name": "Auto Edit" },
             ],
         },
     });
@@ -1017,7 +1023,7 @@ async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
                         "currentModeId": "default",
                         "availableModes": [
                             { "id": "default", "name": "Default" },
-                            { "id": "auto_edit", "name": "Auto edit" },
+                            { "id": "autoEdit", "name": "Auto Edit" },
                         ],
                     },
                 }),
@@ -1051,6 +1057,7 @@ async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
             protocol: Protocol::Acp,
             approver: &approver,
             mcp: None,
+            outbox: None,
             model: None,
             silence: Duration::from_secs(10),
             inbox: JobLine::new().1,

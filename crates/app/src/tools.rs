@@ -74,9 +74,10 @@ pub(crate) const FRESH_LOOK: Duration = Duration::from_secs(30);
 const LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
-/// agent shares, and on a port and token of their own, which only the daemon reads here, the
-/// browser tools for the main session alone, and the browser's screen. Only the daemon that
-/// started the server hears it, so these live exactly as long as the server.
+/// agent shares, whose browser tools go through the daemon, and on a port and token of their own,
+/// which only the daemon reads here, the browser tools as this PC's browser runs them, and the
+/// browser's screen. Only the daemon that started the server hears it, so these live exactly as
+/// long as the server.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Listening {
     pub(crate) port: u16,
@@ -117,7 +118,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             downloads: home.chrome(),
             profiles: home.browser(),
             hidden_env: vault::secret_names(&settings, &vault),
-            logins: Some(Arc::new(store.clone())),
+            copied: Some(Arc::new(store.clone())),
             accounts: Some(Arc::new(VaultAccounts {
                 vault: Arc::clone(&vault),
             })),
@@ -129,13 +130,6 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         Arc::clone(&screen),
         asks,
     );
-    {
-        let jobs = store.clone();
-        tokio::spawn(
-            Arc::clone(&browser)
-                .share_logins(move || holds_job(&jobs, "browser") && holds_job(&jobs, "linked")),
-        );
-    }
     let (screen_door, shown) =
         dotori_link::door::open(Name::BrowserScreen).map_err(|error| error.to_string())?;
     tokio::spawn(screen.serve(shown.admit().map_err(|error| error.to_string())?));
@@ -146,14 +140,11 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             .with_named(named)
             .with_browser(),
     )];
-    let jobs = store.clone();
-    let here: Arc<dyn Fn() -> bool + Send + Sync> =
-        Arc::new(move || holds_job(&jobs, "browser") || !holds_job(&jobs, "linked"));
-    base.extend(browser.tools().into_iter().map(|tool| {
+    let browsing: Vec<Arc<dyn Tool>> = browser.tools().into_iter().map(Arc::from).collect();
+    base.extend(browsing.iter().map(|tool| {
         Arc::new(ThroughDaemon {
-            tool: Arc::from(tool),
+            tool: Arc::clone(tool),
             channel: daemon.clone(),
-            here: Arc::clone(&here),
         }) as Arc<dyn Tool>
     }));
     base.push(Arc::new(MemorySearch::new(daemon)));
@@ -163,7 +154,12 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         Arc::clone(&browser),
         home.work(),
     )));
-    let owner_base: Vec<Arc<dyn Tool>> = browser.owner_tools().into_iter().map(Arc::from).collect();
+    let owner_base: Vec<Arc<dyn Tool>> = browser
+        .owner_tools()
+        .into_iter()
+        .map(Arc::from)
+        .chain(browsing)
+        .collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();
     for problem in connect_relays(&mut connected, &settings, &vault, &store, &hidden).await {
@@ -322,7 +318,7 @@ struct Running {
     address: McpAddress,
 }
 
-/// The browser tools of the `dotori mcp` child that only the main session gets, reached on the
+/// The browser tools of the `dotori mcp` child as the browser here runs them, reached on the
 /// child's second port with a token no coding agent is given.
 pub(crate) struct OwnerTools {
     shared: Arc<SharedTools>,
@@ -391,7 +387,7 @@ impl SharedTools {
         Ok(())
     }
 
-    /// The tools only the main session gets.
+    /// The browser tools as the browser here runs them.
     pub(crate) fn owner(self: &Arc<Self>) -> Arc<dyn InTab> {
         Arc::new(OwnerTools {
             shared: Arc::clone(self),
@@ -441,6 +437,10 @@ impl McpServer for SharedTools {
         Box::pin(async {
             self.current().await.map(|(_, address, _)| McpAddress {
                 url: format!("{}/{}", address.url, Uuid::now_v7().simple()),
+                tools: locked(&self.specs)
+                    .iter()
+                    .map(|spec| spec.name.to_string())
+                    .collect(),
                 ..address
             })
         })
@@ -496,6 +496,7 @@ async fn launch(daemon: &Door) -> Result<Running, String> {
     let address = McpAddress {
         url: url.clone(),
         token: listening.token.clone(),
+        tools: Vec::new(),
     };
     let tools = McpTools::connect(url, listening.token).await?;
     let owner = McpTools::connect(

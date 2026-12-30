@@ -1,8 +1,8 @@
 //! `screenshot_page`: a picture of a web page or an HTML file as it shows on a PC or a phone. It
-//! never touches the shared browser. Each picture starts a browser on a new empty profile, which
+//! never touches dotori's browser. Each picture starts a browser on a new empty profile, which
 //! holds no login, and removes it afterwards.
 //!
-//! That is why it may open what the shared browser may not: a file, and a server on this PC. Only
+//! That is why it may open what dotori's browser may not: a file, and a server on this PC. Only
 //! a page this PC serves reaches its servers: a page from the internet does not, nor does a file,
 //! which may be one that was downloaded. No page reaches the rest of the network the PC is on.
 //! Every request of every page, frame and worker waits until [`Source::admits`] lets it go, and a

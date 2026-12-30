@@ -51,6 +51,9 @@ impl Footprint {
 pub trait Trail: Send + Sync + std::fmt::Debug {
     /// Keeps `footprint`, and forgets those older than [`KEPT_FOR_MS`].
     fn step(&self, footprint: &Footprint) -> Result<(), String>;
+
+    /// Keeps that the owner's login was typed on the site at `origin`, in this PC's browser.
+    fn logged_in(&self, origin: &str) -> Result<(), String>;
 }
 
 /// `text` cut to at most [`RESULT_BYTES`] bytes, at a character.

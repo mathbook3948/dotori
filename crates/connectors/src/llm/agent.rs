@@ -115,7 +115,7 @@ impl AgentModel {
     async fn reply(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let system = reply::system(&self.config.system, request.context.as_deref());
         let tools = reply::tools(&request.tools);
-        let files = files::look(&request.conversation).await;
+        let files = files::look(&request.conversation, self.room()).await;
         let turns = transcript::build(
             &request.conversation,
             &request.attached,
@@ -344,12 +344,14 @@ impl Live {
             address = Some(McpAddress {
                 url: format!("http://127.0.0.1:{port}/mcp"),
                 token,
+                tools: tools.iter().map(|tool| tool.name.to_string()).collect(),
             });
         }
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
         let ChatStart {
             arguments,
             env,
+            folder,
             files,
         } = chat_start(
             config.agent,
@@ -363,7 +365,7 @@ impl Live {
         let mut running = Launch {
             agent: config.agent,
             program: &config.program,
-            folder: &config.folder,
+            folder: &folder,
             account: config.account.as_deref(),
             sandbox: None,
             hidden_env: &config.hidden_env,
@@ -381,7 +383,7 @@ impl Live {
             agent: config.agent,
             files,
             protocol,
-            folder: config.folder.clone(),
+            folder,
             model: config.model.clone(),
             system: system.to_owned(),
             server,
@@ -440,6 +442,8 @@ impl Live {
                 agent,
                 folder: &folder,
                 mcp: None,
+                mcp_in_settings: false,
+                outbox: None,
                 model: protocol_model(agent, model.as_deref()),
                 system: (protocol == Protocol::Codex).then_some(system.as_str()),
                 only: (protocol != Protocol::Acp).then_some(&server),

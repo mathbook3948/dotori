@@ -1,6 +1,6 @@
 //! The channel the daemon answers its `dotori mcp` child on, on 127.0.0.1: the memory searches of
-//! `search_memory`, and the browser calls a sub-session makes on a PC that does not hold the
-//! browser, which the daemon sends on to the PC that does.
+//! `search_memory`, and the browser calls of the coding agents here, which the daemon sends to
+//! the PC whose browser each belongs in.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,7 +90,10 @@ async fn answer(stream: TcpStream, search: &Searcher, browse: &Browser) {
     let answered = match asked {
         Ask::Search(asked) if (1..=MAX_LIMIT).contains(&asked.limit) => search(asked).await,
         Ask::Search(_) => Err(limit_error()),
-        Ask::Browse(asked) => browse(asked).await,
+        Ask::Browse(asked) => tokio::select! {
+            answered = browse(asked) => answered,
+            _ = lines.next() => return,
+        },
     };
     let Ok(mut reply) = serde_json::to_string(&answered) else {
         return;
@@ -125,12 +128,10 @@ pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<String, String> {
         .map_err(|error| format!("{what} got an answer it cannot read: {error}"))?
 }
 
-/// A browser tool that runs here while `here` says this PC holds the browser, and otherwise
-/// sends its call through the daemon to the PC that does.
+/// A browser tool whose calls go through the daemon to the PC whose browser each belongs in.
 pub struct ThroughDaemon {
     pub tool: Arc<dyn Tool>,
     pub channel: Door,
-    pub here: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl std::fmt::Debug for ThroughDaemon {
@@ -163,9 +164,6 @@ impl Tool for ThroughDaemon {
     }
 
     fn call_in(&self, tab: Tab, arguments: Value) -> ToolFuture<'_> {
-        if (self.here)() {
-            return self.tool.call_in(tab, arguments);
-        }
         let browse = Browse {
             name: self.tool.name().to_string(),
             arguments,

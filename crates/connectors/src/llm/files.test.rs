@@ -59,6 +59,30 @@ fn seen(files: &Files, conversation: &[Entry], at: usize) -> Now {
         .expect("looked at")
 }
 
+fn carried_files(conversation: &[Entry]) -> Vec<Sent> {
+    conversation
+        .iter()
+        .flat_map(files_of)
+        .map(|file| Sent {
+            file: file.clone(),
+            carried: true,
+        })
+        .collect()
+}
+
+fn noise(path: &Path, side: u32, seed: u32) {
+    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
+    RgbaImage::from_fn(side, side, |_, _| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let [r, g, b, _] = state.to_le_bytes();
+        image::Rgba([r, g, b, 255])
+    })
+    .save(path)
+    .expect("saved");
+}
+
 fn decoded(picture: &Picture) -> (u32, u32) {
     let bytes = STANDARD.decode(&picture.data).expect("base64");
     image::load_from_memory(&bytes)
@@ -79,7 +103,7 @@ async fn a_big_picture_is_sent_scaled_down_and_a_small_one_as_it_is() {
         .expect("saved");
     let conversation = sent(&[&big, &small]);
 
-    let files = look(&conversation).await;
+    let files = look(&conversation, Room::DEFAULT).await;
 
     let Now::Same(Some(wide)) = seen(&files, &conversation, 0) else {
         panic!("the wide picture is seen")
@@ -110,7 +134,7 @@ async fn a_file_that_changed_or_went_away_is_told_and_not_shown() {
     fs::write(&notes, b"%PDF-1.7 longer now").expect("rewritten");
     fs::remove_file(&picture).expect("removed");
 
-    let files = look(&conversation).await;
+    let files = look(&conversation, Room::DEFAULT).await;
 
     assert_eq!(seen(&files, &conversation, 0), Now::Gone);
     assert_eq!(seen(&files, &conversation, 1), Now::Changed);
@@ -130,7 +154,7 @@ async fn a_file_on_another_pc_is_not_looked_at() {
     attachment.pc = Some(String::from("laptop"));
     message.content = Content::with_attachments("", vec![attachment]).expect("files");
 
-    let files = look(&conversation).await;
+    let files = look(&conversation, Room::DEFAULT).await;
 
     let Entry::Heard { message, .. } = &conversation[0] else {
         unreachable!("sent makes a heard message")
@@ -162,7 +186,7 @@ async fn a_picture_a_tool_made_is_looked_at_like_one_the_owner_sent() {
         },
     ];
 
-    let files = look(&conversation).await;
+    let files = look(&conversation, Room::DEFAULT).await;
 
     assert!(matches!(files.now(&made), Some(Now::Same(Some(_)))));
 }
@@ -177,7 +201,7 @@ fn a_file_that_only_claims_to_be_a_picture_is_not_sent() {
 }
 
 #[test]
-fn pictures_once_encoded_are_not_encoded_again_however_many_there_are() {
+fn only_the_newest_pictures_a_request_shows_are_read_and_only_once() {
     let dir = folder("many");
     let paths: Vec<PathBuf> = (0..MOST_PICTURES + 5)
         .map(|n| {
@@ -187,13 +211,58 @@ fn pictures_once_encoded_are_not_encoded_again_however_many_there_are() {
         })
         .collect();
     let conversation = sent(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>());
-    let Entry::Heard { message, .. } = &conversation[0] else {
-        unreachable!("sent makes a heard message")
-    };
     let album = Mutex::new(Album::new());
-    looked(message.content.attachments(), &album, None);
-    looked(message.content.attachments(), &album, None);
-    assert_eq!(album.lock().expect("album").encoded, paths.len());
+    looked(&carried_files(&conversation), &album, None);
+    let files = looked(&carried_files(&conversation), &album, None);
+
+    assert_eq!(album.lock().expect("album").encoded, MOST_PICTURES);
+    assert_eq!(seen(&files, &conversation, 4), Now::LeftOut);
+    assert!(matches!(seen(&files, &conversation, 5), Now::Same(Some(_))));
+}
+
+#[test]
+fn pictures_too_heavy_together_are_not_read_again_in_each_request() {
+    let dir = folder("heavy");
+    let paths: Vec<PathBuf> = (0..8)
+        .map(|n| {
+            let path = dir.join(format!("shot-{n}.png"));
+            noise(&path, 950, n + 1);
+            path
+        })
+        .collect();
+    let conversation = sent(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    let album = Mutex::new(Album::new());
+    looked(&carried_files(&conversation), &album, None);
+    let once = album.lock().expect("album").encoded;
+    let files = looked(&carried_files(&conversation), &album, None);
+
+    let fit = (0..paths.len())
+        .filter(|at| matches!(seen(&files, &conversation, *at), Now::Same(Some(_))))
+        .count();
+    assert!((1..paths.len()).contains(&fit), "{fit} fit");
+    assert_eq!(once, fit + 1, "the first past the most is weighed once");
+    assert_eq!(album.lock().expect("album").encoded, once);
+}
+
+#[test]
+fn a_picture_a_request_no_longer_carries_is_not_read() {
+    let dir = folder("before");
+    let path = dir.join("shot.png");
+    RgbaImage::new(4, 4).save(&path).expect("saved");
+    let conversation = sent(&[&path]);
+    let album = Mutex::new(Album::new());
+    let old: Vec<Sent> = carried_files(&conversation)
+        .into_iter()
+        .map(|sent| Sent {
+            carried: false,
+            ..sent
+        })
+        .collect();
+
+    let files = looked(&old, &album, None);
+
+    assert_eq!(seen(&files, &conversation, 0), Now::LeftOut);
+    assert_eq!(album.lock().expect("album").encoded, 0);
 }
 
 #[test]
@@ -247,11 +316,8 @@ fn a_file_in_the_attachments_folder_is_marked_read_and_one_elsewhere_is_left_alo
     let changed = |path: &Path| fs::metadata(path).expect("meta").modified().expect("time");
     let before = changed(&pasted);
 
-    let Entry::Heard { message, .. } = &conversation[0] else {
-        unreachable!("sent makes a heard message")
-    };
     looked(
-        message.content.attachments(),
+        &carried_files(&conversation),
         &Mutex::new(Album::new()),
         Some(&attachments),
     );

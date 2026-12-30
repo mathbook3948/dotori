@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::io::BufReader;
@@ -27,7 +28,11 @@ use crate::sandbox::Sandbox;
 
 pub(crate) const TOKEN_VARIABLE: &str = "DOTORI_MCP_TOKEN";
 const URL_VARIABLE: &str = "DOTORI_MCP_URL";
-const TOOL_WAIT_MS: u64 = 24 * 60 * 60 * 1000;
+const WAIT_VARIABLE: &str = "DOTORI_MCP_WAIT";
+pub(crate) const OPEN_CODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
+/// How long an agent waits for one of dotori's tools, which can wait for the owner's answer. Every
+/// agent that takes a limit is told, as each gives up after minutes by itself.
+pub(crate) const TOOL_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
 pub(crate) const SHOWN_ERROR: usize = 2000;
 const TEXT_FILE_BUSY: i32 = if cfg!(unix) { 26 } else { -1 };
 const BUSY_TRIES: u32 = 20;
@@ -43,6 +48,7 @@ pub(crate) const PI_MCP_EXTENSION: &str = r#"export default function (pi) {
     url,
     headers: { Authorization: `Bearer ${token}` },
     exposure: "direct",
+    timeout: Number(process.env.DOTORI_MCP_WAIT),
   });
 }
 "#;
@@ -203,6 +209,7 @@ fn configure_mcp(
         return Ok(None);
     }
     command.env(URL_VARIABLE, &address.url);
+    command.env(WAIT_VARIABLE, TOOL_WAIT.as_secs().to_string());
     let path = std::env::temp_dir().join(format!(
         "dotori-sub-session-{}-{}.ts",
         std::process::id(),
@@ -213,14 +220,111 @@ fn configure_mcp(
     Ok(Some(Removed(path)))
 }
 
-/// The environment `agent` works on a job with, on top of dotori's own. Claude Code runs no
-/// command longer than ten minutes in the foreground unless told it may.
-pub(crate) fn work_env(agent: CodingAgent) -> Vec<(&'static str, OsString)> {
-    if agent == CodingAgent::ClaudeCode {
-        vec![("BASH_MAX_TIMEOUT_MS", TOOL_WAIT_MS.to_string().into())]
-    } else {
-        Vec::new()
+fn wait_ms() -> u64 {
+    TOOL_WAIT.as_secs() * 1000
+}
+
+/// Where a job runs and what dotori gives it there.
+pub(crate) struct Place<'a> {
+    pub(crate) folder: &'a Path,
+    /// Whether dotori made the folder for this job, so nothing of anyone else's is in it.
+    pub(crate) made: bool,
+    pub(crate) mcp: Option<&'a McpAddress>,
+}
+
+/// What an agent reads besides its arguments.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct WorkSettings {
+    /// Environment variables on top of dotori's own.
+    pub(crate) env: Vec<(&'static str, OsString)>,
+    /// Whether they name dotori's MCP server, which the protocol then must not name again.
+    pub(crate) name_mcp: bool,
+}
+
+/// Gives `agent` the settings a job in `place` needs that neither its arguments nor its protocol
+/// carry: that dotori's tools, and commands where the agent caps them, may take as long as they
+/// need. A file goes only in a folder dotori made, which goes when the job ends. Antigravity gives
+/// each call three minutes, and takes another limit only from its own settings, whose servers a
+/// session over its protocol does not show the model.
+pub(crate) fn work_settings(
+    agent: CodingAgent,
+    place: &Place<'_>,
+    open_code_config: Option<&str>,
+) -> Result<WorkSettings, String> {
+    let mut settings = WorkSettings::default();
+    match agent {
+        CodingAgent::ClaudeCode => settings
+            .env
+            .push(("BASH_MAX_TIMEOUT_MS", wait_ms().to_string().into())),
+        CodingAgent::OpenCode => {
+            if let Some(address) = place.mcp
+                && let Some(config) = open_code_with_dotori(open_code_config, address)
+            {
+                settings.env.push((OPEN_CODE_CONFIG, config.into()));
+                settings
+                    .env
+                    .push((TOKEN_VARIABLE, address.token.expose().into()));
+                settings.name_mcp = true;
+            }
+        }
+        CodingAgent::Gemini if place.made => {
+            let mut own = json!({
+                "tools": { "shell": { "inactivityTimeout": TOOL_WAIT.as_secs() } },
+            });
+            if let Some(address) = place.mcp {
+                own["mcpServers"] = gemini_servers(address);
+                settings
+                    .env
+                    .push((TOKEN_VARIABLE, address.token.expose().into()));
+                settings.name_mcp = true;
+            }
+            settings.env.push(gemini_settings(place.folder, &own)?);
+        }
+        CodingAgent::Codex | CodingAgent::Gemini | CodingAgent::Pi | CodingAgent::Antigravity => {}
     }
+    Ok(settings)
+}
+
+fn open_code_with_dotori(given: Option<&str>, address: &McpAddress) -> Option<String> {
+    let mut config = match given.map(str::trim).filter(|given| !given.is_empty()) {
+        Some(given) => serde_json::from_str::<Value>(given).ok()?,
+        None => json!({}),
+    };
+    let servers = config
+        .as_object_mut()?
+        .entry("mcp")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?;
+    servers.insert(
+        String::from(SERVER),
+        json!({
+            "type": "remote",
+            "url": address.url,
+            "enabled": true,
+            "oauth": false,
+            "headers": { "Authorization": format!("Bearer {{env:{TOKEN_VARIABLE}}}") },
+            "timeout": wait_ms(),
+        }),
+    );
+    Some(config.to_string())
+}
+
+fn gemini_servers(address: &McpAddress) -> Value {
+    json!({
+        SERVER: {
+            "httpUrl": address.url,
+            "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
+            "trust": true,
+            "timeout": wait_ms(),
+        }
+    })
+}
+
+fn gemini_settings(folder: &Path, settings: &Value) -> Result<(&'static str, OsString), String> {
+    let place = folder.join(".gemini");
+    private_folder(&place)?;
+    private_file(&place, "settings.json", &settings.to_string())?;
+    Ok(("GEMINI_CLI_TRUST_WORKSPACE", OsString::from("true")))
 }
 
 /// The arguments that start `agent` to work on a job with `system` added to its instructions and
@@ -280,7 +384,7 @@ pub(crate) fn work_arguments(
                             "type": "http",
                             "url": address.url,
                             "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
-                            "timeout": TOOL_WAIT_MS
+                            "timeout": wait_ms()
                         }
                     }
                 });
@@ -294,6 +398,7 @@ pub(crate) fn work_arguments(
         CodingAgent::OpenCode => arguments.push(String::from("acp")),
         CodingAgent::Antigravity => {
             arguments.push(String::from("acp"));
+            arguments.push(format!("--add-dir={}", outbox.display()));
             if skip_permissions {
                 arguments.push(String::from("--dangerously-skip-permissions"));
             }
@@ -336,6 +441,8 @@ pub(crate) fn work_arguments(
 pub(crate) struct ChatStart {
     pub(crate) arguments: Vec<String>,
     pub(crate) env: Vec<(&'static str, OsString)>,
+    /// The folder the agent starts in.
+    pub(crate) folder: PathBuf,
     /// The files the agent reads, removed when dropped, so they must outlive it.
     pub(crate) files: Option<ChatFiles>,
 }
@@ -435,6 +542,7 @@ pub(crate) fn chat_start(
     let mut arguments: Vec<String> = Vec::new();
     let mut env: Vec<(&'static str, OsString)> = Vec::new();
     let mut files = None;
+    let mut start = folder.to_path_buf();
     if !agent.chats() {
         return Err(format!("{} cannot carry the conversation", agent.program()));
     }
@@ -484,25 +592,15 @@ pub(crate) fn chat_start(
             let settings = json!({
                 "tools": { "core": core },
                 "skills": { "enabled": false },
-                "security": { "folderTrust": { "enabled": false } },
-                "mcpServers": {
-                    SERVER: {
-                        "httpUrl": mcp.url,
-                        "headers": { "Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}") },
-                        "trust": true,
-                        "timeout": TOOL_WAIT_MS,
-                    }
-                },
+                "mcpServers": gemini_servers(mcp),
             });
             let own = ChatFiles::new(folder)?;
             env.push((
                 "GEMINI_SYSTEM_MD",
                 private_file(&own.own, "system.md", system)?.into_os_string(),
             ));
-            env.push((
-                "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
-                private_file(&own.own, "settings.json", &settings.to_string())?.into_os_string(),
-            ));
+            env.push(gemini_settings(&own.own, &settings)?);
+            start = own.own.clone();
             files = Some(own);
             env.push((TOKEN_VARIABLE, OsString::from(mcp.token.expose())));
             arguments.push(String::from("--acp"));
@@ -518,6 +616,7 @@ pub(crate) fn chat_start(
     Ok(ChatStart {
         arguments,
         env,
+        folder: start,
         files,
     })
 }

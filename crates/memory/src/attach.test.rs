@@ -163,7 +163,12 @@ struct Score {
 async fn score(language: &str, near: Option<Near>, cued: bool) -> Score {
     let set = set(language);
     let config = config();
-    record(&config, &[("heard", Some("주인"), Some("말"))]);
+    let said: Vec<_> = set
+        .cases
+        .iter()
+        .map(|case| ("heard", Some("주인"), Some(case.said.as_str())))
+        .collect();
+    record(&config, &said);
     let memory = embedded(config, api(vectors(language, &set)).await);
     while memory.fill_once().await.expect("filled") {}
     let told = |fact: &Told| NewFact {
@@ -211,7 +216,14 @@ async fn score(language: &str, near: Option<Near>, cued: bool) -> Score {
             .cloned()
             .unwrap_or_default();
         let attached: Vec<String> = memory
-            .near_facts(&mut memory.lock(), &case.said, &meanings, ATTACHED, near)
+            .near_facts(
+                &mut memory.lock(),
+                &case.said,
+                i64::MAX,
+                &meanings,
+                ATTACHED,
+                near,
+            )
             .expect("searched")
             .into_iter()
             .map(|fact| {
