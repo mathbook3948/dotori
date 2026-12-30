@@ -27,6 +27,7 @@ use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
 use crate::handoff::JobStops;
 use crate::identity;
+use crate::job_list::JobList;
 use crate::language;
 use crate::main_session::AgentApp;
 use crate::main_session::Fenced;
@@ -144,13 +145,18 @@ impl Turn {
                         outbound: Arc::clone(&self.outbound),
                         rest: Arc::new(Listing {
                             fleet: Arc::clone(&self.fleet),
-                            rest: Arc::new(JobStops {
+                            rest: Arc::new(JobList {
                                 handoff: Arc::clone(&self.handoff),
                                 fleet: Arc::clone(&self.fleet),
-                                rest: Arc::new(WithDesktop {
-                                    desktops: Arc::clone(&self.desktops),
-                                    asking: Arc::clone(&self.asking),
-                                    rest: Arc::clone(&self.toolbox),
+                                topics: Arc::clone(&self.topics),
+                                rest: Arc::new(JobStops {
+                                    handoff: Arc::clone(&self.handoff),
+                                    fleet: Arc::clone(&self.fleet),
+                                    rest: Arc::new(WithDesktop {
+                                        desktops: Arc::clone(&self.desktops),
+                                        asking: Arc::clone(&self.asking),
+                                        rest: Arc::clone(&self.toolbox),
+                                    }),
                                 }),
                             }),
                         }),

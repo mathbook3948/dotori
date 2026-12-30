@@ -22,6 +22,7 @@ use crate::runtime::caught::caught;
 use crate::runtime::config::validate;
 use crate::runtime::shell::Acks;
 use crate::runtime::shell::Shell;
+use crate::runtime::shell::Waiting;
 use crate::sub_session::ResultFiles;
 use crate::sub_session::SubSessionOutcome;
 use crate::sub_session::SubSessionSpec;
@@ -198,25 +199,40 @@ impl Returns {
         .await
     }
 
+    /// The jobs handed to sub-sessions that have no result yet, in every topic, or `None` once
+    /// the agent is gone.
+    pub async fn open_jobs(&self) -> Option<Vec<SubSessionSpec>> {
+        self.ask(Waiting::OpenJobs, |ask| Event::OpenJobs { ask })
+            .await
+    }
+
     async fn hand_in(&self, event: impl FnOnce(u64) -> Event) -> Delivered {
-        let (waiting, taken) = oneshot::channel();
+        match self.ask(Waiting::Taken, event).await {
+            Some(true) => Delivered::Taken,
+            Some(false) => Delivered::NotOpen,
+            None => Delivered::Gone,
+        }
+    }
+
+    async fn ask<T>(
+        &self,
+        waiting: impl FnOnce(oneshot::Sender<T>) -> Waiting,
+        event: impl FnOnce(u64) -> Event,
+    ) -> Option<T> {
+        let (answer, answered) = oneshot::channel();
         let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
         self.acks
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(ack, waiting);
+            .insert(ack, waiting(answer));
         if self.tx.send(event(ack)).await.is_err() {
             self.acks
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&ack);
-            return Delivered::Gone;
+            return None;
         }
-        match taken.await {
-            Ok(true) => Delivered::Taken,
-            Ok(false) => Delivered::NotOpen,
-            Err(_) => Delivered::Gone,
-        }
+        answered.await.ok()
     }
 }
 

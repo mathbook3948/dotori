@@ -62,6 +62,8 @@ pub(crate) enum Effect {
     },
     /// Says whether a result handed in from outside was taken, once it is recorded.
     Acknowledge(u64, bool),
+    /// Answers which jobs have no result yet.
+    TellOpenJobs(u64, Vec<SubSessionSpec>),
     /// Tells the owner the model could not answer. `origin` is where the owner last spoke.
     Failed {
         topic: Option<String>,

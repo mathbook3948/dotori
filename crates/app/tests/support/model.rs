@@ -93,6 +93,9 @@ pub const SENT_FILE: &str = "정리한 보고서를 보내 드려요.";
 pub const HANDED_TITLE: &str = "이번 주 날씨 정리";
 pub const HANDED_BACK: &str = "정리했어요. 목요일 오후에만 비가 와요.";
 
+/// What the fake model says before the jobs it listed when the owner asks how far one got.
+pub const HOW_FAR: &str = "맡긴 일이에요. ";
+
 /// The file the fake model sends the owner when asked for something as a file, written fresh
 /// each time it is named.
 pub fn report() -> std::path::PathBuf {
@@ -339,6 +342,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     to_owner(RECALLED)
                 }
                 Some("search_memory") => to_owner(LISTED),
+                Some("list_jobs") => to_owner(&format!("{HOW_FAR}{result}")),
                 Some("run_shell") if result.contains("exit code: 0") => to_owner(RAN),
                 Some("run_shell") if result.contains(BLOCKED) => to_owner(STOPPED),
                 Some("run_shell") if result.contains("not known whether it was done") => {
@@ -476,6 +480,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "done": true,
                     }),
                 );
+            }
+            if said.text.contains("어디까지") {
+                return call("list_jobs", json!({}));
             }
             if said.text.contains("맡겨") {
                 return call(
