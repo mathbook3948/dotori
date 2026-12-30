@@ -50,6 +50,7 @@ async fn listening(names: &[&'static str]) -> (Tools, Arc<McpTools>, McpAddress)
         McpAddress {
             url,
             token: Secret::from("secret"),
+            tools: Vec::new(),
         },
     )
 }
@@ -117,6 +118,15 @@ fn names(shared: &SharedTools) -> Vec<String> {
         .into_iter()
         .map(|spec| spec.name.to_string())
         .collect()
+}
+
+#[tokio::test]
+async fn a_job_is_told_the_names_of_the_tools_it_may_call_unasked() {
+    let (shared, _) = shared(true, &["read_one", "read_two"]).await;
+
+    let address = shared.address().await.expect("the server runs");
+
+    assert_eq!(address.tools, ["read_one", "read_two"]);
 }
 
 #[tokio::test]

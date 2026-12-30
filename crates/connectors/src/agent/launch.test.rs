@@ -10,6 +10,7 @@ fn address() -> McpAddress {
     McpAddress {
         url: String::from("http://127.0.0.1:4000/mcp"),
         token: Secret::new(String::from("secret")),
+        tools: vec![String::from("read_page")],
     }
 }
 
@@ -508,6 +509,7 @@ fn sessions_opened_together_each_read_their_own_files_which_go_with_them() {
     let other = McpAddress {
         url: String::from("http://127.0.0.1:5000/mcp"),
         token: Secret::new(String::from("other")),
+        tools: Vec::new(),
     };
     let chat = chat_start(
         CodingAgent::Gemini,

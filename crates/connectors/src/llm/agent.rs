@@ -344,6 +344,7 @@ impl Live {
             address = Some(McpAddress {
                 url: format!("http://127.0.0.1:{port}/mcp"),
                 token,
+                tools: tools.iter().map(|tool| tool.name.to_string()).collect(),
             });
         }
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();

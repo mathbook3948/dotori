@@ -66,6 +66,7 @@ pub(crate) fn address() -> McpAddress {
     McpAddress {
         url: String::from("http://127.0.0.1:4000/mcp"),
         token: Secret::new(String::from("secret")),
+        tools: vec![String::from("read_page")],
     }
 }
 

@@ -40,8 +40,7 @@ struct Folders(PathBuf);
 
 impl Folders {
     fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("dotori-parity-{}", uuid::Uuid::now_v7().simple()));
+        let root = dotori_testing::folder("parity");
         for name in ["work", "out"] {
             std::fs::create_dir_all(root.join(name)).expect("made");
         }
@@ -67,12 +66,6 @@ impl Folders {
 
     fn arguments(&self, agent: CodingAgent) -> Vec<String> {
         work_arguments(agent, "", Some(&address()), None, None, false, &self.out())
-    }
-}
-
-impl Drop for Folders {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -335,6 +328,7 @@ async fn an_ask_that_reaches_past_the_result_folder_still_goes_to_the_owner() {
         edit("both", vec![at("a"), folders.work().display().to_string()]),
         edit("climbs", vec![at("../work/a")]),
         edit("beside", vec![format!("{}-more/a", out.display())]),
+        edit("relative", vec![String::from("a")]),
         edit("nowhere", Vec::new()),
         json!({
             "title": "runs",
@@ -384,9 +378,11 @@ async fn an_opencode_ask_that_only_looks_like_dotoris_tool_goes_to_the_owner() {
         ask("dotori_run && rm x", "other", json!({})),
         ask("github_delete", "other", json!({})),
         ask("dotori_", "other", json!({})),
+        ask("dotori_x_read_page", "other", json!({})),
+        ask("dotori_drop_all", "other", json!({})),
     ];
     let (asked, _) = ran(CodingAgent::OpenCode, &folders.out(), calls).await;
-    assert_eq!(asked.len(), 5, "{asked:?}");
+    assert_eq!(asked.len(), 7, "{asked:?}");
 }
 
 #[tokio::test]

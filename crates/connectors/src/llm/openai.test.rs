@@ -71,6 +71,16 @@ fn the_request_carries_the_instructions_flat_function_tools_and_stores_nothing()
 }
 
 #[test]
+fn each_topic_and_the_tasks_keep_a_cache_key_of_their_own() {
+    let mut request = request(vec![heard("hi")]);
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori");
+    request.topic = Some(String::from("t1"));
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori:t1");
+    request.topic = Some(String::from("t2"));
+    assert_eq!(sent(&config(), &request)["prompt_cache_key"], "dotori:t2");
+}
+
+#[test]
 fn effort_is_sent_only_when_set_and_only_for_chat_and_branched_summaries() {
     let mut config = config();
     config.effort = Some(String::from("low"));
@@ -358,6 +368,7 @@ fn a_task_request_has_its_own_instructions_and_forces_its_one_tool() {
     let body: Value =
         serde_json::from_str(&task_body(&config(), &task_request()).expect("body")).expect("json");
 
+    assert_eq!(body["prompt_cache_key"], TASK_CACHE_KEY);
     assert_eq!(body["input"][0]["content"], "Find the facts.");
     assert_eq!(
         body["input"][1]["content"],

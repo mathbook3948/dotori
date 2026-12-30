@@ -43,6 +43,8 @@ pub(crate) const SERVER: &str = "dotori";
 pub struct McpAddress {
     pub url: String,
     pub token: Secret<String>,
+    /// The names of the tools it serves.
+    pub tools: Vec<String>,
 }
 
 /// The MCP server a coding agent connects to. Its address can change when it restarts.

@@ -44,6 +44,7 @@ use crate::llm::transcript::Turn;
 const PROVIDER: &str = "openai";
 
 const CACHE_KEY: &str = "dotori";
+const TASK_CACHE_KEY: &str = "dotori:task";
 
 const CACHE: Duration = Duration::from_secs(30 * 60);
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -227,12 +228,24 @@ fn function(name: &str, description: &str, schema: &str) -> Result<Value, ModelE
     }))
 }
 
-fn shared(config: &OpenAiConfig, instructions: &str, mut input: Vec<Value>) -> Value {
+fn cache_key(topic: Option<&str>) -> String {
+    match topic {
+        Some(topic) => format!("{CACHE_KEY}:{topic}"),
+        None => CACHE_KEY.to_owned(),
+    }
+}
+
+fn shared(
+    config: &OpenAiConfig,
+    cache_key: &str,
+    instructions: &str,
+    mut input: Vec<Value>,
+) -> Value {
     input.insert(0, json!({ "role": "developer", "content": instructions }));
     let mut body = json!({
         "model": config.model,
         "input": input,
-        "prompt_cache_key": CACHE_KEY,
+        "prompt_cache_key": cache_key,
         "store": false,
     });
     if let Some(max_tokens) = config.max_tokens {
@@ -270,6 +283,7 @@ fn body_of(
     let input: Vec<Value> = turns.into_iter().flat_map(turn_items).collect();
     let mut body = shared(
         config,
+        &cache_key(request.topic.as_deref()),
         &reply::system(&config.system, request.context.as_deref()),
         input,
     );
@@ -312,6 +326,7 @@ fn summary_body(
     );
     Ok(shared(
         config,
+        TASK_CACHE_KEY,
         SUMMARY_SYSTEM,
         vec![json!({ "role": "user", "content": input })],
     )
@@ -322,6 +337,7 @@ fn task_body(config: &OpenAiConfig, request: &TaskRequest) -> Result<String, Mod
     let tool = &request.tool;
     let mut body = shared(
         config,
+        TASK_CACHE_KEY,
         &request.instructions,
         vec![json!({ "role": "user", "content": request.input })],
     );

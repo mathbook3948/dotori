@@ -441,6 +441,10 @@ impl McpServer for SharedTools {
         Box::pin(async {
             self.current().await.map(|(_, address, _)| McpAddress {
                 url: format!("{}/{}", address.url, Uuid::now_v7().simple()),
+                tools: locked(&self.specs)
+                    .iter()
+                    .map(|spec| spec.name.to_string())
+                    .collect(),
                 ..address
             })
         })
@@ -496,6 +500,7 @@ async fn launch(daemon: &Door) -> Result<Running, String> {
     let address = McpAddress {
         url: url.clone(),
         token: listening.token.clone(),
+        tools: Vec::new(),
     };
     let tools = McpTools::connect(url, listening.token).await?;
     let owner = McpTools::connect(
