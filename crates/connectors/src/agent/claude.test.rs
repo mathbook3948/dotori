@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
@@ -23,6 +24,7 @@ async fn talk(
         mcp: None,
         model: None,
         silence,
+        inbox: JobLine::new().1,
     };
     fake::talk(setup, answer).await
 }
@@ -244,6 +246,7 @@ async fn a_finished_run_keeps_the_session_id_for_resuming() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         None,
         answer,
@@ -293,6 +296,7 @@ async fn dotori_mcp_tools_are_allowed_without_asking_when_connected() {
             mcp: Some(&mcp),
             model: None,
             silence: Duration::from_secs(60),
+            inbox: JobLine::new().1,
         },
         answer,
     )
@@ -363,6 +367,7 @@ async fn skip_permissions_allows_claude_tools_without_asking() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(10),
+            inbox: JobLine::new().1,
         },
         answer,
     )
@@ -372,5 +377,71 @@ async fn skip_permissions_allows_claude_tools_without_asking() {
     assert_eq!(
         answered(&heard, "r-skip")["response"]["response"]["behavior"],
         "allow"
+    );
+}
+
+fn queue(message: &Value, state: &str) -> Value {
+    json!({ "type": "command_lifecycle", "command_uuid": message["uuid"], "state": state })
+}
+
+async fn told_at_the_end(
+    mut on_words: impl FnMut(&Value) -> Vec<Value> + Send + 'static,
+) -> SubSessionOutcome {
+    let (line, inbox) = JobLine::new();
+    let setup = Setup {
+        protocol: Protocol::Claude,
+        approver: &AllowAll,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(60),
+        inbox,
+    };
+    let mut prompted = false;
+    let answer: Answer = Box::new(move |message| {
+        if kind(message) != "user" {
+            return Vec::new();
+        }
+        if std::mem::replace(&mut prompted, true) {
+            return on_words(message);
+        }
+        vec![queue(message, "started")]
+    });
+    let went = line.tell(String::from("Leave a.txt.")).expect("listens");
+    let (outcome, _) = fake::talk(setup, answer).await;
+    assert_eq!(went.await, Ok(Ok(Told::Now)));
+    outcome
+}
+
+#[tokio::test]
+async fn words_that_came_as_claude_gave_its_result_get_their_own_turn() {
+    let outcome = told_at_the_end(|words| {
+        vec![
+            finished("Tidied it all."),
+            queue(words, "queued"),
+            queue(words, "started"),
+            finished("Tidied it, but left a.txt."),
+        ]
+    })
+    .await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Tidied it, but left a.txt."))
+    );
+}
+
+#[tokio::test]
+async fn words_read_within_the_turn_leave_its_result_the_last_one() {
+    let outcome = told_at_the_end(|words| {
+        vec![
+            queue(words, "queued"),
+            queue(words, "started"),
+            queue(words, "completed"),
+            finished("Tidied it, but left a.txt."),
+        ]
+    })
+    .await;
+    assert_eq!(
+        outcome,
+        SubSessionOutcome::Finished(String::from("Tidied it, but left a.txt."))
     );
 }

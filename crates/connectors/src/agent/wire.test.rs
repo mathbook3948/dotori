@@ -1,4 +1,5 @@
 use dotori_core::BoxFuture;
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::SubSessionOutcome;
 use dotori_core::sub_session::SubSessionReply;
 
@@ -182,6 +183,7 @@ async fn turn(protocol: Protocol, asker: &dyn Asker, acts: Vec<Act>) -> SubSessi
         mcp: None,
         model: None,
         silence: Duration::from_secs(SILENCE * 60),
+        inbox: JobLine::new().1,
     };
     fake::talk_reply(setup, None, answer).await.0
 }
@@ -288,6 +290,7 @@ async fn an_agent_that_ends_while_the_owner_is_asked_ends_the_wait() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(SILENCE * 60),
+            inbox: JobLine::new().1,
         };
         let (reply, _) = fake::talk_reply(setup, None, ends).await;
         assert!(
@@ -329,6 +332,7 @@ async fn an_agent_silent_after_its_tool_was_refused_is_stuck() {
         mcp: None,
         model: None,
         silence: Duration::from_secs(SILENCE * 60),
+        inbox: JobLine::new().1,
     };
     let reply = time::timeout(
         Duration::from_secs(60 * 60),
@@ -340,5 +344,233 @@ async fn an_agent_silent_after_its_tool_was_refused_is_stuck() {
     assert!(
         matches!(&reply.outcome, SubSessionOutcome::Failed(why) if why.contains("got stuck")),
         "{reply:?}"
+    );
+}
+
+fn told(message: &Value) -> Option<&str> {
+    let text = match (method(message), message["type"].as_str()) {
+        ("turn/steer", _) => &message["params"]["input"][0]["text"],
+        (_, Some("steer")) => &message["message"],
+        (_, Some("user")) => &message["message"]["content"][0]["text"],
+        _ => return None,
+    };
+    text.as_str()
+        .filter(|text| text.contains("The main session says this"))
+}
+
+fn takes(protocol: Protocol, message: &Value, took: bool) -> Vec<Value> {
+    match protocol {
+        Protocol::Codex if took => {
+            vec![json!({ "id": message["id"], "result": { "turnId": "u" } })]
+        }
+        Protocol::Codex => vec![json!({
+            "id": message["id"],
+            "error": { "code": -32600, "message": "no active turn to steer" },
+        })],
+        Protocol::Pi => vec![json!({
+            "id": message["id"], "type": "response", "command": "steer", "success": took,
+        })],
+        Protocol::Claude | Protocol::Acp => Vec::new(),
+    }
+}
+
+fn reached<'a>(protocol: Protocol, asker: &'a dyn Asker) -> (JobLine, Setup<'a>) {
+    let (line, inbox) = JobLine::new();
+    let setup = Setup {
+        protocol,
+        approver: asker,
+        mcp: None,
+        model: None,
+        silence: Duration::from_secs(SILENCE * 60),
+        inbox,
+    };
+    (line, setup)
+}
+
+const STEERED: [Protocol; 3] = [Protocol::Claude, Protocol::Codex, Protocol::Pi];
+
+#[tokio::test(start_paused = true)]
+async fn words_said_while_a_tool_runs_reach_the_agent_in_order_and_its_turn_goes_on() {
+    for protocol in STEERED {
+        let (line, setup) = reached(protocol, &AllowAll);
+        let mut prompt = Value::Null;
+        let mut heard = 0;
+        let answer: Answer = Box::new(move |message| {
+            if let Some(opened) = opened(protocol, message) {
+                return opened;
+            }
+            if told(message).is_some() {
+                heard += 1;
+                let mut said = takes(protocol, message, true);
+                if heard == 2 {
+                    said.extend(acted(protocol, Act::EndsTool, &prompt));
+                    said.extend(acted(protocol, Act::Finishes, &prompt));
+                }
+                return said;
+            }
+            if !is_prompt(message) {
+                return Vec::new();
+            }
+            prompt = message.clone();
+            let mut said = Vec::new();
+            if protocol == Protocol::Codex {
+                said.push(json!({ "id": message["id"], "result": { "turn": { "id": "u" } } }));
+            }
+            if protocol == Protocol::Pi {
+                said.push(json!({ "id": message["id"], "type": "response", "success": true }));
+            }
+            said.extend(acted(protocol, Act::StartsTool, message));
+            said
+        });
+        let first = line.tell(String::from("Leave a.txt.")).expect("listens");
+        let second = line.tell(String::from("Skip b.txt.")).expect("listens");
+        let (reply, sent) = fake::talk_reply(setup, None, answer).await;
+
+        assert_done(protocol, &reply);
+        assert_eq!(first.await, Ok(Ok(Told::Now)), "{protocol:?}");
+        assert_eq!(second.await, Ok(Ok(Told::Now)), "{protocol:?}");
+        let words: Vec<&str> = sent.iter().filter_map(told).collect();
+        assert_eq!(words.len(), 2, "{protocol:?}: {sent:?}");
+        assert!(words[0].contains("Leave a.txt."), "{protocol:?}");
+        assert!(words[1].contains("Skip b.txt."), "{protocol:?}");
+        assert_eq!(
+            line.tell(String::from("Too late.")).err(),
+            Some(Untold::Ended),
+            "{protocol:?}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_the_agent_turns_down_are_not_told() {
+    for protocol in [Protocol::Codex, Protocol::Pi] {
+        let (line, setup) = reached(protocol, &AllowAll);
+        let mut prompt = Value::Null;
+        let answer: Answer = Box::new(move |message| {
+            if let Some(opened) = opened(protocol, message) {
+                return opened;
+            }
+            if told(message).is_some() {
+                let mut said = takes(protocol, message, false);
+                said.extend(acted(protocol, Act::Finishes, &prompt));
+                return said;
+            }
+            prompt = message.clone();
+            match protocol {
+                Protocol::Codex if is_prompt(message) => {
+                    vec![json!({ "id": message["id"], "result": { "turn": { "id": "u" } } })]
+                }
+                Protocol::Pi => {
+                    vec![json!({ "id": message["id"], "type": "response", "success": true })]
+                }
+                _ => Vec::new(),
+            }
+        });
+        let went = line.tell(String::from("Leave a.txt.")).expect("listens");
+        let (reply, _) = fake::talk_reply(setup, None, answer).await;
+
+        assert_done(protocol, &reply);
+        assert_eq!(went.await, Ok(Err(Untold::Refused)), "{protocol:?}");
+    }
+}
+
+type Went = tokio::sync::oneshot::Receiver<Result<Told, Untold>>;
+
+struct Talking {
+    line: JobLine,
+    went: std::sync::Mutex<Option<Went>>,
+}
+
+impl Asker for Talking {
+    fn allow(&self, _ask: PermissionAsk) -> BoxFuture<'_, bool> {
+        Box::pin(async {
+            let went = self.line.tell(String::from("Leave a.txt."));
+            *self.went.lock().expect("unpoisoned") = went.ok();
+            time::sleep(Duration::from_secs(60)).await;
+            true
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_said_while_the_owner_is_asked_go_to_the_agent_after_the_answer() {
+    for protocol in [Protocol::Acp, Protocol::Claude, Protocol::Codex] {
+        let (line, inbox) = JobLine::new();
+        let asker = Talking {
+            line,
+            went: std::sync::Mutex::new(None),
+        };
+        let setup = Setup {
+            protocol,
+            approver: &asker,
+            mcp: None,
+            model: None,
+            silence: Duration::from_secs(SILENCE * 60),
+            inbox,
+        };
+        let mut prompt = Value::Null;
+        let answer: Answer = Box::new(move |message| {
+            if let Some(opened) = opened(protocol, message) {
+                return opened;
+            }
+            if told(message).is_some() {
+                let mut said = takes(protocol, message, true);
+                said.extend(acted(protocol, Act::Finishes, &prompt));
+                return said;
+            }
+            if is_answer(message) && protocol == Protocol::Acp {
+                return acted(protocol, Act::Finishes, &prompt);
+            }
+            if !is_prompt(message) {
+                return Vec::new();
+            }
+            prompt = message.clone();
+            let mut said = Vec::new();
+            if protocol == Protocol::Codex {
+                said.push(json!({ "id": message["id"], "result": { "turn": { "id": "u" } } }));
+            }
+            said.extend(acted(protocol, Act::Asks, message));
+            said
+        });
+        let (reply, sent) = fake::talk_reply(setup, None, answer).await;
+
+        assert_done(protocol, &reply);
+        let went = asker.went.lock().expect("unpoisoned").take();
+        let went = went.expect("said").await;
+        if protocol == Protocol::Acp {
+            assert_eq!(went, Ok(Err(Untold::Cannot)));
+            continue;
+        }
+        assert_eq!(went, Ok(Ok(Told::AfterAnswer)), "{protocol:?}");
+        let answered = sent.iter().position(is_answer).expect("answered");
+        let words = sent
+            .iter()
+            .position(|message| told(message).is_some())
+            .expect("told");
+        assert!(answered < words, "{protocol:?}: {sent:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn words_whose_sayer_stopped_waiting_never_reach_the_agent() {
+    let (line, setup) = reached(Protocol::Codex, &AllowAll);
+    let answer: Answer = Box::new(move |message| {
+        if let Some(opened) = opened(Protocol::Codex, message) {
+            return opened;
+        }
+        if !is_prompt(message) {
+            return Vec::new();
+        }
+        let mut said = vec![json!({ "id": message["id"], "result": { "turn": { "id": "u" } } })];
+        said.extend(acted(Protocol::Codex, Act::Finishes, message));
+        said
+    });
+    drop(line.tell(String::from("Leave a.txt.")));
+    let (reply, sent) = fake::talk_reply(setup, None, answer).await;
+
+    assert_done(Protocol::Codex, &reply);
+    assert!(
+        sent.iter().all(|message| told(message).is_none()),
+        "{sent:?}"
     );
 }

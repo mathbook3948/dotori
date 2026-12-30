@@ -24,6 +24,8 @@ use dotori_core::message::Attachment;
 use dotori_core::message::Message;
 use dotori_core::message::OwnerSaid;
 use dotori_core::message::Role;
+use dotori_core::sub_session::SAY_TO_JOB;
+use dotori_core::sub_session::STOP_JOB;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolError;
@@ -85,7 +87,7 @@ const OWN_TOOLS: [&str; 9] = [
     routines::REMOVE,
 ];
 const OWNER_TURN_TOOLS: [&str; 1] = [forms::ADD];
-const SAYS_ONLY_ITS_OWN: [&str; 1] = [FORGET];
+const SAYS_ONLY_ITS_OWN: [&str; 3] = [FORGET, STOP_JOB, SAY_TO_JOB];
 const JUDGED_AFTER_OUTSIDE: [&str; 2] = [ADD_FACT, EDIT_MEMORY];
 const OWN_TOPIC_TOOLS: [&str; 4] = [topics::LIST, topics::SAY, topics::ADD, topics::REMOVE];
 const OWN_CONNECTOR_TOOLS: [&str; 5] = connector_changes::TOOLS;

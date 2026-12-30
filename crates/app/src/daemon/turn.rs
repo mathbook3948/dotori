@@ -25,7 +25,7 @@ use crate::greeting;
 use crate::greeting::Greeting;
 use crate::handoff::HandedOff;
 use crate::handoff::Handoff;
-use crate::handoff::JobStops;
+use crate::handoff::RunningJobs;
 use crate::identity;
 use crate::job_list::JobList;
 use crate::language;
@@ -149,7 +149,7 @@ impl Turn {
                                 handoff: Arc::clone(&self.handoff),
                                 fleet: Arc::clone(&self.fleet),
                                 topics: Arc::clone(&self.topics),
-                                rest: Arc::new(JobStops {
+                                rest: Arc::new(RunningJobs {
                                     handoff: Arc::clone(&self.handoff),
                                     fleet: Arc::clone(&self.fleet),
                                     rest: Arc::new(WithDesktop {

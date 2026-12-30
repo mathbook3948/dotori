@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use dotori_core::sub_session::JobLine;
 use dotori_core::sub_session::Step;
 use dotori_core::sub_session::SubSessionOutcome;
 
@@ -70,6 +71,7 @@ async fn talk(
         mcp,
         model,
         silence,
+        inbox: JobLine::new().1,
     };
     fake::talk(setup, answer).await
 }
@@ -462,6 +464,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         Some("s-prev"),
         answer,
@@ -520,6 +523,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         Some("s-old"),
         answer,
@@ -552,6 +556,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         Some("s-old"),
         no_resume,
@@ -588,6 +593,7 @@ async fn resuming_prefers_session_resume_and_falls_back_to_session_load_without_
             mcp: None,
             model: None,
             silence: Duration::from_secs(5),
+            inbox: JobLine::new().1,
         },
         None,
         fresh_no_resume,
@@ -646,6 +652,7 @@ async fn dotori_mcp_permission_requests_are_allowed_without_asking_the_owner() {
                 mcp: mcp.as_ref(),
                 model: None,
                 silence: Duration::from_secs(10),
+                inbox: JobLine::new().1,
             },
             answer,
         )
@@ -1046,6 +1053,7 @@ async fn skip_permissions_auto_approves_and_leaves_mode_alone() {
             mcp: None,
             model: None,
             silence: Duration::from_secs(10),
+            inbox: JobLine::new().1,
         },
         answer,
     )

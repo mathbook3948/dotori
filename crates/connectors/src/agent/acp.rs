@@ -17,7 +17,7 @@ use super::wire::ANSWER_LIMIT;
 use super::wire::CUT;
 use super::wire::Ended;
 use super::wire::Listener;
-use super::wire::Stop;
+use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 
@@ -387,7 +387,7 @@ impl Listener for Heard<'_> {
     }
 }
 
-impl Stop for Heard<'_> {
+impl Steer for Heard<'_> {
     fn working(&self) -> bool {
         self.tools.any()
     }

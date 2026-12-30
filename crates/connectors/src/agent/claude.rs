@@ -2,8 +2,11 @@
 //! `claude --print`, answers the requests it sends back on the same channel, and takes the
 //! answer from its result.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use dotori_core::sub_session::Telling;
+use dotori_core::sub_session::Told;
 use dotori_mcp::server::Server;
 use serde_json::Value;
 use serde_json::json;
@@ -17,8 +20,9 @@ use super::Piece;
 use super::SERVER;
 use super::launch::tail;
 use super::steps;
+use super::while_working;
 use super::wire::Ended;
-use super::wire::Stop;
+use super::wire::Steer;
 use super::wire::Tools;
 use super::wire::Wire;
 use super::wire::capped;
@@ -66,7 +70,8 @@ impl Session {
     }
 
     /// Writes `prompt` as one user message, answers what the agent asks until its result, and
-    /// gives that.
+    /// gives that. Words said just as the agent gives a result get a turn of their own, so that
+    /// result is not the last one yet.
     pub(crate) async fn prompt<L, W>(
         &mut self,
         wire: &mut Wire<L, W>,
@@ -88,11 +93,7 @@ impl Session {
                 }),
             })
             .collect();
-        wire.send(json!({
-            "type": "user",
-            "message": { "role": "user", "content": content },
-        }))
-        .await?;
+        wire.send(user_message(content.into())).await?;
         let agent = wire.agent.clone();
         loop {
             let message = wire.receive(&mut turn).await?;
@@ -101,13 +102,25 @@ impl Session {
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())
             {
+                if self.session.as_deref() != Some(id) {
+                    wire.keep_session(id);
+                }
                 self.session = Some(id.to_owned());
             }
             match message.get("type").and_then(Value::as_str) {
                 Some("control_request") => {
                     answer(wire, asker, self, &message).await?;
                 }
-                Some("result") => return result(&agent, &message, wire.stopping()),
+                Some("command_lifecycle") => turn.queue_moved(&message),
+                Some("result") => {
+                    let said = result(&agent, &message, wire.stopping())?;
+                    if !said.is_empty() {
+                        turn.said = said;
+                    }
+                    if turn.unread.is_empty() || !turn.tells_queue || wire.stopping() {
+                        return Ok(turn.said);
+                    }
+                }
                 Some("assistant") => turn.called(asker, &message),
                 Some("user") => turn.returned(&message),
                 _ => {}
@@ -119,9 +132,20 @@ impl Session {
 #[derive(Default)]
 struct Turn {
     tools: Tools,
+    unread: HashSet<String>,
+    tells_queue: bool,
+    said: String,
 }
 
-impl Stop for Turn {
+fn user_message(content: Value) -> Value {
+    json!({
+        "type": "user",
+        "uuid": uuid::Uuid::now_v7().to_string(),
+        "message": { "role": "user", "content": content },
+    })
+}
+
+impl Steer for Turn {
     fn working(&self) -> bool {
         self.tools.any()
     }
@@ -137,6 +161,21 @@ impl Stop for Turn {
             "request": { "subtype": "interrupt" },
         }))
         .await
+    }
+
+    async fn tell<L, W>(&mut self, wire: &mut Wire<L, W>, mut telling: Telling) -> Result<(), Ended>
+    where
+        L: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let words = while_working(&telling.words);
+        let message = user_message(json!([{ "type": "text", "text": words }]));
+        if let Some(id) = message["uuid"].as_str() {
+            self.unread.insert(id.to_owned());
+        }
+        wire.send(message).await?;
+        telling.answer(Ok(Told::Now));
+        Ok(())
     }
 }
 
@@ -232,6 +271,15 @@ fn blocks<'a>(message: &'a Value, kind: &'static str) -> impl Iterator<Item = &'
 }
 
 impl Turn {
+    fn queue_moved(&mut self, message: &Value) {
+        self.tells_queue = true;
+        if message.get("state").and_then(Value::as_str) != Some("queued")
+            && let Some(id) = message.get("command_uuid").and_then(Value::as_str)
+        {
+            self.unread.remove(id);
+        }
+    }
+
     fn called(&mut self, asker: &dyn Asker, message: &Value) {
         for block in blocks(message, "tool_use") {
             self.tools.started(block.get("id"));
