@@ -552,6 +552,8 @@ const en: Words = {
   },
 };
 
+export type Asked = keyof Words["asks"];
+
 export type Language = "ko" | "en";
 
 export function languageOf(code: string): Language {

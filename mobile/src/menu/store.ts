@@ -1,6 +1,6 @@
-export type MenuStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => boolean;
+import { store, type OwnStore, type Store } from "../store";
+
+export type MenuStore = Store<boolean> & {
   readonly open: (shut: () => void) => void;
   readonly close: () => void;
 };
@@ -13,43 +13,32 @@ export type Back = {
 };
 
 export function menuStore(back: Back, initial = false): MenuStore {
-  const listeners = new Set<() => void>();
-  let open = initial;
   let shutting: (() => void) | null = null;
-  let heard: { readonly remove: () => void } | null = null;
+  const shown: OwnStore<boolean> = store(initial, () => {
+    const heard = back.addEventListener("hardwareBackPress", () => {
+      if (!shown.snapshot() || shutting === null) {
+        return false;
+      }
+      shutting();
+      set(false);
+      return true;
+    });
+    return () => {
+      heard.remove();
+      shutting = null;
+      shown.change(false);
+    };
+  });
 
   function set(next: boolean) {
-    if (next === open) {
-      return;
-    }
-    open = next;
-    for (const listener of listeners) {
-      listener();
+    if (next !== shown.snapshot()) {
+      shown.change(next);
     }
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      heard ??= back.addEventListener("hardwareBackPress", () => {
-        if (!open || shutting === null) {
-          return false;
-        }
-        shutting();
-        set(false);
-        return true;
-      });
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          heard?.remove();
-          heard = null;
-          shutting = null;
-          open = false;
-        }
-      };
-    },
-    snapshot: () => open,
+    subscribe: shown.subscribe,
+    snapshot: shown.snapshot,
     open(shut) {
       shutting = shut;
       set(true);

@@ -1,10 +1,12 @@
 import { type Asks, asksInOrder } from "../link/asks";
 import type {
   Link,
+  LinkEvent,
   SettingsPage,
   SettingsPart,
   SettingsValue,
 } from "../link/link";
+import { store, type Store } from "../store";
 
 function changed(value: SettingsValue, to: string): SettingsValue {
   if (value.kind === "text") {
@@ -30,37 +32,30 @@ export type Desk = {
   readonly pages: Readonly<Partial<Record<SettingsPart, SettingsPage>>>;
 };
 
-export type PartStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => SettingsPage | null;
-};
+export type PartStore = Store<SettingsPage | null>;
 
-export type SettingsStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Desk;
+export type SettingsStore = Store<Desk> & {
   readonly open: (part: SettingsPart) => void;
   readonly of: (part: SettingsPart) => PartStore;
   readonly set: (part: SettingsPart, row: string, value: string) => void;
 };
 
 export function settingsStore(link: Link): SettingsStore {
-  const listeners = new Set<() => void>();
-  let desk: Desk = { pages: {} };
   let asked: readonly SettingsPart[] = [];
   let unsent: readonly Change[] = [];
-  let unhear: (() => void) | null = null;
   const asks = new Map<SettingsPart, Asks>();
   const parts = new Map<SettingsPart, PartStore>();
 
-  function change(next: Desk) {
-    desk = next;
-    for (const listener of listeners) {
-      listener();
-    }
-  }
+  const desk = store<Desk>({ pages: {} }, () => {
+    const unhear = link.open(hear);
+    return () => {
+      asks.clear();
+      unhear();
+    };
+  });
 
   function kept(page: SettingsPage) {
-    change({ pages: { ...desk.pages, [page.part]: page } });
+    desk.change({ pages: { ...desk.snapshot().pages, [page.part]: page } });
   }
 
   function asksOf(part: SettingsPart): Asks {
@@ -76,7 +71,7 @@ export function settingsStore(link: Link): SettingsStore {
   function heard(page: SettingsPage) {
     const waiting = asksOf(page.part);
     const settled = page.late ? null : waiting.answered();
-    const shown = desk.pages[page.part];
+    const shown = desk.snapshot().pages[page.part];
     const note = page.note ?? shown?.note ?? null;
     if (shown !== undefined && waiting.changing()) {
       kept({ ...shown, note });
@@ -99,45 +94,29 @@ export function settingsStore(link: Link): SettingsStore {
     return went;
   }
 
-  function subscribe(listener: () => void) {
-    listeners.add(listener);
-    if (unhear === null) {
-      unhear = link.open((event) => {
-        if (event.kind === "settings") {
-          heard(event.page);
-        } else if (
-          event.kind === "unanswered" &&
-          event.page.page === "settings"
-        ) {
-          if (asksOf(event.page.part).answered() !== null) {
-            ask(event.page.part);
-          }
-        } else if (event.kind === "again") {
-          asks.clear();
-          const answering = new Set<SettingsPart>();
-          unsent = unsent.filter((change) => {
-            if (!sent(change)) {
-              return true;
-            }
-            answering.add(change.part);
-            return false;
-          });
-          for (const part of asked) {
-            if (!answering.has(part)) {
-              ask(part);
-            }
-          }
-        }
-      });
-    }
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0) {
-        asks.clear();
-        unhear?.();
-        unhear = null;
+  function hear(event: LinkEvent) {
+    if (event.kind === "settings") {
+      heard(event.page);
+    } else if (event.kind === "unanswered" && event.page.page === "settings") {
+      if (asksOf(event.page.part).answered() !== null) {
+        ask(event.page.part);
       }
-    };
+    } else if (event.kind === "again") {
+      asks.clear();
+      const answering = new Set<SettingsPart>();
+      unsent = unsent.filter((change) => {
+        if (!sent(change)) {
+          return true;
+        }
+        answering.add(change.part);
+        return false;
+      });
+      for (const part of asked) {
+        if (!answering.has(part)) {
+          ask(part);
+        }
+      }
+    }
   }
 
   function open(part: SettingsPart) {
@@ -150,11 +129,11 @@ export function settingsStore(link: Link): SettingsStore {
   function partOf(part: SettingsPart): PartStore {
     return {
       subscribe(listener) {
-        const stop = subscribe(listener);
+        const stop = desk.subscribe(listener);
         open(part);
         return stop;
       },
-      snapshot: () => desk.pages[part] ?? null,
+      snapshot: () => desk.snapshot().pages[part] ?? null,
     };
   }
 
@@ -168,11 +147,11 @@ export function settingsStore(link: Link): SettingsStore {
       parts.set(part, made);
       return made;
     },
-    subscribe,
+    subscribe: desk.subscribe,
+    snapshot: desk.snapshot,
     open,
-    snapshot: () => desk,
     set(part, row, value) {
-      const page = desk.pages[part];
+      const page = desk.snapshot().pages[part];
       const before = page?.rows.find((shown) => shown.id === row);
       const was = before?.value.kind === "text" ? before.value.text : null;
       if (page !== undefined) {

@@ -392,12 +392,13 @@ fn an_answer_from_the_window_is_read_and_never_printed() {
 }
 
 #[test]
-fn an_account_is_kept_only_for_an_https_origin() {
+fn a_card_is_shown_and_an_account_kept_only_on_a_website() {
     assert!(keepable("https://www.coupang.com"));
     assert!(keepable("https://login.example:8443"));
-    assert!(!keepable("http://www.coupang.com"));
+    assert!(keepable("http://nas.example:8080"));
     assert!(!keepable("null"));
     assert!(!keepable("https://"));
+    assert!(!keepable("http://"));
     assert!(!keepable("data:text/html,x"));
 }
 
@@ -464,11 +465,9 @@ fn a_value_longer_than_a_field_takes_is_refused_by_name() {
 }
 
 #[test]
-fn a_card_is_shown_only_on_an_https_page_with_a_host() {
-    assert!(keepable("https://www.coupang.com"));
-    assert!(!keepable("http://www.coupang.com"));
-    assert!(!keepable("null"));
-    assert!(!keepable("https://"));
+fn an_address_drops_only_https() {
+    assert_eq!(address("https://login.example:8443"), "login.example:8443");
+    assert_eq!(address("http://nas.example"), "http://nas.example");
 }
 
 #[test]

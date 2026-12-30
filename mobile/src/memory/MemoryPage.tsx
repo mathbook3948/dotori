@@ -2,15 +2,15 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
-import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { tick } from "../feel";
 import type { MemoryList, MemoryPart } from "../link/link";
 import { CHEVRON, PAGE_ICON } from "../page/look";
+import { Page } from "../page/Page";
+import { Failed } from "../page/Wrong";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { Fact } from "./Fact";
@@ -27,12 +27,7 @@ export function MemoryPage() {
     memory.snapshot,
   );
   return (
-    <SafeAreaView
-      testID="memory"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
-      <PageHead title={words.memory} />
+    <Page testID="memory" title={words.memory} aboveEdge>
       <Arrived
         value={list}
         render={(arrived) => (
@@ -44,7 +39,7 @@ export function MemoryPage() {
           />
         )}
       />
-    </SafeAreaView>
+    </Page>
   );
 }
 
@@ -109,7 +104,7 @@ function Listed({
         title={list.empty.title}
         hint={list.empty.hint}
       >
-        <Failed failed={list.failed} styles={styles} />
+        <Failed testID="memory-failed" failed={list.failed} />
       </EmptyPart>
     );
   }
@@ -146,7 +141,7 @@ function Listed({
       )}
       {list.failed === null ? null : (
         <View style={styles.pageFoot}>
-          <Failed failed={list.failed} styles={styles} />
+          <Failed testID="memory-failed" failed={list.failed} />
         </View>
       )}
     </View>
@@ -195,19 +190,5 @@ function Part({
       )}
       <Ionicons name="chevron-forward" size={CHEVRON} color={palette.muted} />
     </Pressable>
-  );
-}
-
-function Failed({
-  failed,
-  styles,
-}: {
-  readonly failed: string | null;
-  readonly styles: Sheet;
-}) {
-  return failed === null ? null : (
-    <View testID="memory-failed" style={styles.pageWrong}>
-      <Text style={styles.pageWrongTitle}>{keptTogether(failed)}</Text>
-    </View>
   );
 }

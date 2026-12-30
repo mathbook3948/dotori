@@ -1,4 +1,5 @@
 import type { Link } from "../link/link";
+import { store, type Store } from "../store";
 import {
   allowLine,
   answerLine,
@@ -41,9 +42,7 @@ export type Browser = {
 
 export type Given = { readonly name: string; readonly secret: string };
 
-export type BrowserStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Browser;
+export type BrowserStore = Store<Browser> & {
   readonly press: (card: FillCard, at: string, answer: CardAnswer) => void;
   readonly allow: (
     id: number,
@@ -83,31 +82,51 @@ export type AppStates = {
 };
 
 export function browserStore(link: Link, appState: AppStates): BrowserStore {
-  const listeners = new Set<() => void>();
-  let browser = DOWN;
   let state: ScreenState | null = null;
   let answeredCards: readonly number[] = [];
   let answeredLogins: readonly number[] = [];
-  let close: (() => void) | null = null;
   let asking = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let holding = false;
   let focused = false;
   let front = true;
-  let heard: { readonly remove: () => void } | null = null;
   let taken = false;
   let pressed: OnPage | null = null;
 
-  function change(next: Browser) {
-    browser = next;
-    for (const listener of listeners) {
-      listener();
-    }
-  }
+  const browser = store(DOWN, () => {
+    const close = link.open((event) => {
+      if (event.kind === "again") {
+        taken = false;
+        stated(null);
+        watch();
+      } else if (event.kind === "screenDown") {
+        asking = false;
+        taken = false;
+        stated(null);
+      } else if (event.kind === "screen") {
+        if (event.said.kind === "state") {
+          stated(event.said.state);
+        } else {
+          framed(event.said.picture);
+        }
+      }
+    });
+    watch();
+    const heard = appState.addEventListener("change", (now) => {
+      if (now === "background" || now === "active") {
+        front = now === "active";
+        settle();
+      }
+    });
+    return () => {
+      close();
+      heard.remove();
+    };
+  });
 
   function shown(): Browser {
     if (state === null) {
-      return { ...DOWN, picture: browser.picture };
+      return { ...DOWN, picture: browser.snapshot().picture };
     }
     const card = state.card;
     const login = state.login;
@@ -117,7 +136,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       card: card !== null && answeredCards.includes(card.id) ? null : card,
       login: login !== null && answeredLogins.includes(login.id) ? null : login,
       asked: state.asked,
-      picture: browser.picture,
+      picture: browser.snapshot().picture,
       url: state.url,
       picker: state.mode === "owner" ? state.picker : null,
     };
@@ -128,7 +147,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       asking ||
       timer !== null ||
       !front ||
-      (!holding && browser.asked === null)
+      (!holding && browser.snapshot().asked === null)
     ) {
       return;
     }
@@ -152,7 +171,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
 
   function framed(picture: Picture) {
     asking = false;
-    change({ ...browser, picture });
+    browser.change({ ...browser.snapshot(), picture });
     if (holding) {
       wantFrame();
       return;
@@ -167,7 +186,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
 
   function stated(next: ScreenState | null) {
     state = next;
-    change(shown());
+    browser.change(shown());
     takeOver();
     wantFrame();
   }
@@ -202,82 +221,45 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (close === null) {
-        close = link.open((event) => {
-          if (event.kind === "again") {
-            taken = false;
-            stated(null);
-            watch();
-          } else if (event.kind === "screenDown") {
-            asking = false;
-            taken = false;
-            stated(null);
-          } else if (event.kind === "screen") {
-            if (event.said.kind === "state") {
-              stated(event.said.state);
-            } else {
-              framed(event.said.picture);
-            }
-          }
-        });
-        watch();
-        heard = appState.addEventListener("change", (now) => {
-          if (now === "background" || now === "active") {
-            front = now === "active";
-            settle();
-          }
-        });
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          close?.();
-          close = null;
-          heard?.remove();
-          heard = null;
-        }
-      };
-    },
-    snapshot: () => browser,
+    subscribe: browser.subscribe,
+    snapshot: browser.snapshot,
     press(card, at, answer) {
       if (link.toScreen(pressLine(card, at, answer))) {
         answeredCards = kept(answeredCards, card.id);
-        change(shown());
+        browser.change(shown());
       }
     },
     allow(id, allow, trust, account) {
       if (link.toScreen(allowLine(id, allow, trust, account))) {
         answeredCards = kept(answeredCards, id);
-        change(shown());
+        browser.change(shown());
       }
     },
     logIn(id, given) {
       if (link.toScreen(authLine(id, given))) {
         answeredLogins = kept(answeredLogins, id);
-        change(shown());
+        browser.change(shown());
       }
     },
     putOff() {
-      const before = browser;
+      const before = browser.snapshot();
       const card = shown().card;
       if (card !== null && link.toScreen(cardLaterLine(card.id))) {
         answeredCards = kept(answeredCards, card.id);
       }
-      const asked = browser.asked;
+      const { asked, mode } = before;
       if (
         asked !== null &&
         state !== null &&
-        browser.mode !== "owner" &&
-        browser.mode !== "waiting" &&
+        mode !== "owner" &&
+        mode !== "waiting" &&
         link.toScreen(askLaterLine(asked.id))
       ) {
         state = { ...state, asked: null };
       }
       const after = shown();
       if (after.card !== before.card || after.asked !== before.asked) {
-        change(after);
+        browser.change(after);
       }
     },
     hold(on) {
@@ -302,7 +284,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       }
       if (link.toScreen(giveLine(ask))) {
         state = { ...state, asked: null, picker: null };
-        change(shown());
+        browser.change(shown());
       }
     },
     input(lines) {
@@ -331,7 +313,7 @@ export function browserStore(link: Link, appState: AppStates): BrowserStore {
       return;
     }
     state = { ...state, picker: null };
-    change(shown());
+    browser.change(shown());
   }
 }
 

@@ -1,40 +1,12 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, SettingsPage } from "../link/link";
+import type { SettingsPage } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { settingsStore } from "./store";
 
 function desk() {
   const said: string[] = [];
   const line = { up: true };
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
+  const { link, send } = quietLink({
     settings(part) {
       said.push(`open:${part}`);
       return true;
@@ -45,29 +17,8 @@ function desk() {
       }
       return line.up;
     },
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, line, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, line, send };
 }
 
 function page(part: SettingsPage["part"], note: string | null): SettingsPage {

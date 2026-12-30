@@ -1,43 +1,12 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, VaultList } from "../link/link";
+import type { VaultList } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { shownVault, typedHosts } from "./filter";
 import { vaultStore } from "./store";
 
 function harness() {
-  let receive: ((event: LinkEvent) => void) | null = null;
   const sent: string[] = [];
-  const link: Link = {
-    open(listener) {
-      receive = listener;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    usage: () => false,
-    settings: () => false,
-    setSetting: () => false,
+  const { link, send } = quietLink({
     vault() {
       sent.push("vault");
       return true;
@@ -60,29 +29,8 @@ function harness() {
       sent.push(`unlinkSite:${name}`);
       return true;
     },
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close: () => {},
-  };
-  return {
-    link,
-    sent,
-    emit(event: LinkEvent) {
-      receive?.(event);
-    },
-  };
+  });
+  return { link, sent, emit: send };
 }
 
 const SAMPLE: VaultList = {

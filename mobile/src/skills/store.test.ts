@@ -1,32 +1,11 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, SkillList, SkillPage } from "../link/link";
+import type { SkillList, SkillPage } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { skillsStore } from "./store";
 
 function shelving() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
+  const { link, send } = quietLink({
     skills() {
       said.push("skills");
       return true;
@@ -39,35 +18,8 @@ function shelving() {
       said.push(`remove:${name}:${base}`);
       return true;
     },
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, send };
 }
 
 const LIST: SkillList = {

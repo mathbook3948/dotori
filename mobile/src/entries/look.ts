@@ -82,6 +82,11 @@ function sheet(scheme: Scheme) {
       backgroundColor: palette["danger-soft"],
     },
     noteText: { color: palette.danger, ...typography.small, fontWeight: 500 },
+    about: {
+      color: palette.muted,
+      ...typography.small,
+      paddingHorizontal: spacing.xs,
+    },
     warnBanner: {
       ...banner,
       backgroundColor: palette["warn-soft"],
@@ -156,6 +161,22 @@ function sheet(scheme: Scheme) {
       color: palette.muted,
       ...typography.caption,
     },
+    accountRow: { paddingTop: spacing.xs, gap: spacing.ring },
+    account: { color: palette.text, ...typography.small },
+    detail: { color: palette.muted, ...typography.caption },
+    detailTrusted: {
+      color: palette.ok,
+      ...typography.caption,
+      fontWeight: 500,
+    },
+    toggleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.md,
+      paddingTop: spacing.xs,
+    },
+    toggleText: { flex: 1, gap: spacing.ring },
     meta: {
       color: palette.muted,
       ...typography.caption,
@@ -277,9 +298,7 @@ function sheet(scheme: Scheme) {
   });
 }
 
-export const connectorSheets = {
+export const entrySheets = {
   light: sheet("light"),
   dark: sheet("dark"),
 };
-
-export type ConnectorSheet = (typeof connectorSheets)["light"];

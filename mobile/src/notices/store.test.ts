@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, Preview, Seat } from "../link/link";
+import type { Preview, Seat } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { noticesStore, type Phone, type Shelf } from "./store";
 
 const SEAT: Seat = {
@@ -11,51 +12,8 @@ const SEAT: Seat = {
 const REPLY: Preview = { tag: "reply", title: "도토리", body: "다 했어요" };
 
 function testLink() {
-  let receive: ((event: LinkEvent) => void) | null = null;
   const said: string[] = [];
-  const link: Link = {
-    open(listener) {
-      receive = listener;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
-    routines: () => false,
-    turnRoutine: () => false,
-    removeRoutine: () => false,
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
+  const { link, send, open } = quietLink({
     watched(watched) {
       said.push(`watched:${String(watched)}`);
       return true;
@@ -64,20 +22,8 @@ function testLink() {
       said.push(`notices:${String(stays)}:${push?.address ?? "none"}`);
       return true;
     },
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return {
-    link,
-    said,
-    send: (event: LinkEvent) => receive?.(event),
-    open: () => receive !== null,
-  };
+  });
+  return { link, said, send, open };
 }
 
 function testShelf() {

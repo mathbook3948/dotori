@@ -2,22 +2,26 @@ import { Image, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { moving } from "../chat/motion";
 import type { SiteIcon } from "../link/link";
+import { useScheme } from "../theme";
 import { initialOf } from "./filter";
-import type { ConnectorSheet } from "./look";
+import { entrySheets } from "./look";
 
-export function ConnectorMark({
+export type MarkOf = "vault" | "connector";
+
+export function Mark({
+  of,
   label,
   icon,
-  styles,
 }: {
+  readonly of: MarkOf;
   readonly label: string;
   readonly icon: SiteIcon | null;
-  readonly styles: ConnectorSheet;
 }) {
+  const styles = entrySheets[useScheme()];
   if (icon?.reading === true) {
     return (
       <Animated.View
-        testID="connector-mark-reading"
+        testID={`${of}-mark-reading`}
         style={[styles.mark, moving.breathing]}
       />
     );
@@ -29,7 +33,7 @@ export function ConnectorMark({
         <Text style={styles.markLetter}>{initialOf(label)}</Text>
       ) : (
         <Image
-          testID="connector-mark-picture"
+          testID={`${of}-mark-picture`}
           source={{ uri: `data:image/png;base64,${picture}` }}
           style={styles.markPicture}
         />

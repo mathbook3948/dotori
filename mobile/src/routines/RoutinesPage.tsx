@@ -2,16 +2,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
 import { useRef, useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
-import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
+import { Page } from "../page/Page";
+import { Failed, WrongFoot } from "../page/Wrong";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
 import { Pulled } from "../chat/Pulled";
 import { Toggle } from "../chat/Toggle";
 import { logoOf } from "../chat/origin";
-import type { Hinted, RoutineList, RoutineRow } from "../link/link";
+import type { RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
@@ -26,19 +26,14 @@ export function RoutinesPage() {
   const { id = null } = useLocalSearchParams<{ id?: string }>();
 
   return (
-    <SafeAreaView
-      testID="routines"
-      edges={["top", "bottom"]}
-      style={styles.screen}
-    >
-      <PageHead title={words.routines} />
+    <Page testID="routines" title={words.routines} aboveEdge>
       <Arrived
         value={list}
         render={(arrived) => (
           <Listed list={arrived} sought={id} styles={styles} scheme={scheme} />
         )}
       />
-    </SafeAreaView>
+    </Page>
   );
 }
 
@@ -78,7 +73,7 @@ function Listed({
         title={list.empty.title}
         hint={list.empty.hint}
       >
-        <Failed failed={list.failed} styles={styles} />
+        <Failed testID="routines-failed" failed={list.failed} />
       </EmptyPart>
     );
   }
@@ -108,53 +103,12 @@ function Listed({
         ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
         style={styles.pageCard}
       />
-      <Foot list={list} styles={styles} />
-    </View>
-  );
-}
-
-function Foot({
-  list,
-  styles,
-}: {
-  readonly list: RoutineList;
-  readonly styles: Sheet;
-}) {
-  return (
-    <View style={styles.pageFoot}>
-      {list.broken.map((broken) => (
-        <Broken key={broken.id} broken={broken} styles={styles} />
-      ))}
-      <Failed failed={list.failed} styles={styles} />
-    </View>
-  );
-}
-
-function Broken({
-  broken,
-  styles,
-}: {
-  readonly broken: Hinted;
-  readonly styles: Sheet;
-}) {
-  return (
-    <View testID="routine-broken" style={styles.pageWrong}>
-      <Text style={styles.pageWrongTitle}>{keptTogether(broken.title)}</Text>
-      <Text style={styles.pageWrongHint}>{keptTogether(broken.hint)}</Text>
-    </View>
-  );
-}
-
-function Failed({
-  failed,
-  styles,
-}: {
-  readonly failed: string | null;
-  readonly styles: Sheet;
-}) {
-  return failed === null ? null : (
-    <View testID="routines-failed" style={styles.pageWrong}>
-      <Text style={styles.pageWrongTitle}>{keptTogether(failed)}</Text>
+      <WrongFoot
+        broken={list.broken}
+        brokenID="routine-broken"
+        failed={list.failed}
+        failedID="routines-failed"
+      />
     </View>
   );
 }

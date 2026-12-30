@@ -1,6 +1,7 @@
 import type { Chat, ChatStore } from "../chat/store";
 import { isImage, sizeOf } from "../attach/names";
 import type { Line, Link, LinkEvent, SentFile } from "../link/link";
+import { store, type Store } from "../store";
 
 export type Writing = {
   readonly put: (data: string) => void;
@@ -20,9 +21,7 @@ export type Got = {
   readonly away: ReadonlySet<string>;
 };
 
-export type SentStore = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => Got;
+export type SentStore = Store<Got> & {
   readonly take: (file: SentFile, then: (uri: string) => void) => void;
 };
 
@@ -59,14 +58,15 @@ export function sentStore(
   place: Place,
   waitFor = PIECE_WAIT_MS,
 ): SentStore {
-  const listeners = new Set<() => void>();
-  let got: Got = {
-    uris: new Map(),
-    ratios: new Map(),
-    coming: new Map(),
-    away: new Set(),
-  };
-  let stop: (() => void) | null = null;
+  const got = store<Got>(
+    {
+      uris: new Map(),
+      ratios: new Map(),
+      coming: new Map(),
+      away: new Set(),
+    },
+    start,
+  );
   let seen: readonly Line[] | null = null;
   let left: ReadonlySet<string> = new Set();
   let queue: readonly Wanted[] = [];
@@ -74,21 +74,18 @@ export function sentStore(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let linked = true;
 
-  function change(next: Got) {
-    got = next;
-    for (const listener of listeners) {
-      listener();
-    }
+  function change(to: Partial<Got>) {
+    got.change({ ...got.snapshot(), ...to });
   }
 
   function came(id: string, part: number) {
-    const away = new Set(got.away);
+    const away = new Set(got.snapshot().away);
     away.delete(id);
-    change({ ...got, away, coming: new Map([...got.coming, [id, part]]) });
+    change({ away, coming: new Map([...got.snapshot().coming, [id, part]]) });
   }
 
   function without(id: string): ReadonlyMap<string, number> {
-    return new Map([...got.coming].filter(([one]) => one !== id));
+    return new Map([...got.snapshot().coming].filter(([one]) => one !== id));
   }
 
   function rest() {
@@ -119,15 +116,15 @@ export function sentStore(
   function end(ended: Active) {
     rest();
     active = null;
-    if (got.coming.has(ended.file.id)) {
-      change({ ...got, coming: without(ended.file.id) });
+    if (got.snapshot().coming.has(ended.file.id)) {
+      change({ coming: without(ended.file.id) });
     }
   }
 
   function miss(missed: Active) {
     missed.writing?.drop();
     end(missed);
-    change({ ...got, away: new Set([...got.away, missed.file.id]) });
+    change({ away: new Set([...got.snapshot().away, missed.file.id]) });
     next();
   }
 
@@ -193,10 +190,9 @@ export function sentStore(
 
   function show(id: string, uri: string, ratio: number) {
     change({
-      ...got,
       coming: without(id),
-      uris: new Map([...got.uris, [id, uri]]),
-      ratios: new Map([...got.ratios, [id, ratio]]),
+      uris: new Map([...got.snapshot().uris, [id, uri]]),
+      ratios: new Map([...got.snapshot().ratios, [id, ratio]]),
     });
   }
 
@@ -206,12 +202,9 @@ export function sentStore(
       return;
     }
     seen = lines;
+    const { uris, coming, away } = got.snapshot();
     const known = (id: string) =>
-      pictures.has(id) ||
-      got.uris.has(id) ||
-      got.coming.has(id) ||
-      got.away.has(id) ||
-      left.has(id);
+      [pictures, uris, coming, away, left].some((ids) => ids.has(id));
     const fresh = picturesIn(lines).filter(
       (file, n, all) =>
         !known(file.id) && all.findIndex((one) => one.id === file.id) === n,
@@ -225,9 +218,8 @@ export function sentStore(
       ...queue.filter((one) => one.then === null),
     ];
     change({
-      ...got,
       coming: new Map([
-        ...got.coming,
+        ...coming,
         ...fresh.map((file) => [file.id, 0] as const),
       ]),
     });
@@ -241,7 +233,6 @@ export function sentStore(
     queue = kept;
     seen = null;
     change({
-      ...got,
       coming: new Map(kept.map((one) => [one.file.id, 0] as const)),
       away: new Set(),
     });
@@ -284,20 +275,10 @@ export function sentStore(
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      stop ??= start();
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          stop?.();
-          stop = null;
-        }
-      };
-    },
-    snapshot: () => got,
+    subscribe: got.subscribe,
+    snapshot: got.snapshot,
     take(file, then) {
-      const uri = got.uris.get(file.id);
+      const uri = got.snapshot().uris.get(file.id);
       if (uri !== undefined) {
         then(uri);
         return;

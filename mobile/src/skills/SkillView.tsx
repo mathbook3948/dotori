@@ -1,80 +1,44 @@
 import { Ionicons } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
-import { useRouter } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
-import { GlassButton } from "../chat/GlassButton";
-import { PageHead } from "../chat/PageHead";
-import { Arrived } from "../page/Arrived";
-import { Confirm } from "../page/Confirm";
-import { EmptyCard } from "../page/Empty";
+import { ItemPage } from "../page/ItemPage";
 import { useListEnd, useHeadRoom } from "../page/end";
 import { Rich } from "../chat/Rich";
-import { lift, tick } from "../feel";
+import { iconOf } from "../entries/filter";
+import { tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { SiteMark } from "./SkillsPage";
-import { iconOf } from "./store";
 import { skills } from ".";
 
 export function SkillView() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const { opened } = useSyncExternalStore(skills.subscribe, skills.snapshot);
-  const [asking, setAsking] = useState(false);
-  const router = useRouter();
-  const page = opened?.page ?? null;
-
-  function ask() {
-    lift();
-    setAsking(true);
-  }
-
-  function remove(shown: SkillPage) {
-    skills.remove(shown);
-    router.back();
-  }
 
   return (
-    <SafeAreaView testID="skill-page" edges={["top"]} style={styles.screen}>
-      <PageHead title={opened?.name ?? ""}>
-        {page === null ? null : (
-          <GlassButton
-            testID="skill-remove"
-            label={words.removeSkill}
-            icon="trash-outline"
-            scheme={scheme}
-            onPress={ask}
-          />
-        )}
-      </PageHead>
-      {asking && page !== null ? (
-        <Confirm
-          testID="skill-remove"
-          ask={words.asks.removeSkill}
-          onYes={() => remove(page)}
-          onClose={() => setAsking(false)}
-        />
-      ) : null}
-      {opened?.gone === true ? (
-        <EmptyCard testID="skill-gone" said={words.skillGone} />
-      ) : (
-        <Arrived
-          value={page}
-          render={(arrived) => (
-            <Opened
-              page={arrived}
-              flat={asking}
-              styles={styles}
-              scheme={scheme}
-            />
-          )}
-        />
+    <ItemPage
+      testID="skill-page"
+      title={opened?.name ?? ""}
+      item={opened?.page ?? null}
+      gone={{
+        testID: "skill-gone",
+        said: words.skillGone,
+        now: opened?.gone === true,
+      }}
+      removing={{
+        testID: "skill-remove",
+        label: words.removeSkill,
+        ask: "removeSkill",
+        run: skills.remove,
+      }}
+      render={(page, flat) => (
+        <Opened page={page} flat={flat} styles={styles} scheme={scheme} />
       )}
-    </SafeAreaView>
+    />
   );
 }
 

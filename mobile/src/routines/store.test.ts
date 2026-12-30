@@ -1,29 +1,11 @@
 import { expect, test } from "bun:test";
-import type { Link, LinkEvent, RoutineList } from "../link/link";
+import type { RoutineList } from "../link/link";
+import { quietLink } from "../link/quiet";
 import { routinesStore } from "./store";
 
 function listing() {
   const said: string[] = [];
-  let receive: ((event: LinkEvent) => void) | null = null;
-  const link: Link = {
-    open(hear) {
-      receive = hear;
-      return () => {
-        receive = null;
-      };
-    },
-    say: () => false,
-    decide: () => false,
-    retry: () => false,
-    stopJob: () => false,
-    readFile: () => false,
-    answerForm: () => false,
-    watchScreen: () => false,
-    nextFrame: () => false,
-    toScreen: () => false,
-    glance: () => false,
-    find: () => false,
-    past: () => false,
+  const { link, send } = quietLink({
     routines() {
       said.push("routines");
       return true;
@@ -36,38 +18,8 @@ function listing() {
       said.push(`remove:${id}`);
       return true;
     },
-    skills: () => false,
-    skill: () => false,
-    removeSkill: () => false,
-    memory: () => false,
-    fact: () => false,
-    forgetFact: () => false,
-    splitFact: () => false,
-    settings: () => false,
-    setSetting: () => false,
-    vault: () => false,
-    changeSecret: () => false,
-    forgetSecret: () => false,
-    changeSite: () => false,
-    unlinkSite: () => false,
-    connectors: () => false,
-    addConnector: () => false,
-    changeConnector: () => false,
-    removeConnector: () => false,
-    setScriptConnectorAsk: () => false,
-    removeScriptConnector: () => false,
-    usage: () => false,
-    watched: () => false,
-    notices: () => false,
-    recall: () => false,
-    openTopic: () => false,
-    addTopic: () => false,
-    removeTopic: () => false,
-    instructTopic: () => false,
-    arrangeTopics: () => false,
-    close() {},
-  };
-  return { link, said, send: (event: LinkEvent) => receive?.(event) };
+  });
+  return { link, said, send };
 }
 
 const LIST: RoutineList = {

@@ -1,27 +1,20 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { GlassButton } from "../chat/GlassButton";
+import { Text, View } from "react-native";
 import { keptTogether } from "../chat/keep";
-import { PageHead } from "../chat/PageHead";
+import { iconOf } from "../entries/filter";
+import { NoteBanner, PrimaryButton } from "../entries/Form";
+import { EntryList, EntryRow, SearchField } from "../entries/List";
+import { entrySheets } from "../entries/look";
 import { tick } from "../feel";
 import type { ConnectorItem, ConnectorList, SiteIcon } from "../link/link";
 import { Arrived } from "../page/Arrived";
-import { EmptyCard, EmptyPart } from "../page/Empty";
-import { CHEVRON } from "../page/look";
+import { EmptyPart } from "../page/Empty";
+import { Page } from "../page/Page";
 import { connection } from "../pc";
-import { palettes, useScheme, type Scheme } from "../theme";
+import { useScheme } from "../theme";
 import { words } from "../words";
-import {
-  ConnectorNoteBanner,
-  PrimaryButton,
-  SearchField,
-} from "./ConnectorForm";
-import { ConnectorMark } from "./ConnectorMark";
-import { iconOf, shownConnectors } from "./filter";
-import { connectorSheets, type ConnectorSheet } from "./look";
+import { shownConnectors } from "./filter";
 import { CONNECTOR_ADD, CONNECTOR_ITEM } from "./where";
 import { connectors } from ".";
 
@@ -35,16 +28,7 @@ function rowSubtitle(item: ConnectorItem): string {
   return "";
 }
 
-function rowIcon(
-  icons: ReadonlyMap<string, SiteIcon>,
-  item: ConnectorItem,
-): SiteIcon | null {
-  return item.kind === "mcp" ? iconOf(icons, item.icon) : null;
-}
-
 export function ConnectorsPage() {
-  const scheme = useScheme();
-  const styles = connectorSheets[scheme];
   const router = useRouter();
   const { list, icons } = useSyncExternalStore(
     connectors.subscribe,
@@ -63,35 +47,28 @@ export function ConnectorsPage() {
   }
 
   return (
-    <SafeAreaView
+    <Page
       testID="connectors"
-      edges={["top", "bottom"]}
-      style={styles.screen}
+      title={words.partConnectors}
+      aboveEdge
+      side={
+        canAdd
+          ? {
+              testID: "connector-add",
+              label: words.connectorAdd,
+              icon: "add",
+              onPress: openAdd,
+            }
+          : null
+      }
     >
-      <PageHead title={words.partConnectors}>
-        {canAdd ? (
-          <GlassButton
-            testID="connector-add"
-            label={words.connectorAdd}
-            icon="add"
-            scheme={scheme}
-            onPress={openAdd}
-          />
-        ) : null}
-      </PageHead>
       <Arrived
         value={list}
         render={(arrived, away) => (
-          <Listed
-            list={arrived}
-            icons={icons}
-            away={away}
-            scheme={scheme}
-            onAdd={openAdd}
-          />
+          <Listed list={arrived} icons={icons} away={away} onAdd={openAdd} />
         )}
       />
-    </SafeAreaView>
+    </Page>
   );
 }
 
@@ -99,19 +76,16 @@ function Listed({
   list,
   icons,
   away,
-  scheme,
   onAdd,
 }: {
   readonly list: ConnectorList;
   readonly icons: ReadonlyMap<string, SiteIcon>;
   readonly away: boolean;
-  readonly scheme: Scheme;
   readonly onAdd: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const styles = connectorSheets[scheme];
-  const pageNote =
-    list.note !== null && list.note.item === null ? list.note : null;
+  const styles = entrySheets[useScheme()];
+  const pageNote = list.note?.item === null ? list.note : null;
 
   if (list.items.length === 0 && query === "") {
     return (
@@ -121,123 +95,76 @@ function Listed({
         title={list.empty === "" ? words.nothingYet : list.empty}
         hint=""
       >
-        <ConnectorNoteBanner
-          testID="connectors-note"
-          note={pageNote}
-          styles={styles}
-        />
+        <NoteBanner testID="connectors-note" note={pageNote} />
         <View style={styles.emptyAction}>
           <PrimaryButton
             testID="connectors-empty-add"
             label={words.connectorAdd}
             disabled={away}
             onPress={onAdd}
-            styles={styles}
           />
         </View>
       </EmptyPart>
     );
   }
 
-  const items = shownConnectors(list.items, query);
-  const noMatch = list.noMatch === "" ? words.nothingYet : list.noMatch;
-
   return (
     <View style={styles.listPage}>
       <View style={styles.header}>
         <SearchField
           testID="connectors-search"
-          clearTestID="connectors-search-clear"
           placeholder={words.searchConnectors}
           query={query}
           onChange={setQuery}
-          styles={styles}
-          scheme={scheme}
         />
-        <ConnectorNoteBanner
-          testID="connectors-note"
-          note={pageNote}
-          styles={styles}
-        />
+        <NoteBanner testID="connectors-note" note={pageNote} />
       </View>
-      <ConnectorListBody
-        items={items}
+      <EntryList
+        of="connectors"
+        items={shownConnectors(list.items, query)}
         icons={icons}
         away={away}
-        noMatch={noMatch}
-        styles={styles}
-        scheme={scheme}
+        noMatch={list.noMatch}
+        render={(item) => (
+          <ConnectorRow
+            item={item}
+            icon={item.kind === "mcp" ? iconOf(icons, item.icon) : null}
+          />
+        )}
       />
     </View>
   );
 }
 
-function ConnectorListBody({
-  items,
-  icons,
-  away,
-  noMatch,
-  styles,
-  scheme,
+function RowStatus({
+  text,
+  danger,
 }: {
-  readonly items: readonly ConnectorItem[];
-  readonly icons: ReadonlyMap<string, SiteIcon>;
-  readonly away: boolean;
-  readonly noMatch: string;
-  readonly styles: ConnectorSheet;
-  readonly scheme: Scheme;
+  readonly text: string;
+  readonly danger: boolean;
 }) {
-  if (items.length === 0) {
-    return <EmptyCard testID="connectors-no-match" said={noMatch} />;
-  }
+  const styles = entrySheets[useScheme()];
   return (
-    <FlatList
-      testID="connectors-rows"
-      data={items}
-      extraData={icons}
-      keyExtractor={(item) => item.id}
-      renderItem={({ item }) => (
-        <ConnectorRow
-          item={item}
-          icon={rowIcon(icons, item)}
-          styles={styles}
-          scheme={scheme}
-        />
-      )}
-      ItemSeparatorComponent={() => <View style={styles.seam} />}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      style={away ? styles.cardAway : styles.card}
-    />
+    <Text
+      numberOfLines={2}
+      style={danger ? styles.statusDanger : styles.statusWarn}
+    >
+      {keptTogether(text)}
+    </Text>
   );
 }
 
-function RowMeta({
-  item,
-  styles,
-}: {
-  readonly item: ConnectorItem;
-  readonly styles: ConnectorSheet;
-}) {
+function RowMeta({ item }: { readonly item: ConnectorItem }) {
+  const styles = entrySheets[useScheme()];
   if (item.kind === "broken") {
-    return (
-      <Text numberOfLines={2} style={styles.statusDanger}>
-        {keptTogether(item.status)}
-      </Text>
-    );
+    return <RowStatus text={item.status} danger />;
   }
   if (item.status !== null) {
     return (
-      <Text
-        numberOfLines={2}
-        style={
-          item.status.tone === "danger"
-            ? styles.statusDanger
-            : styles.statusWarn
-        }
-      >
-        {keptTogether(item.status.text)}
-      </Text>
+      <RowStatus
+        text={item.status.text}
+        danger={item.status.tone === "danger"}
+      />
     );
   }
   return (
@@ -250,45 +177,31 @@ function RowMeta({
 function ConnectorRow({
   item,
   icon,
-  styles,
-  scheme,
 }: {
   readonly item: ConnectorItem;
   readonly icon: SiteIcon | null;
-  readonly styles: ConnectorSheet;
-  readonly scheme: Scheme;
 }) {
   const router = useRouter();
-  const palette = palettes[scheme];
+  const styles = entrySheets[useScheme()];
   const subtitle = rowSubtitle(item);
 
-  function opened() {
-    tick();
-    connectors.open(item.id);
-    router.navigate(CONNECTOR_ITEM);
-  }
-
   return (
-    <Pressable
+    <EntryRow
       testID={`connector-item-${item.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={item.name}
-      onPress={opened}
-      style={({ pressed }) => (pressed ? styles.rowPressed : styles.row)}
+      name={item.name}
+      of="connector"
+      icon={icon}
+      onOpen={() => {
+        connectors.open(item.id);
+        router.navigate(CONNECTOR_ITEM);
+      }}
     >
-      <ConnectorMark label={item.name} icon={icon} styles={styles} />
-      <View style={styles.main}>
-        <Text numberOfLines={1} style={styles.name}>
-          {item.name}
+      {subtitle === "" ? null : (
+        <Text numberOfLines={1} style={styles.sub}>
+          {keptTogether(subtitle)}
         </Text>
-        {subtitle === "" ? null : (
-          <Text numberOfLines={1} style={styles.sub}>
-            {keptTogether(subtitle)}
-          </Text>
-        )}
-        <RowMeta item={item} styles={styles} />
-      </View>
-      <Ionicons name="chevron-forward" size={CHEVRON} color={palette.muted} />
-    </Pressable>
+      )}
+      <RowMeta item={item} />
+    </EntryRow>
   );
 }

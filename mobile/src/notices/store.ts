@@ -1,4 +1,5 @@
 import type { Link, LinkEvent, Preview, Seat } from "../link/link";
+import { store, type Store } from "../store";
 
 export type Shelf = {
   readonly show: (preview: Preview) => void;
@@ -39,23 +40,40 @@ export type Phone = {
   readonly leave: () => void;
 };
 
-export type Notices = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly snapshot: () => boolean;
+export type Notices = Store<boolean> & {
   readonly front: (front: boolean) => void;
   readonly onChat: (on: boolean) => void;
 };
 
 export function noticesStore(link: Link, phone: Phone): Notices {
   const { shelf, seat, stays } = phone;
-  const listeners = new Set<() => void>();
-  let close: (() => void) | null = null;
-  let heard: readonly Removable[] = [];
   let inFront = true;
   let chatOpen = false;
-  let watched = false;
   let staying = false;
   let push: Seat | null = null;
+  const watched = store(false, () => {
+    const close = link.open(hear);
+    const heard: readonly Removable[] = [
+      phone.appState.addEventListener("change", (state) => {
+        front(state === "active");
+      }),
+      phone.tapped((tag) => phone.openChat(topicFromTag(tag))),
+      {
+        remove: phone.paired.subscribe(() => {
+          if (!phone.paired.snapshot()) {
+            phone.leave();
+          }
+        }),
+      },
+    ];
+    void greet();
+    return () => {
+      close();
+      for (const one of heard) {
+        one.remove();
+      }
+    };
+  });
 
   function tellHow() {
     staying = stays(inFront) || inFront;
@@ -70,21 +88,18 @@ export function noticesStore(link: Link, phone: Phone): Notices {
 
   function look() {
     const now = inFront && chatOpen;
-    if (now === watched) {
+    if (now === watched.snapshot()) {
       return;
     }
-    watched = now;
     link.watched(now);
     if (now) {
       shelf.takeAll();
     }
-    for (const listener of listeners) {
-      listener();
-    }
+    watched.change(now);
   }
 
   async function greet() {
-    link.watched(watched);
+    link.watched(watched.snapshot());
     staying = stays(inFront) || inFront;
     push = await seat().catch(() => null);
     tellHow();
@@ -94,7 +109,7 @@ export function noticesStore(link: Link, phone: Phone): Notices {
     if (event.kind === "again") {
       void greet();
     } else if (event.kind === "notice") {
-      if (staying && !watched) {
+      if (staying && !watched.snapshot()) {
         shelf.show(event.preview);
       }
     } else if (event.kind === "noticeGone") {
@@ -105,38 +120,8 @@ export function noticesStore(link: Link, phone: Phone): Notices {
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (close === null) {
-        close = link.open(hear);
-        heard = [
-          phone.appState.addEventListener("change", (state) => {
-            front(state === "active");
-          }),
-          phone.tapped((tag) => phone.openChat(topicFromTag(tag))),
-          {
-            remove: phone.paired.subscribe(() => {
-              if (!phone.paired.snapshot()) {
-                phone.leave();
-              }
-            }),
-          },
-        ];
-        void greet();
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0 && close !== null) {
-          close();
-          close = null;
-          for (const one of heard) {
-            one.remove();
-          }
-          heard = [];
-        }
-      };
-    },
-    snapshot: () => watched,
+    subscribe: watched.subscribe,
+    snapshot: watched.snapshot,
     front,
     onChat(on) {
       chatOpen = on;

@@ -1,206 +1,241 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { keptTogether } from "../chat/keep";
-import { ICON_SMALL } from "../chat/look";
+import {
+  FormCard,
+  LabeledInput,
+  NoteBanner,
+  PrimaryButton,
+} from "../entries/Form";
+import { entrySheets } from "../entries/look";
 import { tick } from "../feel";
-import type { ConnectorNote, ConnectorStatus } from "../link/link";
+import type {
+  ConnectorNote,
+  ConnectorStatus,
+  SettingsOption,
+} from "../link/link";
+import { ChoiceSheet } from "../page/ChoiceSheet";
 import { Group, LinkRow, PreviewRow } from "../page/Rows";
-import { palettes, type Scheme } from "../theme";
+import { useScheme } from "../theme";
 import { words } from "../words";
 import { shortUrl } from "./filter";
-import type { ConnectorSheet } from "./look";
 
-export function SearchField({
-  testID,
-  clearTestID,
-  placeholder,
-  query,
-  onChange,
-  styles,
-  scheme,
+export type Draft = {
+  readonly name: string;
+  readonly byProgram: boolean;
+  readonly address: string;
+  readonly program: string;
+  readonly args: string;
+  readonly token: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly ask: string;
+};
+
+type Change = (change: Partial<Draft>) => void;
+
+export function McpForm({
+  initialDraft,
+  picksKind,
+  hasWhere,
+  tokenPlaceholder,
+  tokenPage,
+  clientSecretPlaceholder,
+  options,
+  askLabel,
+  note,
+  busy,
+  away,
+  saveLabel,
+  onSave,
 }: {
-  readonly testID: string;
-  readonly clearTestID: string;
-  readonly placeholder: string;
-  readonly query: string;
-  readonly onChange: (text: string) => void;
-  readonly styles: ConnectorSheet;
-  readonly scheme: Scheme;
+  readonly initialDraft: Draft;
+  readonly picksKind: boolean;
+  readonly hasWhere: boolean;
+  readonly tokenPlaceholder: string | null;
+  readonly tokenPage: string | null;
+  readonly clientSecretPlaceholder: string | null;
+  readonly options: readonly SettingsOption[];
+  readonly askLabel: string | null;
+  readonly note: ConnectorNote | null;
+  readonly busy: boolean;
+  readonly away: boolean;
+  readonly saveLabel: string;
+  readonly onSave: (draft: Draft) => void;
 }) {
-  const palette = palettes[scheme];
+  const [draft, setDraft] = useState(initialDraft);
+  const disabled = away || busy;
+
+  function change(changed: Partial<Draft>) {
+    setDraft((was) => ({ ...was, ...changed }));
+  }
+
+  function save() {
+    if (disabled) {
+      return;
+    }
+    tick();
+    onSave(draft);
+  }
+
   return (
-    <View style={styles.search}>
-      <Ionicons name="search" size={ICON_SMALL} color={palette.muted} />
-      <TextInput
-        testID={testID}
-        value={query}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={palette.muted}
-        returnKeyType="search"
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.searchInput}
-      />
-      {query === "" ? null : (
-        <Pressable
-          testID={clearTestID}
-          accessibilityRole="button"
-          accessibilityLabel={words.cancel}
-          onPress={() => onChange("")}
-          style={styles.searchClear}
-        >
-          <Ionicons
-            name="close-circle"
-            size={ICON_SMALL}
-            color={palette.muted}
+    <>
+      <FormCard away={away}>
+        <LabeledInput
+          testID="connector-name-input"
+          label={words.connectorName}
+          hint={words.connectorNameHint}
+          value={draft.name}
+          placeholder={words.connectorName}
+          bad={note?.field === "name"}
+          disabled={disabled}
+          onChangeText={(name) => change({ name })}
+        />
+        {picksKind ? (
+          <KindToggle
+            byProgram={draft.byProgram}
+            disabled={disabled}
+            onChange={(byProgram) => change({ byProgram })}
           />
-        </Pressable>
-      )}
-    </View>
+        ) : null}
+        {hasWhere ? (
+          <WhereFields
+            draft={draft}
+            bad={note?.field === "where"}
+            disabled={disabled}
+            onChange={change}
+          />
+        ) : null}
+        {tokenPlaceholder === null ? null : (
+          <LabeledInput
+            testID="connector-token-input"
+            label={words.connectorToken}
+            value={draft.token}
+            placeholder={tokenPlaceholder}
+            bad={note?.field === "token"}
+            secureTextEntry
+            disabled={disabled}
+            onChangeText={(token) => change({ token })}
+            onSubmit={save}
+          />
+        )}
+        {clientSecretPlaceholder === null ? null : (
+          <ClientFields
+            draft={draft}
+            secretPlaceholder={clientSecretPlaceholder}
+            bad={note?.field === "client"}
+            disabled={disabled}
+            onChange={change}
+          />
+        )}
+      </FormCard>
+      <TokenPageCard tokenPage={tokenPage} />
+      <AskPicker
+        ask={draft.ask}
+        options={options}
+        askLabel={askLabel ?? draft.ask}
+        disabled={disabled}
+        away={away}
+        onChoose={(ask) => change({ ask })}
+      />
+      <NoteBanner testID="connector-edit-note" note={note} />
+      <PrimaryButton
+        testID="connector-save"
+        label={saveLabel}
+        disabled={disabled}
+        onPress={save}
+      />
+    </>
   );
 }
 
-export function KindToggle({
+function KindToggle({
   byProgram,
   disabled,
   onChange,
-  styles,
 }: {
   readonly byProgram: boolean;
   readonly disabled: boolean;
   readonly onChange: (next: boolean) => void;
-  readonly styles: ConnectorSheet;
 }) {
+  const styles = entrySheets[useScheme()];
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{words.connectorKind}</Text>
       <View role="tablist" style={styles.segments}>
-        <Pressable
+        <Kind
           testID="connector-kind-address"
-          role="tab"
-          aria-selected={!byProgram}
+          label={words.connectorAddress}
+          on={!byProgram}
           disabled={disabled}
-          onPress={() => {
-            tick();
-            onChange(false);
-          }}
-          style={byProgram ? styles.segment : styles.segmentOn}
-        >
-          <Text style={byProgram ? styles.segmentText : styles.segmentOnText}>
-            {words.connectorAddress}
-          </Text>
-        </Pressable>
-        <Pressable
+          onPick={() => onChange(false)}
+        />
+        <Kind
           testID="connector-kind-program"
-          role="tab"
-          aria-selected={byProgram}
+          label={words.connectorProgram}
+          on={byProgram}
           disabled={disabled}
-          onPress={() => {
-            tick();
-            onChange(true);
-          }}
-          style={byProgram ? styles.segmentOn : styles.segment}
-        >
-          <Text style={byProgram ? styles.segmentOnText : styles.segmentText}>
-            {words.connectorProgram}
-          </Text>
-        </Pressable>
+          onPick={() => onChange(true)}
+        />
       </View>
     </View>
   );
 }
 
-export function LabeledInput({
+function Kind({
   testID,
   label,
-  hint,
-  value,
-  placeholder,
-  bad,
-  secret,
+  on,
   disabled,
-  onChange,
-  onSubmit,
-  styles,
-  scheme,
+  onPick,
 }: {
   readonly testID: string;
   readonly label: string;
-  readonly hint?: string;
-  readonly value: string;
-  readonly placeholder: string;
-  readonly bad: boolean;
-  readonly secret?: boolean;
+  readonly on: boolean;
   readonly disabled: boolean;
-  readonly onChange: (text: string) => void;
-  readonly onSubmit?: () => void;
-  readonly styles: ConnectorSheet;
-  readonly scheme: Scheme;
+  readonly onPick: () => void;
 }) {
-  const palette = palettes[scheme];
+  const styles = entrySheets[useScheme()];
   return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        testID={testID}
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        editable={!disabled}
-        secureTextEntry={secret === true}
-        placeholder={placeholder}
-        placeholderTextColor={palette.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType={onSubmit === undefined ? "next" : "done"}
-        onSubmitEditing={onSubmit}
-        style={bad ? styles.inputBad : styles.input}
-      />
-      {hint === undefined ? null : (
-        <Text style={styles.fieldHint}>{keptTogether(hint)}</Text>
-      )}
-    </View>
+    <Pressable
+      testID={testID}
+      role="tab"
+      aria-selected={on}
+      disabled={disabled}
+      onPress={() => {
+        tick();
+        onPick();
+      }}
+      style={on ? styles.segmentOn : styles.segment}
+    >
+      <Text style={on ? styles.segmentOnText : styles.segmentText}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
-export function WhereFields({
-  byProgram,
-  address,
-  program,
-  args,
+function WhereFields({
+  draft,
   bad,
   disabled,
-  onAddress,
-  onProgram,
-  onArgs,
-  styles,
-  scheme,
+  onChange,
 }: {
-  readonly byProgram: boolean;
-  readonly address: string;
-  readonly program: string;
-  readonly args: string;
+  readonly draft: Draft;
   readonly bad: boolean;
   readonly disabled: boolean;
-  readonly onAddress: (text: string) => void;
-  readonly onProgram: (text: string) => void;
-  readonly onArgs: (text: string) => void;
-  readonly styles: ConnectorSheet;
-  readonly scheme: Scheme;
+  readonly onChange: Change;
 }) {
-  if (!byProgram) {
+  if (!draft.byProgram) {
     return (
       <LabeledInput
         testID="connector-address-input"
         label={words.connectorAddress}
-        value={address}
+        value={draft.address}
         placeholder={words.connectorAddressExample}
         bad={bad}
         disabled={disabled}
-        onChange={onAddress}
-        styles={styles}
-        scheme={scheme}
+        onChangeText={(address) => onChange({ address })}
       />
     );
   }
@@ -209,34 +244,62 @@ export function WhereFields({
       <LabeledInput
         testID="connector-program-input"
         label={words.connectorProgram}
-        value={program}
+        value={draft.program}
         placeholder={words.connectorProgramExample}
         bad={bad}
         disabled={disabled}
-        onChange={onProgram}
-        styles={styles}
-        scheme={scheme}
+        onChangeText={(program) => onChange({ program })}
       />
       <LabeledInput
         testID="connector-args-input"
         label={words.connectorArgs}
-        value={args}
+        value={draft.args}
         placeholder={words.connectorArgsExample}
-        bad={false}
         disabled={disabled}
-        onChange={onArgs}
-        styles={styles}
-        scheme={scheme}
+        onChangeText={(args) => onChange({ args })}
       />
     </>
   );
 }
 
-export function TokenPageCard({
-  tokenPage,
+function ClientFields({
+  draft,
+  secretPlaceholder,
+  bad,
+  disabled,
+  onChange,
 }: {
-  readonly tokenPage: string | null;
+  readonly draft: Draft;
+  readonly secretPlaceholder: string;
+  readonly bad: boolean;
+  readonly disabled: boolean;
+  readonly onChange: Change;
 }) {
+  return (
+    <>
+      <LabeledInput
+        testID="connector-client-id-input"
+        label={words.connectorClientId}
+        value={draft.clientId}
+        placeholder={words.connectorClientId}
+        bad={bad}
+        disabled={disabled}
+        onChangeText={(clientId) => onChange({ clientId })}
+      />
+      <LabeledInput
+        testID="connector-client-secret-input"
+        label={words.connectorClientSecret}
+        value={draft.clientSecret}
+        placeholder={secretPlaceholder}
+        secureTextEntry
+        disabled={disabled}
+        onChangeText={(clientSecret) => onChange({ clientSecret })}
+      />
+    </>
+  );
+}
+
+function TokenPageCard({ tokenPage }: { readonly tokenPage: string | null }) {
   if (tokenPage === null || !tokenPage.startsWith("https://")) {
     return null;
   }
@@ -253,57 +316,57 @@ export function TokenPageCard({
   );
 }
 
-export function AskPickerCard({
-  value,
+export function AskPicker({
+  ask,
+  options,
+  askLabel,
   disabled,
   away,
-  onOpen,
+  onChoose,
 }: {
-  readonly value: string;
+  readonly ask: string;
+  readonly options: readonly SettingsOption[];
+  readonly askLabel: string;
   readonly disabled: boolean;
   readonly away: boolean;
-  readonly onOpen: () => void;
+  readonly onChoose: (ask: string) => void;
 }) {
+  const [picking, setPicking] = useState(false);
   return (
-    <Group away={away}>
-      <PreviewRow
-        testID="connector-ask-row"
-        label={words.connectorAsk}
-        under={null}
-        value={value}
-        onOpen={() => {
-          if (!disabled) {
-            onOpen();
-          }
-        }}
-      />
-    </Group>
+    <>
+      <Group away={away}>
+        <PreviewRow
+          testID="connector-ask-row"
+          label={words.connectorAsk}
+          under={null}
+          value={options.find((option) => option.id === ask)?.label ?? askLabel}
+          onOpen={() => {
+            if (!disabled) {
+              setPicking(true);
+            }
+          }}
+        />
+      </Group>
+      {picking ? (
+        <ChoiceSheet
+          of="connector-ask"
+          title={words.connectorAsk}
+          chosen={ask}
+          options={options}
+          onChoose={onChoose}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
-export function ConnectorNoteBanner({
-  testID,
-  note,
-  styles,
-}: {
-  readonly testID: string;
-  readonly note: ConnectorNote | null;
-  readonly styles: ConnectorSheet;
-}) {
-  return note === null ? null : (
-    <View testID={testID} style={styles.note}>
-      <Text style={styles.noteText}>{keptTogether(note.text)}</Text>
-    </View>
-  );
-}
-
-export function ConnectorStatusBanner({
+export function StatusBanner({
   status,
-  styles,
 }: {
   readonly status: ConnectorStatus | null;
-  readonly styles: ConnectorSheet;
 }) {
+  const styles = entrySheets[useScheme()];
   if (status === null) {
     return null;
   }
@@ -322,34 +385,5 @@ export function ConnectorStatusBanner({
         </Text>
       ) : null}
     </View>
-  );
-}
-
-export function PrimaryButton({
-  testID,
-  label,
-  disabled,
-  onPress,
-  styles,
-}: {
-  readonly testID: string;
-  readonly label: string;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
-  readonly styles: ConnectorSheet;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={disabled ? styles.saveOff : styles.save}
-    >
-      <Text style={disabled ? styles.saveOffText : styles.saveText}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
