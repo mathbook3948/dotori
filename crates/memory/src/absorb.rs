@@ -38,7 +38,8 @@ pub struct Tidying {
     pub changes: Vec<(String, String)>,
     /// The facts that hold only until a set time, each with that time.
     pub passes: Vec<(String, i64)>,
-    /// The facts not worth keeping, which end now unless the owner asked to remember them.
+    /// The facts not worth keeping, which end now unless the owner asked to remember them or they
+    /// took the place of another by the owner's words.
     pub lapses: Vec<String>,
     /// The facts that say several things, each to be put in parts.
     pub partings: Vec<Parting>,
@@ -141,8 +142,10 @@ impl Memory {
     /// `round`, all in one write. Every fact merged or changed must still hold, and an older fact
     /// must not have become true after the newer one. A newer fact may end more than one. A fact
     /// the owner kept, or one that would pass before it became true, gets no end. Neither does one
-    /// that lapses when the owner asked to remember it or a fact it absorbed, or when the round already ended a third of the
-    /// extracted facts it compared: a model that finds so many not worth keeping misjudges them.
+    /// that lapses when the owner's words put it or a fact it absorbed in the place of another,
+    /// which would leave nothing where memory knew something, when the owner asked to remember it
+    /// or a fact it absorbed, or when the round already ended a third of the extracted facts it
+    /// compared: a model that finds so many not worth keeping misjudges them.
     /// [`Self::end_passed_facts`] ends a fact once its time passes. A fact in `partings` ends for
     /// its parts, which hold as long as it did and are about what they name of what it was about.
     /// One that is a part itself, that the owner put back together, or whose parts lack one of
@@ -550,6 +553,8 @@ fn lapse(tx: &mut WriteTransaction<'_>, id: &str, round: i64, at: i64) -> Result
         "MATCH (f:Fact {id: $id}) WHERE f.valid_to_ms IS NULL \
          AND f.lasting IS NULL AND f.valid_from_ms < $at \
          AND NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact {source: 'told'}) } \
+         AND NOT EXISTS { MATCH (f)-[:ABSORBS*0..]->(:Fact)-[s:SUPERSEDES]->(:Fact) \
+         WHERE s.tidying IS NULL } \
          SET f.ends_ms = $at, f.valid_to_ms = $at, f.lapsed = $round",
         &Parameters::from([
             ("id", Value::from(id)),

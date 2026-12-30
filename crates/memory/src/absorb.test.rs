@@ -730,6 +730,117 @@ async fn a_fact_the_owner_asked_to_remember_never_lapses() {
 }
 
 #[tokio::test]
+async fn a_fact_that_took_the_place_of_another_never_lapses_but_still_passes() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("시안 마감 15일로 밀렸어"))],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("시안 마감은 10일이다", "r0001"))
+        .await
+        .expect("added");
+    let new = memory
+        .supersede_fact(
+            old,
+            NewFact {
+                valid_from_ms: 20_000,
+                ..fact("시안 마감은 15일이다", "r0001")
+            },
+        )
+        .await
+        .expect("changed");
+    let same = memory
+        .add_fact(fact("시안은 15일까지 낸다", "r0001"))
+        .await
+        .expect("added");
+    let tidy = |tidying: Tidying| memory.tidy_facts(1, Vec::new(), tidying);
+    let ended = |id: &str| {
+        let detail = memory.fact_detail(id).expect("read").expect("there");
+        detail.fact.valid_to_ms
+    };
+
+    tidy(Tidying {
+        lapses: vec![new.clone()],
+        ..Tidying::default()
+    })
+    .await
+    .expect("tidied");
+    assert_eq!(ended(&new), None);
+
+    tidy(Tidying {
+        merges: vec![(same.clone(), vec![new])],
+        ..Tidying::default()
+    })
+    .await
+    .expect("tidied");
+    tidy(Tidying {
+        lapses: vec![same.clone()],
+        ..Tidying::default()
+    })
+    .await
+    .expect("tidied");
+    assert_eq!(ended(&same), None, "it holds what took the place");
+
+    tidy(Tidying {
+        passes: vec![(same.clone(), 30_000)],
+        ..Tidying::default()
+    })
+    .await
+    .expect("tidied");
+    memory.end_passed_facts(now_ms()).await.expect("swept");
+    assert_eq!(ended(&same), Some(30_000));
+}
+
+#[tokio::test]
+async fn a_fact_that_tidying_put_in_the_place_of_another_still_lapses() {
+    let config = config();
+    record(
+        &config,
+        &[("heard", Some("owner"), Some("이제 12개 남았어"))],
+    );
+    let memory = memory(config);
+    let old = memory
+        .add_fact(fact("옮길 파일이 30개 남았다", "r0001"))
+        .await
+        .expect("added");
+    let new = memory
+        .add_fact(NewFact {
+            valid_from_ms: 20_000,
+            ..fact("옮길 파일이 12개 남았다", "r0001")
+        })
+        .await
+        .expect("added");
+
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                changes: vec![(new.clone(), old)],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+    memory
+        .tidy_facts(
+            1,
+            Vec::new(),
+            Tidying {
+                lapses: vec![new.clone()],
+                ..Tidying::default()
+            },
+        )
+        .await
+        .expect("tidied");
+
+    let detail = memory.fact_detail(&new).expect("read").expect("there");
+    assert!(detail.fact.valid_to_ms.is_some());
+}
+
+#[tokio::test]
 async fn a_round_that_finds_most_facts_not_worth_keeping_ends_only_a_few() {
     let config = config();
     record(

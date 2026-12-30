@@ -418,6 +418,32 @@ async fn a_changed_fact_replaces_the_known_one() {
 }
 
 #[tokio::test]
+async fn a_message_that_leaves_out_what_changed_shows_the_fact_the_line_before_it_names() {
+    let mut setup = Setup::new();
+    setup.owner("도자기 공방 수업은 화요일이야").await;
+    let model = Scripted::new(|request| {
+        let facts = if request.input.contains("<fact id=\"f1\"") {
+            json!([{ "text": "도자기 공방 수업은 금요일이다", "scope": "life", "evidence": ["m1"], "replaces": "f1" }])
+        } else {
+            json!([{ "text": "도자기 공방 수업은 화요일이다", "scope": "life", "evidence": ["m1"] }])
+        };
+        Ok(json!({ "facts": facts }).to_string())
+    });
+    setup.extraction(&model).batch().await.expect("read");
+    setup.dotori("내일 도자기 공방 가시는 날이에요").await;
+    setup.owner("금요일로 바뀌었어").await;
+
+    setup.extraction(&model).batch().await.expect("read");
+
+    let facts = setup.facts("도자기 공방 수업").await;
+    let tuesday = facts
+        .iter()
+        .find(|fact| fact.text.contains("화요일"))
+        .expect("tuesday");
+    assert!(tuesday.valid_to_ms.is_some());
+}
+
+#[tokio::test]
 async fn a_fact_already_known_rests_on_the_new_message_too() {
     let mut setup = Setup::new();
     let first = setup.owner("나 커피는 아이스로 마셔").await;
@@ -512,6 +538,22 @@ fn batch_of_one() -> Batch {
 }
 
 #[test]
+fn every_message_of_a_long_part_shows_its_nearest_fact() {
+    let facts = known(200);
+    let mut each: Vec<Vec<FoundFact>> = facts[..125].chunks(5).map(<[_]>::to_vec).collect();
+    each.push(vec![facts[0].clone(), facts[150].clone()]);
+
+    let shown = nearest_of_each(each);
+
+    assert_eq!(shown.len(), RELATED);
+    let ids: Vec<&str> = shown.iter().map(|fact| fact.id.as_str()).collect();
+    for nearest in (1..=125).step_by(5) {
+        assert!(ids.contains(&format!("fact-{nearest}").as_str()));
+    }
+    assert_eq!(ids.iter().filter(|id| **id == "fact-1").count(), 1);
+}
+
+#[test]
 fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
     assert!(!ends_too_many(1, 1), "one change always goes through");
     assert!(!ends_too_many(2, 4));
@@ -522,21 +564,32 @@ fn ending_more_than_three_or_over_half_of_the_shown_facts_is_too_many() {
 }
 
 #[test]
-fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_the_new_ones() {
+fn an_answer_that_ends_too_many_facts_replaces_none_and_keeps_what_lasts() {
     let known = known(10);
     let answer = json!({ "facts": [
         { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
         { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
         { "text": "새 사실 3", "scope": "life", "evidence": ["m1"], "replaces": "f3" },
         { "text": "새 사실 4", "scope": "life", "evidence": ["m1"], "replaces": "f4" },
+        { "text": "하던 일의 새 개수", "scope": "task", "evidence": ["m1"], "replaces": "f5" },
         { "text": "따로 된 사실", "scope": "life", "evidence": ["m1"] }
     ]})
     .to_string();
 
     let found = decide(&answer, &batch_of_one(), &known, &[], &TimeZone::UTC).expect("read");
 
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].fact.text, "따로 된 사실");
+    let texts: Vec<&str> = found.iter().map(|found| found.fact.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "새 사실 1",
+            "새 사실 2",
+            "새 사실 3",
+            "새 사실 4",
+            "따로 된 사실"
+        ]
+    );
+    assert!(found.iter().all(|found| found.replaces.is_none()));
     let three = json!({ "facts": [
         { "text": "새 사실 1", "scope": "life", "evidence": ["m1"], "replaces": "f1" },
         { "text": "새 사실 2", "scope": "life", "evidence": ["m1"], "replaces": "f2" },
@@ -787,6 +840,23 @@ async fn a_provider_that_goes_away_before_the_second_answer_leaves_the_batch_unr
         2,
         "no message is counted as read unheard"
     );
+}
+
+#[test]
+fn a_fact_of_one_piece_of_work_is_kept_only_when_it_changes_a_known_one() {
+    let answer = json!({ "facts": [
+        { "text": "표 머리글은 회색이다", "scope": "task", "evidence": ["m1"] },
+        { "text": "표 열은 네 개다", "scope": "task", "evidence": ["m1"], "replaces": "f9" },
+        { "text": "답은 짧게 한다", "scope": "dotori", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "시안 마감은 2026-01-15이다", "scope": "task", "evidence": ["m1"], "replaces": "f1" }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &known(1), &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].fact.text, "시안 마감은 2026-01-15이다");
+    assert!(found[0].replaces.is_some());
 }
 
 #[test]

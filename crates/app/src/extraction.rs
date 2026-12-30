@@ -48,6 +48,7 @@ use crate::confirm::DECISION;
 use crate::fact_style;
 use crate::fact_style::KEPT_SCOPE;
 use crate::fact_style::SCOPES;
+use crate::fact_style::TASK_SCOPE;
 use crate::fact_style::owner_unnamed;
 use crate::fact_style::reads_alone;
 use crate::fact_style::scope_meaning;
@@ -61,6 +62,7 @@ use crate::main_tools::KINDS;
 use crate::main_tools::MAX_ABOUT;
 use crate::main_tools::MAX_LENGTH;
 use crate::main_tools::MAX_NAME;
+use crate::recall;
 use crate::routines::ROUTINE;
 use crate::routines::Routines;
 use crate::topics::TOPIC;
@@ -104,7 +106,7 @@ How to read
 - A message often states a fact in passing, inside a request or a question about something else, such as where the owner works or what they are getting ready for. A message that names several things of one kind states a fact about each.
 
 What to record
-- Lasting facts about the owner and the people, organizations, places, things and plans in their life: who someone is to them, birthdays, where they live and work, what they like or avoid, health, habits, plans, with a date or without one yet, and decisions they made.
+- Lasting facts about the owner and the people, organizations, places, things and plans in their life: who someone is to them, birthdays, where they live and work, what they like or avoid, health, habits, and plans in their life and at work, with a date or without one yet, such as a meeting, a deadline or a release.
 - Only what the owner stated or plainly confirmed. Asking whether something is so does not state it, and a list the owner asks about may not be all there is.
 - Never record what only dotori, a result or a web page said, even when the owner did not object.
 - Skip greetings, small talk, and moods and states that pass within days.
@@ -121,11 +123,11 @@ How to write
 - Turn relative times into dates against the time and weekday of the owner's message: write a date such as 2026-12-24, never next Friday.
 - `scope`: ",
     scope_meaning!(),
-    ". Only `life` facts are kept.
+    ". Only `life` facts are kept, and a `task` fact only when it `replaces` a known one.
 - `said`: `stated` when the owner stated or plainly confirmed the fact, `asked` when they only asked or wondered about it, and `unsure` when they guessed or were not sure. Only `stated` facts are kept.
 - `evidence`: the ids of the owner's other messages that state the fact too. Give a fact once, in the entry of the message that states it most fully.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
-- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict.
+- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict, and always when they do, also when it is about work: memory would go on saying the old date or place.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
 - `about`: the ids of the entities the fact is about, as the conversation means it, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, give every message an empty list."
@@ -488,12 +490,8 @@ impl Extraction {
     }
 
     async fn related(&self, batch: &Batch) -> Vec<FoundFact> {
-        let mut known: Vec<FoundFact> = Vec::new();
-        for line in &batch.lines {
-            if !matches!(line.said, Said::Owner(_)) {
-                continue;
-            }
-            let query = line.text.chars().take(QUERY_LENGTH).collect();
+        let mut each: Vec<Vec<FoundFact>> = Vec::new();
+        for query in batch.lookups() {
             let found = match self.memory.search_holding_facts(query, RELATED_EACH).await {
                 Ok(found) => found,
                 Err(error) => {
@@ -503,15 +501,28 @@ impl Extraction {
                     continue;
                 }
             };
-            for fact in found.facts {
-                if !known.iter().any(|held| held.id == fact.id) {
-                    known.push(fact);
-                }
+            each.push(found.facts);
+        }
+        nearest_of_each(each)
+    }
+}
+
+fn nearest_of_each(each: Vec<Vec<FoundFact>>) -> Vec<FoundFact> {
+    let mut known: Vec<FoundFact> = Vec::new();
+    let mut each: Vec<_> = each.into_iter().map(Vec::into_iter).collect();
+    while known.len() < RELATED {
+        let next: Vec<FoundFact> = each.iter_mut().filter_map(Iterator::next).collect();
+        if next.is_empty() {
+            break;
+        }
+        for fact in next {
+            if !known.iter().any(|held| held.id == fact.id) {
+                known.push(fact);
             }
         }
-        known.truncate(RELATED);
-        known
     }
+    known.truncate(RELATED);
+    known
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -566,6 +577,27 @@ impl Batch {
             });
         }
         batch
+    }
+
+    fn lookups(&self) -> Vec<String> {
+        let mut lookups = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            if !matches!(line.said, Said::Owner(_)) {
+                continue;
+            }
+            let said: String = line.text.chars().take(QUERY_LENGTH).collect();
+            let earlier = self.lines[..index]
+                .iter()
+                .rev()
+                .filter(|line| !matches!(line.said, Said::Result))
+                .map(|line| line.text.as_str());
+            let led = recall::led(earlier, &said);
+            if led != said {
+                lookups.push(led);
+            }
+            lookups.push(said);
+        }
+        lookups
     }
 
     fn owner(&self, id: &str) -> Option<usize> {
@@ -830,9 +862,16 @@ struct Shown<'a> {
     input: &'a str,
 }
 
+#[derive(Debug)]
+struct Kept {
+    message: usize,
+    fact: Extracted,
+    lasting: bool,
+}
+
 #[derive(Debug, Default)]
 struct Found {
-    facts: Vec<(usize, Extracted)>,
+    facts: Vec<Kept>,
     short: BTreeMap<usize, &'static str>,
 }
 
@@ -859,7 +898,11 @@ impl Found {
         }
         for (message, items) in entered {
             for item in items {
-                if item.said.trim() != STATED || item.scope.trim() != KEPT_SCOPE {
+                let scope = item.scope.trim();
+                let lasting = scope == KEPT_SCOPE;
+                let kept =
+                    lasting || (scope == TASK_SCOPE && replaced(&item, shown.known).is_some());
+                if item.said.trim() != STATED || !kept {
                     continue;
                 }
                 let text = one_line(&item.text);
@@ -874,7 +917,11 @@ impl Found {
                     found.short.entry(message).or_insert(STRAY_LETTERS);
                 }
                 if let Some(fact) = fact(item, text, message, shown, &named) {
-                    found.facts.push((message, fact));
+                    found.facts.push(Kept {
+                        message,
+                        fact,
+                        lasting,
+                    });
                 }
             }
         }
@@ -883,9 +930,9 @@ impl Found {
 
     fn again(&self) -> String {
         let mut again = String::from("<found>\n");
-        for (message, found) in &self.facts {
-            if !self.short.contains_key(message) {
-                again.push_str(&format!("<fact>{}</fact>\n", escape(&found.fact.text)));
+        for kept in &self.facts {
+            if !self.short.contains_key(&kept.message) {
+                again.push_str(&format!("<fact>{}</fact>\n", escape(&kept.fact.fact.text)));
             }
         }
         again.push_str("</found>\n<again>\n");
@@ -902,15 +949,15 @@ impl Found {
     fn mend(&mut self, mut second: Self) {
         second
             .facts
-            .retain(|(message, _)| self.short.contains_key(message));
-        let mended: HashSet<usize> = second.facts.iter().map(|(message, _)| *message).collect();
-        self.facts.retain(|(message, _)| !mended.contains(message));
+            .retain(|kept| self.short.contains_key(&kept.message));
+        let mended: HashSet<usize> = second.facts.iter().map(|kept| kept.message).collect();
+        self.facts.retain(|kept| !mended.contains(&kept.message));
         self.facts.append(&mut second.facts);
-        self.facts.sort_by_key(|(message, _)| *message);
+        self.facts.sort_by_key(|kept| kept.message);
     }
 
     fn settle(self, known: usize) -> Vec<Extracted> {
-        let mut found: Vec<Extracted> = self.facts.into_iter().map(|(_, fact)| fact).collect();
+        let mut found = self.facts;
         if found.len() > MOST_KEPT {
             eprintln!(
                 "dotori: memory extraction keeps {MOST_KEPT} of {} facts from one batch",
@@ -920,16 +967,19 @@ impl Found {
         }
         let ended: HashSet<&str> = found
             .iter()
-            .filter_map(|found| found.replaces.as_deref())
+            .filter_map(|kept| kept.fact.replaces.as_deref())
             .collect();
         if ends_too_many(ended.len(), known) {
             eprintln!(
-                "dotori: memory extraction would end {} of {known} facts at once, so it ends none",
+                "dotori: memory extraction would end {} of {known} facts at once, so it leaves that to tidying",
                 ended.len()
             );
-            found.retain(|found| found.replaces.is_none());
+            found.retain(|kept| kept.lasting);
+            for kept in &mut found {
+                kept.fact.replaces = None;
+            }
         }
-        found
+        found.into_iter().map(|kept| kept.fact).collect()
     }
 }
 
@@ -967,12 +1017,7 @@ fn fact(
         }
     }
     let earliest = evidence.iter().map(|(_, at_ms)| *at_ms).min()?;
-    let replaces = item
-        .replaces
-        .as_deref()
-        .and_then(|handle| numbered(handle, 'f'))
-        .and_then(|index| shown.known.get(index))
-        .map(|fact| fact.id.clone());
+    let replaces = replaced(&item, shown.known).map(|fact| fact.id.clone());
     let about = named.all(&item.about, &[]);
     let mentions = named.all(&item.mentions, &about);
     Some(Extracted {
@@ -990,6 +1035,10 @@ fn fact(
             style: fact_style::STYLE,
         },
     })
+}
+
+fn replaced<'a>(item: &Item, known: &'a [FoundFact]) -> Option<&'a FoundFact> {
+    known.get(numbered(item.replaces.as_deref()?, 'f')?)
 }
 
 fn numbered(handle: &str, letter: char) -> Option<usize> {

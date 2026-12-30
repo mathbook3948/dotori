@@ -6,6 +6,7 @@
 - dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
 - Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
+- dotori keeps more of what is ahead at your work, such as meetings, deadlines and releases. Tidying often took them for passing details and ended them. A changed date or place replaces the old one even when it is only about work. What you change late in a long conversation also replaces what dotori knew.
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
