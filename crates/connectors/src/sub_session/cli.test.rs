@@ -30,8 +30,7 @@ fn pi_says(text: &str) -> String {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_run_returns_the_agent_answer_and_its_failures() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-test-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("cli-test");
     let script = folder.join("fake-pi");
     dotori_testing::program(
         &script,
@@ -78,13 +77,12 @@ async fn a_run_returns_the_agent_answer_and_its_failures() {
         matches!(&failed, SubSessionOutcome::Failed(text) if text.contains("broken")),
         "{failed:?}"
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_nothing() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-folder-{}", std::process::id()));
+    let folder = dotori_testing::place("cli-folder");
     let project = folder.join("project");
     let work = folder.join("dotori").join("work");
     std::fs::create_dir_all(&project).expect("made");
@@ -145,14 +143,12 @@ async fn a_job_about_a_folder_starts_the_agent_there_and_a_refused_one_starts_no
         matches!(&dotori.outcome, SubSessionOutcome::Failed(text) if text.contains("not a folder a sub-session may work in")),
         "{dotori:?}"
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_stuck_agent_ends_with_everything_it_started() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-stuck-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("cli-stuck");
     let script = folder.join("slow");
     let marker = folder.join("child.pid");
     dotori_testing::program(
@@ -194,14 +190,12 @@ async fn a_stuck_agent_ends_with_everything_it_started() {
     let child = std::fs::read_to_string(&marker).expect("the child started");
     let left = dotori_testing::left_running(child.trim());
     assert_eq!(left, None, "the child of the agent was left running");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn pi_gives_its_last_text() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-text-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("cli-text");
     let script = folder.join("fake-agent");
     dotori_testing::program(
         &script,
@@ -241,14 +235,12 @@ async fn pi_gives_its_last_text() {
             "{outcome:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn opencode_runs_one_session_over_the_agent_client_protocol() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-acp-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("cli-acp");
     let script = folder.join("fake-opencode");
     let said = folder.join("said");
     dotori_testing::program(
@@ -308,14 +300,12 @@ async fn opencode_runs_one_session_over_the_agent_client_protocol() {
         methods,
         ["\"initialize\"", "\"session/new\"", "\"session/prompt\""]
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn codex_runs_one_thread_over_its_app_server() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-codex-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("made");
+    let folder = dotori_testing::folder("cli-codex");
     let script = folder.join("fake-codex");
     let said = folder.join("said");
     let token = folder.join("token");
@@ -392,7 +382,6 @@ async fn codex_runs_one_thread_over_its_app_server() {
         serde_json::from_str(said.lines().last().expect("answered")).expect("json");
     assert_eq!(answered["result"]["decision"], "accept");
     assert_eq!(std::fs::read_to_string(&token).expect("written"), "secret");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[tokio::test]
@@ -437,8 +426,7 @@ async fn a_server_that_is_down_fails_the_run_before_it_starts() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_it() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-sandbox-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = dotori_testing::place("cli-sandbox");
     let private = Private {
         folder: folder.join("dotori"),
         open: folder.join("dotori").join("agents").join("work"),
@@ -464,7 +452,6 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         }
         Ok(None) => {
             eprintln!("skipped: no sandbox runs for this user here");
-            let _ = std::fs::remove_dir_all(&folder);
             return;
         }
         Err(blocked) => panic!("{blocked}"),
@@ -497,13 +484,12 @@ async fn an_agent_in_the_sandbox_reads_neither_dotori_s_folder_nor_runs_outside_
         matches!(&outcome, SubSessionOutcome::Finished(text) if text == "hidden"),
         "{outcome:?}"
     );
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn files_put_in_the_folder_the_brief_names_come_back_from_a_job_without_a_folder() {
-    let folder = std::env::temp_dir().join(format!("dotori-cli-files-{}", std::process::id()));
+    let folder = dotori_testing::place("cli-files");
     let work = folder.join("dotori").join("work");
     std::fs::create_dir_all(&work).expect("made");
     let script = folder.join("fake");
@@ -547,5 +533,4 @@ async fn files_put_in_the_folder_the_brief_names_come_back_from_a_job_without_a_
     assert_eq!(names, ["shot.png"], "{reply:?}");
     let kept = dotori_document::received::path(&work, "job-1", "shot.png").expect("a place");
     assert_eq!(std::fs::read(kept).expect("read"), b"shot");
-    let _ = std::fs::remove_dir_all(&folder);
 }

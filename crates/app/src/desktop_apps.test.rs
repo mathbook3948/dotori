@@ -1,17 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn settings() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder =
-        std::env::temp_dir().join(format!("dotori-desktop-apps-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = dotori_testing::folder("desktop-apps");
     folder.join("settings.sqlite3")
 }
 

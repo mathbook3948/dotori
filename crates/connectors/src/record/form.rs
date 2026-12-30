@@ -133,6 +133,8 @@ enum CardForm {
         origin: Option<OriginForm>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pc: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runs_on: Option<String>,
     },
     Posted {
         card: u64,
@@ -489,6 +491,7 @@ fn card_form(step: &CardStep) -> CardForm {
                 audience: origin.audience.as_ref().map(audience_form),
             }),
             pc: asked.pc.clone(),
+            runs_on: asked.runs_on.clone(),
         },
         CardStep::Posted {
             card,
@@ -533,6 +536,7 @@ fn card_step(form: CardForm) -> Result<CardStep, String> {
             to,
             origin,
             pc,
+            runs_on,
         } => CardStep::Asked(AskedCard {
             card,
             call: ToolCall {
@@ -556,6 +560,7 @@ fn card_step(form: CardForm) -> Result<CardStep, String> {
                 })
                 .transpose()?,
             pc,
+            runs_on,
         }),
         CardForm::Posted {
             card,

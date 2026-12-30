@@ -1,4 +1,3 @@
-use std::fs;
 use std::sync::mpsc as std_mpsc;
 
 use dotori_secret::Secret;
@@ -7,9 +6,9 @@ use tokio::io::AsyncReadExt;
 use super::*;
 
 fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("dotori-front-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    Home { root }
+    Home {
+        root: dotori_testing::place(&format!("front-{name}")),
+    }
 }
 
 fn sent(address: &Door, line: &[u8]) -> Result<Vec<u8>, std::io::Error> {
@@ -52,7 +51,6 @@ fn another_launch_hands_its_window_to_the_open_process() {
         heard.try_iter().collect::<Vec<_>>(),
         [Which::Settings, Which::Chat]
     );
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -63,8 +61,6 @@ fn a_process_ending_with_its_last_window_tells_the_launch_so() {
     let _heard = showing(asks, Some(Shown::Closing));
 
     assert_eq!(ask(&home, Which::Chat), Some(Shown::Closing));
-
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -79,8 +75,6 @@ fn an_ask_the_process_drops_unanswered_means_it_is_ending() {
         Some(Shown::Closing),
         "a process that drops the ask never tells the launch a window shows"
     );
-
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -88,8 +82,6 @@ fn a_launch_with_no_process_to_ask_opens_its_window_itself() {
     let home = home("none");
 
     assert_eq!(ask(&home, Which::Chat), None);
-
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -103,7 +95,6 @@ fn the_address_goes_when_the_last_window_closes() {
     drop(front);
 
     assert!(store.door(Name::Windows).expect("read").is_none());
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -121,7 +112,6 @@ fn a_launch_that_did_not_read_the_address_gets_no_window() {
 
     assert!(reply.is_err(), "the process answers only its own launches");
     assert!(told.try_recv().is_err(), "no window opens");
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -138,7 +128,6 @@ fn a_launch_that_names_no_window_gets_none() {
         "only a window dotori has can be asked for"
     );
     assert!(told.try_recv().is_err(), "no window opens");
-    let _ = fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -163,5 +152,4 @@ fn silent_connections_do_not_keep_another_launch_waiting() {
     assert_eq!(ask(&home, Which::Chat), Some(Shown::Yes));
 
     drop((silent, proven));
-    let _ = fs::remove_dir_all(&home.root);
 }

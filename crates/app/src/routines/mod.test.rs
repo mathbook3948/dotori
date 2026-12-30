@@ -1,7 +1,6 @@
 use std::future;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicI64;
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
 
@@ -57,13 +56,8 @@ use super::channel::tagged;
 use super::elsewhere::unheard;
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 fn folder() -> PathBuf {
-    let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let folder = std::env::temp_dir().join(format!("dotori-routines-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place("routines")
 }
 
 fn routines() -> Arc<Routines> {

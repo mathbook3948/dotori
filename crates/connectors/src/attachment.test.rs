@@ -3,10 +3,7 @@ use std::path::PathBuf;
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("dotori-attachment-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
-    dir
+    dotori_testing::folder(&format!("attachment-{name}"))
 }
 
 #[test]
@@ -83,5 +80,4 @@ fn a_file_the_assistant_names_is_taken_only_where_the_model_may_reach() {
             taken.to_string_lossy()
         );
     }
-    let _ = std::fs::remove_dir_all(&base);
 }

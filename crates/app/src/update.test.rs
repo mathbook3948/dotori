@@ -4,10 +4,7 @@ use std::sync::atomic::Ordering;
 use super::*;
 
 fn scratch(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dotori-update-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).expect("made");
-    folder
+    dotori_testing::folder(&format!("update-{name}"))
 }
 
 fn write(path: &Path, text: &str) {
@@ -110,7 +107,6 @@ fn a_program_outside_a_bundle_leaves_the_disk_image_to_the_owner() {
     );
 
     assert_eq!(swap, Ok(None));
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -133,7 +129,6 @@ fn a_new_bundle_trades_places_with_the_old_one_and_the_old_one_goes() {
     assert!(!bundle.join("Contents/Resources/gone.txt").exists());
     assert!(!staged.exists());
     assert!(!folder.join(".dotori-old.app").exists());
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -150,7 +145,6 @@ fn a_bundle_that_cannot_go_in_puts_the_old_one_back() {
 
     assert!(applied.is_err());
     assert_eq!(read(&bundle.join("Contents/MacOS/dotori")), "old");
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -173,7 +167,6 @@ fn unpacked_files_move_over_the_ones_beside_the_program() {
     assert_eq!(read(&folder.join("README.md")), "new");
     assert_eq!(read(&folder.join("kept.txt")), "mine");
     assert!(!staged.exists());
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
@@ -212,7 +205,6 @@ fn an_archive_is_unpacked_beside_the_program_while_dotori_still_runs() {
     );
     assert_eq!(read(&place.join("dotori")), "old");
     assert_eq!(read(&place.join(".dotori-update/dotori")), "new");
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
@@ -239,7 +231,6 @@ fn an_archive_without_dotori_leaves_nothing_beside_the_program() {
 
     assert!(prepared.is_err());
     assert!(!place.join(".dotori-update").exists());
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -275,7 +266,6 @@ fn the_helper_waits_for_dotori_to_quit_before_it_swaps_and_starts() {
     quitting.join().expect("quit");
     assert!(started.load(Ordering::SeqCst));
     assert!(!Exclusive::held(&home.lock()).expect("checked"));
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -300,7 +290,6 @@ fn a_dotori_that_does_not_quit_is_left_as_it_was() {
     assert!(settled.is_err());
     assert_eq!(read(&root.join("opt/dotori")), "old");
     assert!(!staged.exists());
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -324,7 +313,6 @@ fn dotori_starts_again_even_when_the_new_version_did_not_go_in() {
 
     assert!(settled.is_err());
     assert!(started.load(Ordering::SeqCst));
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
@@ -374,7 +362,6 @@ fn a_package_reaches_the_helper_with_the_hash_the_signed_checksums_gave() {
             sha256: sha(b"package"),
         }))
     );
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -407,7 +394,6 @@ fn the_root_step_installs_its_own_copy_which_later_changes_do_not_reach() {
 
     assert!(copy.starts_with(&private));
     assert_eq!(read(&copy), "verified package");
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -427,7 +413,6 @@ fn a_package_swapped_before_the_root_step_is_not_installed() {
             .is_err_and(|error| error.contains("not the package that was verified")),
         "{installed:?}"
     );
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[test]
@@ -440,7 +425,6 @@ fn a_swapped_package_leaves_no_copy_behind() {
 
     assert!(copy_verified(&package, &sha(b"verified package"), &private).is_err());
     assert_eq!(fs::read_dir(&private).expect("listed").count(), 0);
-    let _ = fs::remove_dir_all(&folder);
 }
 
 #[cfg(unix)]
@@ -452,5 +436,4 @@ fn the_root_step_copies_into_a_folder_only_its_owner_can_enter() {
     let mode = fs::metadata(&folder).expect("found").permissions().mode();
 
     assert_eq!(mode & 0o777, 0o700);
-    let _ = fs::remove_dir_all(&folder);
 }

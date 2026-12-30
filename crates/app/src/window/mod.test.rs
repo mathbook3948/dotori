@@ -1,6 +1,31 @@
+use gpui::Modifiers;
+use gpui::VisualTestContext;
 use gpui::px;
 
 use super::*;
+
+pub(in crate::window) fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+pub(in crate::window) fn moved_while(
+    cx: &mut VisualTestContext,
+    act: impl FnOnce(&mut VisualTestContext),
+) -> Vec<&'static str> {
+    cx.executor()
+        .advance_clock(crate::window::motion::STEP.duration * 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let _ = crate::window::motion::seen::take();
+    act(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    crate::window::motion::seen::take()
+}
 
 fn asked(which: Which, cx: &mut gpui::TestAppContext) -> Shown {
     let showing = cx.update(|cx| show(which, cx));
@@ -30,10 +55,9 @@ fn a_launch_asks_for_a_window_by_its_own_name() {
 fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     cx: &mut gpui::TestAppContext,
 ) {
-    let root = std::env::temp_dir().join(format!("dotori-windows-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("windows"),
+    };
 
     cx.update(|cx| {
         cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default()));
@@ -43,16 +67,13 @@ fn every_window_opens_once_in_this_process_however_often_it_is_asked_for(
     cx.run_until_parked();
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_settings_open_in_the_chat_window_rather_than_a_window_of_their_own(
     cx: &mut gpui::TestAppContext,
 ) {
-    let root = std::env::temp_dir().join(format!("dotori-settings-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
+    let root = dotori_testing::folder("settings");
     let home = Home { root: root.clone() };
     let settings_shown = |cx: &mut gpui::TestAppContext| {
         cx.update(|cx| {
@@ -80,16 +101,13 @@ fn the_settings_open_in_the_chat_window_rather_than_a_window_of_their_own(
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     assert!(settings_shown(cx), "the chat window turned to its settings");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_settings_asked_for_while_the_chat_still_opens_show_once_it_opens(
     cx: &mut gpui::TestAppContext,
 ) {
-    let root = std::env::temp_dir().join(format!("dotori-settings-early-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
+    let root = dotori_testing::folder("settings-early");
     let home = Home { root: root.clone() };
     let (chat, settings) = cx.update(|cx| {
         cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default()));
@@ -113,15 +131,13 @@ fn the_settings_asked_for_while_the_chat_still_opens_show_once_it_opens(
             .expect("the window is open")
     });
     assert!(settings_shown, "the chat window turned to its settings");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-closing-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("closing"),
+    };
     cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default())));
     assert_eq!(asked(Which::Chat, cx), Shown::Yes);
 
@@ -134,15 +150,13 @@ fn once_the_last_window_closes_the_process_opens_no_other(cx: &mut gpui::TestApp
     cx.update(|cx| assert!(closed(cx), "no window is left"));
     assert_eq!(asked(Which::Settings, cx), Shown::Closing);
     cx.update(|cx| assert!(cx.windows().is_empty(), "the ending process opened nothing"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_launch_told_the_windows_are_closing_reaches_the_process_that_comes_next() {
-    let root = std::env::temp_dir().join(format!("dotori-next-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("next"),
+    };
     let held = Opener::Windows
         .take(&home)
         .expect("the first process holds the lock");
@@ -173,15 +187,13 @@ fn a_launch_told_the_windows_are_closing_reaches_the_process_that_comes_next() {
         "the next process shows the window, so the launch opens none"
     );
     drop(held);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext) {
-    let root = std::env::temp_dir().join(format!("dotori-reopen-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::folder("reopen"),
+    };
     let resized = size(px(1100.), px(760.));
     let open = |which: Which, cx: &mut gpui::TestAppContext| {
         assert_eq!(asked(which, cx), Shown::Yes);
@@ -211,7 +223,6 @@ fn each_window_opens_again_at_the_size_it_was_left(cx: &mut gpui::TestAppContext
         first,
         "the onboarding keeps its own size"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 const QUIET: Dial = Dial {
@@ -233,20 +244,18 @@ fn connected() -> (Link, link::Update) {
     (Link { updates, say }, link::Update::Connected)
 }
 
-fn onboarding_open(name: &str, cx: &mut gpui::TestAppContext) -> (PathBuf, AnyWindowHandle) {
-    let root = std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a folder");
-    let home = Home { root: root.clone() };
+fn onboarding_open(name: &str, cx: &mut gpui::TestAppContext) -> AnyWindowHandle {
+    let home = Home {
+        root: dotori_testing::folder(name),
+    };
     cx.update(|cx| cx.set_global(Windows::new(home, |_| {}, QUIET, Rc::default())));
     assert_eq!(asked(Which::Onboarding, cx), Shown::Yes);
-    let handle = cx.update(|cx| cx.global::<Windows>().open[&Kind::Onboarding]);
-    (root, handle)
+    cx.update(|cx| cx.global::<Windows>().open[&Kind::Onboarding])
 }
 
 #[gpui::test]
 fn a_finished_onboarding_window_becomes_the_chat_window(cx: &mut gpui::TestAppContext) {
-    let (root, handle) = onboarding_open("onboarded", cx);
+    let handle = onboarding_open("onboarded", cx);
 
     handle
         .update(cx, |_, window, cx| swap_to_chat(connected(), window, cx))
@@ -269,12 +278,11 @@ fn a_finished_onboarding_window_becomes_the_chat_window(cx: &mut gpui::TestAppCo
         1,
         "asking for the chat raises it"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_chat_already_open_takes_over_from_the_finished_onboarding(cx: &mut gpui::TestAppContext) {
-    let (root, onboarding) = onboarding_open("onboarded-beside", cx);
+    let onboarding = onboarding_open("onboarded-beside", cx);
     assert_eq!(asked(Which::Chat, cx), Shown::Yes);
     let chat = cx.update(|cx| cx.global::<Windows>().open[&Kind::Chat]);
 
@@ -288,19 +296,17 @@ fn a_chat_already_open_takes_over_from_the_finished_onboarding(cx: &mut gpui::Te
         assert!(!closed(cx), "the chat stays");
         assert!(cx.global::<Windows>().open.get(&Kind::Chat) == Some(&chat));
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn opening_dotori_again_during_first_run_shows_the_onboarding_not_the_chat() {
-    let root = std::env::temp_dir().join(format!("dotori-reopened-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let home = Home { root: root.clone() };
+    let home = Home {
+        root: dotori_testing::place("reopened"),
+    };
     let store = PcStore::new(&home);
 
     first_run::write(&store, first_run::FirstRun::At(first_run::Step::Welcome)).expect("written");
     assert_eq!(reopened(&home), Which::Onboarding);
     first_run::write(&store, first_run::FirstRun::Done).expect("written");
     assert_eq!(reopened(&home), Which::Chat);
-    let _ = std::fs::remove_dir_all(&root);
 }

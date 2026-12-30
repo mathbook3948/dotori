@@ -1,6 +1,5 @@
 use crate::worded::memory::listed;
 use crate::worded::memory::shown;
-use std::path::PathBuf;
 
 use dotori_memory::EntityName;
 use dotori_memory::FactSource;
@@ -15,16 +14,12 @@ use rusqlite::Connection;
 use rusqlite::params;
 
 use super::*;
+use crate::window::tests::click;
 
-pub(in crate::window) fn recorded(name: &str) -> (Home, PathBuf) {
-    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "dotori-memory-view-{name}-{}-{n}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    let home = Home { root: root.clone() };
+pub(in crate::window) fn recorded(name: &str) -> Home {
+    let home = Home {
+        root: dotori_testing::place(&format!("memory-view-{name}")),
+    };
     std::fs::create_dir_all(home.record()).expect("a record folder");
     let record = Connection::open(home.record().join("2023.sqlite3")).expect("opened");
     record
@@ -53,11 +48,11 @@ pub(in crate::window) fn recorded(name: &str) -> (Home, PathBuf) {
         "{}",
     )
     .expect("a dictionary mark");
-    (home, root)
+    home
 }
 
-pub(in crate::window) fn seeded(name: &str) -> (Home, String, PathBuf) {
-    let (home, root) = recorded(name);
+pub(in crate::window) fn seeded(name: &str) -> (Home, String) {
+    let home = recorded(name);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -88,20 +83,12 @@ pub(in crate::window) fn seeded(name: &str) -> (Home, String, PathBuf) {
             .expect("added")
     });
     drop(runtime);
-    (home, id, root)
-}
-
-fn click(cx: &mut VisualTestContext, selector: &'static str) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} is drawn"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
+    (home, id)
 }
 
 #[gpui::test]
 fn a_fact_asked_for_clears_the_search_and_opens(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("fact-sought");
+    let (home, id) = seeded("fact-sought");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -142,13 +129,11 @@ fn a_fact_asked_for_clears_the_search_and_opens(cx: &mut TestAppContext) {
         );
         assert!(view.open.opens(&id));
     });
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("facts");
+    let (home, id) = seeded("facts");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -193,12 +178,11 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
             Some("나 부산으로 이사했어")
         );
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestAppContext) {
-    let (home, root) = recorded("empty");
+    let home = recorded("empty");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -218,12 +202,11 @@ fn an_empty_memory_says_so_without_a_search_and_keeps_saying_it(cx: &mut TestApp
         );
     });
     cx.run_until_parked();
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("motion");
+    let (home, id) = seeded("motion");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -271,12 +254,11 @@ fn opening_and_closing_a_fact_moves_and_then_closes(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     view.read_with(cx, |view, cx| assert!(view.open.find(&id, cx).is_none()));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("switch");
+    let (home, id) = seeded("switch");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -334,7 +316,6 @@ fn opening_another_fact_folds_the_first_one_away(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn refreshed(cx: &mut VisualTestContext) {
@@ -375,7 +356,7 @@ fn sort_into(
 
 #[gpui::test]
 fn a_fact_sorted_while_it_is_read_stays_open_where_it_was(cx: &mut TestAppContext) {
-    let (home, _, root) = sorted("sorted-open");
+    let (home, _) = sorted("sorted-open");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -402,12 +383,11 @@ fn a_fact_sorted_while_it_is_read_stays_open_where_it_was(cx: &mut TestAppContex
         let aside = view.aside.as_ref().expect("kept in its place");
         assert_eq!(aside.after.as_deref(), Some(before.as_str()));
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_screen_reads_again_only_what_changed_while_it_is_shown(cx: &mut TestAppContext) {
-    let (home, id, root) = seeded("refresh");
+    let (home, id) = seeded("refresh");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, false, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -430,12 +410,11 @@ fn the_screen_reads_again_only_what_changed_while_it_is_shown(cx: &mut TestAppCo
     refreshed(cx);
     let still = view.read_with(cx, |view, _| view.load_seq);
     assert_eq!(still, hidden, "a hidden screen does not read");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn the_drawer_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppContext) {
-    let (home, _, root) = seeded("side-by-side");
+    let (home, _) = seeded("side-by-side");
     let keeper = cx.update(|cx| crate::window::side::keeper(&home, cx));
     assert_eq!(keeper.read().remembered.len(), 1);
     let (view, cx) =
@@ -447,7 +426,6 @@ fn the_drawer_and_the_screen_read_the_memory_side_by_side(cx: &mut TestAppContex
         assert_eq!(view.listed().count(), 1);
     });
     assert_eq!(keeper.read().remembered.len(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 struct MemoryPage {
@@ -475,7 +453,7 @@ impl Render for MemoryPage {
 fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
     cx: &mut TestAppContext,
 ) {
-    let (home, id, root) = seeded("search");
+    let (home, id) = seeded("search");
     let (view, cx) = cx.add_window_view(|_, cx| MemoryPage {
         memory: cx.new(|cx| MemoryView::new(&home, false, ScrollHandle::new(), cx)),
     });
@@ -509,12 +487,11 @@ fn the_search_in_the_page_head_narrows_the_list_and_says_when_nothing_matches(
         assert_eq!(memory.found, Some(Vec::new()));
         assert!(memory.open.get().is_none());
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut TestAppContext) {
-    let (home, kept, root) = seeded("absorbed");
+    let (home, kept) = seeded("absorbed");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -600,12 +577,11 @@ fn a_merged_fact_shows_under_the_one_kept_and_splits_off_at_a_click(cx: &mut Tes
         let open = view.open.get().expect("still open");
         assert!(open.detail.as_ref().expect("loaded").absorbed.is_empty());
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mut TestAppContext) {
-    let (home, newer, root) = seeded("changed");
+    let (home, newer) = seeded("changed");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -677,12 +653,11 @@ fn a_fact_tidying_ended_shows_on_the_newer_one_and_comes_back_at_a_click(cx: &mu
         assert_eq!(open.id, newer);
         assert_eq!(open.detail.as_ref().expect("loaded").previous, []);
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn an_earlier_fact_is_not_listed_and_opens_under_the_one_that_replaced_it(cx: &mut TestAppContext) {
-    let (home, _, root) = seeded("earlier");
+    let (home, _) = seeded("earlier");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -760,12 +735,11 @@ fn an_earlier_fact_is_not_listed_and_opens_under_the_one_that_replaced_it(cx: &m
         let aside = view.aside.as_ref().expect("the earlier fact");
         assert_eq!(aside.after.as_deref(), Some(latest.as_str()));
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestAppContext) {
-    let (home, plan, root) = seeded("passed");
+    let (home, plan) = seeded("passed");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -833,12 +807,11 @@ fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestApp
         assert!(!detail.passed);
         assert_eq!(detail.fact.valid_to_ms, None);
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_name_taken_in_shows_under_the_heading_and_splits_off_at_a_click(cx: &mut TestAppContext) {
-    let (home, _, root) = seeded("alias");
+    let (home, _) = seeded("alias");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -930,12 +903,11 @@ fn a_name_taken_in_shows_under_the_heading_and_splits_off_at_a_click(cx: &mut Te
             .expect("still there");
         assert!(heading.names.is_empty(), "the split name leaves at once");
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_headings_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppContext) {
-    let (home, _, root) = seeded("groups");
+    let (home, _) = seeded("groups");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1003,14 +975,13 @@ fn a_headings_groups_show_and_one_leaves_at_a_click(cx: &mut TestAppContext) {
             .expect("still there");
         assert!(heading.groups.is_empty(), "the group leaves at once");
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_click(
     cx: &mut TestAppContext,
 ) {
-    let (home, _, root) = seeded("group-names");
+    let (home, _) = seeded("group-names");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1150,12 +1121,11 @@ fn a_group_heading_shows_its_other_names_and_members_and_lets_either_go_at_a_cli
         let left: Vec<&str> = heading.members.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(left, [member.as_str()], "the member leaves at once");
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_phone_reads_the_facts_and_one_fact_with_the_words_it_rests_on() {
-    let (home, id, root) = seeded("phone");
+    let (home, id) = seeded("phone");
     let memory = Memory::read_only(MemoryConfig {
         record: home.record(),
         graph: home.graph(),
@@ -1198,12 +1168,11 @@ fn a_phone_reads_the_facts_and_one_fact_with_the_words_it_rests_on() {
     assert_eq!(page.heard[0].channel.as_deref(), Some("telegram"));
     assert!(page.around.is_empty());
     assert_eq!(shown(&memory, "missing"), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_phone_sees_the_facts_tidying_merged_with_a_button_to_take_each_back() {
-    let (home, kept, root) = seeded("phone-merged");
+    let (home, kept) = seeded("phone-merged");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1263,11 +1232,10 @@ fn a_phone_sees_the_facts_tidying_merged_with_a_button_to_take_each_back() {
             label: words().memory.split.to_owned(),
         })
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
-fn sorted(name: &str) -> (Home, String, PathBuf) {
-    let (home, first, root) = seeded(name);
+fn sorted(name: &str) -> (Home, String) {
+    let (home, first) = seeded(name);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1301,12 +1269,12 @@ fn sorted(name: &str) -> (Home, String, PathBuf) {
             .expect("sorted");
     });
     drop(runtime);
-    (home, first, root)
+    (home, first)
 }
 
 #[gpui::test]
 fn a_part_shows_its_own_facts_and_leaves_a_search_and_what_was_open(cx: &mut TestAppContext) {
-    let (home, id, root) = sorted("parts");
+    let (home, id) = sorted("parts");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -1336,12 +1304,11 @@ fn a_part_shows_its_own_facts_and_leaves_a_search_and_what_was_open(cx: &mut Tes
         assert!(view.query.read(cx).text().is_empty());
         assert!(view.open.get().is_none());
     });
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[gpui::test]
 fn a_fact_asked_for_that_the_newest_leave_out_opens_in_its_part(cx: &mut TestAppContext) {
-    let (home, id, root) = sorted("part-sought");
+    let (home, id) = sorted("part-sought");
     let (view, cx) =
         cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
@@ -1354,5 +1321,4 @@ fn a_fact_asked_for_that_the_newest_leave_out_opens_in_its_part(cx: &mut TestApp
         assert_eq!(view.shown, Shown::Of(Area::People));
         assert_eq!(view.opened(), Some(id.as_str()));
     });
-    let _ = std::fs::remove_dir_all(&root);
 }

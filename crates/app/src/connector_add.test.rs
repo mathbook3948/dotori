@@ -2,12 +2,7 @@ use super::*;
 use crate::settings::Ask;
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!(
-        "dotori-connector-add-{name}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&folder);
-    folder
+    dotori_testing::place(&format!("connector-add-{name}"))
 }
 
 fn draft(name: &str, token: Option<&str>) -> Draft {
@@ -43,7 +38,6 @@ fn a_kept_connector_joins_the_settings_and_its_token_the_vault() {
     );
     assert!(taken(&settings, "tools").expect("read"));
     assert!(!taken(&settings, "other").expect("read"));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -59,7 +53,6 @@ fn a_second_connector_of_the_same_name_is_refused_and_leaves_the_vault_as_it_was
         Err(Refused::Taken)
     );
     assert_eq!(vault.names().expect("names"), names);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -91,7 +84,6 @@ fn connectors_kept_at_the_same_moment_all_stay() {
     all.push(String::from("first"));
     all.sort();
     assert_eq!(kept, all);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -179,7 +171,6 @@ fn a_change_left_empty_keeps_the_token_and_a_typed_one_replaces_it_under_a_fresh
     );
     assert_eq!(value(&vault, first.as_deref()), None);
     assert_eq!(Settings::load(&settings).expect("loaded").mcp, changed);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -212,7 +203,6 @@ fn a_change_to_another_kept_name_or_of_a_connector_gone_meanwhile_is_refused() {
         Err(Refused::Gone)
     );
     assert_eq!(vault.names().expect("names"), names);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -248,7 +238,6 @@ fn a_login_is_kept_while_the_addresses_and_client_stay_and_replaced_once_they_mo
     let mut token = draft("tools", Some("tok"));
     token.server.url = Some(String::from("https://third.example.com/mcp"));
     assert!(!signs_in_again(&changed[0], &token));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -272,7 +261,6 @@ fn a_client_secret_stays_with_its_client_and_leaves_when_the_client_changes() {
     let changed = change(&settings, &vault, "tools", other, Some(login("a-2"))).expect("changed");
     assert_eq!(changed[0].client_secret_name, None);
     assert_eq!(value(&vault, secret.as_deref()), None);
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -308,7 +296,6 @@ fn what_a_connector_kept_stays_with_its_place_and_is_dropped_once_it_moves() {
         ..RelaySettings::default()
     };
     assert!(!same_place(&changed[0], &program));
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -351,7 +338,6 @@ fn a_login_never_follows_a_connector_to_another_origin_and_a_new_token_takes_its
         changed[0].login, None,
         "a typed token is what the connector sends"
     );
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

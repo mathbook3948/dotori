@@ -261,7 +261,6 @@ fn an_agreement_to_an_older_term_does_not_confirm_a_newer_claim() {
 }
 
 mod linked {
-    use std::path::PathBuf;
 
     use tokio::sync::mpsc;
 
@@ -281,20 +280,15 @@ mod linked {
         }
     }
 
-    fn config(name: &str, listen: bool) -> (PathBuf, HubConfig) {
-        let folder =
-            std::env::temp_dir().join(format!("dotori-lease-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("folder");
-        let config = HubConfig {
+    fn config(name: &str, listen: bool) -> HubConfig {
+        HubConfig {
             identity: Identity::generate().expect("key"),
             device: name.to_owned(),
             name: name.to_owned(),
             address: None,
             listen: listen.then(|| "127.0.0.1:0".parse().expect("address")),
             keep: Arc::new(KeptInMemory::default()),
-        };
-        (folder, config)
+        }
     }
 
     type Hearing = Arc<Mutex<Arc<Keeper>>>;
@@ -331,7 +325,6 @@ mod linked {
     }
 
     struct Pair {
-        folders: [PathBuf; 2],
         a: Arc<Keeper>,
         b: Arc<Keeper>,
         b_hears: Hearing,
@@ -339,8 +332,8 @@ mod linked {
     }
 
     async fn pair(name: &str) -> Pair {
-        let (a_folder, a) = config(&format!("{name}-a"), true);
-        let (b_folder, b) = config(&format!("{name}-b"), false);
+        let a = config(&format!("{name}-a"), true);
+        let b = config(&format!("{name}-b"), false);
         let (a_hub, a_heard) = Hub::start(a.clone()).await.expect("a started");
         let a_keeper = Keeper::start_paced(
             Arc::clone(&a_hub),
@@ -392,7 +385,6 @@ mod linked {
         .expect("b learns a holds it in time")
         .expect("watched");
         Pair {
-            folders: [a_folder, b_folder],
             a: a_keeper,
             b: b_keeper,
             b_hears,
@@ -403,7 +395,6 @@ mod linked {
     #[tokio::test]
     async fn one_of_two_linked_pcs_holds_the_main_job_and_the_other_takes_over_when_it_lets_go() {
         let Pair {
-            folders,
             a: a_keeper,
             b: b_keeper,
             ..
@@ -412,10 +403,6 @@ mod linked {
 
         a_keeper.release_all();
         until("b takes over", || b_keeper.holds("main")).await;
-
-        for folder in folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     fn sleep_after_last_heard(keeper: &Keeper) -> SystemTime {
@@ -450,7 +437,7 @@ mod linked {
 
     #[tokio::test]
     async fn news_that_waited_while_a_pc_slept_is_not_heard_as_new() {
-        let Pair { folders, a, b, .. } = pair("waited").await;
+        let Pair { a, b, .. } = pair("waited").await;
         let a_key = a.hub.own().to_owned();
         let line = b.hub.line_of(&a_key).expect("linked");
         let before = sleep_after_last_heard(&b);
@@ -463,15 +450,11 @@ mod linked {
         until("b hears a again on a new line", || last_heard(&b) > before).await;
         assert!(b.hub.line_of(&a_key).is_some_and(|now| now > line));
         assert!(a.holds("main") && !b.holds("main"));
-
-        for folder in folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
     async fn a_pc_alone_that_could_not_renew_in_time_is_never_seen_without_its_job() {
-        let (folder, alone) = config("stalled", false);
+        let alone = config("stalled", false);
         let (hub, _heard) = Hub::start(alone).await.expect("started");
         let keeper = Keeper::start_paced(
             Arc::clone(&hub),
@@ -511,12 +494,11 @@ mod linked {
         });
 
         assert_eq!(seen_without, 0);
-        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[tokio::test]
     async fn a_pc_that_wakes_apart_claims_with_the_whole_sleep_unheard() {
-        let Pair { folders, a, b, .. } = pair("apart").await;
+        let Pair { a, b, .. } = pair("apart").await;
         let a_key = a.hub.own().to_owned();
         let line = b.hub.line_of(&a_key).expect("linked");
         a.hub.stop_listening();
@@ -529,16 +511,11 @@ mod linked {
         assert_eq!(gap.holder.as_deref(), Some(a_key.as_str()));
         assert_eq!(gap.from, Some(before));
         assert!(gap.covers(before + pace().ttl, Duration::ZERO));
-
-        for folder in folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
     async fn a_pc_that_does_not_want_a_free_job_leaves_it_until_it_wants_it_again() {
         let Pair {
-            folders,
             a: a_keeper,
             b: b_keeper,
             ..
@@ -554,16 +531,11 @@ mod linked {
             b_keeper.holds("main")
         })
         .await;
-
-        for folder in folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
     async fn a_holder_that_gives_up_one_job_hands_it_over_and_does_not_take_it_back() {
         let Pair {
-            folders,
             a: a_keeper,
             b: b_keeper,
             ..
@@ -574,10 +546,6 @@ mod linked {
         b_keeper.give_up("main", "unwanted");
         time::sleep(pace().renew * 2).await;
         assert!(!a_keeper.holds("main"));
-
-        for folder in folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     fn left(moves: &mut mpsc::UnboundedReceiver<Move>, holder: &str) -> Vec<Option<Why>> {
@@ -603,9 +571,6 @@ mod linked {
             [Some(Why::Declined("no_model"))]
         );
         assert_eq!(left(&mut b_moves, &a_key), [Some(Why::LetGo)]);
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
@@ -620,9 +585,6 @@ mod linked {
 
         assert_eq!(left(&mut a_moves, &a_key), [Some(Why::Stopped)]);
         assert_eq!(left(&mut b_moves, &a_key), [Some(Why::LetGo)]);
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
@@ -638,9 +600,6 @@ mod linked {
 
         pair.a.step_at(slept(Moment::now(), past_a_lease));
         assert_eq!(left(&mut a_moves, &a_key), [Some(Why::Slept)]);
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     fn says_it_holds(from: &str, line: u64, job: &str, term: u64) -> Heard {
@@ -683,9 +642,6 @@ mod linked {
                 (Some(String::from("y")), Some(Why::Outranked))
             ]
         );
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
@@ -715,9 +671,6 @@ mod linked {
         time::sleep(pace().renew * 2).await;
         assert!(pair.a.holds("main"), "a keeps the job");
         assert!(!pair.b.holds("main"), "b claimed nothing on old news");
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
@@ -752,9 +705,6 @@ mod linked {
         .await
         .expect("b holds the job again, and a agreed")
         .expect("watched");
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 
     #[tokio::test]
@@ -770,9 +720,6 @@ mod linked {
             heard <= 3,
             "b heard {heard} messages in two renewals, as many as the renewals and no echo"
         );
-        for folder in pair.folders {
-            let _ = std::fs::remove_dir_all(folder);
-        }
     }
 }
 

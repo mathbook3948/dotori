@@ -152,7 +152,7 @@ function sheet(scheme: Scheme) {
     jobMark: { marginTop: spacing.ring },
     jobWords: { flex: 1, gap: spacing.xs },
     jobTitle: { color: palette.text, ...typography.body, fontWeight: 600 },
-    jobPc: { color: palette.muted, ...typography.small, fontWeight: 400 },
+    onPc: { color: palette.muted, ...typography.small, fontWeight: 400 },
     jobSaid: { color: palette.muted, ...typography.small },
     jobFailed: { color: palette.danger, ...typography.small },
     jobSheetHead: {
@@ -1183,6 +1183,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.bubble,
     },
+    answerBubble: { minWidth: size["quote-least"] },
     quoteSaid: { flexGrow: 1, width: 0 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },

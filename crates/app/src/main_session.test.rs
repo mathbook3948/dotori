@@ -244,9 +244,6 @@ fn call() -> ToolCall {
 
 #[tokio::test]
 async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
-    let folder = std::env::temp_dir().join(format!("dotori-fence-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
     let config = dotori_connectors::peer::hub::HubConfig {
         identity: dotori_link::Identity::generate().expect("key"),
         device: String::from("here"),
@@ -276,8 +273,6 @@ async fn a_pc_that_does_not_run_the_main_session_calls_no_tool() {
     };
     let refused = fenced.run(call()).await.expect_err("refused");
     assert!(refused.detail.contains("another PC"), "{}", refused.detail);
-
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 mod two_pcs {
@@ -850,8 +845,7 @@ mod two_pcs {
 
     #[tokio::test]
     async fn a_file_kept_on_another_pc_comes_whole_and_one_with_its_own_place_there_by_path() {
-        let folder = std::env::temp_dir().join(format!("dotori-said-files-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
+        let folder = dotori_testing::place("said-files");
         let kept_in = folder.join("work/attachments");
         std::fs::create_dir_all(&kept_in).expect("folder");
         dotori_connectors::attachment::attachments_in(kept_in.clone());
@@ -888,7 +882,6 @@ mod two_pcs {
         );
         assert_eq!(came[1].pc.as_deref(), Some("later"));
         assert_eq!(came[1].path, files[1].path);
-        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[tokio::test]

@@ -144,7 +144,11 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     tool: asking.name.clone(),
                     input: asking.input.clone(),
                     at,
-                    face: Some(crate::asked::face(&asking.name, &asking.input)),
+                    face: Some(crate::asked::face(
+                        &asking.name,
+                        &asking.input,
+                        card.and_then(|card| card.runs_on.as_deref()),
+                    )),
                 }));
             }
             Entry::Card(CardStep::Asked(card)) => {
@@ -308,7 +312,8 @@ pub(crate) async fn with_words(line: &mut ToWindow, store: &SqliteStore, memory:
         input: input.clone(),
     };
     *input = forget::with_words(store, memory, call).await.input;
-    *face = Some(crate::asked::face(tool, input));
+    let pc = face.take().and_then(|face| face.pc);
+    *face = Some(crate::asked::face(tool, input, pc.as_deref()));
 }
 
 /// The line of a message heard at `at`: the owner's own in the app, or traffic of its channel.

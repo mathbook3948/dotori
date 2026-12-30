@@ -65,9 +65,8 @@ pub(crate) const ATTACHMENT_SENT: f32 = 200.;
 pub(crate) const ATTACHMENT_SENT_WIDE: f32 = 360.;
 /// `size.qr`: the side of a link code drawn as a QR code.
 pub(crate) const QR: f32 = 200.;
-/// `size.quote-least`: the least width of the line a message answers, over a message narrower
-/// than it.
-pub(crate) const QUOTE_LEAST: f32 = 160.;
+/// `size.quote-least`: the least width of a message that answers a line and of that line over it.
+pub(crate) const QUOTE_LEAST: f32 = 120.;
 /// `size.qr-beside`: the least width of what stands beside a QR code; narrower, it goes under
 /// the code.
 pub(crate) const QR_BESIDE: f32 = 280.;

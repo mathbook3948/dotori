@@ -44,8 +44,7 @@ fn the_helper_gets_the_request_and_its_answer_comes_back() {
 
 #[test]
 fn a_helper_that_runs_out_of_time_is_ended_with_what_it_started() {
-    let folder = std::env::temp_dir().join(format!("dotori-desktop-helper-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = dotori_testing::folder("desktop-helper");
     let started = folder.join("started");
     let helper = shell(
         &format!("sleep 60 & echo $! > '{}'; sleep 60", started.display()),
@@ -60,7 +59,6 @@ fn a_helper_that_runs_out_of_time_is_ended_with_what_it_started() {
     let pid = std::fs::read_to_string(&started).expect("the helper started a process");
     std::thread::sleep(Duration::from_millis(200));
     assert!(!alive(&pid), "what the helper started is ended too");
-    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

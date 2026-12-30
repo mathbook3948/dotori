@@ -1,12 +1,6 @@
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-
 use super::*;
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 struct Pc {
-    base: PathBuf,
     home: PathBuf,
     dotori: PathBuf,
     reach: Reach,
@@ -14,10 +8,7 @@ struct Pc {
 
 impl Pc {
     fn new() -> Self {
-        let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let base = std::env::temp_dir().join(format!("dotori-reach-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).expect("made");
+        let base = dotori_testing::folder("reach");
         let base = base.canonicalize().expect("real");
         let home = base.join("home");
         let dotori = home.join(".dotori");
@@ -62,17 +53,10 @@ impl Pc {
             &bases,
         );
         Self {
-            base,
             home,
             dotori,
             reach,
         }
-    }
-}
-
-impl Drop for Pc {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.base);
     }
 }
 
@@ -157,7 +141,7 @@ fn a_link_to_credentials_is_followed_and_refused() {
 #[test]
 fn a_secret_folder_reached_through_a_linked_home_is_refused() {
     let pc = Pc::new();
-    let elsewhere = pc.base.join("elsewhere");
+    let elsewhere = dotori_testing::place("reach-elsewhere");
     std::os::unix::fs::symlink(&pc.home, &elsewhere).expect("linked");
     let refused = pc
         .reach

@@ -438,6 +438,40 @@ pub(crate) fn field(theme: &Theme, label: impl Into<SharedString>, value: impl I
         .child(value)
 }
 
+const PC_WIDTH: f32 = 160.;
+
+/// The title of a card, with the name of the PC its work runs on beside it, if it runs on one.
+/// The debug selectors of the two are `title` and `pc` between the card's kind and id.
+pub(crate) fn titled(
+    theme: &Theme,
+    (kind, id): (&str, &str),
+    title: impl IntoElement,
+    pc: Option<&str>,
+) -> Div {
+    let named = |part: &str| format!("{kind}-{part}-{id}");
+    let (of_title, of_pc) = (named("title"), named("pc"));
+    div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .child(
+            div()
+                .debug_selector(move || of_title)
+                .min_w_0()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .children(pc.map(|pc| {
+            div()
+                .debug_selector(move || of_pc)
+                .flex_none()
+                .max_w(px(PC_WIDTH))
+                .text_size(px(13.))
+                .text_color(theme.muted)
+                .child(line(pc.to_owned()))
+        }))
+}
+
 /// What came of a card once it is answered or at work: one line in the card's place, as wide as
 /// the card was, `mark` first and `said` beside it.
 pub(crate) fn outcome(theme: &Theme, mark: impl IntoElement, said: impl IntoElement) -> Card {

@@ -37,6 +37,7 @@ use tokio::time;
 
 use crate::channel_slots::ChannelSlots;
 use crate::confirm;
+use crate::confirm::Asking;
 use crate::first_run;
 use crate::first_run::FirstRun;
 use crate::fleet::Fleet;
@@ -48,6 +49,7 @@ use crate::language;
 use crate::main_session::MAIN_JOB;
 use crate::memory_search;
 use crate::pc_store::PcStore;
+use crate::peers;
 use crate::settings::Asked;
 use crate::settings::DISCORD_KEY;
 use crate::settings::SLACK_APP_KEY;
@@ -207,6 +209,8 @@ pub(crate) struct Followed {
     pub(crate) fleet: Arc<Fleet>,
     /// Where the model counts the tokens of its calls.
     pub(crate) meter: Option<Arc<dyn Meter>>,
+    /// Where the cards that name this PC show.
+    pub(crate) asking: Option<Arc<Asking>>,
 }
 
 /// Applies the settings and the vault at once, then looks at them every second and applies
@@ -300,6 +304,9 @@ fn apply(followed: &Followed, settings: &Settings, reload: bool) -> Standing {
         built: made.is_ok(),
     };
     followed.fleet.set_carries(standing.built);
+    if let Some(asking) = &followed.asking {
+        asking.on_pc(peers::name(settings));
+    }
     followed.main.swap(built(made));
     followed
         .sub_sessions

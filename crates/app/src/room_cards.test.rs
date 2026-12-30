@@ -225,8 +225,11 @@ async fn a_call_asked_in_a_chat_room_goes_there_as_the_window_shows_it() {
     desk.cards.ask(
         from("slack"),
         7,
-        "run_shell",
-        &json!({ "command": "ls -la", "purpose": "폴더의 파일을 모두 보여 줘요" }).to_string(),
+        (
+            "run_shell",
+            &json!({ "command": "ls -la", "purpose": "폴더의 파일을 모두 보여 줘요" }).to_string(),
+            None,
+        ),
     );
 
     let (place, card) = desk.posted().await;
@@ -254,12 +257,15 @@ async fn a_click_at_a_marked_point_is_allowed_only_in_the_window_that_shows_the_
     desk.cards.ask(
         from("slack"),
         7,
-        crate::desktop::ACT_ON_DESKTOP,
-        &json!({
-            crate::desktop::shown::ACT: "KakaoTalk에서 사진에 표시한 곳 누르기",
-            crate::desktop::shown::SPOT: "/9j/",
-        })
-        .to_string(),
+        (
+            crate::desktop::ACT_ON_DESKTOP,
+            &json!({
+                crate::desktop::shown::ACT: "KakaoTalk에서 사진에 표시한 곳 누르기",
+                crate::desktop::shown::SPOT: "/9j/",
+            })
+            .to_string(),
+            None,
+        ),
     );
 
     let (_, card) = desk.posted().await;
@@ -289,12 +295,33 @@ async fn a_card_names_the_assistant_as_the_settings_call_it_now() {
     desk.cards.ask(
         from("slack"),
         7,
-        "run_shell",
-        &json!({ "command": "ls -la" }).to_string(),
+        (
+            "run_shell",
+            &json!({ "command": "ls -la" }).to_string(),
+            None,
+        ),
     );
 
     let (_, card) = desk.posted().await;
     assert_eq!(card.title, "이 작업을 실행할까요?");
+}
+
+#[tokio::test]
+async fn a_card_names_the_pc_its_command_runs_on_beside_the_title() {
+    let mut desk = Desk::new();
+
+    desk.cards.ask(
+        from("slack"),
+        7,
+        (
+            "run_shell",
+            &json!({ "command": "ls -la" }).to_string(),
+            Some("work"),
+        ),
+    );
+
+    let (_, card) = desk.posted().await;
+    assert_eq!(card.title, "이 작업을 실행할까요? (work)");
 }
 
 #[tokio::test]
@@ -305,8 +332,11 @@ async fn a_card_in_a_chat_room_speaks_english_when_dotori_does() {
     desk.cards.ask(
         from("slack"),
         7,
-        "run_shell",
-        &json!({ "command": "ls -la" }).to_string(),
+        (
+            "run_shell",
+            &json!({ "command": "ls -la" }).to_string(),
+            None,
+        ),
     );
 
     let (_, card) = desk.posted().await;
@@ -319,7 +349,7 @@ async fn a_card_in_a_chat_room_speaks_english_when_dotori_does() {
     assert_eq!(labels(&card), ["Decline", "Approve"]);
     desk.cards.decided(7, Some(true));
     assert_eq!(desk.settled().await.2, "김민지 approved it");
-    desk.cards.ask(from("slack"), 8, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 8, ("mail__send", "{}", None));
     desk.posted().await;
     desk.cards.decided(8, None);
     assert_eq!(desk.settled().await.2, english.chat.expired);
@@ -329,10 +359,11 @@ async fn a_card_in_a_chat_room_speaks_english_when_dotori_does() {
 async fn a_call_from_the_window_or_a_routine_stays_in_the_window() {
     let mut desk = Desk::new();
 
-    desk.cards.ask(from("app"), 1, "mail__send", "{}");
-    desk.cards.ask(from("routine"), 2, "mail__send", "{}");
-    desk.cards.ask(None, 3, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 4, "mail__send", "{}");
+    desk.cards.ask(from("app"), 1, ("mail__send", "{}", None));
+    desk.cards
+        .ask(from("routine"), 2, ("mail__send", "{}", None));
+    desk.cards.ask(None, 3, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 4, ("mail__send", "{}", None));
 
     let (_, card) = desk.posted().await;
     assert_eq!(
@@ -350,8 +381,7 @@ async fn a_long_value_is_shortened_and_the_card_says_the_window_shows_it_whole()
     desk.cards.ask(
         from("slack"),
         7,
-        "write_file",
-        &json!({ "content": long }).to_string(),
+        ("write_file", &json!({ "content": long }).to_string(), None),
     );
 
     let (_, card) = desk.posted().await;
@@ -367,7 +397,7 @@ async fn the_owners_press_decides_as_a_window_would_and_the_card_says_who() {
         desk.app.published(),
         |_| Status::Waiting,
     ));
-    desk.cards.ask(from("slack"), 7, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 7, ("mail__send", "{}", None));
     let (_, card) = desk.posted().await;
 
     desk.press(&card, 1, "1");
@@ -395,8 +425,8 @@ async fn the_first_answer_wins_and_a_second_press_is_ignored() {
         desk.app.published(),
         |_| Status::Waiting,
     ));
-    desk.cards.ask(from("slack"), 7, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 8, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 7, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 8, ("mail__send", "{}", None));
     let (_, first) = desk.posted().await;
     let (_, second) = desk.posted().await;
 
@@ -437,8 +467,8 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
         desk.app.published(),
         |_| Status::Waiting,
     ));
-    desk.cards.ask(from("slack"), 7, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 8, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 7, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 8, ("mail__send", "{}", None));
     desk.posted().await;
     desk.posted().await;
 
@@ -459,7 +489,7 @@ async fn a_call_that_no_longer_waits_says_it_can_no_longer_be_done() {
 async fn a_call_decided_before_its_card_was_posted_is_settled_once_it_is() {
     let mut desk = Desk::new();
 
-    desk.cards.ask(from("slack"), 7, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 7, ("mail__send", "{}", None));
     desk.cards.decided(7, Some(true));
 
     desk.posted().await;
@@ -734,8 +764,11 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
     desk.cards.ask(
         shared("slack"),
         7,
-        "run_shell",
-        &json!({ "command": "cat ~/secret" }).to_string(),
+        (
+            "run_shell",
+            &json!({ "command": "cat ~/secret" }).to_string(),
+            None,
+        ),
     );
 
     let (direct, card) = desk.posted().await;
@@ -770,8 +803,9 @@ async fn a_shared_room_gets_only_a_pointer_and_the_card_goes_to_the_owners_direc
 async fn a_shared_room_in_a_chat_with_no_direct_place_gets_nothing() {
     let mut desk = Desk::with(None);
 
-    desk.cards.ask(shared("slack"), 7, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 8, "mail__send", "{}");
+    desk.cards
+        .ask(shared("slack"), 7, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 8, ("mail__send", "{}", None));
 
     let (place, card) = desk.posted().await;
     assert_eq!(place, Place::new("C1/10.5"));
@@ -839,9 +873,9 @@ async fn thirty_accounts_show_a_few_and_leave_the_rest_to_the_window() {
 async fn missed_lines_settle_the_cards_by_what_became_of_each_call() {
     let mut desk = Desk::new();
     let (published, heard) = broadcast::channel(1);
-    desk.cards.ask(from("slack"), 7, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 8, "mail__send", "{}");
-    desk.cards.ask(from("slack"), 9, "mail__send", "{}");
+    desk.cards.ask(from("slack"), 7, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 8, ("mail__send", "{}", None));
+    desk.cards.ask(from("slack"), 9, ("mail__send", "{}", None));
     for _ in 0..3 {
         desk.posted().await;
     }
@@ -1063,7 +1097,8 @@ async fn a_skill_asked_in_a_chat_room_goes_there_as_plain_rows_without_the_tool_
     })
     .to_string();
 
-    desk.cards.ask(from("slack"), 7, "add_skill", &input);
+    desk.cards
+        .ask(from("slack"), 7, ("add_skill", &input, None));
 
     let (_, card) = desk.posted().await;
     assert_eq!(card.title, "이 스킬을 만들까요?");
@@ -1122,7 +1157,7 @@ async fn a_card_in_a_chat_waits_there_again_after_a_restart_without_a_second_pos
     let mut before = Desk::new();
     let mut kept = before.cards.posted();
     let (origin, id, tool, input) = asks(shared("slack"));
-    before.cards.ask(origin, id, tool, &input);
+    before.cards.ask(origin, id, (tool, &input, Some("work")));
     let mut posts = [before.posted().await, before.posted().await];
     let steps = [
         kept.recv().await.expect("kept"),
@@ -1134,7 +1169,8 @@ async fn a_card_in_a_chat_waits_there_again_after_a_restart_without_a_second_pos
     let mut desk = Desk::new();
     let mut decisions = desk.app.decisions();
     let (origin, id, tool, input) = asks(shared("slack"));
-    desk.cards.ask_again(origin, id, tool, &input, &steps);
+    desk.cards
+        .ask_again(origin, id, (tool, &input, Some("work")), &steps);
     desk.press(card, 1, "1");
 
     let decision = time::timeout(WAIT, decisions.recv())
@@ -1159,7 +1195,7 @@ async fn a_card_in_a_chat_waits_there_again_after_a_restart_without_a_second_pos
 async fn a_card_the_next_main_session_takes_up_is_left_as_it_is_in_the_chat() {
     let mut desk = Desk::new();
     let (origin, id, tool, input) = asks(from("slack"));
-    desk.cards.ask(origin, id, tool, &input);
+    desk.cards.ask(origin, id, (tool, &input, None));
     desk.posted().await;
 
     desk.cards.let_go(&[7]);

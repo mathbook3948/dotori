@@ -1,11 +1,9 @@
 use super::*;
 
 fn scratch(name: &str) -> Home {
-    let home = Home {
-        root: std::env::temp_dir().join(format!("dotori-{name}-{}", std::process::id())),
-    };
-    let _ = std::fs::remove_dir_all(&home.root);
-    home
+    Home {
+        root: dotori_testing::place(name),
+    }
 }
 
 #[test]
@@ -36,7 +34,6 @@ fn a_signed_in_account_is_kept_and_named_by_its_email() {
         "a signed out account"
     );
     assert!(accounts(&home, RunnerKind::Pi).is_empty());
-    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -91,7 +88,6 @@ fn only_a_signed_in_agent_is_kept() {
         accounts(&home, RunnerKind::ClaudeCode).is_empty(),
         "nothing was signed in"
     );
-    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -166,7 +162,6 @@ fn a_sign_in_folder_without_an_account_is_abandoned() {
     assert!(!empty.exists());
     assert!(!abandon(&home, "claude-2"));
     assert!(kept.exists());
-    let _ = std::fs::remove_dir_all(&home.root);
 }
 
 #[test]
@@ -226,10 +221,7 @@ mod unix {
 
     #[test]
     fn opencode_without_a_login_is_signed_out() {
-        let root =
-            std::env::temp_dir().join(format!("dotori-opencode-none-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("made");
+        let root = dotori_testing::folder("opencode-none");
         let agent = root.join("opencode");
         dotori_testing::program(&agent, "#!/bin/sh\necho 'No authenticated integrations'\n");
         assert_eq!(
@@ -238,7 +230,6 @@ mod unix {
                 version: String::from("2.0"),
             }
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn login(script: &str) -> Login {
