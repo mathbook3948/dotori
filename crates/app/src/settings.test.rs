@@ -2231,3 +2231,9 @@ fn a_server_that_asks_every_time_holds_even_the_calls_it_says_only_read() {
         "both servers that ask stay with the daemon"
     );
 }
+
+#[test]
+fn the_runners_are_offered_by_name_from_a_to_z() {
+    let names = RunnerKind::ALL.map(|kind| kind.name().to_lowercase());
+    assert!(names.is_sorted(), "{names:?}");
+}
