@@ -1,6 +1,7 @@
 //! Helpers the other crates' tests share.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -16,9 +17,13 @@ struct Places(Vec<PathBuf>);
 impl Drop for Places {
     fn drop(&mut self) {
         for place in &self.0 {
-            let _ = std::fs::remove_dir_all(place).or_else(|_| std::fs::remove_file(place));
+            cleared(place);
         }
     }
+}
+
+fn cleared(place: &Path) {
+    let _ = std::fs::remove_dir_all(place).or_else(|_| std::fs::remove_file(place));
 }
 
 /// A new, empty folder for the test that calls this. It is deleted when the thread of that test
@@ -34,10 +39,11 @@ pub fn folder(name: &str) -> PathBuf {
 }
 
 /// A path like the one of [`folder`] with nothing there yet, for a test that has a file or a
-/// folder made at it.
+/// folder made at it. What a killed run with the same process id left there is deleted.
 pub fn place(name: &str) -> PathBuf {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let place = std::env::temp_dir().join(format!("dotori-{name}-{}-{n}", std::process::id()));
+    cleared(&place);
     PLACES.with_borrow_mut(|places| places.0.push(place.clone()));
     place
 }
@@ -53,7 +59,7 @@ pub fn place(name: &str) -> PathBuf {
 /// # Panics
 ///
 /// When the file cannot be written.
-pub fn program(path: &std::path::Path, script: &str) {
+pub fn program(path: &Path, script: &str) {
     #[cfg(unix)]
     {
         use std::io::Write;
