@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use dotori_core::carried::MOST_PICTURES;
 use dotori_core::carried::Room;
 use dotori_core::carried::carried;
+use dotori_core::carried::files_of;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
@@ -20,10 +22,8 @@ use serde_json::value::RawValue;
 use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::files::MOST_PICTURE_BYTES;
-use crate::llm::files::MOST_PICTURES;
 use crate::llm::files::Now;
 use crate::llm::files::Picture;
-use crate::llm::files::files_of;
 use crate::llm::reply::DELEGATE;
 use crate::llm::reply::SAY;
 use crate::llm::reply::Trace;
@@ -369,7 +369,7 @@ impl Builder {
                     }
                     self.notes.push(Part::Image(Arc::clone(picture)))
                 }
-                Some(Now::Same(Some(_))) => self.notes.push(Part::Note(tagged(
+                Some(Now::Same(Some(_)) | Now::LeftOut) => self.notes.push(Part::Note(tagged(
                     "picture_left_out",
                     &[("path", &attachment.path)],
                     if made { MADE_PICTURE_LEFT_OUT } else { PICTURE_LEFT_OUT },

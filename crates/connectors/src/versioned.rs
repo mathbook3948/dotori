@@ -2,11 +2,15 @@
 //! while other dotori processes use it too.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
+use rusqlite::hooks::Action;
 
 const BUSY: Duration = Duration::from_secs(5);
 const NEW: i64 = 0;
@@ -170,34 +174,53 @@ fn has_tables(connection: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// A connection to a file that overwrites what it removes, with `secure_delete`. After any
-/// work that changed the file it moves the WAL into the file and cuts it to nothing, so a value
-/// a write removed or replaced is left in neither. When another process holds the WAL open, it
-/// tries again after the next work.
+/// A connection to a file that overwrites what it removes, with `secure_delete`. After a write it
+/// moves the WAL into the file and cuts it to nothing, so a value the write removed or replaced
+/// is left in neither. Only a write to nothing but tables named as `plain`, which hold no secret,
+/// goes without. When another process holds the WAL open, it tries again after the next work.
 #[derive(Debug)]
 pub struct Scrubbing {
     connection: Connection,
+    plain_rows: Arc<AtomicU64>,
     pending: bool,
 }
 
 impl Scrubbing {
-    pub fn new(connection: Connection) -> Self {
-        Self {
+    /// Scrubs `connection` after every write, except those to the tables of `plain`. SQLite tells
+    /// which table each row it writes is in, and a change it does not tell of counts as one to a
+    /// table that is not plain, so no write has to ask for a scrub and none can go without one.
+    pub fn new(
+        mut connection: Connection,
+        plain: &'static [&'static str],
+    ) -> rusqlite::Result<Self> {
+        let plain_rows = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&plain_rows);
+        connection.update_hook(Some(move |_: Action, _: &str, table: &str, _: i64| {
+            if plain.contains(&table) {
+                count.fetch_add(1, Ordering::Relaxed);
+            }
+        }))?;
+        Ok(Self {
             connection,
+            plain_rows,
             pending: true,
-        }
+        })
     }
 
-    /// Runs `work` on the connection, then scrubs the WAL if `work` changed the file or an
-    /// earlier scrub could not finish. The first work also scrubs what an earlier process may
-    /// have left. A scrub that fails stays pending and never turns committed work into an error.
+    /// Runs `work` on the connection, then scrubs the WAL if `work` changed more than plain
+    /// tables, even when it failed, or an earlier scrub could not finish. The first work also
+    /// scrubs what an earlier process may have left. A scrub that fails stays pending and never
+    /// turns committed work into an error.
     pub fn run<T>(
         &mut self,
         work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        let before = self.connection.total_changes();
-        let done = work(&self.connection)?;
-        if self.pending || self.connection.total_changes() != before {
+        let written = self.connection.total_changes();
+        let plain = self.plain_rows.load(Ordering::Relaxed);
+        let done = work(&self.connection);
+        let written = self.connection.total_changes() - written;
+        let plain = self.plain_rows.load(Ordering::Relaxed) - plain;
+        if self.pending || written != plain {
             let busy = self
                 .connection
                 .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
@@ -205,7 +228,7 @@ impl Scrubbing {
                 });
             self.pending = !matches!(busy, Ok(0));
         }
-        Ok(done)
+        done
     }
 
     /// Whether the last scrub could not finish and waits for the next work.

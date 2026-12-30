@@ -1762,7 +1762,7 @@ fn a_long_conversation_is_summarized_in_the_background_and_the_summary_is_record
             .await
             .expect("valid");
 
-        let long = "가".repeat(Room::DEFAULT.kept() * 3 / 10);
+        let long = "가".repeat(Room::DEFAULT.kept() / 5);
         for n in 0..3 {
             owner_says(&probe, &format!("m{n}"), &long);
             next(&mut asked).await;
@@ -1827,7 +1827,7 @@ fn a_quiet_conversation_is_summarized_with_the_tools_just_before_the_cache_runs_
         let (asked_tx, mut asked) = mpsc::unbounded_channel();
         let (summaries_tx, mut summaries) = mpsc::unbounded_channel();
         let agent = quiet_agent(app, asked_tx, summaries_tx).await;
-        owner_says(&probe, "m0", &"가".repeat(120_000));
+        owner_says(&probe, "m0", &"가".repeat(80_000));
         next(&mut asked).await;
         next(&mut probe.delivered).await;
         owner_says(&probe, "m1", "short");
@@ -1855,7 +1855,7 @@ fn a_reply_asked_before_the_wait_ends_starts_it_over() {
         let (asked_tx, mut asked) = mpsc::unbounded_channel();
         let (summaries_tx, mut summaries) = mpsc::unbounded_channel();
         let agent = quiet_agent(app, asked_tx, summaries_tx).await;
-        owner_says(&probe, "m0", &"가".repeat(120_000));
+        owner_says(&probe, "m0", &"가".repeat(80_000));
         next(&mut asked).await;
         next(&mut probe.delivered).await;
         time::sleep(CACHE / 2).await;

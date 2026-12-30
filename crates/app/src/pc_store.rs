@@ -35,6 +35,18 @@ pub(crate) use seats::KeptSeat;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
 
+const PLAIN: [&str; 9] = [
+    "peers",
+    "removed_peers",
+    "links",
+    "jobs",
+    "job_moves",
+    "connector_states",
+    "channel_states",
+    "footprint_reads",
+    "window_places",
+];
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value);
 CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -219,7 +231,10 @@ impl PcStore {
             }
             drop(sealing);
             let opened = opened?;
-            *connection = Some(versioned::Scrubbing::new(opened));
+            *connection = Some(
+                versioned::Scrubbing::new(opened, &PLAIN)
+                    .map_err(|error| format!("{}: {error}", self.path.display()))?,
+            );
         }
         let opened = connection.as_mut().expect("opened");
         opened

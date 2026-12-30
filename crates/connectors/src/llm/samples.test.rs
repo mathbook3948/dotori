@@ -117,6 +117,6 @@ pub(crate) fn summary_request() -> SummaryRequest {
 
 pub(crate) fn nine_long_messages() -> Vec<Entry> {
     (0..9)
-        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(20_000))))
+        .map(|n| heard(&format!("m{n:02}{}", "가".repeat(13_000))))
         .collect()
 }

@@ -38,6 +38,7 @@ use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 use dotori_core::clock::now_ms;
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
+const PLAIN: [&str; 1] = ["meta"];
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
     name TEXT PRIMARY KEY, \
     sealed BLOB, \
@@ -140,9 +141,11 @@ impl Vault {
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
-            *held = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path, PRAGMAS, SCHEMA, UPGRADES,
-            )?));
+            let opened = versioned::open(&self.path, PRAGMAS, SCHEMA, UPGRADES)?;
+            *held = Some(
+                versioned::Scrubbing::new(opened, &PLAIN)
+                    .map_err(|error| format!("{}: {error}", self.path.display()))?,
+            );
         }
         let connection = held.as_mut().expect("opened");
         connection

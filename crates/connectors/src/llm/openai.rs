@@ -118,7 +118,7 @@ impl OpenAi {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        let files = files::look(&request.conversation).await;
+        let files = files::look(&request.conversation, self.room()).await;
         parse(
             &self
                 .post_sized(Work::Reply, |room| {
@@ -129,7 +129,7 @@ impl OpenAi {
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
-        let files = files::look_branch(&request).await;
+        let files = files::look_branch(&request, self.room()).await;
         let answer = self
             .post_sized(Work::Summary, |room| {
                 summary_body(&self.config, &request, &files, room)
