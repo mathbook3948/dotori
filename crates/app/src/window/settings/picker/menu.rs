@@ -81,6 +81,8 @@ impl Drawn {
     }
 }
 
+type Act = dyn Fn(&mut SettingsView, &mut Context<SettingsView>);
+
 /// One thing to do in a menu of actions: its id, its words, a line that says what it is, the mark
 /// it shows and what it does.
 pub(in crate::window::settings) struct Action {
@@ -88,21 +90,21 @@ pub(in crate::window::settings) struct Action {
     label: &'static str,
     detail: Option<&'static str>,
     icon: Option<&'static str>,
-    act: fn(&mut SettingsView, &mut Context<SettingsView>),
+    act: Box<Act>,
 }
 
 impl Action {
     pub(in crate::window::settings) fn new(
         id: &'static str,
         label: &'static str,
-        act: fn(&mut SettingsView, &mut Context<SettingsView>),
+        act: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static,
     ) -> Self {
         Self {
             id,
             label,
             detail: None,
             icon: None,
-            act,
+            act: Box::new(act),
         }
     }
 
