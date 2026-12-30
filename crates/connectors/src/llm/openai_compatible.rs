@@ -31,6 +31,8 @@ use crate::llm::listing;
 const PROVIDER: &str = "openai-compatible";
 const PARALLEL: &str = "parallel_tool_calls";
 const CACHE_CONTROL: &str = "cache_control";
+const REASONING: &str = "reasoning";
+const EFFORT: &str = "reasoning_effort";
 const CACHE: Duration = Duration::from_secs(5 * 60);
 
 /// Settings for any server that speaks the OpenAI chat completions API.
@@ -77,13 +79,15 @@ pub struct OpenAiCompatible {
     capacity: Capacity,
     parallel: AtomicBool,
     cache_control: AtomicBool,
+    reasoning: AtomicBool,
     caches: AtomicBool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Extras {
     parallel: bool,
     cache_control: bool,
+    reasoning: bool,
 }
 
 impl Extras {
@@ -92,8 +96,11 @@ impl Extras {
         let left = Extras {
             parallel: self.parallel && !refused(PARALLEL),
             cache_control: self.cache_control && !refused(CACHE_CONTROL),
+            reasoning: self.reasoning
+                && !(error.failure == Failure::Other
+                    && error.detail.replace(EFFORT, "").contains(REASONING)),
         };
-        (left.parallel != self.parallel || left.cache_control != self.cache_control).then_some(left)
+        (left != self).then_some(left)
     }
 }
 
@@ -107,6 +114,7 @@ impl OpenAiCompatible {
             retry: http::RETRY,
             parallel: AtomicBool::new(true),
             cache_control: AtomicBool::new(true),
+            reasoning: AtomicBool::new(true),
             caches: AtomicBool::new(false),
         })
     }
@@ -138,6 +146,7 @@ impl OpenAiCompatible {
         Extras {
             parallel: self.parallel.load(Ordering::Relaxed),
             cache_control: self.cache_control.load(Ordering::Relaxed),
+            reasoning: self.reasoning.load(Ordering::Relaxed),
         }
     }
 
@@ -162,6 +171,7 @@ impl OpenAiCompatible {
                         self.parallel.store(left.parallel, Ordering::Relaxed);
                         self.cache_control
                             .store(left.cache_control, Ordering::Relaxed);
+                        self.reasoning.store(left.reasoning, Ordering::Relaxed);
                         extras = left;
                         body = write(extras, self.room())?;
                     }
