@@ -2,6 +2,7 @@
 //! the microphone, hears it with the speech model, and tells the whole text again each time it
 //! changes, since later words can correct earlier ones.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
@@ -11,6 +12,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use tinyasr::Event;
+use tinyasr::SAMPLE_RATE;
 use tinyasr::Session;
 use tinyasr::Word;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -25,6 +27,8 @@ use crate::resample::Resampler;
 
 const TAKE_EVERY: Duration = Duration::from_millis(40);
 const TAIL: Duration = Duration::from_millis(250);
+const QUIET_LIMIT: Duration = Duration::from_secs(60);
+const HEARD_AT_ONCE: usize = SAMPLE_RATE as usize;
 
 /// What dictation tells while it runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,7 +86,8 @@ impl Drop for Dictation {
 }
 
 /// Starts writing down what is said to the default microphone in `language`. What is said while
-/// the model is still being made ready is kept, at most `longest` of it, and heard then.
+/// the model is still being made ready is kept and heard then. It stops by itself after a minute
+/// without a new word. At most `longest` of sound is kept if this PC cannot keep up.
 pub fn dictate(
     models: Arc<Models>,
     language: Language,
@@ -106,11 +111,10 @@ fn run(
     longest: Duration,
     tell: &UnboundedSender<Heard>,
 ) -> Result<(), Trouble> {
-    let recording = microphone::listen(longest).map_err(Trouble::Microphone)?;
+    let mut source = Source::new(microphone::listen(longest).map_err(Trouble::Microphone)?);
     let readied = readied(&models, language);
-    let mut stopping = None;
     let model = loop {
-        if !going(shared, &recording, &mut stopping)? {
+        if !source.collect_unless_dropped(shared)? {
             return Ok(());
         }
         match readied.recv_timeout(TAKE_EVERY) {
@@ -124,30 +128,99 @@ fn run(
         }
     };
     let mut hearing = Hearing::new(&model, language).map_err(Trouble::Recognizer)?;
-    let mut resampler = None;
-    while going(shared, &recording, &mut stopping)? {
-        let ended = stopping.is_some_and(|since: Instant| since.elapsed() >= TAIL);
-        let sound = recording.take();
-        if sound.rate > 0 {
-            let resampler = resampler.get_or_insert_with(|| Resampler::new(sound.rate));
-            let mut samples = resampler.push(&sound.samples);
-            if ended {
-                samples.extend(resampler.finish());
+    let mut pause = Pause::default();
+    while source.collect_unless_dropped(shared)? {
+        let piece = source.next_to_hear();
+        if piece.is_empty() {
+            if source.ended() {
+                let _ = tell.send(Heard::Whole(hearing.finish()));
+                break;
             }
-            if let Some(text) = hearing.push(&samples) {
-                let _ = tell.send(Heard::SoFar(text));
-            }
+            std::thread::sleep(TAKE_EVERY);
+            continue;
         }
-        if ended {
-            drop(recording);
-            let _ = tell.send(Heard::Whole(hearing.finish()));
-            models.used();
-            return Ok(());
+        let text = hearing.push(&piece);
+        if pause.long_enough_after(piece.len(), text.is_some()) {
+            shared.stopped.store(true, Ordering::Relaxed);
         }
-        std::thread::sleep(TAKE_EVERY);
+        if let Some(text) = text {
+            let _ = tell.send(Heard::SoFar(text));
+        }
     }
     models.used();
     Ok(())
+}
+
+struct Source {
+    recording: Option<Recording>,
+    resampler: Option<Resampler>,
+    waiting: VecDeque<f32>,
+    stopping: Option<Instant>,
+}
+
+impl Source {
+    fn new(recording: Recording) -> Self {
+        Self {
+            recording: Some(recording),
+            resampler: None,
+            waiting: VecDeque::new(),
+            stopping: None,
+        }
+    }
+
+    fn collect_unless_dropped(&mut self, shared: &Shared) -> Result<bool, Trouble> {
+        if shared.dropped.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        let Some(recording) = &self.recording else {
+            return Ok(true);
+        };
+        if let Some(error) = recording.failure() {
+            return Err(Trouble::Microphone(error));
+        }
+        shared
+            .level
+            .store(recording.level().to_bits(), Ordering::Relaxed);
+        if shared.stopped.load(Ordering::Relaxed) {
+            self.stopping.get_or_insert_with(Instant::now);
+        }
+        let ended = self.stopping.is_some_and(|since| since.elapsed() >= TAIL);
+        let sound = recording.take();
+        if sound.rate > 0 {
+            let resampler = self
+                .resampler
+                .get_or_insert_with(|| Resampler::new(sound.rate));
+            self.waiting.extend(resampler.push(&sound.samples));
+            if ended {
+                self.waiting.extend(resampler.finish());
+            }
+        }
+        if ended {
+            self.recording = None;
+        }
+        Ok(true)
+    }
+
+    fn next_to_hear(&mut self) -> Vec<f32> {
+        let end = self.waiting.len().min(HEARD_AT_ONCE);
+        self.waiting.drain(..end).collect()
+    }
+
+    fn ended(&self) -> bool {
+        self.recording.is_none() && self.waiting.is_empty()
+    }
+}
+
+#[derive(Default)]
+struct Pause {
+    samples: usize,
+}
+
+impl Pause {
+    fn long_enough_after(&mut self, samples: usize, new_word: bool) -> bool {
+        self.samples = if new_word { 0 } else { self.samples + samples };
+        self.samples >= QUIET_LIMIT.as_secs() as usize * SAMPLE_RATE as usize
+    }
 }
 
 fn readied(
@@ -160,26 +233,6 @@ fn readied(
         let _ = ready.send(models.ready(language));
     });
     readied
-}
-
-fn going(
-    shared: &Shared,
-    recording: &Recording,
-    stopping: &mut Option<Instant>,
-) -> Result<bool, Trouble> {
-    if shared.dropped.load(Ordering::Relaxed) {
-        return Ok(false);
-    }
-    if let Some(error) = recording.failure() {
-        return Err(Trouble::Microphone(error));
-    }
-    shared
-        .level
-        .store(recording.level().to_bits(), Ordering::Relaxed);
-    if shared.stopped.load(Ordering::Relaxed) {
-        stopping.get_or_insert_with(Instant::now);
-    }
-    Ok(true)
 }
 
 struct Hearing<'m> {

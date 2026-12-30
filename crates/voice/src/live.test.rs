@@ -65,3 +65,16 @@ fn the_model_on_this_pc_hears_korean_while_it_is_said() {
     let whole = hearing.finish();
     assert!(whole.contains("영국은 독일에 대한 해상"), "{whole}");
 }
+
+#[test]
+fn a_minute_without_a_new_word_is_long_enough_to_stop() {
+    let second = SAMPLE_RATE as usize;
+    let mut pause = Pause::default();
+    assert!(!pause.long_enough_after(59 * second, false));
+    assert!(
+        !pause.long_enough_after(second, true),
+        "a new word begins it again"
+    );
+    assert!(!pause.long_enough_after(59 * second, false));
+    assert!(pause.long_enough_after(second, false));
+}

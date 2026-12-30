@@ -352,7 +352,7 @@ impl ChatView {
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
         view.keeper = home.as_ref().map(|home| side::keeper(home, cx));
-        view.ears = home.as_ref().map(Ears::of);
+        view.ears = home.as_ref().map(|home| Ears::of(home, cx));
         view.home = home;
         if settings_first {
             view.open_settings(None, window, cx);

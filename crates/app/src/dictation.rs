@@ -1,17 +1,26 @@
 //! What the chat window dictates with: the PC's microphone and the speech model on this PC, in
 //! the language dotori speaks.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dotori_voice::Heard;
 use dotori_voice::Listening;
 use dotori_voice::Models;
+use gpui::App;
+use gpui::Global;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::home::Home;
 use crate::language;
 use crate::language::Language;
+
+#[derive(Default)]
+struct Shared(HashMap<PathBuf, Arc<Models>>);
+
+impl Global for Shared {}
 
 type Started = (Box<dyn Listening>, UnboundedReceiver<Heard>);
 
@@ -27,8 +36,14 @@ impl std::fmt::Debug for Ears {
 
 impl Ears {
     /// The PC's microphone and the speech models kept in `home`.
-    pub(crate) fn of(home: &Home) -> Self {
-        let models = Arc::new(Models::new(&home.models()));
+    pub(crate) fn of(home: &Home, cx: &mut App) -> Self {
+        let folder = home.models();
+        let models = cx
+            .default_global::<Shared>()
+            .0
+            .entry(folder)
+            .or_insert_with_key(|folder| Arc::new(Models::new(folder)));
+        let models = Arc::clone(models);
         Self::made(move |longest| {
             let (dictation, heard) = dotori_voice::dictate(Arc::clone(&models), spoken(), longest);
             (Box::new(dictation), heard)
@@ -40,7 +55,7 @@ impl Ears {
         Self(Arc::new(listen))
     }
 
-    /// Starts listening, keeping at most `longest` of what is said until it is heard.
+    /// Starts listening, keeping at most `longest` of sound if this PC cannot keep up.
     pub(crate) fn listen(&self, longest: Duration) -> Started {
         (self.0)(longest)
     }

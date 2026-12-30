@@ -54,7 +54,7 @@ const SPEECH: File = File {
 #[derive(Debug)]
 pub struct Models {
     folder: PathBuf,
-    fetching: tokio::sync::Mutex<()>,
+    readying: tokio::sync::Mutex<()>,
     held: Arc<Mutex<Held>>,
 }
 
@@ -81,7 +81,7 @@ impl Models {
     pub fn new(models: &Path) -> Self {
         Self {
             folder: models.join(FOLDER),
-            fetching: tokio::sync::Mutex::new(()),
+            readying: tokio::sync::Mutex::new(()),
             held: Arc::default(),
         }
     }
@@ -93,8 +93,11 @@ impl Models {
             .enable_all()
             .build()
             .map_err(|error| error.to_string())?
-            .block_on(self.fetch(language))?;
-        self.loaded(language)
+            .block_on(async {
+                let _only = self.readying.lock().await;
+                self.fetch(language).await?;
+                self.loaded(language)
+            })
     }
 
     /// Keeps the loaded model for a while from now on.
@@ -104,7 +107,6 @@ impl Models {
     }
 
     async fn fetch(&self, language: Language) -> Result<(), String> {
-        let _only = self.fetching.lock().await;
         for file in [recognizer(language), &SPEECH] {
             let url = format!("{SOURCE}/{}", file.name);
             file.pinned
@@ -115,15 +117,19 @@ impl Models {
     }
 
     fn loaded(&self, language: Language) -> Result<Arc<tinyasr::Models>, String> {
+        {
+            let mut held = lock(&self.held);
+            held.used = Some(Instant::now());
+            if let Some((loaded, models)) = &held.loaded
+                && *loaded == language
+            {
+                return Ok(Arc::clone(models));
+            }
+            held.loaded = None;
+        }
+        let models = Arc::new(self.load(language)?);
         let mut held = lock(&self.held);
         held.used = Some(Instant::now());
-        if let Some((loaded, models)) = &held.loaded
-            && *loaded == language
-        {
-            return Ok(Arc::clone(models));
-        }
-        held.loaded = None;
-        let models = Arc::new(self.load(language)?);
         held.loaded = Some((language, Arc::clone(&models)));
         if !held.sweeping {
             held.sweeping = true;

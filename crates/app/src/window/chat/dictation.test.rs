@@ -204,19 +204,23 @@ fn escape_takes_the_words_back_out(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn dictation_stops_by_itself_after_a_quiet_minute(cx: &mut TestAppContext) {
+fn dictation_that_ends_by_itself_gives_the_microphone_back(cx: &mut TestAppContext) {
     let mut stage = stage(cx);
-    stage.spoken.borrow_mut().level = 0.;
     stage.press_microphone();
-    for _ in 0..13 {
-        stage.cx.executor().advance_clock(QUIET_LIMIT / 12);
-        stage.cx.run_until_parked();
-    }
-    assert!(stage.spoken.borrow().stopped);
-
     stage.hear(Heard::Whole(String::new()));
     assert!(!stage.on());
     assert!(stage.offers_microphone(), "nothing was said");
+}
+
+#[gpui::test]
+fn dictation_is_stopped_once_it_has_run_for_the_longest_time(cx: &mut TestAppContext) {
+    let mut stage = stage(cx);
+    stage.press_microphone();
+    for _ in 0..13 {
+        stage.cx.executor().advance_clock(LONGEST / 12);
+        stage.cx.run_until_parked();
+    }
+    assert!(stage.spoken.borrow().stopped);
 }
 
 #[gpui::test]

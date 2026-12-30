@@ -454,7 +454,7 @@ impl TextInput {
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.locked || self.composing() || (text.is_empty() && dictated.0.is_none()) {
+        if text.is_empty() && dictated.0.is_none() {
             return;
         }
         let first = dictated.0.is_none();

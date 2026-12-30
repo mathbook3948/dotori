@@ -28,10 +28,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::words::words;
 
-/// Dictation stops by itself after this long without sound.
-pub(super) const QUIET_LIMIT: Duration = Duration::from_secs(60);
 const LONGEST: Duration = Duration::from_secs(600);
-const QUIET: f32 = 0.02;
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const FALLING: f32 = 0.8;
 /// A failure said under the composer goes by itself after this long.
@@ -62,7 +59,6 @@ pub(super) struct Running {
     written: SharedString,
     shown: f32,
     began: Instant,
-    loud_at: Instant,
     stopped: bool,
     _looking: Task<()>,
     _hearing: Task<()>,
@@ -208,14 +204,12 @@ impl ChatView {
                 }
             }
         });
-        let now = now(cx);
         self.dictating = Dictating::On(Running {
             listening,
             dictated: Dictated::default(),
             written: SharedString::from(self.input.read(cx).text().to_owned()),
             shown: 0.,
-            began: now,
-            loud_at: now,
+            began: now(cx),
             stopped: false,
             _looking: looking,
             _hearing: hearing,
@@ -233,10 +227,7 @@ impl ChatView {
         }
         let level = running.listening.level();
         running.shown = level.max(running.shown * FALLING);
-        if level >= QUIET {
-            running.loud_at = at;
-        }
-        if at - running.loud_at >= QUIET_LIMIT || at - running.began >= LONGEST {
+        if at - running.began >= LONGEST {
             self.stop_dictating(cx);
         }
         cx.notify();
