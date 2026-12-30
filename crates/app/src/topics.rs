@@ -1432,7 +1432,6 @@ impl TopicTools {
     }
 }
 
-/// A file the model names to go along with `say_to_topic`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileInput {
@@ -1442,8 +1441,6 @@ struct FileInput {
 }
 
 impl FileInput {
-    /// The file as it goes along. One on another PC is known only from `known`, the files of the
-    /// conversation, which also tells the PC when the model left it out and only one file fits.
     fn find(self, known: &[Attachment]) -> Result<Attachment, String> {
         let Self { path, pc } = self;
         let mut same = known.iter().rev().filter(|file| file.path == path);
