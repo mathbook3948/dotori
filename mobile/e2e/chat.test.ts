@@ -635,8 +635,10 @@ test("an allowed command shows what it printed on its card", async () => {
   await page.getByTestId("composer").fill(SAMPLE_SHELL_ASK);
   await page.getByTestId("send").click();
   expect(await page.getByTestId("came").count()).toBe(0);
+  expect(await read(page.getByTestId("ask-pc"))).toContain("맥북");
   await page.getByTestId("allow").click();
   await saying(page, SAMPLE_SHELL_SAID).waitFor();
+  expect(await read(page.getByTestId("ask-pc"))).toContain("맥북");
   expect(await read(page.getByTestId("came-output"))).toContain("244G");
   expect(await read(page.getByTestId("came"))).toContain("결과");
   expect(await page.getByTestId("long-open").count()).toBe(0);

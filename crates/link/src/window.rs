@@ -849,8 +849,8 @@ pub enum Spot {
 
 /// A card that asks the owner before a tool runs, worded as a chat room shows it: its title while
 /// it asks and once it no longer does, empty from a PC that does not say, the
-/// rows of what the call would do, whether a value was cut short, and whether the owner answers
-/// it on the card.
+/// rows of what the call would do, whether a value was cut short, whether the owner answers it on
+/// the card, and the PC the call acts on, for a call that acts on one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskFace {
     pub title: String,
@@ -861,6 +861,8 @@ pub struct AskFace {
     pub cut: bool,
     #[serde(default = "answerable")]
     pub answerable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pc: Option<String>,
 }
 
 /// One row of an [`AskFace`]: what it is, its value, and whether the value is code, as a command

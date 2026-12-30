@@ -576,17 +576,22 @@ pub(crate) fn is_code(key: &str) -> bool {
 /// The card for a call to `tool` with `input` as a phone shows it: its title, a row naming another
 /// app's tool, then the rows of all it would do, so nothing the owner allows is out of the card.
 /// A call to act on the screen that points at a spot is answered in the chat window on a PC, so it
-/// is not answerable here.
-pub(crate) fn face(tool: &str, input: &str) -> AskFace {
-    faced(tool, asked_fields(tool, input, true), input)
+/// is not answerable here. `pc` is the PC the call acts on, if it acts on one.
+pub(crate) fn face(tool: &str, input: &str, pc: Option<&str>) -> AskFace {
+    faced(tool, asked_fields(tool, input, true), input, pc)
 }
 
 /// [`face`] with long values cut short, for a chat room whose messages have a most length.
-pub(crate) fn short_face(tool: &str, input: &str) -> AskFace {
-    faced(tool, asked_fields(tool, input, false), input)
+pub(crate) fn short_face(tool: &str, input: &str, pc: Option<&str>) -> AskFace {
+    faced(tool, asked_fields(tool, input, false), input, pc)
 }
 
-fn faced(tool: &str, (fields, cut): (Vec<(String, String)>, bool), input: &str) -> AskFace {
+fn faced(
+    tool: &str,
+    (fields, cut): (Vec<(String, String)>, bool),
+    input: &str,
+    pc: Option<&str>,
+) -> AskFace {
     let named = (!is_own(tool)).then(|| AskRow {
         label: String::from(words().chat.tool_row),
         value: tool.replacen("__", " ", 1),
@@ -609,6 +614,7 @@ fn faced(tool: &str, (fields, cut): (Vec<(String, String)>, bool), input: &str) 
         rows,
         cut,
         answerable: !spot,
+        pc: pc.map(str::to_owned),
     }
 }
 

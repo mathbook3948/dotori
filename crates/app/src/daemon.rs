@@ -473,6 +473,7 @@ pub(crate) async fn serve(
         Arc::clone(&rooms),
     );
     asking.judged_by(Arc::clone(&judge));
+    asking.on_pc(here.clone());
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -572,6 +573,7 @@ pub(crate) async fn serve(
         keeper: Arc::clone(&main_keeper),
         fleet: Arc::clone(&fleet),
         meter,
+        asking: Some(Arc::clone(&asking)),
     })));
     let (outcomes, outcomes_heard) = mpsc::unbounded_channel();
     let decision = Arc::new(DecisionChannel::new(outcomes_heard));

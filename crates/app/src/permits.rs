@@ -82,7 +82,13 @@ impl Permits {
         match kind {
             Some(ASK) => {
                 let input = message.get("input").and_then(Value::as_str).unwrap_or("{}");
-                self.show_for(heard.public_key.clone(), id, input.to_owned());
+                let on = message.get("pc").and_then(Value::as_str);
+                self.show_for(
+                    heard.public_key.clone(),
+                    id,
+                    input.to_owned(),
+                    on.map(str::to_owned),
+                );
                 true
             }
             Some(ANSWER) => {
@@ -109,12 +115,13 @@ impl Permits {
         }
     }
 
-    fn show_for(&self, pc: String, id: u64, input: String) {
+    fn show_for(&self, pc: String, id: u64, input: String, on: Option<String>) {
         let Some(bound) = self.bound.get() else {
             return;
         };
         let asking = Arc::clone(&bound.asking);
         let hub = bound.linked.as_ref().map(|linked| Arc::clone(&linked.hub));
+        let on = on.or_else(|| hub.as_ref().map(|hub| hub.name_of(&pc)));
         let shown = Arc::clone(&self.shown);
         let key = (pc, id);
         let mut held = locked(&self.shown);
@@ -131,7 +138,7 @@ impl Permits {
         let task = tokio::spawn({
             let key = key.clone();
             async move {
-                let ok = asking.answered(None, SUB_SESSION_ASK, input).await;
+                let ok = asking.answered(None, SUB_SESSION_ASK, input, on).await;
                 {
                     let mut shown = locked(&shown);
                     shown.open.remove(&key);
@@ -155,7 +162,12 @@ impl Permits {
             return false;
         };
         let input = card_input(spec, &ask);
-        let here = || bound.asking.answered(None, SUB_SESSION_ASK, input.clone());
+        let here = || {
+            let on = bound.asking.here();
+            bound
+                .asking
+                .answered(None, SUB_SESSION_ASK, input.clone(), on)
+        };
         let Some(linked) = bound.linked.as_ref() else {
             loop {
                 if let Some(ok) = here().await {
@@ -181,7 +193,7 @@ impl Permits {
                 continue;
             }
             if let Some(main) = linked.main_pc() {
-                sent.offer(&main, &input);
+                sent.offer(&main, &input, bound.asking.here());
             }
             tokio::select! {
                 ok = &mut answered => return ok.unwrap_or(false),
@@ -209,13 +221,14 @@ struct Sent<'a> {
 }
 
 impl Sent<'_> {
-    fn offer(&self, main: &str, input: &str) {
+    fn offer(&self, main: &str, input: &str, pc: Option<String>) {
         let mut sent = self.permits.lock_sent();
         let Some(waiting) = sent.get_mut(&self.id) else {
             return;
         };
         let hub = &self.linked.hub;
-        if !hub.send(main, json!({ "kind": ASK, "id": self.id, "input": input })) {
+        let ask = json!({ "kind": ASK, "id": self.id, "input": input, "pc": pc });
+        if !hub.send(main, ask) {
             return;
         }
         if let Some(before) = waiting.to.replace(main.to_owned())

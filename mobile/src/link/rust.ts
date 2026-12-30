@@ -177,6 +177,7 @@ function askOf(said: object): Ask | null {
   }
   const title = field(face, "title");
   const settled = field(face, "settled");
+  const pc = field(face, "pc");
   const rows = field(face, "rows");
   if (typeof title !== "string" || !Array.isArray(rows)) {
     return null;
@@ -192,6 +193,7 @@ function askOf(said: object): Ask | null {
     rows: read.filter((row) => row !== null),
     cut: field(face, "cut") === true,
     answerable: field(face, "answerable") !== false,
+    pc: typeof pc === "string" ? pc : null,
   };
 }
 
