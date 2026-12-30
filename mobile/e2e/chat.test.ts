@@ -58,6 +58,7 @@ import {
 } from "../src/link/sample";
 import { SAMPLE_SETTINGS } from "../src/link/samplesettings";
 import { SHOWN_FIRST } from "../src/chat/follow";
+import { tokens } from "../src/theme.gen";
 import { GLOW_MS } from "../src/chat/store";
 import { RETRY_MS } from "../src/pc/store";
 import { filled, wordsFor } from "../src/words";
@@ -88,6 +89,12 @@ function saying(page: Page, text: string) {
   return page.getByTestId("line").filter({
     has: page.getByTestId("said").getByText(drawnAs(text), { exact: true }),
   });
+}
+
+async function widths(line: Locator) {
+  const quote = await line.getByTestId("quote").boundingBox();
+  const bubble = await line.getByTestId("said").locator("..").boundingBox();
+  return { quote: quote?.width ?? 0, bubble: bubble?.width ?? 0 };
 }
 
 async function inView(page: Page, line: Locator) {
@@ -153,6 +160,25 @@ test("pulling a line to the left answers it, and the answer carries its quote", 
   expect(await page.getByTestId("replying").count()).toBe(0);
   const answer = saying(page, "김밥");
   expect(await read(answer.getByTestId("quote"))).toContain("점심 뭐 먹지?");
+});
+
+test("a quote is as wide as the message under it, and never too narrow to read", async () => {
+  const page = await opened("light");
+  await talked(page, "내일 회의 자료랑 발표 순서를 한 번에 정리해 줄 수 있어");
+  await swipe(page, 1);
+  await say(page, "ㅇㅇ");
+  const least = await widths(saying(page, "ㅇㅇ"));
+  expect(least.quote).toBe(tokens.size["quote-least"]);
+  expect(least.bubble).toBeLessThan(least.quote);
+  for (const words of [
+    "두 번째 것부터 정리해 줘",
+    "두 번째 것부터 정리하고, 다 되면 발표 순서도 같이 보여 줘. 빠진 게 있으면 말해 줘",
+  ]) {
+    await swipe(page, 1);
+    await say(page, words);
+    const { quote, bubble } = await widths(saying(page, words));
+    expect(quote).toBeCloseTo(bubble, 0);
+  }
 });
 
 test("pulling the empty space beside a reply answers it, even where the hidden to-latest button sits", async () => {

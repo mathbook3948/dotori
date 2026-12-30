@@ -25,6 +25,8 @@ use crate::window::motion::HOVER;
 use crate::window::parts::COPIED_FOR;
 use crate::window::screen::CardShown;
 use crate::window::skeleton::Awaited;
+use crate::window::tokens::ATTACHMENT_FILE;
+use crate::window::tokens::QUOTE_LEAST;
 use crate::words::of;
 use crate::words::speak;
 
@@ -5475,6 +5477,40 @@ fn a_message_shows_what_it_answers_and_leads_back_to_it(cx: &mut TestAppContext)
             "the conversation glides to the line it answers"
         );
     });
+}
+
+#[gpui::test]
+fn a_quote_is_as_wide_as_the_words_or_files_under_it(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    let quote = QuoteForm::new(SpeakerForm::Dotori, &"9시에 회의가 있어요 ".repeat(20), 0);
+    let answer = |text: &str, files: &[&str]| {
+        Update::Event(ToWindow::Owner {
+            text: String::from(text),
+            files: files.iter().map(|file| String::from(*file)).collect(),
+            quote: Some(quote.clone()),
+            at: 0,
+        })
+    };
+    for update in [
+        Update::Connected,
+        answer("응", &[]),
+        answer("", &["/tmp/회의.pdf"]),
+        Update::Event(ToWindow::Live { at: 0 }),
+    ] {
+        wired.updates.send(update).expect("sent");
+    }
+    cx.run_until_parked();
+
+    let mut wide = |quoted: &'static str| {
+        f32::from(
+            cx.debug_bounds(quoted)
+                .expect("the quote is drawn")
+                .size
+                .width,
+        )
+    };
+    assert_eq!(wide("quoted-0"), QUOTE_LEAST);
+    assert_eq!(wide("quoted-1"), ATTACHMENT_FILE);
 }
 
 #[gpui::test]

@@ -73,6 +73,7 @@ fn the_sizes_match_design_md() {
         ("settings", SETTINGS),
         ("qr", QR),
         ("qr-beside", QR_BESIDE),
+        ("quote-least", QUOTE_LEAST),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }

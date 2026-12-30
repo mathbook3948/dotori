@@ -1170,7 +1170,9 @@ function sheet(scheme: Scheme) {
     lineText: { color: palette.text, ...typography.body },
     ownerText: { color: palette["on-owner"], ...typography.body },
     quoted: {
-      ...heldRow,
+      flexDirection: "row",
+      alignSelf: "stretch",
+      minWidth: size["quote-least"],
       alignItems: "flex-start",
       gap: spacing.sm,
       paddingHorizontal: spacing.md,
@@ -1178,7 +1180,7 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.xl,
       backgroundColor: palette.bubble,
     },
-    quoteSaid: { flexShrink: 1 },
+    quoteSaid: { flexGrow: 1, width: 0 },
     quoteBy: { color: palette.text, ...typography.caption, fontWeight: 600 },
     quoteText: { color: palette.muted, ...typography.caption },
     chatFoot: {
