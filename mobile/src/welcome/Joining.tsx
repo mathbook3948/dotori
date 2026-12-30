@@ -17,6 +17,7 @@ import type { JoinFailure } from "../link/pairing";
 import { tap } from "../feel";
 import { connection, draft, joined, scanning } from "../pc";
 import { HOME, SCAN } from "../pc/code";
+import { PASTES, SCANS } from "../pc/ways";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { keptTogether } from "../chat/keep";
@@ -83,7 +84,9 @@ export function Joining({
           {children}
           <Animated.View style={moving.forward}>
             <Text style={styles.title}>{words.connectTitle}</Text>
-            <Text style={styles.hint}>{keptTogether(words.connectHint)}</Text>
+            <Text style={styles.hint}>
+              {keptTogether(SCANS ? words.connectHint : words.connectByLink)}
+            </Text>
             <Text style={styles.label}>{words.code}</Text>
             <View style={failure === null ? styles.field : styles.fieldWrong}>
               <TextInput
@@ -96,20 +99,22 @@ export function Joining({
                 autoCorrect={false}
                 editable={!joining}
               />
-              <Pressable
-                testID="paste"
-                accessibilityRole="button"
-                accessibilityLabel={words.paste}
-                onPress={paste}
-                disabled={joining}
-                style={styles.iconButton}
-              >
-                <Ionicons
-                  name="clipboard-outline"
-                  size={ICON}
-                  color={palette.muted}
-                />
-              </Pressable>
+              {PASTES ? (
+                <Pressable
+                  testID="paste"
+                  accessibilityRole="button"
+                  accessibilityLabel={words.paste}
+                  onPress={paste}
+                  disabled={joining}
+                  style={styles.iconButton}
+                >
+                  <Ionicons
+                    name="clipboard-outline"
+                    size={ICON}
+                    color={palette.muted}
+                  />
+                </Pressable>
+              ) : null}
             </View>
             {said === null ? null : (
               <Text testID="failure" style={styles.failure}>
@@ -133,12 +138,12 @@ export function Joining({
           >
             <Text style={styles.backText}>{words.back}</Text>
           </Pressable>
-          {typed ? (
+          {typed || !SCANS ? (
             <Pressable
               testID="join"
               accessibilityRole="button"
-              accessibilityState={{ disabled: joining }}
-              disabled={joining}
+              accessibilityState={{ disabled: joining || !typed }}
+              disabled={joining || !typed}
               onPress={join}
               style={styles.main}
             >

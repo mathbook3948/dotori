@@ -41,6 +41,12 @@ const INVITE: &str = "invite";
 const INVITE_OPEN: u64 = 10 * 60;
 const REFRESH: Duration = Duration::from_secs(2);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Guest {
+    App,
+    Browser,
+}
+
 pub(crate) struct PcsView {
     home: Home,
     settings: Settings,
@@ -51,7 +57,10 @@ pub(crate) struct PcsView {
     via: Option<Route>,
     invite: Option<(Secret<String>, u64)>,
     invited_at: Option<u64>,
+    guest: Option<Guest>,
+    guest_slid: Option<(usize, usize)>,
     flips: Option<usize>,
+    web_flips: Option<usize>,
     copied: Copied,
     pub(super) note: Option<Result<SharedString, SharedString>>,
     _refresh: Task<()>,
@@ -85,7 +94,10 @@ impl PcsView {
             seen: Seen::default(),
             invite: None,
             invited_at: None,
+            guest: None,
+            guest_slid: None,
             flips: None,
+            web_flips: None,
             copied: Copied::default(),
             note: None,
             _refresh: refresh,
@@ -175,6 +187,11 @@ impl PcsView {
             secret,
             addresses: peers::offered(self.via, &self.reaches),
         };
+        if self.guest() == Guest::Browser {
+            let link = code.link().ok_or(words().pcs.invite_without_address)?;
+            self.invited_at = Some(made);
+            return Ok((link, until));
+        }
         let opened = !self.reachable() || store.reach_opened_until().is_some();
         let reached = self.reach(true).and_then(|()| {
             if opened {
@@ -232,6 +249,53 @@ impl PcsView {
         cx.notify();
     }
 
+    fn opens_to_browsers(&self) -> bool {
+        self.settings.opens_to_browsers()
+    }
+
+    fn picks_guest(&self) -> bool {
+        self.opens_to_browsers() && !self.reaches.is_empty()
+    }
+
+    fn guest(&self) -> Guest {
+        if !self.picks_guest() {
+            return Guest::App;
+        }
+        self.guest.unwrap_or(if self.reachable() {
+            Guest::App
+        } else {
+            Guest::Browser
+        })
+    }
+
+    fn choose_guest(&mut self, guest: Guest, cx: &mut Context<Self>) {
+        let was = self.guest();
+        if was == guest {
+            return;
+        }
+        let moved = self.guest_slid.map_or(1, |(_, moved)| moved + 1);
+        self.guest_slid = Some((was as usize, moved));
+        self.guest = Some(guest);
+        self.revoke(cx);
+        self.make_invite(cx);
+    }
+
+    fn set_browsers(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.web_flips = Some(self.web_flips.map_or(1, |flips| flips + 1));
+        if self.invite.is_some() && self.guest() == Guest::Browser {
+            self.revoke(cx);
+        }
+        match peers::let_browsers(&self.home, on) {
+            Ok(now) => {
+                self.settings.peers = now.peers;
+                self.reaches = peers::reaches();
+                self.note = None;
+            }
+            Err(error) => self.note = Some(Err(SharedString::from(error))),
+        }
+        cx.notify();
+    }
+
     fn name_of(&self, key: &str) -> String {
         self.book.find(key).map_or_else(
             || shown_name("", key),
@@ -283,7 +347,7 @@ impl Render for PcsView {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .children(self.new_pc(&theme, cx))
+                    .children(self.new_device(&theme, window, cx))
                     .child(self.linked(&theme, cx)),
             ))
     }

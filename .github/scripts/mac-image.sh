@@ -6,7 +6,7 @@ mkdir image
 app="image/dotori.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cp "$built/dotori" "$app/MacOS/"
-cp carried/* "$app/Resources/"
+cp -R carried/* "$app/Resources/"
 mkdir dotori.iconset
 for side in 16 32 128 256 512; do
   "$built/dotori" icon "$side" "dotori.iconset/icon_${side}x${side}.png"

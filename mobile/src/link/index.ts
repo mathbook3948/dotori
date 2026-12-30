@@ -1,55 +1,64 @@
-import { getLinkingURL } from "expo-linking";
-import { FAKE_PC, fakePairing } from "./fake";
+import { browserName } from "./browser";
+import { webCalls, type PageRust } from "./page";
+import { rustPairing } from "./rust";
+import { storedDrawer, storedVault, type Kept } from "./stored";
+import { oneTab } from "./tab";
 
-const FIRST_RUN = "first";
-const TALK = "say";
-const QUIET = "quiet";
-const BARE = "bare";
-const AWAY = "away";
-const REMOVED = "removed";
-const LATER = "later";
-const BACKLOG = "backlog";
-const MORE = "more";
-const SILENT = "silent";
-const DROPS = "drops";
-const GROWS = "grows";
-const CHANNELS = "channels";
-const KEEPS = "keeps";
-const HOPS = "hops";
-const PLACES = "places";
-const FACT = "fact";
+declare const dotoriRust: PageRust;
+declare const location: { readonly host: string; readonly origin: string };
+declare const localStorage: Kept;
+declare const navigator: { readonly userAgent: string };
+declare const document: { readonly hasFocus: () => boolean };
+declare const WebSocket: new (address: string) => {
+  binaryType: string;
+  send(bytes: Uint8Array<ArrayBuffer>): void;
+  close(): void;
+  addEventListener(kind: "open" | "close", then: () => void): void;
+  addEventListener(
+    kind: "message",
+    then: (said: { readonly data: unknown }) => void,
+  ): void;
+};
+declare function addEventListener(kind: "focus", then: () => void): void;
+declare const BroadcastChannel: new (name: string) => {
+  addEventListener(kind: "message", then: () => void): void;
+  postMessage(said: string): void;
+};
 
-function asked(): URLSearchParams {
-  const url = getLinkingURL();
-  return url === null ? new URLSearchParams() : new URL(url).searchParams;
-}
+const tab = oneTab(
+  (then) => {
+    const others = new BroadcastChannel("dotori");
+    others.addEventListener("message", then);
+    return () => others.postMessage("here");
+  },
+  (then) => addEventListener("focus", then),
+  () => document.hasFocus(),
+);
 
-const params = asked();
-
-export const sampling = true;
+export const sampling: boolean = false;
 
 export const sampledRoute: string | null = null;
 
-export const sampledPlaces = params.has(PLACES);
+export const sampledPlaces: boolean = false;
 
-export const sampledFact = params.get(FACT);
+export const sampledFact: string | null = null;
 
-export const pairing = fakePairing(
-  params.has(FIRST_RUN) ? null : FAKE_PC,
-  params.getAll(TALK),
-  {
-    quiet: params.has(QUIET),
-    bare: params.has(BARE),
-    away: params.has(AWAY),
-    removed: params.has(REMOVED) ? Number(params.get(REMOVED)) : null,
-    later: params.get(LATER),
-    backlog: Number(params.get(BACKLOG) ?? 0),
-    more: Number(params.get(MORE) ?? 0),
-    silent: params.has(SILENT),
-    drops: params.has(DROPS) ? Number(params.get(DROPS)) : null,
-    grows: Number(params.get(GROWS) ?? 0),
-    channels: Number(params.get(CHANNELS) ?? 0),
-    keeps: Number(params.get(KEEPS) ?? 0),
-    hops: params.has(HOPS) ? Number(params.get(HOPS)) : null,
-  },
+export const pairing = rustPairing(
+  webCalls(dotoriRust, {
+    host: location.host,
+    dial: (ears) => {
+      const socket = new WebSocket(
+        `${location.origin.replace(/^http/, "ws")}/line`,
+      );
+      socket.binaryType = "arraybuffer";
+      socket.addEventListener("open", ears.opened);
+      socket.addEventListener("message", ({ data }) => ears.heard(data));
+      socket.addEventListener("close", ears.closed);
+      return socket;
+    },
+    tab,
+  }),
+  storedVault(localStorage),
+  storedDrawer(localStorage),
+  browserName(navigator.userAgent),
 );

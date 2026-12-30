@@ -17,6 +17,7 @@ use crate::peers;
 use crate::peers::Route;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
+use crate::window::icons::GLOBE_ICON;
 use crate::window::icons::SCREEN_ICON;
 use crate::window::input::TextInput;
 use crate::window::parts::MONO;
@@ -24,6 +25,8 @@ use crate::window::parts::Value;
 use crate::window::parts::prose;
 use crate::window::parts::value_field;
 use crate::window::qr;
+use crate::window::settings::segment;
+use crate::window::settings::track;
 use crate::window::spaced;
 use crate::window::surface::Outline;
 use crate::window::surface::SurfaceExt;
@@ -39,6 +42,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::QR_BESIDE;
 use crate::words::words;
 
+use super::Guest;
 use super::INVITE;
 use super::PcsView;
 
@@ -96,13 +100,9 @@ impl PcsView {
         let picked = peers::picked(self.via, &self.reaches);
         let mut ways = div().flex().flex_col().gap_1();
         for reach in &self.reaches {
-            let (id, title, about) = match reach.route {
-                Route::Tailscale => (
-                    "via-tailscale",
-                    words.tailscale_route,
-                    words.tailscale_about,
-                ),
-                Route::Local => ("via-local", words.local_route, words.local_about),
+            let (id, title) = match reach.route {
+                Route::Tailscale => ("via-tailscale", words.tailscale_route),
+                Route::Local => ("via-local", words.local_route),
             };
             let pick = reach.route;
             let chosen = picked == Some(pick);
@@ -127,40 +127,61 @@ impl PcsView {
                             .on_click(cx.listener(move |view, _, _, cx| view.choose_via(pick, cx)))
                     })
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                spaced::wrapping()
-                                    .items_center()
-                                    .gap_x_2()
-                                    .gap_y_0p5()
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(theme.text)
-                                            .child(title),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(MONO)
-                                            .text_xs()
-                                            .text_color(theme.muted)
-                                            .child(reach.address.clone()),
-                                    ),
-                            )
-                            .child(div().text_xs().text_color(theme.muted).child(prose(about))),
+                        div().flex().flex_col().flex_1().min_w_0().gap_0p5().child(
+                            spaced::wrapping()
+                                .items_center()
+                                .gap_x_2()
+                                .gap_y_0p5()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme.text)
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(MONO)
+                                        .text_xs()
+                                        .text_color(theme.muted)
+                                        .child(reach.address.clone()),
+                                ),
+                        ),
                     ),
             );
         }
         Some(ways)
     }
 
-    pub(super) fn new_pc(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    fn guests(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+        let words = &words().pcs;
+        let chosen = self.guest();
+        let options = [
+            (Guest::App, "guest-app", words.for_app),
+            (Guest::Browser, "guest-browser", words.for_browser),
+        ]
+        .map(|(guest, id, label)| {
+            let label = SharedString::new_static(label);
+            let option = segment(theme, id.to_owned(), label.clone(), guest == chosen)
+                .in_tab_order(theme)
+                .on_click(cx.listener(move |view, _, _, cx| view.choose_guest(guest, cx)));
+            (label, option)
+        });
+        track(
+            theme,
+            window,
+            ("guest", self.guest_slid),
+            chosen as usize,
+            options.into(),
+        )
+    }
+
+    pub(super) fn new_device(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
         let words = &words().pcs;
         let panel = div().p_4().rounded_xl().bg(theme.canvas);
         let note = self.note.clone().map(|note| {
@@ -180,10 +201,13 @@ impl PcsView {
         match &self.invite {
             None => note,
             Some((code, until)) => {
-                let left = if self.reaches.is_empty() {
-                    String::from(words.invite_without_address)
-                } else {
-                    (words.invite_left)(until.saturating_sub(now()).div_ceil(60))
+                let minutes = until.saturating_sub(now()).div_ceil(60);
+                let left = match self.guest() {
+                    Guest::App if self.reaches.is_empty() => {
+                        String::from(words.invite_without_address)
+                    }
+                    Guest::App => (words.invite_left)(minutes),
+                    Guest::Browser => (words.link_left)(minutes),
                 };
                 let beside = div()
                     .flex()
@@ -192,6 +216,7 @@ impl PcsView {
                     .flex_basis(px(QR_BESIDE))
                     .min_w_0()
                     .gap_3()
+                    .children(self.picks_guest().then(|| self.guests(theme, window, cx)))
                     .child(value_field(
                         theme,
                         Value {
@@ -247,11 +272,11 @@ impl PcsView {
     pub(super) fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
         if self.book.peers.is_empty() {
-            return form::empty(theme, words.no_pcs);
+            return form::empty(theme, words.no_devices);
         }
         let columns = [
             Column {
-                name: words.pc_column,
+                name: words.device_column,
                 width: Width::Share(0.5),
             },
             Column {
@@ -294,7 +319,11 @@ impl PcsView {
                     vec![
                         table::named(
                             theme,
-                            &Mark::Icon(SCREEN_ICON),
+                            &Mark::Icon(if peers::is_browser(peer) {
+                                GLOBE_ICON
+                            } else {
+                                SCREEN_ICON
+                            }),
                             &name,
                             peer.address.as_deref().unwrap_or_default(),
                         ),
@@ -328,6 +357,47 @@ impl PcsView {
                 .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
             [],
         );
-        form::filled(theme, form::rows(theme, [name_row, reach_row]))
+        let web_row = form::row_beside(
+            theme,
+            words.web_title,
+            super::super::settings::switch(
+                theme,
+                "web-switch",
+                self.opens_to_browsers(),
+                self.web_flips,
+            )
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.set_browsers(!view.opens_to_browsers(), cx);
+            })),
+            [],
+        );
+        let address_row = self
+            .reaches
+            .first()
+            .filter(|_| self.opens_to_browsers())
+            .map(|reach| {
+                form::row(
+                    theme,
+                    words.web_address,
+                    value_field(
+                        theme,
+                        Value {
+                            id: "web-address",
+                            text: &format!("http://{}", reach.address),
+                            shown: None,
+                            opens: None,
+                            mono: true,
+                        },
+                        (&self.copied, |view: &mut Self| &mut view.copied),
+                        cx,
+                    ),
+                    (reach.route == Route::Local).then(|| form::warn(prose(words.web_unsafe))),
+                )
+            });
+        let rows = [name_row, reach_row, web_row]
+            .into_iter()
+            .chain(address_row);
+        form::filled(theme, form::rows(theme, rows))
     }
 }

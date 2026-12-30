@@ -74,3 +74,99 @@ fn the_link_code_stands_beside_its_qr_code_until_the_card_is_too_narrow(
         "fits: {copy:?}"
     );
 }
+
+fn opened_with<'a>(
+    name: &str,
+    cx: &'a mut gpui::TestAppContext,
+) -> (Home, Entity<PcsView>, &'a mut gpui::VisualTestContext) {
+    let home = home(name);
+    let settings = Settings::load(&home.settings()).expect("settings");
+    let mut made = None;
+    let (_card, cx) = {
+        let home = home.clone();
+        let made = &mut made;
+        cx.add_window_view(|_, cx| {
+            let pcs = cx.new(|cx| PcsView::new(home, settings, cx));
+            *made = Some(pcs.clone());
+            Card { width: 760., pcs }
+        })
+    };
+    cx.run_until_parked();
+    (home, made.expect("made"), cx)
+}
+
+fn press(cx: &mut gpui::VisualTestContext, id: &'static str) {
+    let at = cx.debug_bounds(id).expect("drawn").center();
+    cx.simulate_click(at, gpui::Modifiers::default());
+    cx.run_until_parked();
+}
+
+fn has_address(cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
+    pcs.update(cx, |pcs, cx| {
+        pcs.reaches = vec![Reach {
+            route: Route::Tailscale,
+            address: String::from("100.101.102.103:47820"),
+        }];
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_browser_switch_shows_the_address_and_leaves_the_other_pcs_as_they_were(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (home, pcs, cx) = opened_with("web-switch", cx);
+    assert!(cx.debug_bounds("web-address-copy").is_none());
+
+    press(cx, "web-switch");
+    has_address(cx, &pcs);
+
+    let settings = Settings::load(&home.settings()).expect("settings");
+    assert!(settings.opens_to_browsers());
+    assert!(settings.reachable().is_none());
+    assert!(cx.debug_bounds("web-address-copy").is_some());
+
+    press(cx, "reach-switch");
+    press(cx, "web-switch");
+
+    let settings = Settings::load(&home.settings()).expect("settings");
+    assert!(!settings.opens_to_browsers());
+    assert!(settings.reachable().is_some());
+}
+
+#[gpui::test]
+fn a_link_for_a_browser_opens_nothing_to_the_other_pcs_but_a_code_for_one_does(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (home, pcs, cx) = opened_with("web-link", cx);
+    let reachable = |home: &Home| {
+        Settings::load(&home.settings())
+            .expect("settings")
+            .reachable()
+            .is_some()
+    };
+    press(cx, "web-switch");
+    has_address(cx, &pcs);
+    if peers::reaches().is_empty() {
+        return;
+    }
+
+    press(cx, "invite");
+    let link = pcs.read_with(cx, |pcs, _| pcs.shown_code()).expect("link");
+    assert!(link.starts_with("http://"), "{link}");
+    assert!(Code::read(&link).is_some());
+    assert!(!reachable(&home));
+
+    press(cx, "guest-app");
+    let code = pcs.read_with(cx, |pcs, _| pcs.shown_code()).expect("code");
+    assert!(code.starts_with("dotori://"), "{code}");
+    assert!(reachable(&home));
+
+    press(cx, "guest-browser");
+    assert!(!reachable(&home), "the code that opened this PC is gone");
+
+    press(cx, "web-switch");
+    assert_eq!(pcs.read_with(cx, |pcs, _| pcs.shown_code()), None);
+    assert!(PcStore::new(&home).invite().is_none());
+}

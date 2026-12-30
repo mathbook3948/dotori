@@ -187,8 +187,10 @@ jobs:
           key: ubrn-${{ runner.os }}-${{ hashFiles('mobile/tools/ubrn.Cargo.lock') }}
       - run: mise run mobile-native
       - run: rustup target add wasm32-unknown-unknown
-      - name: Compile what a page in a browser calls, which no other step builds for WebAssembly
-        run: cargo check --locked --package dotori-web-ffi --lib --target wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: bunx playwright install --with-deps chromium
+        working-directory: mobile
+      - run: mise run mobile-page-test
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.generator.outputs.cache-hit != 'true' && hashFiles('target/ubrn-cli/kept/from') != '' }}
         with:

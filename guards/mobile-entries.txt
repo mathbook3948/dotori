@@ -10,6 +10,7 @@ e2e
 hermes.d.ts
 index.ts
 link
+metro.config.js
 modules
 native
 package.json

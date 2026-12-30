@@ -1,11 +1,13 @@
 //! A PC for the phone app's tests to join: it listens on this machine, prints one JSON line
 //! with an invite code for it, and answers every message a window sends with the same words
-//! after `re: `. It runs until its input closes.
+//! after `re: `. With a folder as its argument it also serves the page in it to browsers. It runs
+//! until its input closes.
 
 use std::sync::Arc;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::MAIN;
+use dotori_connectors::peer::hub::Door;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::hub::Keep;
@@ -52,6 +54,12 @@ async fn main() -> Result<(), String> {
         keep: Arc::clone(&keep) as Arc<dyn Keep>,
     })
     .await?;
+    if let Some(page) = std::env::args_os().nth(1) {
+        hub.set_door(Door {
+            lines: true,
+            page: Some(page.into()),
+        });
+    }
     let windows = hub.windows().ok_or("windows were taken")?;
     channel.serve_windows(windows);
     let channel = Arc::new(channel);
@@ -67,7 +75,11 @@ async fn main() -> Result<(), String> {
         secret: keep.open_invite(until)?,
         addresses: vec![address],
     };
-    println!("{}", json!({ "code": code.write().expose() }));
+    let link = code.link().ok_or("no address")?;
+    println!(
+        "{}",
+        json!({ "code": code.write().expose(), "link": link.expose() })
+    );
     let answering = tokio::spawn(async move {
         while let Some(incoming) = inbox.recv().await {
             let reply = format!("re: {}", incoming.content.as_str());

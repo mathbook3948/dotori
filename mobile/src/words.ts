@@ -251,7 +251,9 @@ const ko = {
   back: "이전",
   connectTitle: "PC에 연결해 주세요",
   connectHint:
-    'PC의 설정 → 기기에서 "새 PC 연결"을 누르고, 표시된 QR 코드를 스캔해 주세요',
+    'PC의 설정 → 기기에서 "새 기기 연결"을 누르고, 표시된 QR 코드를 스캔해 주세요',
+  connectByLink:
+    'PC의 설정 → 기기에서 "새 기기 연결"을 누르고, 표시된 주소를 붙여 넣어 주세요',
   code: "연결 코드",
   paste: "붙여넣기",
   scan: "QR 코드 스캔",
@@ -537,7 +539,9 @@ const en: Words = {
   back: "Back",
   connectTitle: "Connect to your PC",
   connectHint:
-    'On your PC, open Settings → Devices, press "Connect a new PC", and scan the QR code.',
+    'On your PC, open Settings → Devices, press "Connect a new device", and scan the QR code.',
+  connectByLink:
+    'On your PC, open Settings → Devices, press "Connect a new device", and paste the address it shows.',
   code: "Connection code",
   paste: "Paste",
   scan: "Scan QR code",

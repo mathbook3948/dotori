@@ -77,6 +77,7 @@ impl Identity {
 }
 
 const CODE_START: &str = "dotori://";
+const LINK_STARTS: [&str; 2] = ["http://", "https://"];
 
 /// What the owner copies from one PC to another: the inviting PC's key, the invite's secret, and
 /// the addresses of the one way the owner picked to reach the inviting PC. It is written as
@@ -90,18 +91,37 @@ pub struct Code {
 
 impl Code {
     pub fn write(&self) -> Secret<String> {
-        let mut bytes = Vec::with_capacity(KEY + SECRET);
-        bytes.extend_from_slice(&self.public_key);
-        bytes.extend_from_slice(self.secret.expose());
         Secret::new(format!(
             "{CODE_START}{}#{}",
             self.addresses.join(","),
-            base64url(&bytes)
+            self.written_key().expose()
         ))
     }
 
+    /// The code as a link a browser opens on the inviting PC, at the first address it has. What
+    /// follows the `#` stays in the browser, so the code never crosses the network.
+    pub fn link(&self) -> Option<Secret<String>> {
+        let address = self.addresses.first()?;
+        Some(Secret::new(format!(
+            "{}{address}/#{}",
+            LINK_STARTS[0],
+            self.written_key().expose()
+        )))
+    }
+
+    fn written_key(&self) -> Secret<String> {
+        let mut bytes = Vec::with_capacity(KEY + SECRET);
+        bytes.extend_from_slice(&self.public_key);
+        bytes.extend_from_slice(self.secret.expose());
+        Secret::new(base64url(&bytes))
+    }
+
+    /// Reads what [`Code::write`] or [`Code::link`] wrote.
     pub fn read(text: &str) -> Option<Self> {
-        let rest = text.trim().strip_prefix(CODE_START)?;
+        let text = text.trim();
+        let rest = std::iter::once(CODE_START)
+            .chain(LINK_STARTS)
+            .find_map(|start| text.strip_prefix(start))?;
         let (addresses, secret) = rest.split_once('#')?;
         let bytes = unbase64url(secret)?;
         if bytes.len() != KEY + SECRET {
@@ -112,7 +132,7 @@ impl Code {
             secret: Secret::new(bytes[KEY..KEY + SECRET].try_into().ok()?),
             addresses: addresses
                 .split(',')
-                .map(str::trim)
+                .map(|address| address.trim().trim_end_matches('/'))
                 .filter(|address| !address.is_empty())
                 .map(str::to_owned)
                 .collect(),

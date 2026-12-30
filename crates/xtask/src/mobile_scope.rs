@@ -43,6 +43,7 @@ const TEST_PC_PREFIXES: [&str; 2] = [
     "crates/connectors/src/channel/app/",
 ];
 const TEST_PC_FILES: [&str; 1] = ["crates/connectors/src/channel/app.rs"];
+const PAGE_TOOLS: [&str; 2] = ["tools/faces.ts", "tools/page.ts"];
 const NATIVE_BRIDGE_FILES: [&str; 5] = [
     "mobile/tools/ffi.ts",
     "mobile/tools/ubrn.ts",
@@ -288,7 +289,7 @@ fn classify_mobile_file(
     reanimated_files: &BTreeSet<String>,
     scope: &mut MobileScope,
 ) {
-    if rest.starts_with("native/") {
+    if rest.starts_with("native/") || PAGE_TOOLS.contains(&rest) {
         scope.native = true;
         return;
     }

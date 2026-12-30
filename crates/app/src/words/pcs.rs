@@ -12,13 +12,18 @@ pub(crate) struct Pcs {
     pub(crate) tailscale_route: &'static str,
     /// What an address on the local network is called beside it.
     pub(crate) local_route: &'static str,
-    /// When to pick a Tailscale address for a code.
-    pub(crate) tailscale_about: &'static str,
-    /// When to pick an address on the local network for a code.
-    pub(crate) local_about: &'static str,
+    pub(crate) web_title: &'static str,
+    pub(crate) web_address: &'static str,
+    /// Under the address for browsers when it is one on the local network.
+    pub(crate) web_unsafe: &'static str,
+    /// What a code is for: another PC or the phone app, or a browser.
+    pub(crate) for_app: &'static str,
+    pub(crate) for_browser: &'static str,
     pub(crate) make_invite: &'static str,
     /// Under an open code: where it goes and how long it stays open, given the minutes left.
     pub(crate) invite_left: fn(u64) -> String,
+    /// Under an open link for a browser, given the minutes left.
+    pub(crate) link_left: fn(u64) -> String,
     pub(crate) cancel_invite: &'static str,
     /// Once the PC of the given name joined with the code.
     pub(crate) joined: fn(&str) -> String,
@@ -26,9 +31,9 @@ pub(crate) struct Pcs {
     pub(crate) invite_without_address: &'static str,
     pub(crate) linked_section: &'static str,
     pub(crate) this_pc_section: &'static str,
-    pub(crate) no_pcs: &'static str,
-    /// The names of the linked PCs table's columns, and the tooltip of its remove button.
-    pub(crate) pc_column: &'static str,
+    pub(crate) no_devices: &'static str,
+    /// The names of the linked devices table's columns, and the tooltip of its remove button.
+    pub(crate) device_column: &'static str,
     pub(crate) state_column: &'static str,
     pub(crate) remove: &'static str,
     pub(crate) connected: &'static str,
@@ -48,21 +53,25 @@ pub(crate) const KOREAN: Pcs = Pcs {
     reach_title: "다른 PC의 연결 허용",
     tailscale_route: "Tailscale",
     local_route: "같은 네트워크",
-    tailscale_about: "새 PC도 같은 Tailscale에 있으면 어디서든 연결할 수 있어요",
-    local_about: "새 PC가 같은 Wi-Fi에 있을 때 연결할 수 있어요",
-    make_invite: "새 PC 연결",
+    web_title: "브라우저의 연결 허용",
+    web_address: "브라우저 주소",
+    web_unsafe: "같은 Wi-Fi에 있는 사람이 연결을 가로챌 수 있어요",
+    for_app: "PC, 앱",
+    for_browser: "브라우저",
+    make_invite: "새 기기 연결",
     invite_left: |minutes| {
         format!(
             "새 PC의 시작 화면에 붙여 넣거나 휴대폰으로 QR 코드를 스캔해 주세요. {minutes}분 동안 한 번만 사용할 수 있어요."
         )
     },
+    link_left: |minutes| format!("{minutes}분 동안 한 번만 사용할 수 있어요"),
     cancel_invite: "연결 취소",
     joined: |name| format!("{} 연결했어요", followed(name, Particle::With)),
     invite_without_address: "주소 없이 만들었어요. 새 PC에서 이 PC의 주소와 포트를 함께 입력해 주세요.",
-    linked_section: "연결된 PC",
+    linked_section: "연결된 기기",
     this_pc_section: "이 PC",
-    no_pcs: "아직 연결된 PC가 없어요",
-    pc_column: "PC",
+    no_devices: "아직 연결된 기기가 없어요",
+    device_column: "기기",
     state_column: "상태",
     remove: "연결 해제",
     connected: "연결돼 있어요",
@@ -84,22 +93,29 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     reach_title: "Allow connections from other PCs",
     tailscale_route: "Tailscale",
     local_route: "Local network",
-    tailscale_about: "Works from anywhere when the new PC is on the same Tailscale.",
-    local_about: "Works when the new PC is on the same Wi-Fi.",
-    make_invite: "Connect a new PC",
+    web_title: "Allow connections from browsers",
+    web_address: "Browser address",
+    web_unsafe: "Someone on the same Wi-Fi could intercept the connection.",
+    for_app: "PC, app",
+    for_browser: "Browser",
+    make_invite: "Connect a new device",
     invite_left: |minutes| {
         let unit = if minutes == 1 { "minute" } else { "minutes" };
         format!(
             "Paste it on the new PC's start screen, or scan the QR code with your phone. It works once, for the next {minutes} {unit}."
         )
     },
+    link_left: |minutes| {
+        let unit = if minutes == 1 { "minute" } else { "minutes" };
+        format!("Works once, for the next {minutes} {unit}.")
+    },
     cancel_invite: "Cancel",
     joined: |name| format!("Connected to {name}."),
     invite_without_address: "Created without an address. Enter this PC's address and port on the new PC.",
-    linked_section: "Connected PCs",
+    linked_section: "Connected devices",
     this_pc_section: "This PC",
-    no_pcs: "No PCs connected yet",
-    pc_column: "PC",
+    no_devices: "No devices connected yet",
+    device_column: "Device",
     state_column: "Status",
     remove: "Disconnect",
     connected: "Connected",
