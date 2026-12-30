@@ -23,6 +23,7 @@ use crate::judge::Judge;
 use crate::outbound::Outbound;
 use crate::own_work::Made;
 use crate::own_work::OwnWork;
+use crate::recall::Late;
 use crate::recall::Recall;
 use crate::routines::Routines;
 use crate::skills::Skills;
@@ -66,6 +67,11 @@ impl MainModel {
         ]);
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
+        let late = if self.model.restarts_when_dropped() {
+            Late::LeftOut
+        } else {
+            Late::Attached
+        };
         request.attached = self
             .recall
             .attach(
@@ -73,6 +79,7 @@ impl MainModel {
                 &request.conversation,
                 self.model.room(),
                 &zone,
+                late,
             )
             .await;
         request.attached.extend(answers::notes(

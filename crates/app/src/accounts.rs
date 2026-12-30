@@ -16,6 +16,7 @@ use dotori_mcp::card;
 use dotori_mcp::card::Account;
 use dotori_mcp::card::Accounts;
 use dotori_mcp::card::Linked;
+use dotori_mcp::site::site_of;
 use dotori_secret::Secret;
 
 use crate::secrets;
@@ -97,6 +98,16 @@ pub(crate) struct Site {
     pub(crate) id: Option<String>,
     pub(crate) trusted: bool,
     pub(crate) can_trust: bool,
+}
+
+/// Whether the vault keeps an account for a page of `site`.
+pub(crate) fn kept_on(vault: &Vault, site: &str) -> bool {
+    vault.names().is_ok_and(|names| {
+        names
+            .iter()
+            .filter_map(|name| origin_of(name))
+            .any(|origin| site_of(origin).as_deref() == Some(site))
+    })
 }
 
 /// The host of `origin` as the windows show it. One that is not on HTTPS keeps its scheme, so it

@@ -310,6 +310,15 @@ impl Local {
         .await
     }
 
+    pub(crate) fn piece(&self, text: &str, at: usize) -> Option<String> {
+        let loaded = lock(&self.held).loaded.clone()?;
+        loaded
+            .pieces(text, self.model.record)
+            .get(at)?
+            .strip_prefix(self.model.record)
+            .map(str::to_owned)
+    }
+
     async fn on_model<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Mutex<Held>) -> Result<T, Refused> + Send + 'static,

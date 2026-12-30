@@ -5,7 +5,9 @@ use crate::id::ChannelId;
 use crate::id::ExternalMessageId;
 use crate::id::ExternalUserId;
 use crate::message::Address;
+use crate::message::Attachment;
 use crate::message::Content;
+use crate::message::ImageFormat;
 use crate::message::Message;
 use crate::message::Place;
 use crate::message::Quote;
@@ -66,7 +68,7 @@ fn summary(id: &str, text: &str) -> Entry {
 }
 
 fn talk(conversation: &mut Vec<Entry>, count: u32) {
-    let words = "가".repeat(9_000);
+    let words = "가".repeat(6_000);
     for n in 0..count {
         conversation.push(heard(&format!("{n} {words}")));
         conversation.push(said(conversation.len()));
@@ -233,7 +235,7 @@ fn a_message_weighs_what_it_quotes_too() {
         let quote = Quote::new(Speaker::Assistant, &"가".repeat(1_000), None);
         message.content = message.content.clone().quoting(Some(quote));
     }
-    assert_eq!(weight(&quoting), weight(&plain) + 1_000);
+    assert_eq!(weight(&quoting), weight(&plain) + 1_500);
 }
 
 fn kept_id(plan: &Plan) -> &str {
@@ -471,4 +473,67 @@ fn a_window_too_small_to_step_through_still_carries_the_latest_message() {
 
         assert!(carried.start < conversation.len(), "{window}");
     }
+}
+
+#[test]
+fn text_is_counted_in_tokens_and_never_under_what_a_model_takes() {
+    let english = "Remind me to call the dentist tomorrow at nine, and move the lunch to Friday.";
+    let korean = "내일 아홉 시에 치과에 전화하라고 알려 주고, 점심 약속은 금요일로 옮겨 줘.";
+    let most_of = |taken: usize| taken..=taken * 2;
+
+    assert!(
+        most_of(19).contains(&tokens(english)),
+        "{}",
+        tokens(english)
+    );
+    assert!(most_of(46).contains(&tokens(korean)), "{}", tokens(korean));
+    assert_eq!(tokens(""), 0);
+    assert_eq!(tokens("가나"), 3);
+}
+
+#[test]
+fn an_english_conversation_carries_more_letters_than_a_korean_one() {
+    let filled = |words: &str| {
+        let mut conversation = Vec::new();
+        while plan(&conversation, Room::DEFAULT, Reason::Full).is_none() {
+            conversation.push(heard(&format!("{} {words}", conversation.len())));
+        }
+        conversation.len() * words.chars().count()
+    };
+
+    let english = filled(&"please move the lunch to friday ".repeat(200));
+    let korean = filled(&"점심 약속을 금요일로 옮겨 줘 ".repeat(200));
+
+    assert!(english > korean * 2, "{english} against {korean}");
+}
+
+fn picture(n: usize) -> Entry {
+    Entry::ToolReturned {
+        call: ToolCallId::new(format!("t{n}")),
+        result: Ok(ToolOutput {
+            text: String::from("a window"),
+            attachments: vec![Attachment {
+                path: format!("/shot-{n}.png"),
+                size: 3,
+                modified_ms: 1,
+                image: Some(ImageFormat::Png),
+                pc: None,
+            }],
+            waits_for_owner: false,
+            next: None,
+        }),
+    }
+}
+
+#[test]
+fn only_the_pictures_a_request_shows_weigh() {
+    let some: Vec<Entry> = (0..MOST_PICTURES).map(picture).collect();
+    let many: Vec<Entry> = (0..MOST_PICTURES * 2).map(picture).collect();
+    let beside_words = |conversation: &[Entry]| {
+        weights(conversation).iter().sum::<usize>() - conversation.iter().map(weight).sum::<usize>()
+    };
+
+    assert_eq!(beside_words(&some), MOST_PICTURES * PICTURE_TOKENS);
+    assert_eq!(beside_words(&many), MOST_PICTURES * PICTURE_TOKENS);
+    assert_eq!(weights(&many)[0], weight(&many[0]), "the oldest are named");
 }

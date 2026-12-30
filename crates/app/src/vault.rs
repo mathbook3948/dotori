@@ -25,7 +25,6 @@ use rusqlite::params;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::browser_route::BROWSER_JOB;
 use crate::home::Home;
 use crate::keychain;
 #[cfg(test)]
@@ -38,6 +37,7 @@ use dotori_connectors::versioned::bump;
 use dotori_connectors::versioned::immediate;
 use dotori_core::clock::now_ms;
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
+const PLAIN: [&str; 1] = ["meta"];
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS secrets (\
     name TEXT PRIMARY KEY, \
     sealed BLOB, \
@@ -140,9 +140,11 @@ impl Vault {
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut held = self.held.lock().expect("unpoisoned");
         if held.is_none() {
-            *held = Some(versioned::Scrubbing::new(versioned::open(
-                &self.path, PRAGMAS, SCHEMA, UPGRADES,
-            )?));
+            let opened = versioned::open(&self.path, PRAGMAS, SCHEMA, UPGRADES)?;
+            *held = Some(
+                versioned::Scrubbing::new(opened, &PLAIN)
+                    .map_err(|error| format!("{}: {error}", self.path.display()))?,
+            );
         }
         let connection = held.as_mut().expect("opened");
         connection
@@ -398,10 +400,11 @@ impl Store for Vault {
     }
 }
 
-/// The connector logins the relays use: the vault, refreshed only on the PC that holds the
-/// browser. The vault carries every login to the linked PCs, and a refresh token spent on two
-/// of them at once is refused by a server that rotates them, as a browser cookie used on two is.
-/// So the PC that keeps the browser's sign-ins keeps these too.
+/// Whether this PC refreshes the connector logins, as the daemon tells the MCP server.
+pub(crate) const REFRESH_JOB: &str = "refresh";
+
+/// The connector logins the relays use: the vault, refreshed only on one PC, as [`REFRESH_JOB`] says. The vault carries every login to the linked PCs, and a refresh token spent
+/// on two of them at once is refused by a server that rotates them.
 pub(crate) fn connector_logins(vault: &Arc<Vault>, store: &PcStore) -> Arc<dyn Store> {
     Arc::new(ConnectorLogins {
         vault: Arc::clone(vault),
@@ -424,7 +427,7 @@ impl Store for ConnectorLogins {
     }
 
     fn refreshes(&self) -> bool {
-        crate::tools::holds_job(&self.store, BROWSER_JOB)
+        crate::tools::holds_job(&self.store, REFRESH_JOB)
     }
 }
 

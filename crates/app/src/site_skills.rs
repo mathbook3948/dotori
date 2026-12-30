@@ -1,4 +1,4 @@
-//! Site footprints: on the PC that holds the browser, a stretch of browsing on one site that ended
+//! Site footprints: on each PC, a stretch of browsing on one site that ended
 //! and was worth a look becomes a skill bound to that site, in the background and without asking the
 //! owner. The model reads that site's footprints and its current skill, and answers by writing,
 //! editing or keeping the skill. What it writes is bound to the site the browser opened, never to
@@ -111,19 +111,14 @@ pub(crate) struct SiteSkills {
     model: Arc<dyn Model>,
 }
 
-/// Runs while `holds_browser` says this PC holds the browser: every `timing.look` it reads the
-/// stretches that ended. After a failure of the model it waits longer and longer until one
+/// Every `timing.look`, reads the stretches of the browser here that ended. After a failure of the model it waits longer and longer until one
 /// succeeds.
-pub(crate) async fn follow(
-    site: SiteSkills,
-    holds_browser: impl Fn() -> bool + Send + 'static,
-    timing: Timing,
-) {
+pub(crate) async fn follow(site: SiteSkills, timing: Timing) {
     let mut failures = 0;
     let mut waits_until: Option<Instant> = None;
     loop {
         time::sleep(timing.look).await;
-        if !holds_browser() || waits_until.is_some_and(|until| Instant::now() < until) {
+        if waits_until.is_some_and(|until| Instant::now() < until) {
             continue;
         }
         match site.run(now_ms()).await {

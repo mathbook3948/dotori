@@ -25,6 +25,14 @@ use super::values::strings;
 use super::values::text;
 use super::values::vector_value;
 
+/// What a record says as it is embedded, with who said it.
+pub(crate) fn spoken(sender: Option<&str>, said: &str) -> String {
+    match sender {
+        Some(sender) => format!("{sender}: {said}"),
+        None => said.to_owned(),
+    }
+}
+
 const CLEAR_BATCH: i64 = 500;
 const VECTOR_INDEXES: [(&str, &str); 3] = [
     ("record_vectors", "Record"),
@@ -212,11 +220,7 @@ impl Graph {
             .filter_map(|row| {
                 let id = text(&row[1])?;
                 let said = text(&row[3]).filter(|said| !said.trim().is_empty())?;
-                let said = match text(&row[2]) {
-                    Some(sender) => format!("{sender}: {said}"),
-                    None => said,
-                };
-                Some((id, said))
+                Some((id, spoken(text(&row[2]).as_deref(), &said)))
             })
             .collect();
         Ok((texts, last))
@@ -362,25 +366,28 @@ impl Graph {
     }
 
     /// The records whose vectors of `model`, of any of their pieces, are closest to `wanted`,
-    /// closest first. A record counts once, by its closest piece.
+    /// closest first. A record counts once, by its closest piece, which is given by its place
+    /// among the pieces.
     pub(crate) fn nearest_records(
         &self,
         model: &str,
         wanted: &[f32],
         count: u64,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<(String, usize)>, String> {
         let mut scored = Vec::new();
         for query in [
             "CALL db.index.vector.queryNodes('record_vectors', $wanted, $count) YIELD node, score \
-             WHERE node.model = $model RETURN node.id, score",
+             WHERE node.model = $model RETURN node.id, score, 0",
             "CALL db.index.vector.queryNodes('chunk_vectors', $wanted, $count) YIELD node, score \
-             WHERE node.model = $model RETURN node.record, score",
+             WHERE node.model = $model RETURN node.record, score, node.n",
         ] {
             let Some(found) = self.meaning_query(query, model, wanted, count)? else {
                 continue;
             };
             scored.extend(found.rows().iter().filter_map(|row| match row.as_slice() {
-                [id, Value::Float(score)] => Some((text(id)?, *score)),
+                [id, Value::Float(score), piece] => {
+                    Some((text(id)?, *score, usize::try_from(int(piece)?).ok()?))
+                }
                 _ => None,
             }));
         }
@@ -388,8 +395,8 @@ impl Graph {
         let mut seen = std::collections::HashSet::new();
         Ok(scored
             .into_iter()
-            .filter(|(id, _)| seen.insert(id.clone()))
-            .map(|(id, _)| id)
+            .filter(|(id, _, _)| seen.insert(id.clone()))
+            .map(|(id, _, piece)| (id, piece))
             .take(usize::try_from(count).unwrap_or(usize::MAX))
             .collect())
     }

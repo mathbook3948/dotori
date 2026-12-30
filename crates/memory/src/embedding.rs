@@ -157,6 +157,15 @@ impl Embedder {
         }
     }
 
+    /// The piece of a record text that holds the vector at `at`, as [`Self::embed_records`] cuts
+    /// it. None for an API, or while the model is not loaded.
+    pub(crate) fn piece(&self, text: &str, at: usize) -> Option<String> {
+        match self {
+            Self::Api(_) => None,
+            Self::Local(local) => local.piece(text, at),
+        }
+    }
+
     /// One unit-length vector per text, in the same order.
     pub(crate) async fn embed(
         &self,

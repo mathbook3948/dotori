@@ -383,7 +383,7 @@ async fn a_long_conversation_is_summarized_and_what_the_owner_said_in_it_is_extr
 
     window.say("나 커피는 아이스로 마셔").await;
     window.reply(model::LISTED).await;
-    let long = "a".repeat(Room::DEFAULT.kept() * 3 / 10);
+    let long = "가".repeat(Room::DEFAULT.kept() / 5);
     for n in 0..3 {
         window.say(&format!("{n}{long}")).await;
         window.reply(model::OTHER).await;
@@ -1011,7 +1011,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         .await;
     for home in [&first, &later] {
         let (version, keys) = kept_keys(home);
-        assert_eq!(version, 4, "{}", home.display());
+        assert_eq!(version, 5, "{}", home.display());
         assert!(
             !keys.iter().any(|key| key == "peer_key"),
             "the link key is sealed: {keys:?}"

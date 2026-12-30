@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Cursor;
@@ -9,6 +10,10 @@ use std::time::SystemTime;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use dotori_core::carried::MOST_PICTURES;
+use dotori_core::carried::Room;
+use dotori_core::carried::carried;
+use dotori_core::carried::files_of;
 use dotori_core::conversation::Entry;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::lock::locked;
@@ -27,6 +32,7 @@ const MOST_BYTES: usize = 3_750_000;
 const MOST_ON_DISK: u64 = 50 * 1024 * 1024;
 const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
+const MOST_HEAVY: usize = 256;
 const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 const _: () = assert!(
@@ -34,8 +40,6 @@ const _: () = assert!(
     "a picture of a window must reach the model as the helper made it"
 );
 
-/// The most pictures one request carries. Older ones past it are named but not shown.
-pub(crate) const MOST_PICTURES: usize = 20;
 /// The most base64 bytes of pictures one request carries, well under every provider's limit
 /// on a whole request.
 pub(crate) const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
@@ -49,6 +53,8 @@ pub(crate) struct Files(HashMap<String, Now>);
 pub(crate) enum Now {
     /// As it was sent. Pictures carry what the model sees.
     Same(Option<Arc<Picture>>),
+    /// A picture as it was sent, past the most one request shows.
+    LeftOut,
     Changed,
     Gone,
 }
@@ -112,13 +118,21 @@ impl Files {
     }
 }
 
-/// Looks at every file sent or made on this PC in `conversation`, off the async threads.
-pub(crate) async fn look(conversation: &[Entry]) -> Files {
-    let sent: Vec<Attachment> = conversation
+/// Looks at every file sent or made on this PC in `conversation`, off the async threads. Only the
+/// pictures a request with `room` shows are read: the newest it carries, up to [`MOST_PICTURES`]
+/// and [`MOST_PICTURE_BYTES`].
+pub(crate) async fn look(conversation: &[Entry], room: Room) -> Files {
+    let start = carried(conversation, room).start;
+    let sent: Vec<Sent> = conversation
         .iter()
-        .flat_map(files_of)
-        .filter(|attachment| attachment.pc.is_none())
-        .cloned()
+        .enumerate()
+        .flat_map(|(index, entry)| {
+            files_of(entry).iter().map(move |file| Sent {
+                file: file.clone(),
+                carried: index >= start,
+            })
+        })
+        .filter(|sent| sent.file.pc.is_none())
         .collect();
     if sent.is_empty() {
         return Files::default();
@@ -129,47 +143,66 @@ pub(crate) async fn look(conversation: &[Entry]) -> Files {
         .unwrap_or_default()
 }
 
-/// The files `entry` brought: the ones the owner sent with a message, or the ones a tool made.
-pub(crate) fn files_of(entry: &Entry) -> &[Attachment] {
-    match entry {
-        Entry::Heard { message, .. } => message.content.attachments(),
-        Entry::ToolReturned {
-            result: Ok(output), ..
-        } => &output.attachments,
-        _ => &[],
-    }
-}
-
 /// What [`look`] finds for the main conversation a summary is asked at the end of, if any.
-pub(crate) async fn look_branch(request: &SummaryRequest) -> Files {
+pub(crate) async fn look_branch(request: &SummaryRequest, room: Room) -> Files {
     match &request.branch {
-        Some(branch) => look(&branch.request.conversation).await,
+        Some(branch) => look(&branch.request.conversation, room).await,
         None => Files::default(),
     }
 }
 
-fn looked(sent: &[Attachment], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
-    Files(
-        sent.iter()
-            .map(|attachment| (attachment.path.clone(), now(attachment, album, kept)))
-            .collect(),
-    )
+struct Sent {
+    file: Attachment,
+    carried: bool,
 }
 
-fn now(sent: &Attachment, album: &Mutex<Album>, kept: Option<&Path>) -> Now {
-    let Ok(meta) = fs::metadata(&sent.path) else {
-        return Now::Gone;
-    };
-    if !meta.is_file() {
-        return Now::Gone;
+fn looked(sent: &[Sent], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
+    let mut files: HashMap<String, Now> = HashMap::new();
+    let mut shown = 0;
+    let mut bytes = 0;
+    let mut full = false;
+    for Sent { file, carried } in sent.iter().rev() {
+        let now = match files.get(&file.path) {
+            Some(now) => now.clone(),
+            None => match (unchanged(file, kept), file.image) {
+                (Err(now), _) => now,
+                (Ok(()), None) => Now::Same(None),
+                (Ok(()), Some(_)) if full || !carried => Now::LeftOut,
+                (Ok(()), Some(format)) => {
+                    match picture(file, format, album, MOST_PICTURE_BYTES - bytes) {
+                        Seen::Fits(picture) => Now::Same(Some(picture)),
+                        Seen::TooHeavy => Now::LeftOut,
+                        Seen::Unreadable => Now::Same(None),
+                    }
+                }
+            },
+        };
+        match &now {
+            Now::Same(Some(picture)) if *carried && !full => {
+                shown += 1;
+                bytes += picture.data.len();
+                full = shown == MOST_PICTURES || bytes > MOST_PICTURE_BYTES;
+            }
+            Now::LeftOut if *carried => full = true,
+            _ => {}
+        }
+        files.entry(file.path.clone()).or_insert(now);
     }
+    Files(files)
+}
+
+fn unchanged(sent: &Attachment, kept: Option<&Path>) -> Result<(), Now> {
+    let meta = fs::metadata(&sent.path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .ok_or(Now::Gone)?;
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
-        return Now::Changed;
+        return Err(Now::Changed);
     }
     if kept.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
         touch(Path::new(&sent.path), &meta, SystemTime::now());
     }
-    Now::Same(sent.image.and_then(|format| picture(sent, format, album)))
+    Ok(())
 }
 
 fn touch(path: &Path, meta: &fs::Metadata, now: SystemTime) {
@@ -188,8 +221,15 @@ fn touch(path: &Path, meta: &fs::Metadata, now: SystemTime) {
 
 type Key = (String, u64, u64);
 
+enum Seen {
+    Fits(Arc<Picture>),
+    TooHeavy,
+    Unreadable,
+}
+
 struct Album {
     kept: Option<HashMap<Key, (Arc<Picture>, u64)>>,
+    heavy: BTreeMap<Key, usize>,
     bytes: usize,
     clock: u64,
     #[cfg(test)]
@@ -200,6 +240,7 @@ impl Album {
     const fn new() -> Self {
         Self {
             kept: None,
+            heavy: BTreeMap::new(),
             bytes: 0,
             clock: 0,
             #[cfg(test)]
@@ -238,20 +279,39 @@ impl Album {
     }
 }
 
-fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>) -> Option<Arc<Picture>> {
+fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>, room: usize) -> Seen {
     let key = (sent.path.clone(), sent.size, sent.modified_ms);
-    let lock = || locked(album);
-    if let Some(picture) = lock().get(&key) {
-        return Some(picture);
+    {
+        let mut album = locked(album);
+        if let Some(picture) = album.get(&key) {
+            return if picture.data.len() <= room {
+                Seen::Fits(picture)
+            } else {
+                Seen::TooHeavy
+            };
+        }
+        if album.heavy.get(&key).is_some_and(|size| *size > room) {
+            return Seen::TooHeavy;
+        }
     }
-    let picture = Arc::new(encode(Path::new(&sent.path), format)?);
-    let mut album = lock();
+    let Some(picture) = encode(Path::new(&sent.path), format) else {
+        return Seen::Unreadable;
+    };
+    let mut album = locked(album);
     #[cfg(test)]
     {
         album.encoded += 1;
     }
+    if picture.data.len() > room {
+        if album.heavy.len() == MOST_HEAVY {
+            album.heavy.clear();
+        }
+        album.heavy.insert(key, picture.data.len());
+        return Seen::TooHeavy;
+    }
+    let picture = Arc::new(picture);
     album.put(key, Arc::clone(&picture));
-    Some(picture)
+    Seen::Fits(picture)
 }
 
 /// The file as it is when it is small enough, otherwise scaled down and written again: as JPEG

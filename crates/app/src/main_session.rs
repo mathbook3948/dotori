@@ -58,9 +58,13 @@ use tokio::sync::watch;
 use crate::desktop::Heed;
 use crate::judge;
 use crate::outbound::Outbound;
+use crate::places;
 use crate::room_cards::RoomCards;
 
 pub(crate) const MAIN_JOB: &str = "main";
+/// The job PCs on 0.1.17 and older hold for the one browser they share, whose holder also
+/// refreshes the connector logins. No newer PC takes it.
+pub(crate) const OLD_BROWSER_JOB: &str = "browser";
 const WAITING: usize = 100;
 const BACKLOG_ASK: &str = "window_backlog_ask";
 const BACKLOG: &str = "window_backlog";
@@ -120,6 +124,25 @@ impl Linked {
         self.keeper
             .watch(MAIN_JOB)
             .and_then(|holder| holder.borrow().clone())
+    }
+
+    /// The names of the other PCs linked now.
+    pub(crate) fn others(&self) -> Vec<String> {
+        places::others(self)
+    }
+
+    /// The key of the PC the owner calls `pc`, this one included, when it is linked now.
+    pub(crate) fn pc_named(&self, pc: &str) -> Result<String, String> {
+        places::named(Some(self), pc).map(|place| place.at().unwrap_or_else(|| self.own.clone()))
+    }
+
+    /// The PC whose browser serves what belongs in no PC's: the one that runs the main session,
+    /// or while older PCs are linked, the one with the browser they share.
+    pub(crate) fn browser_home(&self) -> Option<String> {
+        self.keeper
+            .watch(OLD_BROWSER_JOB)
+            .and_then(|holder| holder.borrow().clone())
+            .or_else(|| self.main_pc())
     }
 
     fn other_main(&self) -> Option<String> {

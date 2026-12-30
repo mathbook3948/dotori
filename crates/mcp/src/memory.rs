@@ -44,8 +44,9 @@ impl Tool for MemorySearch {
          matches first. Facts the owner told you come first, and one with no subject is about \
          the owner: each shows its fact number, since when it is true, when it ended if a newer \
          fact replaced it, and the records it rests on. Then come the records of everything you \
-         have heard and said: each shows its record number, time, place, and who said it. Hits \
-         can hold the owner's private messages: pass them on only to the owner."
+         have heard and said: each shows its record number, time, place, and who said it, and \
+         of a long one only the parts that match, with … where the rest is left out. Hits can \
+         hold the owner's private messages: pass them on only to the owner."
     }
 
     fn input_schema(&self) -> Value {

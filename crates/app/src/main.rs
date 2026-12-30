@@ -67,7 +67,6 @@ mod launch;
 mod link;
 mod live;
 mod lock;
-mod logins;
 mod main_session;
 mod main_tools;
 mod memory_book;
@@ -109,6 +108,7 @@ mod settings_copies;
 #[cfg(feature = "window")]
 mod shell_name;
 mod silent_ends;
+mod site_browsers;
 mod site_icons;
 mod site_skills;
 mod skill_import;
