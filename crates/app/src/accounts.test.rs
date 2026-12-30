@@ -108,6 +108,16 @@ fn an_account_kept_over_http_is_told_apart_from_the_same_host_on_https() {
     let opened = logins(&accounts.vault, "www.coupang.com").expect("read");
 
     assert_eq!(plain(opened), vec![coupang()]);
+    assert!(
+        logins(&accounts.vault, "http://www.coupang.com")
+            .expect("read")
+            .is_empty(),
+        "a script sends a secret only over https"
+    );
+    assert_eq!(
+        hosts_named(&accounts.vault, "쿠팡").expect("read"),
+        ["www.coupang.com"]
+    );
     let mut shown: Vec<String> = sites(&accounts.vault)
         .expect("read")
         .iter()

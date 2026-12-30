@@ -161,22 +161,25 @@ fn kept_for(vault: &Vault, origin: &str) -> Result<Vec<(String, Account)>, Strin
         .collect())
 }
 
-/// The accounts kept for the site at `host`.
+/// The accounts kept for the site at `host` on HTTPS, the only way a script sends a secret.
 pub(crate) fn logins(vault: &Vault, host: &str) -> Result<Vec<Account>, String> {
+    let origin = format!("https://{host}");
     Ok(kept(vault)?
         .into_iter()
         .map(|(_, account)| account)
-        .filter(|account| self::host(&account.origin) == host)
+        .filter(|account| account.origin == origin)
         .collect())
 }
 
-/// The hosts of the linked sites the owner calls `label`.
+/// The hosts of the linked sites on HTTPS the owner calls `label`.
 pub(crate) fn hosts_named(vault: &Vault, label: &str) -> Result<Vec<String>, String> {
     let mut hosts: Vec<String> = Vec::new();
     for site in sites(vault)? {
-        let host = host(&site.origin);
-        if site.site == label && !hosts.contains(&host) {
-            hosts.push(host);
+        let Some(host) = site.origin.strip_prefix("https://") else {
+            continue;
+        };
+        if site.site == label && !hosts.iter().any(|held| held == host) {
+            hosts.push(host.to_owned());
         }
     }
     Ok(hosts)
@@ -394,7 +397,8 @@ fn told_sites(sites: &[Site]) -> Option<String> {
         .collect();
     Some(format!(
         "Sites the owner linked, by host, with the owner's name for each and the id of each \
-         account. A routine's check opens a site's login by its host.\n{}",
+         account. A routine's check opens a site's login by its host, but one at \
+         http:// only fill_login fills in.\n{}",
         lines.join("\n")
     ))
 }
