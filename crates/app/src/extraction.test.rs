@@ -790,6 +790,23 @@ async fn a_provider_that_goes_away_before_the_second_answer_leaves_the_batch_unr
 }
 
 #[test]
+fn a_fact_of_one_piece_of_work_is_kept_only_when_it_changes_a_known_one() {
+    let answer = json!({ "facts": [
+        { "text": "표 머리글은 회색이다", "scope": "task", "evidence": ["m1"] },
+        { "text": "표 열은 네 개다", "scope": "task", "evidence": ["m1"], "replaces": "f9" },
+        { "text": "답은 짧게 한다", "scope": "dotori", "evidence": ["m1"], "replaces": "f1" },
+        { "text": "시안 마감은 2026-01-15이다", "scope": "task", "evidence": ["m1"], "replaces": "f1" }
+    ]})
+    .to_string();
+
+    let found = decide(&answer, &batch_of_one(), &known(1), &[], &TimeZone::UTC).expect("read");
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].fact.text, "시안 마감은 2026-01-15이다");
+    assert!(found[0].replaces.is_some());
+}
+
+#[test]
 fn only_what_the_owner_stated_is_kept() {
     let answer = json!({ "facts": [
         { "text": "고양이를 키운다", "scope": "life", "evidence": ["m1"] },

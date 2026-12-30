@@ -48,6 +48,7 @@ use crate::confirm::DECISION;
 use crate::fact_style;
 use crate::fact_style::KEPT_SCOPE;
 use crate::fact_style::SCOPES;
+use crate::fact_style::TASK_SCOPE;
 use crate::fact_style::owner_unnamed;
 use crate::fact_style::reads_alone;
 use crate::fact_style::scope_meaning;
@@ -104,7 +105,7 @@ How to read
 - A message often states a fact in passing, inside a request or a question about something else, such as where the owner works or what they are getting ready for. A message that names several things of one kind states a fact about each.
 
 What to record
-- Lasting facts about the owner and the people, organizations, places, things and plans in their life: who someone is to them, birthdays, where they live and work, what they like or avoid, health, habits, plans, with a date or without one yet, and decisions they made.
+- Lasting facts about the owner and the people, organizations, places, things and plans in their life: who someone is to them, birthdays, where they live and work, what they like or avoid, health, habits, and plans in their life and at work, with a date or without one yet, such as a meeting, a deadline or a release.
 - Only what the owner stated or plainly confirmed. Asking whether something is so does not state it, and a list the owner asks about may not be all there is.
 - Never record what only dotori, a result or a web page said, even when the owner did not object.
 - Skip greetings, small talk, and moods and states that pass within days.
@@ -125,7 +126,7 @@ How to write
 - `said`: `stated` when the owner stated or plainly confirmed the fact, `asked` when they only asked or wondered about it, and `unsure` when they guessed or were not sure. Only `stated` facts are kept.
 - `evidence`: the ids of the owner's other messages that state the fact too. Give a fact once, in the entry of the message that states it most fully.
 - `valid_from`: the date the fact became or becomes true, as YYYY-MM-DD, when the owner said that date. Leave it out otherwise.
-- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict.
+- `replaces`: the id of the known fact the owner's words now change, such as an old address after a move or a count that is now another. Write the new fact in full. Replace only a fact the owner's words contradict, and always when they do, also when it is about work: memory would go on saying the old date or place.
 - `entities`: the people, organizations, places and things the facts name that are not in <known_entities>, each with an id such as n1, a kind and the name the owner uses. The owner's workplace, school or team is an organization even when the owner only says the company. When a known entity is the same one, even under another name, use its id instead.
 - `about`: the ids of the entities the fact is about, as the conversation means it, such as the trip a card is for. `mentions`: the ids of others it names.
 - When nothing is worth keeping, give every message an empty list."
@@ -859,7 +860,10 @@ impl Found {
         }
         for (message, items) in entered {
             for item in items {
-                if item.said.trim() != STATED || item.scope.trim() != KEPT_SCOPE {
+                let scope = item.scope.trim();
+                let kept = scope == KEPT_SCOPE
+                    || (scope == TASK_SCOPE && replaced(&item, shown.known).is_some());
+                if item.said.trim() != STATED || !kept {
                     continue;
                 }
                 let text = one_line(&item.text);
@@ -967,12 +971,7 @@ fn fact(
         }
     }
     let earliest = evidence.iter().map(|(_, at_ms)| *at_ms).min()?;
-    let replaces = item
-        .replaces
-        .as_deref()
-        .and_then(|handle| numbered(handle, 'f'))
-        .and_then(|index| shown.known.get(index))
-        .map(|fact| fact.id.clone());
+    let replaces = replaced(&item, shown.known).map(|fact| fact.id.clone());
     let about = named.all(&item.about, &[]);
     let mentions = named.all(&item.mentions, &about);
     Some(Extracted {
@@ -990,6 +989,10 @@ fn fact(
             style: fact_style::STYLE,
         },
     })
+}
+
+fn replaced<'a>(item: &Item, known: &'a [FoundFact]) -> Option<&'a FoundFact> {
+    known.get(numbered(item.replaces.as_deref()?, 'f')?)
 }
 
 fn numbered(handle: &str, letter: char) -> Option<usize> {

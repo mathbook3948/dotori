@@ -45,16 +45,21 @@ pub(crate) use reads_alone;
 
 /// The scope of a fact memory keeps, among [`SCOPES`].
 pub(crate) const KEPT_SCOPE: &str = "life";
-/// What a fact may be for. Extraction keeps only those of [`KEPT_SCOPE`], and tidying ends the
-/// others it finds among the facts extraction kept before.
-pub(crate) const SCOPES: [&str; 3] = [KEPT_SCOPE, "task", "dotori"];
+/// The scope of a fact that matters to one piece of work only.
+pub(crate) const TASK_SCOPE: &str = "task";
+/// What a fact may be for. Extraction keeps only those of [`KEPT_SCOPE`], and one of
+/// [`TASK_SCOPE`] that changes a known fact, which would go on saying what no longer holds.
+/// Tidying ends those of the other scopes it finds among the facts extraction kept before.
+pub(crate) const SCOPES: [&str; 3] = [KEPT_SCOPE, TASK_SCOPE, "dotori"];
 
 macro_rules! scope_meaning {
     () => {
-        "`life` for what still tells something about the owner or their life once the work talked \
-         about is over, and for plans in their life, for a day or with no day yet; `task` for what matters only to one \
-         piece of work, as it goes on or as its history, such as which mails to clear now, what \
-         was done, tried, fixed or decided against along the way, or a count from that day; \
+        "`life` for what still tells something about the owner, their life or their work once the \
+         request talked about is over, and for what is ahead in either, such as a trip, a meeting, \
+         a deadline, a visit or a release, for a day or with no day yet; `task` for what matters \
+         only to one piece of work, as it goes on or as its history, such as which mails to clear \
+         now, what to get done today, how one file, text or program is made, what was done, \
+         tried, fixed or decided along the way, or a count from that day; \
          `dotori` for how dotori should talk or work, such as its tone, what to call the owner, \
          or when and where to send a briefing, which instructions and routines keep"
     };
