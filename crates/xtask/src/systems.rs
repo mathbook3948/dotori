@@ -20,6 +20,28 @@ use std::process::Command;
 
 use serde_json::Value;
 
+/// What `cargo metadata --no-deps --format-version 1 --offline` tells about the workspace.
+pub fn workspace_metadata(workspace_root: &Path) -> Result<Value, Box<dyn Error>> {
+    let output = Command::new("cargo")
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--offline",
+        ])
+        .current_dir(workspace_root)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
 const PLATFORM_WORDS: [&str; 8] = [
     "target_os",
     "target_family",
@@ -362,27 +384,9 @@ impl WorkspaceGraph {
         Ok(graph)
     }
 
-    /// Loads the workspace graph by running `cargo metadata --no-deps --format-version 1 --offline`.
+    /// Loads the workspace graph with [`workspace_metadata`].
     pub fn load(workspace_root: &Path) -> Result<Self, Box<dyn Error>> {
-        let output = Command::new("cargo")
-            .args([
-                "metadata",
-                "--no-deps",
-                "--format-version",
-                "1",
-                "--offline",
-            ])
-            .current_dir(workspace_root)
-            .output()?;
-        if !output.status.success() {
-            return Err(format!(
-                "cargo metadata failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            )
-            .into());
-        }
-        let meta: Value = serde_json::from_slice(&output.stdout)?;
-        Ok(Self::from_metadata(&meta)?)
+        Ok(Self::from_metadata(&workspace_metadata(workspace_root)?)?)
     }
 
     /// Returns the workspace package owning `path`, if `path` lies inside a member directory.

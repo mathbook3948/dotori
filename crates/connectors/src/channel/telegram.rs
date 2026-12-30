@@ -31,10 +31,10 @@ use reqwest::header::CONTENT_TYPE;
 use reqwest::multipart::Form;
 use serde_json::Value;
 use serde_json::json;
-use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
+use super::ear::Ear;
 use crate::backoff::Backoff;
 use crate::channel::card;
 use crate::channel::card::OnlyOwner;
@@ -123,7 +123,7 @@ pub struct TelegramChannel {
     client: Client,
     owner_name: Mutex<Option<String>>,
     titles: Mutex<Kept<i64, String>>,
-    presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
+    presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
     link: watch::Sender<Link>,
@@ -161,7 +161,7 @@ impl TelegramChannel {
             client,
             owner_name: Mutex::new(None),
             titles: Mutex::new(Kept::new(TITLE_FRESH)),
-            presses: Mutex::new(None),
+            presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
             link: watch::Sender::new(Link::Starting),
@@ -533,16 +533,14 @@ impl TelegramChannel {
         let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
-        if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
-            let _ = presses.send(Press {
-                tag,
-                button,
-                posted: Posted {
-                    room: clicked.chat.to_string(),
-                    message: clicked.message.to_string(),
-                },
-            });
-        }
+        self.presses.tell(Press {
+            tag,
+            button,
+            posted: Posted {
+                room: clicked.chat.to_string(),
+                message: clicked.message.to_string(),
+            },
+        });
     }
 
     async fn audience(&self, chat: i64) -> Audience {

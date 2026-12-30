@@ -155,9 +155,6 @@ impl Harness {
         self.model_answers(vec![Action::Delegate(SubSessionSpec {
             title: String::from("booking"),
             brief: String::from("book a table for two"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         })]);
         self.effects
@@ -1067,9 +1064,6 @@ fn a_failed_model_call_after_a_sub_session_returned_has_no_room() {
     h.model_answers(vec![Action::Delegate(SubSessionSpec {
         title: String::from("booking"),
         brief: String::from("book a table for two"),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     })]);
     let sub_session = h
@@ -1942,9 +1936,6 @@ fn sub_session_outcome_joins_the_next_call() {
     h.model_answers(vec![Action::Delegate(SubSessionSpec {
         title: String::from("booking"),
         brief: String::from("book a table for two"),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     })]);
     let sub_session = h
@@ -2111,9 +2102,6 @@ fn a_tool_call_after_a_sub_session_returned_has_no_room() {
     h.model_answers(vec![Action::Delegate(SubSessionSpec {
         title: String::from("booking"),
         brief: String::from("book a table for two"),
-        folder: None,
-        provider: None,
-        pc: None,
         ..SubSessionSpec::default()
     })]);
     let sub_session = h

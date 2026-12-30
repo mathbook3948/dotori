@@ -19,8 +19,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
-use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -33,6 +31,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -118,10 +117,6 @@ enum Decided {
     Block,
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Judge {
     /// Judges with `model`. Calls work in `work` unless they say otherwise, and read only what
     /// `reach` lets them.
@@ -145,12 +140,12 @@ impl Judge {
 
     /// The assistant is asked what to do with `conversation` in `topic`.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
-        held(&self.history).insert(topic.map(str::to_owned), History::of(conversation));
+        locked(&self.history).insert(topic.map(str::to_owned), History::of(conversation));
     }
 
     /// The assistant decided on `actions` in `topic`, none of which ran yet.
     pub(crate) fn acts(&self, topic: Option<&str>, actions: &[Action]) {
-        held(&self.history)
+        locked(&self.history)
             .entry(topic.map(str::to_owned))
             .or_default()
             .acts(actions);
@@ -158,7 +153,7 @@ impl Judge {
 
     /// The owner allowed a call in `topic` this judge had not let run.
     pub(crate) fn owner_allowed(&self, topic: Option<&str>) {
-        if let Some(stops) = held(&self.stops).get_mut(&topic.map(str::to_owned)) {
+        if let Some(stops) = locked(&self.stops).get_mut(&topic.map(str::to_owned)) {
             stops.in_a_row = 0;
         }
     }
@@ -179,7 +174,7 @@ impl Judge {
                 verdict: Decided::Allow,
                 ..
             }) => {
-                if let Some(stops) = held(&self.stops).get_mut(&topic) {
+                if let Some(stops) = locked(&self.stops).get_mut(&topic) {
                     stops.in_a_row = 0;
                 }
                 Verdict::Runs
@@ -304,7 +299,7 @@ impl Judge {
     }
 
     fn stopped(&self, topic: Option<String>, why: String) -> Verdict {
-        let mut all_stops = held(&self.stops);
+        let mut all_stops = locked(&self.stops);
         let stops = all_stops.entry(topic).or_default();
         stops.in_a_row += 1;
         stops.in_all += 1;
@@ -372,7 +367,7 @@ impl Judge {
         if let Some(instructions) = self.instructions.context(topic.as_deref()) {
             lines.push(json!({ "owner_instructions": instructions }));
         }
-        let histories = held(&self.history);
+        let histories = locked(&self.history);
         if let Some(passed) = passed(&histories, topic) {
             lines.push(json!({ "passed_from": passed }));
         }

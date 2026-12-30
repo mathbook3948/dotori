@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use dotori_connectors::versioned;
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
@@ -150,10 +151,7 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn call_lock(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut locks = self
-            .call_locks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut locks = locked(&self.call_locks);
         Arc::clone(
             locks
                 .entry(name.to_owned())
@@ -162,10 +160,7 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn set_error(&self, name: &str, error: Option<String>) {
-        let mut errors = self
-            .errors
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut errors = locked(&self.errors);
         match error {
             Some(error) => {
                 errors.insert(name.to_owned(), error);
@@ -177,18 +172,11 @@ impl ScriptConnectors {
     }
 
     pub(crate) fn last_error(&self, name: &str) -> Option<String> {
-        self.errors
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(name)
-            .cloned()
+        locked(&self.errors).get(name).cloned()
     }
 
     fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let mut held = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = locked(&self.connection);
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
         }

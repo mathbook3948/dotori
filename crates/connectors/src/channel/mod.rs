@@ -1,6 +1,7 @@
 pub mod app;
 pub mod card;
 pub mod discord;
+mod ear;
 pub mod files;
 pub mod link;
 mod mention;

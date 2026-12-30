@@ -7,8 +7,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
-use std::sync::PoisonError;
 
+use dotori_core::lock::locked;
 use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 use dotori_link::window::SettingsRow;
@@ -141,7 +141,7 @@ impl Pages {
     }
 
     fn typed(&self) -> MutexGuard<'_, Typed> {
-        self.typed.lock().unwrap_or_else(PoisonError::into_inner)
+        locked(&self.typed)
     }
 
     /// Sets the row `row` of `part` to `value`, then the part, with a note when that did not

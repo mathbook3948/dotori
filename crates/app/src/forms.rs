@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Filled;
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
@@ -122,10 +123,7 @@ impl Forms {
     /// Whether the conversation `topic` may show a card for `asked`: not while the same card
     /// still waits there, as a card waits for as long as the owner needs.
     pub(crate) fn opens(&self, topic: &Option<String>, asked: &Asked) -> bool {
-        let mut open = self
-            .open
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut open = locked(&self.open);
         let new = !open.iter().any(|(at, one)| at == topic && one == asked);
         if new {
             open.push((topic.clone(), asked.clone()));
@@ -135,42 +133,25 @@ impl Forms {
 
     /// Lets the same card as `asked` be shown in `topic` again.
     pub(crate) fn ended(&self, topic: &Option<String>, asked: &Asked) {
-        self.open
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|(at, one)| at != topic || one != asked);
+        locked(&self.open).retain(|(at, one)| at != topic || one != asked);
     }
 
     /// Whether a form card still waits for the owner.
     pub(crate) fn waits(&self) -> bool {
-        !self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty()
+        !locked(&self.waiting).is_empty()
     }
 
     /// Stops waiting for every form card, as the main session ends here. The windows go on showing
     /// them, for the next main session to take up.
     pub(crate) fn let_go(&self) {
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
-        self.shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+        locked(&self.waiting).clear();
+        locked(&self.shown).clear();
     }
 
     /// Takes what the owner typed on the card `id`. A card answered already is passed over, and
     /// one that waits no more, as one from before dotori kept its cards, closes as lapsed.
     pub(crate) fn fill(&self, (id, typed): Filled) {
-        let waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        let waiting = locked(&self.waiting).remove(&id);
         if let Some(waiting) = waiting {
             let _ = waiting.send(typed);
             return;
@@ -186,10 +167,7 @@ impl Forms {
 
     /// Whether the main session here has shown the card `id`.
     pub(crate) fn knows(&self, id: u64) -> bool {
-        self.shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&id)
+        locked(&self.shown).contains(&id)
     }
 
     /// Shows the card the model asked for as the card `id`, and says what came of it once the
@@ -286,14 +264,8 @@ impl Forms {
     /// Shows `form` as the card `id` and waits for the owner's answer.
     pub(crate) async fn ask(&self, id: u64, form: &Form) -> Answer {
         let (typed, answer) = oneshot::channel();
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, typed);
-        self.shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id);
+        locked(&self.waiting).insert(id, typed);
+        locked(&self.shown).insert(id);
         let still = match self.hand.get() {
             Some(hand) => Some(hand.lock().await),
             None => None,
@@ -309,10 +281,7 @@ impl Forms {
         }
         drop(still);
         let typed = answer.await;
-        self.waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        locked(&self.waiting).remove(&id);
         match typed {
             Ok(Some(values)) => Answer::Filled(values),
             Ok(None) => Answer::Later,

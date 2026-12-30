@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::lock::locked;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -54,10 +55,7 @@ pub(super) struct Pending {
 
 impl Pending {
     pub(super) fn put(&self, asked: Asked) -> String {
-        let mut next = self
-            .next
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut next = locked(&self.next);
         *next += 1;
         let id = format!("q{next}");
         self.keep(id.clone(), asked);
@@ -69,20 +67,14 @@ impl Pending {
     }
 
     pub(super) fn take(&self, id: &str) -> Option<Asked> {
-        let mut waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut waiting = locked(&self.waiting);
         waiting.retain(|(_, asked)| asked.at.elapsed() < KEPT_FOR);
         let at = waiting.iter().position(|(kept, _)| kept == id)?;
         Some(waiting.remove(at).1)
     }
 
     fn keep(&self, id: String, asked: Asked) {
-        let mut waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut waiting = locked(&self.waiting);
         waiting.retain(|(_, asked)| asked.at.elapsed() < KEPT_FOR);
         if waiting.len() >= KEPT {
             waiting.remove(0);

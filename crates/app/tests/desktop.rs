@@ -220,11 +220,11 @@ mod native {
     use std::process::Command;
     use std::sync::Mutex;
     use std::sync::MutexGuard;
-    use std::sync::PoisonError;
     use std::time::Duration;
     use std::time::Instant;
 
     use dotori_connectors::desktop::Helper;
+    use dotori_core::lock::locked;
     use dotori_desktop::Action;
     use dotori_desktop::Answer;
     use dotori_desktop::Budget;
@@ -255,7 +255,7 @@ mod native {
     }
 
     fn fixture(title: &str, args: &[&str]) -> Fixture {
-        let screen = SCREEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let screen = locked(&SCREEN);
         Fixture {
             _app: WindowApp(started(title, args)),
             _screen: screen,

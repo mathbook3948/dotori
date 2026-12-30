@@ -456,15 +456,13 @@ impl DiscordChannel {
         let Some((tag, button)) = card::pressed(&clicked.value) else {
             return;
         };
-        if let Some(presses) = self.presses.lock().expect("unpoisoned").as_ref() {
-            let _ = presses.send(Press {
-                tag,
-                button,
-                posted: Posted {
-                    room: clicked.channel,
-                    message: clicked.message,
-                },
-            });
-        }
+        self.presses.tell(Press {
+            tag,
+            button,
+            posted: Posted {
+                room: clicked.channel,
+                message: clicked.message,
+            },
+        });
     }
 }

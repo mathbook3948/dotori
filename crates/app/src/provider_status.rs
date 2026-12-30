@@ -14,12 +14,12 @@ use std::process::Output;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::PoisonError;
 use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
 
 use dotori_connectors::agent::CodingAgent;
+use dotori_core::lock::locked;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -387,10 +387,7 @@ pub(crate) struct Login {
 
 impl Login {
     pub(crate) fn seen(&self) -> Seen {
-        self.seen
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        locked(&self.seen).clone()
     }
 
     /// Gives the agent the code the owner read from the browser.
@@ -524,9 +521,7 @@ pub(crate) fn start(
                     break;
                 }
                 let text = String::from_utf8_lossy(&line);
-                seen.lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .follow(text.trim_end_matches('\n'), agent);
+                locked(&seen).follow(text.trim_end_matches('\n'), agent);
             }
         });
     }

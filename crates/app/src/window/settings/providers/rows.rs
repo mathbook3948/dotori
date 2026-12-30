@@ -35,6 +35,8 @@ use super::super::SettingsView;
 use super::super::fields::field_ringed;
 use super::super::fields::text_button;
 use super::super::picker;
+use super::super::picker::RUNNER_MODEL_PICKER;
+use super::super::picker::Sits;
 use super::ProviderForm;
 use super::provider_key;
 
@@ -356,7 +358,7 @@ impl SettingsView {
             .child(form::row(
                 theme,
                 words.model,
-                self.runner_model_picker(theme, window, cx),
+                self.picker(theme, window, cx, RUNNER_MODEL_PICKER, Sits::Settings),
                 [],
             ));
         if form.kind.has_accounts() {

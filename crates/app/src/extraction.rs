@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -19,6 +18,7 @@ use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::ModelError;
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::record::Marked;
 use dotori_core::record::Record;
 use dotori_core::record::RecordError;
@@ -397,7 +397,7 @@ impl Extraction {
         let Some(first) = unread.first().map(|record| record.id.clone()) else {
             return Ok(false);
         };
-        let narrowed = held(&self.narrowed)
+        let narrowed = locked(&self.narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         let batch = Batch::of(&unread, narrowed.as_ref().map_or(usize::MAX, |it| it.most));
@@ -412,7 +412,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(batch.read.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *held(&self.narrowed) = Some(Narrowed {
+                    *locked(&self.narrowed) = Some(Narrowed {
                         first,
                         most: (batch.read.len() / 2).max(1),
                         failed_alone,
@@ -424,7 +424,7 @@ impl Extraction {
             }
         };
         self.memory.keep_extracted(batch.read, found).await?;
-        *held(&self.narrowed) = None;
+        *locked(&self.narrowed) = None;
         Ok(true)
     }
 
@@ -1022,10 +1022,18 @@ fn new_entity(entity: &Value) -> Option<(String, EntityName)> {
     fits.then_some((id, EntityName { kind, name }))
 }
 
-fn held<T>(narrowed: &Mutex<T>) -> MutexGuard<'_, T> {
-    narrowed
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+fn facts_input(waiting: &[FoundFact]) -> String {
+    let mut input = String::from("<facts>\n");
+    for (n, fact) in waiting.iter().enumerate() {
+        input.push_str(&format!(
+            "<fact id=\"f{}\" about=\"{}\">{}</fact>\n",
+            n + 1,
+            escape(&fact.about.join(", ")),
+            escape(&one_line(&fact.text))
+        ));
+    }
+    input.push_str("</facts>");
+    input
 }
 
 fn day(at_ms: i64, zone: &TimeZone) -> String {

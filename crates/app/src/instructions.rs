@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use dotori_core::lock::locked;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -309,10 +310,7 @@ impl Attach {
 
     fn everywhere(&self) -> Option<String> {
         let changes = settings::changes(&self.settings);
-        let mut shown = self
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut shown = locked(&self.shown);
         if let Some((seen, context)) = shown.as_ref()
             && changes == Some(*seen)
         {

@@ -135,7 +135,7 @@ fn shown_line(theme: &Theme, picker: &Picker) -> AnyElement {
 }
 
 impl SettingsView {
-    pub(super) fn picker(
+    pub(super) fn drawn_picker(
         &self,
         theme: &Theme,
         window: &Window,
