@@ -404,9 +404,10 @@ impl ChatView {
                 title,
                 brief,
                 ended,
+                ran,
                 ..
             } => (
-                self.job_card(theme, (id, title, brief, *ended), &pen, cx)
+                self.job_card(theme, (id, title, brief, *ended, ran.as_ref()), &pen, cx)
                     .into_element(),
                 None,
             ),

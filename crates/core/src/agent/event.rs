@@ -15,8 +15,7 @@ use crate::llm::ModelError;
 use crate::llm::ModelReply;
 use crate::message::Incoming;
 use crate::message::Place;
-use crate::sub_session::ResultFiles;
-use crate::sub_session::SubSessionOutcome;
+use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCallId;
 use crate::tool::ToolError;
@@ -82,9 +81,7 @@ pub(crate) enum Event {
     },
     SubSessionDone {
         sub_session: SubSessionId,
-        outcome: SubSessionOutcome,
-        session: Option<String>,
-        files: ResultFiles,
+        reply: SubSessionReply,
     },
     /// `before_card` says that the words went ahead of a card for the owner.
     DeliveryDone {
@@ -102,9 +99,7 @@ pub(crate) enum Event {
     },
     SubSessionReturned {
         spec: SubSessionSpec,
-        outcome: SubSessionOutcome,
-        session: Option<String>,
-        files: ResultFiles,
+        reply: SubSessionReply,
         record: bool,
         ack: u64,
     },

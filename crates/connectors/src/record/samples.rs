@@ -26,6 +26,7 @@ use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::message::Speaker;
 use dotori_core::record::Record;
+use dotori_core::sub_session::Ran;
 use dotori_core::sub_session::ResultFile;
 use dotori_core::sub_session::ResultFiles;
 use dotori_core::sub_session::SubSessionOutcome;
@@ -216,18 +217,26 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                     reason: String::from("a job gives back at most 1 GB of files"),
                 }],
             },
+            ran: Some(Ran {
+                pc: String::from("work"),
+                agent: String::from("claude-code"),
+                provider: String::from("Claude Code"),
+                model: Some(String::from("sonnet")),
+            }),
         },
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Failed(String::from("broke")),
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         },
         Entry::SubSessionReturned {
             spec: spec(),
             outcome: SubSessionOutcome::Stopped(String::from("stopped")),
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         },
         Entry::Refused(Action::Say {
             thread: ThreadRef::new(9),

@@ -1179,6 +1179,7 @@ fn a_summary_input_writes_each_entry_as_plain_text_and_leaves_the_trace_out() {
             outcome: SubSessionOutcome::Finished(String::from("All good.")),
             session: None,
             files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
         },
         summarized("move it to 3pm & tell Mina", "old"),
     ];
@@ -1245,6 +1246,7 @@ fn a_summary_input_clips_what_tools_and_sub_sessions_returned() {
             outcome: SubSessionOutcome::Failed(long.clone()),
             session: None,
             files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
         },
     ];
 
@@ -1714,6 +1716,7 @@ fn delegate_returns_its_job_id_and_a_stopped_job_marks_status_stopped() {
             outcome: SubSessionOutcome::Stopped(String::from("Stopped on request.")),
             session: None,
             files: dotori_core::sub_session::ResultFiles::default(),
+            ran: None,
         },
     ];
 
@@ -1779,6 +1782,7 @@ fn files_a_sub_session_left_are_named_by_where_this_pc_keeps_them() {
                 reason: String::from("too large"),
             }],
         },
+        ran: None,
     };
 
     let shown = notes::note(&entry, &TimeZone::UTC);

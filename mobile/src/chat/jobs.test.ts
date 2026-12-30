@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Job, JobNow } from "../link/link";
 import { words } from "../words";
-import { clock, going, stepsHead, timeline } from "./jobs";
+import { agentOf, clock, going, ranOf, stepsHead, timeline } from "./jobs";
 
 const JOB: Job = {
+  ran: null,
   id: "j1",
   title: "Weekly weather",
   brief: "",
@@ -12,6 +13,7 @@ const JOB: Job = {
 };
 
 const NOW: JobNow = {
+  ran: null,
   id: "j1",
   started: 1000,
   steps: [
@@ -106,4 +108,19 @@ test("the steps run from handing to the end, and steps left out show as a gap", 
   });
   expect(stepsHead(NOW)).toContain("6");
   expect(stepsHead(undefined)).toBe(words.jobSteps);
+});
+
+test("a job shows what runs it now, or what its card came with", () => {
+  const kept = { pc: "work", agent: "codex", provider: "Codex", model: null };
+  const live = {
+    pc: "home",
+    agent: "claude-code",
+    provider: "Claude Code",
+    model: "sonnet",
+  };
+  expect(ranOf(JOB, undefined)).toBeNull();
+  expect(ranOf({ ...JOB, ran: kept }, NOW)).toEqual(kept);
+  expect(ranOf({ ...JOB, ran: kept }, { ...NOW, ran: live })).toEqual(live);
+  expect(agentOf(kept)).toBe("Codex");
+  expect(agentOf(live)).toBe("Claude Code (sonnet)");
 });

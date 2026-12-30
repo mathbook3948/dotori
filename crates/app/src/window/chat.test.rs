@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use dotori_core::llm::Failure;
 use dotori_link::quote::SpeakerForm;
 use dotori_link::window::JobEnd;
+use dotori_link::window::JobRan;
 use dotori_link::window::Spot;
 use gpui::Modifiers;
 use gpui::MouseButton;
@@ -1027,6 +1028,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             brief: String::from("running"),
             at: 1,
             ended: None,
+            ran: None,
         }),
         Update::Event(ToWindow::Ask {
             id: 32,
@@ -1055,6 +1057,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
                 finished: true,
                 stopped: false,
             }),
+            ran: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -6021,6 +6024,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
             brief: String::from("토요일 날씨"),
             at: 110,
             ended: None,
+            ran: None,
         }))
         .expect("sent");
     wired
@@ -6036,6 +6040,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                     finished: true,
                     stopped: false,
                 }),
+                ran: None,
             },
         }))
         .expect("sent");
@@ -6056,6 +6061,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
             brief: String::from("일요일도 같이"),
             at: 260,
             ended: None,
+            ran: None,
         }))
         .expect("sent");
     cx.run_until_parked();
@@ -6094,6 +6100,7 @@ async fn resuming_a_job_reuses_its_card_in_place_and_drops_the_old_end(cx: &mut 
                 steps: Vec::new(),
                 count: 0,
                 ended: None,
+                ran: None,
             },
         }))
         .expect("sent");
@@ -6122,6 +6129,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
             brief: String::from("토요일 날씨"),
             at: 100,
             ended: None,
+            ran: None,
         }))
         .expect("sent");
     wired
@@ -6133,6 +6141,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
                 steps: Vec::new(),
                 count: 0,
                 ended: None,
+                ran: None,
             },
         }))
         .expect("sent");
@@ -6206,6 +6215,7 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
                     finished: false,
                     stopped: true,
                 }),
+                ran: None,
             },
         }))
         .expect("sent");
@@ -6223,6 +6233,51 @@ async fn clicking_stop_on_a_running_job_card_sends_stop_job_and_updates_when_sto
 }
 
 #[gpui::test]
+async fn a_job_card_shows_the_pc_beside_its_title_without_growing(cx: &mut TestAppContext) {
+    let (_view, cx, wired) = open(cx);
+    let title = "이번 주 날씨를 도시마다 찾아서 날짜별로 정리하고 표로 만들기";
+    let job = |ran| {
+        Update::Event(ToWindow::Job {
+            id: String::from("job-1"),
+            title: String::from(title),
+            brief: String::from("토요일 날씨"),
+            at: 100,
+            ended: None,
+            ran,
+        })
+    };
+    let redraw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    wired.updates.send(Update::Connected).expect("sent");
+    wired.updates.send(job(None)).expect("sent");
+    wired
+        .updates
+        .send(Update::Event(ToWindow::Live { at: 0 }))
+        .expect("sent");
+    redraw(cx);
+    assert!(cx.debug_bounds("job-pc-job-1").is_none());
+    let before = cx.debug_bounds("job-card-job-1").expect("drawn");
+
+    wired
+        .updates
+        .send(job(Some(JobRan {
+            pc: "아주 긴 이름을 가진 거실 컴퓨터 ".repeat(6),
+            agent: String::from("codex"),
+            provider: String::from("Codex"),
+            model: None,
+        })))
+        .expect("sent");
+    redraw(cx);
+    let after = cx.debug_bounds("job-card-job-1").expect("drawn");
+    let pc = cx.debug_bounds("job-pc-job-1").expect("the PC is named");
+    assert_eq!(after.size, before.size);
+    assert!(pc.right() < after.right(), "a long name stays in the card");
+}
+
+#[gpui::test]
 async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestAppContext) {
     let (view, cx, mut wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");
@@ -6234,6 +6289,7 @@ async fn clicking_stop_while_disconnected_does_not_queue_stop_job(cx: &mut TestA
             brief: String::from("토요일 날씨"),
             at: 100,
             ended: None,
+            ran: None,
         }))
         .expect("sent");
     wired

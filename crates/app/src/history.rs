@@ -26,6 +26,7 @@ use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_link::quote::QuoteForm;
+use dotori_link::window::JobRan;
 use dotori_link::window::ToWindow;
 use dotori_memory::Memory;
 
@@ -163,11 +164,19 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                     .or_insert_with(|| message.address.clone());
                 lines.push(Some(heard(message, at)));
             }
-            Entry::SubSessionReturned { spec, outcome, .. } => {
+            Entry::SubSessionReturned {
+                spec, outcome, ran, ..
+            } => {
                 if let Some(n) = handed.iter().position(|(handed, _)| *handed == spec) {
                     let (_, line) = handed.remove(n);
-                    if let Some(ToWindow::Job { ended, .. }) = &mut lines[line] {
+                    if let Some(ToWindow::Job {
+                        ended, ran: shown, ..
+                    }) = &mut lines[line]
+                    {
                         *ended = Some(delegated::end(at, outcome));
+                        if let Some(ran) = ran {
+                            *shown = Some(JobRan::of(ran));
+                        }
                     }
                 }
             }
@@ -214,6 +223,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                             brief: spec.brief.clone(),
                             at,
                             ended: None,
+                            ran: None,
                         }));
                         continue;
                     }

@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 
 use dotori_core::conversation::Action;
 use dotori_core::message::Role;
+use dotori_core::sub_session::Ran;
 
 use super::*;
 use crate::fleet::Listed;
@@ -79,11 +80,20 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
         }],
         missed: Vec::new(),
     };
+    let ran = Ran {
+        pc: String::from("work"),
+        agent: String::from("claude-code"),
+        provider: String::from("Claude Code"),
+        model: Some(String::from("sonnet")),
+    };
     let sent = message(
         &resumed,
-        &SubSessionOutcome::Failed(String::from("no disk")),
-        Some("sess-2"),
-        &files,
+        &SubSessionReply {
+            outcome: SubSessionOutcome::Failed(String::from("no disk")),
+            session: Some(String::from("sess-2")),
+            files: files.clone(),
+            ran: Some(ran.clone()),
+        },
     );
 
     let (
@@ -92,6 +102,7 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
             outcome: heard_outcome,
             session: heard_session,
             files: heard_files,
+            ran: heard_ran,
         },
     ) = heard(&sent).expect("a result");
 
@@ -99,6 +110,7 @@ fn a_result_reads_back_the_same_on_the_other_pc() {
     assert!(matches!(heard_outcome, SubSessionOutcome::Failed(text) if text == "no disk"));
     assert_eq!(heard_session.as_deref(), Some("sess-2"));
     assert_eq!(heard_files, files);
+    assert_eq!(heard_ran, Some(ran));
     assert!(heard(&json!({ "kind": "linked" })).is_none());
 }
 
@@ -616,6 +628,7 @@ mod linked {
                     outcome: SubSessionOutcome::Finished(format!("{} on {}", spec.title, self.0)),
                     session: Some(format!("sess-{}", self.0)),
                     files: ResultFiles::default(),
+                    ran: None,
                 }
             })
         }
@@ -1119,6 +1132,7 @@ mod linked {
             outcome: done.clone(),
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         };
         let asking = Arc::new(Asking::new(
             crate::settings::Asked::default(),

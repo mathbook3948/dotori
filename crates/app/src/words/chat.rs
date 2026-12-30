@@ -386,6 +386,7 @@ pub(crate) struct Chat {
     /// The heads of all a job's steps, with how many there were, and of the brief it was handed.
     pub(crate) job_steps: &'static str,
     pub(crate) job_count: fn(u32) -> String,
+    pub(crate) job_agent: &'static str,
     pub(crate) job_brief: &'static str,
 }
 
@@ -763,6 +764,7 @@ pub(crate) const KOREAN: Chat = Chat {
     job_stop: "중지",
     job_steps: "과정",
     job_count: |count| format!("{count}단계"),
+    job_agent: "에이전트",
     job_brief: "프롬프트",
 };
 
@@ -1156,5 +1158,6 @@ pub(crate) const ENGLISH: Chat = Chat {
             format!("{count} steps")
         }
     },
+    job_agent: "Agent",
     job_brief: "Prompt",
 };

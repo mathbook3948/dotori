@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use gpui::AssetSource;
 use gpui::SharedString;
 
+use crate::settings::RunnerKind;
 use crate::window::figure;
 
 /// The windows' own images: the logo in a light and a dark look. GPUI loads an image named this
@@ -80,6 +81,18 @@ impl AssetSource for Assets {
             SharedString::new_static(MORE_ICON),
             SharedString::new_static(DOTS_ICON),
         ])
+    }
+}
+
+/// The mark of the coding agent a provider runs.
+pub(crate) fn agent_icon(kind: RunnerKind) -> &'static str {
+    match kind {
+        RunnerKind::ClaudeCode => CLAUDE_ICON,
+        RunnerKind::Codex => CODEX_ICON,
+        RunnerKind::OpenCode => OPENCODE_ICON,
+        RunnerKind::Pi => PI_ICON,
+        RunnerKind::Gemini => GEMINI_ICON,
+        RunnerKind::Antigravity => ANTIGRAVITY_ICON,
     }
 }
 

@@ -1875,7 +1875,7 @@ test("a phone asks for a settings part and sets one of its rows", () => {
 test("a handed job reads as its card, and how it goes as its news", () => {
   expect(
     heardEvent(
-      '{"kind":"job","id":"j1","title":"Weekly weather","brief":" List the week by day. ","at":5}',
+      '{"kind":"job","id":"j1","title":"Weekly weather","brief":" List the week by day. ","at":5,"ran":{"pc":"work","agent":"codex","provider":"Codex"}}',
       "1",
       read,
     ),
@@ -1887,11 +1887,12 @@ test("a handed job reads as its card, and how it goes as its news", () => {
       brief: "List the week by day.",
       at: 5,
       ended: null,
+      ran: { pc: "work", agent: "codex", provider: "Codex", model: null },
     },
   });
   expect(
     heardEvent(
-      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[{"at":20,"said":"Searched"},{"at":30,"said":"Wrote notes.md"}],"count":5,"ended":{"at":40,"finished":true}}}',
+      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[{"at":20,"said":"Searched"},{"at":30,"said":"Wrote notes.md"}],"count":5,"ended":{"at":40,"finished":true},"ran":{"pc":"work","agent":"claude-code","provider":"Claude Code","model":"sonnet"}}}',
       "2",
       read,
     ),
@@ -1906,11 +1907,17 @@ test("a handed job reads as its card, and how it goes as its news", () => {
       ],
       count: 5,
       ended: { at: 40, finished: true, stopped: false },
+      ran: {
+        pc: "work",
+        agent: "claude-code",
+        provider: "Claude Code",
+        model: "sonnet",
+      },
     },
   });
   expect(
     heardEvent(
-      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[],"count":0,"ended":{"at":45,"finished":false,"stopped":true}}}',
+      '{"kind":"job_now","now":{"id":"j1","started":10,"steps":[],"count":0,"ended":{"at":45,"finished":false,"stopped":true},"ran":{"pc":"work"}}}',
       "5",
       read,
     ),
@@ -1922,6 +1929,7 @@ test("a handed job reads as its card, and how it goes as its news", () => {
       steps: [],
       count: 0,
       ended: { at: 45, finished: false, stopped: true },
+      ran: null,
     },
   });
   expect(JSON.parse(stopJobLine("j1"))).toEqual({

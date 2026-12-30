@@ -21,6 +21,7 @@ import {
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
   SAMPLE_JOB_BRIEF,
+  SAMPLE_JOB_RAN,
   SAMPLE_JOB_ASK,
   SAMPLE_JOB_BACK,
   SAMPLE_JOB_TOLD,
@@ -865,10 +866,14 @@ test("a handed job shows how it goes, and its sheet shows the steps and the brie
     .waitFor();
   expect(await read(page.getByTestId("job-said"))).toMatch(/\(0:0\d\)$/);
   await card.click();
+  expect(await read(card.getByTestId("job-pc"))).toContain(SAMPLE_JOB_RAN.pc);
   const sheet = page.getByTestId("job-sheet");
   await sheet.waitFor();
   expect(await read(page.getByTestId("job-brief"))).toContain(SAMPLE_JOB_BRIEF);
   expect(await read(sheet)).toContain(ko.jobHanded);
+  expect(await read(page.getByTestId("job-agent"))).toContain(
+    `${SAMPLE_JOB_RAN.provider} (${SAMPLE_JOB_RAN.model})`,
+  );
   expect(
     await page.getByTestId("job-sheet-list").getByTestId("job-close").count(),
   ).toBe(0);

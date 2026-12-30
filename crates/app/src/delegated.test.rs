@@ -113,13 +113,43 @@ async fn a_job_another_pc_ran_ends_here_when_its_outcome_comes_back() {
         ..JobNow::default()
     });
     let lost = SubSessionOutcome::Failed(String::from("the other PC is not linked now"));
-    delegated.settled(&job, &lost);
+    delegated.settled(&job, &lost.into());
     let now = app.jobs_now();
     assert_eq!(now[0].count, 3);
     assert_eq!(now[0].started, 5);
     assert!(!now[0].ended.expect("ended").finished);
-    delegated.settled(&job, &SubSessionOutcome::Finished(String::from("ok")));
+    delegated.settled(
+        &job,
+        &SubSessionOutcome::Finished(String::from("ok")).into(),
+    );
     assert!(!app.jobs_now()[0].ended.expect("ended").finished);
+}
+
+#[tokio::test]
+async fn a_job_tells_where_it_runs_and_what_runs_it() {
+    let (delegated, app) = served();
+    let ran = Ran {
+        pc: String::from("work"),
+        agent: String::from("codex"),
+        provider: String::from("Codex"),
+        model: None,
+    };
+    let here = spec("job-here");
+    delegated.started(&here);
+    delegated.taken(&here, &ran);
+    assert_eq!(app.jobs_now()[0].ran, Some(JobRan::of(&ran)));
+    delegated.settled(&here, &SubSessionOutcome::Stopped(String::new()).into());
+    assert_eq!(app.jobs_now()[0].ran, Some(JobRan::of(&ran)));
+
+    let (delegated, app) = served();
+    delegated.settled(
+        &spec("job-there"),
+        &SubSessionReply {
+            ran: Some(ran.clone()),
+            ..SubSessionOutcome::Finished(String::from("ok")).into()
+        },
+    );
+    assert_eq!(app.jobs_now()[0].ran, Some(JobRan::of(&ran)));
 }
 
 #[tokio::test]
@@ -127,7 +157,7 @@ async fn a_job_never_heard_from_still_ends() {
     let (delegated, app) = served();
     delegated.settled(
         &spec("job-quiet"),
-        &SubSessionOutcome::Finished(String::from("ok")),
+        &SubSessionOutcome::Finished(String::from("ok")).into(),
     );
     assert!(app.jobs_now()[0].ended.expect("ended").finished);
 }

@@ -76,6 +76,7 @@ fn returned() -> Entry {
         outcome: SubSessionOutcome::Finished(String::from("result")),
         session: None,
         files: ResultFiles::default(),
+        ran: None,
     }
 }
 

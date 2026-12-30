@@ -142,6 +142,7 @@ fn words_beside_a_job_handed_off_are_not_its_answer() {
             outcome: SubSessionOutcome::Finished(String::from("결과")),
             session: None,
             files: ResultFiles::default(),
+            ran: None,
         },
         acted(vec![]),
     ];

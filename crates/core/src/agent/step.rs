@@ -84,12 +84,9 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             result,
             asked_owner,
         } => on_tool_done(state, run, result, asked_owner),
-        Event::SubSessionDone {
-            sub_session,
-            outcome,
-            session,
-            files,
-        } => on_sub_session_done(state, sub_session, outcome, session, files),
+        Event::SubSessionDone { sub_session, reply } => {
+            on_sub_session_done(state, sub_session, reply)
+        }
         Event::DeliveryDone {
             topic,
             thread,
@@ -113,12 +110,10 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
         Event::ChannelEnded { channel, result } => on_channel_ended(state, channel, result),
         Event::SubSessionReturned {
             spec,
-            outcome,
-            session,
-            files,
+            reply,
             record,
             ack,
-        } => on_returned(state, spec, outcome, session, files, record, ack),
+        } => on_returned(state, spec, reply, record, ack),
         Event::ReturnedLate {
             topic,
             call,
@@ -698,6 +693,7 @@ fn stop(state: &mut AgentState) -> Effect {
                 outcome: SubSessionOutcome::Failed(String::from(CUT_OFF)),
                 session: None,
                 files: ResultFiles::default(),
+                ran: None,
             });
         }
     }

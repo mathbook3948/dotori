@@ -1,4 +1,4 @@
-import type { Job, JobEnd, JobNow } from "../link/link";
+import type { Job, JobEnd, JobNow, JobRan } from "../link/link";
 import { filled, words } from "../words";
 
 export type Ink = "text" | "muted" | "danger";
@@ -79,6 +79,14 @@ export function going(
     running: true,
     stoppable: !stopping,
   };
+}
+
+export function ranOf(job: Job, now: JobNow | undefined): JobRan | null {
+  return now?.ran ?? job.ran;
+}
+
+export function agentOf(ran: JobRan): string {
+  return ran.model === null ? ran.provider : `${ran.provider} (${ran.model})`;
 }
 
 export function stepsHead(now: JobNow | undefined): string {

@@ -1,6 +1,7 @@
 //! The lines between a chat window and the daemon. A window on a PC sends them over local TCP,
 //! and a window on another device over the Noise wire.
 
+use dotori_core::sub_session::Ran;
 use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
@@ -941,6 +942,37 @@ pub struct JobEnd {
     pub stopped: bool,
 }
 
+/// Where a job ran and what ran it, for the owner to see on its card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobRan {
+    pub pc: String,
+    /// The code of the coding agent, which tells its mark.
+    pub agent: String,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl JobRan {
+    pub fn of(ran: &Ran) -> Self {
+        Self {
+            pc: ran.pc.clone(),
+            agent: ran.agent.clone(),
+            provider: ran.provider.clone(),
+            model: ran.model.clone(),
+        }
+    }
+
+    pub fn into_ran(self) -> Ran {
+        Ran {
+            pc: self.pc,
+            agent: self.agent,
+            provider: self.provider,
+            model: self.model,
+        }
+    }
+}
+
 /// How a job dotori handed to a sub-session goes now, as the PC that runs it tells it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobNow {
@@ -956,6 +988,9 @@ pub struct JobNow {
     pub count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<JobEnd>,
+    /// Where it runs and what runs it, once a provider took it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<JobRan>,
 }
 
 /// One step of a job, worded for the owner, and when it started.
@@ -1077,8 +1112,8 @@ pub enum ToWindow {
         face: Option<AskFace>,
     },
     /// dotori handed the job `id` to a sub-session, named `title`, with `brief` as the
-    /// sub-session got it. `ended` is how it ended, when the record already says so, as after a
-    /// restart.
+    /// sub-session got it. `ended` is how it ended and `ran` is where, when the record already
+    /// says so, as after a restart.
     Job {
         id: String,
         title: String,
@@ -1088,6 +1123,8 @@ pub enum ToWindow {
         at: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended: Option<JobEnd>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ran: Option<JobRan>,
     },
     /// How the job `now.id` goes now. Never kept in the conversation: a window that connects
     /// hears the latest of each job this PC knows, and then each change.

@@ -23,6 +23,7 @@ use crate::message::Content;
 use crate::message::Place;
 use crate::runtime::Wiring;
 use crate::sub_session::CUT_OFF;
+use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
 use crate::tool::ToolCall;
 use crate::tool::ToolSpec;
@@ -171,9 +172,7 @@ impl Harness {
     fn sub_session_finishes(&mut self, sub_session: SubSessionId) {
         self.feed(Event::SubSessionDone {
             sub_session,
-            outcome: SubSessionOutcome::Finished(String::from("booked")),
-            session: None,
-            files: ResultFiles::default(),
+            reply: SubSessionOutcome::Finished(String::from("booked")).into(),
         });
     }
 
@@ -1961,9 +1960,7 @@ fn sub_session_outcome_joins_the_next_call() {
     h.owner_says("and remind me at six");
     h.feed(Event::SubSessionDone {
         sub_session,
-        outcome: SubSessionOutcome::Finished(String::from("booked")),
-        session: None,
-        files: ResultFiles::default(),
+        reply: SubSessionOutcome::Finished(String::from("booked")).into(),
     });
 
     assert!(h.cancelled().is_empty());
@@ -3055,9 +3052,12 @@ fn two_topics_think_concurrently_without_cancelling_or_mixing_conversations() {
 
     h.feed(Event::SubSessionDone {
         sub_session: spawned.1,
-        outcome: SubSessionOutcome::Finished(String::from("fixed")),
-        session: Some(String::from("s1")),
-        files: ResultFiles::default(),
+        reply: SubSessionReply {
+            outcome: SubSessionOutcome::Finished(String::from("fixed")),
+            session: Some(String::from("s1")),
+            files: ResultFiles::default(),
+            ran: None,
+        },
     });
     assert!(
         h.effects.iter().any(|effect| matches!(
