@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use dotori_core::lock::locked;
 use dotori_mcp::Tool;
 use dotori_mcp::relay::RelaySet;
 use dotori_mcp::routine::Web;
@@ -52,10 +53,7 @@ impl ScriptReloader {
     pub(super) async fn sync(&self) {
         let _guard = self.lock.lock().await;
         let (mcp_asked, mcp_relays) = {
-            let live = self
-                .live_mcp
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let live = locked(&self.live_mcp);
             (live.asked.clone(), live.relays.clone())
         };
         self.sync_with_mcp(mcp_asked, mcp_relays, || {}).await;
@@ -109,10 +107,7 @@ impl ScriptReloader {
                 self.asking.set_asked(tightened);
                 swap_mcp();
                 self.guarded.swap_scripts(tools);
-                *self
-                    .live_mcp
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                *locked(&self.live_mcp) = LiveMcp {
                     asked: mcp_asked,
                     relays: mcp_relays,
                 };
@@ -122,10 +117,7 @@ impl ScriptReloader {
                 let tightened = self.asking.current_asked().union(&mcp_asked);
                 self.asking.set_asked(tightened);
                 swap_mcp();
-                *self
-                    .live_mcp
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = LiveMcp {
+                *locked(&self.live_mcp) = LiveMcp {
                     asked: mcp_asked,
                     relays: mcp_relays,
                 };

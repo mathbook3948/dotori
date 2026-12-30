@@ -16,8 +16,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
-use std::sync::PoisonError;
 
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
@@ -25,6 +23,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
+use dotori_core::lock::locked;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Message;
@@ -91,10 +90,6 @@ pub(crate) struct Outbound {
     files: Mutex<Vec<StoppedFiles>>,
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
-    lock.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Outbound {
     pub(crate) fn new(judge: Arc<Judge>) -> Self {
         Self {
@@ -108,7 +103,7 @@ impl Outbound {
     /// The assistant is asked what to do with `conversation` in `topic`. How often it passed words
     /// on outlives a summary that took those calls out of the conversation.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
-        let mut carried = held(&self.carried);
+        let mut carried = locked(&self.carried);
         let before = carried.remove(&topic.map(str::to_owned));
         carried.insert(
             topic.map(str::to_owned),
@@ -126,7 +121,7 @@ impl Outbound {
                     if self.carries(&topic, |held| held.outside_since_owner) == Some(true) =>
                 {
                     if let Some(why) = self.judge.review(&topic, &job(spec), None).await {
-                        held(&self.jobs).insert(spec.id.clone(), why);
+                        locked(&self.jobs).insert(spec.id.clone(), why);
                     }
                 }
                 Action::Say {
@@ -134,7 +129,7 @@ impl Outbound {
                     content,
                     privately: false,
                 } if !content.attachments().is_empty() => {
-                    let room = held(&self.carried)
+                    let room = locked(&self.carried)
                         .get(&topic)
                         .filter(|held| held.outside)
                         .and_then(|held| held.shared.get(thread).cloned());
@@ -143,7 +138,7 @@ impl Outbound {
                     };
                     let call = sending(&room, content);
                     if let Some(why) = self.judge.review(&topic, &call, None).await {
-                        held(&self.files).push(StoppedFiles {
+                        locked(&self.files).push(StoppedFiles {
                             channel: room.channel,
                             place: room.place,
                             files: paths(content),
@@ -180,7 +175,7 @@ impl Outbound {
     }
 
     fn passes_on(&self, topic: &Option<String>) -> usize {
-        held(&self.carried).get_mut(topic).map_or(0, |held| {
+        locked(&self.carried).get_mut(topic).map_or(0, |held| {
             held.passed_on += 1;
             held.passed_on
         })
@@ -188,7 +183,7 @@ impl Outbound {
 
     /// Why the job `id` does not start, or `None` when it does.
     pub(crate) fn stops_job(&self, id: &str) -> Option<String> {
-        held(&self.jobs).remove(id)
+        locked(&self.jobs).remove(id)
     }
 
     /// Why `content` is not sent to `place` on `channel`, or `None` when it is.
@@ -202,7 +197,7 @@ impl Outbound {
             return None;
         }
         let files = paths(content);
-        let mut stopped = held(&self.files);
+        let mut stopped = locked(&self.files);
         let at = stopped.iter().position(|stopped| {
             &stopped.channel == channel && &stopped.place == place && stopped.files == files
         })?;
@@ -210,7 +205,7 @@ impl Outbound {
     }
 
     fn carries<T>(&self, topic: &Option<String>, ask: impl Fn(&Carried) -> T) -> Option<T> {
-        held(&self.carried).get(topic).map(ask)
+        locked(&self.carried).get(topic).map(ask)
     }
 }
 

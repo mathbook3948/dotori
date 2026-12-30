@@ -867,9 +867,9 @@ fn a_summary_that_calls_a_tool_is_a_failure() {
 
 #[test]
 fn the_cache_the_provider_read_is_told_from_its_usage() {
-    let line = cache_line(
+    let line = tokens(
         r#"{"content":[],"usage":{"input_tokens":50,"cache_read_input_tokens":900,"cache_creation_input_tokens":50,"output_tokens":5}}"#,
-    );
+    ).map(|tokens| cache_line(PROVIDER, &tokens));
 
     assert_eq!(
         line.as_deref(),

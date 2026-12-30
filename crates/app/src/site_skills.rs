@@ -25,6 +25,7 @@ use tokio::time::Instant;
 use crate::episode::Episode;
 use crate::episode::QUIET_MS;
 use crate::episode::Signal;
+use crate::instructions::escape;
 use crate::pc_store::PcStore;
 use crate::pc_store::Stored;
 use crate::skill_secrets;
@@ -320,13 +321,6 @@ pub(crate) fn base_name(origin: &str) -> String {
         "" => String::from("site"),
         trimmed => trimmed.to_owned(),
     }
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 fn clip(text: &str, longest: usize) -> String {

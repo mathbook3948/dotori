@@ -4,8 +4,6 @@ fn spec(title: &str, pc: Option<&str>) -> SubSessionSpec {
     SubSessionSpec {
         title: title.to_owned(),
         brief: String::from("do it"),
-        folder: None,
-        provider: None,
         pc: pc.map(str::to_owned),
         ..SubSessionSpec::default()
     }

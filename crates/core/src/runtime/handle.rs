@@ -14,6 +14,7 @@ use crate::agent::Event;
 use crate::agent::Left;
 use crate::agent::heard_once;
 use crate::conversation::Entry;
+use crate::lock::locked;
 use crate::record::RecordError;
 use crate::runtime::AgentConfig;
 use crate::runtime::ConfigError;
@@ -216,15 +217,9 @@ impl Returns {
     ) -> Option<T> {
         let (answer, answered) = oneshot::channel();
         let ack = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
-        self.acks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(ack, waiting(answer));
+        locked(&self.acks).insert(ack, waiting(answer));
         if self.tx.send(event(ack)).await.is_err() {
-            self.acks
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&ack);
+            locked(&self.acks).remove(&ack);
             return None;
         }
         answered.await.ok()

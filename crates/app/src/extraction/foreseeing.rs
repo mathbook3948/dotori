@@ -3,6 +3,7 @@
 //! facts to attach. Every fact gets them once, also those kept before there were any.
 
 use dotori_core::llm::TaskRequest;
+use dotori_core::lock::locked;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::CUES;
@@ -10,7 +11,6 @@ use dotori_memory::FoundFact;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::instructions::escape;
 use crate::instructions::one_line;
 use crate::language;
 use crate::language::Language;
@@ -19,7 +19,7 @@ use super::Extraction;
 use super::Missed;
 use super::Narrowed;
 use super::TRIES_ALONE;
-use super::held;
+use super::facts_input;
 
 pub(crate) const TOOL: &str = "add_messages";
 const AT_ONCE: u64 = 15;
@@ -64,7 +64,7 @@ impl Extraction {
         let Some(first) = waiting.first().map(|fact| fact.id.clone()) else {
             return Ok(false);
         };
-        let narrowed = held(&self.foresee_narrowed)
+        let narrowed = locked(&self.foresee_narrowed)
             .clone()
             .filter(|narrowed| narrowed.first == first);
         waiting.truncate(narrowed.as_ref().map_or(waiting.len(), |it| it.most));
@@ -75,7 +75,7 @@ impl Extraction {
                 let failed_alone =
                     narrowed.map_or(0, |it| it.failed_alone) + u32::from(waiting.len() == 1);
                 if failed_alone < TRIES_ALONE {
-                    *held(&self.foresee_narrowed) = Some(Narrowed {
+                    *locked(&self.foresee_narrowed) = Some(Narrowed {
                         first,
                         most: (waiting.len() / 2).max(1),
                         failed_alone,
@@ -87,7 +87,7 @@ impl Extraction {
             }
         };
         self.memory.keep_cues(foreseen).await?;
-        *held(&self.foresee_narrowed) = None;
+        *locked(&self.foresee_narrowed) = None;
         Ok(true)
     }
 
@@ -99,26 +99,12 @@ impl Extraction {
             .model
             .task(TaskRequest {
                 instructions: instructions(language::current()),
-                input: input(waiting),
+                input: facts_input(waiting),
                 tool: spec(),
             })
             .await?;
         Ok(decide(&answer, waiting)?)
     }
-}
-
-fn input(waiting: &[FoundFact]) -> String {
-    let mut input = String::from("<facts>\n");
-    for (n, fact) in waiting.iter().enumerate() {
-        input.push_str(&format!(
-            "<fact id=\"f{}\" about=\"{}\">{}</fact>\n",
-            n + 1,
-            escape(&fact.about.join(", ")),
-            escape(&one_line(&fact.text))
-        ));
-    }
-    input.push_str("</facts>");
-    input
 }
 
 fn spec() -> ToolSpec {

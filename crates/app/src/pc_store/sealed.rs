@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::PoisonError;
 
 use dotori_connectors::versioned::immediate;
+use dotori_core::lock::locked;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -37,11 +37,7 @@ pub(super) fn account(id: i64) -> String {
 
 impl PcStore {
     pub(super) fn seal_key(&self) -> Result<Key, String> {
-        let cached = KEYS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&self.path)
-            .map(|key| *key.expose());
+        let cached = locked(&KEYS).get(&self.path).map(|key| *key.expose());
         if let Some(key) = cached
             && self.opens(&key)?
         {
@@ -57,9 +53,7 @@ impl PcStore {
                 made?
             }
         };
-        KEYS.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(self.path.clone(), Secret::new(key));
+        locked(&KEYS).insert(self.path.clone(), Secret::new(key));
         Ok(key)
     }
 

@@ -31,6 +31,7 @@ use dotori_core::conversation::CardStep;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::lock::locked;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
@@ -472,21 +473,13 @@ impl Asking {
     /// Whether any card still waits for the owner: a call's, a delegated job's, or one the
     /// browser shows.
     pub(crate) fn cards_wait(&self) -> bool {
-        !self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .is_empty()
-            || self.rooms.browser_waits()
+        !locked(&self.waiting).is_empty() || self.rooms.browser_waits()
     }
 
     /// The cards the owner has been shown and not answered, oldest first. A form or a browser
     /// card is not among them, since only the owner can fill it.
     pub(crate) fn waiting_cards(&self) -> Vec<WaitingCard> {
-        let waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let waiting = locked(&self.waiting);
         let mut cards: Vec<WaitingCard> = waiting
             .iter()
             .filter_map(|(id, card)| {
@@ -510,41 +503,24 @@ impl Asking {
 
     /// Whether the call `id` still waits for the owner, and if not, what came of it.
     pub(crate) fn status(&self, id: u64) -> Status {
-        let waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let waiting = locked(&self.waiting);
         if waiting.contains_key(&id) {
             return Status::Waiting;
         }
-        match self
-            .decided
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&id)
-        {
+        match locked(&self.decided).get(&id) {
             Some(Some(ok)) => Status::Decided(*ok),
             _ => Status::Lapsed,
         }
     }
 
     fn is_decided(&self, id: u64) -> bool {
-        self.decided
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains_key(&id)
+        locked(&self.decided).contains_key(&id)
     }
 
     fn take(&self, decision: &Decision) -> Option<Card> {
-        let mut waiting = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut waiting = locked(&self.waiting);
         let card = waiting.remove(&decision.id);
-        let mut decided = self
-            .decided
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut decided = locked(&self.decided);
         decided
             .entry(decision.id)
             .or_insert(card.is_some().then_some(decision.ok));
@@ -801,10 +777,7 @@ impl Asking {
         let topic = current_topic();
         let (tool, input) = (call.name.clone(), call.input.clone());
         let (id, joins) = {
-            let mut waiting = self
-                .waiting
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut waiting = locked(&self.waiting);
             let shown = waiting.iter().find_map(|(id, card)| match &card.held {
                 Held::Call(asked, _)
                     if card.topic == topic
@@ -855,10 +828,7 @@ impl Asking {
         let topic = current_topic();
         let (answer, answered) = oneshot::channel();
         let id = {
-            let mut waiting = self
-                .waiting
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut waiting = locked(&self.waiting);
             let shown = waiting
                 .iter_mut()
                 .find_map(|(id, card)| match &mut card.held {
@@ -915,11 +885,7 @@ impl Asking {
         if let Some(Card {
             held: Held::Answer { waits, .. },
             ..
-        }) = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(&id)
+        }) = locked(&self.waiting).get_mut(&id)
         {
             waits.retain(|(other, _)| *other != wait);
             if !waits.is_empty() {
@@ -930,18 +896,11 @@ impl Asking {
     }
 
     fn lapse(&self, id: u64) {
-        let held = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
+        let held = locked(&self.waiting).remove(&id);
         let Some(card) = held else {
             return;
         };
-        self.decided
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, None);
+        locked(&self.decided).insert(id, None);
         self.app.lapsed(card.topic.as_deref(), id);
         self.rooms.decided(id, None);
     }
@@ -955,34 +914,20 @@ impl Asking {
         input: String,
     ) {
         let still = self.still().await;
-        let first = self
-            .waiting
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(&id)
-            .and_then(|card| {
-                (!std::mem::replace(&mut card.shown, true)).then(|| card.asked.clone())
-            });
+        let first = locked(&self.waiting).get_mut(&id).and_then(|card| {
+            (!std::mem::replace(&mut card.shown, true)).then(|| card.asked.clone())
+        });
         if let Some(asked) = first {
             if let Some(asked) = asked
                 && let Some(to) = self.keep_asked(topic.clone(), asked).await
-                && let Some(card) = self
-                    .waiting
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get_mut(&id)
+                && let Some(card) = locked(&self.waiting).get_mut(&id)
             {
                 card.kept = true;
                 if let Some(asked) = &mut card.asked {
                     asked.to = to;
                 }
             }
-            if let Some(card) = self
-                .waiting
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get_mut(&id)
-            {
+            if let Some(card) = locked(&self.waiting).get_mut(&id) {
                 card.seen = Some(Seen {
                     at_ms: now_ms(),
                     input: input.clone(),
@@ -1190,12 +1135,7 @@ impl DecisionChannel {
 
     /// What came of calls that no main session here heard before it ended.
     pub(crate) async fn unheard(&self) -> Vec<Outcome> {
-        let mut unheard = std::mem::take(
-            &mut *self
-                .unheard
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+        let mut unheard = std::mem::take(&mut *locked(&self.unheard));
         let mut outcomes = self.outcomes.lock().await;
         while let Ok(outcome) = outcomes.try_recv() {
             unheard.push(outcome);
@@ -1221,10 +1161,7 @@ impl Channel for DecisionChannel {
                         "dotori: what came of `{}` could not reach the main session",
                         outcome.tool
                     );
-                    self.unheard
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .push(outcome);
+                    locked(&self.unheard).push(outcome);
                     return Ok(());
                 }
             }

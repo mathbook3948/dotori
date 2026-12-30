@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use dotori_core::lock::locked;
 use serde::Deserialize;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
@@ -96,9 +97,7 @@ fn reading(from: impl AsyncRead + Unpin + Send + 'static) -> (Kept, JoinHandle<(
             if read == 0 {
                 break;
             }
-            let mut kept = filling
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut kept = locked(&filling);
             kept.0.extend_from_slice(&buffer[..read]);
             if kept.0.len() > OUTPUT * 2 {
                 let extra = kept.0.len() - OUTPUT;
@@ -115,10 +114,7 @@ async fn drained(reading: Option<(Kept, JoinHandle<()>)>) -> String {
         return String::new();
     };
     let ended = time::timeout(DRAIN, &mut task).await.is_ok();
-    let (bytes, cut) = kept
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let (bytes, cut) = locked(&kept).clone();
     let text = console_text(&bytes, cut);
     let mut shown = tail(&text);
     if cut && !shown.starts_with("(only the last part)") {

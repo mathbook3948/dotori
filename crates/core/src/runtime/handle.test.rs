@@ -455,9 +455,6 @@ fn panicking_sub_session_is_reported_as_failed() {
                 actions: vec![Action::Delegate(SubSessionSpec {
                     title: String::from("research"),
                     brief: String::from("look into it"),
-                    folder: None,
-                    provider: None,
-                    pc: None,
                     ..SubSessionSpec::default()
                 })],
                 trace: None,
@@ -645,9 +642,6 @@ fn shutdown_returns_while_a_model_call_and_a_sub_session_hang() {
                     actions: vec![Action::Delegate(SubSessionSpec {
                         title: String::from("research"),
                         brief: String::from("look into it"),
-                        folder: None,
-                        provider: None,
-                        pc: None,
                         ..SubSessionSpec::default()
                     })],
                     trace: None,
@@ -1143,9 +1137,6 @@ fn work_cut_off_by_a_restart_is_reported_as_stopped() {
         let research = SubSessionSpec {
             title: String::from("research"),
             brief: String::from("look into it"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore::default());
@@ -1216,9 +1207,6 @@ fn a_job_another_pc_started_is_left_open_and_the_calls_of_its_last_reply_are_tol
         let research = SubSessionSpec {
             title: String::from("research"),
             brief: String::from("look into it"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
@@ -1340,9 +1328,6 @@ fn a_sub_session_still_running_when_the_main_session_stops_is_recorded_as_stoppe
                     actions: vec![Action::Delegate(SubSessionSpec {
                         title: String::from("long"),
                         brief: String::from("take your time"),
-                        folder: None,
-                        provider: None,
-                        pc: None,
                         ..SubSessionSpec::default()
                     })],
                     trace: None,
@@ -1390,9 +1375,6 @@ fn a_result_another_pc_recorded_does_not_close_work_started_here() {
         let research = SubSessionSpec {
             title: String::from("research"),
             brief: String::from("look into it"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
@@ -1453,9 +1435,6 @@ fn handing_off_leaves_running_sub_sessions_open_and_their_results_come_in_later(
         let long = SubSessionSpec {
             title: String::from("long"),
             brief: String::from("take your time"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore::default());
@@ -1547,9 +1526,6 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
         let research = SubSessionSpec {
             title: String::from("research"),
             brief: String::from("look into it"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let store = Arc::new(MemoryStore {
@@ -1582,9 +1558,6 @@ fn a_result_another_pc_recorded_is_shown_but_not_recorded_again_and_a_stray_one_
         let stray = SubSessionSpec {
             title: String::from("never asked"),
             brief: String::from("?"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         assert_eq!(
@@ -1629,9 +1602,6 @@ fn a_result_already_copied_here_but_not_answered_yet_is_answered_once() {
         let research = SubSessionSpec {
             title: String::from("research"),
             brief: String::from("look into it"),
-            folder: None,
-            provider: None,
-            pc: None,
             ..SubSessionSpec::default()
         };
         let outcome = SubSessionOutcome::Finished(String::from("from the other PC"));

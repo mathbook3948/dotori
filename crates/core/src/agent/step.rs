@@ -4,7 +4,6 @@ use std::time::SystemTime;
 
 use crate::agent::cut::HELD_AT_STOP;
 use crate::agent::cut::STOPS_DOTORI;
-use crate::agent::cut::called;
 use crate::agent::cut::still_unknown;
 use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
@@ -314,7 +313,10 @@ fn run_reply(
             spec.topic = topic.clone();
         }
     }
-    let calls = reply.actions.iter().any(|action| called(action).is_some());
+    let calls = reply
+        .actions
+        .iter()
+        .any(|action| action.tool_call().is_some());
     let conversation = &state.topic_mut(topic).conversation;
     let repeats = only_repeats(conversation, &reply.actions);
     let more = reply.more && !calls && !repeats && !went_on_enough_since_it_heard(conversation);

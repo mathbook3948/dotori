@@ -205,10 +205,14 @@ impl ChatView {
                     .child(
                         div()
                             .flex()
-                            .items_baseline()
+                            .items_start()
                             .gap_2()
                             .child(
                                 div()
+                                    .debug_selector({
+                                        let id = id.to_owned();
+                                        move || format!("job-title-{id}")
+                                    })
                                     .min_w_0()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(prose_in(title, Some(pen))),
@@ -222,7 +226,6 @@ impl ChatView {
                                     .flex_none()
                                     .max_w(px(PC_WIDTH))
                                     .text_size(px(13.))
-                                    .line_height(px(18.))
                                     .text_color(theme.muted)
                                     .child(line(ran.pc.clone()))
                             })),

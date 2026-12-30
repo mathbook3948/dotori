@@ -23,10 +23,10 @@ use crate::words::words;
 
 use super::super::SettingsView;
 use super::super::fields::masked_field;
-use super::super::vault::vault_failed;
 use super::CONNECTOR_KIND;
 use super::ConnectorBad;
 use super::ConnectorForm;
+use crate::worded::vault::vault_failed;
 
 impl SettingsView {
     pub(in crate::window::settings) fn picks_connector(&self) -> bool {

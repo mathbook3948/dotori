@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use dotori_core::clock::now_ms;
+use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use dotori_mcp::card;
 use dotori_mcp::card::Account;
@@ -336,10 +337,7 @@ impl VaultListing {
 
     fn told(&self) -> Result<Option<Told>, String> {
         let changes = self.vault.changes()?;
-        let mut shown = self
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut shown = locked(&self.shown);
         if let Some((at, text)) = shown.as_ref()
             && *at == changes
         {

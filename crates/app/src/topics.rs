@@ -30,6 +30,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
@@ -183,10 +184,7 @@ impl Topics {
         &self,
         work: impl FnOnce(&mut Connection) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut held = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut held = locked(&self.connection);
         if held.is_none() {
             *held = Some(versioned::open(&self.path, "", SCHEMA, UPGRADES)?);
         }

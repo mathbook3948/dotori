@@ -28,10 +28,10 @@ use reqwest::header::RETRY_AFTER;
 use reqwest::multipart::Form;
 use serde_json::Value;
 use serde_json::json;
-use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
+use super::ear::Ear;
 use crate::channel::card::OnlyOwner;
 use crate::channel::card::Press;
 use crate::channel::card::Refusals;
@@ -108,7 +108,7 @@ pub struct DiscordChannel {
     owner_name: Mutex<Option<String>>,
     me: Mutex<Option<String>>,
     names: Mutex<Names>,
-    presses: Mutex<Option<mpsc::UnboundedSender<Press>>>,
+    presses: Ear<Press>,
     refusals: Refusals,
     pace: Pace,
     link: watch::Sender<Link>,
@@ -151,7 +151,7 @@ impl DiscordChannel {
             owner_name: Mutex::new(None),
             me: Mutex::new(None),
             names: Mutex::new(Names::new()),
-            presses: Mutex::new(None),
+            presses: Ear::default(),
             refusals: Refusals::default(),
             pace: config.pace,
             link: watch::Sender::new(Link::Starting),

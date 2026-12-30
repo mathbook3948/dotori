@@ -33,6 +33,7 @@ use super::super::Note;
 use super::super::SettingsView;
 use super::super::fields::switch;
 use super::super::messengers::guide;
+use super::super::picker::MODEL_PICKER;
 use super::CARD;
 use super::Ground;
 use super::arriving;
@@ -143,10 +144,11 @@ impl SettingsView {
         };
         let model = |body: Div, cx: &mut gpui::Context<Self>| {
             body.child(label(theme, words.model_label))
-                .child(self.model_picker(
+                .child(self.picker(
                     theme,
                     window,
                     cx,
+                    MODEL_PICKER,
                     super::super::picker::Sits::Onboarding { alarm: no_model },
                 ))
                 .children(self.served_line(cx).map(|(line, warn)| {

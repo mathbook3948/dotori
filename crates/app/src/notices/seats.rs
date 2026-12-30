@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::OnceLock;
-use std::sync::PoisonError;
 
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Seated;
 use dotori_connectors::peer::hub::Heard;
+use dotori_core::lock::locked;
 use dotori_link::notice::Seat;
 use serde::Deserialize;
 use serde::Serialize;
@@ -148,9 +148,7 @@ impl Seats {
     }
 
     fn elsewhere(&self) -> MutexGuard<'_, HashMap<String, Present>> {
-        self.elsewhere
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        locked(&self.elsewhere)
     }
 }
 

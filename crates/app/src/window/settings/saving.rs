@@ -28,7 +28,7 @@ use super::ModelForm;
 use super::Note;
 use super::SettingsView;
 use super::general::browser_file;
-use super::vault::vault_failed;
+use crate::worded::vault::vault_failed;
 
 fn pc_named(typed: &str) -> Result<Option<PcSettings>, String> {
     checked_name(typed, PC_NAME_LONGEST)?;

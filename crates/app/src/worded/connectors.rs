@@ -649,7 +649,7 @@ fn icon_sources(server: &RelaySettings, states: &BTreeMap<String, State>) -> Vec
     named.into_iter().chain(site).collect()
 }
 
-fn origin_of(url: &str) -> Option<String> {
+pub(crate) fn origin_of(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http") {
         return None;
