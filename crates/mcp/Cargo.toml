@@ -27,8 +27,8 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 base64 = "0.22.1"
 getrandom = "0.4"
 md-5 = "0.11"
-native-tls = "0.2.18"
 psl = "2.1.284"
+native-tls = "0.2.18"
 rquickjs = "0.15.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "form", "json"] }
 serde = { version = "1", features = ["derive"] }

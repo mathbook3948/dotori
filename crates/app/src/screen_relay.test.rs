@@ -9,8 +9,8 @@ use dotori_link::Identity;
 use dotori_link::wire::Hello;
 
 use super::*;
-use crate::browser_route::BROWSER_JOB;
 use crate::door::Name;
+use crate::main_session::MAIN_JOB;
 
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -226,7 +226,7 @@ async fn two_pcs(
 ) -> TwoPcs {
     let b_config = config(&format!("{name}-b"), true);
     let a_config = config(&format!("{name}-a"), false);
-    let (b_relay, b) = start(b_config.clone(), &[BROWSER_JOB], b_browser).await;
+    let (b_relay, b) = start(b_config.clone(), &[MAIN_JOB], b_browser).await;
     let secret = b_config.keep.open_invite(now() + 600).expect("invite");
     let code = Code {
         public_key: b_config.identity.public,
@@ -250,14 +250,14 @@ async fn two_pcs(
     .await
     .expect("joined");
     let (a_relay, a) = start(a_config, &[], a_browser).await;
-    let mut holder = a.keeper.watch(BROWSER_JOB).expect("watched");
+    let mut holder = a.keeper.watch(MAIN_JOB).expect("watched");
     let b_key = b.own.clone();
     time::timeout(
         WAIT,
         holder.wait_for(|holder| holder.as_deref() == Some(b_key.as_str())),
     )
     .await
-    .expect("a learns b holds the browser in time")
+    .expect("a learns b runs the main session in time")
     .expect("watched");
     TwoPcs {
         screen,
@@ -314,7 +314,7 @@ async fn a_window_goes_to_the_browser_of_another_pc_when_that_one_waits_for_the_
     .expect("the window of b shows the card of a in time");
 
     assert_eq!(title, "example.com");
-    assert!(b.keeper.holds(BROWSER_JOB), "b still holds the browser");
+    assert!(b.keeper.holds(MAIN_JOB), "b still runs the main session");
 }
 
 #[tokio::test]

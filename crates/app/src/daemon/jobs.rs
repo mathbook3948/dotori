@@ -1,4 +1,4 @@
-//! Following who holds a job among the linked PCs: the main session and the shared browser.
+//! Following who runs the main session among the linked PCs, and whose browser the windows show.
 
 use std::sync::Arc;
 
@@ -9,23 +9,41 @@ use tokio::sync::watch;
 
 use crate::main_session;
 use crate::main_session::Linked;
+use crate::main_session::MAIN_JOB;
+use crate::main_session::OLD_BROWSER_JOB;
 use crate::main_session::Route;
 use crate::pc_store::Moved;
 use crate::pc_store::Mover;
 use crate::pc_store::PcStore;
+use crate::vault::REFRESH_JOB;
 
-use super::BROWSER_JOB;
-use super::write_job;
-
-/// Writes down whether this PC holds the shared browser, each time that changes.
-pub(super) async fn write_browser_holder(linked: Linked, jobs: PcStore) {
-    let Some(mut holder) = linked.keeper.watch(BROWSER_JOB) else {
+/// Tells the MCP server here whether this PC keeps the connector logins fresh, as the one that
+/// runs the main session does, each time that changes.
+pub(super) async fn write_refresher(linked: Option<Linked>, jobs: PcStore) {
+    let write = |holds| {
+        if let Err(error) = jobs.set_job(REFRESH_JOB, holds) {
+            eprintln!("dotori: whether this PC refreshes the logins was not kept: {error}");
+        }
+    };
+    let Some(linked) = linked else {
+        write(true);
+        return;
+    };
+    let (Some(mut main), Some(mut old)) = (
+        linked.keeper.watch(MAIN_JOB),
+        linked.keeper.watch(OLD_BROWSER_JOB),
+    ) else {
         return;
     };
     loop {
-        let holds = holder.borrow_and_update().as_deref() == Some(linked.own.as_str());
-        write_job(&jobs, BROWSER_JOB, holds);
-        if holder.changed().await.is_err() {
+        let runs_main = main.borrow_and_update().as_deref() == Some(linked.own.as_str());
+        let old_refreshes = old.borrow_and_update().is_some();
+        write(runs_main && !old_refreshes);
+        let changed = tokio::select! {
+            changed = main.changed() => changed,
+            changed = old.changed() => changed,
+        };
+        if changed.is_err() {
             return;
         }
     }
@@ -100,3 +118,7 @@ pub(super) async fn tell_browser_shown(
         app.browser_at(linked.hub.name_of(&key), key == linked.own);
     }
 }
+
+#[cfg(test)]
+#[path = "jobs.test.rs"]
+mod tests;

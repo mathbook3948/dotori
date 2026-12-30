@@ -585,7 +585,7 @@ impl AppChannel {
         self.hub.show_working(&work);
     }
 
-    /// Tells every window which PC holds the browser now.
+    /// Tells every window which PC has the browser they show.
     pub fn browser_at(&self, pc: String, here: bool) {
         if let Ok(line) = serde_json::to_string(&ToWindow::BrowserAt { pc, here }) {
             self.hub.browser.send_replace(Some(line));

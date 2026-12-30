@@ -1,4 +1,4 @@
-//! What a call to put files into the page asks for: files of the PC that holds the browser, the
+//! What a call to put files into the page asks for: files of the PC whose browser has the page, the
 //! site the owner allowed them for, and where on the page they go. Every file is checked before
 //! the browser is touched, so a call that names something else than a readable file does nothing.
 
@@ -141,7 +141,7 @@ fn checked(file: &str, reach: &Reach) -> Result<String, String> {
         ));
     }
     let found = std::fs::metadata(path)
-        .map_err(|_| format!("{file} is not on the PC that holds the browser"))?;
+        .map_err(|_| format!("{file} is not on the PC whose browser has the page"))?;
     if std::fs::symlink_metadata(path).is_ok_and(|link| link.file_type().is_symlink()) {
         return Err(format!(
             "{file} is a link to another file; give the path of the file itself"

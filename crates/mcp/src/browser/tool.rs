@@ -1,4 +1,4 @@
-//! The browser tools the model calls, each one action on the shared browser, and the footprint
+//! The browser tools the model calls, each one action on this PC's browser, and the footprint
 //! each call leaves.
 
 use std::sync::Arc;
@@ -426,8 +426,9 @@ impl Tool for BrowserTool {
     fn description(&self) -> &str {
         match self.action {
             Action::Run => {
-                "Runs Playwright JavaScript in your browser, the one browser every PC of the owner and \
-                 every sub-session shares, with the owner's logins. `page` is ready to use, and \
+                "Runs Playwright JavaScript in your browser. Each PC of the owner has one, with its own \
+                 logins, which every sub-session shares. The code runs on the PC that is logged in \
+                 to the site of its first page.goto, or else where the page now open is. `page` is ready to use, and \
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
                  what the code returns come first in the result, then the page as read_page shows it. \
                  page.on('dialog'), page.once('dialog') and page.waitForEvent('dialog') hand the \
@@ -436,9 +437,9 @@ impl Tool for BrowserTool {
                  closes at once, with OK for an alert and Cancel for the rest."
             }
             Action::Read => {
-                "Returns the page now open in your browser, the one browser every PC of the owner and \
-                 every sub-session shares, with interactive elements as [n]. With \
-                 `url`, opens that address first. Read a page with fetch_url first; open it here only \
+                "Returns the page now open in your browser, with interactive elements as [n]. Each PC \
+                 of the owner has a browser, with its own logins, which every sub-session shares. \
+                 With `url`, opens that address first, on the PC that is logged in to its site. Read a page with fetch_url first; open it here only \
                  when fetch_url cannot show it, such as a page behind a login or one that needs \
                  clicks or scripts."
             }
@@ -496,12 +497,14 @@ impl Tool for BrowserTool {
     }
 
     fn input_schema(&self) -> Value {
+        let pc = json!({ "type": "string", "description": "The PC whose browser to use, by its name as messages give it, when the owner named one or the site opens only from there. Leave it out otherwise, and dotori picks the PC." });
         let start = json!({ "type": "integer", "minimum": 0, "description": "Character of the page to start from." });
         match self.action {
             Action::Run => json!({
                 "type": "object",
                 "properties": {
                     "code": { "type": "string", "description": "The JavaScript to run, such as `await page.goto('https://example.com'); return await page.title();`." },
+                    "pc": pc,
                     "start_index": start
                 },
                 "required": ["code"]
@@ -510,6 +513,7 @@ impl Tool for BrowserTool {
                 "type": "object",
                 "properties": {
                     "url": { "type": "string", "description": "An address to open first." },
+                    "pc": pc,
                     "start_index": start
                 }
             }),
@@ -570,7 +574,7 @@ impl Tool for BrowserTool {
             Action::Upload => json!({
                 "type": "object",
                 "properties": {
-                    "files": { "type": "array", "items": { "type": "string" }, "description": "The full paths of the files, on the PC that holds the browser." },
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "The full paths of the files, on the PC whose browser has the page." },
                     "site": { "type": "string", "description": "The host of the page, such as `drive.google.com`, or its address with http:// when the page is not on https." },
                     "ref": { "type": "integer", "description": "The [n] in read_page of a file input, of the button that opens the file chooser, or with `drop` of the drop area." },
                     "drop": { "type": "boolean", "description": "Drop the files on `ref` instead of choosing them through it." }
