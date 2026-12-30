@@ -64,6 +64,7 @@ struct Model {
     record: &'static str,
     pooling: Pooling,
     near: Near,
+    said_at_home: &'static str,
 }
 
 const KOREAN: Model = Model {
@@ -93,7 +94,9 @@ const KOREAN: Model = Model {
         worded: 0.35,
         led: 0.49,
         cued: 0.43,
+        home_less: 0.12,
     },
+    said_at_home: include_str!("at_home/ko.txt"),
 };
 
 const ENGLISH: Model = Model {
@@ -123,7 +126,9 @@ const ENGLISH: Model = Model {
         worded: 0.54,
         led: 0.57,
         cued: 0.60,
+        home_less: 0.11,
     },
+    said_at_home: include_str!("at_home/en.txt"),
 };
 
 impl LocalModel {
@@ -222,6 +227,10 @@ impl Local {
 
     pub(crate) fn near(&self) -> Near {
         self.model.near
+    }
+
+    pub(crate) fn said_at_home(&self) -> Vec<String> {
+        self.model.said_at_home.lines().map(str::to_owned).collect()
     }
 
     /// Downloads the model's files unless they are here, and checks the digests of what it

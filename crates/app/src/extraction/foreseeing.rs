@@ -7,6 +7,7 @@ use dotori_core::lock::locked;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
 use dotori_memory::CUES;
+use dotori_memory::Foreseen;
 use dotori_memory::FoundFact;
 use serde::Deserialize;
 use serde_json::json;
@@ -47,7 +48,10 @@ could be doing when the fact matters, also when they would not mention it.
 - At least three of the messages of a fact share no noun with it.
 - A message needs its fact more than most other facts. Never write one so general that it would \
 fit any fact, such as \"do this\".
-- Give every fact its messages.";
+- Give every fact its messages.
+- `home` is true only for a fact saying where the owner lives now, such as the town or the \
+address. It is false for every other fact, also for one about the rent or the rooms of that home, \
+a home of the past or only planned, or where someone else lives.";
 
 fn instructions(language: Language) -> String {
     INSTRUCTIONS
@@ -83,7 +87,14 @@ impl Extraction {
                     return Err(error);
                 }
                 eprintln!("dotori: a fact goes without the messages that need it: {error}");
-                waiting.into_iter().map(|fact| (fact, Vec::new())).collect()
+                waiting
+                    .into_iter()
+                    .map(|fact| Foreseen {
+                        fact,
+                        cues: Vec::new(),
+                        home: false,
+                    })
+                    .collect()
             }
         };
         self.memory.keep_cues(foreseen).await?;
@@ -91,10 +102,7 @@ impl Extraction {
         Ok(true)
     }
 
-    async fn ask_foresee(
-        &self,
-        waiting: &[FoundFact],
-    ) -> Result<Vec<(FoundFact, Vec<String>)>, Missed> {
+    async fn ask_foresee(&self, waiting: &[FoundFact]) -> Result<Vec<Foreseen>, Missed> {
         let answer = self
             .model
             .task(TaskRequest {
@@ -126,9 +134,10 @@ fn spec() -> ToolSpec {
                                 "minItems": CUES,
                                 "maxItems": CUES,
                                 "items": { "type": "string", "maxLength": LONGEST }
-                            }
+                            },
+                            "home": { "type": "boolean", "description": "Whether the fact says where the owner lives now." }
                         },
-                        "required": ["fact", "messages"]
+                        "required": ["fact", "messages", "home"]
                     }
                 }
             },
@@ -149,12 +158,14 @@ struct Item {
     fact: String,
     #[serde(default)]
     messages: Vec<String>,
+    #[serde(default)]
+    home: bool,
 }
 
-fn decide(answer: &str, waiting: &[FoundFact]) -> Result<Vec<(FoundFact, Vec<String>)>, String> {
+fn decide(answer: &str, waiting: &[FoundFact]) -> Result<Vec<Foreseen>, String> {
     let answer: Answer = serde_json::from_str(answer)
         .map_err(|error| format!("the model's messages do not read: {error}"))?;
-    let foreseen: Vec<(FoundFact, Vec<String>)> = waiting
+    let foreseen: Vec<Foreseen> = waiting
         .iter()
         .enumerate()
         .filter_map(|(n, fact)| {
@@ -169,7 +180,11 @@ fn decide(answer: &str, waiting: &[FoundFact]) -> Result<Vec<(FoundFact, Vec<Str
                     messages.push(message);
                 }
             }
-            (messages.len() >= FEWEST).then(|| (fact.clone(), messages))
+            (messages.len() >= FEWEST).then(|| Foreseen {
+                fact: fact.clone(),
+                cues: messages,
+                home: item.home,
+            })
         })
         .collect();
     if foreseen.is_empty() {

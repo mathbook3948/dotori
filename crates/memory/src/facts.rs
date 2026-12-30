@@ -403,7 +403,7 @@ impl Memory {
             None => by_led,
             Some(near) => {
                 let terms = analyzer.terms(said);
-                let cued = graph.cued_facts(meanings, &terms, heard_ms)?;
+                let cued = graph.cued_facts(meanings, &terms, heard_ms, near.home_less)?;
                 let mut worded = if terms.is_empty() {
                     Vec::new()
                 } else {

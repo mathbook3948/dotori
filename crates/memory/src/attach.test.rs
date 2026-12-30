@@ -277,7 +277,11 @@ async fn cue(
         .into_iter()
         .map(|fact| {
             let told = set.facts.iter().find(|told| told.id == named[&fact.id]);
-            (fact, told.expect("a fact").cues.clone())
+            Foreseen {
+                fact,
+                cues: told.expect("a fact").cues.clone(),
+                home: false,
+            }
         })
         .collect();
     memory.keep_cues(cues).await.expect("kept");
@@ -293,7 +297,7 @@ async fn cue(
             .map(|text| vectors[text].clone())
             .collect();
         graph
-            .store_cue_vectors(&model, &cued, &made)
+            .store_cue_vectors(&model, &cued, &made, &[])
             .expect("stored");
     }
 }

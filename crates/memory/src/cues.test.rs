@@ -12,6 +12,7 @@ const NEAR: embedding::Near = embedding::Near {
     worded: 0.8,
     led: 0.9,
     cued: 0.4,
+    home_less: 0.1,
 };
 
 fn fact(text: &str) -> NewFact {
@@ -43,6 +44,14 @@ fn never_downloaded() -> Arc<Memory> {
 
 fn cues(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|text| (*text).to_owned()).collect()
+}
+
+fn foreseen(fact: FoundFact, texts: &[&str]) -> Foreseen {
+    Foreseen {
+        fact,
+        cues: cues(texts),
+        home: false,
+    }
 }
 
 fn meanings(model: &str, vector: &[f32]) -> Meanings {
@@ -85,11 +94,12 @@ fn give_vectors(memory: &Memory, id: &str, fact: &[f32], cues: &[(&str, &[f32])]
         id: id.to_owned(),
         text: String::new(),
         cues: cues.iter().map(|(text, _)| (*text).to_owned()).collect(),
+        home: false,
     };
     let mut vectors = vec![fact.to_vec()];
     vectors.extend(cues.iter().map(|(_, vector)| vector.to_vec()));
     graph
-        .store_cue_vectors(&model, &cued, &vectors)
+        .store_cue_vectors(&model, &cued, &vectors, &[])
         .expect("stored");
 }
 
@@ -107,12 +117,12 @@ async fn a_fact_waits_for_cues_until_it_is_given_some_or_none_and_again_once_rew
     let given = waiting
         .into_iter()
         .map(|fact| {
-            let given = if fact.id == home {
-                cues(&["우산 챙겨?", "오늘 추워?", "근처 맛집"])
+            let given: &[&str] = if fact.id == home {
+                &["우산 챙겨?", "오늘 추워?", "근처 맛집"]
             } else {
-                Vec::new()
+                &[]
             };
-            (fact, given)
+            foreseen(fact, given)
         })
         .collect();
     memory.keep_cues(given).await.expect("kept");
@@ -151,7 +161,7 @@ async fn cues_written_for_an_older_text_are_dropped() {
     old.text = String::from("원주에 산다");
 
     memory
-        .keep_cues(vec![(old, cues(&["우산 챙겨?"]))])
+        .keep_cues(vec![foreseen(old, &["우산 챙겨?"])])
         .await
         .expect("kept");
 
@@ -187,7 +197,7 @@ async fn a_message_finds_a_fact_by_its_cues_where_the_fact_itself_is_far() {
     let given = waiting
         .into_iter()
         .filter(|fact| fact.id == home)
-        .map(|fact| (fact, cues(&texts)))
+        .map(|fact| foreseen(fact, &texts))
         .collect();
     memory.keep_cues(given).await.expect("kept");
     let near: &[f32] = &[1.0, 0.0];
@@ -213,7 +223,7 @@ async fn a_word_a_cue_shares_with_a_message_brings_its_fact_nearer() {
         .keep_cues(
             waiting
                 .into_iter()
-                .map(|fact| (fact, cues(&texts)))
+                .map(|fact| foreseen(fact, &texts))
                 .collect(),
         )
         .await
@@ -224,7 +234,12 @@ async fn a_word_a_cue_shares_with_a_message_brings_its_fact_nearer() {
     let graph = state.graph.as_ref().expect("a graph");
     let score = |terms: &[&str]| {
         graph
-            .cued_facts(&meanings(&model(&memory), near), &cues(terms), i64::MAX)
+            .cued_facts(
+                &meanings(&model(&memory), near),
+                &cues(terms),
+                i64::MAX,
+                NEAR.home_less,
+            )
             .expect("scored")[&home]
     };
 
@@ -241,7 +256,7 @@ async fn a_word_shared_in_another_case_brings_a_fact_as_near() {
         .keep_cues(
             waiting
                 .into_iter()
-                .map(|fact| (fact, cues(&["Docker 켜 줘"])))
+                .map(|fact| foreseen(fact, &["Docker 켜 줘"]))
                 .collect(),
         )
         .await
@@ -257,6 +272,7 @@ async fn a_word_shared_in_another_case_brings_a_fact_as_near() {
             &meanings(&model(&memory), near),
             &state.analyzer.terms("DOCKER"),
             i64::MAX,
+            NEAR.home_less,
         )
         .expect("scored")[&home];
 
@@ -273,7 +289,7 @@ async fn a_word_heard_all_the_time_brings_a_fact_less_near_than_a_rare_one() {
         .keep_cues(
             waiting
                 .into_iter()
-                .map(|fact| (fact, cues(&texts)))
+                .map(|fact| foreseen(fact, &texts))
                 .collect(),
         )
         .await
@@ -296,7 +312,12 @@ async fn a_word_heard_all_the_time_brings_a_fact_less_near_than_a_rare_one() {
     }
     let gain_at = |terms: &[&str], heard_ms: i64| {
         graph
-            .cued_facts(&meanings(&model(&memory), near), &cues(terms), heard_ms)
+            .cued_facts(
+                &meanings(&model(&memory), near),
+                &cues(terms),
+                heard_ms,
+                NEAR.home_less,
+            )
             .expect("scored")[&home]
             - 1.0
     };
@@ -319,7 +340,7 @@ async fn cues_go_unused_once_another_version_changes_the_text_and_leaves_them() 
         .keep_cues(
             waiting
                 .into_iter()
-                .map(|fact| (fact, cues(&texts)))
+                .map(|fact| foreseen(fact, &texts))
                 .collect(),
         )
         .await
@@ -343,4 +364,97 @@ async fn cues_go_unused_once_another_version_changes_the_text_and_leaves_them() 
     assert_eq!(attached(&memory, "비 와?", near), Vec::<String>::new());
     let waiting = memory.facts_without_cues(10).await.expect("read");
     assert_eq!(waiting.len(), 1);
+}
+
+#[tokio::test]
+async fn an_ordinary_message_finds_the_home_by_what_is_said_at_home() {
+    let memory = never_downloaded();
+    let home = memory.add_fact(fact("춘천에 산다")).await.expect("added");
+    let texts = ["본가 언제 가지", "월세 냈나", "이사 몇 년 됐지"];
+    let mut waiting = memory.facts_without_cues(10).await.expect("read");
+    memory
+        .keep_cues(vec![Foreseen {
+            home: true,
+            ..foreseen(waiting.pop().expect("a fact"), &texts)
+        }])
+        .await
+        .expect("kept");
+    let far: &[f32] = &[0.0, 1.0];
+    give_vectors(&memory, &home, far, &texts.map(|text| (text, far)));
+    let weather: &[f32] = &[1.0, 0.0];
+    assert_eq!(
+        attached(&memory, "비 와?", weather),
+        Vec::<String>::new(),
+        "nothing said at home has a vector yet"
+    );
+
+    {
+        let state = memory.lock();
+        let graph = state.graph.as_ref().expect("a graph");
+        let model = model(&memory);
+        graph
+            .execute("MATCH (f:Fact) SET f.cue_model = NULL", &Parameters::new())
+            .expect("cleared");
+        let waiting = graph.cues_waiting_for_vectors(&model, 8).expect("read");
+        assert!(waiting[0].home);
+        let vectors = vec![far.to_vec(); 1 + texts.len()];
+        let at_home = [weather, weather, weather, far].map(<[f32]>::to_vec);
+        graph
+            .store_cue_vectors(&model, &waiting[0], &vectors, &at_home)
+            .expect("stored");
+    }
+    assert_eq!(attached(&memory, "비 와?", weather), ["춘천에 산다"]);
+    assert_eq!(
+        attached(&memory, "고마워", &[-1.0, 0.0]),
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn a_fact_from_before_the_home_was_asked_for_waits_for_cues_again() {
+    let memory = never_downloaded();
+    memory.add_fact(fact("춘천에 산다")).await.expect("added");
+    let mut waiting = memory.facts_without_cues(10).await.expect("read");
+    let told = foreseen(waiting.pop().expect("a fact"), &["우산 챙겨?"]);
+    memory.keep_cues(vec![told]).await.expect("kept");
+    let on_graph = |query: &str| {
+        let state = memory.lock();
+        let graph = state.graph.as_ref().expect("a graph");
+        graph
+            .execute(query, &Parameters::new())
+            .expect("ran")
+            .rows()[0][0]
+            .clone()
+    };
+    on_graph("MATCH (f:Fact) SET f.home = NULL RETURN count(f)");
+
+    let mut waiting = memory.facts_without_cues(10).await.expect("read");
+    assert_eq!(waiting.len(), 1);
+
+    let none = foreseen(waiting.pop().expect("a fact"), &[]);
+    memory.keep_cues(vec![none]).await.expect("kept");
+    assert!(
+        memory
+            .facts_without_cues(10)
+            .await
+            .expect("read")
+            .is_empty()
+    );
+    assert_eq!(
+        texts(&on_graph("MATCH (f:Fact) RETURN f.cues")),
+        ["우산 챙겨?"],
+        "a model that fails takes no cues away"
+    );
+}
+
+#[test]
+fn what_is_said_at_home_is_there_in_each_language_and_never_twice() {
+    for model in [LocalModel::Korean, LocalModel::English] {
+        let said = local::Local::new(model, std::path::Path::new("m")).said_at_home();
+        let once: HashSet<&String> = said.iter().collect();
+
+        assert_eq!(said.len(), 120);
+        assert_eq!(once.len(), said.len());
+        assert!(said.iter().all(|line| !line.trim().is_empty()));
+    }
 }

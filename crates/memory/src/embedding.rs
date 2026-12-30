@@ -42,6 +42,8 @@ pub(crate) struct Near {
     pub(crate) worded: f64,
     pub(crate) led: f64,
     pub(crate) cued: f64,
+    /// How much less near than what the owner says at home a message is taken to the home itself.
+    pub(crate) home_less: f64,
 }
 
 /// An embedding API in the OpenAI `/embeddings` shape. Turning it on sends recorded text there.
@@ -120,6 +122,15 @@ impl Embedder {
         match self {
             Self::Api(_) => None,
             Self::Local(local) => Some(local.near()),
+        }
+    }
+
+    /// What the owner may say in the model's language when an answer needs where they live. Empty
+    /// where [`Self::near`] is none.
+    pub(crate) fn said_at_home(&self) -> Vec<String> {
+        match self {
+            Self::Api(_) => Vec::new(),
+            Self::Local(local) => local.said_at_home(),
         }
     }
 
