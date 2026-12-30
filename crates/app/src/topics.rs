@@ -2,11 +2,13 @@
 //! window topic action handling, cross-topic delivery (`TopicChannel`), and the main session's
 //! topic tools (`list_topics`, `read_topic`, `say_to_topic`, `add_topic`, `remove_topic`).
 
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use dotori_connectors::attachment;
 use dotori_connectors::channel::ANSWERED;
 use dotori_connectors::channel::TOPIC as TOPIC_CHANNEL;
 use dotori_connectors::channel::app::APP;
@@ -28,6 +30,7 @@ use dotori_core::conversation::Entry;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
@@ -73,6 +76,7 @@ const REMOVE_NAME: ToolName = ToolName::own(REMOVE);
 pub(crate) const DEFAULT_PLACE: &str = "default";
 const SENDER_PREFIX: &str = "topic:";
 const MAX_SEND_CHARS: usize = 8_000;
+const MAX_SEND_FILES: usize = 10;
 const DEFAULT_LIMIT: usize = 20;
 const MAX_LIMIT: usize = 50;
 const MESSAGE_CHARS: usize = 1500;
@@ -1111,6 +1115,20 @@ impl TopicTools {
                             "type": "string",
                             "maxLength": MAX_SEND_CHARS,
                             "description": "The request, question or information to send to that channel. That channel does not see this conversation, so give everything it needs. It numbers its own threads, so name none of yours."
+                        },
+                        "files": {
+                            "type": "array",
+                            "maxItems": MAX_SEND_FILES,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": { "type": "string", "description": "The file's absolute path." },
+                                    "pc": { "type": "string", "description": "The pc attribute of its <file> tag, when it has one." }
+                                },
+                                "required": ["path"],
+                                "additionalProperties": false
+                            },
+                            "description": "The files that channel needs for this, such as one the owner told you to show it. No file goes along unless you name it here."
                         }
                     },
                     "required": ["topic", "message"],
@@ -1289,7 +1307,24 @@ impl TopicTools {
                         "`message` must be at most {MAX_SEND_CHARS} characters"
                     ));
                 }
-                let content = Content::parse(raw_message.to_owned())
+                let files: Vec<FileInput> = match input.get("files") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(files) => serde_json::from_value(files.clone())
+                        .map_err(|error| format!("`files` does not read: {error}"))?,
+                };
+                if files.len() > MAX_SEND_FILES {
+                    return Err(format!("send at most {MAX_SEND_FILES} files at once"));
+                }
+                let known = self.turn.files();
+                let files = tokio::task::spawn_blocking(move || {
+                    files
+                        .into_iter()
+                        .map(|file| file.find(&known))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+                let content = Content::with_attachments(raw_message, files)
                     .map_err(|error| error.to_string())?
                     .passing_on(self.turn.owner_said());
                 let source_display = match &here {
@@ -1394,6 +1429,47 @@ impl TopicTools {
             }
             _ => Err(format!("unknown topic tool `{tool}`")),
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileInput {
+    path: String,
+    #[serde(default)]
+    pc: Option<String>,
+}
+
+impl FileInput {
+    fn find(self, known: &[Attachment]) -> Result<Attachment, String> {
+        let Self { path, pc } = self;
+        let mut same = known.iter().rev().filter(|file| file.path == path);
+        if let Some(pc) = pc {
+            return same
+                .find(|file| file.pc.as_ref() == Some(&pc))
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "this conversation has no file {path} on {pc}. Leave `pc` out for a file \
+                         whose tag has none, or say in `message` where the file is."
+                    )
+                });
+        }
+        let elsewhere = match same.clone().any(|file| file.pc.is_none()) {
+            true => None,
+            false => same.next(),
+        };
+        let Some(file) = elsewhere else {
+            return attachment::named(Path::new(&path), dotori_reach::installed())
+                .map_err(|error| format!("cannot send {path}: {error}"));
+        };
+        if Path::new(&path).exists() || same.any(|other| other.pc != file.pc) {
+            return Err(format!(
+                "more than one PC has a file {path}. Give the `pc` of the one you mean. To send \
+                 the one on the host PC, copy it to another path first."
+            ));
+        }
+        Ok(file.clone())
     }
 }
 

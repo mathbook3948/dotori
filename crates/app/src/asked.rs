@@ -34,6 +34,7 @@ use crate::routines;
 use crate::skill_tools;
 use crate::skill_tools::Draft;
 use crate::skill_tools::Shown;
+use crate::topics;
 use crate::words::words;
 use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::skills;
@@ -338,6 +339,20 @@ fn connector_access(value: Value) -> Value {
     }
 }
 
+fn placed(value: Value) -> Value {
+    match value {
+        Value::Array(files) => files
+            .into_iter()
+            .map(|file| match (file["path"].as_str(), file["pc"].as_str()) {
+                (Some(path), Some(pc)) => Value::from(format!("{path} ({pc})")),
+                (Some(path), None) => Value::from(path),
+                _ => file,
+            })
+            .collect(),
+        other => other,
+    }
+}
+
 fn named(value: serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Array(items) => items
@@ -394,6 +409,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
                 (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
+                (topics::SAY, "files") => (key, placed(value)),
                 (routines::ADD | routines::EDIT, routine_shown::TOOLS) => {
                     (key, routine_tools(value))
                 }
