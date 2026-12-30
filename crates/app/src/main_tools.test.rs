@@ -2038,6 +2038,31 @@ async fn a_save_the_model_asks_for_reaches_dotori_as_the_edit_it_is() {
 }
 
 #[tokio::test]
+async fn a_request_that_waits_on_a_rare_tools_form_has_not_ended_without_a_word() {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for (tool, ended) in [(forms::ADD, false), (LIST_VAULT, true)] {
+        let mut request = said_on(dotori_connectors::channel::TOPIC, "m", Role::Owner);
+        if let Entry::Heard { message, .. } = &mut request {
+            message.address.place = Place::new("req:default:t1:1");
+        }
+        let model = replying(&folder, &Arc::new(Reply(Mutex::new(Vec::new()))));
+        model
+            .complete(ModelRequest {
+                conversation: vec![request, acted(tool, "a"), returned("a")],
+                tools: Vec::new(),
+                context: None,
+                attached: Vec::new(),
+                time_zone: None,
+                topic: Some(String::from("t2")),
+            })
+            .await
+            .expect("answered");
+        assert_eq!(model.silent_ends.any(), ended, "{tool}");
+    }
+}
+
+#[tokio::test]
 async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_continuations() {
     let folder = folder();
     std::fs::create_dir_all(&folder).expect("a folder");

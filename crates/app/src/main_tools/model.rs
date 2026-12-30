@@ -20,6 +20,7 @@ use crate::extraction::Activity;
 use crate::fleet::Fleet;
 use crate::instructions::Attach;
 use crate::judge::Judge;
+use crate::on_demand;
 use crate::outbound::Outbound;
 use crate::own_work::Made;
 use crate::own_work::OwnWork;
@@ -88,6 +89,7 @@ impl MainModel {
             &request.conversation,
         ));
         saves::as_known(&mut request.conversation);
+        on_demand::wrapped(&mut request.conversation);
         request
     }
 }
@@ -105,11 +107,12 @@ impl Model for MainModel {
         let made = Made::of(&request.conversation);
         let mut jobs = ResumableJobs::from_conversation(&request.conversation);
         Box::pin(async move {
-            let request = self.dressed(request).await;
             let conversation = topic.is_some().then(|| request.conversation.clone());
+            let request = self.dressed(request).await;
             let mut reply = self.model.complete(request).await;
             self.activity.moved();
             if let Ok(reply) = &mut reply {
+                on_demand::unwrapped(&mut reply.actions);
                 saves::told_apart(&mut reply.actions);
                 if let Some(conversation) = &conversation {
                     answer_place::settle(conversation, &mut reply.actions);

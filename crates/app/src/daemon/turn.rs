@@ -34,6 +34,7 @@ use crate::main_session::Fenced;
 use crate::main_session::FencedTools;
 use crate::main_session::Linked;
 use crate::main_session::Route;
+use crate::on_demand::OnDemand;
 use crate::outbound::Checked;
 use crate::outbound::Outbound;
 use crate::own_work::Counted;
@@ -138,31 +139,33 @@ impl Turn {
             }),
             channels,
             model: Arc::clone(&self.model),
-            toolbox: Arc::new(FencedTools {
-                tools: Arc::new(Counted {
-                    own_work: Arc::clone(&self.own_work),
-                    rest: Arc::new(Checked {
-                        outbound: Arc::clone(&self.outbound),
-                        rest: Arc::new(Listing {
-                            fleet: Arc::clone(&self.fleet),
-                            rest: Arc::new(JobList {
-                                handoff: Arc::clone(&self.handoff),
+            toolbox: Arc::new(OnDemand {
+                rest: Arc::new(FencedTools {
+                    tools: Arc::new(Counted {
+                        own_work: Arc::clone(&self.own_work),
+                        rest: Arc::new(Checked {
+                            outbound: Arc::clone(&self.outbound),
+                            rest: Arc::new(Listing {
                                 fleet: Arc::clone(&self.fleet),
-                                topics: Arc::clone(&self.topics),
-                                rest: Arc::new(RunningJobs {
+                                rest: Arc::new(JobList {
                                     handoff: Arc::clone(&self.handoff),
                                     fleet: Arc::clone(&self.fleet),
-                                    rest: Arc::new(WithDesktop {
-                                        desktops: Arc::clone(&self.desktops),
-                                        asking: Arc::clone(&self.asking),
-                                        rest: Arc::clone(&self.toolbox),
+                                    topics: Arc::clone(&self.topics),
+                                    rest: Arc::new(RunningJobs {
+                                        handoff: Arc::clone(&self.handoff),
+                                        fleet: Arc::clone(&self.fleet),
+                                        rest: Arc::new(WithDesktop {
+                                            desktops: Arc::clone(&self.desktops),
+                                            asking: Arc::clone(&self.asking),
+                                            rest: Arc::clone(&self.toolbox),
+                                        }),
                                     }),
                                 }),
                             }),
                         }),
                     }),
+                    linked: self.linked.clone(),
                 }),
-                linked: self.linked.clone(),
             }),
             sub_sessions: Arc::clone(&self.sub_sessions) as Arc<dyn SubSessionRunner>,
             records: Arc::clone(&self.records),

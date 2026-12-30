@@ -178,6 +178,11 @@ impl SilentEnds {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn any(&self) -> bool {
+        self.held().values().any(|left| !left.is_empty())
+    }
+
     fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<Address>>> {
         locked(&self.0)
     }

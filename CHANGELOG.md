@@ -6,6 +6,7 @@
 - dotori opens and uses a server on your PC, such as `http://localhost:3000`, in its browser when you ask for it, and also one it started itself. With more than one PC it opens the one on the PC you mean. A web page still cannot send the browser to a server on your PC that dotori did not open.
 - Work handed to Pi or Claude Code starts on Windows when the agent was installed with npm. It ended at once with "batch file arguments are invalid".
 - The list of runners you can add for sub-sessions is in alphabetical order.
+- Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
 
 ## 0.1.18
 
