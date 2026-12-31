@@ -185,3 +185,12 @@ test("a line that dropped while saving lets the owner save again", () => {
   store.save();
   expect(said.filter((line) => line.startsWith("change"))).toHaveLength(2);
 });
+
+test("a text the PC kept before the line dropped closes the edit once it is seen", () => {
+  const { store, send, edit } = editing();
+  store.write("one");
+  store.save();
+  send({ kind: "again" });
+  send({ ...ANSWER, name: "b", skill: { ...PAGE, text: "one", base: "next" } });
+  expect(edit()).toBeNull();
+});

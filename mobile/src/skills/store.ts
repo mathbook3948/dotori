@@ -52,7 +52,9 @@ function editAfter(edit: Edit | null, answer: Answer): Edit | null {
     return { ...edit, saving: null, refused: answer.refused };
   }
   if (!answer.changed) {
-    return edit;
+    const { text, base } = answer.skill;
+    const kept = base !== edit.base && text.trim() === edit.text.trim();
+    return kept ? null : edit;
   }
   return edit.text === edit.saving
     ? null

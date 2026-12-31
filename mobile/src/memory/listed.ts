@@ -26,7 +26,11 @@ function withAside(items: readonly Item[], aside: Aside | null) {
     return items;
   }
   const at = items.findIndex((item) => item.id === aside.after);
-  return items.toSpliced(at + 1, 0, factItem(aside.row));
+  return [
+    ...items.slice(0, at + 1),
+    factItem(aside.row),
+    ...items.slice(at + 1),
+  ];
 }
 
 export function itemsOf(
