@@ -1284,7 +1284,6 @@ struct CutOff {
     ends: PathBuf,
 }
 
-#[cfg(unix)]
 fn lets_main_go(home: &Path) {
     keep(home, "first_run", "joined");
     add_part(
@@ -1911,7 +1910,6 @@ async fn a_document_on_another_pc_is_read_there_without_a_sub_session() {
     assert!(!kept(&first.home), "the main PC did not");
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_on_another_pc_is_sent_from_there_also_after_the_main_session_moved() {
     let model = model::start(Script {
