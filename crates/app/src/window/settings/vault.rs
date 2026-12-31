@@ -78,7 +78,15 @@ impl SettingsView {
         let Some(named) = self.named.iter().find(|named| named.name == name) else {
             return;
         };
-        let hosts = Self::text_field("api.example.com", Some(named.hosts.join(", ")), cx);
+        let hosts = Self::text_field(
+            if named.commands {
+                words().settings.optional
+            } else {
+                "api.example.com"
+            },
+            Some(named.hosts.join(", ")),
+            cx,
+        );
         let id = Self::text_field(words().settings.optional, named.id.clone(), cx);
         let value = masked_field(cx);
         let name = named.name.clone();
@@ -139,7 +147,10 @@ impl SettingsView {
                 value,
             } => {
                 let (id, value) = (read(id), read(value));
-                match secrets::hosts_of(&typed_hosts(&read(hosts))) {
+                match secrets::hosts_of(
+                    &typed_hosts(&read(hosts)),
+                    secrets::for_commands(&self.vault, name),
+                ) {
                     Err(_) => Some((
                         Some(VaultBad::Hosts),
                         SharedString::from(said.vault_hosts_shape),
@@ -399,7 +410,11 @@ impl SettingsView {
                     table::stacked(
                         theme,
                         named.id.as_deref().unwrap_or(said.token),
-                        said.token_sent,
+                        if named.commands {
+                            said.token_for_commands
+                        } else {
+                            said.token_sent
+                        },
                     ),
                 ],
             )

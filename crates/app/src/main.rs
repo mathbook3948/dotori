@@ -158,6 +158,15 @@ const USAGE: &str = "usage: dotori [--version | join [<address>] | serve | updat
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
+    if let Some(answer) = dotori_connectors::askpass::answer() {
+        return match answer {
+            Ok(answer) => {
+                println!("{answer}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => fail(&error),
+        };
+    }
     dotori_link::window::build();
     #[cfg(target_os = "windows")]
     if let Err(error) = dotori_native::set_shell_app_id(shell_name::APP_ID) {

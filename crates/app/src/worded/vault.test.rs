@@ -41,8 +41,11 @@ fn lists_secrets_and_sites_and_edits_each_like_pc_vault() {
         &vault,
         "todoist",
         "tok-1",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .unwrap();
     keep_site(

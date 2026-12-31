@@ -218,3 +218,25 @@ fn hold_and_fill_enforce_size_and_count_bounds() {
             .is_err()
     );
 }
+
+#[test]
+fn a_value_is_taken_out_of_a_text_also_encoded_and_inside_what_was_encoded() {
+    let value = "tulip&9/fern";
+    for before in ["", "a", "ab", "mina:"] {
+        let encoded = STANDARD.encode(format!("{before}{value} and more"));
+        let shown = without(&format!("Basic {encoded}"), value);
+        assert!(shown.contains("[secret]"), "{shown}");
+    }
+    assert_eq!(
+        without("a tulip&9/fern b tulip%269%2Ffern", value),
+        "a [secret] b [secret]"
+    );
+    assert_eq!(without("plain", ""), "plain");
+}
+
+#[test]
+fn a_text_cut_inside_a_value_loses_the_rest_of_it() {
+    assert_eq!(without_cut("fern and", "tulip-fern"), "[secret] and");
+    assert_eq!(without_cut("n and", "tulip-fern"), "[secret] and");
+    assert_eq!(without_cut("other", "tulip-fern"), "other");
+}

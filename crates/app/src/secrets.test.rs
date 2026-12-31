@@ -12,6 +12,7 @@ fn hosts(given: &[&str]) -> Result<Vec<String>, String> {
             .iter()
             .map(|host| (*host).to_owned())
             .collect::<Vec<_>>(),
+        false,
     )
 }
 
@@ -42,8 +43,10 @@ fn hosts_are_bare_lowercase_names_given_once() {
         "*.todoist.com",
         "*.co.uk",
         "127.0.0.1",
-        "10.0.0.8",
+        "::1",
         "[::1]",
+        "10.0.0",
+        "10.0.0.8/24",
         "-a.com",
         "",
     ] {
@@ -59,13 +62,26 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
     let api = hosts(&["api.todoist.com"]).expect("hosts");
     assert_eq!(replaced(&vault, "todoist"), Ok(None));
 
-    keep(&vault, "todoist", "tok-1", &api, None).expect("kept");
+    keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        Terms {
+            hosts: &api,
+            id: None,
+            commands: false,
+        },
+    )
+    .expect("kept");
     keep(
         &vault,
         "todoist",
         "tok-2",
-        &hosts(&["todoist.com"]).expect("hosts"),
-        None,
+        Terms {
+            hosts: &hosts(&["todoist.com"]).expect("hosts"),
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     assert_eq!(
@@ -78,9 +94,22 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
             name: String::from("todoist"),
             hosts: vec![String::from("todoist.com")],
             id: None,
+            commands: false
         }]
     );
-    assert!(keep(&vault, "empty", "  ", &api, None).is_err());
+    assert!(
+        keep(
+            &vault,
+            "empty",
+            "  ",
+            Terms {
+                hosts: &api,
+                id: None,
+                commands: false
+            }
+        )
+        .is_err()
+    );
 
     forget(&vault, "todoist").expect("forgotten");
     assert_eq!(named(&vault).expect("listed"), Vec::new());
@@ -109,12 +138,46 @@ fn a_secret_keeps_the_id_of_its_account_and_opens_with_it() {
         "adding the id needs no value again"
     );
 
-    keep(&vault, "mail", "pw-1", &mail, None).expect("kept");
+    keep(
+        &vault,
+        "mail",
+        "pw-1",
+        Terms {
+            hosts: &mail,
+            id: None,
+            commands: false,
+        },
+    )
+    .expect("kept");
     change(&vault, "mail", "", &mail, None).expect("changed");
     assert_eq!(id().as_deref(), Some("me@mail.example"));
 
-    assert!(keep_pair(&vault, "mail", &mail, "you", " ").is_err());
-    keep_pair(&vault, "mail", &mail, "you", "pw-2").expect("kept");
+    assert!(
+        keep_pair(
+            &vault,
+            "mail",
+            "you",
+            " ",
+            Terms {
+                hosts: &mail,
+                id: None,
+                commands: false
+            }
+        )
+        .is_err()
+    );
+    keep_pair(
+        &vault,
+        "mail",
+        "you",
+        "pw-2",
+        Terms {
+            hosts: &mail,
+            id: None,
+            commands: false,
+        },
+    )
+    .expect("kept");
     let opened = open(&vault, "mail", None).expect("opened");
     assert_eq!(opened.id.as_deref(), Some("you"));
     assert_eq!(opened.value.expose(), "pw-2");
@@ -159,8 +222,11 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
         &vault,
         "todoist",
         "tok-1",
-        &hosts(&["api.todoist.com", "todoist.com"]).expect("hosts"),
-        None,
+        Terms {
+            hosts: &hosts(&["api.todoist.com", "todoist.com"]).expect("hosts"),
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let narrower = vec![String::from("API.todoist.com")];
@@ -199,4 +265,64 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
     );
     assert!(change(&vault, "todoist", "", &[], None).is_err());
     assert!(change(&vault, "gone", "tok", &narrower, None).is_err());
+}
+
+#[test]
+fn a_host_may_be_an_address_or_a_name_inside_the_owners_network() {
+    assert_eq!(
+        hosts(&["10.0.0.8", "NAS", "FD00::2", "fd00:0::2"]),
+        Ok(vec![
+            String::from("10.0.0.8"),
+            String::from("nas"),
+            String::from("fd00::2")
+        ])
+    );
+    assert_eq!(hosts_of(&[], true), Ok(Vec::new()));
+    assert_eq!(
+        hosts_of(&[String::from("localhost")], true),
+        Ok(vec![String::from("localhost")])
+    );
+}
+
+#[test]
+fn a_command_gets_only_what_the_owner_gave_for_commands() {
+    let vault = Vault::without_keychain(&folder());
+    let api = hosts(&["api.todoist.com"]).expect("hosts");
+    vault
+        .set(
+            "secret:old",
+            r#"{"value":"tok-1","hosts":["api.todoist.com"]}"#,
+            1,
+        )
+        .expect("kept by a dotori without this");
+    let refused = lend(&vault, "old")
+        .expect_err("promised to its hosts")
+        .text();
+    assert!(refused.contains("api.todoist.com"), "{refused}");
+    assert!(!refused.contains("tok-1"), "{refused}");
+    assert!(lend(&vault, "nothing").is_err());
+
+    let terms = Terms {
+        hosts: &[],
+        id: Some("mina"),
+        commands: true,
+    };
+    keep(&vault, "server", "pw-1", terms).expect("kept");
+    let lent = lend(&vault, "server").expect("lent");
+    assert_eq!(lent.value.expose(), "pw-1");
+    assert_eq!(lent.id.as_deref(), Some("mina"));
+
+    change(&vault, "server", "", &[], None).expect("a change in the settings keeps what it is for");
+    assert!(for_commands(&vault, "server"));
+
+    let terms = Terms {
+        hosts: &api,
+        id: None,
+        commands: false,
+    };
+    keep(&vault, "server", "pw-2", terms).expect("kept");
+    assert!(
+        lend(&vault, "server").is_err(),
+        "a card that promises the hosts alone takes it back from commands"
+    );
 }

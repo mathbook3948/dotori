@@ -57,6 +57,7 @@ pub struct WebFetch {
     client: Client,
     staying: Client,
     inside: Client,
+    inside_staying: Client,
     named: Option<Arc<dyn OwnerNamed>>,
     skills: Option<PathBuf>,
     work: Option<PathBuf>,
@@ -68,7 +69,8 @@ impl WebFetch {
         Ok(Self {
             client: public_client(TIMEOUT)?,
             staying: client(TIMEOUT, redirect::Policy::none())?,
-            inside: inside_client(TIMEOUT)?,
+            inside: inside_client(TIMEOUT, same_host())?,
+            inside_staying: inside_client(TIMEOUT, redirect::Policy::none())?,
             named: None,
             skills: None,
             work: None,
@@ -208,19 +210,24 @@ impl WebFetch {
 }
 
 impl WebFetch {
-    /// Sends one request as a routine's script asks, to a public address only, and gives back
+    /// Sends one request as a routine's script asks, to a public address or a host inside the
+    /// owner's network that the script holds something from the vault for, and gives back
     /// the answer's status, headers and body as text whatever the status.
     pub async fn request(&self, request: WebRequest) -> Result<WebAnswer, String> {
         let url = Url::parse(&request.url).map_err(|error| format!("not a URL: {error}"))?;
-        allowed(&url)?;
+        let inside = request.inside && intranet::led_inside(&url).await;
+        if !inside {
+            allowed(&url)?;
+        }
         let method = Method::from_bytes(request.method.to_ascii_uppercase().as_bytes())
             .ok()
             .filter(|method| METHODS.contains(method))
             .ok_or_else(|| format!("`{}` is not a method fetch sends", request.method))?;
-        let client = if request.stay {
-            &self.staying
-        } else {
-            &self.client
+        let client = match (inside, request.stay) {
+            (true, true) => &self.inside_staying,
+            (true, false) => &self.inside,
+            (false, true) => &self.staying,
+            (false, false) => &self.client,
         };
         let place = |url: &Url| {
             (
@@ -278,6 +285,9 @@ pub struct WebRequest {
     /// Whether the request carries something from the vault or a cookie, so an answer that
     /// redirects comes back to the script instead of taking it to another address.
     pub stay: bool,
+    /// Whether the owner gave the script something from the vault for this very host, so it may be
+    /// reached inside the owner's network too.
+    pub inside: bool,
 }
 
 /// What came back for a [`WebRequest`]. A header's value may be a credential, such as
@@ -469,9 +479,9 @@ fn public_client(timeout: Duration) -> Result<Client, String> {
     )
 }
 
-fn inside_client(timeout: Duration) -> Result<Client, String> {
+fn same_host() -> redirect::Policy {
     let host = |url: &Url| url.host_str().map(str::to_ascii_lowercase);
-    dotori_http::credential_free(redirect::Policy::custom(move |attempt| {
+    redirect::Policy::custom(move |attempt| {
         let first = attempt.previous().first().and_then(host);
         if attempt.previous().len() >= MAX_REDIRECTS {
             attempt.error("too many redirects")
@@ -481,15 +491,19 @@ fn inside_client(timeout: Duration) -> Result<Client, String> {
             let to = attempt.url().host_str().unwrap_or_default().to_owned();
             attempt.error(format!("it sends its readers on to {to}"))
         }
-    }))
-    .timeout(timeout)
-    .user_agent(AGENT)
-    .dns_resolver(Reaches {
-        proxies: named_proxies(),
-        open: |address| public(address) || intranet::inside(address),
     })
-    .build()
-    .map_err(|error| error.to_string())
+}
+
+fn inside_client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, String> {
+    dotori_http::credential_free(redirects)
+        .timeout(timeout)
+        .user_agent(AGENT)
+        .dns_resolver(Reaches {
+            proxies: named_proxies(),
+            open: |address| public(address) || intranet::inside(address),
+        })
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 fn client(timeout: Duration, redirects: redirect::Policy) -> Result<Client, String> {

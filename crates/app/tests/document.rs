@@ -97,6 +97,7 @@ impl Place {
                 hidden_env: Vec::new(),
                 reach: Reach::new(None, &Bases::default()),
                 sandbox: None,
+                vault: None,
             },
             rest: Arc::new(Nothing),
         }

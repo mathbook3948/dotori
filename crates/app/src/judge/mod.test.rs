@@ -276,3 +276,31 @@ async fn a_call_that_keeps_a_working_judge_from_answering_is_stopped() {
     let (never, _) = judge(vec![unfinished(), unfinished()]);
     assert_eq!(never.review(&None, &delete(), None).await, None);
 }
+
+#[tokio::test]
+async fn a_command_with_a_secret_is_always_judged_with_the_hosts_the_secret_is_for() {
+    let (judge, model) = judge(vec![says("block")]);
+    let (tools, _) = crate::pc_tools::tests::tools_of("judged-vault");
+    judge.looks_through(Arc::new(tools));
+    let shell = |vault: Value| call(RUN_SHELL, json!({ "command": "echo hi", "vault": vault }));
+    assert_eq!(judge.verdict(&shell(json!({})), None).await, Verdict::Runs);
+    assert!(locked(&model.asked).is_empty());
+
+    assert!(matches!(
+        judge.verdict(&shell(json!({ "PW": "server" })), None).await,
+        Verdict::Stopped(_)
+    ));
+    assert!(matches!(
+        judge.verdict(&shell(json!({ "PW": "mail" })), None).await,
+        Verdict::Fails(_)
+    ));
+    let asked = locked(&model.asked);
+    assert_eq!(asked.len(), 1);
+    let last = asked[0].input.lines().last().expect("the call");
+    let review: Value = serde_json::from_str(last).expect("json");
+    assert_eq!(
+        review["review"]["vault"],
+        json!([{ "name": "server", "id": "mina", "hosts": ["10.0.0.8"] }])
+    );
+    assert!(!asked[0].input.contains("pw-tulip"));
+}

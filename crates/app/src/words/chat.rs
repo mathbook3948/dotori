@@ -206,6 +206,7 @@ pub(crate) struct Chat {
     pub(crate) left_running: &'static str,
     pub(crate) purpose_field: &'static str,
     pub(crate) command_field: &'static str,
+    pub(crate) vault_field: &'static str,
     pub(crate) folder_field: &'static str,
     pub(crate) path_field: &'static str,
     pub(crate) title_field: &'static str,
@@ -351,6 +352,9 @@ pub(crate) struct Chat {
     pub(crate) form_title: fn(&str, bool) -> String,
     /// Where a secret on a card may be sent, given its hosts.
     pub(crate) form_hosts: fn(&str) -> String,
+    /// What a secret the owner gives for commands is used for, without and with its hosts.
+    pub(crate) form_commands: &'static str,
+    pub(crate) form_commands_at: fn(&str) -> String,
     /// That the card replaces what the vault keeps under the same name: with the same hosts, or
     /// given the other hosts the old value went to.
     pub(crate) form_replaces_same: &'static str,
@@ -579,6 +583,7 @@ pub(crate) const KOREAN: Chat = Chat {
     left_running: "(명령이 남긴 프로세스가 아직 출력하고 있어요)",
     purpose_field: "목적",
     command_field: "명령",
+    vault_field: "금고에서 쓰는 값",
     folder_field: "폴더",
     path_field: "파일",
     title_field: "제목",
@@ -723,6 +728,8 @@ pub(crate) const KOREAN: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("{hosts}에만 전송해요"),
+    form_commands: "명령을 실행할 때 사용해요",
+    form_commands_at: |hosts| format!("명령을 실행할 때 사용해요 ({hosts} 접속용)"),
     form_replaces_same: "같은 이름으로 저장한 값을 대체해요",
     form_replaces: |hosts| format!("{hosts}에 전송하던 같은 이름의 값을 대체해요"),
     form_value: "토큰이나 키",
@@ -952,6 +959,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     left_running: "(a process the command left behind is still writing here)",
     purpose_field: "Purpose",
     command_field: "Command",
+    vault_field: "From the vault",
     folder_field: "Folder",
     path_field: "File",
     title_field: "Title",
@@ -1117,6 +1125,8 @@ pub(crate) const ENGLISH: Chat = Chat {
         }
     },
     form_hosts: |hosts| format!("Only sent to {hosts}"),
+    form_commands: "Used when running commands",
+    form_commands_at: |hosts| format!("Used when running commands (to connect to {hosts})"),
     form_replaces_same: "Replaces the value saved under the same name.",
     form_replaces: |hosts| {
         format!("Replaces the value saved under the same name, sent to {hosts}.")

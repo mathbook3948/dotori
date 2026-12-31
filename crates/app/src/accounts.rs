@@ -371,25 +371,33 @@ fn told(sites: &[Site], named: &[Named]) -> Option<Told> {
             .iter()
             .map(|named| {
                 format!(
-                    "- {}: {} ({})",
+                    "- {}: {} ({}{})",
                     one_line(&named.name),
-                    named.hosts.join(", "),
+                    if named.hosts.is_empty() {
+                        String::from("no host")
+                    } else {
+                        named.hosts.join(", ")
+                    },
                     named.id.as_deref().map_or_else(
                         || String::from("no id"),
                         |id| format!("id {}", one_line(id))
-                    )
+                    ),
+                    if named.commands { ", for commands" } else { "" }
                 )
             })
             .collect();
         listed.push(format!(
-            "Secrets the owner gave by name, with the hosts each may be sent to and the id of \
-             the account it signs in to. dotori sends their values only there and never shows them.\n{}",
+            "Secrets the owner gave by name, with the hosts each is for and the id of the account \
+             it signs in to. dotori never shows their values, and sends them only there.\n{}",
             lines.join("\n")
         ));
         next.push(
             "A routine's check or a script connector opens a secret with `vault(name)`, whose \
              `.id` is the account's id.",
         );
+        if named.iter().any(|named| named.commands) {
+            next.push("run_shell gives a command one marked `for commands`, through its `vault`.");
+        }
         if named.iter().any(|named| named.id.is_none()) {
             next.push(
                 "When what you make needs the account's id and the secret has none, never ask for \

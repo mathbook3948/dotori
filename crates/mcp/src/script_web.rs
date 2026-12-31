@@ -18,6 +18,8 @@ use crate::fetch::WebRequest;
 use crate::held::Held;
 use crate::held::Secrets;
 use crate::held::Source;
+use crate::intranet::inside;
+use crate::intranet::literal;
 use crate::routine::Web;
 use crate::script::value::Value;
 use crate::script::value::from_json;
@@ -62,6 +64,13 @@ const fetch = async (url, options = {}) => {
     secret: (path) => __dotori_web.take(got.id, String(path)),
   };
 };"#;
+
+fn bare(host: &str) -> String {
+    host.trim_end_matches('.')
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase()
+}
 
 struct Answer {
     host: String,
@@ -121,11 +130,7 @@ impl<'a> ScriptWeb<'a> {
         }
         let written = args.first().map(string).unwrap_or_default();
         let url = Url::parse(&written).map_err(|error| format!("not a URL: {error}"))?;
-        let host = url
-            .host_str()
-            .ok_or("the URL has no host")?
-            .trim_end_matches('.')
-            .to_ascii_lowercase();
+        let host = url.host_str().map(bare).ok_or("the URL has no host")?;
         if let Some(allowed) = &self.allowed_hosts
             && !allowed.iter().any(|listed| listed == &host)
         {
@@ -156,17 +161,13 @@ impl<'a> ScriptWeb<'a> {
             None => None,
         };
         let sent = Url::parse(&filled_url).map_err(|error| format!("not a URL: {error}"))?;
-        if sent
-            .host_str()
-            .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
-            .as_deref()
-            != Some(host.as_str())
-        {
+        if sent.host_str().map(bare).as_deref() != Some(host.as_str()) {
             return Err(String::from("a secret cannot be part of a URL's host"));
         }
-        if carried_secret && sent.scheme() != "https" {
+        if carried_secret && sent.scheme() != "https" && !literal(&sent).is_some_and(inside) {
             return Err(String::from(
-                "something from the vault goes only over https",
+                "something from the vault goes only over https, or to an IP address inside the \
+                 owner's network",
             ));
         }
         let cookies = if sent.scheme() == "https" {
@@ -181,6 +182,7 @@ impl<'a> ScriptWeb<'a> {
         if carried {
             headers.push((String::from("cookie"), Secret::new(cookies)));
         }
+        let given_for_host = self.held.opened_for(&host);
         let answer = self
             .web
             .send(WebRequest {
@@ -193,6 +195,7 @@ impl<'a> ScriptWeb<'a> {
                 headers,
                 body,
                 stay: self.always_stay || carried_secret || carried,
+                inside: given_for_host,
             })
             .await
             .map_err(|error| self.held.masked(&error))?;

@@ -50,6 +50,7 @@ use tokio::time;
 
 use crate::instructions::Attach;
 use crate::pc_tools::PcTools;
+use crate::pc_tools::asked_of_vault;
 use command::Place;
 use command::Rule;
 use history::History;
@@ -223,6 +224,10 @@ impl Judge {
         }
     }
 
+    fn lent(&self, call: &ToolCall) -> Result<Vec<Value>, Told> {
+        self.pcs.get().map_or(Ok(Vec::new()), |pcs| pcs.lent(call))
+    }
+
     /// The assistant is asked what to do with `conversation` in `topic`.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
         locked(&self.history).insert(topic.map(str::to_owned), History::of(conversation));
@@ -250,12 +255,16 @@ impl Judge {
             Err(why) => return Verdict::Fails(why),
         };
         match looked.rule {
-            Rule::Reads => return Verdict::Runs,
+            Rule::Reads if asked_of_vault(call).is_empty() => return Verdict::Runs,
             Rule::Never(why) => return Verdict::Stopped(why.into_owned()),
-            Rule::Unsure => {}
+            Rule::Reads | Rule::Unsure => {}
         }
+        let lent = match self.lent(call) {
+            Ok(lent) => lent,
+            Err(why) => return Verdict::Fails(why.text()),
+        };
         let topic = current_topic();
-        let Some(input) = self.input(&topic, call, described, &looked.pc) else {
+        let Some(input) = self.input(&topic, call, described, &looked.pc, &lent) else {
             return Verdict::Asks;
         };
         match self.ask(input).await {
@@ -341,7 +350,7 @@ impl Judge {
         call: &ToolCall,
         described: Option<&str>,
     ) -> Result<Option<String>, Unanswered> {
-        let Some(input) = self.input(topic, call, described, &self.ground.facts()) else {
+        let Some(input) = self.input(topic, call, described, &self.ground.facts(), &[]) else {
             return Ok(Some(String::from("it is too long to check.")));
         };
         let mut answer = self.ask(input.clone()).await;
@@ -408,15 +417,19 @@ impl Judge {
         call: &ToolCall,
         described: Option<&str>,
         pc: &Facts,
+        lent: &[Value],
     ) -> Option<String> {
         if call.input.len() > LONGEST {
             return None;
         }
-        let review = json!({
+        let mut review = json!({
             "tool": call.name,
             "described": described.map(|text| history::cut(text, DESCRIPTION)),
             "input": history::shown_input(call, usize::MAX),
         });
+        if !lent.is_empty() {
+            review["vault"] = lent.into();
+        }
         Some(self.written(topic, &call.id, &review, pc))
     }
 
