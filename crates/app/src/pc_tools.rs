@@ -407,6 +407,13 @@ impl PcTools {
         self.place_at(named_in(call).as_deref())
     }
 
+    /// What the owner calls the PC named `pc`, when it is another one of theirs, reached now or not.
+    pub(crate) fn another_pc(&self, pc: &str) -> Option<String> {
+        let linked = self.linked.get()?;
+        let known = places::known(linked, pc)?;
+        (known.public_key != linked.own).then_some(known.name)
+    }
+
     /// The PC named `pc`, or this one when none is.
     pub(crate) fn place_at(&self, pc: Option<&str>) -> Result<Place, String> {
         match pc {

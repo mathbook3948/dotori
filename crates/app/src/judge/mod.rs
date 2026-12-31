@@ -55,7 +55,6 @@ use crate::instructions::Attach;
 use crate::pc_tools::PcTools;
 use crate::pc_tools::asked_of_vault;
 use crate::pc_tools::named_in;
-use crate::places;
 use crate::topics;
 use command::Place;
 use command::Rule;
@@ -472,12 +471,8 @@ impl Judge {
     }
 
     fn pc(&self, named: Option<&str>) -> Value {
-        let elsewhere = named.filter(|named| {
-            self.pcs
-                .get()
-                .is_some_and(|pcs| !matches!(pcs.place_at(Some(named)), Ok(places::Place::Here)))
-        });
-        match elsewhere {
+        let elsewhere = self.pcs.get().zip(named);
+        match elsewhere.and_then(|(pcs, named)| pcs.another_pc(named)) {
             Some(name) => json!({ "name": name }),
             None => json!(self.ground.facts()),
         }

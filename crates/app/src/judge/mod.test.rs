@@ -15,11 +15,14 @@ pub(crate) struct Scripted {
 }
 
 impl Scripted {
-    /// The first line of what was asked first.
-    pub(crate) fn first_line(&self) -> Value {
-        let asked = locked(&self.asked);
-        let line = asked[0].input.lines().next().expect("a line");
-        serde_json::from_str(line).expect("json")
+    /// The PC each call was said to work on, oldest first.
+    pub(crate) fn told_pcs(&self) -> Vec<Value> {
+        locked(&self.asked)
+            .iter()
+            .filter_map(|asked| asked.input.lines().next())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|line| line["pc"].clone())
+            .collect()
     }
 
     /// What was under review each time, oldest first.
