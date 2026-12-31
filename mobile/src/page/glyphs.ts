@@ -37,6 +37,7 @@ export const ON_THE_PC: Partial<Record<Glyph, keyof typeof icons>> = {
   "globe-outline": "globe",
   "hardware-chip-outline": "chip",
   "home-outline": "house",
+  "image-outline": "file",
   "information-circle-outline": "info",
   "location-outline": "pin",
   "lock-closed-outline": "lock",
