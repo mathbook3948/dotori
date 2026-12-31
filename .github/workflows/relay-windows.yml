@@ -25,4 +25,4 @@ jobs:
           install_args: rust cargo-nextest
       - name: Run the relay tests twenty times
         shell: bash
-        run: cargo nextest run -p dotori-mcp --lib --locked --stress-count 20 relay::
+        run: cargo nextest run -p dotori-mcp --lib --locked --stress-count 20 relay
