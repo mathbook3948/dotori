@@ -211,6 +211,29 @@ const UNKEPT: readonly LinkEvent[] = [
   { kind: "recalled" },
 ];
 
+test("a page of the owner's opens the chat without a code, and never shows it failing", async () => {
+  const welcoming = (joined: Joined) => {
+    const made = testPairing(null, joined);
+    const pairing: Pairing = {
+      ...made.pairing,
+      welcomed: () => Promise.resolve("link"),
+    };
+    const store = connectionStore(pairing, SHORT);
+    const phases: string[] = [];
+    store.subscribe(() => phases.push(store.snapshot().phase));
+    return { ...made, store, phases };
+  };
+  const owner = welcoming({ kind: "joined", pc: PC });
+  await until(() => owner.store.snapshot().phase === "open");
+  expect(owner.phases).not.toContain("unpaired");
+  expect(owner.kept()).toEqual([PC]);
+
+  const refused = welcoming({ kind: "failed", why: "refused" });
+  await until(() => refused.store.snapshot().phase === "unpaired");
+  expect(refused.store.snapshot().failure).toBeNull();
+  expect(refused.store.snapshot().joining).toBe(false);
+});
+
 test("a phone with no PC kept waits to be paired", async () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
   store.subscribe(() => {});

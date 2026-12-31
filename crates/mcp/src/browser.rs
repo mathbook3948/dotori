@@ -152,6 +152,9 @@ pub struct BrowserConfig {
     pub profiles: PathBuf,
     /// Variables the browser does not inherit from dotori, such as every secret.
     pub hidden_env: Vec<String>,
+    /// The port no page opens on any PC, which is where dotori takes the owner's own browser for
+    /// the owner.
+    pub closed_port: Option<u16>,
     /// Whether the logins here are a copy an older dotori took from another PC.
     pub copied: Option<Arc<dyn Copied>>,
     /// Where the accounts the owner linked are kept.

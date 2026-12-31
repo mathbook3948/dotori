@@ -1,11 +1,11 @@
 import { $ } from "bun";
-import { chmod, cp, mkdir, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { tokens } from "../src/theme.gen";
 import { FACES, FONTS } from "./faces";
 
-const WASM_BINDGEN = "0.2.130";
 const TARGET = "wasm32-unknown-unknown";
+const STAMP = "made-from.txt";
 const PACKED = "**/*.{js,css,wasm,ttf,json,html}";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -87,17 +87,56 @@ async function target(): Promise<string> {
   return metadata.target_directory;
 }
 
-async function bindRust(page: string): Promise<void> {
-  const has = await $`wasm-bindgen --version`.nothrow().quiet();
-  if (has.stdout.toString().trim() !== `wasm-bindgen ${WASM_BINDGEN}`) {
-    throw new Error(
-      `run: cargo install wasm-bindgen-cli --version ${WASM_BINDGEN} --locked`,
-    );
+const BINDGEN = /^wasm-bindgen = "=([^"]+)"$/m;
+
+export function bindgenOf(manifest: string): string {
+  const version = BINDGEN.exec(manifest)?.[1];
+  if (version === undefined) {
+    throw new Error("crates/web-ffi pins no version of wasm-bindgen");
   }
+  return version;
+}
+
+async function bindgen(built: string): Promise<string> {
+  const version = bindgenOf(
+    await Bun.file(`${repo}crates/web-ffi/Cargo.toml`).text(),
+  );
+  const tools = `${built}/tools/wasm-bindgen-${version}`;
+  const program = `${tools}/bin/wasm-bindgen${process.platform === "win32" ? ".exe" : ""}`;
+  if ((await $`${program} --version`.nothrow().quiet()).exitCode !== 0) {
+    await $`cargo install wasm-bindgen-cli --version ${version} --locked --root ${tools}`;
+  }
+  return program;
+}
+
+async function buildRust(built: string): Promise<string> {
+  await $`rustup target add ${TARGET}`.cwd(repo).quiet();
   await $`cargo build --release --locked --package dotori-web-ffi --lib --target ${TARGET}`.cwd(
     repo,
   );
-  await $`wasm-bindgen --target web --no-typescript --out-name rust --out-dir ${page} ${await target()}/${TARGET}/release/dotori_web_ffi.wasm`;
+  return `${built}/${TARGET}/release/dotori_web_ffi.wasm`;
+}
+
+const DRAWN_FROM = [
+  "mobile",
+  "crates/app/fonts",
+  "crates/app/icons",
+  ".github/assets/logo.svg",
+];
+
+async function madeFrom(wasm: string): Promise<string> {
+  const listed =
+    await $`git ls-files --cached --others --exclude-standard -z -- ${DRAWN_FROM}`
+      .cwd(repo)
+      .text();
+  const hash = new Bun.CryptoHasher("sha256");
+  hash.update(await Bun.file(wasm).bytes());
+  for (const path of listed.split("\0").filter((path) => path !== "")) {
+    const file = Bun.file(`${repo}${path}`);
+    hash.update(`\0${path}\0`);
+    hash.update((await file.exists()) ? await file.bytes() : "");
+  }
+  return hash.digest("hex");
 }
 
 const PACKAGE = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/;
@@ -171,7 +210,7 @@ async function writeLicenses(page: string): Promise<void> {
   );
 }
 
-export async function buildPage(page: string): Promise<void> {
+async function draw(page: string, wasm: string, bind: string): Promise<void> {
   await rm(page, { recursive: true, force: true });
   await $`bunx expo export --platform web --source-maps --output-dir ${page}`
     .cwd(root)
@@ -184,7 +223,7 @@ export async function buildPage(page: string): Promise<void> {
     })
     .quiet();
   await writeLicenses(page);
-  await bindRust(page);
+  await $`${bind} --target web --no-typescript --out-name rust --out-dir ${page} ${wasm}`;
   await mkdir(`${page}/fonts`);
   for (const { file } of FACES) {
     await cp(`${FONTS}${file}`, `${page}/fonts/${file}`);
@@ -209,6 +248,21 @@ export async function buildPage(page: string): Promise<void> {
     const bytes = await Bun.file(`${page}/${path}`).bytes();
     await Bun.write(`${page}/${path}.gz`, Bun.gzipSync(bytes, { level: 9 }));
   }
+}
+
+export async function buildPage(page: string): Promise<void> {
+  const built = await target();
+  const wasm = await buildRust(built);
+  const from = await madeFrom(wasm);
+  const stamp = Bun.file(`${page}/${STAMP}`);
+  if ((await stamp.exists()) && (await stamp.text()) === from) {
+    return;
+  }
+  const next = `${page}.next`;
+  await draw(next, wasm, await bindgen(built));
+  await Bun.write(`${next}/${STAMP}`, from);
+  await rm(page, { recursive: true, force: true });
+  await rename(next, page);
 }
 
 if (import.meta.main) {

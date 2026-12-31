@@ -38,7 +38,8 @@ export type Ears = {
 
 export type Place = {
   readonly host: string;
-  readonly dial: (ears: Ears) => Socket;
+  readonly dial: (path: string, ears: Ears) => Socket;
+  readonly ask: (path: string) => Promise<string | null>;
   readonly tab: Tab;
 };
 
@@ -49,6 +50,12 @@ export const SILENT_MS = 45_000;
 const LONGEST_SENT = 512 * 1024;
 
 const ANSWER_MS = 10_000;
+
+const LINE = "/line";
+
+const OWN = "/own";
+
+const OWN_LINK = /^http:\/\/[^/#\s]+\/own\/#[\w-]{64}$/;
 
 function failure(tag: string): Error {
   return Object.defineProperty(new Error(tag), "tag", { value: tag });
@@ -84,7 +91,7 @@ type Carried = {
   readonly line: WindowLine;
 };
 
-function carry(line: PageLine, place: Place): Carried {
+function carry(line: PageLine, place: Place, path: string): Carried {
   const answered = settled<string>();
   const over = settled<void>();
   const heard = new Map<number, string>();
@@ -165,7 +172,7 @@ function carry(line: PageLine, place: Place): Carried {
     }
   }
 
-  const socket = place.dial({
+  const socket = place.dial(path, {
     opened: flush,
     heard: hear,
     closed: () => end("Refused"),
@@ -213,10 +220,15 @@ export function webCalls(rust: PageRust, place: Place): RustCalls {
       const line = named(() =>
         rust.PageLine.join(device.key, device.name, code),
       );
-      const { answered, over } = carry(line, place);
+      const path = OWN_LINK.test(code) ? `${OWN}${LINE}` : LINE;
+      const { answered, over } = carry(line, place, path);
       const name = await answered;
       await over;
       return { publicKey, name, address: place.host };
+    },
+    async welcomed() {
+      const link = await place.ask(OWN);
+      return link !== null && OWN_LINK.test(link) ? link : null;
     },
     async open(device, pcKey, addresses): Promise<WindowLine> {
       if (!addresses.includes(place.host)) {
@@ -226,7 +238,7 @@ export function webCalls(rust: PageRust, place: Place): RustCalls {
       const line = named(() =>
         rust.PageLine.open(device.key, device.name, pcKey),
       );
-      const carried = carry(line, place);
+      const carried = carry(line, place, LINE);
       const free = place.tab.held(carried.line.close);
       void carried.over.then(free);
       await carried.answered;

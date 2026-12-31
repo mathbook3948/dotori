@@ -15,6 +15,7 @@ mod password;
 mod pipes;
 mod programs;
 mod stall;
+mod visitor;
 
 pub use group::Group;
 pub use group::spawn_grouped;
@@ -25,6 +26,7 @@ pub use programs::read_search_path_soon;
 pub use programs::search_folders;
 pub use stall::Stall;
 pub use stall::watch_for_stalls;
+pub use visitor::opened_by_this_user;
 
 #[cfg(target_os = "macos")]
 pub use password::PasswordTyping;

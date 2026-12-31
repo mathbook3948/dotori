@@ -86,7 +86,11 @@ fn opened_with<'a>(
         let home = home.clone();
         let made = &mut made;
         cx.add_window_view(|_, cx| {
-            let pcs = cx.new(|cx| PcsView::new(home, settings, cx));
+            let pcs = cx.new(|cx| {
+                let mut pcs = PcsView::new(home, settings, cx);
+                pcs.has_page = || true;
+                pcs
+            });
             *made = Some(pcs.clone());
             Card { width: 760., pcs }
         })
@@ -101,7 +105,16 @@ fn press(cx: &mut gpui::VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
+fn found(web: Web, cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
+    pcs.update(cx, |pcs, cx| {
+        PcStore::new(&pcs.home).keep_web(web).expect("kept");
+        pcs.reload(cx);
+    });
+    cx.run_until_parked();
+}
+
 fn has_address(cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
+    found(Web::Open, cx, pcs);
     pcs.update(cx, |pcs, cx| {
         pcs.reaches = vec![Reach {
             route: Route::Tailscale,
@@ -139,6 +152,7 @@ fn the_browser_switch_shows_the_address_and_leaves_the_other_pcs_as_they_were(
 fn the_warning_goes_by_the_way_the_link_takes(cx: &mut gpui::TestAppContext) {
     let (_home, pcs, cx) = opened_with("web-warning", cx);
     press(cx, "web-switch");
+    found(Web::Open, cx, &pcs);
     pcs.update(cx, |pcs, cx| {
         pcs.reaches = vec![
             Reach {
@@ -198,4 +212,33 @@ fn a_link_for_a_browser_opens_nothing_to_the_other_pcs_but_a_code_for_one_does(
     press(cx, "web-switch");
     assert_eq!(pcs.read_with(cx, |pcs, _| pcs.shown_code()), None);
     assert!(PcStore::new(&home).invite().is_none());
+}
+
+#[gpui::test]
+fn no_address_is_shown_until_the_page_opens_there(cx: &mut gpui::TestAppContext) {
+    let (_home, pcs, cx) = opened_with("web-honest", cx);
+    assert!(cx.debug_bounds("web-waiting").is_none());
+    press(cx, "web-switch");
+    has_address(cx, &pcs);
+    assert!(cx.debug_bounds("web-address-copy").is_some());
+
+    for (web, note) in [(Web::Waiting, "web-waiting"), (Web::Failed, "web-failed")] {
+        found(web, cx, &pcs);
+        assert!(cx.debug_bounds(note).is_some(), "{note}");
+        assert!(cx.debug_bounds("web-address-copy").is_none(), "{note}");
+        assert!(!pcs.read_with(cx, |pcs, _| pcs.picks_guest()), "{note}");
+    }
+}
+
+#[gpui::test]
+fn a_build_without_a_page_offers_no_switch_for_browsers(cx: &mut gpui::TestAppContext) {
+    let (_home, pcs, cx) = opened_with("web-never", cx);
+    assert!(cx.debug_bounds("web-switch").is_some());
+
+    pcs.update(cx, |pcs, cx| {
+        pcs.has_page = || false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("web-switch").is_none());
 }

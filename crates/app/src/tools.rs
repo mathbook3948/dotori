@@ -60,6 +60,7 @@ use crate::live::Looked;
 use crate::owner_words::OwnerWords;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
+use crate::peers;
 use crate::relay_retries::Retries;
 use crate::screen_relay::BrowserScreen;
 use crate::settings::Settings;
@@ -118,6 +119,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             downloads: home.chrome(),
             profiles: home.browser(),
             hidden_env: vault::secret_names(&settings, &vault),
+            closed_port: Some(peers::port()),
             copied: Some(Arc::new(store.clone())),
             accounts: Some(Arc::new(VaultAccounts {
                 vault: Arc::clone(&vault),

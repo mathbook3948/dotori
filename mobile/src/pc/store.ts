@@ -262,6 +262,39 @@ export function connectionStore(
     return events !== null;
   }
 
+  async function meet(pc: Pc) {
+    known = [pc];
+    await pairing.keep(known);
+    round += 1;
+    wait();
+    letGo();
+    change({
+      phase: "connecting",
+      pc,
+      joining: false,
+      failure: null,
+      blocked: null,
+      pulling: state.pulling,
+    });
+    await connect();
+  }
+
+  async function welcomed(): Promise<boolean> {
+    const free = () => running && state.pc === null && !state.joining;
+    const code = free() ? await pairing.welcomed?.() : null;
+    if (typeof code !== "string" || !free()) {
+      return false;
+    }
+    change({ ...state, joining: true });
+    const joined = await pairing.join(code);
+    if (joined.kind === "failed") {
+      change({ ...state, joining: false });
+      return false;
+    }
+    await meet(joined.pc);
+    return true;
+  }
+
   async function start() {
     if (state.pc !== null) {
       await connect();
@@ -275,7 +308,9 @@ export function connectionStore(
     }
     const pc = kept[0];
     if (pc === undefined) {
-      change({ ...state, phase: "unpaired" });
+      if (!(await welcomed()) && running && state.pc === null) {
+        change({ ...state, phase: "unpaired" });
+      }
       return;
     }
     known = kept;
@@ -337,20 +372,7 @@ export function connectionStore(
         change({ ...state, joining: false, failure: joined.why });
         return false;
       }
-      known = [joined.pc];
-      await pairing.keep(known);
-      round += 1;
-      wait();
-      letGo();
-      change({
-        phase: "connecting",
-        pc: joined.pc,
-        joining: false,
-        failure: null,
-        blocked: null,
-        pulling: state.pulling,
-      });
-      await connect();
+      await meet(joined.pc);
       return true;
     },
     link: {

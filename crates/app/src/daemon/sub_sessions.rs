@@ -95,6 +95,7 @@ impl Providers {
             private: self.home.private(),
             sandbox: Some(Arc::new(
                 Sandbox::new(&self.home.private())
+                    .closing(peers::port())
                     .opening(provider.account.iter().cloned().collect()),
             )),
             mcp: self

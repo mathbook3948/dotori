@@ -110,7 +110,7 @@ dir = "mobile"
 run = "bun test ./native/page.test.ts"
 
 [tasks.mobile-page]
-description = "Build the page dotori serves to browsers into mobile/dist-page (needs wasm-bindgen-cli)"
+description = "Build the page dotori serves to browsers into mobile/dist-page, unless the one there is made from the same sources"
 dir = "mobile"
 run = ["bun install --frozen-lockfile", "bun tools/page.ts"]
 

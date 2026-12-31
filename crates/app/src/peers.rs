@@ -4,8 +4,6 @@
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
-use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,7 +21,10 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 use crate::home::Home;
+use crate::owner_visit;
+use crate::page::Page;
 use crate::pc_store::PcStore;
+use crate::pc_store::Web;
 use crate::settings::PeerSettings;
 use crate::settings::Settings;
 
@@ -35,35 +36,29 @@ const DEFAULT_PORT: u16 = if cfg!(debug_assertions) {
     PORT
 };
 
-const PAGE: &str = "web";
-
 /// What this PC's port lets in: the other PCs and browsers, each only while the settings let
-/// them. A build that carries no page lets no browser in. A package carries it in the folder
-/// `web`: beside the program in the Windows install and the Linux archive, in the bundle's
-/// resources on macOS, and in `share/dotori` when a Linux package put the program in a `bin`
-/// folder.
+/// them. A build that has no page lets no browser in.
 pub(crate) fn door(settings: &Settings) -> Door {
     Door {
         lines: settings.reachable().is_some(),
         page: settings
             .opens_to_browsers()
-            .then(|| dotori_native::own_program().ok())
-            .flatten()
-            .and_then(|program| page_beside(&program)),
+            .then(|| Page::of_this_build().folder())
+            .flatten(),
     }
 }
 
-fn page_beside(program: &Path) -> Option<PathBuf> {
-    let folder = program.parent()?;
-    let up = folder.parent();
-    [
-        Some(folder.join(PAGE)),
-        up.map(|up| up.join("Resources").join(PAGE)),
-        up.map(|up| up.join("share").join("dotori").join(PAGE)),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|page| page.join("index.html").is_file())
+/// Keeps for the settings window whether browsers can open the page, given whether this PC
+/// `serves` one and how listening for them went.
+pub(crate) fn keep_web<T>(home: &Home, serves: bool, listened: &Result<T, String>) {
+    let web = match listened {
+        _ if !serves => Web::Waiting,
+        Ok(_) => Web::Open,
+        Err(_) => Web::Failed,
+    };
+    if let Err(error) = PcStore::new(home).keep_web(web) {
+        eprintln!("dotori: cannot keep whether browsers can open the page: {error}");
+    }
 }
 
 /// Where this PC listens: nowhere while `door` lets nothing in, else every address at its port.
@@ -221,8 +216,10 @@ pub(crate) async fn start(
     settings: &Settings,
     links: &Handle,
 ) -> Option<(Arc<Hub>, mpsc::UnboundedReceiver<Heard>)> {
-    start_at(home, settings, links, listen(&door(settings)))
-        .await
+    let door = door(settings);
+    let started = start_at(home, settings, links, listen(&door)).await;
+    keep_web(home, door.page.is_some(), &started);
+    started
         .inspect_err(|error| eprintln!("dotori: this PC runs alone: {error}"))
         .ok()
 }
@@ -247,10 +244,12 @@ async fn start_at(
         ..config(home, settings)?
     };
     let door = door(settings);
-    links
+    let (hub, heard) = links
         .spawn(async move { Hub::start_with_listener(config, door, listener) })
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())??;
+    hub.know_owner_by(owner_visit::is_owner);
+    Ok((hub, heard))
 }
 
 /// What the windows call this PC: the name the owner gave it, or else `unnamed`.
@@ -305,9 +304,7 @@ pub(crate) fn chosen(port: u16, found: impl IntoIterator<Item = Option<IpAddr>>)
             IpAddr::V4(ip) if ip.is_loopback() || ip.is_unspecified() || ip.is_link_local() => {
                 continue;
             }
-            IpAddr::V4(ip) if ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64 => {
-                Route::Tailscale
-            }
+            IpAddr::V4(_) if owner_visit::is_tailscale(ip) => Route::Tailscale,
             IpAddr::V4(_) => Route::Local,
             IpAddr::V6(_) => continue,
         };

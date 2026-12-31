@@ -68,6 +68,7 @@ fn config() -> BrowserConfig {
         downloads: base.join("chrome"),
         profiles: base.join("profile"),
         hidden_env: vec![String::from("CARGO_PKG_NAME")],
+        closed_port: None,
     }
 }
 
@@ -139,6 +140,7 @@ fn config_in(base: &Path, executable: Option<PathBuf>) -> BrowserConfig {
         downloads: base.join("chrome"),
         profiles: base.join("browser"),
         hidden_env: Vec::new(),
+        closed_port: None,
     }
 }
 
@@ -850,6 +852,28 @@ async fn a_page_from_this_pc_is_pictured_and_opens_no_file_on_linux_with_google_
     let refused = crate::Tool::call(&tool, json!({ "url": address })).await;
     assert!(refused.is_err(), "{refused:?}");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome"]
+async fn no_page_reaches_the_port_kept_from_the_browser() {
+    for closed in [false, true] {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        let browser = Browser::new(BrowserConfig {
+            closed_port: closed.then_some(port),
+            ..config()
+        });
+        let tools = browser.tools();
+        let code = format!("await page.goto('http://localhost:{port}/');");
+        let reached = tokio::select! {
+            arrived = listener.accept() => arrived.is_ok(),
+            _ = tools[0].call(json!({ "code": code })) => false,
+        };
+        assert_eq!(reached, !closed);
+    }
 }
 
 async fn asked_of(listener: &tokio::net::TcpListener) -> Vec<String> {
@@ -2363,6 +2387,7 @@ async fn giving_the_browser_back_while_waiting_leaves_it_with_the_agent() {
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
+            closed_port: None,
         },
         screen,
         heard,
@@ -2418,6 +2443,7 @@ async fn the_page_fills_the_owners_window_at_its_own_width_until_they_give_it_ba
             downloads: base.join("chrome"),
             profiles: base.join("profile"),
             hidden_env: Vec::new(),
+            closed_port: None,
         },
         screen,
         heard,
@@ -2818,6 +2844,7 @@ async fn watched_trailing(
             trail,
             work: None,
             hidden_env: Vec::new(),
+            closed_port: None,
             executable: Some(site.chrome()),
             downloads: base.join("chrome"),
             profiles: base.join("profile"),

@@ -29,6 +29,8 @@ declare const BroadcastChannel: new (name: string) => {
   postMessage(said: string): void;
 };
 
+const ASK_MS = 8_000;
+
 const tab = oneTab(
   (then) => {
     const others = new BroadcastChannel("dotori");
@@ -57,15 +59,22 @@ export const sampledFact: string | null = null;
 export const pairing = rustPairing(
   webCalls(dotoriRust, {
     host: location.host,
-    dial: (ears) => {
+    dial: (path, ears) => {
       const socket = new WebSocket(
-        `${location.origin.replace(/^http/, "ws")}/line`,
+        `${location.origin.replace(/^http/, "ws")}${path}`,
       );
       socket.binaryType = "arraybuffer";
       socket.addEventListener("open", ears.opened);
       socket.addEventListener("message", ({ data }) => ears.heard(data));
       socket.addEventListener("close", ears.closed);
       return socket;
+    },
+    ask: async (path) => {
+      const said = await fetch(path, {
+        method: "POST",
+        signal: AbortSignal.timeout(ASK_MS),
+      });
+      return said.status === 200 ? await said.text() : null;
     },
     tab,
   }),

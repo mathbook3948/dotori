@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { packagesIn, pageOf, sourcesOf } from "../tools/page";
+import { bindgenOf, packagesIn, pageOf, sourcesOf } from "../tools/page";
 
 test("the page starts the Rust link before the app", () => {
   const html = `<head></head><body><script src="/_expo/app.js" defer></script></body>`;
@@ -39,4 +39,11 @@ test("the sources of a map are found in its sections too", () => {
     }),
   ).toEqual(["/a.js", "/b.js"]);
   expect(sourcesOf({ sources: ["/c.js"] })).toEqual(["/c.js"]);
+});
+
+test("the bindings are made with the version of wasm-bindgen the crate pins", () => {
+  expect(bindgenOf('serde_json = "1"\nwasm-bindgen = "=0.2.130"\n')).toBe(
+    "0.2.130",
+  );
+  expect(() => bindgenOf('wasm-bindgen = "0.2"\n')).toThrow();
 });
