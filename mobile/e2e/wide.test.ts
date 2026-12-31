@@ -228,6 +228,22 @@ test("a setting picked from its menu by the arrow keys is kept", async () => {
   expect(await page.getByTestId("setting-page").last().isVisible()).toBe(true);
 });
 
+test("an arrow key pressed as a menu opens already moves in it", async () => {
+  const page = await openedSection("desk");
+  const language = page.getByTestId("setting-language");
+  const before = await language.innerText();
+  await language.evaluate((button) => {
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    for (const key of ["ArrowDown", "Enter"]) {
+      button.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
+    }
+  });
+  await gone(page, "setting-language-menu");
+  expect(await language.innerText()).not.toBe(before);
+});
+
 test("the page takes the look and the theme picked for the PC", async () => {
   const page = await openedSection("desk");
   const canvas = async () =>

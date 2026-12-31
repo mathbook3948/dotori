@@ -25,12 +25,14 @@ type Picks = {
 type Box = RefObject<ComponentRef<typeof View> | null>;
 
 function open(box: Box, { id, options, chosen, onPick }: Picks) {
-  box.current?.measureInWindow((x, y, width, height) => {
+  const field = box.current?.getBoundingClientRect();
+  if (field !== undefined) {
+    const { x, y, width, height } = field;
     picking.open(
       { id, options, chosen, field: { x, y, width, height } },
       onPick,
     );
-  });
+  }
 }
 
 function useOpened(id: string): boolean {
