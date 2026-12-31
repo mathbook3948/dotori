@@ -61,7 +61,7 @@ fn a_schema_without_inputs_still_asks_for_the_pc() {
 #[test]
 fn a_list_too_long_for_one_message_leaves_out_what_does_not_fit() {
     let long = "x".repeat(MOST_TOLD);
-    let told = message(&[connector("notes", "Keeps notes."), connector("big", &long)]);
+    let told = message(&[connector("big", &long), connector("notes", "Keeps notes.")]);
 
     assert_eq!(told[KIND].as_array().map(Vec::len), Some(1));
     assert_eq!(told[KIND][0]["name"], "notes");

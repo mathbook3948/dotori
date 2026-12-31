@@ -773,3 +773,36 @@ async fn a_sub_session_has_only_the_connectors_that_ask_nobody_and_only_during_a
     assert!(refused.is_err());
     assert_eq!(notes.inputs().len(), 1);
 }
+
+#[tokio::test]
+async fn a_call_by_a_rule_the_other_pc_no_longer_has_is_not_run_there() {
+    let (office, home) = office_and_home("stale", false).await;
+    let notes = connects_notes(&office, "every").await;
+    let main = home.main();
+    until("the main PC hears of it", || listed(&main, ADD).is_some()).await;
+    let now = home.tools.connectors_elsewhere()[0].1[0].clone();
+    let hears = |connector: pc_connectors::Connector| {
+        home.tools.hear(&Heard {
+            public_key: office.linked.own.clone(),
+            device: String::new(),
+            line: 0,
+            message: json!({ "kind": "pc_connectors", "pc_connectors": [connector] }),
+        })
+    };
+    let add = || call(ADD, json!({ "text": "milk" }));
+
+    let mut asked_nobody = now.clone();
+    asked_nobody.ask = Ask::Never;
+    let mut another = now.clone();
+    another.made = String::from("another program");
+    for old in [asked_nobody, another] {
+        hears(old);
+        let refused = main.run(add()).await.expect_err("the rule changed");
+        assert_eq!(refused.detail, RULE_CHANGED);
+    }
+    assert!(notes.inputs().is_empty());
+
+    hears(now);
+    main.run(add()).await.expect("ran by the rule there now");
+    assert_eq!(notes.inputs().len(), 1);
+}

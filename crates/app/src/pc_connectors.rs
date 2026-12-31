@@ -459,14 +459,15 @@ fn message(own: &[Connector]) -> Value {
     let mut size = 0;
     for connector in own {
         let one = json!(connector);
-        size += one.to_string().len();
-        if size > MOST_TOLD {
+        let length = one.to_string().len();
+        if size + length > MOST_TOLD {
             eprintln!(
                 "dotori: the other PCs are not told of the connector {}, as its tools read too long",
                 connector.name
             );
-            break;
+            continue;
         }
+        size += length;
         told.push(one);
     }
     json!({ "kind": KIND, KIND: told })

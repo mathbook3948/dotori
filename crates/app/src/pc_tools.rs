@@ -58,6 +58,7 @@ use crate::pc_connectors::PcConnectors;
 use crate::pc_connectors::Source;
 use crate::places;
 use crate::places::Place;
+use crate::settings::Ask;
 use crate::settings::Asked as Policy;
 
 const ASK: &str = "pc_tool_ask";
@@ -69,6 +70,9 @@ const SILENT: Duration = Duration::from_secs(20);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 const JOBS_KEPT: usize = 256;
 const SUB_SESSION: &str = "sub_session";
+const UNDER: &str = "under";
+const RULE_CHANGED: &str = "Nothing was done, because the owner changed this connector or when it \
+                            asks them on that PC just now. Make the call again.";
 
 /// Whether `name` is a tool that works on the PC its call names in `pc`.
 pub(crate) fn on_a_pc(name: &str) -> bool {
@@ -101,6 +105,12 @@ enum Answer {
     Looked(Looked),
     Ran { text: String, next: Option<String> },
     Failed { text: String, next: Option<String> },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Under {
+    ask: Ask,
+    bound: String,
 }
 
 struct Waiting {
@@ -318,7 +328,8 @@ impl PcTools {
             holder.reached(linked)?;
         }
         let call = pc_connectors::without_pc(call);
-        ran(self.ask(&holder.pc, What::Run, &call, asker).await)
+        let asked = self.ask(&holder.pc, What::Run, &call, asker, Some(holder));
+        ran(asked.await)
     }
 
     fn place(&self, call: &ToolCall) -> Result<Place, String> {
@@ -350,7 +361,7 @@ impl PcTools {
         };
         match place {
             Place::Here => Ok(self.ground.look(call)),
-            Place::There(key) => match self.ask(&key, What::Look, call, Asker::Main).await? {
+            Place::There(key) => match self.ask(&key, What::Look, call, Asker::Main, None).await? {
                 Answer::Looked(looked) => Ok(looked),
                 Answer::Failed { text, .. } => Err(text),
                 Answer::Ran { .. } => Err(String::from("the other PC answered something else")),
@@ -361,7 +372,7 @@ impl PcTools {
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.place(&call).map_err(ToolError::new)? {
             Place::Here => self.basic.run(&call).await,
-            Place::There(key) => ran(self.ask(&key, What::Run, &call, Asker::Main).await),
+            Place::There(key) => ran(self.ask(&key, What::Run, &call, Asker::Main, None).await),
         }
     }
 
@@ -371,6 +382,7 @@ impl PcTools {
         what: What,
         call: &ToolCall,
         asker: Asker,
+        holder: Option<&Holder>,
     ) -> Result<Answer, String> {
         let linked = self
             .linked
@@ -402,6 +414,12 @@ impl PcTools {
         });
         if asker == Asker::SubSession {
             asked[SUB_SESSION] = Value::Bool(true);
+        }
+        if let Some(holder) = holder {
+            asked[UNDER] = json!(Under {
+                ask: holder.ask,
+                bound: holder.bound(),
+            });
         }
         loop {
             linked.hub.send(pc, asked.clone());
@@ -500,6 +518,9 @@ impl PcTools {
             Some(Value::Bool(true)) => Asker::SubSession,
             _ => Asker::Main,
         };
+        let under = message
+            .get(UNDER)
+            .and_then(|under| Under::deserialize(under).ok());
         let mut jobs = locked(&self.jobs);
         match jobs.known.get(&key) {
             Some(Job::Done(answer)) => {
@@ -520,8 +541,10 @@ impl PcTools {
                 let (tools, linked, job) = (Arc::clone(self), linked.clone(), key.clone());
                 let running = tokio::spawn(async move {
                     let answer = match asker {
-                        Asker::Main => tools.answer(what, call).await,
-                        Asker::SubSession => tools.answer_sub_session(&job.0, what, call).await,
+                        Asker::Main => tools.answer(what, call, under).await,
+                        Asker::SubSession => {
+                            tools.answer_sub_session(&job.0, what, call, under).await
+                        }
                     };
                     let answer = answer_of(job.1, &answer);
                     let mut jobs = locked(&tools.jobs);
@@ -539,17 +562,39 @@ impl PcTools {
         self.connectors.own(name).is_some()
     }
 
-    async fn run_connector(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
-        match self.source.get() {
-            Some(source) if self.has_connector(&call.name) => source.tools.run(call).await,
-            _ => Err(ToolError::new(format!(
+    async fn run_connector(
+        self: &Arc<Self>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Result<ToolOutput, ToolError> {
+        self.look_at_connectors().await;
+        let (Some(source), Some(linked), Some((connector, tool))) = (
+            self.source.get(),
+            self.linked.get(),
+            self.connectors.own(&call.name),
+        ) else {
+            return Err(ToolError::new(format!(
                 "no connector of that PC has the tool `{}` now",
                 call.name
-            ))),
+            )));
+        };
+        let bound = pc_connectors::bound(&linked.own, &connector.made, &tool);
+        let still = under.is_some_and(|under| {
+            under.bound == bound && (connector.ask.never() || connector.ask == under.ask)
+        });
+        if !still {
+            return Err(ToolError::new(String::from(RULE_CHANGED)));
         }
+        source.tools.run(call).await
     }
 
-    async fn answer_sub_session(&self, pc: &str, what: Option<What>, call: ToolCall) -> Answer {
+    async fn answer_sub_session(
+        self: &Arc<Self>,
+        pc: &str,
+        what: Option<What>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Answer {
         let refused = |text: &str| Answer::Failed {
             text: String::from(text),
             next: None,
@@ -563,7 +608,7 @@ impl PcTools {
         }
         match self.runs_job.get() {
             Some(runs_job) if runs_job(pc.to_owned()).await => {
-                self.run_connector(call).await.into()
+                self.run_connector(call, under).await.into()
             }
             _ => {
                 refused("only a PC that runs a delegated job may use a connector for a sub-session")
@@ -571,13 +616,20 @@ impl PcTools {
         }
     }
 
-    async fn answer(&self, what: Option<What>, call: ToolCall) -> Answer {
+    async fn answer(
+        self: &Arc<Self>,
+        what: Option<What>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Answer {
         match what {
             Some(What::Look) if on_a_pc(&call.name) || self.has_connector(&call.name) => {
                 Answer::Looked(self.ground.look(&call))
             }
             Some(What::Run) if on_a_pc(&call.name) => self.basic.run(&call).await.into(),
-            Some(What::Run) if call.name.contains("__") => self.run_connector(call).await.into(),
+            Some(What::Run) if call.name.contains("__") => {
+                self.run_connector(call, under).await.into()
+            }
             _ => Answer::Failed {
                 text: String::from("that PC's dotori does not know this kind of call"),
                 next: None,
