@@ -1357,8 +1357,6 @@ pub struct Model {
 /// "lang.K.trim"; older files: [`legacy_langs`]).
 pub struct LangInfo {
     pub code: String,
-    /// `code` NUL-terminated (the C API hands it out).
-    pub code0: String,
     /// The full stop a sentence gets when the model wrote none.
     pub full_stop: char,
     /// What the model's « » are shown as (None: as written).
@@ -1386,7 +1384,7 @@ pub enum Units {
 
 impl LangInfo {
     pub(crate) fn new(code: &str) -> LangInfo {
-        LangInfo { code: code.into(), code0: crate::compat::cat2(code, "\0"), full_stop: '.', quotes: None, own: String::new(), units: Units::Word,
+        LangInfo { code: code.into(), full_stop: '.', quotes: None, own: String::new(), units: Units::Word,
                    ends: String::new(), trim: String::new() }
     }
 }

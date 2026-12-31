@@ -13,7 +13,6 @@ crate-type = ["rlib"]
 [features]
 default = ["std"]
 std = []
-c-api = []
 
 [dependencies]
 
