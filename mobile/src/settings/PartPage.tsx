@@ -20,6 +20,7 @@ import { MessengersPane } from "./MessengersPane";
 import { PartPane, type PanePart } from "./PartPane";
 import { RowChoice } from "./RowChoice";
 import { fieldOf } from "./field";
+import { RunnersPane } from "./RunnersPane";
 import { settings } from ".";
 
 const PARTS: readonly SettingsPart[] = [
@@ -29,6 +30,7 @@ const PARTS: readonly SettingsPart[] = [
   "connectors",
   "vault",
   "messengers",
+  "sub_sessions",
 ];
 
 const PANES: Readonly<Partial<Record<SettingsPart, PanePart>>> = {
@@ -47,6 +49,7 @@ const TITLES = {
   profile: "partProfile",
   desk: "partGeneral",
   messengers: "partMessengers",
+  sub_sessions: "partSubSessions",
 } as const satisfies Readonly<Record<SettingsPart, keyof typeof words>>;
 
 function partNamed(named: string | undefined): SettingsPart {
@@ -65,6 +68,9 @@ export function PartPage() {
   }
   if (part === "messengers") {
     return wide ? <MessengersPane /> : <IndexPage />;
+  }
+  if (part === "sub_sessions") {
+    return wide ? <RunnersPane /> : <IndexPage />;
   }
   return wide ? (
     <PartPane part={PANES[part] ?? "desk"} />

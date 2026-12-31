@@ -95,6 +95,7 @@ export type Labeled = Pick<
   TextInputProps,
   | "autoCapitalize"
   | "maxLength"
+  | "onBlur"
   | "onChangeText"
   | "placeholder"
   | "secureTextEntry"

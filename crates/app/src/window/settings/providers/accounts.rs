@@ -36,7 +36,6 @@ use super::super::SettingsView;
 use super::super::fields::inline_field;
 use super::super::fields::text_button;
 use super::ProviderForm;
-use super::plan_beside;
 use super::rows::provider_state_text;
 
 pub(in crate::window::settings) struct Signing {
@@ -58,7 +57,7 @@ fn account_state_line(
             [(36., 12.), (104., 12.)],
         ));
     };
-    let plan = plan_beside(plan, status).unwrap_or_default();
+    let plan = status.plan_beside(plan).unwrap_or_default();
     let said = if active && matches!(status, ProviderStatus::Ready { .. }) {
         words().settings.account_active
     } else {

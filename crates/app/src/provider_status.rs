@@ -20,6 +20,7 @@ use std::time::Instant;
 
 use dotori_connectors::agent::CodingAgent;
 use dotori_core::lock::locked;
+use dotori_link::window::RanTone;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -27,6 +28,7 @@ use crate::home::Home;
 use crate::pc_store::AccountCard;
 use crate::pc_store::PcStore;
 use crate::settings::RunnerKind;
+use crate::words::words;
 pub(crate) use models::Model;
 pub(crate) use models::models;
 
@@ -56,6 +58,52 @@ pub(crate) enum Status {
         plan: Option<String>,
     },
     Failed,
+}
+
+impl Status {
+    /// What the owner reads about it with the agent's version and how loudly, or nothing while it
+    /// is still being checked.
+    pub(crate) fn said(&self) -> Option<(String, &str, RanTone)> {
+        let words = &words().settings;
+        Some(match self {
+            Self::Checking => return None,
+            Self::Missing => (words.account_missing.to_owned(), "", RanTone::Danger),
+            Self::SignedOut { version } => {
+                (words.account_needs_login.to_owned(), version, RanTone::Warn)
+            }
+            Self::Present { version } => {
+                (words.account_present.to_owned(), version, RanTone::Quiet)
+            }
+            Self::Ready {
+                version,
+                account,
+                plan,
+            } => {
+                let said = match plan {
+                    Some(plan) if account.is_none() => (words.account_signed_in_with)(plan),
+                    _ => words.account_signed_in.to_owned(),
+                };
+                (said, version, RanTone::Quiet)
+            }
+            Self::Failed => (words.account_failed.to_owned(), "", RanTone::Warn),
+        })
+    }
+
+    /// The plan that stands beside an account's state: the one just read, or `kept` from the last
+    /// sign-in while there is none.
+    pub(crate) fn plan_beside<'a>(&'a self, kept: Option<&'a str>) -> Option<&'a str> {
+        match self {
+            Self::Ready {
+                plan: Some(_),
+                account: None,
+                ..
+            } => None,
+            Self::Ready {
+                plan: Some(read), ..
+            } => Some(read),
+            _ => kept,
+        }
+    }
 }
 
 /// One account a coding agent signs in with, in a folder of its own under the dotori home.

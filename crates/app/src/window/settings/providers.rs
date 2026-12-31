@@ -329,20 +329,3 @@ pub(super) fn provider_key(provider: Option<&ProviderDraft>) -> String {
         None => String::from("runner:new"),
     }
 }
-
-pub(super) fn plan_beside<'a>(
-    kept: Option<&'a str>,
-    status: &'a ProviderStatus,
-) -> Option<&'a str> {
-    match status {
-        ProviderStatus::Ready {
-            plan: Some(_),
-            account: None,
-            ..
-        } => None,
-        ProviderStatus::Ready {
-            plan: Some(read), ..
-        } => Some(read),
-        _ => kept,
-    }
-}

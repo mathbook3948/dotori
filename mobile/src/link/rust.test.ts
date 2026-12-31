@@ -2020,6 +2020,88 @@ test("a settings part tells the steps of a messenger, what is wrong with it, and
   });
 });
 
+test("the runners of a PC are read with the form being filled in, and only a web page is opened to sign in", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "sub_sessions",
+      title: "Sub-sessions",
+      rows: [
+        {
+          id: "runners",
+          label: "",
+          value: {
+            kind: "runners",
+            items: [
+              { id: "one", kind: "codex", label: "Codex" },
+              {
+                id: "two",
+                kind: "pi",
+                label: "Pi",
+                model: "Default",
+                account: "a@example.com",
+                state: { tone: "warn", text: "Sign in" },
+              },
+            ],
+            kinds: [{ id: "pi", name: "Pi", about: "Runs models" }],
+            form: {
+              kind: "codex",
+              label: "Codex 2",
+              model: "",
+              models: [{ id: "", label: "Default" }],
+              accounts: [{ name: "Default", chosen: true }],
+              login: { said: "Waiting", url: "file:///etc", takes_code: true },
+            },
+          },
+        },
+      ],
+    },
+  };
+
+  const heard = heardEvent(JSON.stringify(shown), "1", read);
+  expect(heard?.kind === "settings" ? heard.page.rows[0]?.value : null).toEqual(
+    {
+      kind: "runners",
+      items: [
+        {
+          id: "one",
+          kind: "codex",
+          label: "Codex",
+          model: null,
+          account: "",
+          state: null,
+        },
+        {
+          id: "two",
+          kind: "pi",
+          label: "Pi",
+          model: "Default",
+          account: "a@example.com",
+          state: { tone: "warn", text: "Sign in" },
+        },
+      ],
+      kinds: [{ id: "pi", label: "Pi", about: "Runs models" }],
+      form: {
+        id: "",
+        kind: "codex",
+        label: "Codex 2",
+        model: "",
+        models: [{ id: "", label: "Default", also: "", usual: false }],
+        accounts: [{ id: "", name: "Default", chosen: true, state: null }],
+        skips: null,
+        login: {
+          said: "Waiting",
+          url: "",
+          shown: "",
+          code: "",
+          takesCode: true,
+        },
+        note: null,
+      },
+    },
+  );
+});
+
 test("a phone asks for a settings part and sets one of its rows", () => {
   expect(JSON.parse(settingsLine("general"))).toEqual({
     kind: "settings",

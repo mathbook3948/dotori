@@ -26,7 +26,6 @@ use super::connectors::presets_left;
 use super::general::COMMANDS_SWITCH;
 use super::general::LOGIN_SWITCH;
 use super::providers::Signing;
-use super::providers::plan_beside;
 use super::providers::provider_key;
 use super::vault::VaultBad;
 use super::vault::VaultEdit;
@@ -5083,26 +5082,24 @@ fn a_card_names_its_plan_once() {
         plan: plan.map(String::from),
     };
     assert_eq!(
-        plan_beside(Some("pro"), &ready(None, Some("plus"))),
+        ready(None, Some("plus")).plan_beside(Some("pro")),
         None,
         "the state already names the plan it read"
     );
     assert_eq!(
-        plan_beside(Some("pro"), &ready(Some("owner@example.com"), Some("max"))),
+        ready(Some("owner@example.com"), Some("max")).plan_beside(Some("pro")),
         Some("max"),
         "the plan just read wins over the kept one"
     );
     assert_eq!(
-        plan_beside(Some("pro"), &ready(Some("owner@example.com"), None)),
+        ready(Some("owner@example.com"), None).plan_beside(Some("pro")),
         Some("pro")
     );
     assert_eq!(
-        plan_beside(
-            Some("pro"),
-            &ProviderStatus::SignedOut {
-                version: String::new()
-            }
-        ),
+        ProviderStatus::SignedOut {
+            version: String::new()
+        }
+        .plan_beside(Some("pro")),
         Some("pro")
     );
 }

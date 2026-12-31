@@ -1,7 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { SvgXml } from "react-native-svg";
 import { useSheet } from "../chat/desk";
 import { tick } from "../feel";
 import { presets as marks } from "../icons.gen";
@@ -10,6 +9,7 @@ import { Arrived } from "../page/Arrived";
 import { FormGroup } from "../page/Form";
 import { ICON_SMALL } from "../chat/look";
 import { Icon } from "../page/Icon";
+import { MarkTile } from "../page/MarkTile";
 import { PaneSearch, PaneTop } from "../page/Pane";
 import { NamedCell, Table, TableLine, TableRow } from "../page/Table";
 import {
@@ -148,21 +148,9 @@ export function Presets({
 }
 
 function Preset({ preset }: { readonly preset: ConnectorPreset }) {
-  const styles = useSheet();
-  const { text } = palettes[useScheme()];
-  const mark = marks[preset.id];
   return (
     <NamedCell cell="tableNamedWide" name={preset.title} under={preset.about}>
-      <View style={styles.tableMark}>
-        {mark === undefined ? null : (
-          <SvgXml
-            xml={mark}
-            width={ICON_SMALL}
-            height={ICON_SMALL}
-            color={text}
-          />
-        )}
-      </View>
+      <MarkTile xml={marks[preset.id]} />
     </NamedCell>
   );
 }

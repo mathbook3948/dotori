@@ -116,10 +116,14 @@ fn page_module() -> String {
     let presets = crate::words::connectors::PRESETS
         .iter()
         .map(|preset| (preset.name, preset_icon(preset.name)));
+    let agents = crate::settings::RunnerKind::ALL
+        .into_iter()
+        .map(|kind| (kind.code(), agent_icon(kind)));
     format!(
-        "export const icons = {{\n{}}} as const;\n\nexport const presets: Readonly<Record<string, string>> = {{\n{}}};\n",
+        "export const icons = {{\n{}}} as const;\n\nexport const presets: Readonly<Record<string, string>> = {{\n{}}};\n\nexport const agents: Readonly<Record<string, string>> = {{\n{}}};\n",
         page_icons(shared),
-        page_icons(presets)
+        page_icons(presets),
+        page_icons(agents)
     )
 }
 
@@ -135,6 +139,12 @@ fn page_icons<'a>(icons: impl Iterator<Item = (&'a str, &'a str)>) -> String {
             let svg = std::str::from_utf8(&svg)
                 .unwrap()
                 .replace("\"black\"", "\"currentColor\"");
+            let svg = match svg.split_once('>') {
+                Some((root, rest)) if !svg.contains("currentColor") => {
+                    format!("{root} fill=\"currentColor\">{rest}")
+                }
+                _ => svg,
+            };
             format!("  {key}: '{svg}',\n")
         })
         .collect()

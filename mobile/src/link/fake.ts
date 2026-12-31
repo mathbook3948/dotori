@@ -159,6 +159,13 @@ import {
   settingsRefusal,
   type KeptSettings,
 } from "./samplesettings";
+import {
+  runnersAfter,
+  runnersRow,
+  SAMPLE_NO_RUNNERS,
+  SAMPLE_RUNNERS,
+  type SampleRunners,
+} from "./samplerunners";
 
 export const REPLY_DELAY_MS = 150;
 
@@ -334,6 +341,7 @@ export function fakeLink(
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
+  let runners: SampleRunners = pc.bare ? SAMPLE_NO_RUNNERS : SAMPLE_RUNNERS;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
   let held: SamplePage = SAMPLE_PAGE_START;
   const split = new Set<string>();
@@ -1094,12 +1102,20 @@ export function fakeLink(
       return answer({ kind: "usage", usage });
     },
     settings(part) {
+      const page = settingsPage(part, kept, null, pc.bare);
       return answer({
         kind: "settings",
-        page: settingsPage(part, kept, null, pc.bare),
+        page:
+          part === "sub_sessions"
+            ? { ...page, rows: [runnersRow(runners)] }
+            : page,
       });
     },
     setSetting(part, row, value) {
+      if (part === "sub_sessions") {
+        runners = runnersAfter(runners, row, value);
+        return this.settings(part);
+      }
       const note = settingsRefusal(row, value);
       if (note === null) {
         kept = { ...kept, [row]: value.trim() };

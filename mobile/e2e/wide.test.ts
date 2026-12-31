@@ -305,6 +305,25 @@ test("a messenger turned on shows how to link it, and one turned off folds away"
   await gone(page, "setting-slack:owner");
 });
 
+test("a runner is added from the menu of kinds, signed in, and changed where it stands", async () => {
+  const page = await openedSection("sub-sessions");
+  await page.getByTestId("runner-add").click();
+  await page.getByTestId("pick-codex").click();
+  const form = page.getByTestId("runner-form");
+  await form.getByTestId("runner-name").fill("Night shift");
+  await form.getByTestId("runner-account-add").click();
+  expect(await form.getByTestId("runner-code").innerText()).toBe("ABCD-1234");
+  await form.getByTestId("runner-login-cancel").click();
+  await form.getByTestId("runner-save").click();
+  await gone(page, "runner-form");
+  await page.getByRole("button", { name: "Night shift", exact: true }).click();
+  expect(await form.getByTestId("runner-name").inputValue()).toBe(
+    "Night shift",
+  );
+  await page.getByRole("button", { name: "Night shift", exact: true }).click();
+  await gone(page, "runner-form");
+});
+
 test("a connector is changed where it stands", async () => {
   const page = await openedSection("connectors");
   await page.getByTestId("connector-item-mcp:notion").click();

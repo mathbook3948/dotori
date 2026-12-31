@@ -55,6 +55,10 @@ import {
   HeadingName,
   MemoryList,
   MemoryPart,
+  type Runner,
+  type RunnerForm,
+  type RunnerLogin,
+  type RunnerNote,
   type SettingsOption,
   SettingsPage,
   SettingsPart,
@@ -1137,6 +1141,7 @@ const PARTS: readonly SettingsPart[] = [
   "profile",
   "desk",
   "messengers",
+  "sub_sessions",
 ];
 
 function partOf(said: unknown): SettingsPart {
@@ -1180,7 +1185,77 @@ function settingsValueOf(said: object): SettingsValue {
     const steps = field(said, "steps");
     return { kind, steps: Array.isArray(steps) ? steps.map(piecesOf) : [] };
   }
+  if (kind === "runners") {
+    const form = field(said, "form");
+    return {
+      kind,
+      items: listed(said, "items").map(runnerOf),
+      kinds: listed(said, "kinds").map((each) => ({
+        id: wordOf(each, "id"),
+        label: wordOf(each, "name"),
+        about: wordOf(each, "about"),
+      })),
+      form:
+        typeof form === "object" && form !== null ? runnerFormOf(form) : null,
+    };
+  }
   return drawnValueOf(said, kind) ?? wordsValueOf(said, kind);
+}
+
+const RUNNER_TONES: readonly RunnerNote["tone"][] = ["quiet", "warn", "danger"];
+
+function runnerNoteOf(said: unknown): RunnerNote | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const tone = RUNNER_TONES.find((named) => named === field(said, "tone"));
+  return { text: wordOf(said, "text"), tone: tone ?? "quiet" };
+}
+
+function runnerOf(said: object): Runner {
+  return {
+    id: wordOf(said, "id"),
+    kind: wordOf(said, "kind"),
+    label: wordOf(said, "label"),
+    model: wordOrNull(said, "model"),
+    account: wordOf(said, "account"),
+    state: runnerNoteOf(field(said, "state")),
+  };
+}
+
+function runnerLoginOf(said: object): RunnerLogin {
+  const url = wordOf(said, "url");
+  return {
+    said: wordOf(said, "said"),
+    url: url.startsWith("https://") ? url : "",
+    shown: wordOf(said, "shown"),
+    code: wordOf(said, "code"),
+    takesCode: field(said, "takes_code") === true,
+  };
+}
+
+function runnerFormOf(said: object): RunnerForm {
+  const skips = field(said, "skips");
+  const login = field(said, "login");
+  return {
+    id: wordOf(said, "id"),
+    kind: wordOf(said, "kind"),
+    label: wordOf(said, "label"),
+    model: wordOf(said, "model"),
+    models: listed(said, "models").map(optionOf),
+    accounts: Array.isArray(field(said, "accounts"))
+      ? listed(said, "accounts").map((account) => ({
+          id: wordOf(account, "id"),
+          name: wordOf(account, "name"),
+          chosen: field(account, "chosen") === true,
+          state: runnerNoteOf(field(account, "state")),
+        }))
+      : null,
+    skips: typeof skips === "boolean" ? skips : null,
+    login:
+      typeof login === "object" && login !== null ? runnerLoginOf(login) : null,
+    note: wordOrNull(said, "note"),
+  };
 }
 
 function piecesOf(said: unknown): readonly Piece[] {

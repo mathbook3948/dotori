@@ -15,8 +15,11 @@ import {
   MENU_EDGE,
   MENU_ROW,
   MENU_ROWS,
+  MENU_TOLD,
+  MENU_WIDE,
 } from "../page/formParts";
 import { Icon } from "../page/Icon";
+import { MarkTile } from "../page/MarkTile";
 import { Press } from "../page/Press";
 import { Away } from "../page/Veil";
 import { palettes, placed, spacing, useScheme, type Place } from "../theme";
@@ -44,11 +47,16 @@ export function PickMenu() {
   );
 }
 
-function placeOf(field: Field, tall: number, screen: number): Place {
+function placeOf(
+  field: Field,
+  wide: number,
+  tall: number,
+  screen: number,
+): Place {
   const under = field.y + field.height + spacing.xs;
   const fits = under + tall <= screen - spacing.sm;
   const over = Math.max(spacing.sm, field.y - spacing.xs - tall);
-  return { left: field.x, width: field.width, top: fits ? under : over };
+  return { left: field.x, width: wide, top: fits ? under : over };
 }
 
 function Menu({ now }: { readonly now: Picking }) {
@@ -57,12 +65,14 @@ function Menu({ now }: { readonly now: Picking }) {
   const seeks = now.options.length > MENU_ROWS;
   const options = matching(now.options, now.query);
   const rows = Math.min(MENU_ROWS, Math.max(1, options.length));
-  const list = rows * MENU_ROW + 2 * MENU_EDGE;
+  const told = now.options.some(({ about }) => about !== undefined);
+  const list = rows * (told ? MENU_TOLD : MENU_ROW) + 2 * MENU_EDGE;
+  const wide = told ? Math.max(now.field.width, MENU_WIDE) : now.field.width;
   const tall = seeks ? list + MENU_ROW + 1 : list;
   return (
     <View
       testID={`${now.id}-menu`}
-      style={[styles.pickMenu, placed(placeOf(now.field, tall, height))]}
+      style={[styles.pickMenu, placed(placeOf(now.field, wide, tall, height))]}
     >
       {seeks ? <Seek id={now.id} query={now.query} /> : null}
       <ScrollView style={placed({ height: list })}>
@@ -124,6 +134,7 @@ function Options({
           named={optionId(now.id, options.indexOf(option))}
           chosen={option.id === now.chosen}
           lit={option === lit}
+          mark={now.marks?.[option.id]}
         />
       ))}
     </View>
@@ -135,14 +146,39 @@ function Option({
   named,
   chosen,
   lit,
+  mark,
 }: {
   readonly option: SettingsOption;
   readonly named: string;
   readonly chosen: boolean;
   readonly lit: boolean;
+  readonly mark: string | undefined;
 }) {
   const styles = useSheet();
   const { text } = palettes[useScheme()];
+  if (option.about !== undefined) {
+    return (
+      <View nativeID={named}>
+        <Press
+          testID={`pick-${option.id}`}
+          role="menuitem"
+          onPress={() => picking.pick(option.id)}
+          styles={styles}
+          look={lit ? "pickToldOn" : "pickTold"}
+        >
+          <MarkTile xml={mark} />
+          <View style={styles.tableLines}>
+            <Text numberOfLines={1} style={styles.tableName}>
+              {option.label}
+            </Text>
+            <Text numberOfLines={1} style={styles.tableUnder}>
+              {option.about}
+            </Text>
+          </View>
+        </Press>
+      </View>
+    );
+  }
   return (
     <View nativeID={named}>
       <Press

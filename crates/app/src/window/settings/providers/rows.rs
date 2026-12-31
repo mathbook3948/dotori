@@ -1,5 +1,6 @@
 //! The rows of the AI providers list and the blocks that add or open one.
 
+use dotori_link::window::RanTone;
 use gpui::AnyElement;
 use gpui::Context;
 use gpui::Div;
@@ -72,45 +73,17 @@ fn provider_preset(kind: RunnerKind) -> &'static str {
     }
 }
 
-fn provider_about(kind: RunnerKind) -> &'static str {
-    let words = &words().settings;
-    match kind {
-        RunnerKind::ClaudeCode => words.runner_about_claude,
-        RunnerKind::Codex => words.runner_about_codex,
-        RunnerKind::OpenCode => words.runner_about_opencode,
-        RunnerKind::Pi => words.runner_about_pi,
-        RunnerKind::Gemini => words.runner_about_gemini,
-        RunnerKind::Antigravity => words.runner_about_antigravity,
-    }
-}
-
 pub(super) fn provider_state_text<'a>(
     theme: &Theme,
     status: &'a ProviderStatus,
 ) -> Option<(String, &'a str, Rgba)> {
-    let words = &words().settings;
-    Some(match status {
-        ProviderStatus::Checking => return None,
-        ProviderStatus::Missing => (words.account_missing.to_owned(), "", theme.danger),
-        ProviderStatus::SignedOut { version } => {
-            (words.account_needs_login.to_owned(), version, theme.warn)
-        }
-        ProviderStatus::Present { version } => {
-            (words.account_present.to_owned(), version, theme.muted)
-        }
-        ProviderStatus::Ready {
-            version,
-            account,
-            plan,
-        } => {
-            let said = match plan {
-                Some(plan) if account.is_none() => (words.account_signed_in_with)(plan),
-                _ => words.account_signed_in.to_owned(),
-            };
-            (said, version, theme.muted)
-        }
-        ProviderStatus::Failed => (words.account_failed.to_owned(), "", theme.warn),
-    })
+    let (said, version, tone) = status.said()?;
+    let color = match tone {
+        RanTone::Quiet => theme.muted,
+        RanTone::Warn => theme.warn,
+        RanTone::Danger => theme.danger,
+    };
+    Some((said, version, color))
 }
 
 impl SettingsView {
@@ -230,7 +203,7 @@ impl SettingsView {
                         div()
                             .text_xs()
                             .text_color(theme.muted)
-                            .child(line(provider_about(form.kind))),
+                            .child(line(form.kind.about())),
                     ),
             )
             .child(
@@ -282,7 +255,7 @@ impl SettingsView {
                     },
                 )
                 .with_icon(agent_icon(kind))
-                .with_detail(provider_about(kind))
+                .with_detail(kind.about())
             })
             .collect();
         let menu = (self.open_picker == Some("provider-add"))

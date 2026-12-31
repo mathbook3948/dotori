@@ -349,12 +349,14 @@ export type SettingsPart =
   | "about"
   | "profile"
   | "desk"
-  | "messengers";
+  | "messengers"
+  | "sub_sessions";
 
 export type SettingsOption = {
   readonly id: string;
   readonly label: string;
   readonly also?: string;
+  readonly about?: string;
   readonly usual?: boolean;
 };
 
@@ -394,7 +396,54 @@ export type SettingsValue =
       readonly worn: Dress;
       readonly rows: readonly DressRow[];
     }
-  | { readonly kind: "steps"; readonly steps: readonly (readonly Piece[])[] };
+  | { readonly kind: "steps"; readonly steps: readonly (readonly Piece[])[] }
+  | {
+      readonly kind: "runners";
+      readonly items: readonly Runner[];
+      readonly kinds: readonly SettingsOption[];
+      readonly form: RunnerForm | null;
+    };
+
+export type RunnerNote = {
+  readonly text: string;
+  readonly tone: "quiet" | "warn" | "danger";
+};
+
+export type Runner = {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly model: string | null;
+  readonly account: string;
+  readonly state: RunnerNote | null;
+};
+
+export type RunnerAccount = {
+  readonly id: string;
+  readonly name: string;
+  readonly chosen: boolean;
+  readonly state: RunnerNote | null;
+};
+
+export type RunnerLogin = {
+  readonly said: string;
+  readonly url: string;
+  readonly shown: string;
+  readonly code: string;
+  readonly takesCode: boolean;
+};
+
+export type RunnerForm = {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly model: string;
+  readonly models: readonly SettingsOption[];
+  readonly accounts: readonly RunnerAccount[] | null;
+  readonly skips: boolean | null;
+  readonly login: RunnerLogin | null;
+  readonly note: string | null;
+};
 
 export type Piece = { readonly text: string; readonly url: string };
 

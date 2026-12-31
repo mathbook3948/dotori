@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSheet } from "../chat/desk";
 import { ICON_SMALL } from "../chat/look";
+import { moving } from "../chat/motion";
 import { palettes, useScheme } from "../theme";
 import { Confirm } from "./Confirm";
 import { words, type Asked } from "../words";
@@ -16,6 +18,7 @@ export type Cell =
   | "tableRest"
   | "tableHalf"
   | "tableForty"
+  | "tableMost"
   | "tableCount"
   | "tableSwitch"
   | "tableFiles"
@@ -57,17 +60,19 @@ export function Table({
   const styles = useSheet();
   return (
     <View testID={testID} style={styles.table}>
-      <View style={styles.tableHead}>
-        {columns.map((column) => (
-          <View key={column.id} style={styles[column.cell]}>
-            <Text numberOfLines={1} style={styles.tableHeadText}>
-              {column.name}
-            </Text>
-          </View>
-        ))}
-        {ends > 0 ? <View style={styles.tableEnd} /> : null}
-        {ends > 1 ? <View style={styles.tableEnd} /> : null}
-      </View>
+      {columns.length === 0 ? null : (
+        <View style={styles.tableHead}>
+          {columns.map((column) => (
+            <View key={column.id} style={styles[column.cell]}>
+              <Text numberOfLines={1} style={styles.tableHeadText}>
+                {column.name}
+              </Text>
+            </View>
+          ))}
+          {ends > 0 ? <View style={styles.tableEnd} /> : null}
+          {ends > 1 ? <View style={styles.tableEnd} /> : null}
+        </View>
+      )}
       {children}
     </View>
   );
@@ -152,7 +157,7 @@ function Ends({
   );
 }
 
-function Remove({
+export function Remove({
   removes,
   hovered,
 }: {
@@ -198,9 +203,10 @@ export function NamedCell({
   under,
   children,
 }: {
-  readonly cell: "tableNamed" | "tableNamedWide" | "tableHalf" | "tableForty";
+  readonly cell:
+    "tableNamed" | "tableNamedWide" | "tableHalf" | "tableForty" | "tableMost";
   readonly name: string;
-  readonly under: string;
+  readonly under: string | null;
   readonly children: ReactNode;
 }) {
   const styles = useSheet();
@@ -211,12 +217,25 @@ export function NamedCell({
         <Text numberOfLines={1} style={styles.tableName}>
           {name}
         </Text>
-        {under === "" ? null : (
-          <Text numberOfLines={1} style={styles.tableUnder}>
-            {under}
-          </Text>
-        )}
+        <Under under={under} />
       </View>
     </View>
+  );
+}
+
+function Under({ under }: { readonly under: string | null }) {
+  const styles = useSheet();
+  if (under === null) {
+    return (
+      <Animated.View
+        testID="table-under-reading"
+        style={[styles.tableReading, moving.breathing]}
+      />
+    );
+  }
+  return under === "" ? null : (
+    <Text numberOfLines={1} style={styles.tableUnder}>
+      {under}
+    </Text>
   );
 }

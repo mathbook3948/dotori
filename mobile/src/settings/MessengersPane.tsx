@@ -124,7 +124,7 @@ function Head({
   return (
     <View style={styles.formHead}>
       <View style={styles.formHeadSaid}>
-        <Text accessibilityRole="header" style={styles.formName}>
+        <Text accessibilityRole="header" style={styles.formHeadName}>
           {row.label}
         </Text>
         <FormNotes under={row.under} wrong={null} />

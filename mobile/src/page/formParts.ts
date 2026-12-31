@@ -10,6 +10,8 @@ import {
 
 export const MENU_ROW = 38;
 export const MENU_EDGE = spacing.xs;
+export const MENU_TOLD = 56;
+export const MENU_WIDE = 320;
 export const MENU_ROWS = 8;
 export const NAV_ICON = 17;
 export const FIELD_ICON = 14;
@@ -17,6 +19,9 @@ export const CHECK_ICON = 13;
 export const BADGE_ICON = 11;
 export const ADD_ICON = 13;
 export const CHIP_ICON = 17;
+
+export const MARK_ICON = size.mark / 2;
+export const MARK_ADD = Math.round(size.mark * 0.44);
 
 export const DESK_CHART = 132;
 
@@ -44,6 +49,9 @@ const TRACK_ROUND = 11;
 const TRACK_ROOM = 3;
 const TILE = size.swatch + 3 * 2 * spacing.ring;
 const PRESETS = 5;
+const ACCOUNT_ROUND = 12;
+const READING = 12;
+const LINE_EDGE = 1;
 const STEP = 18;
 const STEP_TEXT = 11;
 const STEP_TOP = 1.5;
@@ -91,6 +99,16 @@ export function formParts(scheme: Scheme) {
     height: MENU_ROW,
     paddingHorizontal: spacing.md,
     borderRadius: rounded.md,
+  } as const;
+  const pickTold = { ...menuRow, gap: ROW_GAP, height: MENU_TOLD } as const;
+  const account = {
+    ...middle,
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderRadius: ACCOUNT_ROUND,
   } as const;
   const themePicture = {
     flexDirection: "row",
@@ -179,7 +197,7 @@ export function formParts(scheme: Scheme) {
       backgroundColor: palette.line,
     },
     formRow: { gap: spacing.rise },
-    formLine,
+    formLine: { ...formLine, paddingVertical: LINE_EDGE },
     formLineBeside: { ...formLine, alignItems: "center" },
     formLabel,
     formLabelField: { ...formLabel, paddingTop: spacing.sm },
@@ -215,6 +233,11 @@ export function formParts(scheme: Scheme) {
     },
     formPageLink: { color: palette.link, textDecorationLine: "underline" },
     formHead: { ...middle, gap: spacing.md },
+    formHeadName: {
+      color: palette.text,
+      ...typography.title,
+      lineHeight: LINE,
+    },
     formHeadSaid: { flex: 1, minWidth: 0, gap: spacing.xs },
     formSteps: {
       gap: spacing.sm,
@@ -311,6 +334,8 @@ export function formParts(scheme: Scheme) {
     pickList: { padding: MENU_EDGE },
     pickRow: menuRow,
     pickRowOn: { ...menuRow, backgroundColor: palette.bubble },
+    pickTold,
+    pickToldOn: { ...pickTold, backgroundColor: palette.bubble },
     pickLabel: {
       flex: 1,
       minWidth: 0,
@@ -380,7 +405,77 @@ export function formParts(scheme: Scheme) {
     deskVersion: { color: palette.muted, ...typography.body },
     tableHalf: { ...middle, ...share("50%"), gap: spacing.md },
     tableForty: { ...middle, ...share("40%"), gap: spacing.md },
+    tableMost: { ...middle, ...share("45%"), gap: spacing.md },
     tableCount: share("15%"),
+    runnerHead: {
+      ...middle,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: ROW_GAP,
+    },
+    runnerAdd: {
+      ...middle,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: ROW_GAP,
+    },
+    runnerFold: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
+    runnerAddText: { color: palette.muted, ...typography.body },
+    runnerText: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+      alignSelf: "flex-start",
+    },
+    runnerEnter: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.rise,
+      borderRadius: rounded.md,
+      backgroundColor: palette.text,
+    },
+    runnerEnterText: { color: palette.canvas, ...fine, fontWeight: 600 },
+    tableReading: {
+      width: size.label,
+      height: READING,
+      borderRadius: rounded.sm,
+      backgroundColor: palette.bubble,
+    },
+    runnerAccounts: { gap: spacing.sm },
+    runnerAccount: account,
+    runnerAccountOn: { ...account, borderColor: palette.primary },
+    runnerAccountLines: { flex: 1, minWidth: 0, gap: spacing.ring },
+    runnerAccountName: {
+      color: palette.text,
+      ...typography.small,
+      lineHeight: LINE,
+      fontWeight: 500,
+    },
+    runnerLogin: {
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: ACCOUNT_ROUND,
+    },
+    runnerLine: { ...middle, gap: spacing.sm },
+    runnerSaid: { flex: 1, minWidth: 0, color: palette.muted, ...fine },
+    runnerValue: {
+      ...middle,
+      gap: spacing.ring,
+      minWidth: 0,
+      paddingLeft: spacing.md,
+      paddingRight: spacing.xs,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+      backgroundColor: palette.canvas,
+    },
+    runnerValueText: { flex: 1, minWidth: 0, color: palette.text, ...fine },
+    runnerValueCode: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.code,
+    },
     tableMark: {
       width: size.mark,
       height: size.mark,

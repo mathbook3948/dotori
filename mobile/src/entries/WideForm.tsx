@@ -18,6 +18,7 @@ export function WideInput({
   bad = false,
   disabled,
   onSubmit,
+  onBlur,
   testID,
   value,
   onChangeText,
@@ -43,6 +44,7 @@ export function WideInput({
           secureTextEntry={secureTextEntry}
           autoCorrect={false}
           onSubmitEditing={onSubmit}
+          onBlur={onBlur}
           style={styles.fieldInput}
         />
       </View>

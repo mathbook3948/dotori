@@ -48,6 +48,7 @@ use rows::option;
 use rows::row;
 use rows::shown;
 use rows::text;
+use runners::Runners;
 
 const ASSISTANT: &str = "assistant";
 const LANGUAGE: &str = "language";
@@ -73,6 +74,7 @@ pub(crate) struct Pages {
     script_connectors: std::sync::Arc<ScriptConnectors>,
     lookups: std::sync::Arc<Lookups>,
     typed: std::sync::Arc<Mutex<Typed>>,
+    runners: std::sync::Arc<Runners>,
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +93,7 @@ impl Pages {
             script_connectors: ScriptConnectors::of(home),
             lookups: std::sync::Arc::new(Lookups::new()),
             typed: std::sync::Arc::default(),
+            runners: std::sync::Arc::new(Runners::new(home)),
         }
     }
 
@@ -143,6 +146,9 @@ impl Pages {
             | SettingsPart::Profile
             | SettingsPart::Desk
             | SettingsPart::Messengers => false,
+            SettingsPart::SubSessions => {
+                Settings::load(&self.path).is_ok_and(|settings| self.runners.settle(&settings))
+            }
         }
     }
 
@@ -164,6 +170,7 @@ impl Pages {
             (SettingsPart::Profile, _) => self.set_profile(row, value, was),
             (SettingsPart::Desk, _) => self.set_desk(row, value),
             (SettingsPart::Messengers, _) => self.set_messenger(row, value),
+            (SettingsPart::SubSessions, _) => self.runners.set(&self.path, row, value),
             (SettingsPart::Connectors, row) if row.starts_with(SCRIPT_ASKS) => {
                 self.set_script_ask(&row[SCRIPT_ASKS.len()..], value)
             }
@@ -191,6 +198,7 @@ impl Pages {
             (Ok(settings), SettingsPart::Profile) => profile(settings),
             (Ok(settings), SettingsPart::Desk) => self.desk_rows(settings),
             (Ok(settings), SettingsPart::Messengers) => self.messenger_rows(settings),
+            (Ok(settings), SettingsPart::SubSessions) => vec![self.runners.row(settings)],
             (Ok(_), SettingsPart::About) => about(self.lookups.newest.known().as_ref()),
             _ => Vec::new(),
         };
@@ -351,7 +359,8 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::About
         | SettingsPart::Profile
         | SettingsPart::Desk
-        | SettingsPart::Messengers => String::new(),
+        | SettingsPart::Messengers
+        | SettingsPart::SubSessions => String::new(),
     }
 }
 
@@ -373,6 +382,7 @@ fn title(part: SettingsPart) -> String {
         SettingsPart::Connectors => String::from(said.group_connections),
         SettingsPart::Vault => String::from(said.vault_title),
         SettingsPart::Messengers => String::from(said.messengers),
+        SettingsPart::SubSessions => String::from(said.sub_sessions),
         SettingsPart::About => String::from(said.about),
     }
 }
@@ -403,7 +413,8 @@ fn page(
         | SettingsPart::About
         | SettingsPart::Profile
         | SettingsPart::Desk
-        | SettingsPart::Messengers => Vec::new(),
+        | SettingsPart::Messengers
+        | SettingsPart::SubSessions => Vec::new(),
     };
     SettingsPage {
         part,
@@ -544,6 +555,7 @@ mod messengers;
 mod model;
 mod profile;
 mod rows;
+mod runners;
 
 #[cfg(test)]
 #[path = "pages.test.rs"]

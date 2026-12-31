@@ -79,6 +79,8 @@ export function WideRow(shown: Shown) {
       return <Steps steps={value.steps} />;
     case "switch":
       return <SwitchRow shown={shown} on={value.on} />;
+    case "runners":
+      return null;
     default:
       return <SaidRow shown={shown} value={value} />;
   }

@@ -351,6 +351,8 @@ pub enum SettingsPart {
     Desk,
     /// The messengers the owner can talk to the assistant through.
     Messengers,
+    /// The coding agents that run the sub-sessions on this PC.
+    SubSessions,
 }
 
 /// What this PC's owner calls the assistant and how they dressed its character, by the names the
@@ -489,6 +491,83 @@ pub enum SettingsValue {
     Character { worn: Dress, rows: Vec<DressRow> },
     /// What the owner does outside dotori first, one step after another.
     Steps { steps: Vec<Vec<Piece>> },
+    /// What runs the sub-sessions, the `kinds` the owner can add, and the one being filled in.
+    Runners {
+        items: Vec<Runner>,
+        kinds: Vec<RunnerKindOption>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        form: Option<Box<RunnerForm>>,
+    },
+}
+
+/// A coding agent the owner registered. `model` is missing while its name is still read, and
+/// `state` while its sign-in is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Runner {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<RanNote>,
+}
+
+/// A kind of coding agent the owner can register.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerKindOption {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+}
+
+/// A coding agent being registered, or changed when it has an `id`. `accounts` and `skips` are
+/// missing for a kind that has no such choice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerForm {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub model: String,
+    pub models: Vec<SettingsOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<RunnerAccount>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skips: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<RunnerLogin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// An account a coding agent signs in with. The one it is signed in to by itself has no `id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerAccount {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<RanNote>,
+}
+
+/// A sign-in the owner finishes in a browser: the page to open, the `code` to type there, or
+/// whether the page gives a code that goes back to the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerLogin {
+    pub said: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_code: bool,
 }
 
 /// A color theme as a small picture of its light and dark side, each color as `#rrggbb`.

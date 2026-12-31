@@ -18,6 +18,7 @@ export type Section =
   | "profile"
   | "desk"
   | "model"
+  | "sub-sessions"
   | "usage"
   | "messengers"
   | "connectors"
@@ -66,6 +67,12 @@ function shelves(assistant: string): readonly Shelf[] {
           icon: "hardware-chip-outline",
           label: words.partModel,
           to: settingFor("model"),
+        },
+        {
+          id: "sub-sessions",
+          icon: "git-network-outline",
+          label: words.partSubSessions,
+          to: settingFor("sub_sessions"),
         },
         {
           id: "usage",
