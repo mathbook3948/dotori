@@ -66,6 +66,7 @@ impl Probe {
                 limit: Duration::from_secs(20),
                 hidden_env: Vec::new(),
                 sandbox: Some(Arc::new(Sandbox::new(&private))),
+                vault: None,
                 reach: Reach::new(Some(private), &dotori_reach::Bases::default()),
             },
             rest: Arc::new(Nothing),

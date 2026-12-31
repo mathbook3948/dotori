@@ -82,6 +82,7 @@ fn github() -> Form {
         name: String::from("github"),
         hosts: vec![String::from("api.github.com")],
         login: false,
+        commands: false,
         replaces: None,
     }
 }

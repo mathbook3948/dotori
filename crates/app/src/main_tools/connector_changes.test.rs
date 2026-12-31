@@ -139,6 +139,7 @@ fn pc_tools(folder: &Path) -> PcTools {
         hidden_env: Vec::new(),
         reach: Reach::here(None),
         sandbox: None,
+        vault: None,
     };
     let ground = Ground::new(Reach::here(None), folder.to_path_buf());
     PcTools::new(basic, ground, String::from("desk"))
@@ -274,8 +275,11 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
         &h.vault,
         "mail_pw",
         "super-secret-value-123",
-        &[String::from("api.mail.example")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.mail.example")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("secret kept");
 

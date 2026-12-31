@@ -101,6 +101,7 @@ impl Place {
                     cache: self.cache(),
                     parser: dotori(),
                 },
+                vault: None,
             },
             rest: Arc::new(Nothing),
         }

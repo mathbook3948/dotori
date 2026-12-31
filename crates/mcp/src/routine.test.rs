@@ -210,6 +210,11 @@ impl Secrets for Kept {
                 value: Secret::from("tok-123456"),
                 hosts: vec![String::from("api.todoist.com")],
             }),
+            ("nas", _) => Ok(Opened {
+                id: None,
+                value: Secret::from("pw-nas"),
+                hosts: vec![String::from("10.0.0.8"), String::from("nas")],
+            }),
             ("shop", None | Some("me")) => Ok(Opened {
                 id: Some(String::from("me")),
                 value: Secret::from("pw-secret"),
@@ -793,4 +798,39 @@ async fn a_placeholder_from_the_vault_goes_into_fetch_and_never_into_a_tool() {
     .await
     .expect("text that only looks like a placeholder is not one");
     assert_eq!(plain.stopped_before, None);
+}
+
+#[tokio::test]
+async fn a_host_inside_the_network_opens_once_the_script_opened_a_secret_for_it() {
+    let web = server(vec![answer("a", &[]), answer("b", &[]), answer("c", &[])]);
+    check(
+        r#"async function check({ fetch }) {
+  await fetch('http://10.0.0.8/before');
+  const nas = vault('nas');
+  await fetch('http://10.0.0.8/in', { body: nas.secret() });
+  await fetch('http://10.0.0.9/other');
+}"#,
+        &Map::new(),
+        &web,
+        &Kept,
+        &NoCheckTools,
+        0,
+    )
+    .await
+    .expect("ran");
+    let asked = web.asked.lock().expect("unpoisoned").clone();
+    let inside: Vec<bool> = asked.iter().map(|request| request.inside).collect();
+    assert_eq!(inside, [false, true, false]);
+    assert_eq!(asked[1].body.as_deref(), Some("pw-nas"));
+
+    let plain = check(
+        "async function check({ fetch }) { await fetch('http://nas/x', { body: vault('nas').secret() }); }",
+        &Map::new(),
+        &web,
+        &Kept,
+        &NoCheckTools,
+        0,
+    )
+    .await;
+    assert!(plain.is_err(), "a name may lead outside, so it needs https");
 }

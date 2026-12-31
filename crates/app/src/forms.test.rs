@@ -80,6 +80,7 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
             login: false,
+            commands: false,
             replaces: None,
         }
     );
@@ -104,6 +105,7 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
             id: None,
+            commands: false
         }]
     );
 }
@@ -166,6 +168,7 @@ async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_
             name: String::from("장보기"),
             hosts: vec![String::from("www.shop.com")],
             login: true,
+            commands: false,
             replaces: None,
         }
     );
@@ -216,6 +219,7 @@ async fn an_id_and_password_for_a_mailbox_go_to_all_its_hosts_from_one_card() {
         };
         let Form::Secret {
             login: true,
+            commands: false,
             replaces: shown_replaces,
             hosts,
             ..
@@ -242,6 +246,7 @@ async fn an_id_and_password_for_a_mailbox_go_to_all_its_hosts_from_one_card() {
                 name: String::from("mail"),
                 hosts,
                 id: Some(String::from("me@mail.example")),
+                commands: false
             }]
         );
     }
@@ -496,6 +501,7 @@ async fn an_answer_to_a_card_from_before_dotori_started_again_closes_it() {
         name: String::from("github"),
         hosts: vec![String::from("api.github.com")],
         login: false,
+        commands: false,
         replaces: None,
     };
     app.form(Some("dev"), 4, form.clone(), crate::asked::form_face(&form));
@@ -504,4 +510,44 @@ async fn an_answer_to_a_card_from_before_dotori_started_again_closes_it() {
     forms.fill((4, None));
 
     assert_eq!(closed_of(shown(&mut lines).await), (4, Closed::Lapsed));
+}
+
+#[tokio::test]
+async fn a_secret_for_commands_says_so_on_its_card_and_goes_to_the_vault_for_them() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    let mut lines = app.published();
+    for (id, input, line) in [
+        (
+            1,
+            r#"{"what":"secret","name":"office","hosts":["10.0.0.8"],"login":true,"commands":true}"#,
+            (crate::words::words().chat.form_commands_at)("10.0.0.8"),
+        ),
+        (
+            2,
+            r#"{"what":"secret","name":"office","login":true,"commands":true}"#,
+            String::from(crate::words::words().chat.form_commands),
+        ),
+    ] {
+        let running = {
+            let forms = Arc::clone(&forms);
+            tokio::spawn(async move { forms.run(id, Asked::parse(input).expect("asked")).await })
+        };
+        let ToWindow::Form { form, .. } = shown(&mut lines).await else {
+            panic!("a form card is shown");
+        };
+        assert_eq!(crate::asked::form_lines(&form)[0], line);
+        forms.fill((id, typed(&[(form::ID, "mina"), (form::PASSWORD, "pw-1")])));
+        let said = running
+            .await
+            .expect("ran")
+            .expect("said")
+            .expect("answered");
+        assert!(!happened(&said).contains("pw-1"), "{said}");
+        let _ = shown(&mut lines).await;
+        let lent = secrets::lend(&vault, "office").expect("for commands");
+        assert_eq!(lent.id.as_deref(), Some("mina"));
+    }
+    assert!(crate::accounts::sites(&vault).expect("sites").is_empty());
+    assert!(Asked::parse(r#"{"what":"secret","name":"x"}"#).is_err());
 }

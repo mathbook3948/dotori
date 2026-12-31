@@ -37,8 +37,11 @@ fn leave_holds_for_the_check_and_names_it_was_given_for() {
         &vault,
         "todoist",
         "tok-1",
-        &names(&["api.todoist.com"]),
-        None,
+        crate::secrets::Terms {
+            hosts: &names(&["api.todoist.com"]),
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let todoist = secrets_only(&["todoist"]);
@@ -181,8 +184,11 @@ fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
         &vault,
         "todoist",
         "tok-1",
-        &names(&["api.todoist.com"]),
-        None,
+        crate::secrets::Terms {
+            hosts: &names(&["api.todoist.com"]),
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     secrets::keep_login(&vault, "shop", "www.shop.com", "me", "pw").expect("kept");

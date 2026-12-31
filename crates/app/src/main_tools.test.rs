@@ -1054,8 +1054,11 @@ fn keep_quotes(granting: &Granting) {
         &granting.vault,
         "quotes",
         "q-123456",
-        &[String::from("api.quotes.example")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.quotes.example")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
 }

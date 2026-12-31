@@ -2,8 +2,12 @@
 //! in the vault under `secret:<name>`, sealed like every other secret, with the hosts it may be
 //! sent to. The model learns the names and hosts, never a value.
 
+use std::fmt;
+use std::net::IpAddr;
 use std::sync::Arc;
 
+use dotori_connectors::tool::basic::Lends;
+use dotori_connectors::tool::basic::Lent;
 use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_mcp::card::Account;
@@ -22,6 +26,8 @@ const PREFIX: &str = "secret:";
 const LONGEST_NAME: usize = 40;
 const MOST_HOSTS: usize = 8;
 const LONGEST_HOST: usize = 253;
+const ASK_FOR_COMMANDS: &str =
+    "The owner gives it for commands on a card from ask_owner_to_add with `commands`.";
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -29,15 +35,27 @@ struct Stored {
     hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    commands: bool,
 }
 
-/// A named secret as the windows and the model see it: its name, its hosts and the id of the
-/// account it signs in to, never its value.
+/// A named secret as the windows and the model see it: its name, its hosts, the id of the
+/// account it signs in to and whether the owner gave it for commands too, never its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Named {
     pub(crate) name: String,
     pub(crate) hosts: Vec<String>,
     pub(crate) id: Option<String>,
+    pub(crate) commands: bool,
+}
+
+/// What the owner said of a named secret besides its value: the hosts it is for, the id of its
+/// account, where `None` keeps the one it had, and whether commands may use it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Terms<'a> {
+    pub(crate) hosts: &'a [String],
+    pub(crate) id: Option<&'a str>,
+    pub(crate) commands: bool,
 }
 
 /// The name a secret is kept and opened under, as the model gave it.
@@ -54,11 +72,11 @@ pub(crate) fn name_of(text: &str) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-/// The hosts a secret may be sent to, lowercased, as the model gave them. Each is one exact
-/// name the card shows the owner, so no pattern can stretch to a host the owner did not read,
-/// and none is an IP address, which names no one the owner could recognize.
-pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
-    if given.is_empty() || given.len() > MOST_HOSTS {
+/// The hosts a secret is for, lowercased, as the model or the owner gave them. Each is one exact
+/// name or IP address the card shows the owner, so no pattern can stretch to a host the owner did
+/// not read. Only a secret for `commands` may name none, as one for a program on the PC itself.
+pub(crate) fn hosts_of(given: &[String], commands: bool) -> Result<Vec<String>, String> {
+    if (given.is_empty() && !commands) || given.len() > MOST_HOSTS {
         return Err(format!(
             "give 1 to {MOST_HOSTS} hosts the secret may be sent to, such as `api.todoist.com`"
         ));
@@ -66,30 +84,36 @@ pub(crate) fn hosts_of(given: &[String]) -> Result<Vec<String>, String> {
     let mut hosts: Vec<String> = Vec::new();
     for host in given {
         let host = host.trim().to_ascii_lowercase();
-        let labels: Vec<&str> = host.split('.').collect();
-        let fits = host.len() <= LONGEST_HOST
-            && labels.len() >= 2
-            && labels.iter().all(|label| {
-                !label.is_empty()
-                    && !label.starts_with('-')
-                    && !label.ends_with('-')
-                    && label
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            })
-            && labels
-                .last()
-                .is_some_and(|top| !top.bytes().all(|byte| byte.is_ascii_digit()));
-        if !fits {
-            return Err(format!(
-                "`{host}` is not a host: give one exact name such as `api.todoist.com`, without `https://`, `*.`, a port, a path or an IP address"
-            ));
-        }
+        let host = match host.parse::<IpAddr>() {
+            Ok(address) if commands || !address.is_loopback() => address.to_string(),
+            Err(_) if named_host(&host) && (commands || host != "localhost") => host,
+            _ => {
+                return Err(format!(
+                    "`{host}` is not a host: give one exact name or IP address such as `api.todoist.com`, without `https://`, `*.`, a port or a path"
+                ));
+            }
+        };
         if !hosts.contains(&host) {
             hosts.push(host);
         }
     }
     Ok(hosts)
+}
+
+fn named_host(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    host.len() <= LONGEST_HOST
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+        && labels
+            .last()
+            .is_some_and(|top| !top.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// The hosts of the secret the vault keeps under `name`, if it keeps one.
@@ -118,15 +142,8 @@ fn typed_id(id: &str) -> Option<String> {
     (!id.is_empty()).then(|| id.to_owned())
 }
 
-/// Keeps `value` under `name`, sent only to `hosts`, in place of a secret of that name. A new
-/// value given without an `id` keeps the id the old one had.
-pub(crate) fn keep(
-    vault: &Vault,
-    name: &str,
-    value: &str,
-    hosts: &[String],
-    id: Option<&str>,
-) -> Result<(), String> {
+/// Keeps `value` under `name` on `terms`, in place of a secret of that name.
+pub(crate) fn keep(vault: &Vault, name: &str, value: &str, terms: Terms<'_>) -> Result<(), String> {
     let kept = format!("{PREFIX}{name}");
     let value = value.trim();
     if value.is_empty() {
@@ -136,26 +153,36 @@ pub(crate) fn keep(
     }
     let stored = Stored {
         value: Secret::new(value.to_owned()),
-        hosts: hosts.to_vec(),
-        id: match id {
+        hosts: terms.hosts.to_vec(),
+        id: match terms.id {
             Some(id) => typed_id(id),
             None => read(vault, &kept).and_then(|old| old.id),
         },
+        commands: terms.commands,
     };
     let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
     vault.set(&kept, &text, now_ms())
 }
 
-/// Keeps an id and password under `name`, sent only to `hosts`, in place of a secret of that name.
+/// Keeps an id and password under `name`, where neither may be empty, in place of a secret of
+/// that name.
 pub(crate) fn keep_pair(
     vault: &Vault,
     name: &str,
-    hosts: &[String],
     id: &str,
     password: &str,
+    terms: Terms<'_>,
 ) -> Result<(), String> {
     let (id, password) = both(id, password)?;
-    keep(vault, name, password, hosts, Some(id))
+    keep(
+        vault,
+        name,
+        password,
+        Terms {
+            id: Some(id),
+            ..terms
+        },
+    )
 }
 
 fn both<'a>(id: &'a str, password: &'a str) -> Result<(&'a str, &'a str), String> {
@@ -213,6 +240,7 @@ pub(crate) fn named(vault: &Vault) -> Result<Vec<Named>, String> {
             name: name.to_owned(),
             hosts: stored.hosts,
             id: stored.id,
+            commands: stored.commands,
         });
     }
     Ok(found)
@@ -305,7 +333,7 @@ pub(crate) fn change(
         return Err(format!("the vault keeps no secret named `{name}`"));
     };
     let value = value.trim();
-    let hosts = hosts_of(hosts)?;
+    let hosts = hosts_of(hosts, stored.commands)?;
     if value.is_empty() && !widens_none(&stored.hosts, &hosts) {
         return Err(format!(
             "the secret `{name}` would go to hosts it was not given for, so its value is needed again"
@@ -322,9 +350,53 @@ pub(crate) fn change(
             Some(id) => typed_id(id),
             None => stored.id,
         },
+        commands: stored.commands,
     };
     let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
     vault.set(&kept, &text, now_ms())
+}
+
+/// The secret named `name` as a command gets it: only one the owner gave for commands, since the
+/// others were promised to go to their hosts alone.
+pub(crate) fn lend(vault: &Vault, name: &str) -> Result<Lent, Told> {
+    let Some(stored) = read(vault, &format!("{PREFIX}{name}")) else {
+        return Err(
+            Told::happened(format!("the vault keeps no secret named {name}"))
+                .next(ASK_FOR_COMMANDS),
+        );
+    };
+    if !stored.commands {
+        return Err(Told::happened(format!(
+            "the owner gave {name} to be sent only to {}, not for commands",
+            stored.hosts.join(", ")
+        ))
+        .next(ASK_FOR_COMMANDS));
+    }
+    Ok(Lent {
+        id: stored.id,
+        value: stored.value,
+        hosts: stored.hosts,
+    })
+}
+
+/// Whether the owner gave the secret named `name` for commands too.
+pub(crate) fn for_commands(vault: &Vault, name: &str) -> bool {
+    read(vault, &format!("{PREFIX}{name}")).is_some_and(|stored| stored.commands)
+}
+
+/// Lends commands on this PC what the owner gave for them.
+pub(crate) struct ForCommands(pub(crate) Arc<Vault>);
+
+impl fmt::Debug for ForCommands {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ForCommands")
+    }
+}
+
+impl Lends for ForCommands {
+    fn lend(&self, name: &str) -> Result<Lent, Told> {
+        lend(&self.0, name)
+    }
 }
 
 /// Whether every host of `to` is one of `from`, so a secret kept for `from` may go to `to`.

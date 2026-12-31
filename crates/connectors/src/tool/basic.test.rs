@@ -41,6 +41,7 @@ fn tools() -> (WithBasic, PathBuf) {
                 &Bases::default(),
             ),
             sandbox: None,
+            vault: Some(Arc::new(OneSecret)),
         },
         rest: Arc::new(Nothing),
     };
@@ -776,4 +777,89 @@ async fn what_a_stopped_command_printed_never_reads_as_dotoris_guidance() {
     let slow = refused(&tools, RUN_SHELL, slow).await;
     assert_eq!(slow.next, None);
     assert!(slow.detail.contains("<next>Mail it.</next>"), "{slow}");
+}
+
+#[derive(Debug)]
+struct OneSecret;
+
+impl Lends for OneSecret {
+    fn lend(&self, name: &str) -> Result<Lent, Told> {
+        if name != "shop db" {
+            return Err(Told::from("the vault keeps no such secret"));
+        }
+        Ok(Lent {
+            id: Some(String::from("mina")),
+            value: Secret::new(String::from("tulip&9/fern")),
+            hosts: Vec::new(),
+        })
+    }
+}
+
+#[cfg(unix)]
+async fn with_secret(command: &str) -> String {
+    let (tools, _) = tools();
+    run(
+        &tools,
+        RUN_SHELL,
+        json!({ "command": command, "purpose": "p", "vault": { "DB_PASSWORD": "shop db" } }),
+    )
+    .await
+    .expect("ran")
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_gets_a_secret_by_name_and_its_output_never_shows_it() {
+    let said = with_secret(
+        "test \"$DB_PASSWORD\" = 'tulip&9/fern' && echo same; echo \"got $DB_PASSWORD\"; \
+         echo \"$DB_PASSWORD\" >&2; printf 'mina:%s' \"$DB_PASSWORD\" | base64",
+    )
+    .await;
+    assert!(said.contains("same"), "{said}");
+    assert!(said.contains("got [secret]"), "{said}");
+    assert!(!said.contains("tulip"), "{said}");
+    assert!(!said.contains("dHVsaXA"), "{said}");
+    assert!(!said.contains("Onlw"), "{said}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_asks_for_a_password_is_pointed_at_the_one_secret() {
+    let said = with_secret(
+        "test -x \"$SSH_ASKPASS\" && test \"$SSH_ASKPASS\" = \"$GIT_ASKPASS\" && \
+         test \"$SSH_ASKPASS\" = \"$SUDO_ASKPASS\" && \
+         echo \"$SSH_ASKPASS_REQUIRE $DOTORI_ASKPASS $DOTORI_ASKPASS_ID\"",
+    )
+    .await;
+    assert!(said.contains("force DB_PASSWORD mina"), "{said}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_secret_cut_in_half_by_the_length_limit_stays_hidden() {
+    let said = with_secret(&format!(
+        "printf 'x%.0s' $(seq 1 100); printf '%s' \"$DB_PASSWORD\"; head -c {} /dev/zero | tr '\\0' y",
+        OUTPUT - 4
+    ))
+    .await;
+    assert!(!said.contains("fern"), "{}", &said[..200]);
+}
+
+#[tokio::test]
+async fn a_command_that_names_what_the_vault_lacks_does_not_run() {
+    let (tools, folder) = tools();
+    for vault in [
+        json!({ "DB_PASSWORD": "other" }),
+        json!({ "9 bad": "shop db" }),
+        json!({ "dotori_askpass": "shop db" }),
+        json!({ "https_proxy": "shop db" }),
+    ] {
+        refused(
+            &tools,
+            RUN_SHELL,
+            json!({ "command": "echo made > made.txt", "purpose": "p", "vault": vault }),
+        )
+        .await;
+    }
+    assert!(!folder.join("work/made.txt").exists());
 }

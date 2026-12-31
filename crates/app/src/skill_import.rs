@@ -153,6 +153,7 @@ async fn get(web: &dyn Web, url: Url, json: bool) -> Result<String, String> {
             headers,
             body: None,
             stay: false,
+            inside: false,
         })
         .await?;
     match answer.status {

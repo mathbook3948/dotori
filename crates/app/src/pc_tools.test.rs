@@ -22,6 +22,11 @@ use dotori_link::window::ToWindow;
 use dotori_link::wire::Hello;
 use dotori_reach::Reach;
 
+use crate::secrets;
+use crate::secrets::ForCommands;
+use crate::secrets::Terms;
+use crate::vault::Vault;
+
 use super::*;
 use crate::confirm::Asking;
 use crate::home::Home;
@@ -79,7 +84,21 @@ fn main_of(tools: &Arc<PcTools>) -> Placed {
     }
 }
 
-fn tools_of(name: &str) -> (PcTools, PathBuf) {
+fn vault_with_a_server(folder: &std::path::Path) -> Arc<Vault> {
+    let vault = Vault::without_keychain(&folder.join("vault"));
+    let hosts = [String::from("10.0.0.8")];
+    for (name, commands) in [("server", true), ("mail", false)] {
+        let terms = Terms {
+            hosts: &hosts,
+            id: Some("mina"),
+            commands,
+        };
+        secrets::keep(&vault, name, "pw-tulip", terms).expect("kept");
+    }
+    Arc::new(vault)
+}
+
+pub(crate) fn tools_of(name: &str) -> (PcTools, PathBuf) {
     let folder =
         std::env::temp_dir().join(format!("dotori-pc-tools-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
@@ -92,6 +111,7 @@ fn tools_of(name: &str) -> (PcTools, PathBuf) {
         hidden_env: Vec::new(),
         reach: Reach::here(None),
         sandbox: None,
+        vault: Some(Arc::new(ForCommands(vault_with_a_server(&folder)))),
     };
     let ground = Ground::new(Reach::here(None), folder.clone());
     (PcTools::new(basic, ground, name.to_owned()), folder)
@@ -852,4 +872,33 @@ async fn a_call_by_a_rule_the_other_pc_no_longer_has_is_not_run_there() {
     hears(now);
     main.run(add()).await.expect("ran by the rule there now");
     assert_eq!(notes.inputs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_secret_from_the_vault_is_set_on_the_pc_that_runs_the_command() {
+    let (_office, home) = office_and_home("lends", false).await;
+    let command = if cfg!(windows) {
+        "echo got %PW%"
+    } else {
+        "echo got $PW"
+    };
+    let ran = home
+        .main()
+        .run(call(
+            RUN_SHELL,
+            json!({ "pc": "lends-office", "command": command, "vault": { "PW": "server" } }),
+        ))
+        .await
+        .expect("ran");
+    assert!(ran.text.contains("got [secret]"), "{}", ran.text);
+
+    let refused = home
+        .main()
+        .run(call(
+            RUN_SHELL,
+            json!({ "pc": "lends-office", "command": command, "vault": { "PW": "mail" } }),
+        ))
+        .await
+        .expect_err("not given for commands");
+    assert!(refused.detail.contains("not for commands"), "{refused}");
 }

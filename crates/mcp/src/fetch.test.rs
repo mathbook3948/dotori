@@ -241,3 +241,20 @@ async fn a_proxy_set_for_some_addresses_leaves_the_rest_held_to_public_ones() {
     };
     assert_eq!(refused.to_string(), "localhost has no public address");
 }
+
+#[tokio::test]
+async fn a_script_never_reaches_this_pc_even_with_a_secret_for_it() {
+    let web = WebFetch::new().expect("built");
+    for url in ["http://127.0.0.1:9/", "http://169.254.169.254/"] {
+        let refused = web
+            .request(WebRequest {
+                url: url.to_owned(),
+                method: String::from("GET"),
+                inside: true,
+                ..WebRequest::default()
+            })
+            .await
+            .expect_err("refused");
+        assert!(refused.contains("not a public address"), "{refused}");
+    }
+}
