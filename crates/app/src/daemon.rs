@@ -352,6 +352,7 @@ pub(crate) async fn serve(
         ground,
     ));
     judge.looks_through(Arc::clone(&pc_tools));
+    judge.hands_to(Arc::clone(&fleet));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let own_work = Arc::new(OwnWork::default());
     let silent_ends = Arc::new(SilentEnds::default());

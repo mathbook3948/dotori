@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use dotori_connectors::attachment::Named;
@@ -14,6 +15,7 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::tool::Told;
 
@@ -23,6 +25,7 @@ use crate::desktop::Heed;
 use crate::extraction::Activity;
 use crate::fleet::Fleet;
 use crate::instructions::Attach;
+use crate::judge::Brought;
 use crate::judge::Judge;
 use crate::on_demand;
 use crate::outbound::Outbound;
@@ -103,23 +106,35 @@ impl MainModel {
 }
 
 impl MainModel {
-    async fn bring_files(&self, reply: &mut ModelReply) {
+    async fn bring_files(&self, reply: &mut ModelReply) -> Brought {
+        let brought = Mutex::new(Brought::default());
+        let came = &brought;
         bring_files(reply, |file: Attachment, to: Option<String>| {
             Box::pin(async move {
                 let named = Named {
                     path: file.path,
                     pc: file.pc,
                 };
-                let brought = self.pcs.bring(named, to.as_deref()).await;
-                brought.map_err(|error| Told::from(error).text())
+                let (path, pc) = (named.path.clone(), named.pc.clone());
+                let file = self
+                    .pcs
+                    .bring(named, to.as_deref())
+                    .await
+                    .map_err(|error| Told::from(error).text())?;
+                locked(came).came(&file.path, &path, pc.as_deref());
+                Ok(file)
             })
         })
         .await;
+        let mut brought = std::mem::take(&mut *locked(&brought));
         for action in &mut reply.actions {
             if let Action::Delegate(spec) = action {
-                pc_files::in_brief(&mut spec.brief, &std::mem::take(&mut spec.files));
+                let files = std::mem::take(&mut spec.files);
+                brought.go_to(&spec.id, &files);
+                pc_files::in_brief(&mut spec.brief, &files);
             }
         }
+        brought
     }
 }
 
@@ -172,15 +187,17 @@ impl Model for MainModel {
                         }
                     }
                 }
-                self.bring_files(reply).await;
-                self.judge.acts(topic.as_deref(), &reply.actions);
+                let brought = self.bring_files(reply).await;
+                self.judge.acts(topic.as_deref(), &reply.actions, &brought);
                 self.own_work
                     .acts(topic.as_deref(), made, &reply.actions, self.fleet.any());
                 if let Some(conversation) = &conversation {
                     self.silent_ends
                         .acted(topic.as_deref(), conversation, &reply.actions);
                 }
-                self.outbound.acts(topic.as_deref(), &reply.actions).await;
+                self.outbound
+                    .acts(topic.as_deref(), &reply.actions, &brought)
+                    .await;
             }
             reply
         })

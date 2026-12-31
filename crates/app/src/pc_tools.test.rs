@@ -984,3 +984,44 @@ async fn a_secret_from_the_vault_is_set_on_the_pc_that_runs_the_command() {
         .expect_err("not given for commands");
     assert!(refused.detail.contains("not for commands"), "{refused}");
 }
+
+#[tokio::test]
+async fn the_judge_reads_which_provider_runs_a_job_and_on_which_pc() {
+    let (office, home) = linked("judged-job", &[], SILENT, false).await;
+    let fleet = Arc::new(crate::fleet::Fleet::default());
+    fleet.link(home.linked.clone());
+    assert!(fleet.hear(&Heard {
+        line: 0,
+        public_key: office.linked.own.clone(),
+        device: String::from("office"),
+        message: json!({
+            "kind": "providers",
+            "providers": [{ "id": "p1", "label": "Work", "kind": "claude-code" }]
+        }),
+    }));
+    let (judge, model) = crate::judge::tests::judge(vec![crate::judge::tests::says("allow")]);
+    judge.looks_through(Arc::clone(&home.tools));
+    judge.hands_to(Arc::clone(&fleet));
+
+    let job = dotori_core::sub_session::SubSessionSpec {
+        id: String::from("job"),
+        title: String::from("Report"),
+        brief: String::from("write it"),
+        provider: Some(String::from("p1")),
+        pc: fleet.runs_on(Some("p1")),
+        ..Default::default()
+    };
+    let call = judge.handed(&job, &crate::judge::Brought::default());
+    assert_eq!(judge.review(&None, &call, None).await, None);
+
+    let input = &model.reviewed()[0]["input"];
+    assert_eq!(
+        input["provider"],
+        json!({ "id": "p1", "name": "Work", "kind": "claude-code" })
+    );
+    assert_eq!(input["pc"], "judged-job-office");
+    assert_eq!(
+        model.first_line()["pc"],
+        json!({ "name": "judged-job-office" })
+    );
+}

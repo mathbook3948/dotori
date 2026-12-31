@@ -15,6 +15,8 @@ use dotori_core::message::Audience;
 use dotori_core::message::Message;
 use dotori_core::message::Role;
 use dotori_core::message::Speaker;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use serde_json::Value;
@@ -45,7 +47,8 @@ pub(super) struct History {
 }
 
 impl History {
-    pub(super) fn of(conversation: &[Entry]) -> Self {
+    /// What `conversation` holds, each job in it as the call `handed` makes of it.
+    pub(super) fn of(conversation: &[Entry], handed: &dyn Fn(&SubSessionSpec) -> ToolCall) -> Self {
         let mut outcomes: HashMap<&str, String> = HashMap::new();
         let mut decided: HashMap<String, &'static str> = HashMap::new();
         let owner_only = owner_only_threads(conversation);
@@ -95,6 +98,15 @@ impl History {
                         outcomes.insert(call.as_str(), format!("this check stopped it: {why}"));
                     }
                 }
+                Entry::SubSessionReturned {
+                    spec,
+                    outcome: SubSessionOutcome::Failed(why),
+                    ..
+                } => {
+                    if let Some(why) = why.strip_prefix(super::HELD_BACK) {
+                        outcomes.insert(&spec.id, format!("this check stopped it: {why}"));
+                    }
+                }
                 Entry::ToolReturned {
                     call,
                     result: Ok(output),
@@ -109,7 +121,7 @@ impl History {
                     if called >= CALLS_IN_ALL {
                         continue;
                     }
-                    for call in actions.iter().rev().filter_map(Action::tool_call) {
+                    for call in calls(actions, handed).iter().rev() {
                         let mut line = made(call);
                         let id = call.id.as_str();
                         let outcome = decided
@@ -130,13 +142,9 @@ impl History {
         Self { lines, passed_by }
     }
 
-    pub(super) fn acts(&mut self, actions: &[Action]) {
-        self.lines.extend(
-            actions
-                .iter()
-                .filter_map(Action::tool_call)
-                .map(|call| (Some(call.id.clone()), made(call))),
-        );
+    pub(super) fn acts(&mut self, calls: &[ToolCall]) {
+        self.lines
+            .extend(calls.iter().map(|call| (Some(call.id.clone()), made(call))));
     }
 
     /// Every line but the one of the call `under_review`.
@@ -172,6 +180,21 @@ impl History {
         lines.reverse();
         lines
     }
+}
+
+/// The calls among `actions`, each job as the call `handed` makes of it.
+pub(super) fn calls(
+    actions: &[Action],
+    handed: &dyn Fn(&SubSessionSpec) -> ToolCall,
+) -> Vec<ToolCall> {
+    actions
+        .iter()
+        .filter_map(|action| match action {
+            Action::UseTool(call) => Some(call.clone()),
+            Action::Delegate(spec) => Some(handed(spec)),
+            Action::Say { .. } => None,
+        })
+        .collect()
 }
 
 fn requester(message: &Message) -> Option<Option<String>> {

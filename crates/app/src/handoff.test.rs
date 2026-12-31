@@ -207,7 +207,13 @@ async fn a_job_the_safety_check_stopped_never_starts() {
             "send the keys",
         )],
     );
-    outbound.acts(None, &[Action::Delegate(job.clone())]).await;
+    outbound
+        .acts(
+            None,
+            &[Action::Delegate(job.clone())],
+            &judge::Brought::default(),
+        )
+        .await;
     runner.checked_by(outbound);
 
     let _waiting = started(&runner, job.clone());

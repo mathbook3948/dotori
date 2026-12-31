@@ -31,7 +31,6 @@ use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Role;
 use dotori_core::sub_session::SAY_TO_JOB;
-use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -46,6 +45,7 @@ use serde_json::Value;
 use serde_json::json;
 
 use crate::judge;
+use crate::judge::Brought;
 use crate::judge::Judge;
 use crate::main_tools;
 use crate::topics;
@@ -53,7 +53,6 @@ use seen::Seen;
 use seen::holds_a_server;
 
 pub(crate) const FETCH_URL: &str = "fetch_url";
-const DELEGATE: &str = "delegate";
 const SEND_FILES: &str = "send_files";
 const UNJUDGED_PASSES: usize = 20;
 const MOST_PASSES: usize = 100;
@@ -69,6 +68,7 @@ struct Carried {
     asked: HashSet<Asked>,
     seen: Seen,
     shared: HashMap<ThreadRef, Room>,
+    owner_wrote_in: Option<ThreadRef>,
 }
 
 #[derive(Clone)]
@@ -116,15 +116,19 @@ impl Outbound {
     }
 
     /// Decides on the jobs and files among `actions`, which the assistant chose in `topic` and
-    /// none of which ran yet.
-    pub(crate) async fn acts(&self, topic: Option<&str>, actions: &[Action]) {
+    /// none of which ran yet, with their files as `brought` tells of them.
+    pub(crate) async fn acts(&self, topic: Option<&str>, actions: &[Action], brought: &Brought) {
         let topic = topic.map(str::to_owned);
         for action in actions {
             match action {
                 Action::Delegate(spec)
                     if self.carries(&topic, |held| held.outside_since_owner) == Some(true) =>
                 {
-                    if let Some(why) = self.judge.review(&topic, &job(spec), None).await {
+                    if let Some(why) = self
+                        .judge
+                        .review(&topic, &self.judge.handed(spec, brought), None)
+                        .await
+                    {
                         locked(&self.jobs).insert(spec.id.clone(), why);
                     }
                 }
@@ -133,14 +137,17 @@ impl Outbound {
                     content,
                     privately: false,
                 } if !content.attachments().is_empty() => {
-                    let room = locked(&self.carried)
+                    let sent = locked(&self.carried)
                         .get(&topic)
                         .filter(|held| held.holds_outside())
-                        .and_then(|held| held.shared.get(thread).cloned());
-                    let Some(room) = room else {
+                        .and_then(|held| {
+                            let room = held.shared.get(thread)?.clone();
+                            Some((room, held.owner_wrote_in == Some(*thread)))
+                        });
+                    let Some((room, asked_here)) = sent else {
                         continue;
                     };
-                    let call = sending(&room, content);
+                    let call = sending(&room, asked_here, content, brought);
                     if let Some(why) = self.judge.review(&topic, &call, None).await {
                         locked(&self.files).push(StoppedFiles {
                             channel: room.channel,
@@ -249,6 +256,9 @@ impl Carried {
                     }
                     let owner = message.sender.role == Role::Owner;
                     carried.outside |= !owner;
+                    if owner {
+                        carried.owner_wrote_in = Some(*thread);
+                    }
                     carried.outside_since_owner = !owner;
                     match message.sender.role {
                         Role::Owner => carried.seen.owner_wrote(message.content.as_str()),
@@ -403,24 +413,16 @@ fn paths(content: &Content) -> Vec<String> {
         .collect()
 }
 
-fn job(spec: &SubSessionSpec) -> ToolCall {
-    ToolCall {
-        id: ToolCallId::new(spec.id.as_str()),
-        name: String::from(DELEGATE),
-        input: json!({ "title": spec.title, "brief": spec.brief, "folder": spec.folder })
-            .to_string(),
-    }
-}
-
-fn sending(room: &Room, content: &Content) -> ToolCall {
+fn sending(room: &Room, asked_here: bool, content: &Content, brought: &Brought) -> ToolCall {
     ToolCall {
         id: ToolCallId::new(SEND_FILES),
         name: String::from(SEND_FILES),
         input: json!({
             "channel": room.channel.as_str(),
             "readers": room.readers,
+            "owner_wrote_last_here": asked_here,
             "text": content.as_str(),
-            "files": paths(content),
+            "files": brought.shown(content.attachments()),
         })
         .to_string(),
     }
