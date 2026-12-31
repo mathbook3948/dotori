@@ -31,6 +31,7 @@ mod picture;
 mod pinned;
 mod place;
 mod qr;
+mod removal;
 mod reply;
 mod rich;
 mod routines;

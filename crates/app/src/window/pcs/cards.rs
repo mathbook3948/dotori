@@ -270,6 +270,7 @@ impl PcsView {
     }
 
     pub(super) fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let removal = &words().removals.device;
         let words = &words().pcs;
         if self.book.peers.is_empty() {
             return form::empty(theme, words.no_devices);
@@ -309,11 +310,12 @@ impl PcsView {
                 let key = peer.public_key.clone();
                 let remove = table::remove(
                     theme,
-                    SharedString::from(format!("remove-{}", peer.public_key)),
-                    words.remove,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener(move |view, _, _, cx| view.remove(key.clone(), cx)));
+                    SharedString::from(format!("remove-{key}")),
+                    removal,
+                    name.clone(),
+                    cx,
+                    move |view: &mut Self, cx| view.remove(&key, cx),
+                );
                 Row::new(
                     peer.public_key.clone(),
                     vec![

@@ -1,0 +1,51 @@
+id: a-removal-is-asked-about
+language: rust
+severity: error
+message: Draw the trash icon only on the button handed to `removal::asks`, which asks the owner before anything is removed.
+note: |
+  A row of a table takes its button from `table::remove`, which goes through `removal::asks`
+  too. The words of the button and of its question live together in `words/removals.rs`.
+files:
+  - crates/app/src/window/**/*.rs
+ignores:
+  - crates/app/src/window/icons.rs
+  - crates/app/src/window/**/*.test.rs
+rule:
+  kind: identifier
+  regex: ^TRASH_ICON$
+  not:
+    any:
+      - inside:
+          stopBy: end
+          kind: use_declaration
+      - inside:
+          stopBy: end
+          pattern: removal::asks($$$)
+---
+id: a-removal-on-the-phone-is-asked-about
+language: tsx
+severity: error
+message: Draw the trash icon only where the same file asks with `Confirm`, or on an `ItemPage`, which asks for it.
+note: |
+  The channel menu is the one place whose question is drawn by another file, `TopicSheets.tsx`,
+  because the menu is gone by the time it is asked.
+files:
+  - mobile/src/**/*.tsx
+  - mobile/app/**/*.tsx
+ignores:
+  - mobile/src/chat/TopicMenu.tsx
+rule:
+  kind: string
+  regex: ^["']trash
+  not:
+    inside:
+      stopBy: end
+      kind: program
+      has:
+        stopBy: end
+        any:
+          - kind: jsx_self_closing_element
+          - kind: jsx_opening_element
+        has:
+          kind: identifier
+          regex: ^Confirm$

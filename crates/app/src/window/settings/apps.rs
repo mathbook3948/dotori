@@ -71,13 +71,14 @@ impl SettingsView {
                 let remove = table::remove(
                     theme,
                     SharedString::from(format!("app-remove-{program}")),
-                    said.app_remove,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener({
-                    let program = program.clone();
-                    move |view, _, _, cx| view.remove_app(&program, cx)
-                }));
+                    &words().removals.app,
+                    app.app.clone(),
+                    cx,
+                    {
+                        let program = program.clone();
+                        move |view: &mut SettingsView, cx| view.remove_app(&program, cx)
+                    },
+                );
                 let turn = switch(
                     theme,
                     format!("app-sends-{program}"),

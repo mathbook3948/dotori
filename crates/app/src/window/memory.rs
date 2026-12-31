@@ -38,10 +38,12 @@ use crate::window::fold::Folding;
 use crate::window::icons::NOTEBOOK_ICON;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
+use crate::window::modal::Modal;
 use crate::window::pages::SearchField;
 use crate::window::pages::search_field;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
+use crate::window::removal::Asks;
 use crate::window::theme::Theme;
 use crate::window::wheel::Wheels;
 use crate::worded::memory::SEARCH;
@@ -65,12 +67,9 @@ pub(crate) enum Shown {
     Of(Area),
 }
 
-/// Asks the page to offer the chosen fact for erasing in a modal: its number and what it
-/// says.
-#[derive(Clone)]
+/// Asks the daemon to erase the fact `id`, which the owner said yes to.
 pub(crate) struct ForgetFact {
     pub(crate) id: String,
-    pub(crate) text: String,
 }
 
 impl gpui::EventEmitter<ForgetFact> for MemoryView {}
@@ -128,6 +127,13 @@ pub(crate) struct MemoryView {
     bring: Rc<Cell<bool>>,
     wheels: Wheels,
     _refresh: Task<()>,
+    pub(super) ask: Option<Modal>,
+}
+
+impl Asks for MemoryView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
 }
 
 enum Wanted {
@@ -234,6 +240,7 @@ impl MemoryView {
             page,
             bring: Rc::default(),
             wheels: Wheels::default(),
+            ask: None,
             _refresh: refresh,
         };
         if !searched.is_empty() {

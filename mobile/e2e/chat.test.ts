@@ -1100,13 +1100,31 @@ test("the browser's menu turns on the trackpad pointer, its help opens and close
   expect(await page.getByTestId("page-card").count()).toBe(0);
 });
 
-test("the menu opens the routines page, where a routine turns off, and only a pull past half the row removes it", async () => {
+async function openedRoutines() {
   const page = await opened("light");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-routines").click();
   await page.getByTestId("routines").waitFor();
   await page.getByTestId("routine").nth(2).waitFor();
-  const [first, second] = SAMPLE_ROUTINES.routines;
+  return page;
+}
+
+async function pullRoutine(page: Page, share: number) {
+  const box = await page.getByTestId("routine").first().boundingBox();
+  if (box === null) {
+    throw new Error("the routine is not drawn");
+  }
+  const y = box.y + box.height / 2;
+  const x = box.x + box.width * 0.8;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - box.width * share, y, { steps: 12 });
+  await page.mouse.up();
+}
+
+test("the menu opens the routines page, where a routine turns off, and a pull short of half the row does nothing", async () => {
+  const page = await openedRoutines();
+  const [first] = SAMPLE_ROUTINES.routines;
   const toggle = page.getByTestId("routine-switch").first();
   expect(await toggle.getAttribute("aria-checked")).toBe("true");
   await toggle.click();
@@ -1118,29 +1136,30 @@ test("the menu opens the routines page, where a routine turns off, and only a pu
     first?.about ?? "?",
   );
   expect(await page.getByTestId("routine-about").count()).toBe(2);
-  const row = page.getByTestId("routine").first();
-  const box = await row.boundingBox();
-  if (box === null) {
-    throw new Error("the routine is not drawn");
-  }
-  const y = box.y + box.height / 2;
-  const x = box.x + box.width * 0.8;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - box.width * 0.4, y, { steps: 12 });
-  await page.mouse.up();
+  await pullRoutine(page, 0.4);
   await Bun.sleep(300);
   expect(await page.getByTestId("routine").count()).toBe(3);
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - box.width * 0.7, y, { steps: 12 });
-  await page.mouse.up();
+  expect(await page.getByTestId("routine-remove-ask").count()).toBe(0);
+  await page.getByTestId("back").click();
+  await page.getByTestId("composer").waitFor();
+});
+
+test("a pull past half a routine's row asks by its name, and only a yes removes it", async () => {
+  const page = await openedRoutines();
+  const [first, second] = SAMPLE_ROUTINES.routines;
+  await pullRoutine(page, 0.7);
+  expect(await read(page.getByTestId("routine-remove-ask"))).toContain(
+    first?.name ?? "?",
+  );
+  await page.getByTestId("routine-remove-no").click();
+  await page.getByTestId("routine-remove-ask").waitFor({ state: "detached" });
+  expect(await page.getByTestId("routine").count()).toBe(3);
+  await pullRoutine(page, 0.7);
+  await page.getByTestId("routine-remove-yes").click();
   await page.getByTestId("routine").nth(2).waitFor({ state: "detached" });
   expect(await read(page.getByTestId("routine").first())).toContain(
     second?.name ?? "?",
   );
-  await page.getByTestId("back").click();
-  await page.getByTestId("composer").waitFor();
 });
 
 test("a skill stays when the ask to remove it is turned down", async () => {

@@ -16,7 +16,6 @@ pub(crate) struct Routines {
     pub(crate) empty: &'static str,
     /// Under that title: how to make one.
     pub(crate) empty_hint: &'static str,
-    pub(crate) remove: &'static str,
     /// The names of the routines table's columns: the routine, its next run, and its switch.
     pub(crate) routine_column: &'static str,
     pub(crate) next_column: &'static str,
@@ -146,7 +145,6 @@ pub(crate) const KOREAN: Routines = Routines {
     zone_moved: ["시간대를 변경하려면 설정의", "일반", "을 열어 보세요"],
     empty: "아직 루틴이 없어요",
     empty_hint: "대화창에서 \"평일 아침 8시에 오늘 일정 알려 줘\"처럼 부탁해 보세요",
-    remove: "삭제",
     routine_column: "루틴",
     next_column: "다음 실행",
     on_column: "사용",
@@ -236,7 +234,6 @@ pub(crate) const ENGLISH: Routines = Routines {
     zone_moved: ["Change the time zone in the settings under", "General", "."],
     empty: "No routines yet",
     empty_hint: "Ask me in the chat, like \"Every weekday at 8 AM, tell me what's on today.\"",
-    remove: "Delete",
     routine_column: "Routine",
     next_column: "Next run",
     on_column: "On",

@@ -322,10 +322,6 @@ pub(crate) struct Chat {
     pub(crate) topic_more: &'static str,
     /// The title of the card for a topic's own instructions, given its name.
     pub(crate) topic_instructions: fn(&str) -> String,
-    /// The confirmation modal title when deleting a topic.
-    pub(crate) remove_topic_title: &'static str,
-    /// The confirm button label when deleting a topic.
-    pub(crate) remove_topic_confirm: &'static str,
     /// What stands where a channel's answer would be, when its work ended without one.
     pub(crate) ended_without_words: &'static str,
     /// The heading of the drawer's routines that run next.
@@ -706,8 +702,6 @@ pub(crate) const KOREAN: Chat = Chat {
     create_topic: "만들기",
     topic_more: "더보기",
     topic_instructions: |name| format!("{name} 채널 지침"),
-    remove_topic_title: "이 채널을 삭제할까요?",
-    remove_topic_confirm: "삭제",
     ended_without_words: "따로 남긴 말 없이 일이 끝났어요",
     side_routines: "다음 루틴",
     side_remembered: "최근 기억",
@@ -1102,8 +1096,6 @@ pub(crate) const ENGLISH: Chat = Chat {
     create_topic: "Add",
     topic_more: "More",
     topic_instructions: |name| format!("Instructions for {name}"),
-    remove_topic_title: "Delete this channel?",
-    remove_topic_confirm: "Delete",
     ended_without_words: "The work ended without a message",
     side_routines: "Upcoming routines",
     side_remembered: "Recent memories",

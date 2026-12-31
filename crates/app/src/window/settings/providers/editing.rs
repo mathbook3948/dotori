@@ -176,10 +176,10 @@ impl SettingsView {
         }
     }
 
-    pub(super) fn remove_provider(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self.providers.get(at).is_none() {
+    pub(super) fn remove_provider(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(at) = self.providers.iter().position(|kept| kept.id == id) else {
             return;
-        }
+        };
         let edited = self.provider_form.get().and_then(|form| form.at);
         if edited == Some(at) {
             if let Some(form) = self.provider_form.get_mut() {

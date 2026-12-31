@@ -29,10 +29,14 @@ use crate::window::icons::PLUS_ICON;
 use crate::window::icons::TRASH_ICON;
 use crate::window::line::line;
 use crate::window::parts::tip;
+use crate::window::removal;
+use crate::window::removal::Asks;
+use crate::window::removal::Remover;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::skeleton::breathing;
 use crate::window::theme::Theme;
+use crate::words::removals::Removal;
 use gpui::px;
 
 const MARK: f32 = 32.;
@@ -99,7 +103,7 @@ type Opens = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 pub(crate) struct Row {
     key: SharedString,
     cells: Vec<AnyElement>,
-    remove: Option<Stateful<Div>>,
+    remove: Option<Remover>,
     open: Option<Box<Opens>>,
     leaves: bool,
     below: Option<AnyElement>,
@@ -123,7 +127,7 @@ impl Row {
         }
     }
 
-    pub(crate) fn removed_by(mut self, button: Stateful<Div>) -> Self {
+    pub(crate) fn removed_by(mut self, button: Remover) -> Self {
         self.remove = Some(button);
         self
     }
@@ -197,6 +201,7 @@ pub(crate) fn table(theme: &Theme, columns: &[Column], rows: Vec<Row>) -> Div {
         let group = SharedString::from(format!("table-row-{}", row.key));
         let remove = row.remove.map(|button| {
             button
+                .into_button()
                 .opacity(0.)
                 .group_hover(group.clone(), |button| button.opacity(1.))
                 .into_any_element()
@@ -453,26 +458,41 @@ pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
     }
 }
 
-/// The button at a row's end that removes the thing, named by `tooltip`.
-pub(crate) fn remove(theme: &Theme, id: SharedString, tooltip: &'static str) -> Stateful<Div> {
+/// The button at a row's end that asks whether to remove the thing called `name`, and runs
+/// `remove` on a yes.
+pub(crate) fn remove<V: Asks>(
+    theme: &Theme,
+    id: SharedString,
+    said: &'static Removal,
+    name: impl Into<SharedString>,
+    cx: &mut Context<V>,
+    remove: impl Fn(&mut V, &mut Context<V>) + 'static,
+) -> Remover {
     let selector = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || selector.clone())
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(BUTTON))
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|button| button.bg(theme.danger_soft))
-        .child(
-            svg()
-                .path(TRASH_ICON)
-                .size(px(BUTTON_ICON))
-                .text_color(theme.muted),
-        )
-        .tooltip(tip(vec![SharedString::new_static(tooltip)]))
+    removal::asks(
+        div()
+            .id(id)
+            .debug_selector(move || selector.clone())
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(BUTTON))
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|button| button.bg(theme.danger_soft))
+            .child(
+                svg()
+                    .path(TRASH_ICON)
+                    .size(px(BUTTON_ICON))
+                    .text_color(theme.muted),
+            )
+            .tooltip(tip(vec![SharedString::new_static(said.button)])),
+        theme,
+        said,
+        name,
+        cx,
+        remove,
+    )
 }
 
 #[cfg(test)]

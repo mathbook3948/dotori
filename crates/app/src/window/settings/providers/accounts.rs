@@ -23,7 +23,9 @@ use crate::window::icons::REFRESH_ICON;
 use crate::window::icons::TRASH_ICON;
 use crate::window::line::line;
 use crate::window::parts::Value;
+use crate::window::parts::tip;
 use crate::window::parts::value_field;
+use crate::window::removal;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -162,7 +164,7 @@ impl SettingsView {
                 Some(id) => {
                     let again = id.clone();
                     let remove = id.clone();
-                    let named = title.clone();
+                    let said = &crate::words::words().removals.account;
                     let again_id = format!("provider-account-again-{id}");
                     let remove_id = format!("provider-account-remove-{id}");
                     div()
@@ -176,12 +178,18 @@ impl SettingsView {
                                 cx.stop_propagation();
                             }),
                         ))
-                        .child(icon(remove_id, TRASH_ICON).in_tab_order(theme).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                view.ask_remove_account(remove.clone(), named.clone(), cx);
-                                cx.stop_propagation();
-                            }),
-                        ))
+                        .child(
+                            removal::asks(
+                                icon(remove_id, TRASH_ICON)
+                                    .tooltip(tip(vec![SharedString::from(said.button)])),
+                                theme,
+                                said,
+                                title.clone(),
+                                cx,
+                                move |view: &mut Self, cx| view.remove_account(&remove, cx),
+                            )
+                            .into_button(),
+                        )
                 }
                 None => div().flex().flex_none().items_center().child(
                     icon(String::from("provider-account-again-default"), REFRESH_ICON)

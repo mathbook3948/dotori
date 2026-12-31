@@ -100,7 +100,7 @@ fn a_press_outside_the_card_or_escape_closes_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn escape_on_the_erase_modal_turns_down_only_the_modal(cx: &mut TestAppContext) {
-    let home = a_home("close-nested");
+    let (home, id) = crate::window::memory::tests::seeded("close-nested");
     let (view, cx, _said) = opened(cx, home, Kept::Memory);
     let closed = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = closed.clone();
@@ -108,26 +108,22 @@ fn escape_on_the_erase_modal_turns_down_only_the_modal(cx: &mut TestAppContext) 
         cx.subscribe(&view, move |_, _: &BackToChat, _| seen.set(true))
             .detach();
     });
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
+    click(cx, format!("memory-forget-{id}").leak());
     cx.run_until_parked();
 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
 
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     assert!(!closed.get(), "the card stays open");
 }
 
 #[gpui::test]
 fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut TestAppContext) {
-    let home = a_home("memory-modal");
+    let (home, id) = crate::window::memory::tests::seeded("memory-modal");
     let (view, cx, mut said) = opened(cx, home, Kept::Memory);
 
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
+    click(cx, format!("memory-forget-{id}").leak());
     cx.run_until_parked();
     assert!(cx.debug_bounds("modal-card").is_some());
     assert!(cx.debug_bounds("modal-allow").is_some());
@@ -139,30 +135,23 @@ fn the_trash_opens_a_modal_on_the_page_and_allowing_it_sends_the_fact(cx: &mut T
 
     click(cx, "modal-allow");
 
-    assert_eq!(
-        said.try_recv().ok(),
-        Some(FromWindow::ForgetFact {
-            id: String::from("f1")
-        })
-    );
+    assert_eq!(said.try_recv().ok(), Some(FromWindow::ForgetFact { id }));
     assert!(said.try_recv().is_err());
-    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    view.read_with(cx, |view, cx| assert!(view.asked(cx).is_none()));
 }
 
 #[gpui::test]
 fn turning_the_modal_down_sends_nothing(cx: &mut TestAppContext) {
-    let home = a_home("memory-decline");
+    let (home, id) = crate::window::memory::tests::seeded("memory-decline");
     let (view, cx, mut said) = opened(cx, home, Kept::Memory);
 
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
+    click(cx, format!("memory-forget-{id}").leak());
     cx.run_until_parked();
 
     click(cx, "modal-decline");
 
     assert!(said.try_recv().is_err());
-    view.read_with(cx, |view, _| assert!(view.ask.is_none()));
+    view.read_with(cx, |view, cx| assert!(view.asked(cx).is_none()));
 }
 
 #[gpui::test]
@@ -187,6 +176,34 @@ fn a_routine_turns_off_with_its_switch(cx: &mut TestAppContext) {
         cx.debug_bounds("routine-remove-morning").is_some(),
         "it can still be removed"
     );
+}
+
+#[gpui::test]
+fn removing_a_routine_asks_first_and_the_modal_decides(cx: &mut TestAppContext) {
+    let home = a_home("routine-remove");
+    let routines = crate::routines::Routines::of(&home);
+    let draft = routines
+        .draft_add(
+            &json!({ "name": "Morning", "schedule": { "at": "08:00" }, "description": "d", "task": "Say hi" }),
+            0,
+        )
+        .expect("a routine");
+    routines.save(&draft, 0).expect("saved");
+    let left = || routines.list().expect("listed").routines.len();
+    let (view, cx, _said) = opened(cx, home, Kept::Routines);
+
+    click(cx, "routine-remove-morning");
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_some()));
+    assert_eq!(left(), 1, "nothing is removed before the owner answers");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
+    assert_eq!(left(), 1);
+
+    click(cx, "routine-remove-morning");
+    click(cx, "modal-allow");
+    assert_eq!(left(), 0);
 }
 
 #[gpui::test]
@@ -323,19 +340,19 @@ fn removing_a_skill_asks_first_and_the_modal_decides(cx: &mut TestAppContext) {
 
     click(cx, "skill-expense-report");
     click(cx, "skill-remove");
-    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_some()));
     assert!(
         folder.exists(),
         "nothing is removed before the owner answers"
     );
 
     click(cx, "modal-decline");
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     assert!(folder.exists());
 
     click(cx, "skill-remove");
     click(cx, "modal-allow");
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     assert!(!folder.exists());
     let open = view.read_with(cx, |view, cx| {
         view.skills
@@ -392,7 +409,7 @@ fn removing_the_open_skill_refuses_a_version_the_owner_did_not_see(cx: &mut Test
     click(cx, "modal-allow");
 
     assert!(folder.exists(), "the changed version is not removed unseen");
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     assert!(cx.debug_bounds("skills-failed").is_some());
 }
 
@@ -455,7 +472,7 @@ fn escape_in_an_unchanged_body_stops_editing_and_keeps_the_card(cx: &mut TestApp
         skills_of(&view, cx),
         (false, None, Some(String::from("expense-report")))
     );
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     assert!(!closed.get(), "the card stays open");
 }
 
@@ -466,9 +483,9 @@ fn leaving_a_changed_body_asks_before_letting_it_go(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_some()));
     click(cx, "modal-decline");
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
     cx.simulate_input("글");
     assert_eq!(
         skills_of(&view, cx),
@@ -481,7 +498,7 @@ fn leaving_a_changed_body_asks_before_letting_it_go(cx: &mut TestAppContext) {
     );
 
     click(cx, "skill-back");
-    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_some()));
     click(cx, "modal-allow");
     assert_eq!(skills_of(&view, cx), (false, None, None));
     let kept = std::fs::read_to_string(folder.join("SKILL.md")).expect("the skill");
@@ -592,7 +609,7 @@ fn the_head_holds_neither_close_nor_remove_while_the_body_is_edited(cx: &mut Tes
 
     assert!(!closed.get(), "no close while the body is edited");
     assert!(
-        view.read_with(cx, |view, _| view.ask.is_none()),
+        view.read_with(cx, |view, cx| view.asked(cx).is_none()),
         "no remove while the body is edited"
     );
     assert!(folder.exists());
@@ -614,7 +631,7 @@ fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
     cx.simulate_click(outside, Modifiers::none());
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |view, _| view.ask.is_some()),
+        view.read_with(cx, |view, cx| view.asked(cx).is_some()),
         "a press outside asks"
     );
     click(cx, "modal-decline");
@@ -623,7 +640,7 @@ fn leaving_the_card_with_a_changed_body_asks_first(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| view.leave_to_chat(cx));
     cx.run_until_parked();
     assert!(
-        view.read_with(cx, |view, _| view.ask.is_some()),
+        view.read_with(cx, |view, cx| view.asked(cx).is_some()),
         "Escape on the card asks"
     );
     click(cx, "modal-allow");
@@ -655,7 +672,7 @@ fn leaving_the_card_with_an_unchanged_body_asks_nothing(cx: &mut TestAppContext)
     cx.run_until_parked();
 
     assert!(closed.get());
-    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert!(view.read_with(cx, |view, cx| view.asked(cx).is_none()));
 }
 
 fn modal_open(cx: &mut VisualTestContext) -> bool {
@@ -666,7 +683,7 @@ fn modal_open(cx: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAppContext) {
-    let home = a_home("tooltips-under-modal");
+    let (home, id) = crate::window::memory::tests::seeded("tooltips-under-modal");
     let folder = home.skill_files().join("expense-report");
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(
@@ -684,9 +701,9 @@ fn a_modal_that_waits_silences_the_tooltips_until_it_is_answered(cx: &mut TestAp
     click(cx, "modal-decline");
     assert!(!modal_open(cx));
 
-    view.update(cx, |view, cx| {
-        view.ask_erase(String::from("f1"), String::from("민수는 부산에 살아요"), cx)
-    });
+    view.update(cx, |view, cx| view.open(Kept::Memory, cx));
+    cx.run_until_parked();
+    click(cx, format!("memory-forget-{id}").leak());
     assert!(modal_open(cx), "the memory's erase modal silences them too");
 }
 

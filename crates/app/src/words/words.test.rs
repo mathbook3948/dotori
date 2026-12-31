@@ -418,9 +418,12 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
 }
 
 fn fixed_strings(words: &Words) -> Vec<(String, String)> {
-    let shown = format!("{words:?}");
+    strings_in(&format!("{words:?}"))
+}
+
+fn strings_in(shown: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
-    let mut rest = shown.as_str();
+    let mut rest = shown;
     while let Some(at) = rest.find(": \"") {
         let name_from = rest[..at]
             .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -531,6 +534,32 @@ fn no_string_says_offhand_what_has_a_settled_word() {
             })
             .collect();
         assert!(offhand.is_empty(), "{}", offhand.join("\n"));
+    }
+}
+
+#[test]
+fn a_button_that_removes_is_worded_with_its_question() {
+    const TAKES_NOTHING_AWAY: [&str; 5] = [
+        "asked_to_erase",
+        "asked_to_remove_skill",
+        "asked_to_remove_connector",
+        "leave_group",
+        "take_off",
+    ];
+    let words = of(Language::Korean);
+    let mut elsewhere = format!("{words:?}");
+    let removals = format!("{:?}", words.removals);
+    assert!(elsewhere.contains(&removals));
+    elsewhere = elsewhere.replace(&removals, "");
+    for (name, text) in strings_in(&elsewhere) {
+        assert!(
+            TAKES_NOTHING_AWAY.contains(&name.as_str())
+                || !["삭제", "제거", "해제", "초기화"]
+                    .iter()
+                    .any(|verb| text.ends_with(verb)),
+            "{name} names a button that removes something, so its words and its question go in \
+             words/removals.rs and `removal::asks` draws it: {text}"
+        );
     }
 }
 

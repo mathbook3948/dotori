@@ -121,7 +121,6 @@ impl SettingsView {
         cx: &mut Context<Self>,
         at: usize,
     ) -> Row {
-        let said = &words().settings;
         let provider = &self.providers[at];
         let kind = provider.kind;
         let status = self.provider_status.get(at).cloned().unwrap_or_default();
@@ -169,13 +168,14 @@ impl SettingsView {
         let remove = table::remove(
             theme,
             SharedString::from(format!("remove-provider-{at}")),
-            said.provider_remove,
-        )
-        .in_tab_order(theme)
-        .on_click(cx.listener(move |view, _, _, cx| {
-            view.remove_provider(at, cx);
-            cx.stop_propagation();
-        }));
+            &words().removals.runner,
+            provider.label.clone(),
+            cx,
+            {
+                let id = provider.id.clone();
+                move |view: &mut Self, cx| view.remove_provider(&id, cx)
+            },
+        );
         Row::new(
             format!("provider-{at}"),
             vec![
