@@ -142,9 +142,46 @@ pub(crate) fn build(
     zone: &TimeZone,
     room: Room,
 ) -> Vec<Turn> {
+    let builder = Builder {
+        headers: Some(HashMap::new()),
+        ..Builder::default()
+    };
+    write_all(builder, conversation, attached, files, provider, zone, room)
+}
+
+/// The conversation as [`build`] writes it, for a coding agent, which is sent only what is new and
+/// keeps the rest itself. It may shorten what it keeps without a word to dotori, so every result
+/// keeps the line that names a site's skill.
+pub(crate) fn build_for_agent(
+    conversation: &[Entry],
+    attached: &[Attached],
+    files: &Files,
+    provider: &str,
+    zone: &TimeZone,
+    room: Room,
+) -> Vec<Turn> {
+    write_all(
+        Builder::default(),
+        conversation,
+        attached,
+        files,
+        provider,
+        zone,
+        room,
+    )
+}
+
+fn write_all(
+    mut builder: Builder,
+    conversation: &[Entry],
+    attached: &[Attached],
+    files: &Files,
+    provider: &str,
+    zone: &TimeZone,
+    room: Room,
+) -> Vec<Turn> {
     let carried = carried(conversation, room);
     let shown = shown(conversation, carried.start, files);
-    let mut builder = Builder::default();
     match carried.summary {
         Some(summary) => {
             builder.notes.push(Part::Note(tagged(
@@ -317,7 +354,7 @@ struct Builder {
     names: HashMap<String, String>,
     next: HashMap<String, String>,
     notes: Vec<Part>,
-    headers: HashMap<String, String>,
+    headers: Option<HashMap<String, String>>,
 }
 
 impl Builder {
@@ -325,14 +362,13 @@ impl Builder {
         if ![FETCH_URL, READ, RUN].contains(&from) {
             return text;
         }
-        let Some(found) = headed(&text) else {
+        let (Some(headers), Some(found)) = (&mut self.headers, headed(&text)) else {
             return text;
         };
-        if self.headers.get(found.name).map(String::as_str) == Some(found.header) {
+        if headers.get(found.name).map(String::as_str) == Some(found.header) {
             return found.text.to_owned();
         }
-        self.headers
-            .insert(found.name.to_owned(), found.header.to_owned());
+        headers.insert(found.name.to_owned(), found.header.to_owned());
         text
     }
 

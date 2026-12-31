@@ -1061,6 +1061,25 @@ fn a_sites_note_stays_on_its_first_result_and_where_it_changed() {
 }
 
 #[test]
+fn a_coding_agent_gets_a_sites_note_on_every_result() {
+    let text = format!("{}\n\none", site_note("shop", "old"));
+    let mut conversation = vec![heard(0, "go")];
+    shop(&mut conversation, "t1", &text);
+    shop(&mut conversation, "t2", &text);
+
+    let turns = build_for_agent(
+        &conversation,
+        &[],
+        &Files::default(),
+        "coding-agent",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    assert_eq!(result_texts(&turns), [&text, &text]);
+}
+
+#[test]
 fn a_longer_conversation_starts_with_the_turns_already_sent() {
     let note = site_note("shop", "old");
     let mut conversation = vec![heard(0, "go")];
