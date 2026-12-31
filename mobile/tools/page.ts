@@ -1,6 +1,7 @@
 import { $ } from "bun";
 import { chmod, cp, mkdir, readdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { tokens } from "../src/theme.gen";
 import { FACES, FONTS } from "./faces";
 
 const WASM_BINDGEN = "0.2.130";
@@ -19,6 +20,43 @@ app.src = document.querySelector("meta[name=dotori-app]").content;
 document.body.append(app);
 `;
 
+const { light, dark } = tokens.colors.acorn;
+
+const TOUCH_ICON = 180;
+const INSTALLED_ICONS = [192, 512];
+
+const iconAt = (side: number) => `icon-${side}.png`;
+
+const MANIFEST = {
+  id: "/",
+  name: "dotori",
+  short_name: "dotori",
+  start_url: "/",
+  scope: "/",
+  display: "standalone",
+  background_color: light.canvas,
+  theme_color: light.canvas,
+  icons: INSTALLED_ICONS.flatMap((side) =>
+    ["any", "maskable"].map((purpose) => ({
+      src: `/${iconAt(side)}`,
+      sizes: `${side}x${side}`,
+      type: "image/png",
+      purpose,
+    })),
+  ),
+};
+
+const LOOKS = [
+  '<link rel="icon" type="image/svg+xml" href="/icon.svg">',
+  `<link rel="apple-touch-icon" href="/${iconAt(TOUCH_ICON)}">`,
+  '<link rel="manifest" href="/app.webmanifest">',
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-title" content="dotori">',
+  `<meta name="theme-color" media="(prefers-color-scheme: light)" content="${light.canvas}">`,
+  `<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${dark.canvas}">`,
+].join("");
+
 const APP = /<script src="([^"]+)" defer><\/script>/;
 
 export function pageOf(html: string): string {
@@ -30,7 +68,7 @@ export function pageOf(html: string): string {
     .replace(APP, "")
     .replace(
       "</head>",
-      `<meta name="dotori-app" content="${app}"><link rel="stylesheet" href="/fonts.css"><script type="module" src="/start.js"></script></head>`,
+      `${LOOKS}<meta name="dotori-app" content="${app}"><link rel="stylesheet" href="/fonts.css"><script type="module" src="/start.js"></script></head>`,
     );
 }
 
@@ -156,6 +194,14 @@ export async function buildPage(page: string): Promise<void> {
     `${page}/fonts.css`,
     FACES.map(({ rule }) => rule).join("\n"),
   );
+  await cp(`${repo}.github/assets/logo.svg`, `${page}/icon.svg`);
+  for (const side of [TOUCH_ICON, ...INSTALLED_ICONS]) {
+    await cp(
+      `${repo}crates/app/icons/page-${side}.png`,
+      `${page}/${iconAt(side)}`,
+    );
+  }
+  await Bun.write(`${page}/app.webmanifest`, JSON.stringify(MANIFEST));
   await Bun.write(`${page}/start.js`, START);
   const index = Bun.file(`${page}/index.html`);
   await Bun.write(index, pageOf(await index.text()));

@@ -201,3 +201,24 @@ fn the_program_icon_takes_the_logo_colors() {
         );
     }
 }
+
+#[test]
+fn the_page_carries_the_icons_drawn_here() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons");
+    for side in [180, 192, 512] {
+        let file = format!("page-{side}.png");
+        let kept = image::open(folder.join(&file)).expect("kept").into_rgba8();
+        let drawn = on(art::UNCUT, side);
+        assert_eq!(kept.dimensions(), (side, side), "{file}");
+        assert!(drawn.pixels().all(|pixel| pixel.0[3] == 255), "{file}");
+        let same = kept
+            .as_raw()
+            .iter()
+            .zip(drawn.as_raw())
+            .all(|(kept, drawn)| kept.abs_diff(*drawn) <= 2);
+        assert!(
+            same,
+            "{file} is out of date: run `dotori page-icon {side} crates/app/icons/{file}`"
+        );
+    }
+}

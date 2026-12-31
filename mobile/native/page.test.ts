@@ -77,6 +77,36 @@ test("a link from the PC opens the chat, which stays open after a reload", async
   });
 }, 60_000);
 
+test("the page has dotori's icon and name in a tab and on a home screen", async () => {
+  await besidePc(async (link) => {
+    const page = await visitor();
+    await page.goto(new URL(link).origin);
+    const manifest: unknown = await page.evaluate(async () => {
+      const said = document.querySelector('link[rel="manifest"]');
+      return await (await fetch(said?.getAttribute("href") ?? "")).json();
+    });
+    expect(manifest).toMatchObject({ name: "dotori", display: "standalone" });
+    const drawn = await page.evaluate(async () => {
+      const said = await (await fetch("/app.webmanifest")).json();
+      const files = [
+        ...document.querySelectorAll(
+          'link[rel="icon"], link[rel="apple-touch-icon"]',
+        ),
+      ].map((link) => link.getAttribute("href") ?? "");
+      const icons = said.icons.map((icon: { src: string }) => icon.src);
+      return await Promise.all(
+        [...files, ...icons].map(async (src) => {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          return image.naturalWidth;
+        }),
+      );
+    });
+    expect(drawn).toEqual([256, 180, 192, 192, 512, 512]);
+  });
+}, 60_000);
+
 test("a visitor without a link meets the greeting, and a used link is refused", async () => {
   await besidePc(async (link) => {
     const stranger = await visitor();

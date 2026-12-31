@@ -147,7 +147,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[cfg(feature = "window")]
 const ICON_LARGEST: u32 = 1024;
 #[cfg(feature = "window")]
-const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file>]\n\
+const USAGE: &str = "usage: dotori [--version | --tray | window | settings | onboarding | search-eval <file> | protect install | icon <side> <file> | page-icon <side> <file>]\n\
        dotori memory [list [n] | show <id> | search <words> | status]\n\
        dotori join [<address>] | serve | update (on a Linux server)";
 #[cfg(not(feature = "window"))]
@@ -205,8 +205,12 @@ fn main() -> ExitCode {
         };
     }
     #[cfg(feature = "window")]
-    if command.as_deref() == Some("icon") {
-        return match icon(env::args().nth(2), env::args().nth(3)) {
+    if let Some(write) = match command.as_deref() {
+        Some("icon") => Some(window::app_icon::write_png as WriteIcon),
+        Some("page-icon") => Some(window::app_icon::write_page_png as WriteIcon),
+        _ => None,
+    } {
+        return match icon(write, env::args().nth(2), env::args().nth(3)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         };
@@ -261,14 +265,17 @@ fn main() -> ExitCode {
 }
 
 #[cfg(feature = "window")]
-fn icon(side: Option<String>, path: Option<String>) -> Result<(), String> {
+type WriteIcon = fn(u32, &std::path::Path) -> Result<(), String>;
+
+#[cfg(feature = "window")]
+fn icon(write: WriteIcon, side: Option<String>, path: Option<String>) -> Result<(), String> {
     let side = side
         .and_then(|side| side.parse::<u32>().ok())
         .filter(|side| (1..=ICON_LARGEST).contains(side));
     let (Some(side), Some(path)) = (side, path) else {
         return Err(String::from(USAGE));
     };
-    window::app_icon::write_png(side, std::path::Path::new(&path))
+    write(side, std::path::Path::new(&path))
 }
 
 fn runtime() -> Result<Runtime, String> {
