@@ -304,7 +304,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ),
         (
             "settings.vault_id_taken",
-            (settings.vault_id_taken)("minji@mail.com"),
+            (settings.vault_id_taken)("minji@example.net"),
         ),
         (
             "settings.channel_link",

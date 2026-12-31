@@ -1006,7 +1006,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         site: String::from("쿠팡"),
         origin: String::from("https://www.coupang.com"),
         id_label: Some(String::from("아이디")),
-        id: Some(String::from("minji.example@mail.com")),
+        id: Some(String::from("minji.example@example.net")),
         password_label: String::from("비밀번호"),
         password: Secret::from("hunter22!"),
         trusted: false,
@@ -1014,7 +1014,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         kept_ms: 0,
     };
     let second = Account {
-        id: Some(String::from("family@mail.com")),
+        id: Some(String::from("family@example.net")),
         ..first.clone()
     };
     kept.keep(&first).expect("kept");
@@ -1026,7 +1026,10 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
     let ids: Vec<Option<&str>> = shown.iter().map(|site| site.id.as_deref()).collect();
     assert_eq!(
         ids,
-        [Some("family@mail.com"), Some("minji.example@mail.com")]
+        [
+            Some("family@example.net"),
+            Some("minji.example@example.net")
+        ]
     );
     fn icon_for_coupang(folder: &Path, sources: &[Source]) -> bool {
         assert_eq!(
@@ -1059,7 +1062,7 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
 
     let left = view.read_with(cx, |view, _| view.sites.clone());
     assert_eq!(left.len(), 1);
-    assert_eq!(left[0].id.as_deref(), Some("family@mail.com"));
+    assert_eq!(left[0].id.as_deref(), Some("family@example.net"));
     let ids: Vec<Option<String>> = kept
         .find("https://www.coupang.com")
         .expect("read")
@@ -5988,7 +5991,7 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         site: String::from("쿠팡"),
         origin: String::from("https://www.coupang.com"),
         id_label: Some(String::from("아이디")),
-        id: Some(String::from("minji.example@mail.com")),
+        id: Some(String::from("minji.example@example.net")),
         password_label: String::from("비밀번호"),
         password: Secret::from("hunter22!"),
         trusted: false,
@@ -5997,7 +6000,7 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
     };
     kept.keep(&coupang).expect("kept");
     kept.keep(&Account {
-        id: Some(String::from("family@mail.com")),
+        id: Some(String::from("family@example.net")),
         ..coupang.clone()
     })
     .expect("kept");
@@ -6041,12 +6044,12 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
     );
     assert_eq!(
         shown("쿠팡 family", cx),
-        ["쿠팡 family@mail.com"],
+        ["쿠팡 family@example.net"],
         "an account by its site and id together"
     );
     assert_eq!(
         shown("naver", cx),
-        ["네이버 minji.example@mail.com"],
+        ["네이버 minji.example@example.net"],
         "a site by its host"
     );
     assert!(shown("없는것", cx).is_empty());
@@ -6076,7 +6079,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         site: String::from("쿠팡"),
         origin: String::from("https://www.coupang.com"),
         id_label: Some(String::from("아이디")),
-        id: Some(String::from("minji.example@mail.com")),
+        id: Some(String::from("minji.example@example.net")),
         password_label: String::from("비밀번호"),
         password: Secret::from("hunter22!"),
         trusted: false,
@@ -6182,7 +6185,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         }
     });
     assert_eq!(label, "쿠팡");
-    assert_eq!(id, "minji.example@mail.com");
+    assert_eq!(id, "minji.example@example.net");
     let label_to = |view: &mut SettingsView, text: &str, cx: &mut Context<SettingsView>| {
         if let Some(VaultForm {
             edit: VaultEdit::Site { label, .. },
@@ -6216,7 +6219,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
             ..
         }) = view.vault_form.get_mut()
         {
-            id.update(cx, |input, cx| input.set_text("minji@mail.com", cx));
+            id.update(cx, |input, cx| input.set_text("minji@example.net", cx));
             password.update(cx, |input, cx| input.set_text("new-pass", cx));
             *trusted = true;
         }
@@ -6225,12 +6228,12 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
 
     let found = kept.find("https://www.coupang.com").expect("read");
     assert_eq!(found.len(), 1, "the account is changed, not added");
-    assert_eq!(found[0].id.as_deref(), Some("minji@mail.com"));
+    assert_eq!(found[0].id.as_deref(), Some("minji@example.net"));
     assert_eq!(found[0].password.expose(), "new-pass");
     assert_eq!(found[0].site, "장보기 쿠팡");
     assert!(found[0].trusted);
     let shown = view.read_with(cx, |view, _| view.sites.clone());
-    assert_eq!(shown[0].id.as_deref(), Some("minji@mail.com"));
+    assert_eq!(shown[0].id.as_deref(), Some("minji@example.net"));
     assert_eq!(shown[0].site, "장보기 쿠팡");
 }
 
