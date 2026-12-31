@@ -12,6 +12,7 @@ categories.workspace = true
 publish = false
 
 [dependencies]
+dotori-starts = { path = "../starts" }
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 tokio = { version = "1.54.1", default-features = false, features = ["process"] }
 

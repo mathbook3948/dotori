@@ -70,9 +70,10 @@ const ROOT_WORKSPACE_FILES: [&str; 10] = [
     ".config/nextest.toml",
 ];
 const MAC_APP: [&str; 2] = [".github/assets/Info", ".github/scripts/mac-"];
-const MAC_BUNDLE_PREFIXES: [&str; 4] = [
+const MAC_BUNDLE_PREFIXES: [&str; 5] = [
     "crates/app/src/daemon/",
     "crates/native/",
+    "crates/starts/",
     ".github/assets/Info",
     ".github/scripts/mac-",
 ];
