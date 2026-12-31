@@ -1,0 +1,21 @@
+name: keychain-probe
+on:
+  push:
+    branches: [claude/project-thread-fsfsf8]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: .github/keychain-probe/run.sh
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: .github/keychain-probe/shots
