@@ -1,10 +1,12 @@
 import { Platform, useColorScheme } from "react-native";
+import { useSyncExternalStore } from "react";
 import { FONT } from "./font";
+import { worn } from "./tint/worn";
 import { tokens } from "./theme.gen";
 
 export type Scheme = "light" | "dark";
 
-export const palettes = tokens.colors.acorn;
+export const palettes = tokens.colors[worn.snapshot().theme];
 export const { feature, motion, rounded, size, spacing } = tokens;
 export const paints = tokens.colors.character;
 
@@ -32,7 +34,9 @@ export const typography = {
 } satisfies Record<keyof typeof tokens.typography, object>;
 
 export function useScheme(): Scheme {
-  return useColorScheme() === "dark" ? "dark" : "light";
+  const system = useColorScheme() === "dark" ? "dark" : "light";
+  const { look } = useSyncExternalStore(worn.subscribe, worn.snapshot);
+  return look === "system" ? system : look;
 }
 
 export type Place = {
@@ -47,6 +51,7 @@ export type Place = {
   readonly marginRight?: number;
   readonly paddingTop?: number;
   readonly paddingBottom?: number;
+  readonly backgroundColor?: string;
 };
 
 export function placed(place: Place): Place {

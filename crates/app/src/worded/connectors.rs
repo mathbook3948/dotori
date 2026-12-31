@@ -663,6 +663,7 @@ fn ask_options(asks: &[Ask]) -> Vec<SettingsOption> {
         .map(|ask| SettingsOption {
             id: ask.id().to_owned(),
             label: ask.word().to_owned(),
+            ..SettingsOption::default()
         })
         .collect()
 }

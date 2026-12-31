@@ -290,6 +290,7 @@ async fn a_card_names_the_assistant_as_the_settings_call_it_now() {
     identity::choose(identity::Identity {
         name: Some(String::from("별")),
         character: Default::default(),
+        window: Default::default(),
     });
 
     desk.cards.ask(

@@ -11,9 +11,11 @@ import { CHEVRON, pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, LinkRow, Named, PreviewRow, ShownRow } from "../page/Rows";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
+import { useWide } from "../room";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
+import { PartPane, type PanePart } from "./PartPane";
 import { RowChoice } from "./RowChoice";
 import { fieldOf } from "./field";
 import { settings } from ".";
@@ -26,6 +28,11 @@ const PARTS: readonly SettingsPart[] = [
   "vault",
 ];
 
+const PANES: Readonly<Partial<Record<SettingsPart, PanePart>>> = {
+  instructions: "profile",
+  model: "model",
+};
+
 const TITLES = {
   index: "settings",
   general: "partGeneral",
@@ -34,6 +41,8 @@ const TITLES = {
   connectors: "partConnectors",
   vault: "partVault",
   about: "partAbout",
+  profile: "partProfile",
+  desk: "partGeneral",
 } as const satisfies Readonly<Record<SettingsPart, keyof typeof words>>;
 
 function partNamed(named: string | undefined): SettingsPart {
@@ -43,13 +52,18 @@ function partNamed(named: string | undefined): SettingsPart {
 export function PartPage() {
   const { part: named } = useLocalSearchParams<{ part?: string }>();
   const part = partNamed(named);
+  const wide = useWide();
   if (part === "vault") {
     return <VaultPage />;
   }
   if (part === "connectors") {
     return <ConnectorsPage />;
   }
-  return <SettingPartView part={part} />;
+  return wide ? (
+    <PartPane part={PANES[part] ?? "desk"} />
+  ) : (
+    <SettingPartView part={part} />
+  );
 }
 
 function SettingPartView({ part }: { readonly part: SettingsPart }) {
@@ -393,15 +407,12 @@ export function SettingRow({
       />
     );
   }
-  if (value.kind === "opens") {
-    return <ShownRow label={row.label} under={row.under} value="" />;
-  }
   return (
     <ShownRow
       testID={`setting-${row.id}`}
       label={row.label}
       under={row.under}
-      value={value.text}
+      value={value.kind === "shown" ? value.text : ""}
     />
   );
 }

@@ -93,6 +93,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     label: String::from("Name"),
                     under: None,
                     group: String::new(),
+                    group_about: String::new(),
                     value: SettingsValue::Text {
                         text: String::from("Dotori"),
                         longest: 20,
@@ -106,6 +107,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     label: String::from("General"),
                     under: None,
                     group: String::new(),
+                    group_about: String::new(),
                     value: SettingsValue::Opens {
                         part: SettingsPart::Instructions,
                     },
@@ -362,10 +364,12 @@ fn connectors_listed_round_trips_with_all_item_kinds_and_notes() {
             mcp_asks: vec![SettingsOption {
                 id: String::from("auto"),
                 label: String::from("Automatic"),
+                ..SettingsOption::default()
             }],
             script_asks: vec![SettingsOption {
                 id: String::from("every"),
                 label: String::from("Everything"),
+                ..SettingsOption::default()
             }],
             empty: String::from("No connectors yet."),
             no_match: String::from("No matches"),

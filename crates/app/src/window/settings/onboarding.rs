@@ -225,10 +225,11 @@ impl SettingsView {
 
     pub(super) fn name_the_fields(&mut self, cx: &mut gpui::Context<Self>) {
         let words = &words().onboarding;
-        let (key, address) = match self.provider {
-            Provider::Anthropic => ("sk-ant-…", "https://api.anthropic.com"),
-            Provider::Openai => ("sk-…", OPENAI_ADDRESS),
-            Provider::OpenaiCompatible => (words.key_optional, "http://localhost:11434/v1"),
+        let key = self.provider.key_example().unwrap_or(words.key_optional);
+        let address = match self.provider {
+            Provider::Anthropic => "https://api.anthropic.com",
+            Provider::Openai => OPENAI_ADDRESS,
+            Provider::OpenaiCompatible => "http://localhost:11434/v1",
         };
         let kept_key = crate::words::words().settings.key_kept;
         let kept: Vec<gpui::EntityId> = self

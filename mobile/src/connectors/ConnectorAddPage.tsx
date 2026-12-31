@@ -13,9 +13,15 @@ import { placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { shownPresets } from "./filter";
 import { CONNECTOR_FORM, OWN_PRESET } from "./where";
+import { PresetsPane } from "./PresetsPane";
 import { connectors } from ".";
+import { useWide } from "../room";
 
 export function ConnectorAddPage() {
+  return useWide() ? <PresetsPane /> : <Narrow />;
+}
+
+function Narrow() {
   const { list } = useSyncExternalStore(
     connectors.subscribe,
     connectors.snapshot,

@@ -10,13 +10,19 @@ import type { SiteIcon, VaultItem, VaultList } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { Page } from "../page/Page";
+import { useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { shownVault } from "./filter";
 import { VAULT_ITEM } from "./where";
+import { VaultPane } from "./VaultPane";
 import { vault } from ".";
 
 export function VaultPage() {
+  return useWide() ? <VaultPane initialOpen="" /> : <Narrow />;
+}
+
+function Narrow() {
   const { list, icons } = useSyncExternalStore(vault.subscribe, vault.snapshot);
 
   return (

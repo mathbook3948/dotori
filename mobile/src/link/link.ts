@@ -125,6 +125,8 @@ export type Persona = {
   readonly texture: string;
   readonly body: string;
   readonly top: string;
+  readonly theme?: string;
+  readonly look?: string;
 };
 
 export type FormAsk = {
@@ -344,9 +346,16 @@ export type SettingsPart =
   | "model"
   | "connectors"
   | "vault"
-  | "about";
+  | "about"
+  | "profile"
+  | "desk";
 
-export type SettingsOption = { readonly id: string; readonly label: string };
+export type SettingsOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly also?: string;
+  readonly usual?: boolean;
+};
 
 export type SettingsValue =
   | {
@@ -364,16 +373,61 @@ export type SettingsValue =
       readonly blank: string;
       readonly longest: number | null;
     }
-  | { readonly kind: "secret"; readonly set: boolean }
-  | { readonly kind: "shown"; readonly text: string }
+  | { readonly kind: "secret"; readonly set: boolean; readonly blank?: string }
+  | { readonly kind: "shown"; readonly text: string; readonly about?: string }
   | { readonly kind: "link"; readonly text: string; readonly url: string }
-  | { readonly kind: "opens"; readonly part: SettingsPart };
+  | { readonly kind: "opens"; readonly part: SettingsPart }
+  | { readonly kind: "switch"; readonly on: boolean }
+  | {
+      readonly kind: "track";
+      readonly chosen: string;
+      readonly options: readonly SettingsOption[];
+    }
+  | {
+      readonly kind: "themes";
+      readonly chosen: string;
+      readonly options: readonly ThemeOption[];
+    }
+  | {
+      readonly kind: "character";
+      readonly worn: Dress;
+      readonly rows: readonly DressRow[];
+    };
+
+export type ThemeSide = {
+  readonly canvas: string;
+  readonly line: string;
+  readonly primary: string;
+};
+
+export type ThemeOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly light: ThemeSide;
+  readonly dark: ThemeSide;
+};
+
+export type Dress = {
+  readonly id: string;
+  readonly kind: string;
+  readonly texture: string;
+  readonly body: string;
+  readonly top: string;
+};
+
+export type DressRow = {
+  readonly id: string;
+  readonly name: string;
+  readonly paints: "" | "body" | "top";
+  readonly choices: readonly Dress[];
+};
 
 export type SettingsRow = {
   readonly id: string;
   readonly label: string;
   readonly under: string | null;
   readonly group: string;
+  readonly groupAbout?: string;
   readonly value: SettingsValue;
 };
 

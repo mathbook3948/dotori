@@ -382,6 +382,8 @@ fn persona(name: &str) -> Persona {
         texture: String::from("plain"),
         body: String::from("acorn"),
         top: String::from("bark"),
+        theme: String::from("acorn"),
+        look: String::from("system"),
     }
 }
 
@@ -2316,6 +2318,7 @@ impl Keeping for Shelf {
                 label: String::from("Name"),
                 under: None,
                 group: String::new(),
+                group_about: String::new(),
                 value: SettingsValue::Text {
                     text: value.to_owned(),
                     longest: 20,

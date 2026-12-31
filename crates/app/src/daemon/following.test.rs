@@ -89,6 +89,7 @@ async fn a_renamed_redressed_or_relanguaged_assistant_is_told_to_the_other_devic
         json!({
             "peers": {"off": true},
             "language": "ko",
+            "window": {"theme": "forest", "look": "dark"},
             "assistant": {
                 "name": "밤톨",
                 "character": {"kind": "pine-cone", "texture": "knit", "body": "moss", "top": "cream"}
@@ -109,6 +110,8 @@ async fn a_renamed_redressed_or_relanguaged_assistant_is_told_to_the_other_devic
             texture: String::from("knit"),
             body: String::from("moss"),
             top: String::from("cream"),
+            theme: String::from("forest"),
+            look: String::from("dark"),
         }
     );
     drop(following);

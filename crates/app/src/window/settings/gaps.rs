@@ -20,8 +20,8 @@ use crate::words::words;
 use super::Gap;
 use super::SettingsView;
 use super::fields::typed_count;
-use super::general::browser_file;
 use super::search;
+use crate::settings::choices::browser_file;
 
 impl SettingsView {
     pub(super) fn gaps(&self, parts: &[&str], cx: &Context<Self>) -> Vec<Gap> {

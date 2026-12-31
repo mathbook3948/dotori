@@ -97,6 +97,7 @@ export function paneParts(scheme: Scheme) {
     paneTop: { ...middle, gap: spacing.md },
     paneBack: { marginLeft: TUCKED },
     paneClose: { ...middle, marginRight: TUCKED },
+    paneEnd: middle,
     paneTitle: {
       flex: 1,
       minWidth: 0,

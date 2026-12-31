@@ -793,6 +793,15 @@ impl Provider {
         }
     }
 
+    /// How its API keys start, or `None` when a server may do without one.
+    pub(crate) fn key_example(self) -> Option<&'static str> {
+        match self {
+            Self::Anthropic => Some("sk-ant-…"),
+            Self::Openai => Some("sk-…"),
+            Self::OpenaiCompatible => None,
+        }
+    }
+
     /// Whether the user names the address, which the other providers know.
     pub(crate) fn needs_address(self) -> bool {
         self == Self::OpenaiCompatible

@@ -97,6 +97,12 @@ export function moves(side: number) {
   });
 }
 
+export const still = css.create({
+  tilting: { opacity: 1 },
+  looking: { opacity: 1 },
+  blinking: { opacity: 1 },
+});
+
 export const sheet = StyleSheet.create({
   piece: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
 });
