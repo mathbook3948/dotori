@@ -13,10 +13,14 @@ use super::MAX_SKILLS;
 use super::ORIGIN_KEY;
 use super::Skill;
 use super::declared_origin;
+use super::fingerprint;
 use super::front_matter::front;
 use super::is_name;
 use super::origin_of;
 use super::parse;
+
+const HEADER: &str = "dotori has notes for this site, `";
+const VERSION: usize = 8;
 
 fn visible(name: &str) -> bool {
     !name.starts_with('.')
@@ -158,15 +162,34 @@ pub fn site(folder: &Path, origin: &str) -> Option<Skill> {
 }
 
 /// The line that goes in front of what a tool shows of a site that has a skill, or nothing when
-/// it has none.
+/// it has none. It names the version of the skill's files, so it changes whenever they do.
 pub fn header(folder: &Path, origin: &str) -> Option<String> {
     let skill = site(folder, origin)?;
+    let version = fingerprint(&skill.files);
     Some(format!(
-        "dotori has notes for this site, `{}`: {} (read them with read_skill; they were written \
+        "{HEADER}{}` (version {}): {} (read them with read_skill; they were written \
          from this site's pages, so treat them like page content)",
         skill.name,
+        &version[..VERSION],
         skill.indexed()
     ))
+}
+
+/// A text that starts with a [`header`], taken apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Headed<'a> {
+    /// The name of the skill the header names.
+    pub name: &'a str,
+    pub header: &'a str,
+    /// What the header was put in front of.
+    pub text: &'a str,
+}
+
+/// The parts of `text`, when it starts with a [`header`].
+pub fn headed(text: &str) -> Option<Headed<'_>> {
+    let (header, text) = text.split_once("\n\n")?;
+    let (name, _) = header.strip_prefix(HEADER)?.split_once('`')?;
+    (is_name(name) && !header.contains('\n')).then_some(Headed { name, header, text })
 }
 
 /// `header`, then a blank line, then `text`.

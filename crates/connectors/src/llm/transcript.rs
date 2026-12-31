@@ -16,6 +16,10 @@ use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
 use dotori_core::tool::without_tag;
+use dotori_mcp::browser::READ;
+use dotori_mcp::browser::RUN;
+use dotori_mcp::fetch::FETCH_URL;
+use dotori_mcp::skills::headed;
 use jiff::tz::TimeZone;
 use serde_json::value::RawValue;
 
@@ -126,8 +130,49 @@ impl PartialEq for Said {
     }
 }
 
-/// Each heard message is followed by what `attached` adds to it, in the same user turn.
+/// Each heard message is followed by what `attached` adds to it, in the same user turn. The line
+/// that names a site's skill stays only on the first result carried that has it and on each one
+/// where it changed. That depends on nothing after a result, so a longer conversation still starts
+/// with the same turns, and once the first result is left out the next one shows the line.
 pub(crate) fn build(
+    conversation: &[Entry],
+    attached: &[Attached],
+    files: &Files,
+    provider: &str,
+    zone: &TimeZone,
+    room: Room,
+) -> Vec<Turn> {
+    let builder = Builder {
+        headers: Some(HashMap::new()),
+        ..Builder::default()
+    };
+    write_all(builder, conversation, attached, files, provider, zone, room)
+}
+
+/// The conversation as [`build`] writes it, for a coding agent, which is sent only what is new and
+/// keeps the rest itself. It may shorten what it keeps without a word to dotori, so every result
+/// keeps the line that names a site's skill.
+pub(crate) fn build_for_agent(
+    conversation: &[Entry],
+    attached: &[Attached],
+    files: &Files,
+    provider: &str,
+    zone: &TimeZone,
+    room: Room,
+) -> Vec<Turn> {
+    write_all(
+        Builder::default(),
+        conversation,
+        attached,
+        files,
+        provider,
+        zone,
+        room,
+    )
+}
+
+fn write_all(
+    mut builder: Builder,
     conversation: &[Entry],
     attached: &[Attached],
     files: &Files,
@@ -137,7 +182,6 @@ pub(crate) fn build(
 ) -> Vec<Turn> {
     let carried = carried(conversation, room);
     let shown = shown(conversation, carried.start, files);
-    let mut builder = Builder::default();
     match carried.summary {
         Some(summary) => {
             builder.notes.push(Part::Note(tagged(
@@ -312,9 +356,24 @@ struct Builder {
     names: HashMap<String, String>,
     next: HashMap<String, String>,
     notes: Vec<Part>,
+    headers: Option<HashMap<String, String>>,
 }
 
 impl Builder {
+    fn without_known_header(&mut self, from: &str, text: String) -> String {
+        if ![FETCH_URL, READ, RUN].contains(&from) {
+            return text;
+        }
+        let (Some(headers), Some(found)) = (&mut self.headers, headed(&text)) else {
+            return text;
+        };
+        if headers.get(found.name).map(String::as_str) == Some(found.header) {
+            return found.text.to_owned();
+        }
+        headers.insert(found.name.to_owned(), found.header.to_owned());
+        text
+    }
+
     fn add(
         &mut self,
         index: usize,
@@ -337,6 +396,7 @@ impl Builder {
                     Err(error) => (error.detail.clone(), &error.next, true),
                 };
                 let from = self.names.get(id).cloned().unwrap_or_default();
+                let text = self.without_known_header(&from, text);
                 let next = next.as_ref().map(|next| next_note(&from, Some(id), next));
                 if self.expected.iter().any(|expected| expected == id)
                     && !self.results.contains_key(id)

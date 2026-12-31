@@ -326,7 +326,7 @@ fn an_agent_whose_repeat_was_held_back_hears_so_in_the_same_session() {
     }];
     conversation.push(said("a", 1, true));
     let built = |conversation: &[Entry]| {
-        transcript::build(
+        transcript::build_for_agent(
             conversation,
             &[],
             &files::Files::default(),
