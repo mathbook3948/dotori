@@ -1,9 +1,9 @@
 //! The files that pass between the owner's PCs: what a sub-session on one PC left as part of its
 //! result, for the PC that runs the main session, and what was sent in the conversation from one
 //! PC, for the windows on another. A file the main session names in a call goes the same way, once
-//! its PC lends it. The PC that wants a file asks for one piece of it at a time,
-//! so a large file never fills the line, and a line that drops and comes back goes on from the
-//! same piece. A PC gives only those kinds of file, and never one its credentials or
+//! its PC lends it. The PC that wants files asks another for one piece of one file at a time, so
+//! neither a large file nor many at once fill the line, and a line that drops and comes back goes
+//! on from the same piece. A PC gives only those kinds of file, and never one its credentials or
 //! dotori's own folder holds.
 
 use std::collections::HashMap;
@@ -43,6 +43,7 @@ use serde_json::json;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::sync::oneshot;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time;
 
@@ -51,12 +52,13 @@ use crate::main_session::Linked;
 const ASK: &str = "file_ask";
 const PIECE: &str = "file_piece";
 const PIECE_MOST: u64 = 1 << 20;
+const PIECE_ASKED: u64 = 256 << 10;
 const READ_MOST: u64 = 510 << 10;
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
 const PROBE_WAIT: Duration = Duration::from_secs(5);
 const TRIES: usize = 4;
 const RETRY: Duration = Duration::from_secs(2);
-const RECORD_LAG: [Duration; 3] = [
+const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_millis(500),
     Duration::from_secs(1),
     Duration::from_secs(3),
@@ -96,6 +98,14 @@ pub(crate) enum NotGiven {
     Unkept,
 }
 
+#[derive(Debug, Default)]
+struct Without {
+    pcs: Vec<String>,
+    silent: bool,
+}
+
+type Turn = Arc<tokio::sync::Mutex<()>>;
+
 type Asked = (String, oneshot::Sender<Result<Piece, NotGiven>>);
 
 /// Where this PC keeps what files it gives and gets, and how its records name it.
@@ -115,7 +125,8 @@ pub(crate) struct FileRelay {
     linked: OnceLock<Linked>,
     waiting: Mutex<HashMap<u64, Asked>>,
     next: AtomicU64,
-    coming: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    coming: Mutex<HashMap<String, Turn>>,
+    pieces: Mutex<HashMap<String, Turn>>,
     given: Mutex<HashMap<String, PathBuf>>,
     holders: Mutex<HashMap<String, String>>,
 }
@@ -128,6 +139,7 @@ impl FileRelay {
             waiting: Mutex::default(),
             next: AtomicU64::new(1),
             coming: Mutex::default(),
+            pieces: Mutex::default(),
             given: Mutex::default(),
             holders: Mutex::default(),
         })
@@ -306,11 +318,7 @@ impl FileRelay {
         if most.is_some_and(|most| head.size > most) {
             return Ok(None);
         }
-        let turn = {
-            let mut coming = self.coming.lock().expect("unpoisoned");
-            coming.retain(|_, turn| Arc::strong_count(turn) > 1);
-            Arc::clone(coming.entry(format!("{set}/{name}")).or_default())
-        };
+        let turn = turn_of(&self.coming, format!("{set}/{name}"));
         let _turn = turn.lock().await;
         if is_kept(&to, head) {
             return Ok(Some(to));
@@ -319,7 +327,7 @@ impl FileRelay {
         let mut partial = off(move || Partial::new(&work, &set, &name)).await?;
         let mut at = 0;
         while at < head.size {
-            let piece = self.ask(pc, wanted, at, PIECE_MOST).await?;
+            let piece = self.ask(pc, wanted, at, PIECE_ASKED).await?;
             if piece.head != head || piece.bytes.is_empty() {
                 return Err(NotGiven::Changed);
             }
@@ -334,10 +342,12 @@ impl FileRelay {
     }
 
     async fn ask(&self, pc: &str, wanted: &Wanted, at: u64, most: u64) -> Result<Piece, NotGiven> {
+        let turn = turn_of(&self.pieces, pc.to_owned());
         for tried in 0..TRIES {
             if tried > 0 {
                 time::sleep(RETRY).await;
             }
+            let _turn = turn.lock().await;
             match self.ask_once(pc, wanted, (at, most), ANSWER_WAIT).await {
                 Err(NotGiven::Silent) => {}
                 answered => return answered,
@@ -423,7 +433,7 @@ impl FileRelay {
         self: &Arc<Self>,
         pcs: Vec<String>,
         wanted: &Wanted,
-    ) -> Result<String, Vec<String>> {
+    ) -> Result<String, Without> {
         let mut asked = JoinSet::new();
         for pc in pcs {
             let (relay, wanted) = (Arc::clone(self), wanted.clone());
@@ -432,12 +442,15 @@ impl FileRelay {
                 (pc, answer.map(|_| ()))
             });
         }
-        let mut without = Vec::new();
+        let mut without = Without::default();
         while let Some(answered) = asked.join_next().await {
             match answered {
                 Ok((pc, Ok(()))) => return Ok(pc),
-                Ok((pc, Err(NotGiven::Gone))) => without.push(pc),
-                _ => {}
+                Ok((pc, Err(why))) => {
+                    without.silent |= why != NotGiven::Gone;
+                    without.pcs.push(pc);
+                }
+                Err(_) => {}
             }
         }
         Err(without)
@@ -451,34 +464,43 @@ impl FileRelay {
             return Sought::Gone;
         };
         let wanted = Wanted::Sent(path.clone());
-        let mut has = None;
-        let mut pcs = linked.hub.linked().into_iter().map(|(pc, _)| pc).collect();
-        for wait in std::iter::once(Duration::ZERO).chain(RECORD_LAG) {
+        let (mut has, mut silent) = (None, false);
+        let mut pcs: Vec<_> = linked.hub.linked().into_iter().map(|(pc, _)| pc).collect();
+        for wait in std::iter::once(Duration::ZERO).chain(AGAIN_AFTER) {
             time::sleep(wait).await;
+            if pcs.is_empty() {
+                break;
+            }
             match self.who_has(pcs, &wanted).await {
                 Ok(pc) => {
                     has = Some(pc);
                     break;
                 }
-                Err(without) if without.is_empty() => break,
-                Err(without) => pcs = without,
+                Err(without) => (pcs, silent) = (without.pcs, without.silent),
             }
         }
         let name = received::safe_name(name_in(&path));
         let Some(pc) = has else {
-            return self.brought(linked, &path).map_or(Sought::Gone, |kept| {
-                received::used(&kept);
-                Sought::Here(kept.to_string_lossy().into_owned())
-            });
+            return match self.brought(linked, &path) {
+                Some(kept) => {
+                    received::used(&kept);
+                    Sought::Here(kept.to_string_lossy().into_owned())
+                }
+                None if silent => Sought::Elsewhere,
+                None => Sought::Gone,
+            };
         };
         let most = (!whole).then_some(UNASKED_MOST);
-        match self
-            .bring(&pc, &wanted, &set_of(&pc, &path), &name, most)
-            .await
-        {
-            Ok(Some(kept)) => Sought::Here(kept.to_string_lossy().into_owned()),
-            Ok(None) | Err(_) => Sought::Elsewhere,
+        let set = set_of(&pc, &path);
+        for wait in std::iter::once(Duration::ZERO).chain(AGAIN_AFTER) {
+            time::sleep(wait).await;
+            match self.bring(&pc, &wanted, &set, &name, most).await {
+                Ok(Some(kept)) => return Sought::Here(kept.to_string_lossy().into_owned()),
+                Err(NotGiven::Changed | NotGiven::Unkept) => {}
+                Ok(None) | Err(NotGiven::Gone | NotGiven::Silent) => break,
+            }
         }
+        Sought::Elsewhere
     }
 }
 
@@ -504,7 +526,7 @@ impl FileRelay {
         let mut pcs = self.linked.get().map_or_else(Vec::new, |linked| {
             linked.hub.linked().into_iter().map(|(pc, _)| pc).collect()
         });
-        for wait in std::iter::once(Duration::ZERO).chain(RECORD_LAG) {
+        for wait in std::iter::once(Duration::ZERO).chain(AGAIN_AFTER) {
             time::sleep(wait).await;
             let (relay, own) = (Arc::clone(&self), wanted.clone());
             let given = tokio::task::spawn_blocking(move || relay.give(&own, at, READ_MOST)).await;
@@ -517,8 +539,8 @@ impl FileRelay {
                     self.holders.lock().expect("unpoisoned").insert(path, pc);
                     return Some(piece);
                 }
-                Err(without) if without.is_empty() && !Path::new(&path).is_file() => break,
-                Err(without) => pcs = without,
+                Err(without) if without.pcs.is_empty() && !Path::new(&path).is_file() => break,
+                Err(without) => pcs = without.pcs,
             }
         }
         let kept = self.brought(self.linked.get()?, &path)?;
@@ -543,6 +565,16 @@ impl Seeking for FileRelay {
     fn seek(self: Arc<Self>, path: String, whole: bool) -> BoxFuture<'static, Sought> {
         Box::pin(self.find(path, whole))
     }
+
+    fn reach(&self) -> Option<watch::Receiver<()>> {
+        self.linked.get().map(|linked| linked.hub.arrivals())
+    }
+}
+
+fn turn_of(turns: &Mutex<HashMap<String, Turn>>, key: String) -> Turn {
+    let mut turns = turns.lock().expect("unpoisoned");
+    turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+    Arc::clone(turns.entry(key).or_default())
 }
 
 async fn off<T: Send + 'static>(

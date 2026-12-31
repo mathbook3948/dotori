@@ -83,6 +83,8 @@ import {
   SAMPLE_FILES,
   SAMPLE_FILES_ASK,
   SAMPLE_FILES_TEXT,
+  SAMPLE_PICTURES,
+  SAMPLE_PICTURES_ASK,
   SAMPLE_GOT,
   SAMPLE_CHART,
   SAMPLE_RETRIED,
@@ -802,6 +804,15 @@ export function fakeLink(
         if (text === SAMPLE_FILES_ASK) {
           const said = SAMPLE_FILES_TEXT;
           broadcast("assistant", said, plainBlocks(said), null, SAMPLE_FILES);
+        } else if (text === SAMPLE_PICTURES_ASK) {
+          const said = SAMPLE_FILES_TEXT;
+          broadcast(
+            "assistant",
+            said,
+            plainBlocks(said),
+            null,
+            SAMPLE_PICTURES,
+          );
         } else if (files.length > 0) {
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {

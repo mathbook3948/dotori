@@ -1,10 +1,10 @@
 //! Files the owner sends with a message: the ones waiting in the composer, and the ones on a
 //! message already sent.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use gpui::AnyElement;
 use gpui::App;
@@ -30,6 +30,7 @@ use crate::window::icons::CLOSE_ICON;
 use crate::window::icons::FILE_ICON;
 use crate::window::line::line;
 use crate::window::parts::tip;
+use crate::window::skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::ATTACHMENT;
@@ -66,8 +67,35 @@ pub(crate) enum Shown {
 pub(crate) enum Size {
     /// A small square, for a file the owner picked and knows.
     Small,
-    /// Large enough to see what is on it, for a file the assistant sends.
+    /// Large enough to see what is on it, for the one picture the assistant sends.
     Large,
+    /// A large square, for pictures the assistant sends together, so they stand in even rows.
+    Tile,
+}
+
+impl Size {
+    /// How large the pictures among `files`, which the assistant sent together, show.
+    pub(crate) fn among(files: &[String]) -> Self {
+        let pictures = files.iter().filter(|file| is_picture(Path::new(file)));
+        if pictures.count() > 1 {
+            Self::Tile
+        } else {
+            Self::Large
+        }
+    }
+}
+
+/// What tells whether the file at a path is still the one it was: its size and when it changed.
+pub(crate) type Stamp = (u64, SystemTime);
+
+/// The stamp of the file at `path`, or nothing when no file is there. It reads the disk, so it
+/// runs off the drawing thread.
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+    Some((
+        meta.len(),
+        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+    ))
 }
 
 /// What the window has of a picture's thumbnail.
@@ -76,29 +104,6 @@ pub(crate) enum Thumb {
     Loading,
     Ready(Arc<RenderImage>),
     Unreadable,
-}
-
-/// The thumbnails the window has, by the path of the picture.
-#[derive(Debug, Default)]
-pub(crate) struct Thumbs {
-    small: HashMap<PathBuf, Thumb>,
-    large: HashMap<PathBuf, Thumb>,
-}
-
-impl Thumbs {
-    pub(crate) fn of(&self, size: Size) -> &HashMap<PathBuf, Thumb> {
-        match size {
-            Size::Small => &self.small,
-            Size::Large => &self.large,
-        }
-    }
-
-    pub(crate) fn of_mut(&mut self, size: Size) -> &mut HashMap<PathBuf, Thumb> {
-        match size {
-            Size::Small => &mut self.small,
-            Size::Large => &mut self.large,
-        }
-    }
 }
 
 impl Thumb {
@@ -163,7 +168,7 @@ pub(crate) fn thumbnail(path: &Path, size: Size) -> Option<Arc<RenderImage>> {
     let (width, height) = sides(picture.width() as f32 / picture.height() as f32, size);
     let sharp = match size {
         Size::Small => 3.,
-        Size::Large => 2.,
+        Size::Large | Size::Tile => 2.,
     };
     let ratio = width / height;
     let wide = (picture.height() as f32 * ratio).round() as u32;
@@ -192,6 +197,7 @@ fn sides(ratio: f32, size: Size) -> (f32, f32) {
             (ATTACHMENT_SENT * ratio).clamp(ATTACHMENT, ATTACHMENT_SENT_WIDE),
             ATTACHMENT_SENT,
         ),
+        Size::Tile => (ATTACHMENT_SENT, ATTACHMENT_SENT),
     }
 }
 
@@ -258,6 +264,18 @@ pub(crate) fn chip(
 ) -> Stateful<Div> {
     let group = SharedString::from(format!("chip-{id}"));
     let body: AnyElement = match shown {
+        Shown::Picture(None) if size != Size::Small => {
+            let (width, height) = frame(None, size);
+            skeleton::breathing(
+                "waiting",
+                div()
+                    .w(px(width))
+                    .h(px(height))
+                    .rounded_md()
+                    .bg(theme.selection),
+            )
+            .into_any_element()
+        }
         Shown::Picture(thumb) => {
             let (width, height) = frame(thumb.as_deref(), size);
             div()
@@ -266,7 +284,7 @@ pub(crate) fn chip(
                 .rounded_md()
                 .map(|frame| match size {
                     Size::Small => frame.bg(theme.bubble),
-                    Size::Large => frame.raised(theme),
+                    Size::Large | Size::Tile => frame.raised(theme),
                 })
                 .children(thumb.map(|thumb| {
                     img(ImageSource::Render(thumb))
@@ -275,6 +293,9 @@ pub(crate) fn chip(
                         .object_fit(ObjectFit::Fill)
                 }))
                 .into_any_element()
+        }
+        _ if size != Size::Small && is_picture(path) => {
+            file_tile(path, shown, theme).into_any_element()
         }
         Shown::File | Shown::Coming | Shown::Gone => {
             file_card(path, shown, theme, take_off.is_some()).into_any_element()
@@ -326,9 +347,8 @@ pub(crate) fn chip(
         })
 }
 
-fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -> Div {
-    let name = name_in(&path.to_string_lossy()).to_owned();
-    let kind = match shown {
+fn kind_of(path: &Path, shown: &Shown) -> SharedString {
+    match shown {
         Shown::Gone => SharedString::new_static(words().chat.file_gone),
         Shown::Coming => SharedString::new_static(words().chat.file_coming),
         _ => SharedString::from(
@@ -336,7 +356,45 @@ fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -
                 .map(|extension| extension.to_string_lossy().to_uppercase())
                 .unwrap_or_default(),
         ),
-    };
+    }
+}
+
+fn file_tile(path: &Path, shown: Shown, theme: &Theme) -> Div {
+    let words =
+        |text: SharedString, high: f32| div().max_w_full().line_height(px(high)).child(line(text));
+    let name = name_in(&path.to_string_lossy()).to_owned();
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .size(px(ATTACHMENT_SENT))
+        .px_3()
+        .rounded_md()
+        .bg(theme.bubble)
+        .child(
+            svg()
+                .flex_none()
+                .path(FILE_ICON)
+                .size(px(FILE_MARK))
+                .mb_2()
+                .text_color(theme.muted),
+        )
+        .child(
+            words(name.into(), 18.)
+                .text_size(px(13.))
+                .text_color(theme.text),
+        )
+        .child(
+            words(kind_of(path, &shown), 16.)
+                .text_size(px(12.))
+                .text_color(theme.muted),
+        )
+}
+
+fn file_card(path: &Path, shown: Shown, theme: &Theme, room_to_take_off: bool) -> Div {
+    let name = name_in(&path.to_string_lossy()).to_owned();
+    let kind = kind_of(path, &shown);
     div()
         .flex()
         .items_center()

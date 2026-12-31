@@ -12,6 +12,14 @@ export function shownWidth(ratio: number): number {
   );
 }
 
+export type Room = "small" | "large" | "tile";
+
+export function sizeAmong(files: readonly SentFile[]): Room {
+  return files.filter((file) => isImage(file.name)).length > 1
+    ? "tile"
+    : "large";
+}
+
 const BESIDE_FROM = 48;
 const LEAVE_FROM = 96;
 

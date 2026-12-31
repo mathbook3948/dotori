@@ -1,7 +1,8 @@
 //! Files that came from a sub-session or from another PC, in the `received` folder of the work
 //! folder. Those that came together share a folder there, and each keeps its own name. A folder
 //! goes after a month without use, and earlier, the longest unused first, when all of them
-//! together outgrow [`MOST`].
+//! together outgrow [`MOST`]. One with nothing in it yet counts as used when it was made, since a
+//! file is about to come into it.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -160,7 +161,11 @@ fn tidy(received: &Path, now: SystemTime, most: u64, newest: &str) {
 }
 
 fn use_of(set: &Path) -> (SystemTime, u64) {
-    let mut used = SystemTime::UNIX_EPOCH;
+    let made = set
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .unwrap_or_else(|_| SystemTime::now());
+    let mut used = None;
     let mut size = 0_u64;
     for entry in std::fs::read_dir(set).into_iter().flatten().flatten() {
         let Ok(meta) = entry.metadata() else {
@@ -170,9 +175,9 @@ fn use_of(set: &Path) -> (SystemTime, u64) {
         used = [meta.modified().ok(), meta.accessed().ok()]
             .into_iter()
             .flatten()
-            .fold(used, SystemTime::max);
+            .fold(used, |used, time| used.max(Some(time)));
     }
-    (used, size)
+    (used.unwrap_or(made), size)
 }
 
 fn is_set(set: &str) -> bool {
