@@ -109,6 +109,9 @@ pub const HOW_FAR: &str = "맡긴 일이에요. ";
 /// What the fake model says before what it read in the document the owner sent.
 pub const READ: &str = "문서 내용이에요. ";
 
+/// What the fake model says with the last file of the conversation when the owner wants it back.
+pub const FILE_BACK: &str = "말씀하신 파일이에요.";
+
 /// The file the fake model sends the owner when asked for something as a file, written fresh
 /// each time it is named.
 pub fn report() -> std::path::PathBuf {
@@ -501,6 +504,23 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     return to_owner(RECALLED);
                 }
                 return call("search_memory", json!({ "query": "커피 아이스" }));
+            }
+            let named_in = |text: &str, name: &str| {
+                let tag = text.rsplit_once("<file ")?.1;
+                let value = tag.split_once(&format!("{name}=\""))?.1;
+                Some(value.split_once('"')?.0.to_owned())
+            };
+            if said.text.contains("파일 돌려줘") {
+                let told: String = messages.iter().map(text_of).collect();
+                return call(
+                    "say",
+                    json!({
+                        "thread": owner,
+                        "text": FILE_BACK,
+                        "files": [{ "path": named_in(&told, "path"), "pc": named_in(&told, "pc") }],
+                        "done": true,
+                    }),
+                );
             }
             if said.text.contains("문서") {
                 let named = |name: &str| {

@@ -574,7 +574,17 @@ impl Tool for BrowserTool {
             Action::Upload => json!({
                 "type": "object",
                 "properties": {
-                    "files": { "type": "array", "items": { "type": "string" }, "description": "The full paths of the files, on the PC whose browser has the page." },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string", "description": "Its absolute path." },
+                                "pc": { "type": "string", "description": "The name of the PC it is on. Required while the owner has more than one PC." }
+                            },
+                            "required": ["path"]
+                        }
+                    },
                     "site": { "type": "string", "description": "The host of the page, such as `drive.google.com`, or its address with http:// when the page is not on https." },
                     "ref": { "type": "integer", "description": "The [n] in read_page of a file input, of the button that opens the file chooser, or with `drop` of the drop area." },
                     "drop": { "type": "boolean", "description": "Drop the files on `ref` instead of choosing them through it." }

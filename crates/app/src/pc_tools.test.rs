@@ -22,6 +22,7 @@ use dotori_link::window::ToWindow;
 use dotori_link::wire::Hello;
 use dotori_reach::Reach;
 
+use crate::outbound::FETCH_URL;
 use crate::secrets;
 use crate::secrets::ForCommands;
 use crate::secrets::Terms;
@@ -29,6 +30,7 @@ use crate::vault::Vault;
 
 use super::*;
 use crate::confirm::Asking;
+use crate::file_relay::Places;
 use crate::home::Home;
 use crate::pc_store::PcStore;
 use crate::room_cards::RoomCards;
@@ -62,10 +64,10 @@ impl Toolbox for Nothing {
     }
 }
 
-struct Pc {
-    tools: Arc<PcTools>,
-    linked: Linked,
-    folder: PathBuf,
+pub(crate) struct Pc {
+    pub(crate) tools: Arc<PcTools>,
+    pub(crate) linked: Linked,
+    pub(crate) folder: PathBuf,
 }
 
 impl Pc {
@@ -82,6 +84,11 @@ fn main_of(tools: &Arc<PcTools>) -> Placed {
             rest: Arc::new(Nothing),
         }),
     }
+}
+
+/// The tools of a PC linked with no other.
+pub(crate) fn alone(name: &str) -> Arc<PcTools> {
+    Arc::new(tools_of(name).0)
 }
 
 fn vault_with_a_server(folder: &std::path::Path) -> Arc<Vault> {
@@ -137,11 +144,19 @@ async fn start(config: HubConfig, wanted: &[&str], silent: Duration, deaf: bool)
     let keeper = Keeper::start(Arc::clone(&hub), own.clone(), wanted);
     let linked = Linked { hub, keeper, own };
     tools.link(linked.clone());
+    let relay = FileRelay::new(Places {
+        work: folder.join("work"),
+        record: folder.join("record"),
+        device: linked.hub.name_of(&linked.own),
+        name: linked.hub.name_of(&linked.own),
+    });
+    relay.link(linked.clone());
+    tools.move_files_with(Arc::clone(&relay));
     let (hearing, keeper) = (Arc::clone(&tools), Arc::clone(&linked.keeper));
     tokio::spawn(async move {
         while let Some(heard) = heard.recv().await {
             keeper.hear(&heard);
-            if !deaf {
+            if !deaf && !relay.hear(&heard) {
                 hearing.hear(&heard);
             }
         }
@@ -215,7 +230,7 @@ async fn linked(
     (office, home)
 }
 
-async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
+pub(crate) async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
     let silent = if office_is_deaf { SOON } else { SILENT };
     let (office, home) = linked(prefix, &["main"], silent, office_is_deaf).await;
     let mut holder = office.linked.keeper.watch("main").expect("watched");
@@ -230,7 +245,7 @@ async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
     (office, home)
 }
 
-fn call(name: &str, input: Value) -> ToolCall {
+pub(crate) fn call(name: &str, input: Value) -> ToolCall {
     ToolCall {
         id: ToolCallId::new("c"),
         name: name.to_owned(),
@@ -548,8 +563,12 @@ impl Toolbox for Notes {
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        let did = match call.name.as_str() {
+            FETCH_URL => SAVED,
+            _ => "kept on",
+        };
         locked(&self.ran).push(call);
-        Box::pin(async { Ok(ToolOutput::from(format!("kept on {}", self.pc))) })
+        Box::pin(async move { Ok(ToolOutput::from(format!("{did} {}", self.pc))) })
     }
 }
 
@@ -640,6 +659,69 @@ async fn a_program_connector_of_another_pc_is_listed_and_runs_there() {
         1,
         "a connector every PC has is not told of"
     );
+}
+
+#[tokio::test]
+async fn an_address_opens_on_the_pc_named_and_on_the_main_pc_without_one() {
+    let (office, home) = office_and_home("address", false).await;
+    let there = connects_notes(&office, "never").await;
+    let here = connects_notes(&home, "never").await;
+    let main = main_with(&home, &here);
+    let form = "http://10.0.0.8/form.pdf";
+
+    for (pc, did, on) in [
+        (Some("address-office"), &there, "address-office"),
+        (None, &here, "address-home"),
+    ] {
+        let ran = main
+            .run(call(FETCH_URL, json!({ "url": form, "pc": pc })))
+            .await
+            .expect("fetched");
+        assert_eq!(ran.text, format!("{SAVED} {on}"));
+        assert!(ran.next.expect("where").contains(&format!("on {on}.")));
+        assert_eq!(did.inputs(), [json!({ "url": form })]);
+    }
+}
+
+#[tokio::test]
+async fn a_page_only_one_pc_has_is_captured_once_the_call_names_it() {
+    let (office, home) = office_and_home("capture", false).await;
+    let there = connects_notes(&office, "never").await;
+    let here = connects_notes(&home, "never").await;
+    let main = main_with(&home, &here);
+
+    for input in [
+        json!({ "url": "http://localhost:3000/" }),
+        json!({ "path": "/work/page.html" }),
+    ] {
+        let refused = main
+            .run(call(SCREENSHOT, input))
+            .await
+            .expect_err("no PC is named");
+        assert!(refused.next.expect("how").contains("capture-office"));
+    }
+    main.run(call(
+        SCREENSHOT,
+        json!({ "url": "http://localhost:3000/", "pc": "capture-office" }),
+    ))
+    .await
+    .expect("captured there");
+    assert_eq!(there.inputs().len(), 1);
+    assert!(here.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_pc_too_old_for_a_call_says_the_owner_has_to_update_it() {
+    let (office, home) = office_and_home("old", false).await;
+    let newer = call("a_newer_tool", json!({}));
+
+    let error = home
+        .tools
+        .ask(&office.linked.own, What::Run, &newer, Asker::Main, None)
+        .await
+        .expect_err("it knows no such call");
+
+    assert_eq!(error, TOO_OLD);
 }
 
 #[tokio::test]

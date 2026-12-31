@@ -68,6 +68,9 @@ const PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the reque
 const MADE_PICTURE_LEFT_OUT: &str = "This older picture is left out to keep the request small. \
      Take it again if you need to see it.";
 
+const PICTURE_AWAY: &str = "You cannot see this picture now, because its PC is not reached or no \
+     longer has it. It shows here once that PC gives it.";
+
 /// The conversation as alternating turns, each reply placed right after what it answered.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Turn {
@@ -156,7 +159,7 @@ pub(crate) fn build(
         if matches!(entry, Entry::Unsent { .. }) && index + 1 < conversation.len() {
             continue;
         }
-        builder.add(index, entry, provider, zone);
+        builder.add(index, entry, provider, zone, files.pc());
         builder.files(index, entry, files, &shown);
         if let Entry::Heard { message, .. } = entry {
             let added = attached.iter().filter(|added| {
@@ -245,7 +248,10 @@ pub(crate) fn branched(
         zone,
         room,
     );
-    let ask = Part::Note(format!("{BRANCH_SUMMARY}\n{}", note(kept, zone)));
+    let ask = Part::Note(format!(
+        "{BRANCH_SUMMARY}\n{}",
+        note(kept, zone, files.pc())
+    ));
     match turns.last_mut() {
         Some(Turn::User(parts)) => parts.push(ask),
         _ => turns.push(Turn::User(vec![ask])),
@@ -307,7 +313,14 @@ struct Builder {
 }
 
 impl Builder {
-    fn add(&mut self, index: usize, entry: &Entry, provider: &str, zone: &TimeZone) {
+    fn add(
+        &mut self,
+        index: usize,
+        entry: &Entry,
+        provider: &str,
+        zone: &TimeZone,
+        pc: Option<&str>,
+    ) {
         match entry {
             Entry::Acted {
                 actions,
@@ -349,7 +362,7 @@ impl Builder {
                 }
             }
             Entry::Summarized { .. } | Entry::Card(_) | Entry::Recalled { .. } => {}
-            other => self.notes.push(Part::Note(note(other, zone))),
+            other => self.notes.push(Part::Note(note(other, zone, pc))),
         }
     }
 
@@ -387,6 +400,11 @@ impl Builder {
                     "file_gone",
                     &[("path", &attachment.path)],
                     "This file is no longer there.",
+                ))),
+                Some(Now::Away) => self.notes.push(Part::Note(tagged(
+                    "picture_away",
+                    &[("path", &attachment.path)],
+                    PICTURE_AWAY,
                 ))),
                 Some(Now::Same(None)) | None => {}
             }
@@ -436,7 +454,10 @@ impl Builder {
                         input["files"] = content
                             .attachments()
                             .iter()
-                            .map(|file| file.path.as_str())
+                            .map(|file| match &file.pc {
+                                Some(pc) => serde_json::json!({ "path": file.path, "pc": pc }),
+                                None => serde_json::json!({ "path": file.path }),
+                            })
                             .collect();
                     }
                     if *privately {

@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::attachment::Named;
+use dotori_connectors::llm::bring_files;
 use dotori_core::BoxFuture;
 use dotori_core::carried::Room;
 use dotori_core::conversation::Action;
@@ -12,6 +14,8 @@ use dotori_core::llm::ModelError;
 use dotori_core::llm::ModelReply;
 use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
+use dotori_core::message::Attachment;
+use dotori_core::tool::Told;
 
 use crate::answer_place;
 use crate::answers;
@@ -24,6 +28,8 @@ use crate::on_demand;
 use crate::outbound::Outbound;
 use crate::own_work::Made;
 use crate::own_work::OwnWork;
+use crate::pc_files;
+use crate::pc_tools::PcTools;
 use crate::recall::Late;
 use crate::recall::Recall;
 use crate::routines::Routines;
@@ -41,7 +47,7 @@ fn joined(parts: [Option<String>; 3]) -> Option<String> {
 
 /// The main session's model, which notes whether the owner spoke last, gives the owner's
 /// instructions and topics after the system prompt, attaches related memory to each message, says
-/// of each topic's answer whether the owner has read it, reads routines in the owner's time zone,
+/// of each topic's answer whether the owner has read it, brings each file where it is needed, reads routines in the owner's time zone,
 /// sends a channel's answer to the one who asked, and tells extraction when it works.
 pub(crate) struct MainModel {
     pub(crate) model: Arc<dyn Model>,
@@ -58,6 +64,7 @@ pub(crate) struct MainModel {
     pub(crate) silent_ends: Arc<SilentEnds>,
     pub(crate) outbound: Arc<Outbound>,
     pub(crate) own_work: Arc<OwnWork>,
+    pub(crate) pcs: Arc<PcTools>,
 }
 
 impl MainModel {
@@ -67,6 +74,7 @@ impl MainModel {
             self.skills.index(),
             self.topics.context(request.topic.as_deref()),
         ]);
+        self.pcs.place_files(&mut request, self.model.room()).await;
         let zone = self.routines.zone();
         request.time_zone = zone.iana_name().map(str::to_owned);
         let late = if self.model.restarts_when_dropped() {
@@ -94,6 +102,27 @@ impl MainModel {
     }
 }
 
+impl MainModel {
+    async fn bring_files(&self, reply: &mut ModelReply) {
+        bring_files(reply, |file: Attachment, to: Option<String>| {
+            Box::pin(async move {
+                let named = Named {
+                    path: file.path,
+                    pc: file.pc,
+                };
+                let brought = self.pcs.bring(named, to.as_deref()).await;
+                brought.map_err(|error| Told::from(error).text())
+            })
+        })
+        .await;
+        for action in &mut reply.actions {
+            if let Action::Delegate(spec) = action {
+                pc_files::in_brief(&mut spec.brief, &std::mem::take(&mut spec.files));
+            }
+        }
+    }
+}
+
 impl Model for MainModel {
     fn complete(&self, request: ModelRequest) -> BoxFuture<'_, Result<ModelReply, ModelError>> {
         let topic = request.topic.clone();
@@ -116,13 +145,6 @@ impl Model for MainModel {
                 saves::told_apart(&mut reply.actions);
                 if let Some(conversation) = &conversation {
                     answer_place::settle(conversation, &mut reply.actions);
-                }
-                self.judge.acts(topic.as_deref(), &reply.actions);
-                self.own_work
-                    .acts(topic.as_deref(), made, &reply.actions, self.fleet.any());
-                if let Some(conversation) = &conversation {
-                    self.silent_ends
-                        .acted(topic.as_deref(), conversation, &reply.actions);
                 }
                 for action in &mut reply.actions {
                     if let Action::Delegate(spec) = action {
@@ -149,6 +171,14 @@ impl Model for MainModel {
                             spec.pc = self.fleet.runs_on(spec.provider.as_deref());
                         }
                     }
+                }
+                self.bring_files(reply).await;
+                self.judge.acts(topic.as_deref(), &reply.actions);
+                self.own_work
+                    .acts(topic.as_deref(), made, &reply.actions, self.fleet.any());
+                if let Some(conversation) = &conversation {
+                    self.silent_ends
+                        .acted(topic.as_deref(), conversation, &reply.actions);
                 }
                 self.outbound.acts(topic.as_deref(), &reply.actions).await;
             }

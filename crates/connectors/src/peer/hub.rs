@@ -495,6 +495,14 @@ impl Hub {
             .unwrap_or_else(|| format!("PC {}", key.get(..6).unwrap_or(key)))
     }
 
+    /// What the owner calls the PC whose records name it `device`, if they approved it.
+    pub fn name_of_device(&self, device: &str) -> Option<String> {
+        self.approved()
+            .iter()
+            .find(|key| self.device_of(key) == device)
+            .map(|key| self.name_of(key))
+    }
+
     /// This PC's key, as the others know it.
     pub fn own(&self) -> &str {
         &self.own

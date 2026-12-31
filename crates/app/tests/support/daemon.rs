@@ -119,6 +119,17 @@ impl Window {
             .expect("sent to the daemon");
     }
 
+    /// The files of the next answer that gives the owner back a file.
+    pub async fn file_back(&mut self) -> Vec<String> {
+        self.until("the file comes back", |event| match event {
+            ToWindow::Reply { text, files, .. } if text == super::model::FILE_BACK => {
+                Some(files.clone())
+            }
+            _ => None,
+        })
+        .await
+    }
+
     pub async fn say(&mut self, text: &str) {
         self.say_with(text, Vec::new()).await;
     }

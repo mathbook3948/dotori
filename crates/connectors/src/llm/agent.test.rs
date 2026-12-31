@@ -485,6 +485,7 @@ async fn an_agent_missing_from_this_pc_fails_as_no_agent() {
             attached: Vec::new(),
             time_zone: None,
             topic: None,
+            files: dotori_core::llm::FilesHere::default(),
         })
         .await
         .expect_err("no Codex here");

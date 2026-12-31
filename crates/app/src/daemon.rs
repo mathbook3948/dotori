@@ -110,6 +110,7 @@ use crate::notices;
 use crate::outbound::Outbound;
 use crate::own_work::OwnWork;
 use crate::pc_connectors::Source;
+use crate::pc_files::WhereMade;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
 use crate::pc_tools::ForSubSessions;
@@ -373,6 +374,7 @@ pub(crate) async fn serve(
         silent_ends: Arc::clone(&silent_ends),
         outbound: Arc::clone(&outbound),
         own_work: Arc::clone(&own_work),
+        pcs: Arc::clone(&pc_tools),
     });
     let site_model = Arc::clone(&live_model) as Arc<dyn Model>;
     let extraction = Extraction::new(
@@ -385,6 +387,7 @@ pub(crate) async fn serve(
         None => Arc::new(NoTools),
     };
     let browser = BrowserRoute::new(tabbed, owner);
+    browser.bring_files_with(Arc::clone(&pc_tools));
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);
@@ -655,6 +658,7 @@ pub(crate) async fn serve(
             routines: Arc::clone(&routines),
             turn: Arc::clone(&turn),
             deliver: topic_deliver,
+            pcs: Arc::clone(&pc_tools),
         })),
         cards: Some(Arc::new(CardAnswers {
             asking: Arc::clone(&asking),
@@ -734,6 +738,7 @@ pub(crate) async fn serve(
         name: here.clone(),
     });
     app.seeking(Arc::clone(&files) as Arc<dyn Seeking>);
+    pc_tools.move_files_with(Arc::clone(&files));
     let own_screen = shared
         .clone()
         .map(|shared| shared as Arc<dyn BrowserScreen>);
@@ -1349,9 +1354,12 @@ fn link(
     drop(keeper);
     tokio::spawn(main_session::mirror(linked.clone(), Arc::clone(app)));
     (
-        Arc::new(Announced {
-            store: records,
-            copies: Arc::clone(&copies),
+        Arc::new(WhereMade {
+            store: Arc::new(Announced {
+                store: records,
+                copies: Arc::clone(&copies),
+            }),
+            hub: Arc::clone(&linked.hub),
         }),
         Some(linked),
         Some(Hearing {

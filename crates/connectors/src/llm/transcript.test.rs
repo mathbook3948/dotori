@@ -1865,7 +1865,7 @@ fn files_a_sub_session_left_are_named_by_where_this_pc_keeps_them() {
         ran: None,
     };
 
-    let shown = notes::note(&entry, &TimeZone::UTC);
+    let shown = notes::note(&entry, &TimeZone::UTC, None);
 
     let path = work.join("received").join("job-1").join("shot.png");
     assert!(
@@ -1943,7 +1943,7 @@ fn a_job_ended_by_a_usage_limit_tells_when_it_resets_in_the_owners_zone() {
     let unknown = "<sub_session title=\"Check\" status=\"usage_limit\">\nused up\n</sub_session>";
     for (resets, told) in [(Some(1_700_000_600_000), known), (None, unknown)] {
         let entries = ended(resets);
-        assert_eq!(super::notes::note(&entries[0], &zone), told);
+        assert_eq!(super::notes::note(&entries[0], &zone, None), told);
         let input = summary_input(None, &entries, &zone, Room::DEFAULT);
         assert!(input.contains(told), "{input}");
     }

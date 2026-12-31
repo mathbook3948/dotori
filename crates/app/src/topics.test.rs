@@ -475,6 +475,7 @@ mod tools {
             routines,
             turn: Arc::clone(&turn),
             deliver,
+            pcs: crate::pc_tools::tests::alone("host"),
         };
 
         let refused_shared = asked_from(shared_origin(), tools.run(LIST, &json!({}))).await;
@@ -692,6 +693,7 @@ mod tools {
             routines,
             turn: Arc::clone(&turn),
             deliver,
+            pcs: crate::pc_tools::tests::alone("host"),
         };
 
         let shared_refused = asked_from(
@@ -931,6 +933,7 @@ mod tools {
             routines: Routines::new(root.join("routines.sqlite3"), root.join("routines")),
             turn: Arc::clone(&turn),
             deliver,
+            pcs: crate::pc_tools::tests::alone("host"),
         };
         let mut asked = heard("m0", "개발에 이 파일 참고하라고 해");
         if let Entry::Heard { message, .. } = &mut asked {
@@ -987,10 +990,10 @@ mod tools {
             "the conversation knows its PC when the model leaves it out"
         );
         assert_eq!(
-            say(json!([{ "path": both }, { "path": both, "pc": "desk" }])).await,
+            say(json!([{ "path": both, "pc": "host" }, { "path": both, "pc": "desk" }])).await,
             Ok(vec![(path(&both), 4, None), (path(&both), 9, desk)])
         );
-        for unclear in [&since, &two] {
+        for unclear in [&since, &two, &both] {
             let refused = say(json!([{ "path": unclear }])).await;
             assert!(
                 refused.is_err_and(|why| why.contains("more than one PC")),

@@ -10,6 +10,7 @@ pub use told::Untold;
 use crate::BoxFuture;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::message::Attachment;
 use crate::message::Missed;
 
 /// What the main session hands to a sub-session. The brief is the only context it gets.
@@ -36,6 +37,9 @@ pub struct SubSessionSpec {
     pub session: Option<String>,
     /// The topic that delegated this job, or `None` for the default conversation.
     pub topic: Option<String>,
+    /// The files the main session gives the job, where they are now. Once they are on the PC that
+    /// runs it the brief names them there and this is empty, so the record never holds any.
+    pub files: Vec<Attachment>,
 }
 
 impl SubSessionSpec {

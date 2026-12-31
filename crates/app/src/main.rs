@@ -84,6 +84,7 @@ mod owner_words;
 mod page;
 mod past;
 mod pc_connectors;
+mod pc_files;
 mod pc_store;
 mod pc_tools;
 mod peers;
@@ -124,6 +125,7 @@ mod skill_tools;
 mod skills;
 mod split_model;
 mod tidy;
+mod tool_place;
 mod tools;
 mod topics;
 #[cfg(feature = "window")]

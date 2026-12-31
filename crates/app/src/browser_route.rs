@@ -24,6 +24,7 @@ use dotori_mcp::Tab;
 use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::MAIN_TOOLS;
 use dotori_mcp::browser::TOOLS;
+use dotori_mcp::browser::UPLOAD;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Browse;
 use serde_json::Value;
@@ -32,6 +33,7 @@ use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::main_session::Linked;
+use crate::pc_tools::PcTools;
 
 pub(crate) use picks::BrowserLinks;
 use picks::Picks;
@@ -68,6 +70,7 @@ pub(crate) struct BrowserRoute {
     links: OnceLock<BrowserLinks>,
     picks: Picks,
     runs_job: OnceLock<RunsJob>,
+    files: OnceLock<Arc<PcTools>>,
     waiting: Mutex<Waiting>,
     next: AtomicU64,
     running: Mutex<HashMap<(String, u64), tokio::task::AbortHandle>>,
@@ -100,10 +103,24 @@ impl BrowserRoute {
             links: OnceLock::new(),
             picks: Picks::default(),
             runs_job: OnceLock::new(),
+            files: OnceLock::new(),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             running: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Brings the files an upload names to the PC whose browser takes them with `files` from now
+    /// on.
+    pub(crate) fn bring_files_with(&self, files: Arc<PcTools>) {
+        let _ = self.files.set(files);
+    }
+
+    async fn with_files(&self, to: Option<&str>, call: ToolCall) -> Result<ToolCall, ToolError> {
+        match self.files.get() {
+            Some(files) if call.name == UPLOAD => files.with_files_on(to, call).await,
+            _ => Ok(call),
+        }
     }
 
     /// The browser tools only the main session has, sent where the others go.
@@ -140,6 +157,7 @@ impl BrowserRoute {
             .get()
             .filter(|_| TOOLS.contains(&call.name.as_str()))
         else {
+            let call = self.with_files(None, call).await?;
             return self.here(run, call).await;
         };
         let picked = self
@@ -147,6 +165,7 @@ impl BrowserRoute {
             .pick(links, &tab, &call.input)
             .map_err(|text| ToolError::from(Told::read(&text)))?;
         let linked = &links.linked;
+        let call = self.with_files(Some(&picked.pc), call).await?;
         let ran = if picked.pc == linked.own {
             self.here(run, call).await
         } else {

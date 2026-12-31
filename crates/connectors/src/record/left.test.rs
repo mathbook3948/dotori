@@ -1,3 +1,4 @@
+use dotori_core::carried::every_file_mut;
 use dotori_core::conversation::Entry;
 use dotori_core::id::ChannelId;
 use dotori_core::message::Address;
@@ -39,18 +40,12 @@ fn a_turn_left_comes_out_as_it_went_in_with_its_files_on_the_pc_that_left_it() {
 
     let mut on = Vec::new();
     for (came, went) in came.entries.iter_mut().zip(&left.entries) {
-        if let Entry::Heard { message, .. } = came {
-            on.extend(
-                message
-                    .content
-                    .attachments()
-                    .iter()
-                    .filter_map(|file| file.pc.clone()),
-            );
+        on.extend(every_file_mut(came).iter().map(|file| file.pc.clone()));
+        if let Entry::Heard { .. } = came {
             assert!(came.is_same(went));
-            *came = went.clone();
         }
+        *came = went.clone();
     }
-    assert_eq!(on, ["집 PC"]);
+    assert_eq!(on, vec![Some(String::from("집 PC")); 3]);
     assert_eq!(came, left);
 }

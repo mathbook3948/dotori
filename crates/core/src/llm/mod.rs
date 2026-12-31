@@ -23,6 +23,26 @@ pub struct ModelRequest {
     pub time_zone: Option<String>,
     /// The topic whose conversation this request carries, or `None` for the default conversation.
     pub topic: Option<String>,
+    /// Where the files of the conversation are as this PC sees them. Core leaves it empty.
+    pub files: FilesHere,
+}
+
+/// The files of a conversation as the PC that calls the model sees them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilesHere {
+    /// What the owner calls this PC, while they have more than one. A file that names no PC is on
+    /// this one.
+    pub pc: Option<String>,
+    /// The copies this PC has of pictures that are on other PCs.
+    pub copies: Vec<CopyHere>,
+}
+
+/// A copy of the file at `path` on the PC `pc`, kept on this PC at `here`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyHere {
+    pub pc: String,
+    pub path: String,
+    pub here: String,
 }
 
 /// Words the app adds right after one heard message. They are not part of the message.

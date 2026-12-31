@@ -527,6 +527,7 @@ fn summarize(state: &mut AgentState, topic: &Option<String>, reason: Reason) -> 
             attached: Vec::new(),
             time_zone: None,
             topic: topic.clone(),
+            files: crate::llm::FilesHere::default(),
         },
         kept: plan.kept.clone(),
     });

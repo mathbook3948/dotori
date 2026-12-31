@@ -46,6 +46,14 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
+/// What a tool says right before the path of a file it saved on the PC it ran on.
+pub const SAVED: &str = "saved at";
+
+/// Whether `address` is a web address of the PC it is opened on, such as `http://localhost:3000`.
+pub fn on_this_machine(address: &str) -> bool {
+    reqwest::Url::parse(address.trim()).is_ok_and(|url| dotori_http::on_this_machine(&url))
+}
+
 /// A future a tool returns.
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
 

@@ -115,7 +115,7 @@ impl AgentModel {
     async fn reply(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let system = reply::system(&self.config.system, request.context.as_deref());
         let tools = reply::tools(&request.tools);
-        let files = files::look(&request.conversation, self.room()).await;
+        let files = files::look(&request, self.room()).await;
         let turns = transcript::build(
             &request.conversation,
             &request.attached,
@@ -516,7 +516,7 @@ impl Live {
         };
         let called: Vec<&str> = said.calls.iter().map(|call| call.id.as_str()).collect();
         let held: Vec<&str> = self.held.iter().map(|held| held.id.as_str()).collect();
-        if !grown.is_empty() || called != held {
+        if !grown.is_empty() || !called.iter().all(|id| held.contains(id)) {
             return None;
         }
         let mut results = Vec::new();

@@ -385,6 +385,7 @@ impl Shell {
                             attached: Vec::new(),
                             time_zone: None,
                             topic,
+                            files: crate::llm::FilesHere::default(),
                         })
                     })
                     .await

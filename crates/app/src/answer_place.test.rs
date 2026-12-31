@@ -58,6 +58,7 @@ fn job() -> SubSessionSpec {
         job: None,
         session: None,
         topic: Some(String::from("t1")),
+        files: Vec::new(),
     }
 }
 

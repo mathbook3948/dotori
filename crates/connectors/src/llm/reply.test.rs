@@ -218,30 +218,34 @@ fn continuing_a_job_needs_only_job_and_brief_while_a_new_job_still_needs_a_title
 }
 
 #[test]
-fn say_sends_files_by_their_paths_and_needs_text_or_files() {
-    let folder = dotori_testing::folder("say");
-    let report = folder.join("report.pdf");
-    std::fs::write(&report, b"%PDF report").expect("written");
-    let report = report.to_string_lossy().into_owned();
-    let input = |text: &str, files: &[&str]| {
+fn say_names_files_with_their_pc_and_needs_text_or_files() {
+    let input = |text: &str, files: serde_json::Value| {
         serde_json::json!({ "thread": 1, "text": text, "files": files, "done": true }).to_string()
     };
-    let gone = folder.join("gone.pdf").to_string_lossy().into_owned();
-    let many = vec![report.as_str(); 11];
+    let report = serde_json::json!({ "path": "/report.pdf", "pc": "Office" });
+    let many = vec![report.clone(); 11];
 
     let decided = decide(vec![
-        call("a", SAY, &input("", &[&report])),
-        call("b", SAY, &input("", &[])),
-        call("c", SAY, &input("hi", &[&gone])),
-        call("d", SAY, &input("hi", &["relative.pdf"])),
-        call("e", SAY, &input("hi", &many)),
+        call(
+            "a",
+            SAY,
+            &input("", serde_json::json!([report, "/note.txt"])),
+        ),
+        call("b", SAY, &input("", serde_json::json!([]))),
+        call("c", SAY, &input("hi", serde_json::json!(many))),
     ]);
 
     match decided.actions.as_slice() {
         [Action::Say { content, .. }] => {
-            assert_eq!(content.as_str(), "");
-            assert_eq!(content.attachments()[0].path, report);
-            assert_eq!(content.attachments()[0].size, 11);
+            let files: Vec<_> = content
+                .attachments()
+                .iter()
+                .map(|file| (file.path.as_str(), file.pc.as_deref()))
+                .collect();
+            assert_eq!(
+                files,
+                [("/report.pdf", Some("Office")), ("/note.txt", None)]
+            );
         }
         other => panic!("expected one say, got {other:?}"),
     }
@@ -250,13 +254,76 @@ fn say_sends_files_by_their_paths_and_needs_text_or_files() {
         .iter()
         .map(|r| (r.id.as_str(), r.detail.as_str()))
         .collect();
-    assert_eq!(reasons[0], ("b", "`text` and `files` are both empty"));
-    assert!(reasons[1].1.starts_with(&format!("cannot send {gone}: ")));
     assert_eq!(
-        reasons[2],
-        ("d", "cannot send relative.pdf: not an absolute path")
+        reasons,
+        [
+            ("b", "`text` and `files` are both empty"),
+            ("c", "send at most 10 files at once")
+        ]
     );
-    assert_eq!(reasons[3], ("e", "send at most 10 files at once"));
+}
+
+#[tokio::test]
+async fn a_call_whose_file_cannot_be_had_is_turned_down_and_the_rest_go_on() {
+    let says = |id: &str, path: &str| {
+        let input = serde_json::json!({ "thread": 1, "files": [{ "path": path }], "done": true });
+        call(id, SAY, &input.to_string())
+    };
+    let job = call(
+        "j",
+        DELEGATE,
+        r#"{"title":"Sum","brief":"Sum it.","files":[{"path":"/sum.csv"}]}"#,
+    );
+    let decided = decide(vec![says("a", "/gone.pdf"), says("b", "/here.pdf"), job]);
+    let trace = Trace {
+        raw: RawValue::from_string(String::from("[]")).expect("JSON"),
+        ids: decided.ids,
+        rejected: decided.rejected,
+    };
+    let mut reply = ModelReply {
+        actions: decided.actions,
+        more: decided.more,
+        trace: Some(dotori_core::llm::ModelTrace {
+            provider: String::from("p"),
+            data: serde_json::to_string(&trace).expect("JSON"),
+        }),
+        unsent: None,
+    };
+    if let Action::Delegate(spec) = &mut reply.actions[2] {
+        spec.pc = Some(String::from("key"));
+    }
+
+    bring_files(&mut reply, |file, to| {
+        Box::pin(async move {
+            if file.path == "/gone.pdf" {
+                return Err(String::from("no such file"));
+            }
+            let to = to.unwrap_or_default();
+            Ok(Attachment {
+                path: format!("{to}:{}", file.path),
+                ..file
+            })
+        })
+    })
+    .await;
+
+    match reply.actions.as_slice() {
+        [Action::Say { content, .. }, Action::Delegate(spec)] => {
+            assert_eq!(content.attachments()[0].path, ":/here.pdf");
+            assert_eq!(spec.files[0].path, "key:/sum.csv");
+        }
+        other => panic!("unexpected actions: {other:?}"),
+    }
+    assert!(reply.more, "the model hears why at once");
+    let kept: Trace = serde_json::from_str(&reply.trace.expect("a trace").data).expect("a trace");
+    assert_eq!(kept.ids, ["b", "j"]);
+    assert_eq!(
+        kept.rejected,
+        [Rejected {
+            id: String::from("a"),
+            detail: String::from("no such file")
+        }]
+    );
 }
 
 #[test]

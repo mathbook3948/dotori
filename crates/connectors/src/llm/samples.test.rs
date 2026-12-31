@@ -55,6 +55,7 @@ pub(crate) fn request(conversation: Vec<Entry>) -> ModelRequest {
         attached: Vec::new(),
         time_zone: None,
         topic: None,
+        files: dotori_core::llm::FilesHere::default(),
     }
 }
 

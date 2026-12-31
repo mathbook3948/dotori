@@ -1,8 +1,9 @@
 //! The files that pass between the owner's PCs: what a sub-session on one PC left as part of its
 //! result, for the PC that runs the main session, and what was sent in the conversation from one
-//! PC, for the windows on another. The PC that wants a file asks for one piece of it at a time,
+//! PC, for the windows on another. A file the main session names in a call goes the same way, once
+//! its PC lends it. The PC that wants a file asks for one piece of it at a time,
 //! so a large file never fills the line, and a line that drops and comes back goes on from the
-//! same piece. A PC gives only those two kinds of file, and never one its credentials or
+//! same piece. A PC gives only those kinds of file, and never one its credentials or
 //! dotori's own folder holds.
 
 use std::collections::HashMap;
@@ -29,7 +30,9 @@ use dotori_connectors::channel::app::Sought;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::record::sqlite::Past;
 use dotori_core::BoxFuture;
+use dotori_core::message::Attachment;
 use dotori_core::message::Missed;
+use dotori_core::sub_session::ResultFile;
 use dotori_core::sub_session::ResultFiles;
 use dotori_document::received;
 use dotori_document::received::Partial;
@@ -82,7 +85,7 @@ struct Piece {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NotGiven {
+pub(crate) enum NotGiven {
     /// That PC has no such file to give.
     Gone,
     /// That PC is not reached now or does not answer.
@@ -175,6 +178,66 @@ impl FileRelay {
             linked.hub.send(&pc, answer);
         });
         true
+    }
+
+    /// Lets the linked PCs fetch the file at `path` of this PC, which the main session gives them.
+    pub(crate) fn lend(&self, path: &str) {
+        self.given
+            .lock()
+            .expect("unpoisoned")
+            .insert(path.to_owned(), PathBuf::from(path));
+    }
+
+    /// Copies the file at `path` of the PC `pc`, which that PC lends or once sent, to this one.
+    pub(crate) async fn fetch(self: &Arc<Self>, pc: &str, path: &str) -> Result<PathBuf, NotGiven> {
+        let name = received::safe_name(name_in(path));
+        self.bring(
+            pc,
+            &Wanted::Sent(path.to_owned()),
+            &set_of(pc, path),
+            &name,
+            None,
+        )
+        .await?
+        .ok_or(NotGiven::Unkept)
+    }
+
+    /// The copy kept here of `file`, as it was sent from the PC `pc`.
+    pub(crate) fn has_copy(&self, pc: &str, file: &Attachment) -> Option<PathBuf> {
+        let name = received::safe_name(name_in(&file.path));
+        let kept = received::path(&self.places.work, &set_of(pc, &file.path), &name)?;
+        let head = Head {
+            size: file.size,
+            modified_ms: file.modified_ms,
+        };
+        is_kept(&kept, head).then(|| {
+            received::used(&kept);
+            kept
+        })
+    }
+
+    /// Whether the file `name` that the sub-session run `run` left is here.
+    pub(crate) fn has_result(&self, run: &str, name: &str) -> bool {
+        received::path(&self.places.work, run, name).is_none_or(|kept| kept.is_file())
+    }
+
+    /// Brings the file `file` that the sub-session run `run` left from whichever linked PC has it.
+    pub(crate) async fn seek_result(
+        self: &Arc<Self>,
+        run: &str,
+        file: &ResultFile,
+    ) -> Option<PathBuf> {
+        let linked = self.linked.get()?.hub.linked();
+        let wanted = Wanted::Result {
+            run: run.to_owned(),
+            name: file.name.clone(),
+        };
+        let pcs = linked.into_iter().map(|(pc, _)| pc).collect();
+        let pc = self.who_has(pcs, &wanted).await.ok()?;
+        self.bring(&pc, &wanted, run, &file.name, Some(UNASKED_MOST))
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Brings the files a sub-session run left on the PC `pc` here, and names each that did not

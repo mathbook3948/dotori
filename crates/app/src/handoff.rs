@@ -1566,6 +1566,7 @@ fn spec_of(sent: &Value) -> Option<SubSessionSpec> {
         job: text("job"),
         session: text("session"),
         topic: text("topic"),
+        files: Vec::new(),
     })
 }
 
