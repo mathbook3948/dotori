@@ -126,6 +126,7 @@ async fn a_browser_tools_calls_go_through_the_daemon_with_their_tab() {
     let tool = ThroughDaemon {
         tool: Arc::new(Local),
         channel: channel(Arc::clone(&asked)).await,
+        only_in_runs: false,
     };
 
     let main = tool.call(json!({ "url": "a" })).await;
@@ -179,6 +180,7 @@ async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
     let tool = ThroughDaemon {
         tool: Arc::new(Local),
         channel: door,
+        only_in_runs: false,
     };
     let call = tokio::spawn(async move { tool.call(json!({})).await });
     begun.await.expect("began");

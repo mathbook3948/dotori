@@ -21,6 +21,7 @@ use dotori_core::tool::Toolbox;
 use dotori_mcp::Tool;
 use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
+use dotori_mcp::browser::FILL_LOGIN;
 use dotori_mcp::browser::ScreenshotTool;
 use dotori_mcp::browser::owner_wait;
 use dotori_mcp::daemon_channel::Ask;
@@ -152,8 +153,23 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         Arc::new(ThroughDaemon {
             tool: Arc::clone(tool),
             channel: daemon.clone(),
+            only_in_runs: false,
         }) as Arc<dyn Tool>
     }));
+    let owner_tools: Vec<Arc<dyn Tool>> =
+        browser.owner_tools().into_iter().map(Arc::from).collect();
+    base.extend(
+        owner_tools
+            .iter()
+            .filter(|tool| tool.name() == FILL_LOGIN)
+            .map(|tool| {
+                Arc::new(ThroughDaemon {
+                    tool: Arc::clone(tool),
+                    channel: daemon.clone(),
+                    only_in_runs: true,
+                }) as Arc<dyn Tool>
+            }),
+    );
     base.push(Arc::new(MemorySearch::new(daemon.clone())));
     base.push(Arc::new(ReadSkill::new(home.skill_files())));
     base.push(Arc::new(DocumentTool::new(&home)?));
@@ -161,12 +177,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         Arc::clone(&browser),
         home.work(),
     )));
-    let owner_base: Vec<Arc<dyn Tool>> = browser
-        .owner_tools()
-        .into_iter()
-        .map(Arc::from)
-        .chain(browsing)
-        .collect();
+    let owner_base: Vec<Arc<dyn Tool>> = owner_tools.into_iter().chain(browsing).collect();
     let hidden = vault::secret_names(&settings, &vault);
     let mut connected = RelaySet::default();
     for problem in connect_relays(&mut connected, &settings, &vault, &store, &hidden).await {

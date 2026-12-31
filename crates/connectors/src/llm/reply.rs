@@ -277,16 +277,16 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
         ToolSpec {
             name: ToolName::own(DELEGATE),
             description: String::from(
-                "Hand a job to a sub-session that works on its own, with the same browser and its \
-                 own shell and files. The brief is all it knows, nobody answers its questions, and \
-                 only its final result comes back, with the files it made for you or the owner.\n\
+                "Hand a job to a sub-session that works on its own, with your browsers and its \
+                 own shell and files. A site opens on the PC logged in to it, whichever PC the job \
+                 runs on. The brief is all it knows, nobody answers its questions, and only its final result comes back, with the files it made for you or the owner.\n\
                  A job that belongs to another of the owner's channels is not yours to hand off: \
                  pass it there with say_to_topic.\n\
                  Do the job yourself only when one of these holds:\n\
                  - It goes back and forth with a page or the owner, such as a sign-in and the \
-                 clicks and typing that follow it. The sub-session cannot sign in or ask the owner \
-                 to fill anything, but it uses the browser still signed in, so hand off what is \
-                 only long reading there.\n\
+                 clicks and typing that follow it. The sub-session cannot ask the owner \
+                 to fill anything, but it uses the browser still signed in, and vault accounts set \
+                 not to ask, so hand off what is only long reading there.\n\
                  - It needs the owner partway, such as a choice. Ask before or after, and hand off \
                  the work in between.\n\
                  - It needs connectors, the owner's screen, channels, rooms, saving or changing \

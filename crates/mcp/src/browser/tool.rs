@@ -24,6 +24,7 @@ use crate::script::value::Native;
 use crate::skills;
 use crate::trail;
 use crate::trail::Footprint;
+use crate::trail::Seen;
 
 use super::ASK;
 use super::Browser;
@@ -209,6 +210,12 @@ impl BrowserTool {
         };
         stored.extend(self.browser.stored_secrets(&page).await);
         self.browser.spend_codes(&page).await;
+        for address in own.take_shut() {
+            self.browser.saw(&address, Seen::Shut);
+        }
+        self.browser
+            .note(&page, said.is_ok() && shown.is_ok())
+            .await;
         let site = self.browser.origin_of_page(&page).await;
         let broken = !running.cdp.open();
         self.browser.working(false);
@@ -426,7 +433,7 @@ impl Tool for BrowserTool {
         match self.action {
             Action::Run => {
                 "Runs Playwright JavaScript in your browser. Each PC of the owner has one, with its own \
-                 logins, which every sub-session shares. The code runs on the PC that is logged in \
+                 logins, and every session uses them all. The code runs on the PC that is logged in \
                  to the site of its first page.goto, or else where the page now open is. A server \
                  running on a PC, such as http://localhost:3000, opens in that PC's browser. `page` is ready to use, and \
                  `ref=N` in a locator picks element [N] of the last page read. A locator that matches several elements is refused. What console.log prints and \
@@ -438,7 +445,7 @@ impl Tool for BrowserTool {
             }
             Action::Read => {
                 "Returns the page now open in your browser, with interactive elements as [n]. Each PC \
-                 of the owner has a browser, with its own logins, which every sub-session shares. \
+                 of the owner has a browser, with its own logins, and every session uses them all. \
                  With `url`, opens that address first, on the PC that is logged in to its site. Read a page with fetch_url first; open it here only \
                  when fetch_url cannot show it, such as a page behind a login or one that needs \
                  clicks or scripts."
@@ -478,7 +485,8 @@ impl Tool for BrowserTool {
                  `password`: the kept id is typed and `submit` pressed without asking, when the site \
                  keeps one account or you name it with `account`; on the password page that follows, \
                  call fill_login again with that `account`. Only on the origin the account was kept \
-                 for, and you never see the password. Same page rules as ask_owner_to_fill. Fails \
+                 for, and you never see the password. A sub-session or a check asks nobody, so \
+                 only an account set not to ask works there. Same page rules as ask_owner_to_fill. Fails \
                  when the vault keeps no account for the page. Your browser holds no passkey and \
                  turns every passkey request down at once, so when a site asks for one, choose its \
                  other way to sign in, such as a password."
@@ -497,7 +505,7 @@ impl Tool for BrowserTool {
     }
 
     fn input_schema(&self) -> Value {
-        let pc = json!({ "type": "string", "description": "The PC whose browser to use, by its name as messages give it, when the owner named one, the site opens only from there, or the address is on the PC itself, such as http://localhost:3000. Leave it out otherwise, and dotori picks the PC." });
+        let pc = json!({ "type": "string", "description": "The PC whose browser to use, by its name as messages give it, when the owner named one to browse on, the site opens only from there, or the address is on the PC itself, such as http://localhost:3000. Leave it out otherwise, even when your work is on one PC: dotori picks the PC that is logged in." });
         let start = json!({ "type": "integer", "minimum": 0, "description": "Character of the page to start from." });
         match self.action {
             Action::Run => json!({

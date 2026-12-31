@@ -117,7 +117,13 @@ async fn an_answer_from_the_browsers_pc_reaches_the_call_waiting_for_it() {
     )));
     assert!(!route.hear(&heard(json!({ "kind": "marks" }))));
 
-    assert_eq!(rx.await.expect("answered"), Err(String::from("no page")));
+    assert_eq!(
+        rx.await.expect("answered"),
+        Answered {
+            ran: Err(String::from("no page")),
+            shut: false,
+        }
+    );
 }
 
 mod linked {
@@ -131,6 +137,8 @@ mod linked {
     use dotori_link::Identity;
     use dotori_link::hex;
     use dotori_link::wire::Hello;
+    use dotori_mcp::trail::Seen;
+    use dotori_mcp::trail::Trail;
     use tokio::sync::watch;
 
     use crate::main_session::OLD_BROWSER_JOB;
@@ -356,8 +364,10 @@ mod linked {
                 &b.own,
                 &[Visited {
                     site: String::from("shop.example"),
+                    host: String::from("www.shop.example"),
                     opened_ms: 5,
                     logged_in_ms: Some(5),
+                    shut_ms: None,
                 }],
             )
             .expect("kept");
@@ -528,15 +538,15 @@ mod linked {
         let logging_in = a_route
             .for_sub_session(browse("fill_login", "first", "relay-b"))
             .await;
-        let sent = a_route
+        let (sent, _) = a_route
             .elsewhere(
                 linked,
                 &b.own,
-                call("fill_login"),
+                call("ask_owner_to_fill"),
                 Caller::SubSession(Tab::Run(String::from("first"))),
             )
-            .await
-            .expect_err("the browser's PC refuses a sub-session's fill_login");
+            .await;
+        let sent = sent.expect_err("the browser's PC refuses a tool that asks the owner");
 
         let tab = |said: &str| {
             said.strip_prefix("B ran run_in_browser in tab ")
@@ -557,7 +567,12 @@ mod linked {
         );
         assert!(Tab::run(&tab(&ran)).is_some(), "{ran}");
         assert!(owner_only.is_err(), "{owner_only:?}");
-        assert!(logging_in.is_err(), "{logging_in:?}");
+        assert!(
+            logging_in
+                .as_ref()
+                .is_ok_and(|ran| ran.starts_with("B ran fill_login in tab ")),
+            "{logging_in:?}"
+        );
         assert!(sent.detail.contains("main session's alone"), "{sent:?}");
     }
 
@@ -621,8 +636,10 @@ mod linked {
     fn visited(site: &str, opened_ms: i64, logged_in_ms: Option<i64>) -> Visited {
         Visited {
             site: site.to_owned(),
+            host: site.to_owned(),
             opened_ms,
             logged_in_ms,
+            shut_ms: None,
         }
     }
 
@@ -740,6 +757,168 @@ mod linked {
         let page = pick(&run("4"), json!({})).expect_err("its page is on a PC that is off");
         assert!(page.contains("sites-b"), "{page}");
         assert_eq!(pick(&run("4"), open("new.example")), Ok(a.own.clone()));
+    }
+
+    #[derive(Default)]
+    struct AsksLogin(OnceLock<PcStore>);
+
+    impl Toolbox for AsksLogin {
+        fn specs(&self) -> Vec<ToolSpec> {
+            Vec::new()
+        }
+
+        fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            Box::pin(async move {
+                let input: Value = serde_json::from_str(&call.input).expect("an object");
+                if let Some(url) = input["url"].as_str() {
+                    self.0
+                        .get()
+                        .expect("a store")
+                        .saw(url, now_ms(), Seen::Shut)
+                        .expect("kept");
+                }
+                Ok(ToolOutput::from("B shows a login"))
+            })
+        }
+    }
+
+    impl InTab for AsksLogin {
+        fn run_in(
+            &self,
+            _tab: String,
+            call: ToolCall,
+        ) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+            self.run(call)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sub_session_asked_for_a_login_on_the_pc_it_named_goes_on_where_the_owner_is_logged_in()
+     {
+        let asks = Arc::new(AsksLogin::default());
+        let Pair {
+            a_route, b_route, ..
+        } = pair("walled", &[], Arc::clone(&asks) as Arc<dyn InTab>, true).await;
+        let store_of = |route: &BrowserRoute| route.links.get().expect("linked").store.clone();
+        asks.0.set(store_of(&b_route)).expect("set once");
+        let here = store_of(&a_route);
+        for site in ["https://ci.work.example", "https://ci.kept.example"] {
+            here.saw(site, 5, Seen::LoggedIn).expect("kept");
+        }
+        let open = |url: &str, pc: Option<&str>| {
+            let mut arguments = json!({ "url": url });
+            if let Some(pc) = pc {
+                arguments["pc"] = json!(pc);
+            }
+            a_route.for_sub_session(Browse {
+                name: String::from("read_page"),
+                arguments,
+                tab: Tab::Run(String::from("run")),
+            })
+        };
+
+        let walled = open("https://ci.work.example/job/1", Some("walled-b"))
+            .await
+            .expect("ran");
+        assert!(walled.contains("B shows a login"), "{walled}");
+        assert!(
+            walled.contains("the browser on walled-a is logged in to it"),
+            "{walled}"
+        );
+        assert!(!walled.contains("fill_login"), "{walled}");
+        let again = open("https://ci.work.example/job/1", None)
+            .await
+            .expect("ran");
+        assert!(again.starts_with("A ran read_page"), "{again}");
+
+        let kept = open("https://ci.kept.example/", Some("walled-b"))
+            .await
+            .expect("ran");
+        assert!(kept.contains("walled-a is logged in"), "{kept}");
+        assert!(
+            kept.contains("log in on walled-b with fill_login"),
+            "{kept}"
+        );
+        let nobody = open("https://new.example/", Some("walled-b"))
+            .await
+            .expect("ran");
+        assert!(!nobody.contains("asks for a login in"), "{nobody}");
+        let vault_alone = open("https://other.kept.example/", Some("walled-b"))
+            .await
+            .expect("ran");
+        assert!(vault_alone.contains("with fill_login"), "{vault_alone}");
+    }
+
+    #[tokio::test]
+    async fn a_pc_a_site_asked_for_a_login_gives_way_until_the_site_opens_there_again() {
+        let Pair {
+            a_route: _a_route,
+            a,
+            b,
+            ..
+        } = pair("shut", &["main"], Arc::new(Named("B")), false).await;
+        let sites = store();
+        let links = BrowserLinks {
+            linked: a.clone(),
+            store: sites.clone(),
+            shown: watch::Sender::new(None).subscribe(),
+            has_account: Arc::new(|_| false),
+        };
+        let on_b = |host: &str, at: i64, seen: Seen| {
+            let seen = Visited {
+                site: String::from("work.example"),
+                host: host.to_owned(),
+                opened_ms: if seen == Seen::Open { at } else { 0 },
+                logged_in_ms: (seen == Seen::LoggedIn).then_some(at),
+                shut_ms: (seen == Seen::Shut).then_some(at),
+            };
+            sites.keep_sites_of(&b.own, &[seen]).expect("kept");
+        };
+        let on_a = |host: &str, at: i64, seen: Seen| {
+            sites
+                .saw(&format!("http://{host}:8080/"), at, seen)
+                .expect("kept");
+        };
+        let picks = Picks::default();
+        let pick = |host: &str| {
+            let input = json!({ "url": format!("http://{host}:8080/job") });
+            picks
+                .pick(&links, &Tab::Run(String::from("1")), &input.to_string())
+                .map(|picked| picked.pc)
+        };
+
+        on_a("ci.work.example", 1, Seen::Open);
+        on_b("ci.work.example", 2, Seen::Shut);
+        assert_eq!(
+            pick("ci.work.example"),
+            Ok(a.own.clone()),
+            "a login page is no sign that the site opens there"
+        );
+        on_b("git.work.example", 3, Seen::LoggedIn);
+        assert_eq!(pick("git.work.example"), Ok(b.own.clone()));
+        assert_eq!(
+            pick("ci.work.example"),
+            Ok(b.own.clone()),
+            "a login on the site since may hold for this host too"
+        );
+        on_b("ci.work.example", 4, Seen::Shut);
+        assert_eq!(pick("ci.work.example"), Ok(a.own.clone()), "but it did not");
+        assert_eq!(pick("git.work.example"), Ok(b.own.clone()));
+        on_a("ci.work.example", 5, Seen::LoggedIn);
+        on_b("ci.work.example", 6, Seen::Open);
+        assert_eq!(
+            pick("ci.work.example"),
+            Ok(a.own.clone()),
+            "a login on the host itself goes before a later one elsewhere on the site"
+        );
+        on_a("ci.work.example", 7, Seen::Shut);
+        assert_eq!(pick("ci.work.example"), Ok(b.own.clone()), "it ran out");
+        on_b("ci.work.example", 8, Seen::Shut);
+        assert_eq!(
+            pick("ci.work.example"),
+            Ok(a.own.clone()),
+            "shut on both, where the owner last logged in to it"
+        );
     }
 }
 

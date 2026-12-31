@@ -47,13 +47,24 @@ impl Footprint {
     }
 }
 
+/// How a page of a site stood in the browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// It showed itself.
+    Open,
+    /// The owner's login was typed there.
+    LoggedIn,
+    /// It asked for a login, or refused to show itself without one.
+    Shut,
+}
+
 /// Where footprints are kept. It is the PC's own store, and only this PC's browser writes there.
 pub trait Trail: Send + Sync + std::fmt::Debug {
     /// Keeps `footprint`, and forgets those older than [`KEPT_FOR_MS`].
     fn step(&self, footprint: &Footprint) -> Result<(), String>;
 
-    /// Keeps that the owner's login was typed on the site at `origin`, in this PC's browser.
-    fn logged_in(&self, origin: &str) -> Result<(), String>;
+    /// Keeps how the page at `address` stood in this PC's browser at `at_ms`.
+    fn saw(&self, address: &str, at_ms: i64, seen: Seen) -> Result<(), String>;
 }
 
 /// `text` cut to at most [`RESULT_BYTES`] bytes, at a character.

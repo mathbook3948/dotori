@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_core::clock::now_ms;
 use dotori_core::tool::Told;
 use dotori_secret::Secret;
 use fill::card_start;
@@ -38,7 +39,9 @@ use crate::screen::Ask;
 use crate::screen::Fit;
 use crate::screen::Screen;
 use crate::skills;
+use crate::trail;
 use crate::trail::Footprint;
+use crate::trail::Seen;
 use crate::trail::Trail;
 
 pub use copied::Copied;
@@ -413,16 +416,22 @@ impl Browser {
         if self.config.trail.is_none() {
             return;
         }
-        let origin = async {
+        let left = async {
             let running = self.running.lock().await.clone();
             let running = running.filter(|running| running.cdp.open())?;
             let open = self.shown_tab()?;
             let page = Page::new(&running, &open);
             let origin = page.evaluate("location.origin").await.ok()?;
-            skills::origin_of(origin.as_str()?)
+            let origin = skills::origin_of(origin.as_str()?)?;
+            Some((origin, page.asks_login().await))
         };
-        if let Ok(Some(origin)) = time::timeout(CLOSE_WAIT, origin).await {
+        if let Ok(Some((origin, shut))) = time::timeout(CLOSE_WAIT, left).await {
             self.leave(&Footprint::owner(&origin, tool));
+            if shut {
+                self.saw(&origin, Seen::Shut);
+            } else if tool == trail::RETURN {
+                self.saw(&origin, Seen::LoggedIn);
+            }
         }
     }
 
@@ -442,11 +451,22 @@ impl Browser {
         }
     }
 
-    fn logged_in(&self, origin: &str) {
+    async fn note(&self, page: &Page<'_>, worked: bool) {
+        let Some(origin) = self.origin_of_page(page).await else {
+            return;
+        };
+        if page.asks_login().await {
+            self.saw(&origin, Seen::Shut);
+        } else if worked {
+            self.saw(&origin, Seen::Open);
+        }
+    }
+
+    fn saw(&self, address: &str, seen: Seen) {
         if let Some(trail) = &self.config.trail
-            && let Err(error) = trail.logged_in(origin)
+            && let Err(error) = trail.saw(address, now_ms(), seen)
         {
-            eprintln!("dotori: a login in the browser was not noted: {error}");
+            eprintln!("dotori: how a page stood in the browser was not noted: {error}");
         }
     }
 }

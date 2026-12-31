@@ -129,6 +129,7 @@ pub(crate) struct OpenTab {
     pub(super) shown: AtomicBool,
     pub(super) used: std::sync::Mutex<Instant>,
     servers: std::sync::Mutex<HashSet<u16>>,
+    shut: std::sync::Mutex<Vec<String>>,
 }
 
 impl OpenTab {
@@ -148,6 +149,7 @@ impl OpenTab {
             shown: AtomicBool::new(false),
             used: std::sync::Mutex::new(Instant::now()),
             servers: std::sync::Mutex::default(),
+            shut: std::sync::Mutex::default(),
         }
     }
 
@@ -156,6 +158,19 @@ impl OpenTab {
     pub(super) fn opens(&self, url: &Url) {
         self.servers.lock().expect("unpoisoned").clear();
         self.led_to(url);
+    }
+
+    /// Opening `address` led to a page that asks for a login.
+    pub(super) fn shut_at(&self, address: &str) {
+        self.shut
+            .lock()
+            .expect("unpoisoned")
+            .push(address.to_owned());
+    }
+
+    /// The addresses that led to a login since the last call.
+    pub(super) fn take_shut(&self) -> Vec<String> {
+        std::mem::take(&mut *self.shut.lock().expect("unpoisoned"))
     }
 
     /// A page of an opened server on this PC redirected to `url`.

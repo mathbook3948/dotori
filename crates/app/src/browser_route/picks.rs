@@ -1,8 +1,11 @@
 //! Which PC's browser a call goes to: the PC it names, else the one the site is logged in on,
-//! else the one that opened it last, else the one that serves what belongs in no PC's. A call that opens
+//! else the one that opened it last, else the one that serves what belongs in no PC's. A PC where
+//! the site asked for a login since counts for nothing while another has it open, and a login on
+//! the very host of the address goes before one elsewhere on its site. A call that opens
 //! no site goes where its tab last was. An address such as `localhost` means another server on each
 //! PC, so it goes to the PC the sub-session or routine runs on, and the main session names one.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -17,7 +20,6 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::main_session::Linked;
-use crate::pc_store::On;
 use crate::pc_store::PcStore;
 use crate::places;
 
@@ -38,22 +40,59 @@ pub(crate) struct BrowserLinks {
 #[derive(Clone, Debug)]
 struct Stood {
     pc: String,
-    site: Option<String>,
+    site: Option<Site>,
     named: bool,
     at: Instant,
 }
 
-/// The PC a call goes to, and whether its tab was on another before.
+/// The PC a call goes to, whether its tab was on another before, and the site it opens.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Picked {
     pub(super) pc: String,
     pub(super) moved: bool,
+    pub(super) site: Option<Site>,
+}
+
+/// Where an address leads: the site, and the host of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Site {
+    pub(super) name: String,
+    pub(super) host: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Last {
+    on_host: Option<i64>,
+    on_site: Option<i64>,
+}
+
+#[derive(Debug, Default)]
+struct Known {
+    logged_in: Last,
+    opened: Last,
+    shut: Option<i64>,
+}
+
+impl Known {
+    fn is_shut(&self) -> bool {
+        self.shut.is_some_and(|shut| {
+            Some(shut) > self.opened.on_host && Some(shut) >= self.logged_in.on_site
+        })
+    }
+
+    fn has_login(&self) -> bool {
+        self.logged_in.on_site.is_some()
+    }
+
+    fn was_open(&self) -> bool {
+        self.opened.on_site.is_some()
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Wish {
     pc: Option<String>,
-    site: Option<String>,
+    site: Option<Site>,
     on_a_pc: bool,
 }
 
@@ -88,6 +127,7 @@ impl Picks {
             named: named.is_some() || was_there.is_some_and(|stood| stood.named),
             site: wish
                 .site
+                .clone()
                 .or_else(|| was_there.and_then(|stood| stood.site.clone())),
             pc: pc.clone(),
             at: Instant::now(),
@@ -95,7 +135,11 @@ impl Picks {
         let moved = was_there.is_none();
         tabs.retain(|_, stood| stood.at.elapsed() < TAB_KEPT);
         tabs.insert(tab.clone(), now);
-        Ok(Picked { pc, moved })
+        Ok(Picked {
+            pc,
+            moved,
+            site: wish.site.filter(|_| !wish.on_a_pc),
+        })
     }
 }
 
@@ -127,9 +171,9 @@ impl BrowserLinks {
         }
     }
 
-    fn for_server(&self, tab: &Tab, site: &str, stood: Option<&Stood>) -> Result<String, String> {
+    fn for_server(&self, tab: &Tab, site: &Site, stood: Option<&Stood>) -> Result<String, String> {
         if let Some(stood) = stood
-            && stood.site.as_deref() == Some(site)
+            && stood.site.as_ref() == Some(site)
             && self.runs(&stood.pc)
         {
             return Ok(stood.pc.clone());
@@ -140,54 +184,134 @@ impl BrowserLinks {
         Ok(self.linked.own.clone())
     }
 
-    fn for_site(&self, site: &str, stood: Option<&Stood>) -> Result<String, String> {
+    fn for_site(&self, site: &Site, stood: Option<&Stood>) -> Result<String, String> {
+        let known = self.known_on(site)?;
         let stays = stood.filter(|stood| stood.named && self.runs(&stood.pc));
         if let Some(stood) = stays
-            && stood.site.as_deref() == Some(site)
+            && stood.site.as_ref().is_some_and(|was| was.name == site.name)
+            && !known.get(&stood.pc).is_some_and(Known::is_shut)
         {
             return Ok(stood.pc.clone());
         }
-        let known = self.known_on(site)?;
-        let latest = |at: fn(&On) -> Option<i64>, only_running: bool| {
-            known
-                .iter()
-                .filter(|(pc, _)| !only_running || self.runs(pc))
-                .filter_map(|(pc, on)| at(on).map(|at| (at, pc)))
-                .max()
-                .map(|(_, pc)| pc.clone())
-        };
-        let logged_in: fn(&On) -> Option<i64> = |on| on.logged_in_ms;
-        if let Some(pc) = latest(logged_in, true) {
+        if let Some(pc) = self.logged_in(&known, true) {
             return Ok(pc);
         }
-        if let Some(off) = latest(logged_in, false) {
-            if (self.has_account)(site) {
+        if let Some(off) = self.logged_in(&known, false) {
+            if (self.has_account)(&site.name) {
                 return Ok(self.home());
             }
             return Err(format!(
-                "the owner is logged in to {site} in the browser on {}, which is off or asleep \
+                "the owner is logged in to {} in the browser on {}, which is off or asleep \
                  now, and the vault keeps no account to log in with on another PC; tell the owner \
                  which PC to turn on, or name another PC in `pc` to open the site there logged out",
+                site.name,
                 self.linked.hub.name_of(&off)
             ));
         }
-        Ok(latest(|on| Some(on.opened_ms), true)
+        let last = |known: &BTreeMap<String, Known>, key: fn(&Known) -> Last| {
+            known
+                .iter()
+                .filter(|(pc, known)| self.runs(pc) && key(known).on_site.is_some())
+                .max_by_key(|(_, known)| key(known))
+                .map(|(pc, _)| pc.clone())
+        };
+        Ok(self
+            .open_on(&known)
             .or_else(|| stays.map(|stood| stood.pc.clone()))
+            .or_else(|| last(&known, |known| known.logged_in))
+            .or_else(|| last(&known, |known| known.opened))
             .unwrap_or_else(|| self.home()))
     }
 
-    fn known_on(&self, site: &str) -> Result<Vec<(String, On)>, String> {
+    fn logged_in(&self, known: &BTreeMap<String, Known>, running: bool) -> Option<String> {
+        known
+            .iter()
+            .filter(|(pc, known)| known.has_login() && !known.is_shut() && self.runs(pc) == running)
+            .max_by_key(|(_, known)| known.logged_in)
+            .map(|(pc, _)| pc.clone())
+    }
+
+    fn open_on(&self, known: &BTreeMap<String, Known>) -> Option<String> {
+        known
+            .iter()
+            .filter(|(pc, known)| known.was_open() && !known.is_shut() && self.runs(pc))
+            .max_by_key(|(_, known)| known.opened)
+            .map(|(pc, _)| pc.clone())
+    }
+
+    /// How a call goes on that was asked for a login by `site` in the browser on `pc`: with the
+    /// PC that has the site open, or the account the vault keeps, so the owner is not asked to
+    /// log in to what they already are.
+    pub(super) fn past_login(&self, site: &Site, pc: &str) -> Option<String> {
+        let mut known = self.known_on(site).ok()?;
+        known.remove(pc);
+        let here = self.linked.hub.name_of(pc);
+        let open = self
+            .logged_in(&known, true)
+            .map(|pc| (pc, "logged in to it"))
+            .or_else(|| {
+                known.retain(|_, known| known.opened.on_host.is_some());
+                self.open_on(&known)
+                    .map(|pc| (pc, "past that, as it last opened"))
+            });
+        let kept = (self.has_account)(&site.name);
+        let with_account = format!(
+            "The vault keeps an account for {}: log in on {here} with fill_login",
+            site.name
+        );
+        match open {
+            Some((other, how)) => {
+                let other = self.linked.hub.name_of(&other);
+                let else_here = if kept {
+                    format!(" If it does not open there, come back with `pc`. {with_account}.")
+                } else {
+                    String::new()
+                };
+                Some(format!(
+                    "{} asks for a login in the browser on {here}, but the browser on {other} is \
+                     {how}. Open the address again without `pc` to use that one, unless the owner \
+                     wants it on {here}.{else_here}",
+                    site.host
+                ))
+            }
+            None => kept.then(|| format!("{with_account}, rather than asking the owner to.")),
+        }
+    }
+
+    fn known_on(&self, site: &Site) -> Result<BTreeMap<String, Known>, String> {
         let approved = self.linked.hub.approved();
-        Ok(self
-            .store
-            .browsers_on(site)?
-            .into_iter()
-            .map(|on| {
-                let pc = on.pc.clone().unwrap_or_else(|| self.linked.own.clone());
-                (pc, on)
-            })
-            .filter(|(pc, _)| *pc == self.linked.own || approved.contains(pc))
-            .collect())
+        let mut known: BTreeMap<String, Known> = BTreeMap::new();
+        for on in self.store.browsers_on(&site.name)? {
+            let pc = on.pc.unwrap_or_else(|| self.linked.own.clone());
+            if pc != self.linked.own && !approved.contains(&pc) {
+                continue;
+            }
+            let known = known.entry(pc).or_default();
+            let opened = Some(on.opened_ms).filter(|at| *at > 0);
+            known.logged_in.on_site = known.logged_in.on_site.max(on.logged_in_ms);
+            known.opened.on_site = known.opened.on_site.max(opened);
+            if on.host == site.host {
+                known.logged_in.on_host = on.logged_in_ms;
+                known.opened.on_host = opened;
+                known.shut = on.shut_ms;
+            }
+        }
+        Ok(known)
+    }
+}
+
+impl Site {
+    fn of(address: &str) -> Option<Self> {
+        Some(Self {
+            name: site::site_of(address)?,
+            host: site::host_of(address)?,
+        })
+    }
+
+    /// The site a call with `input` opens first, unless it is on a PC itself.
+    pub(super) fn opened_by(input: &str) -> Option<Self> {
+        let wish = Wish::of(input);
+        wish.site.filter(|_| !wish.on_a_pc)
     }
 }
 
@@ -205,9 +329,12 @@ impl Wish {
                 .filter(|pc| !pc.is_empty())
                 .map(str::to_owned),
             site: if on_a_pc {
-                Some(String::from(ON_A_PC))
+                Some(Site {
+                    name: String::from(ON_A_PC),
+                    host: String::from(ON_A_PC),
+                })
             } else {
-                address.and_then(site::site_of)
+                address.and_then(Site::of)
             },
             on_a_pc,
         }

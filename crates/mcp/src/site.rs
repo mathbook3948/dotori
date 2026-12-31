@@ -7,11 +7,16 @@ use reqwest::Url;
 
 /// The site `address` belongs to, when it is on the web.
 pub fn site_of(address: &str) -> Option<String> {
+    of_host(&host_of(address)?)
+}
+
+/// The host of `address`, when it is on the web.
+pub fn host_of(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
-    of_host(url.host_str()?)
+    Some(url.host_str()?.trim_matches('.').to_ascii_lowercase())
 }
 
 /// The site `host` or a cookie's domain belongs to. An IP address and a name of one word are

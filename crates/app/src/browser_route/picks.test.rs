@@ -5,9 +5,15 @@ use super::*;
 #[test]
 fn a_call_wishes_for_the_site_it_opens_first_and_the_pc_it_names() {
     let wish = |input: Value| Wish::of(&input.to_string());
+    let place = |name: &str, host: &str| {
+        Some(Site {
+            name: name.to_owned(),
+            host: host.to_owned(),
+        })
+    };
     let site = |site: &str| Wish {
         pc: None,
-        site: Some(site.to_owned()),
+        site: place(site, site),
         on_a_pc: false,
     };
 
@@ -16,7 +22,7 @@ fn a_call_wishes_for_the_site_it_opens_first_and_the_pc_it_names() {
         wish(json!({ "url": "https://mail.example.com/in", "pc": " Laptop " })),
         Wish {
             pc: Some(String::from("Laptop")),
-            site: Some(String::from("example.com")),
+            site: place("example.com", "mail.example.com"),
             on_a_pc: false,
         }
     );
