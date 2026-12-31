@@ -1,9 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { GlassButton } from "../chat/GlassButton";
 import { PageHead } from "../chat/PageHead";
 import { useScheme } from "../theme";
-import { pageSheets } from "./look";
+import { Frame } from "./Frame";
 
 const UNDER_LIST = ["top"] as const;
 const ABOVE_EDGE = ["top", "bottom"] as const;
@@ -24,13 +23,8 @@ export function Page({
   readonly children: ReactNode;
 }) {
   const scheme = useScheme();
-  const styles = pageSheets[scheme];
   return (
-    <SafeAreaView
-      testID={testID}
-      edges={aboveEdge ? ABOVE_EDGE : UNDER_LIST}
-      style={styles.screen}
-    >
+    <Frame testID={testID} edges={aboveEdge ? ABOVE_EDGE : UNDER_LIST}>
       <PageHead title={title}>
         {side === null ? null : (
           <GlassButton
@@ -43,6 +37,6 @@ export function Page({
         )}
       </PageHead>
       {children}
-    </SafeAreaView>
+    </Frame>
   );
 }

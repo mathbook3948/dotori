@@ -21,7 +21,15 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import type { Job, JobNow, Line, Quote, TopicInfo } from "../link/link";
-import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
+import { useWide } from "../room";
+import {
+  palettes,
+  placed,
+  size,
+  spacing,
+  useScheme,
+  type Scheme,
+} from "../theme";
 import { filled, words } from "../words";
 import { tick } from "../feel";
 import { ChatHead } from "./ChatHead";
@@ -441,7 +449,10 @@ export function Chat() {
   const [under, setUnder] = useState(0);
   const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
-  const siding = useSiding(Math.min(PLACES_WIDTH, width * PLACES_SHARE));
+  const wide = useWide();
+  const siding = useSiding(
+    wide ? size.drawer : Math.min(PLACES_WIDTH, width * PLACES_SHARE),
+  );
   const sliding = usePanGesture({
     runOnJS: true,
     enabled: !siding.open && held === null && looked === null,

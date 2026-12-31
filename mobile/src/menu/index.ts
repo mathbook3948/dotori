@@ -1,5 +1,5 @@
-import { BackHandler } from "react-native";
+import { back } from "../back";
 import { sampledPlaces } from "../link";
 import { menuStore } from "./store";
 
-export const menu = menuStore(BackHandler, sampledPlaces);
+export const menu = menuStore(back, sampledPlaces);

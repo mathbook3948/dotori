@@ -5,7 +5,7 @@ import {
   useSyncExternalStore,
   type ComponentRef,
 } from "react";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -17,6 +17,7 @@ import { welcoming } from "../pc";
 import { HOME } from "../pc/code";
 import type { Step } from "../pc/store";
 import { liftSplash } from "../splash";
+import { useWide } from "../room";
 import { palettes, spacing, useScheme } from "../theme";
 import { FaceSlot } from "./Flying";
 import { Greeting } from "./Greeting";
@@ -35,6 +36,9 @@ const LANDING = 1.2;
 
 export function Welcome() {
   const step = useSyncExternalStore(welcoming.subscribe, welcoming.snapshot);
+  const { width, height } = useWindowDimensions();
+  const wide = useWide();
+  const room = { id: wide ? `${String(width)}|${String(height)}` : "narrow" };
   const scheme = useScheme();
   const styles = sheets[scheme];
   const [again, setAgain] = useState(false);
@@ -70,7 +74,8 @@ export function Welcome() {
   });
 
   function place(slotLeft: number, slotWindowTop: number) {
-    if (placedFor.current !== step) {
+    const stepped = placedFor.current !== step;
+    if (stepped) {
       placedFor.current = step;
       scrolled.current = 0;
     }
@@ -78,7 +83,7 @@ export function Welcome() {
       const x = slotLeft - rootLeft;
       const y = slotWindowTop - rootTop;
       slotTop.current = y + scrolled.current;
-      if (placed.current) {
+      if (placed.current && (stepped || !wide)) {
         const p = flown.get();
         fromLeft.set(fromLeft.get() + (toLeft.get() - fromLeft.get()) * p);
         fromTop.set(
@@ -97,6 +102,7 @@ export function Welcome() {
       fromTop.set(y);
       toLeft.set(x);
       toTop.set(y);
+      flown.set(1);
       shown.set(1);
     });
   }
@@ -122,11 +128,11 @@ export function Welcome() {
           onScroll={scroll}
           onStart={() => leave("joining")}
         >
-          <FaceSlot onPlace={place} />
+          <FaceSlot key={room.id} onPlace={place} />
         </Greeting>
       ) : (
         <Joining onBack={() => leave("greeting")}>
-          <FaceSlot onPlace={place} />
+          <FaceSlot key={room.id} onPlace={place} />
         </Joining>
       )}
       <Animated.View

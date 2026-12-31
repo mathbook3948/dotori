@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { keptTogether } from "../chat/keep";
 import { CHART, sheets, type Sheet } from "../chat/look";
 import { PageHead } from "../chat/PageHead";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
+import { Frame } from "../page/Frame";
 import { useListEnd, useHeadRoom } from "../page/end";
 import { tick } from "../feel";
 import type {
@@ -21,6 +21,8 @@ import { placed, useScheme } from "../theme";
 import { filled, words } from "../words";
 import { usage } from ".";
 
+const UNDER_LIST = ["top"] as const;
+
 type Group = { readonly id: string; readonly counted: Counted };
 
 export function UsagePage() {
@@ -30,7 +32,7 @@ export function UsagePage() {
     usage.snapshot,
   );
   return (
-    <SafeAreaView testID="usage" edges={["top"]} style={styles.screen}>
+    <Frame testID="usage" edges={UNDER_LIST}>
       <PageHead title={words.usage} />
       <Arrived
         value={report}
@@ -38,7 +40,7 @@ export function UsagePage() {
           <Counts span={span} report={arrived} styles={styles} />
         )}
       />
-    </SafeAreaView>
+    </Frame>
   );
 }
 

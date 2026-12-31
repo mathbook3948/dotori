@@ -3,6 +3,7 @@ import {
   inkOn,
   palettes,
   rounded,
+  size,
   soft,
   spacing,
   typography,
@@ -34,6 +35,7 @@ function sheet(scheme: Scheme) {
     paddingVertical: spacing.md,
   } as const;
   const choice = { ...row, paddingHorizontal: spacing.xl } as const;
+  const frame = { flex: 1 } as const;
   const rim =
     scheme === "dark" ? { borderTopWidth: 1, borderTopColor: palette.rim } : {};
   const grows = { flexGrow: 1, flexShrink: 1, flexBasis: "auto" } as const;
@@ -55,8 +57,36 @@ function sheet(scheme: Scheme) {
     justifyContent: "center",
     borderRadius: rounded.lg,
   } as const;
+  const dialog = {
+    width: "100%",
+    maxHeight: "100%",
+    borderRadius: rounded.group,
+    backgroundColor: palette.surface,
+    boxShadow: soft(scheme, 2),
+    overflow: "hidden",
+    ...rim,
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
+    frame,
+    frameWide: {
+      ...frame,
+      alignItems: "center",
+      padding: spacing.group,
+      backgroundColor: palette.scrim,
+    },
+    frameUnder: { display: "none" },
+    card: {
+      ...frame,
+      ...rim,
+      width: "100%",
+      maxWidth: size.page + spacing.group * 2,
+      paddingHorizontal: spacing.lg,
+      borderRadius: rounded.group,
+      backgroundColor: palette.canvas,
+      boxShadow: soft(scheme, 2),
+      overflow: "hidden",
+    },
     head: {
       height: HEAD,
       flexDirection: "row",
@@ -134,6 +164,13 @@ function sheet(scheme: Scheme) {
     sheetRoot: { ...grows },
     sheetSpot: StyleSheet.absoluteFill,
     sheetRoom: { flex: 1, justifyContent: "flex-end" },
+    sheetRoomWide: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: spacing.group,
+    },
+    sheetGripWide: { height: spacing.xl },
     sheetGrip: {
       alignSelf: "center",
       width: GRIP_WIDE,
@@ -151,6 +188,8 @@ function sheet(scheme: Scheme) {
       boxShadow: soft(scheme, 2),
       ...rim,
     },
+    sheetWide: { ...dialog, maxWidth: size.form },
+    sheetRoomy: { ...dialog, maxWidth: size.walk },
     sheetHead: {
       gap: spacing.xs,
       paddingHorizontal: spacing.xl,

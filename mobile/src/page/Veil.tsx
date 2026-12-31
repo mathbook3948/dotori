@@ -8,6 +8,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { NEEDS_TARGET, VEIL, sheets } from "../chat/look";
 import { moving } from "../chat/motion";
+import { useWide } from "../room";
 import { useScheme } from "../theme";
 
 type Behind = RefObject<ComponentRef<typeof View> | null>;
@@ -102,10 +103,11 @@ export function VeilBy({
   readonly onPress: () => void;
 }) {
   const styles = sheets[useScheme()];
+  const wide = useWide();
   const dim = useAnimatedStyle(() => ({ opacity: shown.get() }));
   return (
     <>
-      <BlurBy shown={shown} behind={behind} />
+      {wide ? null : <BlurBy shown={shown} behind={behind} />}
       <Animated.View style={[styles.scrim, dim]} pointerEvents="none" />
       <Away testID={testID} label={label} onPress={onPress} />
     </>

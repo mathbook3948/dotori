@@ -4,6 +4,7 @@ import { tick } from "../feel";
 import { Confirm } from "../page/Confirm";
 import { Sheet as ModalSheet, SheetHead } from "../page/Sheet";
 import { sheet as sheetStore } from "../page/store";
+import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import type { Sheet } from "./look";
@@ -86,6 +87,7 @@ function TopicForm({
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
+  const wide = useWide();
   return (
     <ModalSheet
       id={id}
@@ -105,7 +107,9 @@ function TopicForm({
         </View>
       </SheetHead>
       <View style={styles.topicModalField}>{children}</View>
-      <View style={styles.topicModalButtons}>
+      <View
+        style={wide ? styles.topicModalButtonsWide : styles.topicModalButtons}
+      >
         <Pressable
           testID={`${name}-cancel`}
           accessibilityRole="button"
