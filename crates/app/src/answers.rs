@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use dotori_connectors::channel::DECISION;
 use dotori_connectors::channel::app::APP;
+use dotori_core::asker::asked_at;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::MessageRef;
@@ -102,7 +103,9 @@ pub(crate) fn notes(topic: Option<&str>, conversation: &[Entry]) -> Vec<Attached
 }
 
 fn asked(read: &[Entry]) -> Asked {
-    read.iter()
+    let until = asked_at(read).map_or(read.len(), |at| at + 1);
+    read[..until]
+        .iter()
         .rev()
         .find_map(|entry| match entry {
             Entry::Heard { thread, message } => match message.address.channel.as_str() {

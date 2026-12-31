@@ -1,3 +1,10 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+
 use super::*;
 
 #[test]
@@ -51,9 +58,6 @@ fn only_passing_failures_are_tried_again() {
 }
 
 async fn answering(status: &'static str) -> String {
-    use tokio::io::AsyncReadExt;
-    use tokio::io::AsyncWriteExt;
-
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bound");
@@ -131,4 +135,159 @@ async fn a_failed_request_says_why_it_failed() {
     .await
     .expect_err("unreachable");
     assert_eq!(error.failure, Failure::Unreachable);
+}
+
+const QUICK: Retry = Retry {
+    attempts: 3,
+    first_wait: Duration::from_millis(5),
+    max_wait: Duration::from_millis(5),
+};
+
+const WHOLE: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}";
+
+async fn dropping(answers: Vec<&'static [u8]>) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let address = listener.local_addr().expect("address");
+    let connections = Arc::new(AtomicUsize::new(0));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let (opened, asked) = (Arc::clone(&connections), Arc::clone(&requests));
+    tokio::spawn(async move {
+        let mut answers = answers.into_iter();
+        loop {
+            let (mut stream, _) = listener.accept().await.expect("accepted");
+            opened.fetch_add(1, Ordering::SeqCst);
+            let mut request = [0; 4096];
+            while stream.read(&mut request).await.is_ok_and(|read| read > 0) {
+                asked.fetch_add(1, Ordering::SeqCst);
+                let answer = answers.next().expect("an answer is left");
+                let _ = stream.write_all(answer).await;
+                if !answer.ends_with(b"{}") {
+                    break;
+                }
+            }
+        }
+    });
+    (format!("http://{address}/"), connections, requests)
+}
+
+#[tokio::test]
+async fn a_request_whose_kept_connection_is_cut_is_sent_again_on_a_new_one() {
+    let (url, connections, requests) = dropping(vec![WHOLE, b"", WHOLE]).await;
+    let client = client().expect("client");
+    let ask = || client.post(&url).body("{}");
+
+    send("anthropic", QUICK, ask).await.expect("first answer");
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+    let answer = send("anthropic", QUICK, ask).await;
+
+    assert_eq!(answer.expect("a whole answer"), "{}");
+    assert_eq!(connections.load(Ordering::SeqCst), 2);
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn an_answer_cut_in_the_middle_is_asked_for_again_and_only_the_whole_one_is_used() {
+    let cut = b"HTTP/1.1 200 OK\r\ncontent-length: 40\r\n\r\n{\"half\":";
+    let (url, _, requests) = dropping(vec![cut, WHOLE]).await;
+    let client = client().expect("client");
+
+    let answer = send("anthropic", QUICK, || client.post(&url).body("{}")).await;
+
+    assert_eq!(answer.expect("a whole answer"), "{}");
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_connection_that_is_cut_every_time_is_given_up_after_the_last_attempt() {
+    let (url, _, requests) = dropping(vec![b""; 3]).await;
+    let client = client().expect("client");
+
+    let error = send("anthropic", QUICK, || client.post(&url).body("{}"))
+        .await
+        .expect_err("cut every time");
+
+    assert_eq!(error.failure, Failure::Unreachable);
+    assert!(error.detail.ends_with("after 3 attempts"), "{error:?}");
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_request_whose_time_is_up_is_not_sent_again() {
+    let headers_only = b"HTTP/1.1 200 OK\r\ncontent-length: 40\r\n\r\n";
+    for said in [&b""[..], headers_only] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let url = format!("http://{}/", listener.local_addr().expect("address"));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::clone(&requests);
+        tokio::spawn(async move {
+            let mut open = Vec::new();
+            loop {
+                let (mut stream, _) = listener.accept().await.expect("accepted");
+                asked.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.read(&mut [0; 4096]).await;
+                let _ = stream.write_all(said).await;
+                open.push(stream);
+            }
+        });
+        let client = client().expect("client");
+
+        let error = send("anthropic", QUICK, || {
+            client
+                .post(&url)
+                .body("{}")
+                .timeout(Duration::from_millis(200))
+        })
+        .await
+        .expect_err("no whole answer in time");
+
+        assert_eq!(error.failure, Failure::Unreachable);
+        assert_eq!(requests.load(Ordering::SeqCst), 1, "{error:?}");
+    }
+}
+
+#[test]
+fn a_connection_the_system_timed_out_is_told_from_a_request_whose_time_is_up() {
+    assert!(system_gave_up(&io::Error::from(io::ErrorKind::TimedOut)));
+    assert!(!system_gave_up(&io::Error::from(io::ErrorKind::BrokenPipe)));
+}
+
+#[tokio::test]
+async fn a_cut_http2_connection_is_replaced_too() {
+    const SETTINGS: &[u8] = &[0, 0, 0, 4, 0, 0, 0, 0, 0];
+    const STATUS_200: &[u8] = &[0, 0, 1, 1, 4, 0, 0, 0, 1, 0x88];
+    const BODY: &[u8] = &[0, 0, 2, 0, 1, 0, 0, 0, 1, b'{', b'}'];
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bound");
+    let url = format!("http://{}/", listener.local_addr().expect("address"));
+    tokio::spawn(async move {
+        let (mut cut, _) = listener.accept().await.expect("accepted");
+        let _ = cut.write_all(SETTINGS).await;
+        let _ = cut.read(&mut [0; 4096]).await;
+        drop(cut);
+        let (mut stream, _) = listener.accept().await.expect("accepted again");
+        let mut read = Vec::new();
+        while !read.ends_with(b"question") {
+            let mut part = [0; 4096];
+            let count = stream.read(&mut part).await.expect("readable");
+            assert!(count > 0, "the client hung up");
+            read.extend_from_slice(&part[..count]);
+        }
+        let _ = stream
+            .write_all(&[SETTINGS, STATUS_200, BODY].concat())
+            .await;
+        let _ = stream.read(&mut [0; 4096]).await;
+    });
+    let client = dotori_http::client()
+        .http2_prior_knowledge()
+        .build()
+        .expect("client");
+
+    let answer = send("anthropic", QUICK, || client.post(&url).body("question")).await;
+
+    assert_eq!(answer.expect("a whole answer"), "{}");
 }

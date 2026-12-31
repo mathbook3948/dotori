@@ -160,6 +160,7 @@ const USAGE: &str = "usage: dotori [--version | join [<address>] | serve | updat
        dotori memory [list [n] | show <id> | search <words> | status]";
 
 fn main() -> ExitCode {
+    dotori_native::hear_signals();
     if let Some(answer) = dotori_connectors::askpass::answer() {
         return match answer {
             Ok(answer) => {

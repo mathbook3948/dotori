@@ -297,7 +297,7 @@ fn run_reply(
                 return call_model(state, topic);
             }
             ts.phase = Phase::Idle;
-            let origin = origin(&ts.conversation[..answered]);
+            let origin = Origin::of(&ts.conversation[..answered]);
             let mut effects = vec![Effect::Failed {
                 topic: topic.clone(),
                 failure: error.failure,
@@ -445,7 +445,7 @@ fn on_resumed(state: &mut AgentState, owed: Vec<Option<String>>) -> Vec<Effect> 
             failure,
             detail: detail.clone(),
         });
-        let origin = origin(&ts.conversation);
+        let origin = Origin::of(&ts.conversation);
         effects.push(Effect::Failed {
             topic,
             failure,
@@ -824,7 +824,7 @@ fn run_actions(
     answered: usize,
     beside: Beside,
 ) -> (Vec<Effect>, HashMap<ToolRunId, ToolCallId>, Vec<Action>) {
-    let origin = origin(&state.topic_mut(topic).conversation[..answered]);
+    let origin = Origin::of(&state.topic_mut(topic).conversation[..answered]);
     let mut effects = Vec::new();
     let mut waiting = HashMap::new();
     let mut held = Vec::new();
@@ -939,23 +939,6 @@ fn say(state: &mut AgentState, topic: &Option<String>, words: Words, effects: &m
                 privately,
             })),
     }
-}
-
-fn origin(seen: &[Entry]) -> Option<Origin> {
-    for entry in seen.iter().rev() {
-        match entry {
-            Entry::Heard { message, .. } => {
-                return Some(Origin {
-                    address: message.address.clone(),
-                    owner: message.sender.name.clone(),
-                    audience: message.audience.clone(),
-                });
-            }
-            Entry::SubSessionReturned { .. } => return None,
-            _ => {}
-        }
-    }
-    None
 }
 
 fn call_and_gather(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
