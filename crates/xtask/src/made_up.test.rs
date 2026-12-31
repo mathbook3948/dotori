@@ -21,6 +21,11 @@ fn made_up_values_pass() {
         "desktop-example",
         "desktop-outline",
         "uses: actions/checkout@v7.0.1",
+        "git@github.com:owner/repo.git",
+        "icon@2x.png",
+        "example-macbook-pro",
+        "MacBook Pro",
+        "https://example.slack.com",
         "@media (width > 1px)",
         "\"@types/node\": \"1.2.3\"",
     ] {
@@ -44,10 +49,13 @@ fn an_email_address_someone_could_own_is_reported() {
 fn a_slack_workspace_someone_could_own_is_reported() {
     let slack = SLACK;
 
-    assert_eq!(
-        whys(&format!("https://corp{slack}#c3")),
-        ["a Slack workspace whose name does not start with example"]
-    );
+    for workspace in ["corp", "examples-corp"] {
+        assert_eq!(
+            whys(&format!("https://{workspace}{slack}#c3")),
+            ["a Slack workspace whose name does not start with example-"],
+            "{workspace}"
+        );
+    }
 }
 
 #[test]
@@ -58,6 +66,19 @@ fn a_pc_name_windows_gave_out_is_reported() {
         whys(&format!("pc=\"DESKTOP-{tail}\"")),
         ["a PC name in the form Windows gives out"]
     );
+}
+
+#[test]
+fn a_mac_name_with_an_owner_is_reported() {
+    let mac = MAC_NAME;
+
+    for owner in ["Mina", "민아의", "minas"] {
+        assert_eq!(
+            whys(&format!("pc=\"{owner}{mac}-Pro\"")),
+            ["a Mac name that does not start with example"],
+            "{owner}"
+        );
+    }
 }
 
 #[test]
