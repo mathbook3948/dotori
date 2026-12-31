@@ -41,8 +41,6 @@ pub(crate) const KEPT_IN_KEYCHAIN: i64 = 2;
 
 const WITHOUT_KEYCHAIN: &str = "DOTORI_TEST_WITHOUT_KEYCHAIN";
 
-const KEYCHAIN_SERVICE: &str = "dotori";
-
 const NONCE_BYTES: usize = 24;
 
 const LOCK_WAIT: Duration = Duration::from_secs(10);
@@ -227,11 +225,12 @@ pub(crate) fn forget_keychain(account: &str) {
 #[cfg(not(test))]
 mod os {
     use super::Found;
-    use super::KEYCHAIN_SERVICE;
     use super::Key;
 
+    const SERVICE: &str = "dotori";
+
     pub(super) fn read(account: &str) -> Found {
-        let entry = match keyring::Entry::new(KEYCHAIN_SERVICE, account) {
+        let entry = match keyring::Entry::new(SERVICE, account) {
             Ok(entry) => entry,
             Err(error) => {
                 return Found::Unreadable(format!("the keychain cannot be used: {error}"));
@@ -250,14 +249,14 @@ mod os {
     }
 
     pub(super) fn write(account: &str, key: &Key) -> bool {
-        let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) else {
+        let Ok(entry) = keyring::Entry::new(SERVICE, account) else {
             return false;
         };
         entry.set_secret(key).is_ok() && entry.get_secret().is_ok_and(|kept| kept == key)
     }
 
     pub(super) fn forget(account: &str) {
-        if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) {
+        if let Ok(entry) = keyring::Entry::new(SERVICE, account) {
             let _ = entry.delete_credential();
         }
     }
