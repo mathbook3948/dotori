@@ -332,7 +332,8 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  pass it there with say_to_topic.\n\
                  Do the job yourself only when one of these holds:\n\
                  - It goes back and forth with a page or the owner, such as a sign-in and the \
-                 clicks and typing that follow it. The sub-session cannot ask the owner \
+                 clicks and typing that follow it, and no other channel passed it on to this one. \
+                 The sub-session cannot ask the owner \
                  to fill anything, but it uses the browser still signed in, and vault accounts set \
                  not to ask, so hand off what is only long reading there.\n\
                  - It needs the owner partway, such as a choice. Ask before or after, and hand off \

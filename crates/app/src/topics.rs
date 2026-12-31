@@ -738,11 +738,13 @@ fn told(topics: &[TopicMeta], here: Option<&str>) -> Option<String> {
          will do it next turn. If it cannot be passed on, say that it was not and what the owner \
          can do about it.\n\
          - What you can answer right away without doing any work, answer here.\n\
-         - A request that another channel passed here and a routine's task are yours to do here. \
-         Do not pass them on.\n\
+         - A request that another channel passed here and a routine's task stay in this \
+         conversation. Do not pass them on to another channel. Handing the work to a sub-session \
+         is not passing it on.\n\
          - In a room that others can read, you cannot pass a job on. Do it there as usual, and do \
          not name the owner's channels.\n\
-         - When the owner says which channel a kind of work goes to, keep that with \
+         - When the owner says which channel a kind of work goes to, or how such work is to be \
+         done, such as by a sub-session, no other channel hears it. Keep it with \
          edit_instructions without `topic`, so it holds in every channel.{for_here}",
         names.join(", ")
     ))

@@ -1,5 +1,5 @@
-//! What the model is told about each answer another topic gave to a job passed on to it: whether
-//! the owner has read it. The default conversation shows these answers itself, on every PC and
+//! What the model is told about what comes from another topic. A job passed on here comes with how
+//! to run it. An answer to a job passed on there comes with whether the owner has read it. The default conversation shows these answers itself, on every PC and
 //! phone, so telling them again there makes the owner read them twice. Nothing else shows them,
 //! neither a messenger the owner asked from nor another topic, so there the model has to.
 
@@ -17,9 +17,17 @@ use dotori_core::llm::Attached;
 use dotori_core::message::Role;
 use serde_json::Value;
 
+use crate::answer_place::is_request;
 use crate::greeting::GREETING;
 use crate::topics;
 use crate::topics::TopicPlace;
+
+const RUN_IT: &str = "Another channel passed this job to this one to run. When delegate is \
+                      offered and the job takes more than a few calls, hand it off with delegate \
+                      before you start on it, also when the words above say how to do it as if \
+                      you would. Work on a page is no reason to keep it, since a sub-session uses \
+                      the same signed-in browser. Do here only what needs the owner or a tool a \
+                      sub-session does not have.";
 
 const NOT_READ: &str = "The owner has not read this answer. Tell them here what it says.";
 
@@ -44,8 +52,8 @@ struct Passed {
     answered: bool,
 }
 
-/// A note for each answer in `conversation`, which belongs to `topic`. It depends only on what
-/// came before the answer, so it stays the same on every request.
+/// A note for each request and answer in `conversation`, which belongs to `topic`. It depends only
+/// on what came before, so it stays the same on every request.
 pub(crate) fn notes(topic: Option<&str>, conversation: &[Entry]) -> Vec<Attached> {
     let mut calls: HashMap<&str, Asked> = HashMap::new();
     let mut passed: HashMap<String, Passed> = HashMap::new();
@@ -77,6 +85,13 @@ pub(crate) fn notes(topic: Option<&str>, conversation: &[Entry]) -> Vec<Attached
                     }
                     jobs.asked.insert(asked);
                 }
+            }
+            Entry::Heard { message, .. } if is_request(&message.address) => {
+                notes.push(Attached {
+                    message: MessageRef::of(message),
+                    text: String::from(RUN_IT),
+                    kind: Added::Next,
+                });
             }
             Entry::Heard { message, .. } if message.address.is_answer() => {
                 let from = TopicPlace::parse(message.address.place.as_str())

@@ -213,8 +213,17 @@ fn an_answer_that_came_back_to_a_topic_is_not_read_yet() {
 }
 
 #[test]
-fn a_job_another_topic_passed_here_gets_no_note() {
-    let conversation = [heard(1, "topic", "req:trips:default:1", "r1")];
-
-    assert!(notes(None, &conversation).is_empty());
+fn a_job_another_topic_passed_here_says_how_to_run_it() {
+    for (topic, place) in [
+        (Some("trips"), "req:default:trips:1"),
+        (None, "req:trips:default:1"),
+    ] {
+        let mut conversation = vec![
+            heard(0, "app", "main", "m1"),
+            heard(1, "topic", place, "r1"),
+        ];
+        assert_eq!(told(topic, &conversation), [RUN_IT]);
+        conversation.push(heard(0, "app", "main", "m2"));
+        assert_eq!(told(topic, &conversation), [RUN_IT]);
+    }
 }
