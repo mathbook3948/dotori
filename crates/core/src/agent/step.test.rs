@@ -2210,6 +2210,24 @@ fn a_turn_with_a_job_of_a_shared_room_stays_of_that_room_when_another_job_or_wor
 }
 
 #[test]
+fn a_turn_with_jobs_of_two_shared_rooms_is_of_the_one_that_returned_last() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1", "book a table");
+    let first = hand_out(&mut h, "table");
+    h.effects.clear();
+    h.owner_says_on_slack("C2", "book a trip");
+    let second = hand_out(&mut h, "trip");
+    h.sub_session_finishes(second);
+    h.model_answers(vec![use_tool("t1")]);
+    h.sub_session_finishes(first);
+    h.tool_returns(Ok(String::from("read")));
+    h.effects.clear();
+    h.model_answers(vec![use_tool("t2")]);
+
+    assert_eq!(rooms_of_calls(&h), [Some(("C1", false))]);
+}
+
+#[test]
 fn a_tool_call_for_a_message_heard_just_before_another_job_returned_carries_its_room() {
     let mut h = Harness::new();
     h.owner_says("book a table");
