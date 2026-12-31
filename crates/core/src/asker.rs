@@ -1,30 +1,56 @@
 //! Which message the assistant is at work for, so its calls count as asked in that room.
 
+use std::collections::HashMap;
+
 use crate::agent::turn_start;
 use crate::conversation::Action;
 use crate::conversation::Entry;
+use crate::message::Audience;
 use crate::message::Message;
 use crate::tool::Origin;
 
 /// Where in `seen`, what the model has read, the message its next actions follow is. In a turn
-/// that began with a sub-session's result and heard no one since, that is the message the job was
-/// handed out for. `None` when `seen` does not hold that message.
+/// that a sub-session's result came into, that is the message the job was handed out for, unless
+/// the owner spoke in the turn. When results came in after that, or several did, one asked for
+/// where others can read wins, so nothing private is taken for asked in a room of the owner's
+/// alone. `None` when `seen` does not hold the message of one of them.
 pub fn asked_at(seen: &[Entry]) -> Option<usize> {
-    let mut seen = seen;
-    loop {
-        let start = turn_start(seen);
-        let turn = &seen[start..];
-        if let Some(heard) = turn.iter().rposition(is_heard) {
-            return Some(start + heard);
-        }
-        let Some(returned) = turn
-            .iter()
-            .rposition(|entry| matches!(entry, Entry::SubSessionReturned { .. }))
-        else {
-            return seen.iter().rposition(is_heard);
-        };
-        seen = read_before_handing_out(seen, start + returned)?;
+    settled(seen, &mut HashMap::new())
+}
+
+fn settled(seen: &[Entry], known: &mut HashMap<usize, Option<usize>>) -> Option<usize> {
+    if let Some(at) = known.get(&seen.len()) {
+        return *at;
     }
+    let at = narrowest(seen, known);
+    known.insert(seen.len(), at);
+    at
+}
+
+fn narrowest(seen: &[Entry], known: &mut HashMap<usize, Option<usize>>) -> Option<usize> {
+    let start = turn_start(seen);
+    let heard = seen[start..]
+        .iter()
+        .rposition(is_heard)
+        .map(|at| start + at);
+    let since = heard.map_or(start, |at| at + 1);
+    let mut asked = Vec::new();
+    for (at, entry) in seen.iter().enumerate().skip(since) {
+        if matches!(entry, Entry::SubSessionReturned { .. }) {
+            asked.push(settled(read_before_handing_out(seen, at)?, known)?);
+        }
+    }
+    asked.extend(heard);
+    asked
+        .iter()
+        .rfind(|at| !owner_alone(&seen[**at]))
+        .or(asked.last())
+        .copied()
+        .or_else(|| seen.iter().rposition(is_heard))
+}
+
+fn owner_alone(entry: &Entry) -> bool {
+    matches!(entry, Entry::Heard { message, .. } if message.audience == Some(Audience::Owner))
 }
 
 fn is_heard(entry: &Entry) -> bool {
