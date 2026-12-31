@@ -22,15 +22,14 @@ use crate::window::icons::REPLY_ICON;
 use crate::window::line::line;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::MENU_ROW;
+use crate::window::tokens::MENU_WIDTH;
+use crate::window::tokens::MESSAGE_RADIUS;
+use crate::window::tokens::SMALL_BUTTON_ICON;
 use crate::words::words;
 
-/// The height of a row of a line's menu.
-pub(super) const MENU_ROW: f32 = 32.;
 /// How far the rows of a line's menu sit in from its edge.
 pub(super) const MENU_EDGE: f32 = 4.;
-/// How wide a line's menu is.
-pub(super) const MENU_WIDTH: f32 = 160.;
-const ICON: f32 = 14.;
 
 /// What answering line `line` quotes: anything said in the conversation, here or in another
 /// channel, never a card or a tool line. A message of files alone is quoted by their names.
@@ -114,7 +113,7 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         )
 }
 
-/// The line a sent message answers, shown above the message.
+/// The line a sent message answers, shown above the message with the same corners.
 pub(super) fn quoted(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -130,7 +129,7 @@ pub(super) fn quoted(
         .gap_2()
         .px_3()
         .py_1p5()
-        .rounded_xl()
+        .rounded(px(MESSAGE_RADIUS))
         .bg(theme.bubble)
         .cursor_pointer()
         .child(
@@ -138,7 +137,7 @@ pub(super) fn quoted(
                 .path(REPLY_ICON)
                 .flex_none()
                 .mt(px(1.))
-                .size(px(ICON))
+                .size(px(SMALL_BUTTON_ICON))
                 .text_color(theme.muted),
         )
         .child(said(theme, quote))
@@ -165,7 +164,7 @@ pub(super) fn answering(
             svg()
                 .path(REPLY_ICON)
                 .flex_none()
-                .size(px(ICON))
+                .size(px(SMALL_BUTTON_ICON))
                 .text_color(theme.muted),
         )
         .child(said(theme, quote))
@@ -210,7 +209,7 @@ pub(super) fn menu_row(
             svg()
                 .path(icon)
                 .flex_none()
-                .size(px(ICON))
+                .size(px(SMALL_BUTTON_ICON))
                 .text_color(theme.muted),
         )
         .child(div().flex_1().min_w_0().child(line(name)))

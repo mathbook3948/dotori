@@ -1,6 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore } from "react";
 import { Image, Pressable, Text, View } from "react-native";
+import type { Glyph } from "../page/glyphs";
+import { Icon } from "../page/Icon";
 import { isImage, kindOf } from "../attach/names";
 import type { SentFile, Speaker } from "../link/link";
 import { sent } from "../sent";
@@ -244,7 +245,7 @@ function SentFileCard({
           });
         }}
       >
-        <Ionicons
+        <Icon
           name={image ? "image-outline" : "document-outline"}
           size={ICON}
           color={palettes[scheme].muted}
@@ -288,7 +289,7 @@ function HandButton({
 }: {
   readonly testID: string;
   readonly label: string;
-  readonly icon: keyof typeof Ionicons.glyphMap;
+  readonly icon: Glyph;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onPress: () => void;
@@ -301,7 +302,7 @@ function HandButton({
       style={styles.sentHand}
       onPress={onPress}
     >
-      <Ionicons name={icon} size={ICON} color={palettes[scheme].muted} />
+      <Icon name={icon} size={ICON} color={palettes[scheme].muted} />
     </Pressable>
   );
 }

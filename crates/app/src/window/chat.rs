@@ -99,7 +99,6 @@ use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
 use crate::window::motion::now;
 use crate::window::parts::Copied;
-use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::parts::thinking;
@@ -112,9 +111,14 @@ use crate::window::side;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
+use crate::window::tokens::EDGE;
 use crate::window::tokens::GROUP_RADIUS;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
+use crate::window::tokens::SEND_SIDE;
+use crate::window::tokens::SMALL_BUTTON_SIDE;
+use crate::window::tokens::TURN_SPACE;
 use crate::window::wheel::Track;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::Wheels;
@@ -133,13 +137,10 @@ use topic_instructions::Instructing;
 use topic_menu::TopicMenu;
 
 const BOTTOM_SLACK: f32 = 8.;
-const TURN_SPACE: f32 = 36.;
 const CHAT_KEYS: &str = "Chat";
 const ROW_ICON: f32 = 14.;
 const META_GAP: f32 = 6.;
 const META_TOP: f32 = TURN_SPACE - SMALL_BUTTON_SIDE - META_GAP;
-const SEND_SIDE: f32 = 34.;
-pub(super) const EDGE: f32 = 20.;
 const BOTTOM_GAP: f32 = 4.;
 const WORKING_ROW: f32 = 40.;
 const HEAD_TOP: f32 = 8.;
@@ -907,7 +908,7 @@ impl Render for WorkingView {
                 div()
                     .px_4()
                     .py_2()
-                    .rounded_2xl()
+                    .rounded(px(MESSAGE_RADIUS))
                     .raised(&theme)
                     .child(thinking(theme.muted, "working-dots")),
             )

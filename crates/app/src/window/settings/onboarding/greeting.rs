@@ -26,6 +26,7 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::FEATURE;
 use crate::window::tokens::GREET_TEXT;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::window::tokens::SETTINGS;
 use crate::words::words;
 
@@ -79,7 +80,7 @@ impl SettingsView {
                             div()
                                 .px_3p5()
                                 .py_2()
-                                .rounded_2xl()
+                                .rounded(px(MESSAGE_RADIUS))
                                 .bg(theme.bubble)
                                 .child(prose(ask.trim_matches('"'))),
                         )
@@ -95,7 +96,7 @@ impl SettingsView {
                 .left_0()
                 .px_3p5()
                 .py_2()
-                .rounded_2xl()
+                .rounded(px(MESSAGE_RADIUS))
                 .bg(theme.canvas)
                 .child(dots)
                 .with_animation(
@@ -143,7 +144,7 @@ impl SettingsView {
                                     div()
                                         .px_3p5()
                                         .py_2()
-                                        .rounded_2xl()
+                                        .rounded(px(MESSAGE_RADIUS))
                                         .bg(theme.canvas)
                                         .child(prose(reply)),
                                 )),

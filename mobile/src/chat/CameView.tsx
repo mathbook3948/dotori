@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
 import { ScrollView, Text, View } from "react-native";
+import { Icon } from "../page/Icon";
 import type { Came, Note, Output } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { keptTogether } from "./keep";
@@ -99,9 +99,10 @@ function NoteView({
   if (note.tone === "danger") {
     return (
       <View testID="came-note" style={styles.cameFailed}>
-        <Ionicons
+        <Icon
           name="alert-circle-outline"
           size={ICON_SMALL}
+          wideSize={ICON_SMALL}
           color={palettes[scheme].danger}
         />
         <Text style={styles.failedLineText}>{note.text}</Text>

@@ -81,6 +81,7 @@ valid:
   - 'import Animated, { css, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";'
   - 'import { GestureDetector, useCompetingGestures, useLongPressGesture, usePanGesture } from "react-native-gesture-handler";'
   - 'import { usePinchGesture, useTapGesture } from "react-native-gesture-handler";'
+  - 'import { MouseButton } from "react-native-gesture-handler";'
   - 'import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";'
 invalid:
   - 'import { useAnimatedReaction } from "react-native-reanimated";'

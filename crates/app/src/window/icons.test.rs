@@ -53,3 +53,65 @@ fn every_connector_offered_ready_made_has_its_own_mark() {
     assert_eq!(marks.len(), crate::words::connectors::PRESETS.len());
     assert!(!marks.contains(PLUG_ICON));
 }
+
+const SHARED_WITH_THE_PAGE: [&str; 24] = [
+    ARROW_DOWN_ICON,
+    BACK_ICON,
+    BUBBLE_ICON,
+    CHECK_ICON,
+    CHEVRON_ICON,
+    CHEVRON_RIGHT_ICON,
+    CHEVRON_UP_ICON,
+    CLOCK_ICON,
+    CLOSE_ICON,
+    COPY_ICON,
+    DOTS_ICON,
+    ERROR_ICON,
+    FILE_ICON,
+    LOCK_ICON,
+    MENU_ICON,
+    NOTEBOOK_ICON,
+    PENCIL_ICON,
+    PLUS_ICON,
+    REPLY_ICON,
+    SEARCH_ICON,
+    SETTINGS_ICON,
+    SKILL_ICON,
+    STOP_ICON,
+    TRASH_ICON,
+];
+
+fn page_module() -> String {
+    let icons: String = SHARED_WITH_THE_PAGE
+        .into_iter()
+        .map(|path| {
+            let name = path.trim_start_matches("icons/").trim_end_matches(".svg");
+            let key = if name.contains('-') {
+                format!("\"{name}\"")
+            } else {
+                name.to_owned()
+            };
+            let svg = Assets.load(path).unwrap().unwrap();
+            let svg = std::str::from_utf8(&svg)
+                .unwrap()
+                .replace("\"black\"", "\"currentColor\"");
+            format!("  {key}: '{svg}',\n")
+        })
+        .collect();
+    format!("export const icons = {{\n{icons}}} as const;\n")
+}
+
+#[test]
+fn a_wide_page_in_a_browser_draws_the_same_icons() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/src/icons.gen.ts");
+    let fresh = page_module();
+    if std::env::var_os("DOTORI_WRITE_PAGE_ICONS").is_some() {
+        std::fs::write(&path, &fresh).expect("the page's icon file is written");
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        kept == fresh,
+        "mobile/src/icons.gen.ts is stale: run this test with DOTORI_WRITE_PAGE_ICONS=1"
+    );
+}

@@ -29,6 +29,7 @@ use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::words::words;
 
 use super::super::ChatView;
@@ -168,7 +169,7 @@ impl ChatView {
                     .gap_1p5()
                     .px_3p5()
                     .py_2()
-                    .rounded_xl()
+                    .rounded(px(MESSAGE_RADIUS))
                     .card(theme)
                     .child(written(text, Writer::Dotori, theme, pen)),
             )

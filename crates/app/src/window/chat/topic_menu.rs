@@ -50,6 +50,9 @@ use crate::window::removal::Asks;
 use crate::window::reply;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
+use crate::window::tokens::CHANNEL_BUTTON;
+use crate::window::tokens::CHANNEL_ICON;
+use crate::window::tokens::CHANNEL_ROW;
 use crate::words::words;
 
 use super::ChatView;
@@ -58,12 +61,9 @@ use super::LinkState;
 
 pub(super) const PAD: f32 = 8.;
 const ROW_GAP: f32 = 6.;
-pub(super) const ROW_HEIGHT: f32 = 34.;
 pub(super) const ROWS_GAP: f32 = 2.;
-const SMALL_ICON: f32 = 13.;
 const RIGHT_MARK: f32 = 12.;
-const ACTION_BUTTON: f32 = 22.;
-pub(super) const ADD_RIGHT_PAD: f32 = PAD - (ACTION_BUTTON - RIGHT_MARK) / 2.;
+pub(super) const ADD_RIGHT_PAD: f32 = PAD - (CHANNEL_BUTTON - RIGHT_MARK) / 2.;
 pub(super) const MD: f32 = 8.;
 const MENU_GAP: f32 = 4.;
 
@@ -354,7 +354,7 @@ impl ChatView {
             .id("topic-add")
             .debug_selector(|| String::from("topic-add"))
             .flex_none()
-            .size(px(ACTION_BUTTON))
+            .size(px(CHANNEL_BUTTON))
             .rounded(px(6.))
             .flex()
             .items_center()
@@ -365,7 +365,7 @@ impl ChatView {
             .child(
                 svg()
                     .path(PLUS_ICON)
-                    .size(px(SMALL_ICON))
+                    .size(px(CHANNEL_ICON))
                     .text_color(theme.muted),
             )
             .in_tab_order(theme)
@@ -390,7 +390,7 @@ impl ChatView {
                 svg()
                     .path(BUBBLE_ICON)
                     .flex_none()
-                    .size(px(SMALL_ICON))
+                    .size(px(CHANNEL_ICON))
                     .text_color(theme.muted),
             )
             .child(
@@ -410,7 +410,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(ROW_GAP))
-            .h(px(ROW_HEIGHT))
+            .h(px(CHANNEL_ROW))
             .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
@@ -515,7 +515,7 @@ impl ChatView {
             .id(ElementId::from(SharedString::from(selector.clone())))
             .debug_selector(move || selector.clone())
             .flex_none()
-            .size(px(ACTION_BUTTON))
+            .size(px(CHANNEL_BUTTON))
             .flex()
             .items_center()
             .justify_center()
@@ -535,7 +535,7 @@ impl ChatView {
             .child(
                 svg()
                     .path(DOTS_ICON)
-                    .size(px(SMALL_ICON))
+                    .size(px(CHANNEL_ICON))
                     .text_color(theme.muted),
             )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -567,7 +567,7 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(ROW_GAP))
-            .h(px(ROW_HEIGHT))
+            .h(px(CHANNEL_ROW))
             .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
@@ -605,7 +605,7 @@ fn row_mark(
     let slot = || {
         let mut wrap = div()
             .flex_none()
-            .w(px(ACTION_BUTTON))
+            .w(px(CHANNEL_BUTTON))
             .flex()
             .items_center()
             .justify_center();
@@ -619,7 +619,7 @@ fn row_mark(
             slot().child(
                 svg()
                     .path(CHECK_ICON)
-                    .size(px(SMALL_ICON))
+                    .size(px(CHANNEL_ICON))
                     .text_color(theme.primary),
             ),
         )

@@ -224,9 +224,14 @@ pub(crate) enum Web {
 
 impl PcStore {
     pub(crate) fn new(home: &Home) -> Self {
+        Self::at(home, keychain::usable())
+    }
+
+    /// The store of `home`, whose key goes into the keychain only when `keychain` says so.
+    pub(crate) fn at(home: &Home, keychain: bool) -> Self {
         Self {
             path: home.pc(),
-            keychain: keychain::usable(),
+            keychain,
             key_file: home.pc_key(),
             lock_file: home.pc_lock(),
         }

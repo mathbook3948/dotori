@@ -1,5 +1,5 @@
+import { Icon } from "../page/Icon";
 import { keptTogether } from "./keep";
-import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Line, Quote } from "../link/link";
@@ -85,7 +85,7 @@ export function QuoteText({
   const by = quote.by === "owner" ? words.me : look.name;
   return (
     <>
-      <Ionicons
+      <Icon
         name="arrow-undo-outline"
         size={ICON}
         color={palettes[scheme].muted}

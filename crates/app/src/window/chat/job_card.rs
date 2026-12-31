@@ -36,13 +36,13 @@ use crate::window::icons::STOP_ICON;
 use crate::window::icons::agent_icon;
 use crate::window::line::line;
 use crate::window::parts::Card;
-use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::card;
 use crate::window::parts::icon_button;
 use crate::window::parts::prose_in;
 use crate::window::parts::titled;
 use crate::window::select::Pen;
 use crate::window::theme::Theme;
+use crate::window::tokens::ICON_BUTTON_SIDE;
 use crate::words::words;
 
 const TICK: Duration = Duration::from_secs(1);

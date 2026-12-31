@@ -7,6 +7,10 @@
 //! Where there is no keychain, such as a Linux machine without a desktop session, it lives in a
 //! file next to the vault that only the owner can read.
 //!
+//! The vault also keeps its key sealed with the key of this PC's store, when the keychain keeps
+//! both. The daemon needs that one first anyway, so opening the vault asks the owner for no
+//! second keychain item. The vault's own item stays, and opens the vault when the store is gone.
+//!
 //! A sealed check value made with the key marks which key the vault belongs to. A process only
 //! makes a key while it holds `vault.lock` and the vault has no check value, so two processes
 //! never seal with two keys, and a key that does not open the check value is never used.
@@ -54,6 +58,7 @@ CREATE TABLE IF NOT EXISTS meta (\
 
 const UPGRADES: &[versioned::Upgrade<'static>] = &[];
 const CHECK: &str = "key";
+const UNDER_PC: &str = "key under pc";
 const VAULT_ID: &str = "vault_id";
 const KEY_PLACE: &str = "key_place";
 const ROOM: &str = "WHERE (SELECT COUNT(*) FROM secrets WHERE sealed IS NOT NULL) < ?4 \
@@ -103,6 +108,7 @@ pub(crate) struct Vault {
     keychain: bool,
     key_file: PathBuf,
     lock_file: PathBuf,
+    pc: PcStore,
     held: Mutex<Option<versioned::Scrubbing>>,
     key: Mutex<Option<Secret<Key>>>,
 }
@@ -132,6 +138,7 @@ impl Vault {
             keychain,
             key_file: home.vault_key(),
             lock_file: home.vault_lock(),
+            pc: PcStore::at(home, keychain),
             held: Mutex::new(None),
             key: Mutex::new(None),
         }

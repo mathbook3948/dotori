@@ -53,7 +53,7 @@ const PLATFORM_WORDS: [&str; 8] = [
     "unix",
 ];
 const BUILD_SCRIPT_CONDITION: &str = "CARGO_CFG_";
-const READ_BY_RUST: &str = "mobile/src/character.gen.ts";
+const READ_BY_RUST: [&str; 2] = ["mobile/src/character.gen.ts", "mobile/src/icons.gen.ts"];
 const NOT_READ_BY_RUST: [&str; 3] = ["docs/", ".agents/", "mobile/"];
 const GUARD_ONLY_DIRS: [&str; 4] = [".github/", "guards/", "guard-tests/", ".githooks/"];
 const GUARD_ONLY_FILES: [&str; 1] = ["sgconfig.yml"];
@@ -498,7 +498,7 @@ pub fn scope(
             mac_bundle = true;
             seeds.insert("dotori".to_owned());
             seeds.extend(embedded_in(path, sources, graph));
-        } else if path == READ_BY_RUST {
+        } else if READ_BY_RUST.contains(&path) {
             rust = true;
             systems = Systems::EVERY;
             seeds.insert("dotori".to_owned());

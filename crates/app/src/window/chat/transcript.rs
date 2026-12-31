@@ -38,8 +38,6 @@ use crate::window::hug::hug;
 use crate::window::motion::HOVER;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::parts::SMALL_BUTTON_ICON;
-use crate::window::parts::SMALL_BUTTON_SIDE;
 use crate::window::parts::copy_button;
 use crate::window::parts::lock;
 use crate::window::parts::outcome;
@@ -52,7 +50,10 @@ use crate::window::rich::typed;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::window::tokens::QUOTE_LEAST;
+use crate::window::tokens::SMALL_BUTTON_ICON;
+use crate::window::tokens::SMALL_BUTTON_SIDE;
 use crate::window::topped::Widest;
 use crate::window::topped::topped;
 use crate::worded::outcome::came;
@@ -76,7 +77,7 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
     div()
         .px_3p5()
         .py_2()
-        .rounded_2xl()
+        .rounded(px(MESSAGE_RADIUS))
         .bg(theme.owner)
         .text_color(theme.on_owner)
         .child(written(text, Writer::Person, theme, pen))
@@ -489,7 +490,7 @@ impl ChatView {
                             div()
                                 .px(px(REPLY_PAD))
                                 .py_2p5()
-                                .rounded_2xl()
+                                .rounded(px(MESSAGE_RADIUS))
                                 .raised(theme)
                                 .child(written(text, Writer::Dotori, theme, &pen)),
                         ))

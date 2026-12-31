@@ -1,6 +1,6 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import type { Job, JobNow } from "../link/link";
 import { Sheet, SheetHead } from "../page/Sheet";
@@ -74,7 +74,7 @@ export function JobSheet({
               onPress={stop}
               style={styles.iconButton}
             >
-              <Ionicons
+              <Icon
                 name="stop-circle-outline"
                 size={ICON}
                 color={palette.muted}
@@ -90,7 +90,7 @@ export function JobSheet({
             onPress={() => sheet.leave(id, close)}
             style={styles.iconButton}
           >
-            <Ionicons name="close" size={ICON} color={palette.muted} />
+            <Icon name="close" size={ICON} color={palette.muted} />
           </Pressable>
         </View>
       </SheetHead>
