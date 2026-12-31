@@ -4,15 +4,33 @@ on:
     branches: [claude/project-thread-fsfsf8]
 permissions:
   contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: "false"
 jobs:
   probe:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: .github/keychain-probe/run.sh
+          fetch-depth: 0
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        with:
+          version: 2026.12.10
+          cache_save: false
+          install_args: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: false
+      - shell: bash
+        run: |
+          mkdir -p .github/keychain-probe/built
+          cargo build -p dotori --locked && cp target/debug/dotori .github/keychain-probe/built/new
+          git checkout origin/main -- crates && touch crates/app/src/main.rs
+          cargo build -p dotori --locked && cp target/debug/dotori .github/keychain-probe/built/old
+          git checkout HEAD -- crates
+      - run: .github/keychain-probe/run.sh DOTORI_MODEL_API_KEY
         shell: bash
       - if: always()
         uses: actions/upload-artifact@v4

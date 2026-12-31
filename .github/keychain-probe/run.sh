@@ -1,36 +1,41 @@
 #!/usr/bin/env bash
 set -uo pipefail
 cd "$(dirname "$0")"
-mkdir -p shots built
-for n in 1 2 3; do
-  PROBE_BUILD=$n cargo build -q && cp target/debug/keychain-probe built/p$n && codesign -dv built/p$n 2>&1 | grep -i -e cdhash -e flags -e Signature
-  touch src/main.rs
-done
-codesign -d -vvv built/p1 2>&1 | grep CDHash; codesign -d -vvv built/p2 2>&1 | grep CDHash; codesign -d -vvv built/p3 2>&1 | grep CDHash
+mkdir -p shots
 security create-keychain -p probe probe.keychain
 security unlock-keychain -p probe probe.keychain
 security set-keychain-settings probe.keychain
 security list-keychains -d user -s probe.keychain
 security default-keychain -d user -s probe.keychain
-sw_vers
+export DOTORI_HOME="$PWD/home" DOTORI_TEST_WITHOUT_TRAY=1 DOTORI_PEER_PORT=48123
+export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1
+new_build() { cp "built/$1" running; codesign --force --sign - --identifier "probe-$2" running 2>/dev/null; }
 ask() {
-  local label=$1 button=$2; shift 2
-  "$@" > out.txt 2>&1 &
-  local pid=$! asked=0 tries=0
-  while kill -0 $pid 2>/dev/null; do
+  local label=$1 button=$2 asked=0 mcp=0
+  ./running > out.txt 2>&1 &
+  local pid=$!
+  for _ in $(seq 1 45); do
     said="$(osascript answer.applescript probe "$button" 2>&1)"
     if [ "$said" != none ]; then
-      asked=$((asked + 1)); echo "  dialog $asked: $said"
-      screencapture -x "shots/$label-$asked.png"
+      asked=$((asked + 1)); echo "  dialog $asked: ${said%%/ To allow*}"
+      screencapture -x "shots/$label-$asked.png"; mcp=0
+    elif pgrep -f "running mcp" > /dev/null; then
+      mcp=$((mcp + 1)); [ $mcp -gt 6 ] && break
     fi
-    tries=$((tries + 1)); [ $tries -gt 30 ] && { screencapture -x "shots/$label-stuck.png"; echo stuck; kill $pid; break; }
-    sleep 2
+    sleep 1.5
   done
-  echo "== $label ($button): asked $asked times"; cat out.txt
+  echo "== $label ($button): asked $asked times, looks since the MCP server ran: $mcp"
+  grep -v "^$" out.txt | grep -i -e vault -e key -e notes -e error | head -5
+  kill $pid; wait $pid 2>/dev/null; pkill -f "running mcp"; sleep 1
 }
-ask 1-write-by-build1 "Always Allow" built/p1 write pc vault
-ask 2-allow-find "Allow" built/p2 read pc
-ask 3-allow-item "Allow" built/p2 item pc
-ask 4-allow-item-again "Allow" built/p2 item pc
-ask 5-always-item "Always Allow" built/p3 item pc
-ask 6-always-again "Always Allow" built/p3 read pc
+pip3 install --break-system-packages -q pynacl 2>&1 | tail -1
+new_build old 0
+python3 home.py "$DOTORI_HOME" "$PWD/running" "$1" || exit 1
+ask 0-old-first-start "Always Allow"
+new_build old 1; ask 1-old-updated-to-old "Always Allow"
+new_build old 2; ask 2-old-updated-to-old "Allow"
+new_build new 3; ask 3-old-updated-to-new "Always Allow"
+ask 4-new-started-again "Always Allow"
+new_build new 5; ask 5-new-updated-to-new "Always Allow"
+new_build new 6; ask 6-new-updated-to-new "Allow"
+sqlite3 "$DOTORI_HOME/data/vault.sqlite3" "select name from checks"
