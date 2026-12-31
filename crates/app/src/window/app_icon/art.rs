@@ -17,14 +17,24 @@ pub(crate) struct Colors<'a> {
 pub(crate) struct Plate {
     /// How wide the tile is.
     pub(crate) body: f32,
-    /// Whether it casts a shadow below, as tiles do in the macOS Dock and on Linux.
-    pub(crate) shadow: bool,
+    pub(crate) edge: Edge,
+}
+
+/// What sets the tile apart from what is around it.
+#[derive(Clone, Copy)]
+pub(crate) enum Edge {
+    /// A shadow below, as tiles cast in the macOS Dock and on Linux.
+    Shadow,
+    /// A faint rim inside.
+    Rim,
+    /// Nothing: the tile keeps its corners, for a phone's home screen, which cuts them itself.
+    Uncut,
 }
 
 /// macOS's icon grid, which GNOME's is close to: a tile 824 points across that casts a shadow.
 pub(crate) const RAISED: Plate = Plate {
     body: 824.,
-    shadow: true,
+    edge: Edge::Shadow,
 };
 
 /// Windows sizes an icon by its whole canvas, 24 points on the taskbar, and adds no margin of its
@@ -33,7 +43,13 @@ pub(crate) const RAISED: Plate = Plate {
 /// instead.
 pub(crate) const FLAT: Plate = Plate {
     body: GRID,
-    shadow: false,
+    edge: Edge::Rim,
+};
+
+/// What a phone's home screen takes for a page in a browser.
+pub(crate) const UNCUT: Plate = Plate {
+    body: GRID,
+    edge: Edge::Uncut,
 };
 
 /// The acorn alone, centered on a clear `side`-pixel square canvas at `share` of its height.
@@ -79,15 +95,17 @@ fn acorn_svg(height: f32, colors: Colors) -> String {
 
 fn tile_svg(side: u32, plate: Plate, fill: &str) -> String {
     let tile = rounded_square(plate.body);
-    let drawing = if plate.shadow {
-        format!(
+    let drawing = match plate.edge {
+        Edge::Shadow => format!(
             r##"<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.28"/></filter></defs><path d="{tile}" fill="{fill}" filter="url(#s)"/>"##
-        )
-    } else {
-        let rim = rounded_square(plate.body - RIM);
-        format!(
-            r##"<path d="{tile}" fill="{fill}"/><path d="{rim}" fill="none" stroke="#000000" stroke-opacity="0.16" stroke-width="{RIM}"/>"##
-        )
+        ),
+        Edge::Rim => {
+            let rim = rounded_square(plate.body - RIM);
+            format!(
+                r##"<path d="{tile}" fill="{fill}"/><path d="{rim}" fill="none" stroke="#000000" stroke-opacity="0.16" stroke-width="{RIM}"/>"##
+            )
+        }
+        Edge::Uncut => format!(r#"<rect width="{GRID}" height="{GRID}" fill="{fill}"/>"#),
     };
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}" width="{side}" height="{side}">{drawing}</svg>"#

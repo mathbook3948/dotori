@@ -41,7 +41,11 @@ pub fn new_key() -> Result<String, String> {
 #[wasm_bindgen(js_name = deviceOf)]
 pub fn device_of(key: &str) -> Result<String, String> {
     let identity = Identity::read(key).ok_or(UNREADABLE)?;
-    Ok(format!("web-{}", hex(&identity.public[..DEVICE_BYTES])))
+    Ok(format!(
+        "{}{}",
+        page::PAGE_DEVICE,
+        hex(&identity.public[..DEVICE_BYTES])
+    ))
 }
 
 /// The key of the PC that handed out the invite `code`.

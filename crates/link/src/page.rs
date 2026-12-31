@@ -17,6 +17,9 @@ use crate::talk::Talk;
 use crate::window::FromWindow;
 use crate::window::ToWindow;
 
+/// What the device id of a page in a browser starts with, which tells it from the phone app.
+pub const PAGE_DEVICE: &str = "web-";
+
 /// One line from this window to a PC. Everything it wants sent waits in [`Window::take`], from
 /// the bytes that open the line on.
 #[derive(Debug)]

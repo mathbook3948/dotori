@@ -159,6 +159,8 @@ message: The app talks to the owner's PC only through the link in src/link. Do n
 files:
   - mobile/app/**
   - mobile/src/**
+ignores:
+  - mobile/src/link/index.ts
 rule:
   kind: identifier
   regex: ^(fetch|XMLHttpRequest|WebSocket|EventSource)$

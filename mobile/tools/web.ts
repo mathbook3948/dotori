@@ -5,31 +5,18 @@ import {
   type BrowserContext,
   type Page,
 } from "playwright";
-import { FONT } from "../src/font";
+import { FACES, FONTS } from "./faces";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = `${root}dist`;
-const fonts = fileURLToPath(
-  new URL("../../crates/app/fonts/", import.meta.url),
-);
-
-const FACES = [
-  { weight: 400, style: "normal", file: "DotoriSans-Regular.ttf" },
-  { weight: 700, style: "normal", file: "DotoriSans-Bold.ttf" },
-  { weight: 400, style: "italic", file: "DotoriSans-Italic.ttf" },
-  { weight: 700, style: "italic", file: "DotoriSans-BoldItalic.ttf" },
-]
-  .map(
-    ({ weight, style, file }) =>
-      `@font-face{font-family:"${FONT}";font-weight:${weight};font-style:${style};src:url("/fonts/${file}")}`,
-  )
-  .join("");
-
 async function page(file: Bun.BunFile): Promise<Response> {
   const html = await file.text();
   return new Response(
-    html.replace("</head>", `<style>${FACES}</style></head>`),
+    html.replace(
+      "</head>",
+      `<style>${FACES.map(({ rule }) => rule).join("")}</style></head>`,
+    ),
     { headers: { "content-type": "text/html" } },
   );
 }
@@ -43,7 +30,13 @@ export type Scheme = "light" | "dark";
 export async function build(): Promise<void> {
   await $`bunx expo export --platform web --output-dir ${dist}`
     .cwd(root)
-    .env({ ...process.env, CI: "1", EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1" })
+    .env({
+      ...process.env,
+      CI: "1",
+      EXPO_OFFLINE: "1",
+      EXPO_NO_TELEMETRY: "1",
+      DOTORI_SAMPLED: "1",
+    })
     .quiet();
 }
 
@@ -54,7 +47,7 @@ function serve() {
       const path = new URL(request.url).pathname;
       if (path.startsWith("/fonts/")) {
         return new Response(
-          Bun.file(`${fonts}${path.slice("/fonts/".length)}`),
+          Bun.file(`${FONTS}${path.slice("/fonts/".length)}`),
         );
       }
       const file = Bun.file(`${dist}${path}`);

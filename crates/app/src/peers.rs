@@ -9,12 +9,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::Door;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
 use dotori_connectors::peer::lease::Pace;
 use dotori_link::PORT;
+use dotori_link::page::PAGE_DEVICE;
 use dotori_link::wire::Hello;
 use tokio::runtime::Handle;
 use tokio::runtime::Runtime;
@@ -22,6 +24,7 @@ use tokio::sync::mpsc;
 
 use crate::home::Home;
 use crate::pc_store::PcStore;
+use crate::settings::PeerSettings;
 use crate::settings::Settings;
 
 const PORT_VARIABLE: &str = "DOTORI_PEER_PORT";
@@ -106,6 +109,21 @@ pub(crate) fn let_reach(home: &Home, on: bool) -> Result<(bool, Settings), Strin
         settings.peers = Some(peers);
         (was, settings.clone())
     })
+}
+
+/// Lets browsers open dotori's page on this PC, or stops them, in the settings of `home`, and gives
+/// the settings as they are now. Whether the other PCs may reach this one stays as it was.
+pub(crate) fn let_browsers(home: &Home, on: bool) -> Result<Settings, String> {
+    Settings::change_part(&home.settings(), "peers", |settings| {
+        let off = settings.reachable().is_none();
+        settings.peers = Some(PeerSettings { off, web: on });
+        settings.clone()
+    })
+}
+
+/// Whether `peer` is a page in a browser.
+pub(crate) fn is_browser(peer: &Peer) -> bool {
+    peer.window && peer.device.starts_with(PAGE_DEVICE)
 }
 
 /// Stops the other PCs from reaching this one again when only an invite let them and that invite

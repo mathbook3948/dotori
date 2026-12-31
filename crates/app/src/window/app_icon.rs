@@ -4,7 +4,7 @@
 //! icon: on macOS, in the Dock while a window is open, and on Linux, from the desktop file, a
 //! raised tile on macOS's 1024-point icon grid; on Windows, on the program file, its shortcuts and
 //! each window's taskbar button, a flat tile that fills the icon. The build script draws the
-//! program file's from the same art.
+//! program file's from the same art. The page a browser opens carries files drawn from it too.
 
 use image::RgbaImage;
 
@@ -47,6 +47,10 @@ fn icon(side: u32) -> RgbaImage {
     } else {
         art::RAISED
     };
+    on(plate, side)
+}
+
+fn on(plate: art::Plate, side: u32) -> RgbaImage {
     image(
         in_logo_colors(|colors| art::tiled(side, plate, colors)),
         side,
@@ -120,6 +124,13 @@ pub(crate) fn write_png(side: u32, path: &std::path::Path) -> Result<(), String>
 /// The app's icon as [`write_png`] writes it, as the bytes of a PNG file.
 pub(crate) fn icon_png(side: u32) -> Result<Vec<u8>, String> {
     encoded(icon(side)).ok_or_else(|| String::from("the icon does not encode"))
+}
+
+/// Writes the icon a phone's home screen shows for dotori's page in a browser, as [`write_png`]
+/// writes the app's. The page carries the ones in `crates/app/icons`.
+pub(crate) fn write_page_png(side: u32, path: &std::path::Path) -> Result<(), String> {
+    let png = encoded(on(art::UNCUT, side)).ok_or("the icon does not encode")?;
+    std::fs::write(path, png).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn encoded(image: RgbaImage) -> Option<Vec<u8>> {

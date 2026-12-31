@@ -101,8 +101,18 @@ run = [
   "bun check native/*.ts src/link/index.native.ts src/notices/task.native.ts",
   "bun check -p tsconfig.ios.json",
   "bun check -p tsconfig.android.json",
-  "bun test ./native",
+  "bun test ./native/link.test.ts",
 ]
+
+[tasks.mobile-page-test]
+description = "The page dotori serves to browsers, in Chromium against a test PC (run mobile-native first)"
+dir = "mobile"
+run = "bun test ./native/page.test.ts"
+
+[tasks.mobile-page]
+description = "Build the page dotori serves to browsers into mobile/dist-page (needs wasm-bindgen-cli)"
+dir = "mobile"
+run = ["bun install --frozen-lockfile", "bun tools/page.ts"]
 
 [tasks.mobile-android]
 description = "Build the app for Android with the Rust link inside, as a debug APK (needs the Android SDK, NDK and cargo-ndk)"

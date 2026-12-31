@@ -247,7 +247,8 @@ pub(super) fn text_button(
         .child(text.into())
 }
 
-pub(super) fn segment(
+/// One option of a [`track`].
+pub(crate) fn segment(
     theme: &Theme,
     id: String,
     label: SharedString,
@@ -272,6 +273,60 @@ pub(super) fn segment(
         .child(label)
 }
 
+/// A track of `options` with a raised thumb on the `chosen` one. `slid` is the one the thumb came
+/// from and how often it moved, once it did.
+pub(crate) fn track(
+    theme: &Theme,
+    window: &Window,
+    (switch, slid): (&'static str, Option<(usize, usize)>),
+    chosen: usize,
+    options: Vec<(SharedString, gpui::Stateful<Div>)>,
+) -> Div {
+    let widths = choice_widths(window, options.iter().map(|(label, _)| label.clone()));
+    let total: f32 = widths.iter().sum();
+    let place = |at: usize| {
+        let before: f32 = widths.iter().take(at).sum();
+        let own = widths.get(at).copied().unwrap_or_default();
+        (before / total, own / total)
+    };
+    let (left, width) = place(chosen);
+    let thumb = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(relative(width))
+        .left(relative(left))
+        .rounded(px(8.))
+        .raised(theme);
+    let thumb = match slid {
+        Some((from, moved)) => {
+            let (from_left, from_width) = place(from);
+            thumb
+                .with_animation((switch, moved), SWITCH.animation(), move |thumb, t| {
+                    thumb
+                        .left(relative(from_left + (left - from_left) * t))
+                        .w(relative(from_width + (width - from_width) * t))
+                })
+                .into_any_element()
+        }
+        None => thumb.into_any_element(),
+    };
+    let options = options
+        .into_iter()
+        .zip(&widths)
+        .map(|((_, option), width)| option.w(relative(width / total)));
+    div().flex().min_w_0().child(
+        div()
+            .w(px(total + 2. * TRACK_PADDING))
+            .max_w_full()
+            .min_w_0()
+            .p(px(TRACK_PADDING))
+            .rounded(px(11.))
+            .bg(theme.bubble)
+            .child(div().relative().flex().child(thumb).children(options)),
+    )
+}
+
 impl SettingsView {
     pub(super) fn flipped(&self, switch: &'static str) -> Option<usize> {
         self.slides.get(switch).map(|(_, moved)| *moved)
@@ -290,48 +345,7 @@ impl SettingsView {
         chosen: usize,
         options: Vec<(SharedString, gpui::Stateful<Div>)>,
     ) -> Div {
-        let widths = choice_widths(window, options.iter().map(|(label, _)| label.clone()));
-        let total: f32 = widths.iter().sum();
-        let place = |at: usize| {
-            let before: f32 = widths.iter().take(at).sum();
-            let own = widths.get(at).copied().unwrap_or_default();
-            (before / total, own / total)
-        };
-        let (left, width) = place(chosen);
-        let thumb = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w(relative(width))
-            .left(relative(left))
-            .rounded(px(8.))
-            .raised(theme);
-        let thumb = match self.slides.get(switch).copied() {
-            Some((from, moved)) => {
-                let (from_left, from_width) = place(from);
-                thumb
-                    .with_animation((switch, moved), SWITCH.animation(), move |thumb, t| {
-                        thumb
-                            .left(relative(from_left + (left - from_left) * t))
-                            .w(relative(from_width + (width - from_width) * t))
-                    })
-                    .into_any_element()
-            }
-            None => thumb.into_any_element(),
-        };
-        let options = options
-            .into_iter()
-            .zip(&widths)
-            .map(|((_, option), width)| option.w(relative(width / total)));
-        div().flex().min_w_0().child(
-            div()
-                .w(px(total + 2. * TRACK_PADDING))
-                .max_w_full()
-                .min_w_0()
-                .p(px(TRACK_PADDING))
-                .rounded(px(11.))
-                .bg(theme.bubble)
-                .child(div().relative().flex().child(thumb).children(options)),
-        )
+        let slid = self.slides.get(switch).copied();
+        track(theme, window, (switch, slid), chosen, options)
     }
 }

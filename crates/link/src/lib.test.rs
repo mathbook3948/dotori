@@ -52,6 +52,27 @@ fn hex_reads_back() {
 }
 
 #[test]
+fn a_link_for_a_browser_opens_the_first_address_and_reads_back_as_the_code() {
+    let mut code = Code {
+        public_key: [7; KEY],
+        secret: Secret::new([9; SECRET]),
+        addresses: vec![String::from("100.64.0.1:47820"), String::from("10.0.0.1:1")],
+    };
+
+    let link = code.link().expect("a link").into_inner();
+    assert!(link.starts_with("http://100.64.0.1:47820/#"), "{link}");
+    for written in [link.clone(), link.replace("http://", "https://")] {
+        let read = Code::read(&written).expect("read");
+        assert_eq!(read.public_key, code.public_key);
+        assert_eq!(read.secret.expose(), code.secret.expose());
+        assert_eq!(read.addresses, ["100.64.0.1:47820"]);
+    }
+
+    code.addresses.clear();
+    assert!(code.link().is_none());
+}
+
+#[test]
 fn a_code_keeps_its_secret_out_of_debug_output() {
     let code = Code {
         public_key: [7; KEY],

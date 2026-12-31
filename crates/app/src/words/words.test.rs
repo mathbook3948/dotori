@@ -207,6 +207,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
             (onboarding.join_here_failed)("locked"),
         ),
         ("pcs.invite_left", (pcs.invite_left)(10)),
+        ("pcs.link_left", (pcs.link_left)(10)),
         ("pcs.dropped", (pcs.dropped)(2)),
         ("pcs.joined", (pcs.joined)("laptop")),
         ("pcs.connected_through", (pcs.connected_through)("laptop")),

@@ -326,6 +326,14 @@ fn native_bridge_modules_and_config_files_trigger_full_mobile_suite() {
 }
 
 #[test]
+fn what_builds_the_page_for_browsers_runs_no_build_of_the_phone_app() {
+    for path in ["mobile/tools/page.ts", "mobile/native/page.test.ts"] {
+        let got = decide(&[path], &linked(), &no_reanimated(), false, false);
+        assert!(got.native && !got.android && !got.ios, "{path}");
+    }
+}
+
+#[test]
 fn cargo_lock_change_triggers_only_when_mobile_ffi_closure_changed() {
     let unchanged = decide(&["Cargo.lock"], &linked(), &no_reanimated(), false, false);
     assert_eq!(unchanged, MobileScope::default());

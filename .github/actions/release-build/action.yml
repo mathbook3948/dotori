@@ -19,7 +19,7 @@ runs:
       with:
         version: 2026.12.10
         cache: false
-        install_args: rust
+        install_args: rust bun
     - if: runner.os == 'Linux' && inputs.server == ''
       shell: bash
       run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libasound2-dev
@@ -41,11 +41,20 @@ runs:
       run: |
         cargo install cargo-about --version "$CARGO_ABOUT" --locked --features cli
         cargo about generate --config .github/assets/about.toml --output-file THIRD-PARTY-NOTICES.html .github/assets/about.hbs
+    - name: Build the page dotori serves to browsers
+      shell: bash
+      env:
+        WASM_BINDGEN: "0.2.130"
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+        mise run mobile-page
     - name: Gather what every package carries
       shell: bash
       run: |
         set -euo pipefail
         mkdir carried
+        cp -R mobile/dist-page carried/web
         cp README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.html carried/
         cp crates/app/fonts/OFL.txt carried/OFL-KakaoSmallSans.txt
     - name: Build the Windows installer
@@ -94,8 +103,9 @@ runs:
             target/release/dotori icon "$side" "$icon"
           done
         fi
-        mkdir -p "$root/usr/share/doc/dotori"
-        cp carried/* "$root/usr/share/doc/dotori/"
+        mkdir -p "$root/usr/share/doc/dotori" "$root/usr/share/dotori"
+        find carried -maxdepth 1 -type f -exec cp {} "$root/usr/share/doc/dotori/" ';'
+        cp -R carried/web "$root/usr/share/dotori/web"
         mkdir -p debian "$root/DEBIAN"
         printf 'Source: dotori\n\nPackage: dotori\nArchitecture: amd64\n' > debian/control
         depends="$(dpkg-shlibdeps -O "$root/usr/bin/dotori" | sed -n 's/^shlibs:Depends=//p')"
@@ -107,7 +117,7 @@ runs:
         dpkg-deb --info "dotori-$TAG-linux$SERVER-amd64.deb"
         name="dotori-$TAG-linux$SERVER-x86_64"
         mkdir "$name"
-        cp target/release/dotori carried/* "$name/"
+        cp -R target/release/dotori carried/* "$name/"
         tar -czf "$name.tar.gz" "$name"
     - name: Keep the names of the program's functions, to read where a window stopped
       if: runner.os == 'Windows'
