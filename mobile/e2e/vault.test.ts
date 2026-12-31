@@ -32,7 +32,7 @@ test("the vault shows caption, site icons, hosts, accounts, and filters by searc
   await page.getByTestId("vault-mark-picture").waitFor();
 
   const search = page.getByTestId("vault-search");
-  await search.fill("github jung");
+  await search.fill("github reader");
   expect(
     await page.getByTestId("vault-item-site:https://github.com#b2").count(),
   ).toBe(1);

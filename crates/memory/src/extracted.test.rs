@@ -102,7 +102,7 @@ async fn an_unread_message_names_the_pc_it_was_typed_on() {
         .execute(
             "INSERT INTO records (id, device, at_ms, kind, channel, place, role, text, line) \
              VALUES ('b', 'pc', 2000, 'heard', 'app', 'main', 'owner', '집이야', ?1)",
-            [r#"{"at_ms":2000,"entry":{"kind":"heard","thread":1,"message":{"pc":"desktop-17qec5d"}}}"#],
+            [r#"{"at_ms":2000,"entry":{"kind":"heard","thread":1,"message":{"pc":"desktop-example"}}}"#],
         )
         .expect("inserted");
     record
@@ -113,7 +113,7 @@ async fn an_unread_message_names_the_pc_it_was_typed_on() {
     let unread = memory.unextracted(10).await.expect("read");
 
     let pcs: Vec<Option<&str>> = unread.iter().map(|record| record.pc.as_deref()).collect();
-    assert_eq!(pcs, [None, Some("desktop-17qec5d")]);
+    assert_eq!(pcs, [None, Some("desktop-example")]);
 }
 
 #[tokio::test]

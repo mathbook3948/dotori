@@ -1403,7 +1403,7 @@ async fn a_fact_asked_for_before_a_search_is_kept_once_the_owner_allows_it_on_a_
     let fact = call(
         ADD_FACT,
         json!({
-            "text": "회사 주소는 서울 강서구 마곡중앙5로 22 9층이다",
+            "text": "회사 주소는 춘천 나무길 10 2층이다",
             "about": [{ "kind": "place", "name": "회사" }]
         }),
     );
@@ -1483,7 +1483,7 @@ async fn a_fact_declined_on_its_card_is_not_kept() {
 
     granting
         .tools
-        .run(call(ADD_FACT, json!({ "text": "회사 주소는 마곡이다" })))
+        .run(call(ADD_FACT, json!({ "text": "회사 주소는 춘천이다" })))
         .await
         .expect("asked");
     let (id, _, _) = granting.asked().await;
