@@ -73,6 +73,12 @@ pub trait Tool: Send + Sync + 'static {
         false
     }
 
+    /// Whether only the runs with a tab of their own, such as a sub-session, see the tool, since
+    /// the main session reaches it another way.
+    fn only_in_runs(&self) -> bool {
+        false
+    }
+
     /// The call made from `tab`'s run. Only the browser tools tell runs apart: each run drives a
     /// tab of its own, so runs browse at once without moving each other's pages.
     fn call_in(&self, _tab: Tab, arguments: Value) -> ToolFuture<'_> {

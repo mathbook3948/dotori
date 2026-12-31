@@ -1,4 +1,7 @@
 use dotori_mcp::Tool;
+use dotori_mcp::ToolFuture;
+use dotori_mcp::daemon_channel::Called;
+use dotori_mcp::daemon_channel::Listed;
 use dotori_mcp::memory::DEFAULT_LIMIT;
 use dotori_mcp::memory::MemorySearch;
 use dotori_memory::HITS;
@@ -6,6 +9,18 @@ use dotori_secret::Secret;
 use serde_json::json;
 
 use super::*;
+
+struct NoConnectors;
+
+impl Connectors for NoConnectors {
+    fn listed(&self) -> Vec<Listed> {
+        Vec::new()
+    }
+
+    fn call(&self, _called: Called) -> ToolFuture<'static> {
+        Box::pin(async { Err(String::from("no connectors")) })
+    }
+}
 
 #[tokio::test]
 async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
@@ -23,7 +38,9 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
         .await
         .expect("searched");
     let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
-    let channel = answer(memory, browse).await.expect("listening");
+    let channel = answer(memory, browse, Arc::new(NoConnectors))
+        .await
+        .expect("listening");
     let tool = MemorySearch::new(channel.clone());
 
     let forwarded = tool

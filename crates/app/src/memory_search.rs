@@ -1,9 +1,10 @@
 //! Memory search in the daemon: the embedding follows the settings, and the daemon's channel
-//! answers the `search_memory` of the MCP server, and its sub-sessions' browser calls.
+//! answers the `search_memory` of the MCP server, and its sub-sessions' browser and connector calls.
 
 use std::sync::Arc;
 
 use dotori_mcp::daemon_channel::Browser;
+use dotori_mcp::daemon_channel::Connectors;
 use dotori_mcp::daemon_channel::Search;
 use dotori_mcp::daemon_channel::Searcher;
 use dotori_memory::Embedding;
@@ -18,17 +19,18 @@ use crate::settings::Settings;
 use crate::vault;
 use crate::vault::Vault;
 
-/// Opens memory with the embedding the settings choose, and answers searches, and the browser
-/// calls `browse` runs, on a channel of its own on 127.0.0.1, apart from the app channel. The MCP
-/// server is handed the channel. The
-/// search index from before the graph and the notes are deleted. Memory that `follows` writes
-/// nothing until this PC takes over the main session.
+/// Opens memory with the embedding the settings choose, and answers searches, the browser calls
+/// `browse` runs and the connector calls `connectors` runs, on a channel of its own on 127.0.0.1,
+/// apart from the app channel. The MCP server is handed the channel. The search index from before
+/// the graph and the notes are deleted. Memory that `follows` writes nothing until this PC takes
+/// over the main session.
 pub(crate) async fn start(
     home: &Home,
     vault: &Arc<Vault>,
     settings: &Settings,
     follows: bool,
     browse: Browser,
+    connectors: Arc<dyn Connectors>,
 ) -> Result<(Arc<Memory>, Door), String> {
     let memory = Memory::new(MemoryConfig {
         record: home.record(),
@@ -39,11 +41,15 @@ pub(crate) async fn start(
         read_only: false,
     });
     memory.fetch_dictionary();
-    let channel = answer(Arc::clone(&memory), browse).await?;
+    let channel = answer(Arc::clone(&memory), browse, connectors).await?;
     Ok((memory, channel))
 }
 
-async fn answer(memory: Arc<Memory>, browse: Browser) -> Result<Door, String> {
+async fn answer(
+    memory: Arc<Memory>,
+    browse: Browser,
+    connectors: Arc<dyn Connectors>,
+) -> Result<Door, String> {
     let (channel, doorway) =
         dotori_link::door::open(Name::DaemonChannel).map_err(|error| error.to_string())?;
     let search: Searcher = Arc::new(move |search: Search| {
@@ -54,6 +60,7 @@ async fn answer(memory: Arc<Memory>, browse: Browser) -> Result<Door, String> {
         doorway.admit().map_err(|error| error.to_string())?,
         search,
         browse,
+        connectors,
     ));
     Ok(channel)
 }

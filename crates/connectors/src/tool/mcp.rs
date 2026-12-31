@@ -93,6 +93,16 @@ impl McpTools {
         specs(&listed)
     }
 
+    /// The tools the server lists at its address with `path` after it, as [`McpTools::run_at`]
+    /// calls them.
+    pub async fn listed_at(&self, path: &str) -> Result<Vec<ToolSpec>, String> {
+        let url = format!("{}/{path}", self.url);
+        let (listed, _) = self
+            .request_at(&url, "tools/list", json!({}), Duration::ZERO)
+            .await?;
+        specs(&listed)
+    }
+
     async fn request(
         &self,
         method: &str,

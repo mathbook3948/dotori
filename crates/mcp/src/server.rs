@@ -98,7 +98,8 @@ impl Tools {
 
     pub async fn replace(&self, tools: Vec<Arc<dyn Tool>>) {
         let mut list = self.list.write().await;
-        let differs = listing(&list) != listing(&tools);
+        let run = Tab::Run(String::new());
+        let differs = listing(&list, &run) != listing(&tools, &run);
         *list = tools;
         drop(list);
         if differs {
@@ -363,7 +364,7 @@ impl Server {
             }
             (_, "ping") => Ok(json!({})),
             (era, "tools/list") => {
-                let tools = listing(&self.tools.read().await);
+                let tools = listing(&self.tools.read().await, &tab);
                 Ok(match era {
                     Era::Modern => json!({ "tools": tools, "ttlMs": 0, "cacheScope": "private" }),
                     Era::Legacy => json!({ "tools": tools }),
@@ -465,7 +466,7 @@ impl Server {
             .read()
             .await
             .iter()
-            .find(|tool| tool.name() == name)
+            .find(|tool| tool.name() == name && is_seen(tool.as_ref(), &tab))
             .cloned();
         let tool = tool.ok_or_else(|| (INVALID_PARAMS, format!("no tool named `{name}`")))?;
         let arguments = params
@@ -480,9 +481,14 @@ impl Server {
     }
 }
 
-fn listing(tools: &[Arc<dyn Tool>]) -> Vec<Value> {
+fn is_seen(tool: &dyn Tool, tab: &Tab) -> bool {
+    *tab != Tab::Main || !tool.only_in_runs()
+}
+
+fn listing(tools: &[Arc<dyn Tool>], tab: &Tab) -> Vec<Value> {
     tools
         .iter()
+        .filter(|tool| is_seen(tool.as_ref(), tab))
         .map(|tool| {
             json!({
                 "name": tool.name().as_str(),

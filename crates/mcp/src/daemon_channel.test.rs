@@ -14,6 +14,22 @@ struct Asked {
     browses: Mutex<Vec<Browse>>,
 }
 
+struct OneConnector;
+
+impl Connectors for OneConnector {
+    fn listed(&self) -> Vec<Listed> {
+        vec![Listed {
+            name: String::from("notes__add"),
+            description: String::from("Adds a note."),
+            input_schema: json!({ "type": "object" }),
+        }]
+    }
+
+    fn call(&self, called: Called) -> ToolFuture<'static> {
+        Box::pin(async move { Ok(format!("{} got {}", called.name, called.arguments)) })
+    }
+}
+
 async fn channel(asked: Arc<Asked>) -> Door {
     let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
     let searched = Arc::clone(&asked);
@@ -25,7 +41,12 @@ async fn channel(asked: Arc<Asked>) -> Door {
         asked.browses.lock().expect("held").push(browse.clone());
         Box::pin(async move { Ok(format!("ran {} on the browser's PC", browse.name)) })
     });
-    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    tokio::spawn(serve(
+        doorway.admit().expect("admitting"),
+        search,
+        browse,
+        Arc::new(OneConnector),
+    ));
     door
 }
 
@@ -149,7 +170,12 @@ async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
             std::future::pending().await
         })
     });
-    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    tokio::spawn(serve(
+        doorway.admit().expect("admitting"),
+        search,
+        browse,
+        Arc::new(OneConnector),
+    ));
     let tool = ThroughDaemon {
         tool: Arc::new(Local),
         channel: door,
@@ -163,4 +189,22 @@ async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
         .await
         .expect("dropped in time")
         .expect("dropped");
+}
+
+#[tokio::test]
+async fn a_connector_on_another_pc_is_listed_and_called_through_the_daemon() {
+    let door = channel(Arc::default()).await;
+
+    let listed = ask(&door, "listing the connectors", Ask::Connectors)
+        .await
+        .expect("listed");
+    let mut listed: Vec<Listed> = serde_json::from_str(&listed).expect("a list");
+    let tool = OnAnotherPc::new(listed.remove(0), door).expect("a tool");
+
+    assert_eq!(tool.name().to_string(), "notes__add");
+    assert!(tool.only_in_runs());
+    assert_eq!(
+        tool.call(json!({ "text": "milk" })).await,
+        Ok(String::from(r#"notes__add got {"text":"milk"}"#))
+    );
 }

@@ -72,6 +72,7 @@ use crate::judge;
 use crate::judge::Judge;
 use crate::judge::Verdict;
 use crate::main_session::Linked;
+use crate::pc_tools::PcTools;
 use crate::pc_tools::named_in;
 use crate::pc_tools::on_a_pc;
 use crate::room_cards::RoomCards;
@@ -396,6 +397,7 @@ pub(crate) struct Asking {
     hand: OnceLock<Hand>,
     judge: OnceLock<Arc<Judge>>,
     here: Mutex<Option<String>>,
+    pcs: OnceLock<Arc<PcTools>>,
     book: OnceLock<Book>,
     ready: watch::Sender<bool>,
     turns: tokio::sync::Mutex<()>,
@@ -430,6 +432,7 @@ impl Asking {
             hand: OnceLock::new(),
             judge: OnceLock::new(),
             here: Mutex::default(),
+            pcs: OnceLock::new(),
             book: OnceLock::new(),
             ready: watch::Sender::new(true),
             turns: tokio::sync::Mutex::default(),
@@ -444,6 +447,19 @@ impl Asking {
     /// the owner.
     pub(crate) fn judged_by(&self, judge: Arc<Judge>) {
         let _ = self.judge.set(judge);
+    }
+
+    /// Goes by the rules of the PC a call works on, which `pcs` knows, when that is a connector of
+    /// another PC.
+    pub(crate) fn works_through(&self, pcs: Arc<PcTools>) {
+        let _ = self.pcs.set(pcs);
+    }
+
+    fn policy(&self, call: &ToolCall) -> Asked {
+        self.pcs
+            .get()
+            .and_then(|pcs| pcs.asked_there(call))
+            .unwrap_or_else(|| self.current_asked())
     }
 
     /// Names this PC `name` on the cards that show from now on for work it does.
@@ -472,7 +488,8 @@ impl Asking {
                 .then(|| self.here())
                 .flatten()
         };
-        there.or_else(here)
+        let connector = || self.pcs.get()?.connector_pc(call);
+        there.or_else(here).or_else(connector)
     }
 
     /// Shows each card from now on only once no act holds `hand`.
@@ -773,16 +790,12 @@ impl Asking {
     }
 
     fn waits(&self, call: &ToolCall) -> bool {
-        self.asked
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.policy(call)
             .needs(&call.name, self.inner.only_reads(call))
     }
 
     fn is_judged(&self, call: &ToolCall) -> bool {
-        self.asked
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.policy(call)
             .judges(&call.name, self.inner.only_reads(call))
     }
 

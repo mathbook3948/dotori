@@ -30,6 +30,7 @@ use crate::connector_add;
 use crate::connector_states;
 use crate::grants;
 use crate::pc_store::PcStore;
+use crate::pc_tools::PcTools;
 use crate::saves::EDITED;
 use crate::script_connectors::ConnectorMeta;
 use crate::script_connectors::Draft;
@@ -44,6 +45,7 @@ use crate::words::words;
 
 use super::OwnerTurn;
 
+const NONE: &str = "No connectors are configured.";
 pub(crate) const LIST: &str = "list_connectors";
 pub(crate) const READ: &str = "read_connector";
 /// The one tool the model sees for [`ADD`] and [`EDIT`].
@@ -95,6 +97,7 @@ pub(crate) struct ConnectorTools {
     pub(crate) web: Arc<dyn Web>,
     pub(crate) tls: Arc<dyn TlsDialer>,
     pub(crate) reload: SyncReload,
+    pub(crate) pcs: Arc<PcTools>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,7 +234,10 @@ impl ConnectorTools {
         let input: Value = serde_json::from_str(&call.input)
             .map_err(|error| failed(format!("the input is not JSON: {error}")))?;
         match call.name.as_str() {
-            LIST => self.list().await.map(ToolOutput::from).map_err(failed),
+            LIST => match self.list().await {
+                Ok(listed) => Ok(ToolOutput::from(self.with_elsewhere(listed))),
+                Err(error) => Err(failed(error)),
+            },
             READ => self
                 .read(&input)
                 .await
@@ -270,6 +276,45 @@ impl ConnectorTools {
         })
     }
 
+    fn with_elsewhere(&self, listed: String) -> String {
+        let mut lines = Vec::new();
+        for (pc, connectors) in self.pcs.connectors_elsewhere() {
+            if connectors.is_empty() {
+                continue;
+            }
+            lines.push(format!(
+                "MCP connectors that work on the owner's PC {pc} alone:"
+            ));
+            lines.extend(connectors.iter().map(|connector| {
+                let state = match &connector.trouble {
+                    Some(trouble) => trouble.clone(),
+                    None => format!("{} tools", connector.tools.len()),
+                };
+                format!(
+                    "- {} [mcp, ask: {}]: {state}",
+                    connector.name,
+                    connector.ask.id()
+                )
+            }));
+        }
+        if lines.is_empty() || listed != NONE {
+            lines.insert(0, listed);
+        }
+        lines.join("\n")
+    }
+
+    fn only_elsewhere(&self, name: &str) -> Option<String> {
+        let (pc, _) = self
+            .pcs
+            .connectors_elsewhere()
+            .into_iter()
+            .find(|(_, connectors)| connectors.iter().any(|connector| connector.name == name))?;
+        Some(format!(
+            "the connector `{name}` works on {pc} alone, so the owner removes it in dotori's \
+             settings on that PC"
+        ))
+    }
+
     async fn list(&self) -> Result<String, String> {
         let settings_path = self.settings.clone();
         let connectors = Arc::clone(&self.connectors);
@@ -282,7 +327,7 @@ impl ConnectorTools {
             let mut lines = Vec::new();
             if settings.mcp.is_empty() && listing.connectors.is_empty() && listing.broken.is_empty()
             {
-                return Ok(String::from("No connectors are configured."));
+                return Ok(String::from(NONE));
             }
             if !settings.mcp.is_empty() {
                 lines.push(String::from("External MCP connectors:"));
@@ -544,6 +589,7 @@ impl ConnectorTools {
         }
         let settings_path = self.settings.clone();
         let connectors = Arc::clone(&self.connectors);
+        let elsewhere = self.only_elsewhere(&name);
         tokio::task::spawn_blocking(move || {
             let settings = Settings::load(&settings_path)?;
             if let Some(server) = settings.mcp.into_iter().find(|server| server.name == name) {
@@ -565,7 +611,7 @@ impl ConnectorTools {
                     snapshot,
                 });
             }
-            Err(format!("no connector named `{name}`"))
+            Err(elsewhere.unwrap_or_else(|| format!("no connector named `{name}`")))
         })
         .await
         .map_err(|error| error.to_string())?

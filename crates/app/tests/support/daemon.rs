@@ -200,6 +200,17 @@ impl Window {
         .await
     }
 
+    /// The card that asks to keep a note, or `None` when the assistant has no tool for it yet.
+    #[cfg(unix)]
+    pub async fn asked_to_note(&mut self) -> Option<u64> {
+        self.until("a card that asks to keep a note", |event| match event {
+            ToWindow::Ask { id, tool, .. } if tool.ends_with(model::NOTE_TOOL) => Some(Some(*id)),
+            ToWindow::Reply { text, .. } if text == model::NO_NOTES => Some(None),
+            _ => None,
+        })
+        .await
+    }
+
     pub async fn asked_to_set_up(&mut self, routine: &str) -> u64 {
         self.until("a card that shows the routine", |event| match event {
             ToWindow::Ask {
