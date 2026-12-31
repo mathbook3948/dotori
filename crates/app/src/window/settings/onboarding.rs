@@ -326,7 +326,9 @@ impl SettingsView {
         }
         if let Some(form) = self.vault_form.get() {
             let (input, kept) = match &form.edit {
-                VaultEdit::Secret { name, hosts, value } => {
+                VaultEdit::Secret {
+                    name, hosts, value, ..
+                } => {
                     let typed = typed_hosts(hosts.read(cx).text());
                     (value, self.keeps_value(name, &typed))
                 }

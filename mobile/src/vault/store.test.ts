@@ -11,8 +11,8 @@ function harness() {
       sent.push("vault");
       return true;
     },
-    changeSecret(name, hosts, value) {
-      sent.push(`changeSecret:${name}:${hosts.join(",")}:${value}`);
+    changeSecret(name, hosts, id, value) {
+      sent.push(`changeSecret:${name}:${hosts.join(",")}:${id ?? ""}:${value}`);
       return true;
     },
     forgetSecret(name) {
@@ -41,6 +41,8 @@ const SAMPLE: VaultList = {
       id: "secret:bank",
       name: "bank",
       hosts: ["api.bank.example.com"],
+      username: null,
+      takesId: true,
       label: "Token",
       detail: "Sent only to these hosts",
     },

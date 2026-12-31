@@ -369,14 +369,35 @@ fn told(sites: &[Site], named: &[Named]) -> Option<Told> {
     if !named.is_empty() {
         let lines: Vec<String> = named
             .iter()
-            .map(|named| format!("- {}: {}", one_line(&named.name), named.hosts.join(", ")))
+            .map(|named| {
+                format!(
+                    "- {}: {} ({})",
+                    one_line(&named.name),
+                    named.hosts.join(", "),
+                    named.id.as_deref().map_or_else(
+                        || String::from("no id"),
+                        |id| format!("id {}", one_line(id))
+                    )
+                )
+            })
             .collect();
         listed.push(format!(
-            "Secrets the owner gave by name, with the hosts each may be sent to. dotori sends \
-             their values only there and never shows them.\n{}",
+            "Secrets the owner gave by name, with the hosts each may be sent to and the id of \
+             the account it signs in to. dotori sends their values only there and never shows them.\n{}",
             lines.join("\n")
         ));
-        next.push("A routine's check or a script connector opens a secret with `vault(name)`.");
+        next.push(
+            "A routine's check or a script connector opens a secret with `vault(name)`, whose \
+             `.id` is the account's id.",
+        );
+        if named.iter().any(|named| named.id.is_none()) {
+            next.push(
+                "When what you make needs the account's id and the secret has none, never ask for \
+                 it in the chat: the owner adds the id alone to that secret in the vault of the \
+                 settings, or gives both on a card from ask_owner_to_add with `login` and the \
+                 same `name` and `hosts`.",
+            );
+        }
     }
     (!listed.is_empty()).then(|| Told::happened(listed.join("\n\n")).next(next.join(" ")))
 }
@@ -402,7 +423,8 @@ fn told_sites(sites: &[Site]) -> Option<String> {
         .collect();
     Some(format!(
         "Sites the owner linked, by host, with the owner's name for each and the id of each \
-         account. A routine's check opens a site's login by its host, but one at \
+         account. A routine's check or a script connector opens a site's login by its host, \
+         as `vault(host)`, whose `.id` is the account's id, but one at \
          http:// only fill_login fills in.\n{}",
         lines.join("\n")
     ))

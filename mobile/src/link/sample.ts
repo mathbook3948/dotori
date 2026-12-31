@@ -606,6 +606,8 @@ export const SAMPLE_VAULT: VaultList = {
       id: "secret:bank",
       name: "bank",
       hosts: ["bank.example.com"],
+      username: null,
+      takesId: true,
       label: "토큰",
       detail: "입력한 주소에만 전송해요",
     },

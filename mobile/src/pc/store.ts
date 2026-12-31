@@ -387,8 +387,8 @@ export function connectionStore(
       setSetting: (part, row, value, was) =>
         current?.setSetting(part, row, value, was) ?? false,
       vault: () => current?.vault() ?? false,
-      changeSecret: (name, hosts, value) =>
-        current?.changeSecret(name, hosts, value) ?? false,
+      changeSecret: (name, hosts, id, value) =>
+        current?.changeSecret(name, hosts, id, value) ?? false,
       forgetSecret: (name) => current?.forgetSecret(name) ?? false,
       changeSite: (name, site, id, password, trusted) =>
         current?.changeSite(name, site, id, password, trusted) ?? false,

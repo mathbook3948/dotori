@@ -245,10 +245,12 @@ pub enum FromWindow {
     Vault,
     /// A window on another device changes a named secret in the vault, then hears
     /// [`ToWindow::VaultListed`]. Leaving `value` empty keeps the existing value unless `hosts`
-    /// widens beyond the hosts it was given for.
+    /// widens beyond the hosts it was given for, and an `id` left out keeps the account's id.
     ChangeSecret {
         name: String,
         hosts: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
         #[serde(default)]
         value: Secret<String>,
     },
@@ -1391,7 +1393,8 @@ pub enum VaultField {
 }
 
 /// One entry in the vault: either a named token or a linked site account. Never holds a secret
-/// value or password.
+/// value or password. A token's `username` is the id of the account it signs in to, and
+/// `takes_id` says that this PC takes one with [`FromWindow::ChangeSecret`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VaultItem {
@@ -1399,6 +1402,10 @@ pub enum VaultItem {
         id: String,
         name: String,
         hosts: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        takes_id: bool,
         label: String,
         detail: String,
     },

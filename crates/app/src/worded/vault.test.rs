@@ -42,6 +42,7 @@ fn lists_secrets_and_sites_and_edits_each_like_pc_vault() {
         "todoist",
         "tok-1",
         &[String::from("api.todoist.com")],
+        None,
     )
     .unwrap();
     keep_site(
@@ -86,6 +87,7 @@ fn lists_secrets_and_sites_and_edits_each_like_pc_vault() {
             String::from("api.todoist.com"),
             String::from("evil.example.com"),
         ],
+        None,
         &Secret::new(String::new()),
     );
     assert_eq!(
@@ -100,13 +102,16 @@ fn lists_secrets_and_sites_and_edits_each_like_pc_vault() {
             String::from("api.todoist.com"),
             String::from("sync.todoist.com"),
         ],
+        Some("me@todoist.com"),
         &Secret::new(String::from("tok-2")),
     );
     assert!(widened.note.is_none());
     assert!(matches!(
         &widened.items[0],
-        VaultItem::Secret { hosts, .. }
+        VaultItem::Secret { hosts, username, label, takes_id: true, .. }
             if hosts == &["api.todoist.com", "sync.todoist.com"]
+                && username.as_deref() == Some("me@todoist.com")
+                && label == "me@todoist.com"
     ));
 
     let bad_label = change_site(

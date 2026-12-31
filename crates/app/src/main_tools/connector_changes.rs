@@ -154,7 +154,7 @@ impl ConnectorTools {
             `fetch(url, { method, headers, body })` reaches only `hosts` without redirects. \
             `await tls.connect({ host, port })` opens an implicit TLS stream to `hosts` with \
             `write(text)`, `readLine()` (returns string without CRLF, or null on EOF), `readExact(n)`, and `close()`. \
-            `vault(name, id?)` returns `{ id, secret() }` with placeholders filled only when sending to bound hosts; \
+            `vault(name, id?)` returns `{ id, secret() }`: `id` is the account's id, to use as it is, or null when list_vault shows none, and `secret()` a placeholder filled in only when sent to its hosts; \
             `vault.base64(text)` encodes placeholders (e.g. for IMAP AUTHENTICATE PLAIN). \
             `state.get/set/delete` persists small JSON state per connector. No other dotori tools are available inside `call`.";
         [
@@ -198,7 +198,7 @@ impl ConnectorTools {
                         "name": { "type": "string", "maxLength": 32, "description": "A new connector's name: lowercase letters, digits, `_` or `-`, without `__`." },
                         "description": { "type": "string", "maxLength": 200, "description": "One short line in the owner's language explaining what this connector does." },
                         "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8 },
-                        "secrets": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "Vault secret or linked account host names opened via `vault(name)`." },
+                        "secrets": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "What the code opens with `vault(name)`, as list_vault lists it: a secret's name or a linked site's host. Read list_vault first, and never ask the owner for an id it shows." },
                         "tools": tool_schema,
                         "code": { "type": "string", "description": code_desc },
                         "test": test_schema

@@ -2353,6 +2353,7 @@ impl Keeping for Shelf {
         &self,
         _: &str,
         _: &[String],
+        _: Option<&str>,
         _: &dotori_secret::Secret<String>,
     ) -> dotori_link::window::VaultList {
         self.vault()

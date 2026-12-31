@@ -842,7 +842,7 @@ impl Toolbox for MainTools {
                 description: String::from(
                     "Lists what the owner gave dotori to keep in the vault: the sites they \
                      linked, with the id of each account, and the secrets they gave by name, with \
-                     the hosts each may be sent to. Passwords and values stay in the vault, and \
+                     the hosts each may be sent to and its account's id. Passwords and values stay in the vault, and \
                      you never see them.",
                 ),
                 input_schema: json!({ "type": "object", "properties": {} }).to_string(),

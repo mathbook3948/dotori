@@ -27,13 +27,17 @@ const LONGEST_HOST: usize = 253;
 struct Stored {
     value: Secret<String>,
     hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
 }
 
-/// A named secret as the windows and the model see it: its name and hosts, never its value.
+/// A named secret as the windows and the model see it: its name, its hosts and the id of the
+/// account it signs in to, never its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Named {
     pub(crate) name: String,
     pub(crate) hosts: Vec<String>,
+    pub(crate) id: Option<String>,
 }
 
 /// The name a secret is kept and opened under, as the model gave it.
@@ -109,8 +113,21 @@ pub(crate) fn value_of(name: &str, text: &Secret<String>) -> Option<Secret<Strin
         .map(|stored| stored.value)
 }
 
-/// Keeps `value` under `name`, sent only to `hosts`, in place of a secret of that name.
-pub(crate) fn keep(vault: &Vault, name: &str, value: &str, hosts: &[String]) -> Result<(), String> {
+fn typed_id(id: &str) -> Option<String> {
+    let id = id.trim();
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
+/// Keeps `value` under `name`, sent only to `hosts`, in place of a secret of that name. A new
+/// value given without an `id` keeps the id the old one had.
+pub(crate) fn keep(
+    vault: &Vault,
+    name: &str,
+    value: &str,
+    hosts: &[String],
+    id: Option<&str>,
+) -> Result<(), String> {
+    let kept = format!("{PREFIX}{name}");
     let value = value.trim();
     if value.is_empty() {
         return Err(String::from(
@@ -120,9 +137,35 @@ pub(crate) fn keep(vault: &Vault, name: &str, value: &str, hosts: &[String]) -> 
     let stored = Stored {
         value: Secret::new(value.to_owned()),
         hosts: hosts.to_vec(),
+        id: match id {
+            Some(id) => typed_id(id),
+            None => read(vault, &kept).and_then(|old| old.id),
+        },
     };
     let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
-    vault.set(&format!("{PREFIX}{name}"), &text, now_ms())
+    vault.set(&kept, &text, now_ms())
+}
+
+/// Keeps an id and password under `name`, sent only to `hosts`, in place of a secret of that name.
+pub(crate) fn keep_pair(
+    vault: &Vault,
+    name: &str,
+    hosts: &[String],
+    id: &str,
+    password: &str,
+) -> Result<(), String> {
+    let (id, password) = both(id, password)?;
+    keep(vault, name, password, hosts, Some(id))
+}
+
+fn both<'a>(id: &'a str, password: &'a str) -> Result<(&'a str, &'a str), String> {
+    let (id, password) = (id.trim(), password.trim());
+    if id.is_empty() || password.is_empty() {
+        return Err(String::from(
+            "the owner left the id or password empty, so nothing was kept",
+        ));
+    }
+    Ok((id, password))
 }
 
 /// Keeps an id and password for the site at `host`, as a linked account the browser can log in
@@ -134,12 +177,7 @@ pub(crate) fn keep_login(
     id: &str,
     password: &str,
 ) -> Result<(), String> {
-    let (id, password) = (id.trim(), password.trim());
-    if id.is_empty() || password.is_empty() {
-        return Err(String::from(
-            "the owner left the id or password empty, so nothing was kept",
-        ));
-    }
+    let (id, password) = both(id, password)?;
     let origin = format!("https://{host}");
     let accounts = VaultAccounts {
         vault: Arc::clone(vault),
@@ -174,17 +212,18 @@ pub(crate) fn named(vault: &Vault) -> Result<Vec<Named>, String> {
         found.push(Named {
             name: name.to_owned(),
             hosts: stored.hosts,
+            id: stored.id,
         });
     }
     Ok(found)
 }
 
-/// What a routine's check opens as `vault(name)`: a named secret, or the account of the linked
+/// What a routine's check or a script connector opens as `vault(name)`: a named secret, or the account of the linked
 /// site at the host `name`, picked by `id` when there are several.
 pub(crate) fn open(vault: &Vault, name: &str, id: Option<&str>) -> Result<Opened, String> {
     if let Some(stored) = read(vault, &format!("{PREFIX}{name}")) {
         return Ok(Opened {
-            id: None,
+            id: stored.id,
             value: stored.value,
             hosts: stored.hosts,
         });
@@ -233,7 +272,7 @@ pub(crate) fn missing(vault: &Vault, name: &str, account: Option<&str>) -> Resul
             .map(|host| format!("vault('{host}')"))
             .collect();
         format!(
-            "{name} is the owner's name for a linked site, which opens by its host: change the routine to {} and list that in `secrets`.",
+            "{name} is the owner's name for a linked site, which opens by its host: use {} in the code and list that host in `secrets`.",
             opens.join(" or ")
         )
     };
@@ -251,13 +290,15 @@ pub(crate) fn hosts_for(vault: &Vault, name: &str) -> Result<Option<Vec<String>>
 }
 
 /// Sends the secret named `name` only to `hosts` from now on, and keeps `value` in place of its
-/// value unless the owner left it empty. A value left empty goes only to hosts it already went
+/// value unless the owner left it empty. `id` replaces the account's id, an empty one removes it,
+/// and without one it stays. A value left empty goes only to hosts it already went
 /// to: one the owner gave for some hosts is never sent to another unless they give it again.
 pub(crate) fn change(
     vault: &Vault,
     name: &str,
     value: &str,
     hosts: &[String],
+    id: Option<&str>,
 ) -> Result<(), String> {
     let kept = format!("{PREFIX}{name}");
     let Some(stored) = read(vault, &kept) else {
@@ -277,6 +318,10 @@ pub(crate) fn change(
             Secret::new(value.to_owned())
         },
         hosts,
+        id: match id {
+            Some(id) => typed_id(id),
+            None => stored.id,
+        },
     };
     let text = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
     vault.set(&kept, &text, now_ms())

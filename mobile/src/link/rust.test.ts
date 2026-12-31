@@ -1142,6 +1142,8 @@ test("the vault page reads as the PC words it and vault changes encode cleanly",
           id: "secret:bank",
           name: "bank",
           hosts: ["api.bank.example.com", 42],
+          username: "me@bank.example.com",
+          takes_id: true,
           label: "Token",
           detail: "Sent only to these hosts",
         },
@@ -1173,6 +1175,8 @@ test("the vault page reads as the PC words it and vault changes encode cleanly",
           id: "secret:bank",
           name: "bank",
           hosts: ["api.bank.example.com"],
+          username: "me@bank.example.com",
+          takesId: true,
           label: "Token",
           detail: "Sent only to these hosts",
         },
@@ -1194,11 +1198,18 @@ test("the vault page reads as the PC words it and vault changes encode cleanly",
     },
   });
   expect(JSON.parse(VAULT)).toEqual({ kind: "vault" });
-  expect(JSON.parse(changeSecretLine("bank", ["a.com"], "tok"))).toEqual({
+  expect(JSON.parse(changeSecretLine("bank", ["a.com"], null, "tok"))).toEqual({
     kind: "change_secret",
     name: "bank",
     hosts: ["a.com"],
     value: "tok",
+  });
+  expect(JSON.parse(changeSecretLine("bank", ["a.com"], "me", ""))).toEqual({
+    kind: "change_secret",
+    name: "bank",
+    hosts: ["a.com"],
+    id: "me",
+    value: "",
   });
   expect(JSON.parse(forgetSecretLine("bank"))).toEqual({
     kind: "forget_secret",

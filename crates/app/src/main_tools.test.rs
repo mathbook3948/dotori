@@ -1055,6 +1055,7 @@ fn keep_quotes(granting: &Granting) {
         "quotes",
         "q-123456",
         &[String::from("api.quotes.example")],
+        None,
     )
     .expect("kept");
 }

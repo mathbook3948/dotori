@@ -59,12 +59,13 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
     let api = hosts(&["api.todoist.com"]).expect("hosts");
     assert_eq!(replaced(&vault, "todoist"), Ok(None));
 
-    keep(&vault, "todoist", "tok-1", &api).expect("kept");
+    keep(&vault, "todoist", "tok-1", &api, None).expect("kept");
     keep(
         &vault,
         "todoist",
         "tok-2",
         &hosts(&["todoist.com"]).expect("hosts"),
+        None,
     )
     .expect("kept");
     assert_eq!(
@@ -76,12 +77,51 @@ fn a_kept_secret_is_listed_by_name_and_hosts_replaced_by_name_and_forgotten() {
         vec![Named {
             name: String::from("todoist"),
             hosts: vec![String::from("todoist.com")],
+            id: None,
         }]
     );
-    assert!(keep(&vault, "empty", "  ", &api).is_err());
+    assert!(keep(&vault, "empty", "  ", &api, None).is_err());
 
     forget(&vault, "todoist").expect("forgotten");
     assert_eq!(named(&vault).expect("listed"), Vec::new());
+}
+
+#[test]
+fn a_secret_keeps_the_id_of_its_account_and_opens_with_it() {
+    let folder = folder();
+    let vault = Vault::without_keychain(&folder);
+    let mail = hosts(&["imap.mail.example", "smtp.mail.example"]).expect("hosts");
+    let id = || open(&vault, "mail", None).expect("opened").id;
+    vault
+        .set(
+            "secret:mail",
+            r#"{"value":"pw-0","hosts":["imap.mail.example","smtp.mail.example"]}"#,
+            now_ms(),
+        )
+        .expect("kept by a version that knew no id");
+    assert_eq!(id(), None);
+
+    change(&vault, "mail", "", &mail, Some(" me@mail.example ")).expect("changed");
+    assert_eq!(id().as_deref(), Some("me@mail.example"));
+    assert_eq!(
+        open(&vault, "mail", None).expect("opened").value.expose(),
+        "pw-0",
+        "adding the id needs no value again"
+    );
+
+    keep(&vault, "mail", "pw-1", &mail, None).expect("kept");
+    change(&vault, "mail", "", &mail, None).expect("changed");
+    assert_eq!(id().as_deref(), Some("me@mail.example"));
+
+    assert!(keep_pair(&vault, "mail", &mail, "you", " ").is_err());
+    keep_pair(&vault, "mail", &mail, "you", "pw-2").expect("kept");
+    let opened = open(&vault, "mail", None).expect("opened");
+    assert_eq!(opened.id.as_deref(), Some("you"));
+    assert_eq!(opened.value.expose(), "pw-2");
+    assert_eq!(opened.hosts, mail);
+
+    change(&vault, "mail", "", &mail, Some("")).expect("changed");
+    assert_eq!(id(), None);
 }
 
 #[test]
@@ -120,6 +160,7 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
         "todoist",
         "tok-1",
         &hosts(&["api.todoist.com", "todoist.com"]).expect("hosts"),
+        None,
     )
     .expect("kept");
     let narrower = vec![String::from("API.todoist.com")];
@@ -128,13 +169,13 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
         String::from("evil.example"),
     ];
 
-    change(&vault, "todoist", "  ", &narrower).expect("changed");
+    change(&vault, "todoist", "  ", &narrower, None).expect("changed");
     let opened = open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-1");
     assert_eq!(opened.hosts, ["api.todoist.com"]);
 
     assert!(
-        change(&vault, "todoist", "", &wider).is_err(),
+        change(&vault, "todoist", "", &wider, None).is_err(),
         "the kept value never goes on to a host it was not given for"
     );
     assert_eq!(
@@ -142,11 +183,20 @@ fn a_kept_value_goes_only_where_it_went_and_a_new_host_needs_the_value_again() {
         ["api.todoist.com"]
     );
 
-    change(&vault, "todoist", "tok-2", &wider).expect("changed");
+    change(&vault, "todoist", "tok-2", &wider, None).expect("changed");
     let opened = open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-2");
     assert_eq!(opened.hosts, ["api.todoist.com", "evil.example"]);
-    assert!(change(&vault, "todoist", "", &[String::from("*.todoist.com")]).is_err());
-    assert!(change(&vault, "todoist", "", &[]).is_err());
-    assert!(change(&vault, "gone", "tok", &narrower).is_err());
+    assert!(
+        change(
+            &vault,
+            "todoist",
+            "",
+            &[String::from("*.todoist.com")],
+            None
+        )
+        .is_err()
+    );
+    assert!(change(&vault, "todoist", "", &[], None).is_err());
+    assert!(change(&vault, "gone", "tok", &narrower, None).is_err());
 }

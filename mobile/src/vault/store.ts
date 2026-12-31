@@ -6,6 +6,7 @@ export type VaultStore = ShelfStore<VaultList> & {
     id: string,
     name: string,
     hosts: readonly string[],
+    username: string | null,
     value: string,
     onSaved: () => void,
   ) => void;
@@ -27,8 +28,9 @@ export function vaultStore(link: Link): VaultStore {
   );
   return {
     ...shown,
-    changeSecret(id, name, hosts, value, onSaved) {
-      saves(link.changeSecret(name, hosts, value), id, onSaved);
+    changeSecret(id, name, hosts, username, value, onSaved) {
+      const went = link.changeSecret(name, hosts, username, value);
+      saves(went, id, onSaved);
     },
     forgetSecret(id, name) {
       drops(link.forgetSecret(name), id);

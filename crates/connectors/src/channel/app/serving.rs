@@ -655,9 +655,19 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     }
                     continue;
                 }
-                Some(FromWindow::ChangeSecret { name, hosts, value }) => {
+                Some(FromWindow::ChangeSecret {
+                    name,
+                    hosts,
+                    id,
+                    value,
+                }) => {
                     if let Some(keeping) = &keeping {
-                        let asked = kept::Asked::ChangeSecret { name, hosts, value };
+                        let asked = kept::Asked::ChangeSecret {
+                            name,
+                            hosts,
+                            id,
+                            value,
+                        };
                         kept::answer(keeping, asked, &own_out).await;
                     }
                     continue;

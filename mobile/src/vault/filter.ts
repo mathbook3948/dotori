@@ -19,7 +19,7 @@ export function shownVault(
   }
   return items.filter((item) =>
     item.kind === "secret"
-      ? finds(query, [item.name, ...item.hosts])
+      ? finds(query, [item.name, ...item.hosts, item.username ?? ""])
       : finds(query, [item.site, item.host, item.username ?? ""]),
   );
 }
