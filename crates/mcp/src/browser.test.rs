@@ -5142,7 +5142,10 @@ async fn a_page_of_a_site_with_a_skill_is_shown_with_the_skill_named_in_front() 
 }
 
 #[derive(Debug, Default)]
-struct Left(std::sync::Mutex<Vec<Footprint>>);
+struct Left(
+    std::sync::Mutex<Vec<Footprint>>,
+    std::sync::Mutex<Vec<(String, Seen)>>,
+);
 
 impl Trail for Left {
     fn step(&self, footprint: &Footprint) -> Result<(), String> {
@@ -5150,7 +5153,9 @@ impl Trail for Left {
         Ok(())
     }
 
-    fn logged_in(&self, _origin: &str) -> Result<(), String> {
+    fn saw(&self, address: &str, _at_ms: i64, seen: Seen) -> Result<(), String> {
+        let saw = (address.to_owned(), seen);
+        self.1.lock().expect("unpoisoned").push(saw);
         Ok(())
     }
 }
@@ -5159,6 +5164,79 @@ impl Left {
     fn all(&self) -> Vec<Footprint> {
         self.0.lock().expect("unpoisoned").clone()
     }
+
+    fn take_seen(&self) -> Vec<(String, Seen)> {
+        std::mem::take(&mut *self.1.lock().expect("unpoisoned"))
+    }
+}
+
+#[tokio::test]
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME"]
+async fn a_page_that_asks_for_a_login_is_told_from_one_that_shows_itself() {
+    let left = Arc::new(Left::default());
+    let window = watched_trailing(
+        &[
+            ("/login", LOGIN),
+            ("/blank", "<html><body>blank</body></html>"),
+            (
+                "/ci",
+                "<html><body><script>location.href = 'https://other.test/login'</script></body></html>",
+            ),
+            (
+                "/id",
+                "<html><body><input autocomplete='username webauthn'><button>Next</button></body></html>",
+            ),
+            (
+                "/change",
+                "<html><body><input type=password autocomplete=current-password>\
+                 <input type=password autocomplete=new-password></body></html>",
+            ),
+            (
+                "/new",
+                "<html><body><input type=password autocomplete=new-password></body></html>",
+            ),
+            (
+                "/hidden",
+                "<html><body>mail<input type=password style='display:none'></body></html>",
+            ),
+        ],
+        None,
+        None,
+        Some(Arc::clone(&left) as Arc<dyn Trail>),
+    )
+    .await;
+    let shop = || String::from("https://shop.test");
+    for (path, seen) in [
+        ("/blank", Seen::Open),
+        ("/login", Seen::Shut),
+        ("/id", Seen::Shut),
+        ("/change", Seen::Open),
+        ("/new", Seen::Open),
+        ("/hidden", Seen::Open),
+    ] {
+        window
+            .call(READ, json!({ "url": format!("https://shop.test{path}") }))
+            .await
+            .expect("joined")
+            .expect("read");
+        assert_eq!(left.take_seen().last(), Some(&(shop(), seen)), "{path}");
+    }
+    window
+        .call(
+            RUN,
+            json!({ "code": "await page.goto('https://shop.test/ci')" }),
+        )
+        .await
+        .expect("joined")
+        .expect("ran");
+    assert_eq!(
+        left.take_seen(),
+        [
+            (String::from("https://shop.test/ci"), Seen::Shut),
+            (String::from("https://other.test"), Seen::Shut),
+        ],
+        "the address that led to the login counts as well as the login's own"
+    );
 }
 
 #[tokio::test]

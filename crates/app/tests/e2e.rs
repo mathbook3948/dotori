@@ -1015,7 +1015,7 @@ async fn two_pcs_dotori_0_1_6_left_open_with_all_they_kept_and_link_again() {
         .await;
     for home in [&first, &later] {
         let (version, keys) = kept_keys(home);
-        assert_eq!(version, 5, "{}", home.display());
+        assert_eq!(version, 6, "{}", home.display());
         assert!(
             !keys.iter().any(|key| key == "peer_key"),
             "the link key is sealed: {keys:?}"

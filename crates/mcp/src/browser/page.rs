@@ -34,6 +34,21 @@ pub(super) async fn may_open(url: &Url, named: Option<&Arc<dyn OwnerNamed>>) -> 
     intranet::place(url, named).await.map(drop)
 }
 
+const ASKS_LOGIN: &str = "(() => {
+  const shown = (el) => {
+    const style = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+  };
+  const hints = (el) => (el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);
+  const inputs = Array.from(document.querySelectorAll('input')).filter(shown);
+  const passwords = inputs.filter((el) => el.type === 'password');
+  if (passwords.length > 0) return passwords.length === 1 && !hints(passwords[0]).includes('new-password');
+  if (inputs.some((el) => hints(el).includes('username'))) return true;
+  const [opened] = performance.getEntriesByType('navigation');
+  return !!opened && [401, 403].includes(opened.responseStatus);
+})()";
+
 /// One page of the browser, for the tools and for scripts.
 pub(crate) struct Page<'a> {
     pub(super) running: &'a Running,
@@ -217,7 +232,17 @@ impl Page<'_> {
         if let Some(error) = reply.get("errorText").and_then(Value::as_str) {
             return Err(format!("could not open {url}: {error}"));
         }
-        self.settle().await
+        self.settle().await?;
+        if self.asks_login().await {
+            self.tab.shut_at(url);
+        }
+        Ok(())
+    }
+
+    /// Whether the page asks for a login or was refused without one, so the browser here is not
+    /// logged in where the page belongs.
+    pub(super) async fn asks_login(&self) -> bool {
+        self.evaluate(ASKS_LOGIN).await.ok() == Some(Value::Bool(true))
     }
 
     pub(crate) async fn settle(&self) -> Result<(), String> {

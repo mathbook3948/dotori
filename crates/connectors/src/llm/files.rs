@@ -43,7 +43,6 @@ const _: () = assert!(
 
 /// The most base64 bytes of pictures one request carries, well under every provider's limit
 /// on a whole request.
-/// The most bytes of pictures one request shows.
 pub const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
 /// How each file the owner sent or a tool made is now, by the PC and path it is named with, as the

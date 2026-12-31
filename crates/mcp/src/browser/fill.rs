@@ -46,6 +46,7 @@ use crate::cdp::Cdp;
 use crate::fetch;
 use crate::playwright::key_events;
 use crate::site;
+use crate::trail::Seen;
 
 impl Browser {
     pub(super) fn card_waits(&self) -> bool {
@@ -204,8 +205,9 @@ impl Browser {
         }
         done?;
         if !typed.is_empty() {
-            self.logged_in(&card.origin);
+            self.saw(&card.origin, Seen::LoggedIn);
         }
+        self.note(&now, true).await;
         let shown = self.masked(&shown?, &stored);
         let shown = fetch::window(&shown, 0, SHOWN);
         let shown = if now.in_popup() {
@@ -543,6 +545,9 @@ impl Browser {
             .next(match kept_over_https(&*accounts, &origin)? {
                 Some(secure) => format!(
                     "It keeps one for {secure}, which is never filled in over http: open that address and log in there. If it does not open, show the owner a login card here with ask_owner_to_fill."
+                ),
+                None if pick == Pick::Nobody => String::from(
+                    "Only the main session can link one, with a login card.",
                 ),
                 None => String::from(
                     "To link one, show the owner a login card with ask_owner_to_fill.",
@@ -1098,13 +1103,14 @@ fn needs_a_pick(origin: &str, trusted: &[&Account]) -> String {
     } else {
         (
             "no one kept account is marked as trusted for this page",
-            "Leave fill_login out of the check and have the routine's task call it after the check \
-             returns: then the owner picks the account, or marks one as trusted for this page.",
+            "The main session can log in here: it opens the page on this PC and calls fill_login, \
+             and the owner picks the account, or marks one as trusted for this page. In a check, \
+             leave fill_login to the routine's task. In a sub-session, name this in your result.",
         )
     };
     Told::happened(format!(
-        "{why} on {origin}, so the login in a check filled nothing, and nobody is there to ask while \
-         a check runs"
+        "{why} on {origin}, so nothing was filled, and nobody can be asked in a check or a \
+         sub-session"
     ))
     .next(next)
     .text()

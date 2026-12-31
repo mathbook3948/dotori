@@ -16,6 +16,8 @@
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
+- Work handed to a sub-session uses the logins you already have, whichever of your PCs it runs on. When a site asks for a login on one PC and you are logged in on another, dotori goes on there, and a login page no longer counts as the site being open. Two sites under one company domain can be logged in on different PCs. A sub-session can also log in with an account in the vault that you set not to ask for, without seeing the password. Update every PC you have linked.
+
 ## 0.1.18
 
 - Update every PC you have linked. PCs on 0.1.15 to 0.1.17 stay linked, but the browser of each PC and work on a PC you name need this version on every PC. While an older PC has the browser, dotori goes on using it for every site no updated PC knows.

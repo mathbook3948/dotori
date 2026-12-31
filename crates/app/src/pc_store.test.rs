@@ -7,9 +7,9 @@ use dotori_connectors::peer::hub::SeenPeer;
 use dotori_link::notice::Pusher;
 use dotori_link::notice::Seat;
 use dotori_mcp::browser::Copied;
+use dotori_mcp::trail;
 use dotori_mcp::trail::Footprint;
 use dotori_mcp::trail::KEPT_FOR_MS;
-use dotori_mcp::trail::RETURN;
 use dotori_mcp::trail::Trail;
 use serde_json::json;
 
@@ -130,7 +130,9 @@ fn a_copy_of_the_store_without_this_pcs_key_is_a_new_pc_that_opened_no_site() {
     let scratch = Scratch::new();
     let store = scratch.store();
     let here = store.identity().expect("made");
-    store.logged_in("https://example.com").expect("kept");
+    store
+        .saw("https://example.com", 5, trail::Seen::LoggedIn)
+        .expect("kept");
 
     let copy_elsewhere = copied(&scratch);
     let there = copy_elsewhere.store();
@@ -942,44 +944,77 @@ fn a_pc_with_a_copy_of_the_shared_browsers_logins_clears_it_once() {
 fn a_site_is_known_by_the_pcs_whose_browsers_were_on_it() {
     let scratch = Scratch::new();
     let store = scratch.store();
-    let step = |origin: &str, tool: &str, at_ms: i64, ok: bool| {
-        store
-            .step(&Footprint {
-                ok,
-                ..footprint(origin, at_ms, tool)
-            })
-            .expect("kept");
+    let saw = |address: &str, at_ms: i64, seen: trail::Seen| {
+        store.saw(address, at_ms, seen).expect("kept");
     };
-    step("https://mail.example.com", "run_in_browser", 10, true);
-    step("https://www.example.com", "run_in_browser", 5, true);
-    step("https://failed.example", "run_in_browser", 10, false);
-    step("https://login.example.org", RETURN, 30, true);
-    let theirs = |opened_ms, logged_in_ms| {
-        [Visited {
-            site: String::from("example.com"),
-            opened_ms,
-            logged_in_ms,
-        }]
-    };
-    store
-        .keep_sites_of("bb", &theirs(7, Some(7)))
-        .expect("kept");
-    store.keep_sites_of("bb", &theirs(9, None)).expect("kept");
-    let on = |pc: Option<&str>, opened_ms, logged_in_ms| On {
+    saw("https://mail.example.com/in", 10, trail::Seen::Open);
+    saw("https://mail.example.com", 5, trail::Seen::Open);
+    saw("https://mail.example.com", 12, trail::Seen::Shut);
+    saw("http://login.example.org:8080", 30, trail::Seen::LoggedIn);
+    saw("about:blank", 30, trail::Seen::Open);
+    let told: Vec<Visited> = serde_json::from_value(json!([
+        { "site": "example.com", "opened_ms": 7, "logged_in_ms": 7 },
+        { "site": "example.com", "opened_ms": 9, "logged_in_ms": null },
+    ]))
+    .expect("as a PC on 0.1.18 tells it");
+    store.keep_sites_of("bb", &told).expect("kept");
+    let on = |pc: Option<&str>, host: &str, opened_ms, logged_in_ms, shut_ms| sites::On {
         pc: pc.map(str::to_owned),
+        host: host.to_owned(),
         opened_ms,
         logged_in_ms,
+        shut_ms,
     };
 
     assert_eq!(
         store.browsers_on("example.com").expect("read"),
-        [on(None, 10, None), on(Some("bb"), 9, Some(7))]
+        [
+            on(None, "mail.example.com", 10, None, Some(12)),
+            on(Some("bb"), "", 9, Some(7), None)
+        ]
     );
-    assert_eq!(store.browsers_on("failed.example").expect("read"), []);
     assert_eq!(
         store.browsers_on("example.org").expect("read"),
-        [on(None, 30, Some(30))]
+        [on(None, "login.example.org", 0, Some(30), None)]
     );
-    assert_eq!(store.sites_here(i64::MIN).expect("read").len(), 2);
-    assert!(store.keep_sites_of("", &theirs(1, None)).is_err());
+    assert_eq!(store.sites_here(11).expect("read").len(), 2);
+    assert_eq!(store.sites_here(13).expect("read").len(), 1);
+    let shut = |since_ms| {
+        store
+            .shut_here("example.com", "mail.example.com", since_ms)
+            .expect("read")
+    };
+    assert_eq!((shut(12), shut(13)), (Some(12), None));
+    assert!(store.keep_sites_of("", &told).is_err());
+}
+
+#[test]
+fn the_sites_a_store_in_format_5_knew_stay_known_as_whole_sites() {
+    let scratch = Scratch::new();
+    let old = std::fs::read_to_string(formats().join("5.sql")).expect("format 5");
+    std::fs::create_dir_all(&scratch.home.root).expect("made");
+    let made = Connection::open(scratch.home.pc()).expect("made");
+    made.execute_batch(&old).expect("schema");
+    made.execute_batch(
+        "INSERT INTO site_browsers (site, pc, opened_ms, logged_in_ms) \
+         VALUES ('example.com', '', 5, 4), ('example.com', 'bb', 7, NULL); \
+         PRAGMA user_version = 5;",
+    )
+    .expect("filled");
+    drop(made);
+
+    let known = scratch.store().browsers_on("example.com").expect("read");
+
+    assert_eq!(
+        known
+            .iter()
+            .map(|on| (
+                on.pc.as_deref(),
+                on.host.as_str(),
+                on.opened_ms,
+                on.logged_in_ms
+            ))
+            .collect::<Vec<_>>(),
+        [(None, "", 5, Some(4)), (Some("bb"), "", 7, None)]
+    );
 }

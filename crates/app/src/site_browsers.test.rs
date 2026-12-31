@@ -7,6 +7,7 @@ use dotori_connectors::peer::now;
 use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::wire::Hello;
+use dotori_mcp::trail::Seen;
 use dotori_mcp::trail::Trail;
 use std::sync::Arc;
 
@@ -74,7 +75,9 @@ async fn learns_before_and_after_linking(told_of_links: bool) {
         addresses: Vec::new(),
     };
     let (b, b_store) = start(b_config, told_of_links).await;
-    b_store.logged_in("https://before.example").expect("kept");
+    b_store
+        .saw("https://before.example", now_ms(), Seen::LoggedIn)
+        .expect("kept");
     let hello = Hello {
         device: String::from("a"),
         name: String::from("a"),
@@ -94,7 +97,9 @@ async fn learns_before_and_after_linking(told_of_links: bool) {
     let (_a, a_store) = start(a_config, told_of_links).await;
 
     learns(&a_store, "before.example", &b.own).await;
-    b_store.logged_in("https://after.example").expect("kept");
+    b_store
+        .saw("https://after.example", now_ms(), Seen::LoggedIn)
+        .expect("kept");
     learns(&a_store, "after.example", &b.own).await;
 
     assert_eq!(a_store.sites_here(i64::MIN).expect("read"), []);

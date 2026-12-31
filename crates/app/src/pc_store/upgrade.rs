@@ -22,6 +22,8 @@ const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
 const FORMAT_2: &str = include_str!("../../formats/pc_store/2.sql");
 const FORMAT_3: &str = include_str!("../../formats/pc_store/3.sql");
 const FORMAT_4: &str = include_str!("../../formats/pc_store/4.sql");
+const FORMAT_5: &str = include_str!("../../formats/pc_store/5.sql");
+const FORMAT_6: &str = include_str!("../../formats/pc_store/6.sql");
 
 /// The key a store moved from format 1 is sealed with, and its id in the keychain, made before
 /// the move so that no process waits on the keychain while it holds the store.
@@ -61,6 +63,7 @@ impl PcStore {
             &job_moves_from_format_2,
             &seats_with_when_they_were_said,
             &logins_of_each_pcs_own_browser,
+            &sites_by_host,
         ])
     }
 
@@ -181,6 +184,17 @@ fn seats_with_when_they_were_said(connection: &Connection) -> rusqlite::Result<(
 
 fn logins_of_each_pcs_own_browser(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(LOGINS_OF_THEIR_OWN)
+}
+
+fn sites_by_host(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(FORMAT_5)?;
+    connection.execute_batch("ALTER TABLE site_browsers RENAME TO old_site_browsers")?;
+    connection.execute_batch(FORMAT_6)?;
+    connection.execute_batch(
+        "INSERT INTO site_browsers (site, host, pc, opened_ms, logged_in_ms) \
+             SELECT site, '', pc, opened_ms, logged_in_ms FROM old_site_browsers; \
+             DROP TABLE old_site_browsers;",
+    )
 }
 
 fn failed(error: String) -> rusqlite::Error {
