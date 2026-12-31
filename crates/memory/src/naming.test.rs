@@ -159,12 +159,12 @@ async fn a_new_name_keeps_everything_and_the_old_name_still_finds_it() {
     tie(&memory, "회사", "해솔전자").await;
 
     let renamed = memory
-        .rename(called("회사"), String::from(" 마곡 사무실 "))
+        .rename(called("회사"), String::from(" 춘천 사무실 "))
         .await
         .expect("written")
         .expect("renamed");
 
-    assert_eq!(renamed.now.name(), "마곡 사무실");
+    assert_eq!(renamed.now.name(), "춘천 사무실");
     let office = known(&memory, "회사").await;
     assert_eq!(office.thing, renamed.now);
     assert_eq!(office.names, ["회사"]);

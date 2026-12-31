@@ -363,8 +363,7 @@ fn a_text_over_several_lines_stays_set_in_under_its_name_and_cannot_pass_for_a_f
 #[test]
 fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
     speak(Language::Korean);
-    let fact =
-        r#"{"text":"회사 주소는 마곡중앙5로 22다","about":[{"kind":"place","name":"회사"}]}"#;
+    let fact = r#"{"text":"회사 주소는 나무길 10이다","about":[{"kind":"place","name":"회사"}]}"#;
     let edit = r#"{"from":"","to":"답은 짧게"}"#;
 
     let (fact_fields, _) = asked_fields(ADD_FACT, fact, false);
@@ -375,7 +374,7 @@ fn a_fact_or_instructions_card_shows_what_changes_in_the_owners_words() {
         [
             (
                 String::from("fact"),
-                String::from("회사 주소는 마곡중앙5로 22다")
+                String::from("회사 주소는 나무길 10이다")
             ),
             (String::from("fact_about"), String::from("회사")),
         ]
