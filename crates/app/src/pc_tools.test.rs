@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::peer::Peer;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::peer::hub::HubConfig;
@@ -8,12 +9,19 @@ use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::peer::now;
+use dotori_core::tool::ToolName;
 use dotori_link::Code;
 use dotori_link::Identity;
+use dotori_link::window::ToWindow;
 use dotori_link::wire::Hello;
 use dotori_reach::Reach;
 
 use super::*;
+use crate::confirm::Asking;
+use crate::home::Home;
+use crate::pc_store::PcStore;
+use crate::room_cards::RoomCards;
+use crate::settings::Settings;
 
 const SOON: Duration = Duration::from_secs(2);
 
@@ -436,4 +444,365 @@ async fn an_owner_with_one_pc_names_none() {
         main.run(call(WRITE_FILE, input)).await.expect("written");
         assert!(folder.join(file).exists());
     }
+}
+
+const ADD: &str = "notes__add";
+const LIST: &str = "notes__list";
+
+#[derive(Default)]
+struct Notes {
+    pc: String,
+    ran: Mutex<Vec<ToolCall>>,
+}
+
+impl Notes {
+    fn inputs(&self) -> Vec<Value> {
+        locked(&self.ran)
+            .iter()
+            .map(|call| serde_json::from_str(&call.input).expect("json"))
+            .collect()
+    }
+}
+
+impl Toolbox for Notes {
+    fn specs(&self) -> Vec<ToolSpec> {
+        [ADD, LIST]
+            .into_iter()
+            .map(|name| ToolSpec {
+                name: ToolName::listed(name).expect("a name"),
+                description: String::from("Keeps notes."),
+                input_schema: String::from(r#"{"type":"object","required":["text"]}"#),
+            })
+            .collect()
+    }
+
+    fn only_reads(&self, call: &ToolCall) -> bool {
+        call.name == LIST
+    }
+
+    fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
+        locked(&self.ran).push(call);
+        Box::pin(async { Ok(ToolOutput::from(format!("kept on {}", self.pc))) })
+    }
+}
+
+async fn connects_notes(pc: &Pc, ask: &str) -> Arc<Notes> {
+    let notes = Arc::new(Notes {
+        pc: pc.linked.hub.name_of(&pc.linked.own),
+        ran: Mutex::default(),
+    });
+    let home = Home::closed(pc.folder.join("home")).expect("a home");
+    let settings: Settings = serde_json::from_value(json!({
+        "mcp": [
+            { "name": "notes", "command": "notes-mcp", "ask": ask },
+            { "name": "shared", "url": "https://mcp.example.com/mcp" },
+        ]
+    }))
+    .expect("settings");
+    settings.save(&home.settings()).expect("saved");
+    tokio::spawn(Arc::clone(&pc.tools).share_connectors(Source {
+        settings: home.settings(),
+        store: PcStore::new(&home),
+        tools: Arc::clone(&notes) as Arc<dyn Toolbox>,
+    }));
+    until("the PC reads its connectors", || {
+        pc.tools.has_connector(ADD)
+    })
+    .await;
+    notes
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    time::timeout(Duration::from_secs(30), async {
+        while !done() {
+            time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} in time"));
+}
+
+fn listed(main: &Placed, name: &str) -> Option<ToolSpec> {
+    main.specs()
+        .into_iter()
+        .find(|spec| spec.name.as_str() == name)
+}
+
+fn main_with(pc: &Pc, own: &Arc<Notes>) -> Placed {
+    Placed {
+        tools: Arc::clone(&pc.tools),
+        rest: Arc::new(OnPcs {
+            tools: Arc::clone(&pc.tools),
+            rest: Arc::clone(own) as Arc<dyn Toolbox>,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_program_connector_of_another_pc_is_listed_and_runs_there() {
+    let (office, home) = office_and_home("notes", false).await;
+    let main = home.main();
+    assert!(listed(&main, ADD).is_none());
+
+    let notes = connects_notes(&office, "never").await;
+    until("the main PC hears of it", || listed(&main, ADD).is_some()).await;
+    let spec = listed(&main, ADD).expect("listed");
+    assert!(spec.description.contains("notes-office"), "{spec:?}");
+    assert!(!spec.input_schema.contains(pc_connectors::ON), "{spec:?}");
+    assert!(main.only_reads(&call(LIST, json!({}))));
+    assert!(!main.only_reads(&call(ADD, json!({}))));
+
+    let ran = main
+        .run(call(ADD, json!({ "text": "milk" })))
+        .await
+        .expect("ran there");
+    assert_eq!(ran.text, "kept on notes-office");
+    main.run(call(
+        ADD,
+        json!({ "text": "tea", pc_connectors::ON: "notes-office" }),
+    ))
+    .await
+    .expect("ran there by name");
+    assert_eq!(
+        notes.inputs(),
+        [json!({ "text": "milk" }), json!({ "text": "tea" })],
+        "the connector hears nothing of the PC"
+    );
+    assert_eq!(
+        home.tools.connectors_elsewhere()[0].1.len(),
+        1,
+        "a connector every PC has is not told of"
+    );
+}
+
+#[tokio::test]
+async fn a_pc_that_links_later_hears_of_the_connectors_already_there() {
+    let (office, home) = linked("later", &["main"], SILENT, false).await;
+    connects_notes(&home, "never").await;
+    until("the other PC hears of it", || {
+        !office.tools.connectors_elsewhere().is_empty()
+    })
+    .await;
+    let forgetful = Heard {
+        public_key: home.linked.own.clone(),
+        device: String::new(),
+        line: 0,
+        message: json!({ "kind": "pc_connectors", "pc_connectors": [] }),
+    };
+    office.tools.hear(&forgetful);
+    assert!(office.tools.for_sub_sessions().is_empty());
+
+    office.tools.hear(&Heard {
+        public_key: home.linked.own.clone(),
+        device: String::new(),
+        line: 0,
+        message: json!({ "kind": "linked" }),
+    });
+
+    until("the other PC tells its list again", || {
+        !office.tools.for_sub_sessions().is_empty()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_rule_of_the_pc_with_the_connector_decides_what_asks_the_owner() {
+    let (office, home) = office_and_home("asks", false).await;
+    let notes = connects_notes(&office, "changes").await;
+    let main = Arc::new(home.main());
+    until("the main PC hears of it", || listed(&main, ADD).is_some()).await;
+    let (app, _) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let mut lines = app.published();
+    let asking = Asking::new(
+        Policy::default(),
+        Arc::clone(&main) as Arc<dyn Toolbox>,
+        Arc::clone(&app),
+        RoomCards::new(Arc::clone(&app)).0,
+    );
+    asking.on_pc(String::from("asks-home"));
+    asking.works_through(Arc::clone(&home.tools));
+
+    let read = asking.run(call(LIST, json!({}))).await.expect("ran");
+    assert!(!read.waits_for_owner);
+    let asked = asking
+        .run(call(ADD, json!({ "text": "milk" })))
+        .await
+        .expect("asks");
+
+    assert!(asked.waits_for_owner, "{}", asked.text);
+    assert_eq!(notes.inputs(), [json!({})], "it waits for the owner");
+    let (id, pc) = loop {
+        let line = lines.recv().await.expect("a line").line;
+        if let Ok(ToWindow::Ask { id, face, .. }) = serde_json::from_str(&line) {
+            break (id, face.and_then(|face| face.pc));
+        }
+    };
+    assert_eq!(pc.as_deref(), Some("asks-office"));
+    let outcome = asking.decide(id, true).await.expect("waiting");
+    assert!(
+        outcome.text.ends_with("kept on asks-office"),
+        "{}",
+        outcome.text
+    );
+}
+
+#[tokio::test]
+async fn a_connector_two_pcs_have_runs_on_the_one_the_call_names() {
+    let (office, home) = office_and_home("both", false).await;
+    let there = connects_notes(&office, "every").await;
+    let here = connects_notes(&home, "never").await;
+    let main = main_with(&home, &here);
+    until("the main PC hears of it", || {
+        listed(&main, ADD).is_some_and(|spec| spec.input_schema.contains("both-office"))
+    })
+    .await;
+    let schema: Value =
+        serde_json::from_str(&listed(&main, ADD).expect("listed").input_schema).expect("json");
+    assert_eq!(schema["required"], json!(["text", pc_connectors::ON]));
+    assert_eq!(
+        schema["properties"][pc_connectors::ON]["enum"],
+        json!(["both-home", "both-office"])
+    );
+
+    let unnamed = main
+        .run(call(ADD, json!({ "text": "milk" })))
+        .await
+        .expect_err("it could mean either");
+    let next = unnamed.next.expect("how to go on");
+    assert!(next.contains("both-home, both-office"), "{next}");
+    for (pc, notes) in [("both-home", &here), ("both-office", &there)] {
+        let named = call(ADD, json!({ "text": "milk", pc_connectors::ON: pc }));
+        assert_eq!(home.tools.connector_pc(&named).as_deref(), Some(pc));
+        assert_eq!(
+            home.tools.asked_there(&named).is_some(),
+            pc == "both-office"
+        );
+        let ran = main.run(named).await.expect("ran");
+        assert_eq!(ran.text, format!("kept on {pc}"));
+        assert_eq!(notes.inputs(), [json!({ "text": "milk" })]);
+    }
+}
+
+#[tokio::test]
+async fn a_connector_of_a_pc_that_went_off_says_so_before_a_card_could_show() {
+    let (office, home) = office_and_home("off", false).await;
+    connects_notes(&office, "every").await;
+    let main = home.main();
+    until("the main PC hears of it", || listed(&main, ADD).is_some()).await;
+    let attic = "ab".repeat(32);
+    let told = locked(&home.tools.waiting).len();
+    home.tools.hear(&Heard {
+        public_key: attic,
+        device: String::new(),
+        line: 0,
+        message: json!({ "kind": "pc_connectors", "pc_connectors": [{
+            "name": "mail", "ask": "every", "made": "m",
+            "tools": [{ "name": "mail__send", "description": "Sends.", "input_schema": "{}" }],
+        }] }),
+    });
+
+    let send = call("mail__send", json!({}));
+    assert!(!main.waits_for_owner(&send));
+    let error = main.run(send).await.expect_err("the attic PC is off");
+
+    assert!(
+        error.detail.contains("Attic, which is not linked now"),
+        "{error}"
+    );
+    assert_eq!(locked(&home.tools.waiting).len(), told, "nothing is asked");
+}
+
+#[tokio::test]
+async fn a_card_means_the_same_connector_once_the_main_session_moves_to_its_pc() {
+    let (office, home) = office_and_home("bound", false).await;
+    connects_notes(&office, "every").await;
+    until("the main PC hears of it", || {
+        !home.tools.connectors_elsewhere().is_empty()
+    })
+    .await;
+    let add = call(ADD, json!({ "text": "milk" }));
+
+    let away = home.tools.bound(&add).await;
+    let there = office.tools.bound(&add).await;
+
+    assert!(away.is_some());
+    assert_eq!(away, there);
+}
+
+#[tokio::test]
+async fn a_sub_session_has_only_the_connectors_that_ask_nobody_and_only_during_a_job() {
+    let (office, home) = office_and_home("job", false).await;
+    let notes = connects_notes(&home, "never").await;
+    until("the PC with the job hears of it", || {
+        !office.tools.for_sub_sessions().is_empty()
+    })
+    .await;
+    let add = || call(ADD, json!({ "text": "milk" }));
+
+    let idle = office.tools.run_for_sub_session(add()).await;
+    assert!(
+        idle.expect_err("no job runs")
+            .detail
+            .contains("delegated job")
+    );
+    assert!(notes.inputs().is_empty());
+
+    let worker = office.linked.own.clone();
+    home.tools.serve_jobs(Arc::new(move |pc| {
+        let runs = pc == worker;
+        Box::pin(async move { runs })
+    }));
+    let ran = office
+        .tools
+        .run_for_sub_session(add())
+        .await
+        .expect("ran there");
+    assert_eq!(ran.text, "kept on job-home");
+
+    let settings = home.folder.join("home");
+    let settings = Home::closed(settings).expect("a home").settings();
+    let mut asks = Settings::load(&settings).expect("read");
+    asks.mcp[0].ask = crate::settings::Ask::Every;
+    asks.save(&settings).expect("saved");
+    until("the PC with the job hears that it asks now", || {
+        office.tools.for_sub_sessions().is_empty()
+    })
+    .await;
+    let refused = office.tools.run_for_sub_session(add()).await;
+    assert!(refused.is_err());
+    assert_eq!(notes.inputs().len(), 1);
+}
+
+#[tokio::test]
+async fn a_call_by_a_rule_the_other_pc_no_longer_has_is_not_run_there() {
+    let (office, home) = office_and_home("stale", false).await;
+    let notes = connects_notes(&office, "every").await;
+    let main = home.main();
+    until("the main PC hears of it", || listed(&main, ADD).is_some()).await;
+    let now = home.tools.connectors_elsewhere()[0].1[0].clone();
+    let hears = |connector: pc_connectors::Connector| {
+        home.tools.hear(&Heard {
+            public_key: office.linked.own.clone(),
+            device: String::new(),
+            line: 0,
+            message: json!({ "kind": "pc_connectors", "pc_connectors": [connector] }),
+        })
+    };
+    let add = || call(ADD, json!({ "text": "milk" }));
+
+    let mut asked_nobody = now.clone();
+    asked_nobody.ask = Ask::Never;
+    let mut another = now.clone();
+    another.made = String::from("another program");
+    for old in [asked_nobody, another] {
+        hears(old);
+        let refused = main.run(add()).await.expect_err("the rule changed");
+        assert_eq!(refused.detail, RULE_CHANGED);
+    }
+    assert!(notes.inputs().is_empty());
+
+    hears(now);
+    main.run(add()).await.expect("ran by the rule there now");
+    assert_eq!(notes.inputs().len(), 1);
 }

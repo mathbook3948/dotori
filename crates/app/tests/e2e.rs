@@ -1864,6 +1864,111 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     let _ = std::fs::remove_dir_all(&agent);
 }
 
+/// A program connector that writes each note it is asked to keep in the file it is started with.
+#[cfg(unix)]
+const NOTES: &str = r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message["method"]
+    if method == "initialize":
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "notes"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "add", "description": "Keeps a note.", "inputSchema": {"type": "object"}}]}
+    elif method != "tools/call":
+        result = {}
+    else:
+        with open(sys.argv[1], "a") as kept:
+            kept.write(json.dumps(message["params"]["arguments"]) + "\n")
+        result = {"content": [{"type": "text", "text": "kept by the program"}]}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
+    sys.stdout.flush()
+"#;
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_connector_works_on_its_pc_wherever_the_main_session_runs() {
+    let first = home("notes-first");
+    let kept_notes = first.with_extension("notes");
+    let _ = std::fs::remove_file(&kept_notes);
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    chosen_now(&first);
+    let _first_running = Running {
+        daemon: daemon(&first),
+        home: first.clone(),
+    };
+    let mut window = Window::open(&first).await;
+    window.greeted().await;
+    let later = home("notes-later");
+    let _later_running = Running {
+        daemon: daemon(&later),
+        home: later.clone(),
+    };
+    takes_settings_from(&first, &later).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first) && !holds_main(&later)
+    })
+    .await;
+    let mut there = Window::open(&later).await;
+    ready(&mut there).await;
+
+    add_part(
+        &later,
+        "mcp",
+        &serde_json::json!([{
+            "name": "notes",
+            "command": "python3",
+            "args": ["-c", NOTES, kept_notes],
+            "ask": "every",
+        }]),
+    );
+    let card = time::timeout(WAIT, async {
+        loop {
+            there.say("우유 메모해 줘").await;
+            let card = window.asked_to_note().await;
+            assert_eq!(there.asked_to_note().await, card);
+            if let Some(card) = card {
+                return card;
+            }
+            time::sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("the main PC knows the tool in time");
+    assert!(!kept_notes.exists(), "it waits for the owner");
+    window.decide(card, true).await;
+    window.reply(model::NOTED).await;
+    assert_eq!(times(&kept_notes), 1);
+
+    window.say("우유 메모 또 해 줘").await;
+    let card = there.asked_to_note().await.expect("a card");
+    until("the card is on both PCs", || {
+        recorded(&later)
+            .iter()
+            .filter(|line| line.contains("\"step\":\"asked\""))
+            .count()
+            == 2
+    })
+    .await;
+    lets_main_go(&first);
+    until("the main session moves", || holds_main(&later)).await;
+    there.decide(card, true).await;
+    there.reply(model::NOTED).await;
+    assert_eq!(
+        times(&kept_notes),
+        2,
+        "the card went on to the same connector"
+    );
+}
+
 /// Where the size of what dotori sends before any conversation is kept: the system prompt and each
 /// tool, in characters.
 #[cfg(target_os = "linux")]

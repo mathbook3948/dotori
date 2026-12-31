@@ -59,6 +59,12 @@ pub const INSTRUCTED: &str = "앞으로 민수 님이라고 부를게요.";
 pub const ADDRESSED: &str = "민수 님, 무엇을 도와 드릴까요?";
 /// The reply after the command ran.
 pub const RAN: &str = "실행했어요.";
+/// The tool of the connector the owner keeps notes with, what its program answers with, the reply
+/// then, and the reply while the request offers no such tool.
+pub const NOTE_TOOL: &str = "notes__add";
+pub const NOTED_BY: &str = "kept by the program";
+pub const NOTED: &str = "메모해 두었어요.";
+pub const NO_NOTES: &str = "메모할 도구가 없어요.";
 /// Why the judge stopped a command.
 pub const BLOCKED: &str = "It writes a file nobody asked for.";
 /// The reply after the judge stopped the command.
@@ -399,6 +405,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 if text.contains("Set up the routine") {
                     return to_owner(ROUTINE_ALLOWED);
                 }
+                if text.contains(NOTED_BY) {
+                    return to_owner(NOTED);
+                }
                 if text.contains("declined") {
                     return to_owner(SKIPPED);
                 }
@@ -442,6 +451,17 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                         "check": VAULT_CHECK
                     }),
                 );
+            }
+            if said.text.contains("메모") {
+                let offered = asked["tools"].as_array().is_some_and(|tools| {
+                    tools
+                        .iter()
+                        .any(|tool| tool["function"]["name"] == NOTE_TOOL)
+                });
+                if !offered {
+                    return to_owner(NO_NOTES);
+                }
+                return call(NOTE_TOOL, json!({ "text": "우유" }));
             }
             if said.text.contains("커넥터") {
                 return call_rare(

@@ -386,7 +386,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             &CONNECTOR_HIDDEN
         }
         EDIT_INSTRUCTIONS => &INSTRUCTIONS_HIDDEN,
-        _ => &[],
+        _ => &[crate::pc_connectors::ON],
     };
     let skilled = skill_card(tool, input).map(|card| skill_fields(&card));
     let fields: Vec<(String, String)> = match serde_json::from_str::<Value>(input) {

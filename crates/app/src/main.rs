@@ -81,6 +81,7 @@ mod outbound;
 mod own_work;
 mod owner_words;
 mod past;
+mod pc_connectors;
 mod pc_store;
 mod pc_tools;
 mod peers;

@@ -5,8 +5,11 @@
 //! it once however often it hears it, with its own folder, reach and sandbox, and only for the PC
 //! that runs the main session. Another PC gets no answer to a new call, since the main session may
 //! have just moved there and its next word may come once this PC knows; it still hears how the
-//! calls it made before the main session left it ended. What the rules say of a call is asked of the PC it works on too,
-//! since only that PC can tell where a path really leads.
+//! calls it made before the main session left it ended. What the rules say of a call is asked of
+//! the PC it works on too, since only that PC can tell where a path really leads.
+//!
+//! The tools of the connectors that work on one PC alone go the same way. Which PCs have them is
+//! kept by [`PcConnectors`].
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -23,12 +26,17 @@ use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::ToolFuture;
+use dotori_mcp::daemon_channel::Called;
+use dotori_mcp::daemon_channel::Connectors;
+use dotori_mcp::daemon_channel::Listed;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -38,11 +46,20 @@ use tokio::task::AbortHandle;
 use tokio::time;
 use tokio::time::Instant;
 
+use crate::browser_route::RunsJob;
 use crate::judge::Ground;
 use crate::judge::Looked;
 use crate::main_session::Linked;
+use crate::pc_connectors;
+use crate::pc_connectors::Asker;
+use crate::pc_connectors::Goes;
+use crate::pc_connectors::Holder;
+use crate::pc_connectors::PcConnectors;
+use crate::pc_connectors::Source;
 use crate::places;
 use crate::places::Place;
+use crate::settings::Ask;
+use crate::settings::Asked as Policy;
 
 const ASK: &str = "pc_tool_ask";
 const TOOK: &str = "pc_tool_took";
@@ -50,7 +67,12 @@ const ANSWER: &str = "pc_tool_answer";
 const DROP: &str = "pc_tool_drop";
 const AGAIN: Duration = Duration::from_secs(3);
 const SILENT: Duration = Duration::from_secs(20);
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 const JOBS_KEPT: usize = 256;
+const SUB_SESSION: &str = "sub_session";
+const UNDER: &str = "under";
+const RULE_CHANGED: &str = "Nothing was done, because the owner changed this connector or when it \
+                            asks them on that PC just now. Make the call again.";
 
 /// Whether `name` is a tool that works on the PC its call names in `pc`.
 pub(crate) fn on_a_pc(name: &str) -> bool {
@@ -83,6 +105,12 @@ enum Answer {
     Looked(Looked),
     Ran { text: String, next: Option<String> },
     Failed { text: String, next: Option<String> },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Under {
+    ask: Ask,
+    bound: String,
 }
 
 struct Waiting {
@@ -126,7 +154,8 @@ impl Jobs {
     }
 }
 
-/// The file and shell tools of this PC, and the way to those of the linked PCs.
+/// The file and shell tools of this PC and the tools of its own connectors, and the way to those
+/// of the linked PCs.
 pub(crate) struct PcTools {
     basic: BasicTools,
     ground: Ground,
@@ -135,6 +164,9 @@ pub(crate) struct PcTools {
     waiting: Mutex<HashMap<u64, Waiting>>,
     jobs: Mutex<Jobs>,
     silent: Duration,
+    connectors: PcConnectors,
+    source: OnceLock<Arc<Source>>,
+    runs_job: OnceLock<RunsJob>,
 }
 
 impl PcTools {
@@ -149,12 +181,155 @@ impl PcTools {
             waiting: Mutex::default(),
             jobs: Mutex::default(),
             silent: SILENT,
+            connectors: PcConnectors::default(),
+            source: OnceLock::new(),
+            runs_job: OnceLock::new(),
         }
     }
 
     /// Reaches the other PCs through `linked` from now on.
     pub(crate) fn link(&self, linked: Linked) {
         let _ = self.linked.set(linked);
+    }
+
+    /// Takes the calls of another PC's sub-session from now on while `runs_job` says that PC runs
+    /// a delegated job.
+    pub(crate) fn serve_jobs(&self, runs_job: RunsJob) {
+        let _ = self.runs_job.set(runs_job);
+    }
+
+    /// Reads the connectors that work on this PC alone from `source`, and runs their tools with
+    /// it. Until it is dropped, the future tells the linked PCs each time they change.
+    pub(crate) async fn share_connectors(self: Arc<Self>, source: Source) {
+        let _ = self.source.set(Arc::new(source));
+        loop {
+            self.look_at_connectors().await;
+            time::sleep(LOOK_EVERY).await;
+        }
+    }
+
+    async fn look_at_connectors(self: &Arc<Self>) {
+        let tools = Arc::clone(self);
+        let looked = tokio::task::spawn_blocking(move || {
+            if let Some(source) = tools.source.get() {
+                tools.connectors.look(source, tools.linked.get());
+            }
+        });
+        if let Err(error) = looked.await {
+            eprintln!("dotori: the connectors of this PC alone cannot be read: {error}");
+        }
+    }
+
+    /// The connectors of the owner's other PCs that work there alone, by the PC's name.
+    pub(crate) fn connectors_elsewhere(&self) -> Vec<(String, Vec<pc_connectors::Connector>)> {
+        let Some(linked) = self.linked.get() else {
+            return Vec::new();
+        };
+        self.connectors
+            .elsewhere(linked)
+            .into_iter()
+            .map(|(key, connectors)| (linked.hub.name_of(&key), connectors))
+            .collect()
+    }
+
+    /// The tools of the other PCs' connectors that a sub-session here has.
+    pub(crate) fn for_sub_sessions(&self) -> Vec<ToolSpec> {
+        self.linked.get().map_or_else(Vec::new, |linked| {
+            self.connectors
+                .listed(linked, Asker::SubSession, Vec::new())
+        })
+    }
+
+    /// Runs a call a sub-session here made to a tool of [`PcTools::for_sub_sessions`].
+    pub(crate) async fn run_for_sub_session(
+        &self,
+        call: ToolCall,
+    ) -> Result<ToolOutput, ToolError> {
+        let goes = match self.linked.get() {
+            Some(linked) => self
+                .connectors
+                .place(linked, Asker::SubSession, &call, || false)?,
+            None => Goes::Here,
+        };
+        match goes {
+            Goes::There(holder) => self.run_there(&holder, Asker::SubSession, call).await,
+            Goes::Here => Err(ToolError::new(format!(
+                "no other PC has the tool `{}` now",
+                call.name
+            ))),
+        }
+    }
+
+    fn goes(&self, call: &ToolCall) -> Result<Goes, ToolError> {
+        let Some(linked) = self.linked.get() else {
+            return Ok(Goes::Here);
+        };
+        self.connectors.place(linked, Asker::Main, call, || {
+            self.source.get().is_some_and(|source| {
+                source
+                    .tools
+                    .specs()
+                    .iter()
+                    .any(|spec| spec.name.as_str() == call.name)
+            })
+        })
+    }
+
+    fn holder(&self, call: &ToolCall) -> Option<Holder> {
+        match self.goes(call) {
+            Ok(Goes::There(holder)) => Some(*holder),
+            _ => None,
+        }
+    }
+
+    /// Which calls ask the owner on the PC `call` goes to, when it goes to a connector there.
+    pub(crate) fn asked_there(&self, call: &ToolCall) -> Option<Policy> {
+        let holder = self.holder(call)?;
+        let mut asked = Policy::default();
+        asked.add_prefix(holder.ask, call.name.clone());
+        Some(asked)
+    }
+
+    /// The name of the PC whose connector `call` goes to, when that is another PC or the call
+    /// says which one it is for.
+    pub(crate) fn connector_pc(&self, call: &ToolCall) -> Option<String> {
+        let linked = self.linked.get()?;
+        match self.goes(call).ok()? {
+            Goes::There(holder) => Some(linked.hub.name_of(&holder.pc)),
+            Goes::Here if call.name.contains("__") => {
+                pc_connectors::named_in(&call.input).map(|_| linked.hub.name_of(&linked.own))
+            }
+            Goes::Here => None,
+        }
+    }
+
+    /// What `call` goes to now, when it is to a connector that works on one PC alone. It reads the
+    /// same wherever the main session runs.
+    pub(crate) async fn bound(self: &Arc<Self>, call: &ToolCall) -> Option<String> {
+        let linked = self.linked.get()?;
+        match self.goes(call) {
+            Ok(Goes::There(holder)) => Some(holder.bound()),
+            Ok(Goes::Here) => {
+                self.look_at_connectors().await;
+                let (connector, tool) = self.connectors.own(&call.name)?;
+                Some(pc_connectors::bound(&linked.own, &connector.made, &tool))
+            }
+            Err(_) => Some(String::new()),
+        }
+    }
+
+    async fn run_there(
+        &self,
+        holder: &Holder,
+        asker: Asker,
+        call: ToolCall,
+    ) -> Result<ToolOutput, ToolError> {
+        if let Some(linked) = self.linked.get() {
+            holder.reached(linked)?;
+        }
+        let call = pc_connectors::without_pc(call);
+        let asked = self.ask(&holder.pc, What::Run, &call, asker, Some(holder));
+        ran(asked.await)
     }
 
     fn place(&self, call: &ToolCall) -> Result<Place, String> {
@@ -179,12 +354,14 @@ impl PcTools {
 
     /// What the rules of the PC `call` works on say of it.
     pub(crate) async fn look(&self, call: &ToolCall) -> Result<Looked, String> {
-        if !on_a_pc(&call.name) {
-            return Ok(self.ground.look(call));
-        }
-        match self.place(call)? {
+        let place = match self.holder(call) {
+            Some(holder) => Place::There(holder.pc),
+            None if on_a_pc(&call.name) => self.place(call)?,
+            None => Place::Here,
+        };
+        match place {
             Place::Here => Ok(self.ground.look(call)),
-            Place::There(key) => match self.ask(&key, What::Look, call).await? {
+            Place::There(key) => match self.ask(&key, What::Look, call, Asker::Main, None).await? {
                 Answer::Looked(looked) => Ok(looked),
                 Answer::Failed { text, .. } => Err(text),
                 Answer::Ran { .. } => Err(String::from("the other PC answered something else")),
@@ -195,24 +372,18 @@ impl PcTools {
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.place(&call).map_err(ToolError::new)? {
             Place::Here => self.basic.run(&call).await,
-            Place::There(key) => match self
-                .ask(&key, What::Run, &call)
-                .await
-                .map_err(ToolError::new)?
-            {
-                Answer::Ran { text, next } => Ok(ToolOutput {
-                    next,
-                    ..ToolOutput::from(text)
-                }),
-                Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
-                Answer::Looked(_) => Err(ToolError::new(String::from(
-                    "the other PC answered something else",
-                ))),
-            },
+            Place::There(key) => ran(self.ask(&key, What::Run, &call, Asker::Main, None).await),
         }
     }
 
-    async fn ask(&self, pc: &str, what: What, call: &ToolCall) -> Result<Answer, String> {
+    async fn ask(
+        &self,
+        pc: &str,
+        what: What,
+        call: &ToolCall,
+        asker: Asker,
+        holder: Option<&Holder>,
+    ) -> Result<Answer, String> {
         let linked = self
             .linked
             .get()
@@ -234,17 +405,24 @@ impl PcTools {
             pc,
             id,
         };
+        let mut asked = json!({
+            "kind": ASK,
+            "id": id,
+            "what": what,
+            "tool": call.name,
+            "input": call.input,
+        });
+        if asker == Asker::SubSession {
+            asked[SUB_SESSION] = Value::Bool(true);
+        }
+        if let Some(holder) = holder {
+            asked[UNDER] = json!(Under {
+                ask: holder.ask,
+                bound: holder.bound(),
+            });
+        }
         loop {
-            linked.hub.send(
-                pc,
-                json!({
-                    "kind": ASK,
-                    "id": id,
-                    "what": what,
-                    "tool": call.name,
-                    "input": call.input,
-                }),
-            );
+            linked.hub.send(pc, asked.clone());
             tokio::select! {
                 answer = &mut answered => {
                     return answer.map_err(|_| String::from("the other PC stopped answering"));
@@ -276,6 +454,9 @@ impl PcTools {
     /// Takes another PC's call for this PC, or its answer to such a call, and says whether
     /// `heard` was one.
     pub(crate) fn hear(self: &Arc<Self>, heard: &Heard) -> bool {
+        if self.connectors.hear(self.linked.get(), heard) {
+            return true;
+        }
         let message = &heard.message;
         let kind = message.get("kind").and_then(Value::as_str);
         let Some(kind @ (ASK | TOOK | ANSWER | DROP)) = kind else {
@@ -333,6 +514,13 @@ impl PcTools {
         let what = message
             .get("what")
             .and_then(|what| What::deserialize(what).ok());
+        let asker = match message.get(SUB_SESSION) {
+            Some(Value::Bool(true)) => Asker::SubSession,
+            _ => Asker::Main,
+        };
+        let under = message
+            .get(UNDER)
+            .and_then(|under| Under::deserialize(under).ok());
         let mut jobs = locked(&self.jobs);
         match jobs.known.get(&key) {
             Some(Job::Done(answer)) => {
@@ -344,14 +532,21 @@ impl PcTools {
                     .hub
                     .send(&key.0, json!({ "kind": TOOK, "id": key.1 }));
             }
-            None if linked.main_pc().as_deref() != Some(key.0.as_str()) => {}
+            None if asker == Asker::Main && linked.main_pc().as_deref() != Some(key.0.as_str()) => {
+            }
             None => {
                 linked
                     .hub
                     .send(&key.0, json!({ "kind": TOOK, "id": key.1 }));
                 let (tools, linked, job) = (Arc::clone(self), linked.clone(), key.clone());
                 let running = tokio::spawn(async move {
-                    let answer = answer_of(job.1, &tools.answer(what, call).await);
+                    let answer = match asker {
+                        Asker::Main => tools.answer(what, call, under).await,
+                        Asker::SubSession => {
+                            tools.answer_sub_session(&job.0, what, call, under).await
+                        }
+                    };
+                    let answer = answer_of(job.1, &answer);
                     let mut jobs = locked(&tools.jobs);
                     if matches!(jobs.known.get(&job), Some(Job::Running(_))) {
                         jobs.put(job.clone(), Job::Done(answer.clone()));
@@ -363,24 +558,111 @@ impl PcTools {
         }
     }
 
-    async fn answer(&self, what: Option<What>, call: ToolCall) -> Answer {
+    fn has_connector(&self, name: &str) -> bool {
+        self.connectors.own(name).is_some()
+    }
+
+    async fn run_connector(
+        self: &Arc<Self>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Result<ToolOutput, ToolError> {
+        self.look_at_connectors().await;
+        let (Some(source), Some(linked), Some((connector, tool))) = (
+            self.source.get(),
+            self.linked.get(),
+            self.connectors.own(&call.name),
+        ) else {
+            return Err(ToolError::new(format!(
+                "no connector of that PC has the tool `{}` now",
+                call.name
+            )));
+        };
+        let bound = pc_connectors::bound(&linked.own, &connector.made, &tool);
+        let still = under.is_some_and(|under| {
+            under.bound == bound && (connector.ask.never() || connector.ask == under.ask)
+        });
+        if !still {
+            return Err(ToolError::new(String::from(RULE_CHANGED)));
+        }
+        source.tools.run(call).await
+    }
+
+    async fn answer_sub_session(
+        self: &Arc<Self>,
+        pc: &str,
+        what: Option<What>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Answer {
+        let refused = |text: &str| Answer::Failed {
+            text: String::from(text),
+            next: None,
+        };
+        let asks_nobody = self
+            .connectors
+            .own(&call.name)
+            .is_some_and(|(connector, _)| connector.ask.never());
+        if what != Some(What::Run) || !asks_nobody {
+            return refused("a sub-session has no such tool there now");
+        }
+        match self.runs_job.get() {
+            Some(runs_job) if runs_job(pc.to_owned()).await => {
+                self.run_connector(call, under).await.into()
+            }
+            _ => {
+                refused("only a PC that runs a delegated job may use a connector for a sub-session")
+            }
+        }
+    }
+
+    async fn answer(
+        self: &Arc<Self>,
+        what: Option<What>,
+        call: ToolCall,
+        under: Option<Under>,
+    ) -> Answer {
         match what {
-            Some(What::Look) if on_a_pc(&call.name) => Answer::Looked(self.ground.look(&call)),
-            Some(What::Run) if on_a_pc(&call.name) => match self.basic.run(&call).await {
-                Ok(output) => Answer::Ran {
-                    text: output.text,
-                    next: output.next,
-                },
-                Err(error) => Answer::Failed {
-                    text: error.detail,
-                    next: error.next,
-                },
-            },
+            Some(What::Look) if on_a_pc(&call.name) || self.has_connector(&call.name) => {
+                Answer::Looked(self.ground.look(&call))
+            }
+            Some(What::Run) if on_a_pc(&call.name) => self.basic.run(&call).await.into(),
+            Some(What::Run) if call.name.contains("__") => {
+                self.run_connector(call, under).await.into()
+            }
             _ => Answer::Failed {
                 text: String::from("that PC's dotori does not know this kind of call"),
                 next: None,
             },
         }
+    }
+}
+
+impl From<Result<ToolOutput, ToolError>> for Answer {
+    fn from(ran: Result<ToolOutput, ToolError>) -> Self {
+        match ran {
+            Ok(output) => Self::Ran {
+                text: output.text,
+                next: output.next,
+            },
+            Err(error) => Self::Failed {
+                text: error.detail,
+                next: error.next,
+            },
+        }
+    }
+}
+
+fn ran(answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
+    match answered.map_err(ToolError::new)? {
+        Answer::Ran { text, next } => Ok(ToolOutput {
+            next,
+            ..ToolOutput::from(text)
+        }),
+        Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
+        Answer::Looked(_) => Err(ToolError::new(String::from(
+            "the other PC answered something else",
+        ))),
     }
 }
 
@@ -404,8 +686,43 @@ impl Drop for Asked<'_> {
     }
 }
 
-/// The file and shell tools in front of `rest`, which gets every other call. A call that names no
-/// PC works on this one, as a routine's check does.
+/// The connectors on other PCs, for the sub-sessions here.
+pub(crate) struct ForSubSessions(pub(crate) Arc<PcTools>);
+
+impl Connectors for ForSubSessions {
+    fn listed(&self) -> Vec<Listed> {
+        self.0
+            .for_sub_sessions()
+            .into_iter()
+            .map(|spec| Listed {
+                name: spec.name.to_string(),
+                description: spec.description,
+                input_schema: serde_json::from_str(&spec.input_schema)
+                    .unwrap_or_else(|_| json!({ "type": "object" })),
+            })
+            .collect()
+    }
+
+    fn call(&self, called: Called) -> ToolFuture<'static> {
+        let tools = Arc::clone(&self.0);
+        Box::pin(async move {
+            let call = ToolCall {
+                id: ToolCallId::new("sub-session"),
+                name: called.name,
+                input: called.arguments.to_string(),
+            };
+            tools
+                .run_for_sub_session(call)
+                .await
+                .map(|output| Told::from(output).text())
+                .map_err(|error| Told::from(error).text())
+        })
+    }
+}
+
+/// The file and shell tools, and the tools of the connectors that work on another PC, in front of
+/// `rest`, which gets every other call. A file or shell call that names no PC works on this one,
+/// as a routine's check does.
 pub(crate) struct OnPcs {
     pub(crate) tools: Arc<PcTools>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -420,23 +737,40 @@ impl Toolbox for OnPcs {
                 .into_iter()
                 .filter(|spec| !on_a_pc(spec.name.as_str())),
         );
-        specs
+        match self.tools.linked.get() {
+            Some(linked) => self.tools.connectors.listed(linked, Asker::Main, specs),
+            None => specs,
+        }
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {
-        !on_a_pc(&call.name) && self.rest.only_reads(call)
+        if on_a_pc(&call.name) {
+            return false;
+        }
+        match self.tools.goes(call) {
+            Ok(Goes::There(holder)) => holder.tool.only_reads,
+            Ok(Goes::Here) => self.rest.only_reads(call),
+            Err(_) => false,
+        }
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
-        if !on_a_pc(&call.name) {
-            return self.rest.run(call);
+        if on_a_pc(&call.name) {
+            return Box::pin(self.tools.run(call));
         }
-        Box::pin(self.tools.run(call))
+        match self.tools.goes(&call) {
+            Ok(Goes::There(holder)) => {
+                Box::pin(async move { self.tools.run_there(&holder, Asker::Main, call).await })
+            }
+            Ok(Goes::Here) => self.rest.run(pc_connectors::without_pc(call)),
+            Err(error) => Box::pin(async move { Err(error) }),
+        }
     }
 }
 
-/// The main session's tools, where a file or shell call goes on only once it says which PC it is
-/// for and that PC can be reached, so no card asks the owner about a call that could not run.
+/// The main session's tools, where a file, shell or connector call goes on only once it says which
+/// PC it is for and that PC can be reached, so no card asks the owner about a call that could not
+/// run.
 pub(crate) struct Placed {
     pub(crate) tools: Arc<PcTools>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -444,9 +778,14 @@ pub(crate) struct Placed {
 
 impl Placed {
     fn refused(&self, call: &ToolCall) -> Option<ToolError> {
-        on_a_pc(&call.name)
-            .then(|| self.tools.place_named(call).err())
-            .flatten()
+        if on_a_pc(&call.name) {
+            return self.tools.place_named(call).err();
+        }
+        match self.tools.goes(call) {
+            Ok(Goes::There(holder)) => holder.reached(self.tools.linked.get()?).err(),
+            Ok(Goes::Here) => None,
+            Err(error) => Some(error),
+        }
     }
 }
 

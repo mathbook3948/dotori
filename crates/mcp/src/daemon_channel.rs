@@ -1,6 +1,6 @@
 //! The channel the daemon answers its `dotori mcp` child on, on 127.0.0.1: the memory searches of
-//! `search_memory`, and the browser calls of the coding agents here, which the daemon sends to
-//! the PC whose browser each belongs in.
+//! `search_memory`, and the browser and connector calls of the coding agents here, which the daemon
+//! sends to the PC whose browser each belongs in, or that has the connector.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,12 +44,32 @@ pub struct Browse {
     pub tab: Tab,
 }
 
+/// A tool of a connector on another PC, as the daemon lists it for the sub-sessions here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listed {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+}
+
+/// One call a sub-session made to a tool of a connector on another PC.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Called {
+    pub name: String,
+    pub arguments: Value,
+}
+
 /// What the child asks the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
     Search(Search),
     Browse(Browse),
+    /// The tools of the connectors on other PCs, as JSON of [`Listed`].
+    Connectors,
+    Connector(Called),
 }
 
 /// What the daemon runs for each search.
@@ -57,10 +77,22 @@ pub type Searcher = Arc<dyn Fn(Search) -> ToolFuture<'static> + Send + Sync>;
 /// What the daemon runs for each browser call.
 pub type Browser = Arc<dyn Fn(Browse) -> ToolFuture<'static> + Send + Sync>;
 
+/// The connectors on other PCs, as the daemon knows them.
+pub trait Connectors: Send + Sync + 'static {
+    fn listed(&self) -> Vec<Listed>;
+
+    fn call(&self, called: Called) -> ToolFuture<'static>;
+}
+
 /// Answers each connection [`Door`] `proven` admits until the future is dropped. Each sends one
 /// JSON line of an ask and gets one JSON line back, `{"Ok": text}` or `{"Err": why}`, before it
 /// is closed. A line with anything but an ask is closed without an answer.
-pub async fn serve(mut proven: Proven, search: Searcher, browse: Browser) {
+pub async fn serve(
+    mut proven: Proven,
+    search: Searcher,
+    browse: Browser,
+    connectors: Arc<dyn Connectors>,
+) {
     let open = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let Ok(permit) = Arc::clone(&open).acquire_owned().await else {
@@ -71,14 +103,20 @@ pub async fn serve(mut proven: Proven, search: Searcher, browse: Browser) {
         };
         let search = Arc::clone(&search);
         let browse = Arc::clone(&browse);
+        let connectors = Arc::clone(&connectors);
         tokio::spawn(async move {
             let _permit = permit;
-            answer(stream, &search, &browse).await;
+            answer(stream, &search, &browse, connectors.as_ref()).await;
         });
     }
 }
 
-async fn answer(stream: TcpStream, search: &Searcher, browse: &Browser) {
+async fn answer(
+    stream: TcpStream,
+    search: &Searcher,
+    browse: &Browser,
+    connectors: &dyn Connectors,
+) {
     let (read, mut write) = stream.into_split();
     let mut lines = Lines::new(read, MAX_LINE);
     let Ok(Ok(Some(line))) = time::timeout(ASK_WAIT, lines.next()).await else {
@@ -92,6 +130,13 @@ async fn answer(stream: TcpStream, search: &Searcher, browse: &Browser) {
         Ask::Search(_) => Err(limit_error()),
         Ask::Browse(asked) => tokio::select! {
             answered = browse(asked) => answered,
+            _ = lines.next() => return,
+        },
+        Ask::Connectors => {
+            serde_json::to_string(&connectors.listed()).map_err(|error| error.to_string())
+        }
+        Ask::Connector(called) => tokio::select! {
+            answered = connectors.call(called) => answered,
             _ = lines.next() => return,
         },
     };
@@ -170,6 +215,62 @@ impl Tool for ThroughDaemon {
             tab,
         };
         Box::pin(async move { ask(&self.channel, "the browser", Ask::Browse(browse)).await })
+    }
+}
+
+/// A tool of a connector on another PC, whose calls go through the daemon.
+pub struct OnAnotherPc {
+    name: ToolName,
+    listed: Listed,
+    channel: Door,
+}
+
+impl OnAnotherPc {
+    /// Nothing when `listed` has a name no tool may have.
+    pub fn new(listed: Listed, channel: Door) -> Option<Self> {
+        Some(Self {
+            name: ToolName::listed(&listed.name)?,
+            listed,
+            channel,
+        })
+    }
+}
+
+impl std::fmt::Debug for OnAnotherPc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OnAnotherPc")
+            .field("tool", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Tool for OnAnotherPc {
+    fn name(&self) -> ToolName {
+        self.name.clone()
+    }
+
+    fn description(&self) -> &str {
+        &self.listed.description
+    }
+
+    fn input_schema(&self) -> Value {
+        self.listed.input_schema.clone()
+    }
+
+    fn marks_next(&self) -> bool {
+        true
+    }
+
+    fn only_in_runs(&self) -> bool {
+        true
+    }
+
+    fn call(&self, arguments: Value) -> ToolFuture<'_> {
+        let called = Called {
+            name: self.listed.name.clone(),
+            arguments,
+        };
+        Box::pin(async move { ask(&self.channel, "the connector", Ask::Connector(called)).await })
     }
 }
 

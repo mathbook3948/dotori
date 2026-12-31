@@ -23,7 +23,11 @@ use dotori_mcp::browser::Browser;
 use dotori_mcp::browser::BrowserConfig;
 use dotori_mcp::browser::ScreenshotTool;
 use dotori_mcp::browser::owner_wait;
+use dotori_mcp::daemon_channel::Ask;
+use dotori_mcp::daemon_channel::Listed;
+use dotori_mcp::daemon_channel::OnAnotherPc;
 use dotori_mcp::daemon_channel::ThroughDaemon;
+use dotori_mcp::daemon_channel::ask;
 use dotori_mcp::fetch::WebFetch;
 use dotori_mcp::intranet::OwnerNamed;
 use dotori_mcp::memory::MemorySearch;
@@ -72,6 +76,7 @@ const RELAY_LOOK: Duration = Duration::from_secs(1);
 /// a login is refreshed, so the PC that refreshes is never late.
 pub(crate) const FRESH_LOOK: Duration = Duration::from_secs(30);
 const LIST_WAIT: Duration = Duration::from_secs(5);
+const A_RUN: &str = "listing";
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
 /// agent shares, whose browser tools go through the daemon, and on a port and token of their own,
@@ -147,7 +152,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
             channel: daemon.clone(),
         }) as Arc<dyn Tool>
     }));
-    base.push(Arc::new(MemorySearch::new(daemon)));
+    base.push(Arc::new(MemorySearch::new(daemon.clone())));
     base.push(Arc::new(ReadSkill::new(home.skill_files())));
     base.push(Arc::new(DocumentTool::new(&home)?));
     base.push(Arc::new(ScreenshotTool::new(
@@ -205,6 +210,8 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         vault: Arc::clone(&vault),
         base,
         shared: shared_tools,
+        daemon,
+        elsewhere: Vec::new(),
         connected,
         seen: Some(relayed_at),
     }));
@@ -237,13 +244,36 @@ fn together(base: &[Arc<dyn Tool>], relays: &RelaySet) -> Vec<Arc<dyn Tool>> {
     tools
 }
 
+async fn listed_elsewhere(daemon: &Door) -> Option<Vec<Listed>> {
+    let asked = ask(daemon, "dotori", Ask::Connectors);
+    let listed = time::timeout(LIST_WAIT, asked).await.ok()?.ok()?;
+    serde_json::from_str(&listed).ok()
+}
+
 struct Relays {
     home: Home,
     vault: Arc<Vault>,
     base: Vec<Arc<dyn Tool>>,
     shared: Tools,
+    daemon: Door,
+    elsewhere: Vec<Listed>,
     connected: RelaySet,
     seen: Option<Looked>,
+}
+
+impl Relays {
+    async fn show(&self) {
+        let mut tools = together(&self.base, &self.connected);
+        let elsewhere: Vec<Arc<dyn Tool>> = self
+            .elsewhere
+            .iter()
+            .filter(|listed| tools.iter().all(|tool| tool.name() != listed.name))
+            .filter_map(|listed| OnAnotherPc::new(listed.clone(), self.daemon.clone()))
+            .map(|tool| Arc::new(tool) as Arc<dyn Tool>)
+            .collect();
+        tools.extend(elsewhere);
+        self.shared.replace(tools).await;
+    }
 }
 
 async fn watch_relays(mut relays: Relays) {
@@ -255,6 +285,12 @@ async fn watch_relays(mut relays: Relays) {
             fresh_looked = Instant::now();
             relays.connected.keep_fresh().await;
         }
+        if let Some(elsewhere) = listed_elsewhere(&relays.daemon).await
+            && elsewhere != relays.elsewhere
+        {
+            relays.elsewhere = elsewhere;
+            relays.show().await;
+        }
         let now = live::looked(&relays.home.settings(), &relays.vault);
         if relays.seen.as_ref() == Some(&now) {
             if retries.due(relays.connected.retrying(), Instant::now()) {
@@ -264,10 +300,7 @@ async fn watch_relays(mut relays: Relays) {
                     Relayer::McpServer,
                     &relays.connected.states(),
                 );
-                relays
-                    .shared
-                    .replace(together(&relays.base, &relays.connected))
-                    .await;
+                relays.show().await;
             }
             continue;
         }
@@ -280,10 +313,7 @@ async fn watch_relays(mut relays: Relays) {
         let logins = vault::connector_logins(&relays.vault, &PcStore::new(&relays.home));
         let (wanted, wrong) = settings.relays(&key, false, &hidden, &logins);
         if relays.connected.retire(&wanted) {
-            relays
-                .shared
-                .replace(together(&relays.base, &relays.connected))
-                .await;
+            relays.show().await;
         }
         let failed = relays.connected.connect(wanted).await;
         connector_states::write(
@@ -294,10 +324,7 @@ async fn watch_relays(mut relays: Relays) {
         for problem in wrong.into_iter().chain(failed) {
             eprintln!("dotori: an MCP server is left out: {problem}");
         }
-        relays
-            .shared
-            .replace(together(&relays.base, &relays.connected))
-            .await;
+        relays.show().await;
     }
 }
 
@@ -305,6 +332,7 @@ async fn watch_relays(mut relays: Relays) {
 /// call, so a crash costs one restart rather than every later call.
 pub(crate) struct SharedTools {
     specs: std::sync::Mutex<Vec<ToolSpec>>,
+    run_specs: std::sync::Mutex<Vec<ToolSpec>>,
     owner_specs: std::sync::Mutex<Vec<ToolSpec>>,
     running: Mutex<Running>,
     daemon: Door,
@@ -358,6 +386,7 @@ impl SharedTools {
         let running = launch(&daemon).await?;
         Ok(Self {
             specs: std::sync::Mutex::new(running.tools.specs()),
+            run_specs: std::sync::Mutex::new(running.tools.specs()),
             owner_specs: std::sync::Mutex::new(running.owner.specs()),
             running: Mutex::new(running),
             daemon,
@@ -378,11 +407,18 @@ impl SharedTools {
             }
             (Arc::clone(&running.tools), Arc::clone(&running.owner))
         };
-        let listed = async { Ok::<_, String>((tools.listed().await?, owner.listed().await?)) };
-        let (specs, owner_specs) = time::timeout(LIST_WAIT, listed)
+        let listed = async {
+            Ok::<_, String>((
+                tools.listed().await?,
+                tools.listed_at(A_RUN).await?,
+                owner.listed().await?,
+            ))
+        };
+        let (specs, run_specs, owner_specs) = time::timeout(LIST_WAIT, listed)
             .await
             .map_err(|_| String::from("the tool server did not list its tools in time"))??;
         *locked(&self.specs) = specs;
+        *locked(&self.run_specs) = run_specs;
         *locked(&self.owner_specs) = owner_specs;
         Ok(())
     }
@@ -437,7 +473,7 @@ impl McpServer for SharedTools {
         Box::pin(async {
             self.current().await.map(|(_, address, _)| McpAddress {
                 url: format!("{}/{}", address.url, Uuid::now_v7().simple()),
-                tools: locked(&self.specs)
+                tools: locked(&self.run_specs)
                     .iter()
                     .map(|spec| spec.name.to_string())
                     .collect(),

@@ -6,7 +6,23 @@ use dotori_link::door::Name;
 use tokio::net::TcpListener;
 
 use super::*;
+
+struct NoConnectors;
+
+impl Connectors for NoConnectors {
+    fn listed(&self) -> Vec<Listed> {
+        Vec::new()
+    }
+
+    fn call(&self, _called: Called) -> ToolFuture<'static> {
+        Box::pin(async { Err(String::from("no connectors")) })
+    }
+}
+use crate::ToolFuture;
 use crate::daemon_channel::Browser;
+use crate::daemon_channel::Called;
+use crate::daemon_channel::Connectors;
+use crate::daemon_channel::Listed;
 use crate::daemon_channel::Searcher;
 use crate::daemon_channel::serve;
 
@@ -23,7 +39,12 @@ async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> Door {
         })
     });
     let browse: Browser = Arc::new(|_| Box::pin(async { Err(String::from("no browser")) }));
-    tokio::spawn(serve(doorway.admit().expect("admitting"), search, browse));
+    tokio::spawn(serve(
+        doorway.admit().expect("admitting"),
+        search,
+        browse,
+        Arc::new(NoConnectors),
+    ));
     door
 }
 

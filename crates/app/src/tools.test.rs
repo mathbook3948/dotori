@@ -1,4 +1,7 @@
 use dotori_mcp::ToolFuture;
+use dotori_mcp::daemon_channel::Called;
+use dotori_mcp::daemon_channel::Connectors;
+use dotori_mcp::daemon_channel::serve as serve_daemon;
 use serde_json::Value;
 use serde_json::json;
 
@@ -83,6 +86,7 @@ async fn shared(alive: bool, names: &[&'static str]) -> (SharedTools, Tools) {
     (
         SharedTools {
             specs: std::sync::Mutex::new(tools.specs()),
+            run_specs: std::sync::Mutex::new(tools.specs()),
             owner_specs: std::sync::Mutex::new(owner.specs()),
             running: Mutex::new(running),
             daemon: Door {
@@ -174,4 +178,62 @@ async fn the_poll_does_not_wait_behind_a_call_that_is_starting_the_server() {
         .expect("the poll came back at once");
 
     assert!(polled.is_err());
+}
+
+struct Elsewhere;
+
+impl Connectors for Elsewhere {
+    fn listed(&self) -> Vec<Listed> {
+        ["notes__add", "read_page"]
+            .map(|name| Listed {
+                name: name.to_owned(),
+                description: String::from("Works on another PC."),
+                input_schema: json!({ "type": "object" }),
+            })
+            .into()
+    }
+
+    fn call(&self, called: Called) -> ToolFuture<'static> {
+        Box::pin(async move { Ok(format!("{} there", called.name)) })
+    }
+}
+
+#[tokio::test]
+async fn a_run_has_the_connectors_of_the_other_pcs_beside_the_tools_here() {
+    let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
+    tokio::spawn(serve_daemon(
+        doorway.admit().expect("admitting"),
+        Arc::new(|_| Box::pin(async { Ok(String::new()) })),
+        Arc::new(|_| Box::pin(async { Ok(String::new()) })),
+        Arc::new(Elsewhere),
+    ));
+    let (shared, tools) = shared(true, &["read_page"]).await;
+    let folder = dotori_testing::folder("tools-elsewhere");
+    let relays = Relays {
+        home: Home::closed(folder.clone()).expect("a home"),
+        vault: Arc::new(Vault::without_keychain(&folder)),
+        base: vec![Arc::new(Named("read_page"))],
+        shared: tools.clone(),
+        elsewhere: listed_elsewhere(&door).await.expect("listed"),
+        daemon: door,
+        connected: RelaySet::default(),
+        seen: None,
+    };
+
+    relays.show().await;
+    shared.refresh().await.expect("listed");
+
+    assert_eq!(
+        names(&shared),
+        ["read_page"],
+        "the main session has its own way"
+    );
+    let address = shared.address().await.expect("running");
+    assert_eq!(address.tools, ["read_page", "notes__add"]);
+    let listed = tools.read().await;
+    assert_eq!(listed[0].call(json!({})).await.as_deref(), Ok("done"));
+    assert_eq!(
+        listed[1].call(json!({})).await.as_deref(),
+        Ok("notes__add there")
+    );
 }

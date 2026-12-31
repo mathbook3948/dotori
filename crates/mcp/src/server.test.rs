@@ -585,3 +585,48 @@ async fn a_request_without_the_token_is_hung_up_on_after_its_answer() {
     assert!(read.is_ok(), "the connection stayed open");
     assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 401"));
 }
+
+struct InRuns;
+
+impl Tool for InRuns {
+    fn name(&self) -> ToolName {
+        ToolName::own("run_there")
+    }
+
+    fn description(&self) -> &str {
+        "Runs on another PC."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn only_in_runs(&self) -> bool {
+        true
+    }
+
+    fn call(&self, _arguments: Value) -> ToolFuture<'_> {
+        Box::pin(async { Ok(String::from("ran")) })
+    }
+}
+
+#[tokio::test]
+async fn a_tool_for_runs_alone_is_there_in_a_run_and_nowhere_else() {
+    let (url, tools) = serving().await;
+    tools.replace(vec![Arc::new(Echo), Arc::new(InRuns)]).await;
+    let names = |url: String| async move {
+        let asked = post(&url, &modern(1, "tools/list", Value::Null))
+            .header("mcp-protocol-version", MODERN)
+            .header("mcp-method", "tools/list");
+        let text = asked.send().await.expect("sent").text().await;
+        let listed: Value = serde_json::from_str(&text.expect("text")).expect("json");
+        let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+        tools
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(names(url.clone()).await, ["run_echo"]);
+    assert_eq!(names(format!("{url}/a")).await, ["run_echo", "run_there"]);
+}

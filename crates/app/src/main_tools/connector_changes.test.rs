@@ -1,9 +1,18 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use dotori_connectors::channel::app::AppChannel;
+use dotori_connectors::peer::Peer;
+use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::peer::hub::Hub;
+use dotori_connectors::peer::hub::HubConfig;
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::hub::KeptInMemory;
+use dotori_connectors::peer::lease::Keeper;
+use dotori_connectors::tool::basic::BasicTools;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
@@ -22,11 +31,13 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_link::Identity;
 use dotori_mcp::fetch::WebAnswer;
 use dotori_mcp::fetch::WebRequest;
 use dotori_mcp::routine::Web;
 use dotori_mcp::routine::WebFuture;
 use dotori_mcp::tls::NoTls;
+use dotori_reach::Reach;
 use serde_json::Value;
 use serde_json::json;
 
@@ -34,7 +45,10 @@ use crate::asked;
 use crate::confirm::Asking;
 use crate::grants;
 use crate::home::Home;
+use crate::judge::Ground;
+use crate::main_session::Linked;
 use crate::pc_store::PcStore;
+use crate::pc_tools::PcTools;
 use crate::room_cards::RoomCards;
 use crate::script_connectors::ScriptConnectors;
 use crate::secrets;
@@ -116,6 +130,57 @@ fn owner_entry(role: Role) -> Entry {
     }
 }
 
+fn pc_tools(folder: &Path) -> PcTools {
+    let basic = BasicTools {
+        folder: folder.to_path_buf(),
+        limit: Duration::from_secs(20),
+        hidden_env: Vec::new(),
+        reach: Reach::here(None),
+        sandbox: None,
+    };
+    let ground = Ground::new(Reach::here(None), folder.to_path_buf());
+    PcTools::new(basic, ground, String::from("desk"))
+}
+
+async fn attic_has_notes(tools: &Arc<PcTools>) {
+    let keep = Arc::new(KeptInMemory::default());
+    let attic = "ab".repeat(32);
+    keep.edit_book(&mut |book| {
+        book.approve(Peer {
+            device: String::from("attic"),
+            name: String::from("Attic"),
+            public_key: attic.clone(),
+            address: None,
+            since: 1,
+            heard: 1,
+            window: false,
+        })
+    })
+    .expect("approved");
+    let (hub, _) = Hub::start(HubConfig {
+        identity: Identity::generate().expect("key"),
+        device: String::from("desk"),
+        name: String::from("desk"),
+        address: None,
+        listen: None,
+        keep,
+    })
+    .await
+    .expect("started");
+    let own = hub.own().to_owned();
+    let keeper = Keeper::start(Arc::clone(&hub), own.clone(), &["main"]);
+    tools.link(Linked { hub, keeper, own });
+    tools.hear(&Heard {
+        public_key: attic,
+        device: String::from("attic"),
+        line: 0,
+        message: json!({ "kind": "pc_connectors", "pc_connectors": [{
+            "name": "notes", "ask": "every", "made": "m",
+            "tools": [{ "name": "notes__add", "description": "Adds.", "input_schema": "{}" }],
+        }] }),
+    });
+}
+
 fn harness(tag: &str) -> Harness {
     let dir = dotori_testing::folder(tag);
     let home = Home::closed(dir.clone()).expect("home");
@@ -150,6 +215,7 @@ fn harness(tag: &str) -> Harness {
         web: Arc::new(StaticWeb(String::from(r#"{"status":"ok"}"#))),
         tls: Arc::new(NoTls),
         reload,
+        pcs: Arc::new(pc_tools(&dir)),
     };
     let owner = OwnerTurn::default();
     owner.heard(None, &[owner_entry(Role::Owner)]);
@@ -571,4 +637,25 @@ async fn read_connector_rejects_symlink() {
         "symlink target must never leak: {}",
         err.detail
     );
+}
+
+#[tokio::test]
+async fn a_program_connector_of_another_pc_is_listed_and_says_where_the_owner_removes_it() {
+    let h = harness("connector-elsewhere");
+    let list = || h.tools.run(&h.owner, call(LIST, json!({})));
+    let alone = list().await.expect("listed").text;
+    assert_eq!(alone, "No connectors are configured.");
+
+    attic_has_notes(&h.tools.pcs).await;
+
+    assert_eq!(
+        list().await.expect("listed").text,
+        "MCP connectors that work on the owner's PC Attic alone:\n- notes [mcp, ask: every]: 1 tools"
+    );
+    let refused = h
+        .tools
+        .run(&h.owner, call(REMOVE, json!({ "name": "notes" })))
+        .await
+        .expect_err("it is not this PC's to remove");
+    assert!(refused.detail.contains("works on Attic alone"), "{refused}");
 }

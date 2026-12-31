@@ -108,8 +108,10 @@ use crate::memory_search;
 use crate::notices;
 use crate::outbound::Outbound;
 use crate::own_work::OwnWork;
+use crate::pc_connectors::Source;
 use crate::pc_store::PcStore;
 use crate::pc_store::Relayer;
+use crate::pc_tools::ForSubSessions;
 use crate::pc_tools::OnPcs;
 use crate::pc_tools::PcTools;
 use crate::pc_tools::Placed;
@@ -262,6 +264,8 @@ pub(crate) async fn serve(
     let secrets = vault::secret_names(&settings, &vault);
     let basic = basic(&home, &secrets);
     dotori_reach::install(basic.reach.clone());
+    let ground = Ground::new(Reach::here(Some(home.private())), home.work());
+    let pc_tools = Arc::new(PcTools::new(basic, ground.clone(), here.clone()));
     let routed: Arc<OnceLock<Arc<BrowserRoute>>> = Arc::default();
     let browse: Browser = {
         let routed = Arc::clone(&routed);
@@ -275,8 +279,16 @@ pub(crate) async fn serve(
             })
         })
     };
-    let (memory, channel) =
-        memory_search::start(&home, &vault, &settings, peers.is_some(), browse).await?;
+    let connectors = Arc::new(ForSubSessions(Arc::clone(&pc_tools)));
+    let (memory, channel) = memory_search::start(
+        &home,
+        &vault,
+        &settings,
+        peers.is_some(),
+        browse,
+        connectors,
+    )
+    .await?;
     let shared = match tools::SharedTools::start(channel).await {
         Ok(tools) => Some(Arc::new(tools)),
         Err(error) => {
@@ -331,13 +343,11 @@ pub(crate) async fn serve(
     let activity = Activity::new();
     let topics = Topics::of(&home);
     let instructions = Arc::new(Attach::new(home.settings(), Arc::clone(&topics)));
-    let ground = Ground::new(Reach::here(Some(home.private())), home.work());
     let judge = Arc::new(Judge::new(
         Arc::clone(&live_model) as Arc<dyn Model>,
         Arc::clone(&instructions),
-        ground.clone(),
+        ground,
     ));
-    let pc_tools = Arc::new(PcTools::new(basic, ground, here.clone()));
     judge.looks_through(Arc::clone(&pc_tools));
     let outbound = Arc::new(Outbound::new(Arc::clone(&judge)));
     let own_work = Arc::new(OwnWork::default());
@@ -480,6 +490,7 @@ pub(crate) async fn serve(
     );
     asking.judged_by(Arc::clone(&judge));
     asking.on_pc(here.clone());
+    asking.works_through(Arc::clone(&pc_tools));
     let asking = Arc::new(asking);
     let script_reloader = Arc::new(relays::ScriptReloader {
         vault: Arc::clone(&vault),
@@ -659,6 +670,7 @@ pub(crate) async fn serve(
             web: Arc::clone(&web),
             tls: Arc::clone(&tls),
             reload: sync_reload,
+            pcs: Arc::clone(&pc_tools),
         })),
         checks: Arc::clone(&checks),
         leave: Some(Arc::new(Leave {
@@ -820,6 +832,8 @@ pub(crate) async fn serve(
             eprintln!("dotori: the jobs this PC ran before it stopped stay open: {error}");
         }
         let accounts = Arc::clone(&vault);
+        let runs_job = runs_job(Arc::clone(&records));
+        pc_tools.serve_jobs(Arc::clone(&runs_job));
         browser.link(
             BrowserLinks {
                 linked: linked.clone(),
@@ -827,7 +841,7 @@ pub(crate) async fn serve(
                 shown: browsers.shown(),
                 has_account: Arc::new(move |site| accounts::kept_on(&accounts, site)),
             },
-            runs_job(Arc::clone(&records)),
+            runs_job,
         );
         files.link(linked.clone());
         handoff.bring_files_with(Arc::clone(&files));
@@ -836,6 +850,11 @@ pub(crate) async fn serve(
         fleet.link(linked.clone());
         desktops.link(linked.clone());
         pc_tools.link(linked.clone());
+        tokio::spawn(Arc::clone(&pc_tools).share_connectors(Source {
+            settings: home.settings(),
+            store: store.clone(),
+            tools: Arc::clone(&guarded) as Arc<dyn Toolbox>,
+        }));
         seats.link(linked.clone());
         tokio::spawn(notices::seats::share(Arc::clone(&seats), linked.clone()));
     }

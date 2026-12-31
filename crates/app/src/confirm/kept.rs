@@ -321,12 +321,18 @@ impl Asking {
         self.keep(topic, CardStep::Asked(asked)).await.then_some(to)
     }
 
-    /// What `call` goes to now: the PC it names, or the connector of its tool.
+    /// What `call` goes to now: the PC it names, or the connector of its tool, with its PC when it
+    /// works on that one alone.
     pub(super) async fn goes_to(&self, call: &ToolCall) -> Option<String> {
         let book = self.book.get()?;
         if on_a_pc(&call.name) {
             return named_in(call)
                 .map(|pc| (book.pc_named)(&pc).map_or_else(String::new, |found| found.public_key));
+        }
+        if let Some(pcs) = self.pcs.get()
+            && let Some(bound) = pcs.bound(call).await
+        {
+            return Some(bound);
         }
         let connector = Arc::clone(&book.connector);
         let tool = call.name.as_str();
