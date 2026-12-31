@@ -56,7 +56,7 @@ export function Shelf({
       empty: words.noRoutines,
       to: ROUTINES,
       rows: seen?.coming,
-      open: () => ROUTINES,
+      open: (id) => ({ pathname: ROUTINES, params: { id } }),
     },
     {
       id: "memory",

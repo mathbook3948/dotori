@@ -21,7 +21,6 @@ use serde_json::json;
 use super::OwnerTurn;
 use crate::confirm::Asking;
 use crate::confirm::WaitingCard;
-use crate::judge;
 use crate::judge::Judge;
 use crate::saves;
 use crate::topics::Topics;
@@ -163,7 +162,7 @@ impl CardAnswers {
         if ok {
             let names = self.names().await?;
             let shown = |card: &WaitingCard, each: usize| {
-                let mut shown = judge::shown(&card.tool, &card.input, each);
+                let mut shown = self.judge.shown(&card.tool, &card.input, each);
                 shown["channel"] = json!(channel(&names, card));
                 shown["pc"] = json!(card.pc);
                 shown

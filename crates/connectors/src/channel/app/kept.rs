@@ -86,6 +86,9 @@ pub trait Keeping: Send + Sync + 'static {
     /// Removes the skill `name` if it is still the one `base` is the fingerprint of, then the
     /// page, saying why when that did not take.
     fn remove_skill(&self, name: &str, base: &str) -> SkillList;
+    /// Gives the skill `name` the instructions `body` if it is still the one `base` is the
+    /// fingerprint of, or says why that did not take.
+    fn change_skill(&self, name: &str, base: &str, body: &str) -> Result<(), String>;
     /// The memory page now: the newest facts, or those `query` finds when it is not empty.
     fn memory(&self, query: &str) -> MemoryList;
     /// The fact `id`, or `None` when there is none by that id.
@@ -181,6 +184,11 @@ pub(super) enum Asked {
         name: String,
         base: String,
     },
+    ChangeSkill {
+        name: String,
+        base: String,
+        body: String,
+    },
     Memory {
         query: String,
     },
@@ -250,6 +258,7 @@ impl Asked {
             | Self::Skills
             | Self::Skill { .. }
             | Self::RemoveSkill { .. }
+            | Self::ChangeSkill { .. }
             | Self::Memory { .. }
             | Self::Fact { .. }
             | Self::Usage { .. }
@@ -531,7 +540,18 @@ pub(super) async fn answer(
         Asked::Skill { name } => ToWindow::SkillShown {
             skill: keeping.skill(&name),
             name,
+            changed: false,
+            refused: None,
         },
+        Asked::ChangeSkill { name, base, body } => {
+            let refused = keeping.change_skill(&name, &base, &body).err();
+            ToWindow::SkillShown {
+                skill: keeping.skill(&name),
+                name,
+                changed: refused.is_none(),
+                refused,
+            }
+        }
         Asked::RemoveSkill { name, base } => ToWindow::SkillsListed {
             list: keeping.remove_skill(&name, &base),
         },

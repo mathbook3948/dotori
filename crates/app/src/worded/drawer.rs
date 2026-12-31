@@ -292,6 +292,10 @@ impl Keeping for Keeper {
         skills::listed(self.skills.folder(), failed)
     }
 
+    fn change_skill(&self, name: &str, base: &str, body: &str) -> Result<(), String> {
+        skills::change(&self.skills, self.pages.vault(), name, base, body)
+    }
+
     fn memory(&self, query: &str) -> MemoryList {
         memory::listed(&self.memory, query)
     }

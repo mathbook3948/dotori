@@ -22,7 +22,12 @@ import {
   type VaultList,
   type VaultNote,
 } from "./link";
-import { withoutFact } from "./remembered";
+import {
+  withoutAlias,
+  withoutFact,
+  withoutGroupName,
+  withoutMember,
+} from "./remembered";
 import { WAITS_IT_OUT, type Pairing, type Pc } from "./pairing";
 import {
   fakeAddConnector,
@@ -83,6 +88,8 @@ import {
   SAMPLE_FILES,
   SAMPLE_FILES_ASK,
   SAMPLE_FILES_TEXT,
+  SAMPLE_PICTURES,
+  SAMPLE_PICTURES_ASK,
   SAMPLE_GOT,
   SAMPLE_CHART,
   SAMPLE_RETRIED,
@@ -115,6 +122,8 @@ import {
   SAMPLE_USAGE,
   SAMPLE_PC_PERSONA,
   SAMPLE_SITE_ICONS,
+  sampleBody,
+  SAMPLE_REFUSED,
   SAMPLE_SKILL,
   SAMPLE_SKILLS,
   SAMPLE_VAULT,
@@ -314,6 +323,7 @@ export function fakeLink(
   let routines: RoutineList = pc.bare
     ? { ...SAMPLE_ROUTINES, routines: [], broken: [] }
     : sampleRoutines(pc.more);
+  let skill = SAMPLE_SKILL;
   let skills: SkillList = pc.bare
     ? { ...SAMPLE_SKILLS, skills: [], broken: [] }
     : sampleSkills(pc.more);
@@ -802,6 +812,15 @@ export function fakeLink(
         if (text === SAMPLE_FILES_ASK) {
           const said = SAMPLE_FILES_TEXT;
           broadcast("assistant", said, plainBlocks(said), null, SAMPLE_FILES);
+        } else if (text === SAMPLE_PICTURES_ASK) {
+          const said = SAMPLE_FILES_TEXT;
+          broadcast(
+            "assistant",
+            said,
+            plainBlocks(said),
+            null,
+            SAMPLE_PICTURES,
+          );
         } else if (files.length > 0) {
           broadcast("assistant", SAMPLE_GOT, plainBlocks(SAMPLE_GOT), null);
         } else if (text === SAMPLE_ASK) {
@@ -1015,7 +1034,22 @@ export function fakeLink(
       return answer({
         kind: "skill",
         name,
-        skill: name === SAMPLE_SKILL.name ? SAMPLE_SKILL : null,
+        skill: name === skill.name ? skill : null,
+        changed: false,
+        refused: null,
+      });
+    },
+    changeSkill(name, base, text) {
+      const refused = text.trim() === "" ? SAMPLE_REFUSED : null;
+      if (refused === null) {
+        skill = { ...skill, text, body: sampleBody(text), base: `${base}+` };
+      }
+      return answer({
+        kind: "skill",
+        name,
+        skill,
+        changed: refused === null,
+        refused,
       });
     },
     removeSkill(name) {
@@ -1254,6 +1288,18 @@ export function fakeLink(
     arrangeTopics(ids) {
       topics = inOrder(topics, ids);
       setTimeout(tellTopics, REPLY_DELAY_MS);
+      return true;
+    },
+    splitAlias(id) {
+      memory = withoutAlias(memory, id);
+      return true;
+    },
+    splitGroupName(id) {
+      memory = withoutGroupName(memory, id);
+      return true;
+    },
+    leaveGroup(entity, group) {
+      memory = withoutMember(memory, entity, group);
       return true;
     },
     splitFact(id) {

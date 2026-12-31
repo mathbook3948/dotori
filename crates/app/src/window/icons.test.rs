@@ -54,31 +54,46 @@ fn every_connector_offered_ready_made_has_its_own_mark() {
     assert!(!marks.contains(PLUG_ICON));
 }
 
-const SHARED_WITH_THE_PAGE: [&str; 24] = [
+const SHARED_WITH_THE_PAGE: [&str; 39] = [
     ARROW_DOWN_ICON,
     BACK_ICON,
+    BAG_ICON,
+    BOX_ICON,
     BUBBLE_ICON,
+    BUILDING_ICON,
+    CARD_ICON,
     CHECK_ICON,
     CHEVRON_ICON,
     CHEVRON_RIGHT_ICON,
     CHEVRON_UP_ICON,
     CLOCK_ICON,
     CLOSE_ICON,
+    CODE_ICON,
     COPY_ICON,
+    DISCORD_ICON,
     DOTS_ICON,
     ERROR_ICON,
     FILE_ICON,
+    HOUSE_ICON,
     LOCK_ICON,
     MENU_ICON,
+    MORE_ICON,
     NOTEBOOK_ICON,
     PENCIL_ICON,
+    PEOPLE_ICON,
+    PERSON_ICON,
+    PIN_ICON,
     PLUS_ICON,
     REPLY_ICON,
+    SCREEN_ICON,
     SEARCH_ICON,
     SETTINGS_ICON,
     SKILL_ICON,
+    SLACK_ICON,
     STOP_ICON,
+    TELEGRAM_ICON,
     TRASH_ICON,
+    UNDO_ICON,
 ];
 
 fn page_module() -> String {

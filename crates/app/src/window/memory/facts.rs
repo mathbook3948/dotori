@@ -25,6 +25,7 @@ use crate::window::parts::icon_button;
 use crate::window::parts::prose;
 use crate::window::table;
 use crate::window::theme::Theme;
+use crate::window::tokens::ROW_BUTTON;
 use crate::window::wheel::brought_into_view;
 use crate::worded::memory::date;
 use crate::worded::memory::stamp;
@@ -379,7 +380,7 @@ impl MemoryView {
                 move |_: &mut MemoryView, cx| cx.emit(ForgetFact { id: id.clone() }),
             )
             .into_button()
-            .my(px((LINE - table::BUTTON) / 2.))
+            .my(px((LINE - ROW_BUTTON) / 2.))
             .flex_none()
             .opacity(if opens { 1. } else { 0. })
             .group_hover(group.clone(), |button| button.opacity(1.))

@@ -4967,6 +4967,87 @@ fn a_picture_on_another_pc_shows_and_opens_large_once_it_came(cx: &mut TestAppCo
     assert_eq!(looked_at(&view, cx), Some(shot));
 }
 
+fn drawn(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+fn replied(files: &[&std::path::Path]) -> Update {
+    Update::Event(ToWindow::Reply {
+        text: String::from("찍었어요"),
+        files: files
+            .iter()
+            .map(|file| file.to_string_lossy().into_owned())
+            .collect(),
+        at: 0,
+        before_card: false,
+    })
+}
+
+#[gpui::test]
+fn pictures_sent_together_take_the_same_room_before_and_after_they_come(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("together");
+    let wide = picture_file(&dir, "wide.png", 160, 40);
+    let away = std::path::Path::new("/not/on/this/pc/tall.png");
+    let plan = dir.join("plan.pdf");
+    std::fs::write(&plan, b"%PDF").expect("written");
+    wired
+        .updates
+        .send(replied(&[&plan, &wide, away]))
+        .expect("sent");
+    drawn(cx);
+
+    let room = |cx: &mut VisualTestContext, id| cx.debug_bounds(id).expect("drawn");
+    let (first, second) = (room(cx, "sent-0-1"), room(cx, "sent-0-2"));
+    assert_eq!(first.size, second.size);
+    assert_eq!(first.origin.y, second.origin.y);
+    assert!(room(cx, "sent-0-0").origin.y >= first.bottom());
+
+    let tall = picture_file(&dir, "tall.png", 40, 160);
+    wired
+        .updates
+        .send(Update::Event(ToWindow::SoughtFile {
+            path: away.to_string_lossy().into_owned(),
+            at: Some(tall.to_string_lossy().into_owned()),
+            elsewhere: false,
+        }))
+        .expect("sent");
+    drawn(cx);
+    view.read_with(cx, |view, _| {
+        assert!(matches!(
+            view.thumbs.get(&(tall.clone(), attach::Size::Tile)),
+            Some(attach::Thumb::Ready(_))
+        ));
+    });
+    assert_eq!(room(cx, "sent-0-2"), second);
+}
+
+#[gpui::test]
+fn a_picture_sent_again_after_it_changed_is_drawn_anew(cx: &mut TestAppContext) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let shot = files_folder("again").join("shot.png");
+    std::fs::write(&shot, b"half").expect("written");
+    let thumb = |view: &Entity<ChatView>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.thumbs
+                .get(&(shot.clone(), attach::Size::Large))
+                .cloned()
+        })
+    };
+    wired.updates.send(replied(&[&shot])).expect("sent");
+    drawn(cx);
+    assert!(matches!(thumb(&view, cx), Some(attach::Thumb::Unreadable)));
+
+    picture_file(shot.parent().expect("a folder"), "shot.png", 160, 90);
+    wired.updates.send(replied(&[&shot])).expect("sent");
+    drawn(cx);
+    assert!(matches!(thumb(&view, cx), Some(attach::Thumb::Ready(_))));
+}
+
 fn looked_at(view: &Entity<ChatView>, cx: &mut VisualTestContext) -> Option<std::path::PathBuf> {
     view.read_with(cx, |view, cx| {
         view.looking

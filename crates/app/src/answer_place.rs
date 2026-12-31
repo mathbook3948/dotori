@@ -64,7 +64,7 @@ pub(crate) fn settle(conversation: &[Entry], actions: &mut [Action]) {
     }
 }
 
-fn is_request(address: &Address) -> bool {
+pub(crate) fn is_request(address: &Address) -> bool {
     address.channel.as_str() == TOPIC
         && matches!(
             TopicPlace::parse(address.place.as_str()),
@@ -72,7 +72,8 @@ fn is_request(address: &Address) -> bool {
         )
 }
 
-fn follows_up(address: &Address) -> bool {
+/// Whether what is heard from `address` goes on with the job at hand instead of asking for another.
+pub(crate) fn follows_up(address: &Address) -> bool {
     address.channel.as_str() == DECISION
         || (address.channel.as_str() == TOPIC && !is_request(address))
 }
@@ -81,7 +82,8 @@ fn answers_no_one_else(address: &Address) -> bool {
     address.channel.as_str() == APP || follows_up(address)
 }
 
-fn working_on(conversation: &[Entry]) -> Option<ThreadRef> {
+/// The thread of the job another topic passed here, while that is the job at hand.
+pub(crate) fn working_on(conversation: &[Entry]) -> Option<ThreadRef> {
     let (thread, address) = conversation.iter().rev().find_map(|entry| match entry {
         Entry::Heard { thread, message } if !follows_up(&message.address) => {
             Some((*thread, &message.address))

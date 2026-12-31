@@ -10,6 +10,7 @@
 
 mod cmd;
 mod command;
+mod handed;
 mod history;
 mod shell;
 
@@ -33,6 +34,7 @@ use dotori_core::llm::Failure;
 use dotori_core::llm::Model;
 use dotori_core::llm::TaskRequest;
 use dotori_core::lock::locked;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -48,11 +50,15 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::fleet::Fleet;
 use crate::instructions::Attach;
 use crate::pc_tools::PcTools;
 use crate::pc_tools::asked_of_vault;
+use crate::pc_tools::named_in;
+use crate::topics;
 use command::Place;
 use command::Rule;
+pub(crate) use handed::Brought;
 use history::History;
 
 /// How long the judge has to answer before the owner is asked instead.
@@ -68,6 +74,8 @@ const UNCHECKED: &str = "it could not be checked.";
 
 /// How the result of a call that did not run starts.
 pub(super) const STOPPED: &str = "This call did not run, because the safety check stopped it: ";
+
+const HELD_BACK: &str = "The safety check stopped this: ";
 
 /// What comes of a call.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,6 +177,7 @@ pub(crate) struct Judge {
     instructions: Arc<Attach>,
     ground: Ground,
     pcs: OnceLock<Arc<PcTools>>,
+    fleet: OnceLock<Arc<Fleet>>,
     history: Mutex<HashMap<Option<String>, History>>,
     stops: Mutex<HashMap<Option<String>, Stops>>,
     answers: AtomicBool,
@@ -206,6 +215,7 @@ impl Judge {
             instructions,
             ground,
             pcs: OnceLock::new(),
+            fleet: OnceLock::new(),
             history: Mutex::default(),
             stops: Mutex::default(),
             answers: AtomicBool::new(false),
@@ -217,11 +227,46 @@ impl Judge {
         let _ = self.pcs.set(pcs);
     }
 
+    /// Tells from now on which provider of `fleet` runs a job, and on which PC.
+    pub(crate) fn hands_to(&self, fleet: Arc<Fleet>) {
+        let _ = self.fleet.set(fleet);
+    }
+
+    /// The job `spec` as the call this judge reads, with its files as `brought` tells of them.
+    pub(crate) fn handed(&self, spec: &SubSessionSpec, brought: &Brought) -> ToolCall {
+        let fleet = self.fleet.get();
+        let provider = spec.provider.as_deref().map(|id| match fleet {
+            Some(fleet) => fleet.told_of(id),
+            None => json!({ "id": id }),
+        });
+        let runs_on = fleet
+            .zip(spec.pc.as_deref())
+            .and_then(|(fleet, key)| fleet.pc_called(key));
+        handed::call(spec, provider, runs_on, brought)
+    }
+
     async fn look(&self, call: &ToolCall) -> Result<Looked, String> {
         match self.pcs.get() {
             Some(pcs) => pcs.look(call).await,
             None => Ok(self.ground.look(call)),
         }
+    }
+
+    /// The waiting call of `tool` with `input` as this check reads it, each text in it kept to
+    /// `each` letters.
+    pub(crate) fn shown(&self, tool: &str, input: &str, each: usize) -> Value {
+        let call = ToolCall {
+            id: ToolCallId::new(""),
+            name: tool.to_owned(),
+            input: input.to_owned(),
+        };
+        let mut shown = json!({ "tool": tool, "input": history::shown_input(&call, each) });
+        if let Ok(lent) = self.lent(&call)
+            && !lent.is_empty()
+        {
+            shown["vault"] = lent.into();
+        }
+        shown
     }
 
     fn lent(&self, call: &ToolCall) -> Result<Vec<Value>, Told> {
@@ -230,15 +275,18 @@ impl Judge {
 
     /// The assistant is asked what to do with `conversation` in `topic`.
     pub(crate) fn heard(&self, topic: Option<&str>, conversation: &[Entry]) {
-        locked(&self.history).insert(topic.map(str::to_owned), History::of(conversation));
+        let history = History::of(conversation, &|spec| self.handed(spec, &Brought::default()));
+        locked(&self.history).insert(topic.map(str::to_owned), history);
     }
 
-    /// The assistant decided on `actions` in `topic`, none of which ran yet.
-    pub(crate) fn acts(&self, topic: Option<&str>, actions: &[Action]) {
+    /// The assistant decided on `actions` in `topic`, none of which ran yet, with their files as
+    /// `brought` tells of them.
+    pub(crate) fn acts(&self, topic: Option<&str>, actions: &[Action], brought: &Brought) {
+        let calls = history::calls(actions, &|spec| self.handed(spec, brought));
         locked(&self.history)
             .entry(topic.map(str::to_owned))
             .or_default()
-            .acts(actions);
+            .acts(&calls);
     }
 
     /// The owner allowed a call in `topic` this judge had not let run.
@@ -264,7 +312,7 @@ impl Judge {
             Err(why) => return Verdict::Fails(why.text()),
         };
         let topic = current_topic();
-        let Some(input) = self.input(&topic, call, described, &looked.pc, &lent) else {
+        let Some(input) = self.input(&topic, call, described, &json!(looked.pc), &lent) else {
             return Verdict::Asks;
         };
         match self.ask(input).await {
@@ -301,7 +349,12 @@ impl Judge {
         if review.to_string().len() > LONGEST {
             return Err(String::from("the card is too long to check"));
         }
-        let input = self.written(&current_topic(), answering, &review, &self.ground.facts());
+        let input = self.written(
+            &current_topic(),
+            answering,
+            &review,
+            &self.pc(card["pc"].as_str()),
+        );
         match self.ask(input).await.map_err(|error| error.detail)? {
             Answer {
                 verdict: Decided::Allow,
@@ -350,7 +403,13 @@ impl Judge {
         call: &ToolCall,
         described: Option<&str>,
     ) -> Result<Option<String>, Unanswered> {
-        let Some(input) = self.input(topic, call, described, &self.ground.facts(), &[]) else {
+        let Some(input) = self.input(
+            topic,
+            call,
+            described,
+            &self.pc(named_in(call).as_deref()),
+            &[],
+        ) else {
             return Ok(Some(String::from("it is too long to check.")));
         };
         let mut answer = self.ask(input.clone()).await;
@@ -411,12 +470,28 @@ impl Judge {
         Verdict::Stopped(why)
     }
 
+    fn pc(&self, named: Option<&str>) -> Value {
+        let elsewhere = self.pcs.get().zip(named);
+        match elsewhere.and_then(|(pcs, named)| pcs.another_pc(named)) {
+            Some(name) => json!({ "name": name }),
+            None => json!(self.ground.facts()),
+        }
+    }
+
+    fn channel_of(&self, call: &ToolCall) -> Option<String> {
+        if call.name != topics::SAY {
+            return None;
+        }
+        let input: Value = serde_json::from_str(&call.input).ok()?;
+        self.instructions.channel_named(input["topic"].as_str()?)
+    }
+
     fn input(
         &self,
         topic: &Option<String>,
         call: &ToolCall,
         described: Option<&str>,
-        pc: &Facts,
+        pc: &Value,
         lent: &[Value],
     ) -> Option<String> {
         if call.input.len() > LONGEST {
@@ -430,6 +505,9 @@ impl Judge {
         if !lent.is_empty() {
             review["vault"] = lent.into();
         }
+        if let Some(channel) = self.channel_of(call) {
+            review["channel"] = channel.into();
+        }
         Some(self.written(topic, &call.id, &review, pc))
     }
 
@@ -438,7 +516,7 @@ impl Judge {
         topic: &Option<String>,
         under_review: &ToolCallId,
         review: &Value,
-        pc: &Facts,
+        pc: &Value,
     ) -> String {
         let mut lines = vec![json!({ "pc": pc })];
         if let Some(instructions) = self.instructions.context(topic.as_deref()) {
@@ -480,19 +558,9 @@ fn passed(
     (!said.is_empty()).then_some(said)
 }
 
-/// The call of `tool` with `input` as this check reads it, each text in it kept to `each` letters.
-pub(crate) fn shown(tool: &str, input: &str, each: usize) -> Value {
-    let call = ToolCall {
-        id: ToolCallId::new(""),
-        name: tool.to_owned(),
-        input: input.to_owned(),
-    };
-    json!({ "tool": tool, "input": history::shown_input(&call, each) })
-}
-
 /// What the assistant is told of a job or files that did not go out, `why` said in a sentence.
 pub(crate) fn stopped(why: &str) -> String {
-    format!("The safety check stopped this: {why}")
+    format!("{HELD_BACK}{why}")
 }
 
 /// What the assistant is told of a call that did not run, `why` said in a sentence.

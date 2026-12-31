@@ -12,8 +12,15 @@ import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { FACT } from "./where";
 import { memory } from ".";
+import { MemoryPane } from "./MemoryPane";
+import { useWide } from "../room";
 
 export function FactView() {
+  const { id = null } = useLocalSearchParams<{ id?: string }>();
+  return useWide() ? <MemoryPane initialFact={id} /> : <SmallFactView />;
+}
+
+function SmallFactView() {
   const { id = "", asking } = useLocalSearchParams<{
     id?: string;
     asking?: string;

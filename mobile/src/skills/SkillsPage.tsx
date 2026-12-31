@@ -1,12 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
-import { FlatList, Image, Pressable, Text, View } from "react-native";
-import Animated from "react-native-reanimated";
+import { FlatList, Pressable, Text, View } from "react-native";
 import { keptTogether } from "../chat/keep";
 import { ICON_SMALL, sheets, type Sheet } from "../chat/look";
-import { moving } from "../chat/motion";
-import { iconOf, initialOf } from "../entries/filter";
+import { iconOf } from "../entries/filter";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
 import { Page } from "../page/Page";
@@ -15,10 +13,17 @@ import { tick } from "../feel";
 import type { SiteIcon, SkillList, SkillRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { filled, words } from "../words";
+import { SiteMark } from "./SiteMark";
 import { SKILL } from "./where";
 import { skills } from ".";
+import { SkillsPane } from "./SkillsPane";
+import { useWide } from "../room";
 
 export function SkillsPage() {
+  return useWide() ? <SkillsPane /> : <SmallSkillsPage />;
+}
+
+function SmallSkillsPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const { list, icons } = useSyncExternalStore(
@@ -140,51 +145,5 @@ function Skill({
         color={palette.muted}
       />
     </Pressable>
-  );
-}
-
-export function SiteMark({
-  site,
-  icon,
-  styles,
-  scheme,
-}: {
-  readonly site: string | null;
-  readonly icon: SiteIcon | null;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-}) {
-  if (site === null) {
-    return (
-      <View style={styles.routineMark}>
-        <Ionicons
-          name="book-outline"
-          size={ICON_SMALL + 2}
-          color={palettes[scheme].text}
-        />
-      </View>
-    );
-  }
-  if (icon?.reading === true) {
-    return (
-      <Animated.View
-        testID="site-mark-reading"
-        style={[styles.routineMark, moving.breathing]}
-      />
-    );
-  }
-  const picture = icon?.picture ?? null;
-  return (
-    <View style={styles.routineMark}>
-      {picture === null ? (
-        <Text style={styles.markLetter}>{initialOf(site)}</Text>
-      ) : (
-        <Image
-          testID="site-mark-picture"
-          source={{ uri: `data:image/png;base64,${picture}` }}
-          style={styles.markPicture}
-        />
-      )}
-    </View>
   );
 }

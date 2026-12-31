@@ -51,6 +51,19 @@ fn a_large_picture_keeps_its_shape_within_the_widest_and_narrowest() {
 }
 
 #[test]
+fn pictures_sent_together_are_even_squares_and_one_alone_keeps_its_shape() {
+    let among = |files: &[&str]| {
+        let files: Vec<String> = files.iter().map(|&file| file.to_owned()).collect();
+        Size::among(&files)
+    };
+    assert_eq!(among(&["/a/one.png", "/a/plan.pdf"]), Size::Large);
+    assert_eq!(among(&["/a/one.png", "/a/two.jpg"]), Size::Tile);
+    for ratio in [0.1, 1., 10.] {
+        assert_eq!(sides(ratio, Size::Tile), (200., 200.));
+    }
+}
+
+#[test]
 fn a_pasted_picture_keeps_its_format_in_its_name() {
     assert_eq!(extension(ImageFormat::Png), "png");
     assert_eq!(extension(ImageFormat::Jpeg), "jpg");

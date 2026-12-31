@@ -56,8 +56,12 @@ fn acted(action: Action) -> Entry {
     }
 }
 
+fn whole(spec: &SubSessionSpec) -> ToolCall {
+    super::super::handed::call(spec, None, None, &super::super::Brought::default())
+}
+
 fn lines(conversation: &[Entry]) -> Vec<Value> {
-    History::of(conversation).lines(&ToolCallId::new("none"))
+    History::of(conversation, &whole).lines(&ToolCallId::new("none"))
 }
 
 #[test]
@@ -198,9 +202,59 @@ fn a_call_says_how_the_owner_or_this_check_answered_it() {
 }
 
 #[test]
+fn a_job_is_shown_like_any_other_call_with_the_id_later_words_name_and_whether_it_was_stopped() {
+    let job = |id: &str, brief: &str| SubSessionSpec {
+        id: id.to_owned(),
+        title: String::from("Report"),
+        brief: brief.to_owned(),
+        ..SubSessionSpec::default()
+    };
+    let ended = |spec: SubSessionSpec, why: String| Entry::SubSessionReturned {
+        spec,
+        outcome: SubSessionOutcome::Failed(why),
+        session: None,
+        files: dotori_core::sub_session::ResultFiles::default(),
+        ran: None,
+    };
+    let stopped = job("j1", "send the report");
+    let broken = job("j2", "write the report");
+    let shown = lines(&[
+        acted(Action::Delegate(stopped.clone())),
+        acted(Action::Delegate(broken.clone())),
+        ended(stopped, super::super::stopped("nobody asked to send it.")),
+        ended(broken, String::from("the agent is not signed in")),
+    ]);
+    let told: Vec<_> = shown
+        .iter()
+        .map(|line| {
+            (
+                line["call"].as_str(),
+                line["input"]["job"].as_str(),
+                line["outcome"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (
+                Some("delegate"),
+                Some("j1"),
+                Some("this check stopped it: nobody asked to send it.")
+            ),
+            (Some("delegate"), Some("j2"), None),
+        ]
+    );
+    assert_eq!(shown[0]["input"]["brief"], "send the report");
+}
+
+#[test]
 fn calls_of_the_same_reply_are_shown_but_not_the_one_under_review() {
-    let mut history = History::of(&[]);
-    history.acts(&[shell("c1", "cd kit"), shell("c2", "./run")]);
+    let mut history = History::of(&[], &whole);
+    history.acts(&calls(
+        &[shell("c1", "cd kit"), shell("c2", "./run")],
+        &whole,
+    ));
     assert_eq!(
         history.lines(&ToolCallId::new("c2")),
         [json!({ "call": RUN_SHELL, "input": { "command": "cd kit" } })]

@@ -22,7 +22,9 @@ use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::tool::basic;
 use dotori_connectors::tool::basic::BasicTools;
+use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::basic::RUN_SHELL;
+use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
@@ -407,6 +409,13 @@ impl PcTools {
         self.place_at(named_in(call).as_deref())
     }
 
+    /// What the owner calls the PC named `pc`, when it is another one of theirs, reached now or not.
+    pub(crate) fn another_pc(&self, pc: &str) -> Option<String> {
+        let linked = self.linked.get()?;
+        let known = places::known(linked, pc)?;
+        (known.public_key != linked.own).then_some(known.name)
+    }
+
     /// The PC named `pc`, or this one when none is.
     pub(crate) fn place_at(&self, pc: Option<&str>) -> Result<Place, String> {
         match pc {
@@ -550,9 +559,19 @@ impl PcTools {
         Ok(output)
     }
 
+    async fn run_basic(&self, call: &ToolCall) -> Result<ToolOutput, ToolError> {
+        if matches!(call.name.as_str(), READ_FILE | READ_DOCUMENT)
+            && let Ok(input) = serde_json::from_str::<Value>(&call.input)
+            && let Some(path) = input["path"].as_str()
+        {
+            self.fill_in(path).await;
+        }
+        self.basic.run(call).await
+    }
+
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.place(&call).map_err(ToolError::new)? {
-            Place::Here => self.basic.run(&call).await,
+            Place::Here => self.run_basic(&call).await,
             Place::There(key) => {
                 let what = if asked_of_vault(&call).is_empty() {
                     What::Run
@@ -821,7 +840,7 @@ impl PcTools {
                 Answer::Looked(self.ground.look(&call))
             }
             Some(What::Run | What::RunWithVault) if on_a_pc(&call.name) => {
-                self.basic.run(&call).await.into()
+                self.run_basic(&call).await.into()
             }
             Some(What::Run) if call.name.contains("__") => {
                 self.run_connector(call, under).await.into()

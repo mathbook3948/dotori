@@ -80,6 +80,10 @@ function testLink() {
       said.push(`remove-skill:${name}:${base}`);
       return true;
     },
+    changeSkill(name, base, body) {
+      said.push(`change-skill:${name}:${base}:${body}`);
+      return true;
+    },
     memory(query) {
       said.push(`memory:${query}`);
       return true;
@@ -90,6 +94,18 @@ function testLink() {
     },
     forgetFact(id) {
       said.push(`forget:${id}`);
+      return true;
+    },
+    splitAlias(id) {
+      said.push(`split-alias:${id}`);
+      return true;
+    },
+    splitGroupName(id) {
+      said.push(`split-group-name:${id}`);
+      return true;
+    },
+    leaveGroup(entity, group) {
+      said.push(`leave-group:${entity}:${group}`);
       return true;
     },
     splitFact(id) {

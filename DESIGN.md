@@ -333,6 +333,12 @@ size:
   picker: 280px
   greet-text: 380px
   sidebar: 220px
+  kept: 960px
+  search: 180px
+  mark: 32px
+  row-button: 30px
+  switch: 40px
+  switch-tall: 22px
   drawer: 260px
   tooltip: 320px
   picture: 56px

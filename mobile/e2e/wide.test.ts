@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { build, DESKTOP, PHONE, start, type Web } from "../tools/web";
-import { SAMPLE_ASK, SAMPLE_JOB_ASK } from "../src/link/sample";
+import {
+  SAMPLE_ASK,
+  SAMPLE_JOB_ASK,
+  SAMPLE_ROUTINES,
+} from "../src/link/sample";
 import { tokens } from "../src/theme.gen";
 import { said, say, settledBox } from "../tools/touch";
 
@@ -262,4 +266,144 @@ test("a window made narrow while a page is open turns to the phone's layout and 
   await page.getByTestId("back").click();
   await gone(page, "page-title");
   expect((await boxOf(page, "composer-area")).width).toBe(PHONE.width);
+});
+
+async function openedPlace(place: string) {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  await page.getByTestId(`place-${place}`).click();
+  await page.getByTestId("page-title").waitFor();
+  return page;
+}
+
+test("the routines are a table, where one turns off and another is deleted once asked", async () => {
+  const page = await openedPlace("routines");
+  expect((await boxOf(page, "routines")).width).toBeLessThanOrEqual(size.kept);
+  const [first, second] = SAMPLE_ROUTINES.routines;
+  const turn = page.getByTestId(`routine-switch-${first?.id}`);
+  expect(await turn.getAttribute("aria-checked")).toBe("true");
+  await turn.click();
+  await page
+    .locator(
+      `[data-testid="routine-switch-${first?.id}"][aria-checked="false"]`,
+    )
+    .waitFor();
+  await page.getByTestId(`routine-${second?.id}`).hover();
+  await page.getByTestId(`routine-remove-${second?.id}`).click();
+  await page.getByTestId(`routine-remove-${second?.id}-yes`).click();
+  await gone(page, `routine-${second?.id}`);
+});
+
+test("a routine opened from the drawer is marked on its page", async () => {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  await page
+    .getByTestId(/^glimpse-routines-/)
+    .first()
+    .click();
+  await page.getByTestId("routines").waitFor();
+  expect(new URL(page.url()).searchParams.get("id")).not.toBeNull();
+});
+
+test("the skills narrow by a search, and a skill leads to its text and back", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skills-search").fill("receipts");
+  await gone(page, "skill-weekly-schedule");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-body").waitFor();
+  await page.getByTestId("skill-file").first().click();
+  await page.getByTestId("skill-file-text").waitFor();
+  await page.getByTestId("back").filter({ visible: true }).click();
+  await gone(page, "skill-body");
+  expect(await page.getByTestId("skill-shop-receipts").isVisible()).toBe(true);
+});
+
+test("a skill is deleted from its row once asked", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").hover();
+  await page.getByTestId("skill-remove-shop-receipts").click();
+  await page.getByTestId("skill-remove-shop-receipts-yes").click();
+  await gone(page, "skill-shop-receipts");
+});
+
+test("the close button leaves an opened skill for the talk", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-body").waitFor();
+  await page.getByTestId("close").filter({ visible: true }).click();
+  await page.waitForURL((url) => url.pathname === "/");
+  await gone(page, "page-title");
+});
+
+test("the memory turns to a part beside it, and a fact opens where it stands", async () => {
+  const page = await openedPlace("memory");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-heard").first().waitFor();
+  await page.getByTestId("fact-undo-f6").click();
+  await gone(page, "fact-undo-f6");
+  await page.getByTestId("memory-part-work").click();
+  await page.getByTestId("memory-section-e1").waitFor();
+  expect(await page.getByTestId("fact-page").count()).toBe(0);
+});
+
+test("a memory a fact replaced opens beside it, and a search lists what it finds", async () => {
+  const page = await openedPlace("memory");
+  await page.getByTestId("fact-f3").click();
+  await page.getByTestId("fact-around-f0").click();
+  await page.getByTestId("fact-around-f3").waitFor();
+  await page.getByTestId("memory-search").fill("판교");
+  await gone(page, "memory-section-day-0");
+  await page.getByTestId("fact-f3").waitFor();
+});
+
+test("a memory is deleted from its row once asked", async () => {
+  const page = await openedPlace("memory");
+  await page.getByTestId("fact-f3").hover();
+  await page.getByTestId("fact-forget-f3").click();
+  await page.getByTestId("fact-forget-yes").click();
+  await gone(page, "fact-f3");
+});
+
+test("a skill's text is changed where it stands, and a refused one says why", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-edit").click();
+  const field = page.getByTestId("skill-field");
+  expect(await page.getByTestId("skill-remove").count()).toBe(0);
+  await field.fill("");
+  await page.getByTestId("skill-save").click();
+  await page.getByTestId("skill-refused").waitFor();
+  await field.fill("Open the orders first.");
+  await page.keyboard.press("Control+s");
+  await field.waitFor({ state: "detached" });
+  expect(await page.getByTestId("skill-body").innerText()).toContain(
+    "Open the orders first.",
+  );
+});
+
+test("leaving a changed skill asks first, by Escape as by the back button", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-edit").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("skill-field").waitFor({ state: "detached" });
+  await page.getByTestId("skill-edit").click();
+  await page.getByTestId("skill-field").fill("half");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("skill-discard-no").click();
+  expect(await page.getByTestId("skill-field").inputValue()).toBe("half");
+  await page.getByTestId("back").last().click();
+  await page.getByTestId("skill-discard-yes").click();
+  await gone(page, "skill-page");
+});
+
+test("a heading opens to its other names and groups, and one is split off there", async () => {
+  const page = await openedPlace("memory");
+  await page.getByTestId("memory-part-work").click();
+  await page.getByTestId("memory-heading-e1").click();
+  await page.getByTestId("memory-joined").getByText("우리 회사").waitFor();
+  await page.getByTestId("memory-undo-a1").click();
+  await page.getByText("우리 회사").waitFor({ state: "detached" });
+  await page.getByTestId("memory-undo-거래처").click();
+  await page.getByTestId("memory-joined").waitFor({ state: "detached" });
 });

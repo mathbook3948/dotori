@@ -17,6 +17,7 @@ const ROW_SIDE = 10;
 const THREE = 3;
 const RING = 1;
 const FITS = -1;
+const KNOB = size["switch-tall"] - 2 * spacing.ring;
 const CHANNEL_END = spacing.sm - (size["channel-button"] - spacing.md) / 2;
 const BUTTON_TALL = typography.body.lineHeight + 2 * TIGHT;
 
@@ -178,6 +179,18 @@ function desk(scheme: Scheme): Sheet {
     input: { ...phone.input, paddingVertical: TIGHT },
     send: { ...phone.send, ...round },
     sendOff: { ...phone.sendOff, ...round },
+    routineMark: {
+      ...phone.routineMark,
+      width: size.mark,
+      height: size.mark,
+      borderRadius: rounded.lg,
+    },
+    toggle: {
+      ...phone.toggle,
+      width: size.switch,
+      height: size["switch-tall"],
+    },
+    toggleKnob: { ...phone.toggleKnob, width: KNOB, height: KNOB },
     menu: {
       ...phone.menu,
       ...rim,

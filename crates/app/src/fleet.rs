@@ -293,6 +293,24 @@ impl Fleet {
         (having.len() == 1).then(|| having.remove(0))
     }
 
+    /// The provider `id` by its name and kind, so far as any PC told of it.
+    pub(crate) fn told_of(&self, id: &str) -> Value {
+        let own = self.own.lock().expect("unpoisoned").listed.clone();
+        let others = self.others_known();
+        let mut listed = own
+            .iter()
+            .chain(others.iter().flat_map(|(_, told)| &told.listed));
+        match listed.find(|listed| listed.id == id) {
+            Some(listed) => json!({ "id": id, "name": listed.label, "kind": listed.kind }),
+            None => json!({ "id": id }),
+        }
+    }
+
+    /// What the owner calls the PC with `key`.
+    pub(crate) fn pc_called(&self, key: &str) -> Option<String> {
+        Some(self.linked.get()?.hub.name_of(key))
+    }
+
     /// Whether `place` resolves to the PC with key `pc`.
     pub(crate) fn place_matches(&self, place: &Place, pc: &str) -> bool {
         match place {

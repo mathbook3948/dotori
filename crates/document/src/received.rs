@@ -1,7 +1,8 @@
 //! Files that came from a sub-session or from another PC, in the `received` folder of the work
 //! folder. Those that came together share a folder there, and each keeps its own name. A folder
 //! goes after a month without use, and earlier, the longest unused first, when all of them
-//! together outgrow [`MOST`].
+//! together outgrow [`MOST`]. One with nothing in it yet counts as used when it was made, since a
+//! file is about to come into it.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -27,6 +28,30 @@ const FALLBACK: &str = "file";
 /// there, or nothing when either could name a place outside its folder.
 pub fn path(work: &Path, set: &str, name: &str) -> Option<PathBuf> {
     (is_set(set) && is_name(name)).then(|| work.join(RECEIVED).join(set).join(name))
+}
+
+/// The set and the name of the file whose place [`path`] gives as `file`, or nothing for a path
+/// of any other place.
+pub fn parts(work: &Path, file: &Path) -> Option<(String, String)> {
+    let mut parts = file.strip_prefix(work.join(RECEIVED)).ok()?.iter();
+    let (set, name) = (parts.next()?.to_str()?, parts.next()?.to_str()?);
+    (path(work, set, name)? == file).then(|| (set.to_owned(), name.to_owned()))
+}
+
+/// The files kept here under the name `name`, whichever they came with, the last changed first.
+pub fn called(work: &Path, name: &str) -> Vec<PathBuf> {
+    let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(work.join(RECEIVED))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|set| {
+            let file = path(work, set.file_name().to_str()?, name)?;
+            let meta = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), file))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().rev().map(|(_, file)| file).collect()
 }
 
 /// `name` as every system takes it for a file name: itself when it is one already.
@@ -160,7 +185,11 @@ fn tidy(received: &Path, now: SystemTime, most: u64, newest: &str) {
 }
 
 fn use_of(set: &Path) -> (SystemTime, u64) {
-    let mut used = SystemTime::UNIX_EPOCH;
+    let made = set
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .unwrap_or_else(|_| SystemTime::now());
+    let mut used = None;
     let mut size = 0_u64;
     for entry in std::fs::read_dir(set).into_iter().flatten().flatten() {
         let Ok(meta) = entry.metadata() else {
@@ -170,9 +199,9 @@ fn use_of(set: &Path) -> (SystemTime, u64) {
         used = [meta.modified().ok(), meta.accessed().ok()]
             .into_iter()
             .flatten()
-            .fold(used, SystemTime::max);
+            .fold(used, |used, time| used.max(Some(time)));
     }
-    (used, size)
+    (used.unwrap_or(made), size)
 }
 
 fn is_set(set: &str) -> bool {

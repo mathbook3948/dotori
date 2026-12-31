@@ -17,6 +17,10 @@ use dotori_core::sub_session::ResultFile;
 use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::wire::Hello;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
+use tokio::net::TcpListener;
+use tokio::net::TcpStream;
 
 use super::*;
 
@@ -66,6 +70,33 @@ async fn start(config: HubConfig) -> Pc {
 }
 
 async fn pair(name: &str) -> (Pc, Pc) {
+    pair_over(name, None).await
+}
+
+async fn slow_road(to: String, rate: usize) -> String {
+    let door = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = door.local_addr().expect("address").to_string();
+    tokio::spawn(async move {
+        while let Ok((near, _)) = door.accept().await {
+            let far = TcpStream::connect(&to).await.expect("connected");
+            let (mut near_read, mut near_write) = near.into_split();
+            let (mut far_read, mut far_write) = far.into_split();
+            tokio::spawn(async move { tokio::io::copy(&mut near_read, &mut far_write).await });
+            tokio::spawn(async move {
+                let mut some = vec![0; rate / 50];
+                while let Ok(read @ 1..) = far_read.read(&mut some).await {
+                    time::sleep(Duration::from_secs_f64(read as f64 / rate as f64)).await;
+                    if near_write.write_all(&some[..read]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+async fn pair_over(name: &str, rate: Option<usize>) -> (Pc, Pc) {
     let b_config = config(&format!("{name}-b"), true);
     let a_config = config(&format!("{name}-a"), false);
     let b = start(b_config.clone()).await;
@@ -81,6 +112,10 @@ async fn pair(name: &str) -> (Pc, Pc) {
         window: false,
     };
     let address = b.linked.hub.listening().expect("listening").to_string();
+    let address = match rate {
+        Some(rate) => slow_road(address, rate).await,
+        None => address,
+    };
     join(
         &a_config.identity,
         &hello,
@@ -291,4 +326,45 @@ async fn a_phone_reads_a_sent_file_in_pieces_here_and_through_another_pc_and_not
         None,
         "a file on this PC nobody sent stays unread"
     );
+}
+
+async fn all_come(a: &Pc, b: &Pc, size: usize) {
+    let mut coming = JoinSet::new();
+    for n in 0..5 {
+        let sent = b.folder.join(format!("shot-{n}.png"));
+        std::fs::write(&sent, vec![n; size]).expect("written");
+        say_with(b, &sent).await;
+        let (relay, pc) = (Arc::clone(&a.relay), b.linked.own.clone());
+        let path = sent.to_string_lossy().into_owned();
+        coming.spawn(async move {
+            let kept = relay.fetch(&pc, &path, Some(UNASKED_MOST)).await?;
+            Ok::<_, NotGiven>(std::fs::read(kept).expect("read") == vec![n; size])
+        });
+    }
+    assert_eq!(coming.join_all().await, [Ok(true); 5]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_sent_together_all_come() {
+    let (a, b) = pair("together").await;
+    all_come(&a, &b, 300_000).await;
+}
+
+#[tokio::test]
+async fn a_pc_is_asked_for_one_piece_at_a_time() {
+    let (a, b) = pair_over("slow", Some(2_000_000)).await;
+    let most = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (relay, seen) = (Arc::clone(&a.relay), Arc::clone(&most));
+    let watching = tokio::spawn(async move {
+        loop {
+            seen.fetch_max(
+                relay.waiting.lock().expect("unpoisoned").len(),
+                Ordering::Relaxed,
+            );
+            time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    all_come(&a, &b, 600_000).await;
+    watching.abort();
+    assert_eq!(most.load(Ordering::Relaxed), 1);
 }

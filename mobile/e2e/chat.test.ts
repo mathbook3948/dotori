@@ -34,6 +34,7 @@ import {
   SAMPLE_LINK_PAGE,
   SAMPLE_FILES,
   SAMPLE_FILES_ASK,
+  SAMPLE_PICTURES_ASK,
   SAMPLE_GOT,
   SAMPLE_RETRIED,
   SAMPLE_ROOM_NAME,
@@ -780,6 +781,25 @@ test("a picture the assistant sends shows at once and opens, and a file beside i
   );
   expect(await page.getByTestId("sent-save").count()).toBe(1);
   expect(await page.getByTestId("sent-share").count()).toBe(1);
+});
+
+test("pictures the assistant sends together stand in even squares, with other files under them", async () => {
+  const page = await opened("light");
+  await page.getByTestId("composer").fill(SAMPLE_PICTURES_ASK);
+  await page.getByTestId("send").click();
+  await page.getByTestId("sent-picture").nth(2).waitFor();
+  const boxes = await Promise.all(
+    [0, 1, 2].map((n) => page.getByTestId("sent-picture").nth(n).boundingBox()),
+  );
+  const [first, second, third] = boxes;
+  expect(first?.width).toBe(first?.height);
+  expect(second?.width).toBe(first?.width);
+  expect(third?.width).toBe(first?.width);
+  expect(second?.y).toBe(first?.y);
+  const file = await page.getByTestId("sent-file").boundingBox();
+  expect(file?.y).toBeGreaterThanOrEqual(
+    (third?.y ?? 0) + (third?.height ?? 0),
+  );
 });
 
 test("a picked file can be taken off before sending", async () => {

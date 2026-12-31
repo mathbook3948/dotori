@@ -1,9 +1,9 @@
 //! Tells the assistant how much of a job it has done itself, so it can finish a small job here
 //! and hand a long one to a sub-session. While a job can be handed off, the calls a sub-session
-//! could make as well are counted from the last words said to the assistant or the last result of
-//! a sub-session, and some results carry the count and how to go on, for the model alone. No call
-//! is held up. Going back and forth with a page or the owner is not counted, since only the main
-//! session can do that.
+//! could make as well are counted from the last words that asked for something or the last job it
+//! handed off, and some results carry the count and how to go on, for the model alone. No call is
+//! held up. Going back and forth with a page or the owner is not counted, except in a job another
+//! topic passed on: the topic is there to run it, and a sub-session has the same signed-in browser.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,7 +31,8 @@ use dotori_mcp::browser::READ;
 use dotori_mcp::browser::RUN;
 use serde::Deserialize;
 
-use crate::main_tools;
+use crate::answer_place::follows_up;
+use crate::answer_place::working_on;
 use crate::outbound::FETCH_URL;
 use crate::outbound::only_reads;
 
@@ -43,12 +44,24 @@ fn tells_between(before: usize, made: usize) -> bool {
     told(made) > told(before)
 }
 
-fn how_to_go_on(made: usize) -> String {
+fn how_to_go_on(made: usize, passed_on: bool) -> String {
+    if passed_on || made >= FIRST + AGAIN {
+        let keep = if passed_on {
+            "what needs the owner"
+        } else {
+            "what goes back and forth with a page or the owner"
+        };
+        return format!(
+            "You have made {made} calls for this job that a sub-session could make too, so it is \
+             not small. Unless one more call ends it, hand off what is left with delegate in your \
+             next reply, with what you found so far in the brief. Keep only {keep}."
+        );
+    }
     format!(
         "You have made {made} calls for this job that a sub-session could make too. If it is \
          nearly done, finish it yourself. If much is left, hand off the rest with delegate, with \
-         what you found so far in the brief. Keep what goes back and forth with a page or the \
-         owner."
+         what you found so far in the brief, and hand it off now when the owner said such work \
+         goes to a sub-session. Keep what goes back and forth with a page or the owner."
     )
 }
 
@@ -57,6 +70,7 @@ fn how_to_go_on(made: usize) -> String {
 pub(crate) struct Made {
     counted: usize,
     with_owner: bool,
+    passed_on: bool,
 }
 
 impl Made {
@@ -64,12 +78,15 @@ impl Made {
         let from = conversation
             .iter()
             .rposition(|entry| match entry {
-                Entry::Heard { message, .. } => !main_tools::is_decision(message),
-                Entry::SubSessionReturned { .. } => true,
+                Entry::Heard { message, .. } => !follows_up(&message.address),
+                Entry::Acted { actions, .. } => hands_off(actions),
                 _ => false,
             })
             .map_or(0, |at| at + 1);
-        let mut made = Self::default();
+        let mut made = Self {
+            passed_on: working_on(conversation).is_some(),
+            ..Self::default()
+        };
         for entry in &conversation[from..] {
             if let Entry::Acted { actions, .. } = entry {
                 for call in calls(actions) {
@@ -85,12 +102,18 @@ impl Made {
         self.with_owner |= MAIN_TOOLS.contains(&name);
         let counts = match name {
             FETCH_URL | READ_DOCUMENT | READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL => true,
-            READ | RUN => !self.with_owner && opens_to_read(call),
+            READ | RUN => self.passed_on || (!self.with_owner && opens_to_read(call)),
             _ => false,
         };
         self.counted += usize::from(counts);
         counts
     }
+}
+
+fn hands_off(actions: &[Action]) -> bool {
+    actions
+        .iter()
+        .any(|action| matches!(action, Action::Delegate(_)))
 }
 
 fn calls(actions: &[Action]) -> impl Iterator<Item = &ToolCall> {
@@ -118,9 +141,9 @@ fn opens_to_read(call: &ToolCall) -> bool {
     }
 }
 
-/// The call of each topic's last reply whose result carries the count, with that count.
+/// The call of each topic's last reply whose result carries the count, with what it says.
 #[derive(Debug, Default)]
-pub(crate) struct OwnWork(Mutex<HashMap<Option<String>, (ToolCallId, usize)>>);
+pub(crate) struct OwnWork(Mutex<HashMap<Option<String>, (ToolCallId, String)>>);
 
 impl OwnWork {
     /// Takes the `actions` the assistant chose in `topic` after the calls in `made`, before any
@@ -142,8 +165,10 @@ impl OwnWork {
         let topic = topic.map(str::to_owned);
         let mut held = self.held();
         match last {
-            Some(call) if can_hand_off && tells_between(before, made.counted) => {
-                held.insert(topic, (call, made.counted));
+            Some(call)
+                if can_hand_off && !hands_off(actions) && tells_between(before, made.counted) =>
+            {
+                held.insert(topic, (call, how_to_go_on(made.counted, made.passed_on)));
             }
             _ => {
                 held.remove(&topic);
@@ -151,14 +176,14 @@ impl OwnWork {
         }
     }
 
-    fn told_at(&self, call: &ToolCallId) -> Option<usize> {
+    fn told_at(&self, call: &ToolCallId) -> Option<String> {
         let topic = current_topic();
         let mut held = self.held();
         held.get(&topic).filter(|(at, _)| at == call)?;
-        held.remove(&topic).map(|(_, made)| made)
+        held.remove(&topic).map(|(_, go_on)| go_on)
     }
 
-    fn held(&self) -> MutexGuard<'_, HashMap<Option<String>, (ToolCallId, usize)>> {
+    fn held(&self) -> MutexGuard<'_, HashMap<Option<String>, (ToolCallId, String)>> {
         locked(&self.0)
     }
 }
@@ -189,16 +214,15 @@ impl Toolbox for Counted {
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         Box::pin(async move {
-            let made = self.own_work.told_at(&call.id);
+            let go_on = self.own_work.told_at(&call.id);
             let mut result = self.rest.run(call).await;
-            let Some(made) = made else {
+            let Some(go_on) = go_on else {
                 return result;
             };
             let next = match &mut result {
                 Ok(output) => &mut output.next,
                 Err(error) => &mut error.next,
             };
-            let go_on = how_to_go_on(made);
             *next = Some(match next.take() {
                 Some(own) => format!("{own}\n{go_on}"),
                 None => go_on,

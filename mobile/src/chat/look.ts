@@ -16,6 +16,7 @@ import {
   typography,
   type Scheme,
 } from "../theme";
+import { paneParts } from "../page/paneParts";
 import { deskParts } from "./deskParts";
 
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
@@ -406,6 +407,26 @@ function sheet(scheme: Scheme) {
       marginBottom: spacing.xs,
     },
     sentFilesOwner: { justifyContent: "flex-end" },
+    sentTiles: { width: "100%" },
+    sentTile: {
+      width: "48%",
+      maxWidth: size["attachment-sent"],
+      aspectRatio: 1,
+    },
+    sentWhole: { width: "100%", height: "100%" },
+    sentAlone: {
+      width: size["attachment-sent"],
+      height: size["attachment-sent"],
+    },
+    sentAway: {
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.bubble,
+    },
+    sentAwaySaid: { textAlign: "center" },
     sentRoom: { maxWidth: "100%" },
     sentLarge: {
       maxWidth: "100%",
@@ -1515,6 +1536,7 @@ function sheet(scheme: Scheme) {
       textAlign: "right",
     },
     ...deskParts(scheme),
+    ...paneParts(scheme),
     topicPlace: {},
     topicHead: {
       flexDirection: "row",

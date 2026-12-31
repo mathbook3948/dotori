@@ -95,6 +95,15 @@ impl Files {
         self.pc.as_deref()
     }
 
+    /// No file looked at yet, on the PC the owner calls `pc`.
+    #[cfg(test)]
+    pub(crate) fn on(pc: &str) -> Self {
+        Self {
+            pc: Some(pc.to_owned()),
+            ..Self::default()
+        }
+    }
+
     /// `heard` with a picture sent along at `/shot.png`, and that picture as seen now.
     #[cfg(test)]
     pub(crate) fn picture_sent(

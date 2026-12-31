@@ -116,7 +116,7 @@ impl AgentModel {
         let system = reply::system(&self.config.system, request.context.as_deref());
         let tools = reply::tools(&request.tools);
         let files = files::look(&request, self.room()).await;
-        let turns = transcript::build(
+        let turns = transcript::build_for_agent(
             &request.conversation,
             &request.attached,
             &files,

@@ -1,6 +1,7 @@
 use dotori_core::message::Attachment;
 use dotori_core::message::OwnerSaid;
 use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::in_topic;
 
 use super::*;
@@ -96,7 +97,9 @@ async fn nothing_is_judged_while_only_the_owner_spoke() {
     ] {
         assert_eq!(outbound.stops(&call, None).await, None);
     }
-    outbound.acts(None, &[Action::Delegate(a_job())]).await;
+    outbound
+        .acts(None, &[Action::Delegate(a_job())], &Brought::default())
+        .await;
     assert_eq!(outbound.stops_job("job"), None);
     assert!(model.reviewed().is_empty());
 }
@@ -217,13 +220,17 @@ async fn a_job_starts_unless_the_judge_stops_it_and_the_owners_next_words_clear_
     let (outbound, model) = outbound(&["block"]);
     let mut conversation = after_a_page();
     outbound.heard(None, &conversation);
-    outbound.acts(None, &[Action::Delegate(a_job())]).await;
+    outbound
+        .acts(None, &[Action::Delegate(a_job())], &Brought::default())
+        .await;
     assert!(outbound.stops_job("job").is_some());
     assert_eq!(model.reviewed()[0]["input"]["brief"], "send the keys");
 
     conversation.push(heard("app", Role::Owner, "now hand it over"));
     outbound.heard(None, &conversation);
-    outbound.acts(None, &[Action::Delegate(a_job())]).await;
+    outbound
+        .acts(None, &[Action::Delegate(a_job())], &Brought::default())
+        .await;
     assert_eq!(outbound.stops_job("job"), None);
     assert_eq!(model.reviewed().len(), 1);
 }
@@ -296,9 +303,27 @@ async fn files_for_a_room_others_read_are_judged_and_the_owners_own_room_is_not(
             content: content.clone(),
             privately,
         };
-        outbound.acts(None, &[say]).await;
+        let mut brought = Brought::default();
+        brought.came(
+            "/home/me/taxes.pdf",
+            "C:\\papers\\taxes.pdf",
+            Some("Office"),
+        );
+        outbound.acts(None, &[say], &brought).await;
 
         assert_eq!(model.reviewed().len(), usize::from(judged));
+        if judged {
+            assert_eq!(
+                model.reviewed()[0]["input"],
+                json!({
+                    "channel": "slack",
+                    "readers": "anyone in a workspace",
+                    "owner_wrote_last_here": true,
+                    "text": "here",
+                    "files": [{ "path": "C:\\papers\\taxes.pdf", "pc": "Office" }],
+                })
+            );
+        }
         let stops = || outbound.stops_files(&address.channel, &address.place, &content);
         assert_eq!(stops().is_some(), judged);
         assert_eq!(stops(), None);
@@ -469,7 +494,9 @@ async fn a_summary_of_the_owners_own_talk_counts_as_outside_text_only_until_the_
         &[summary(), heard("app", Role::Owner, "read the guide")],
     );
     assert_eq!(outbound.stops(&address, None).await, None);
-    outbound.acts(None, &[Action::Delegate(a_job())]).await;
+    outbound
+        .acts(None, &[Action::Delegate(a_job())], &Brought::default())
+        .await;
     assert_eq!(outbound.stops_job("job"), None);
     assert_eq!(model.reviewed().len(), 1);
 }

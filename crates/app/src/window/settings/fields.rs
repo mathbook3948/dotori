@@ -26,6 +26,8 @@ use crate::window::surface::hairline;
 use crate::window::theme::Theme;
 use crate::window::tokens::FIELD_RADIUS;
 use crate::window::tokens::FIELD_TALL;
+use crate::window::tokens::SWITCH_HEIGHT;
+use crate::window::tokens::SWITCH_WIDTH;
 
 use super::SettingsView;
 use super::general::choice_widths;
@@ -73,8 +75,8 @@ pub(in crate::window) fn switch(
         .id(id.clone())
         .debug_selector(move || id.to_string())
         .flex_none()
-        .w(px(40.))
-        .h(px(22.))
+        .w(px(SWITCH_WIDTH))
+        .h(px(SWITCH_HEIGHT))
         .rounded_full()
         .cursor_pointer()
         .bg(theme.line)

@@ -66,6 +66,14 @@ function plain(text: string): Word[] {
   return text.split(" ").map((word) => [run(word)]);
 }
 
+export function sampleBody(text: string): readonly Block[] {
+  return text
+    .split("\n")
+    .map((line) =>
+      line === "" ? { kind: "gap" } : { kind: "line", words: plain(line) },
+    );
+}
+
 function bold(text: string): Word[] {
   return text.split(" ").map((word) => [run(word, true)]);
 }
@@ -511,6 +519,8 @@ export const SAMPLE_LEARNED_DAY = "12월 19일";
 export const SAMPLE_CHANGED_DAY = "어제";
 
 export const SAMPLE_ROUTINES: RoutineList = {
+  about:
+    "정해 둔 시간에 도토리가 자동으로 하는 일이에요. 결과는 대화창에 표시되고, 루틴마다 정한 곳에도 보내요.",
   routines: [
     {
       id: "아침-브리핑",
@@ -553,6 +563,8 @@ export const SAMPLE_ROUTINES: RoutineList = {
 };
 
 export const SAMPLE_SKILLS: SkillList = {
+  about:
+    "도토리가 일하는 방법을 정리한 메모예요. 사이트를 이용하며 익힌 방법은 자동으로 저장하고, 다른 스킬은 승인을 받아 추가해요.",
   skills: [
     {
       id: "shop-receipts",
@@ -837,6 +849,9 @@ export function sampleRoutines(more: number): RoutineList {
 const SAMPLE_SKILL_TEXT =
   "## 순서\n\n1. 주문 내역에서 이번 달 주문을 열어요.\n2. 주문마다 영수증을 PDF로 받아요.\n3. `영수증/2026-12` 폴더에 날짜 순으로 넣어요.\n\n받지 못한 영수증은 주문 번호와 함께 알려 줘요.";
 
+export const SAMPLE_REFUSED =
+  "스킬 형식에 맞지 않아요. 본문을 수정해 다시 저장해 보세요.";
+
 export const SAMPLE_SKILL: SkillPage = {
   name: "shop-receipts",
   description:
@@ -934,6 +949,14 @@ const SAMPLE_PARTS: readonly MemoryPart[] = [
       {
         ...sampleSection("e1", "organization", "회사", ["f3", "f0"]),
         caption: "판교",
+        names: [{ id: "a1", name: "우리 회사" }],
+        groups: [
+          {
+            id: "거래처",
+            name: "거래처",
+            names: [{ id: "g1", name: "협력사" }],
+          },
+        ],
       },
     ],
   },
@@ -968,6 +991,9 @@ function sampleSection(
     kind,
     name,
     caption: "",
+    names: [],
+    groups: [],
+    members: [],
     facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map((row) =>
       kind === "day" ? row : { ...row, subject: "" },
     ),
@@ -1448,5 +1474,12 @@ export const SAMPLE_CODE_BLOCKS: readonly Block[] = [
 export const SAMPLE_FILES_ASK = "파일 샘플";
 export const SAMPLE_FILES_TEXT = "정리했어요. 표와 그래프를 같이 보내 드려요.";
 export const SAMPLE_FILES: readonly string[] = ["그래프.png", "보고서.pdf"];
+export const SAMPLE_PICTURES_ASK = "사진 여러 장 샘플";
+export const SAMPLE_PICTURES: readonly string[] = [
+  "월별.png",
+  "주별.png",
+  "보고서.pdf",
+  "일별.png",
+];
 export const SAMPLE_CHART =
   "iVBORw0KGgoAAAANSUhEUgAAAUAAAADIBAMAAABrKiWYAAAAGFBMVEX7+vjwqFzr6eRaUEawYB4AAAAAAAAAAADgNEdrAAABmElEQVR42u3YQU6DQBQGYKAs3FlvQDxJD256FEO8QNmaNNSVBtIWa4HhVb5/NW+SJp+vTH1DlomIiIjImpN31q9hVG39s9xE9GX5c/O9LLLzVYBcYlWhHr3qDFjEOhtRXQPSKhisergOAgICAq4UWPbLlz99+NToICAgIGDiH+qDDgICAgIC3gmsg8Hqh+tgG8vVnj+DdchvuANsQzaw+wy+B/LVmYiIiIjIQyRfnlDuOsVbwIv77moRA1gOVCGAu8HSyyNAQEBAwP8OLGeZ4bad4hCwg9urRQxgPuVIXMzdwLEtdIoBAQEBAY1by05hKTt41xSWEHjfFFYs1MCbW+gUAwKu5D/JlFfxWTo45VV8DuCkV/E5gJNexZ1iQEBAQEDAyS7uCaawcR1MMIWNAqaYworJGjhTC51iQEBAQMCVjVvLvca6sYMJBqhRwAVfY90GTDFAOcWAgICAgICAgICAgICAgICAgICAgGmy6ZefT72ySbD9UfW298MdPF2u5tw+9raPv3Sw/2c2SbZ7LdxnIiIiIpIyX8RcPTfqc5QpAAAAAElFTkSuQmCC";

@@ -37,6 +37,8 @@ use crate::skills;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
+/// The tool that reads a web page.
+pub const FETCH_URL: &str = "fetch_url";
 const DEFAULT_LENGTH: usize = 20_000;
 const MAX_LENGTH: usize = 200_000;
 pub(crate) const MAX_SENT: usize = 256 * 1024;
@@ -305,7 +307,7 @@ pub struct WebAnswer {
 
 impl Tool for WebFetch {
     fn name(&self) -> ToolName {
-        ToolName::own("fetch_url")
+        ToolName::own(FETCH_URL)
     }
 
     fn description(&self) -> &str {

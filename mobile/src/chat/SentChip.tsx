@@ -11,7 +11,7 @@ import { palettes, placed, size, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import { SHARE_ICON } from "./acts";
 import { ICON, type Sheet } from "./look";
-import { shownWidth, seenAmong } from "./pictures";
+import { shownWidth, seenAmong, sizeAmong, type Room } from "./pictures";
 import { chat } from ".";
 
 export function SentFiles({
@@ -27,41 +27,59 @@ export function SentFiles({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  const { uris } = useSyncExternalStore(sent.subscribe, sent.snapshot);
-  const all = new Map([...uris, ...pictures]);
+  const { uris, unreadable } = useSyncExternalStore(
+    sent.subscribe,
+    sent.snapshot,
+  );
+  const all = new Map(
+    [...uris, ...pictures].filter(([id]) => !unreadable.has(id)),
+  );
+  const mine = speaker === "owner";
+  const room = mine ? "small" : sizeAmong(files);
+  const row = (among: readonly SentFile[]) =>
+    among.length === 0 ? null : (
+      <View
+        style={[
+          styles.sentFiles,
+          mine ? styles.sentFilesOwner : null,
+          room === "tile" ? styles.sentTiles : null,
+        ]}
+      >
+        {among.map((file) => (
+          <SentChip
+            key={file.id}
+            file={file}
+            picture={isImage(file.name) ? (all.get(file.id) ?? null) : null}
+            room={room}
+            onLook={() => chat.look(seenAmong(files, all), file.id)}
+            styles={styles}
+            scheme={scheme}
+          />
+        ))}
+      </View>
+    );
+  if (mine) {
+    return row(files);
+  }
   return (
-    <View
-      style={[
-        styles.sentFiles,
-        speaker === "owner" ? styles.sentFilesOwner : null,
-      ]}
-    >
-      {files.map((file) => (
-        <SentChip
-          key={file.id}
-          file={file}
-          picture={isImage(file.name) ? (all.get(file.id) ?? null) : null}
-          large={speaker !== "owner"}
-          onLook={() => chat.look(seenAmong(files, all), file.id)}
-          styles={styles}
-          scheme={scheme}
-        />
-      ))}
-    </View>
+    <>
+      {row(files.filter((file) => isImage(file.name)))}
+      {row(files.filter((file) => !isImage(file.name)))}
+    </>
   );
 }
 
 function SentChip({
   file,
   picture,
-  large,
+  room,
   styles,
   scheme,
   onLook,
 }: {
   readonly file: SentFile;
   readonly picture: string | null;
-  readonly large: boolean;
+  readonly room: Room;
   readonly onLook: () => void;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -76,11 +94,14 @@ function SentChip({
         name={file.name}
         picture={picture}
         ratio={ratios.get(file.id) ?? 1}
-        large={large}
+        room={room}
         styles={styles}
         onLook={onLook}
       />
     );
+  }
+  if (isImage(file.name) && room !== "small") {
+    return <SentTile file={file} room={room} styles={styles} scheme={scheme} />;
   }
   return <SentFileCard file={file} styles={styles} scheme={scheme} />;
 }
@@ -89,26 +110,31 @@ function SentPicture({
   name,
   picture,
   ratio,
-  large,
+  room,
   styles,
   onLook,
 }: {
   readonly name: string;
   readonly ratio: number;
   readonly picture: string | null;
-  readonly large: boolean;
+  readonly room: Room;
   readonly styles: Sheet;
   readonly onLook: () => void;
 }) {
-  const wide = { width: shownWidth(ratio), height: size["attachment-sent"] };
   if (picture === null) {
     return (
       <View
         testID="sent-coming"
         accessibilityLabel={name}
         style={[
-          large ? styles.sentLarge : styles.sentPicture,
-          large ? placed(wide) : null,
+          room === "small" ? styles.sentPicture : styles.sentLarge,
+          room === "large"
+            ? placed({
+                width: shownWidth(ratio),
+                height: size["attachment-sent"],
+              })
+            : null,
+          room === "tile" ? styles.sentTile : null,
           styles.sentComing,
         ]}
       />
@@ -120,15 +146,61 @@ function SentPicture({
       accessibilityRole="imagebutton"
       accessibilityLabel={name}
       onPress={onLook}
-      style={styles.sentRoom}
+      style={room === "tile" ? styles.sentTile : styles.sentRoom}
     >
       <Image
         source={{ uri: picture }}
         style={[
-          large ? styles.sentLarge : styles.sentPicture,
-          large ? placed(wide) : null,
+          room === "small" ? styles.sentPicture : styles.sentLarge,
+          room === "large"
+            ? placed({
+                width: shownWidth(ratio),
+                height: size["attachment-sent"],
+              })
+            : null,
+          room === "tile" ? styles.sentWhole : null,
         ]}
       />
+    </Pressable>
+  );
+}
+
+function SentTile({
+  file,
+  room,
+  styles,
+  scheme,
+}: {
+  readonly file: SentFile;
+  readonly room: Room;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const got = useSyncExternalStore(sent.subscribe, sent.snapshot);
+  return (
+    <Pressable
+      testID="sent-away"
+      accessibilityRole="button"
+      accessibilityLabel={file.name}
+      style={[
+        room === "tile" ? styles.sentTile : styles.sentAlone,
+        styles.sentAway,
+      ]}
+      onPress={() => {
+        sent.take(file, (uri) => {
+          if (got.unreadable.has(file.id)) {
+            void open(uri);
+          }
+        });
+      }}
+    >
+      <Icon name="image-outline" size={ICON} color={palettes[scheme].muted} />
+      <Text numberOfLines={1} style={styles.sentFileName}>
+        {file.name}
+      </Text>
+      <Text style={[styles.sentFileKind, styles.sentAwaySaid]}>
+        {stateOf(file, got)}
+      </Text>
     </Pressable>
   );
 }

@@ -38,6 +38,14 @@ fn asked(channel: &str, role: Role) -> Entry {
     said(channel, "m", role, "compare these")
 }
 
+fn passed_on(place: &str) -> Entry {
+    let mut heard = asked(crate::topics::TOPIC, Role::Dotori);
+    if let Entry::Heard { message, .. } = &mut heard {
+        message.address.place = dotori_core::message::Place::new(place);
+    }
+    heard
+}
+
 async fn told(
     topic: Option<&str>,
     mut conversation: Vec<Entry>,
@@ -156,7 +164,7 @@ async fn a_script_that_only_opens_a_page_and_reads_it_counts_as_reading() {
 }
 
 #[tokio::test]
-async fn a_card_the_owner_decided_goes_on_with_the_count_and_new_words_or_a_job_start_over() {
+async fn only_new_words_and_a_job_handed_off_start_the_count_over() {
     let mut conversation = vec![asked("app", Role::Owner)];
     conversation.extend(pages(2).into_iter().map(|actions| Entry::Acted {
         actions,
@@ -174,22 +182,71 @@ async fn a_card_the_owner_decided_goes_on_with_the_count_and_new_words_or_a_job_
     assert_eq!(counts(decided, pages(1)).await, at(&[("1", 3)]));
     let spoke = after(asked("app", Role::Owner));
     assert_eq!(counts(spoke, pages(2)).await, at(&[]));
-    let failed = after(Entry::SubSessionReturned {
+    let answered = after(passed_on("reply:dev"));
+    assert_eq!(counts(answered, pages(1)).await, at(&[("1", 3)]));
+    let handed = after(Entry::Acted {
+        actions: vec![Action::Delegate(SubSessionSpec::default())],
+        answered: 1,
+        trace: None,
+        more: false,
+    });
+    assert_eq!(counts(handed, pages(2)).await, at(&[]));
+    let other_job_came_back = after(Entry::SubSessionReturned {
         spec: SubSessionSpec::default(),
         outcome: SubSessionOutcome::Failed(String::from("it did not answer")),
         session: None,
         files: dotori_core::sub_session::ResultFiles::default(),
         ran: None,
     });
-    assert_eq!(counts(failed, pages(2)).await, at(&[]));
+    assert_eq!(counts(other_job_came_back, pages(1)).await, at(&[("1", 3)]));
 }
 
 #[tokio::test]
-async fn work_passed_to_a_channel_is_counted_there() {
-    let passed = vec![asked(crate::topics::TOPIC, Role::Dotori)];
-    let told = told(Some("dev"), passed, pages(3), true, Ok("read".into())).await;
-    assert_eq!(told.len(), 1);
-    assert_eq!(told[0].0, "3");
+async fn work_on_a_page_counts_in_a_job_passed_to_a_channel_and_is_never_called_small() {
+    let signs_in_and_clicks = || {
+        let mut replies = vec![vec![call("in", FILL_LOGIN, json!({}))]];
+        replies.extend((1..=3).map(|n| {
+            let click = json!({ "code": "await page.click('#next')" });
+            vec![call(&n.to_string(), RUN, click)]
+        }));
+        replies
+    };
+    let passed = vec![passed_on("req:default:dev:1")];
+    let ran = told(
+        Some("dev"),
+        passed,
+        signs_in_and_clicks(),
+        true,
+        Ok("read".into()),
+    )
+    .await;
+    let [(call_id, go_on)] = ran.as_slice() else {
+        panic!("told once: {ran:?}");
+    };
+    assert_eq!(call_id, "3");
+    assert!(!go_on.contains("finish it yourself"), "{go_on}");
+
+    let direct = vec![passed_on("req:default:dev:1"), asked("app", Role::Owner)];
+    assert_eq!(counts(direct, signs_in_and_clicks()).await, at(&[]));
+}
+
+#[tokio::test]
+async fn a_job_that_grew_is_told_to_be_handed_off_not_finished() {
+    let owner = vec![asked("app", Role::Owner)];
+    let told = told(None, owner, pages(8), true, Ok("read".into())).await;
+    let finishes: Vec<bool> = told
+        .iter()
+        .map(|(_, go_on)| go_on.contains("finish it yourself"))
+        .collect();
+    assert_eq!(finishes, [true, false]);
+}
+
+#[tokio::test]
+async fn a_reply_that_hands_the_job_off_is_not_told_to() {
+    let mut replies = pages(3);
+    replies[2].push(Action::Delegate(SubSessionSpec::default()));
+    let owner = vec![asked("app", Role::Owner)];
+    assert_eq!(counts(owner, replies).await, at(&[]));
 }
 
 #[tokio::test]
