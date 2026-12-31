@@ -46,6 +46,7 @@ impl Vault {
         }
         let key = match self.find_key()? {
             Found::Key(key) if self.confirmed(&key)? => key,
+            Found::Unreadable(error) if self.check()?.is_some() => return Err(error),
             _ => {
                 let lock = self.lock()?;
                 let found = self.key_locked(make);
@@ -103,6 +104,7 @@ impl Vault {
                     if let Some(key) = keychain::open(&pc, UNDER_PC, &sealed)
                         .ok()
                         .and_then(|key| Key::try_from(key).ok())
+                        && self.confirmed(&key)?
                     {
                         return Ok(Found::Key(key));
                     }

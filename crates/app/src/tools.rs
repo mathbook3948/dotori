@@ -103,7 +103,9 @@ pub(crate) fn holds_job(store: &PcStore, job: &str) -> bool {
 
 #[derive(Serialize, Deserialize)]
 struct Given {
+    #[serde(flatten)]
     daemon: Door,
+    #[serde(default)]
     keys: Vec<keychain::Handed>,
 }
 

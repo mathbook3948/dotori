@@ -491,10 +491,36 @@ fn a_refused_keychain_is_not_asked_for_the_other_item_and_loses_nothing() {
     keychain::os::refuse(&pc);
 
     home.vault().get("A").expect_err("refused");
+    assert_eq!(home.asked(), [1, 0]);
     home.vault().set("B", "two", 20).expect_err("refused");
 
-    assert_eq!(home.asked()[1], 0);
+    assert_eq!(home.asked(), [2, 0]);
     assert_eq!(home.vault().names().expect("names"), vec!["A"]);
+}
+
+#[test]
+fn a_key_sealed_under_this_pc_that_does_not_open_the_vault_gives_way_to_the_vaults_own() {
+    let home = KeychainHome::new();
+    home.vault().set("A", "one", 10).expect("kept");
+    let pc = PcStore::at(&home.0, true)
+        .keychain_key()
+        .expect("read")
+        .expect("in the keychain");
+    let wrong = keychain::seal(&pc, UNDER_PC, &[7; KEY_BYTES]).expect("sealed");
+    Connection::open(home.0.vault())
+        .and_then(|connection| {
+            connection.execute(
+                "UPDATE checks SET sealed = ?1 WHERE name = ?2",
+                params![wrong, UNDER_PC],
+            )
+        })
+        .expect("written");
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    home.start_again();
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    assert_eq!(home.asked(), [1, 0]);
 }
 
 #[test]
