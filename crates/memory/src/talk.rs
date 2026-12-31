@@ -2,8 +2,9 @@
 //! which project to merge, and no likeness between that message and a fact can tell. So the lines
 //! before it count too: a name said in them, or a fact attached to them, speaks for the entity,
 //! less with every line since, and less for a name heard all the time. A fact about what the
-//! conversation is about is taken to be nearer. A name is looked for where a
-//! word starts, also without its spaces. A particle may follow it, but no other Latin letter.
+//! conversation is about is taken to be nearer. A name is looked for where a word
+//! starts, also without its spaces. Any Hangul may follow it, since particles do, so a longer word
+//! that starts with it counts as well.
 //!
 //! Messages looked up together do not know yet what the others got, so those lines speak by the
 //! names in them alone.
