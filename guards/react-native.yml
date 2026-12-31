@@ -172,7 +172,7 @@ message: 'Import only the motion, gesture, and keyboard APIs this rule allows. T
 note: |
   - react-native-reanimated: the default `Animated`, `css`, `Easing`, `useSharedValue`,
     `useAnimatedStyle`, `useAnimatedProps`, `withTiming`, `withSpring`, each under its own name.
-  - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, and the
+  - react-native-gesture-handler: `GestureDetector`, `GestureHandlerRootView`, `MouseButton`, and the
     `use...Gesture` hooks for pan, pinch, long press, tap and fling, and the `use...Gestures` hooks.
   - react-native-keyboard-controller: `KeyboardProvider`, `KeyboardAvoidingView`,
     `KeyboardStickyView`, `KeyboardAwareScrollView`.
@@ -212,7 +212,7 @@ rule:
       not:
         has:
           field: name
-          regex: ^(GestureDetector|GestureHandlerRootView|use(Pan|Pinch|LongPress|Tap|Fling)Gesture|use(Competing|Exclusive|Simultaneous)Gestures)$
+          regex: ^(GestureDetector|GestureHandlerRootView|MouseButton|use(Pan|Pinch|LongPress|Tap|Fling)Gesture|use(Competing|Exclusive|Simultaneous)Gestures)$
     - kind: import_specifier
       inside:
         stopBy: end

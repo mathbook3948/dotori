@@ -47,6 +47,17 @@ export function menuPlace(
   };
 }
 
+export function pointerPlace(
+  at: Point,
+  menu: Size,
+  screen: Size,
+): HeldPlace["menu"] {
+  return {
+    left: within(at.x, EDGE, Math.max(EDGE, screen.width - EDGE - menu.width)),
+    top: within(at.y, EDGE, Math.max(EDGE, screen.height - EDGE - menu.height)),
+  };
+}
+
 export function heldPlace(
   held: { readonly frame: Frame; readonly touch: Point },
   side: "owner" | "assistant",
