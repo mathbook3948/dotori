@@ -30,7 +30,7 @@ fn coupang() -> Account {
         site: String::from("쿠팡"),
         origin: String::from("https://www.coupang.com"),
         id_label: Some(String::from("아이디(이메일)")),
-        id: Some(String::from("minji.example@mail.com")),
+        id: Some(String::from("minji.example@example.net")),
         password_label: String::from("비밀번호"),
         password: Secret::from("hunter22!"),
         trusted: false,
@@ -41,7 +41,7 @@ fn coupang() -> Account {
 
 fn second() -> Account {
     Account {
-        id: Some(String::from("family@mail.com")),
+        id: Some(String::from("family@example.net")),
         password: Secret::from("other-pass"),
         ..coupang()
     }
@@ -199,12 +199,12 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         shown,
         [
             ("네이버", Some("minji_k")),
-            ("쿠팡", Some("family@mail.com")),
-            ("쿠팡", Some("minji.example@mail.com"))
+            ("쿠팡", Some("family@example.net")),
+            ("쿠팡", Some("minji.example@example.net"))
         ]
     );
     assert!(
-        told.contains("- www.coupang.com (쿠팡): family@mail.com, minji.example@mail.com"),
+        told.contains("- www.coupang.com (쿠팡): family@example.net, minji.example@example.net"),
         "{told}"
     );
     assert!(told.contains("- nid.naver.com (네이버): minji_k"), "{told}");
@@ -239,13 +239,13 @@ fn unlinking_one_of_two_accounts_leaves_the_other_on_every_linked_pc() {
         2
     );
     let told = VaultListing::new(Arc::clone(&there.vault));
-    assert!(told.listed().text().contains("minji.example@mail.com"));
+    assert!(told.listed().text().contains("minji.example@example.net"));
 
     std::thread::sleep(std::time::Duration::from_millis(5));
     let first = sites(&here.vault)
         .expect("listed")
         .into_iter()
-        .find(|site| site.id.as_deref() == Some("minji.example@mail.com"))
+        .find(|site| site.id.as_deref() == Some("minji.example@example.net"))
         .expect("listed");
     forget(&here.vault, &first.name).expect("unlinked");
     there
@@ -285,7 +285,7 @@ fn unlinking_an_account_removes_every_copy_of_it() {
     let shown = sites(&accounts.vault).expect("listed");
     let chosen = shown
         .iter()
-        .find(|site| site.id.as_deref() == Some("minji.example@mail.com"))
+        .find(|site| site.id.as_deref() == Some("minji.example@example.net"))
         .expect("listed");
 
     forget(&accounts.vault, &chosen.name).expect("unlinked");
@@ -373,15 +373,23 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
     let name = sites(&accounts.vault).expect("sites")[1].name.clone();
     assert_eq!(
         sites(&accounts.vault).expect("sites")[1].id.as_deref(),
-        Some("minji.example@mail.com")
+        Some("minji.example@example.net")
     );
 
-    change(&accounts.vault, &name, "쿠팡", "minji@mail.com", "", true).expect("changed");
+    change(
+        &accounts.vault,
+        &name,
+        "쿠팡",
+        "minji@example.net",
+        "",
+        true,
+    )
+    .expect("changed");
 
     let found = accounts.find("https://www.coupang.com").expect("found");
     let minji = found
         .iter()
-        .find(|account| account.id.as_deref() == Some("minji@mail.com"))
+        .find(|account| account.id.as_deref() == Some("minji@example.net"))
         .expect("the changed account");
     assert_eq!(minji.password.expose(), "hunter22!");
     assert!(minji.trusted);
@@ -389,14 +397,14 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
     assert!(
         found
             .iter()
-            .all(|account| account.id.as_deref() != Some("minji.example@mail.com"))
+            .all(|account| account.id.as_deref() != Some("minji.example@example.net"))
     );
 
     change(
         &accounts.vault,
         &name,
         "쿠팡",
-        "minji@mail.com",
+        "minji@example.net",
         "new-pass",
         false,
     )
@@ -409,7 +417,14 @@ fn a_changed_account_keeps_its_password_unless_a_new_one_is_typed_and_stays_one_
     );
 
     assert_eq!(
-        change(&accounts.vault, &name, "쿠팡", "family@mail.com", "", false),
+        change(
+            &accounts.vault,
+            &name,
+            "쿠팡",
+            "family@example.net",
+            "",
+            false
+        ),
         Err(Unchanged::Taken)
     );
     assert_eq!(
@@ -439,14 +454,14 @@ fn trusting_one_account_of_a_site_leaves_the_others_trusted() {
     let family = sites(&accounts.vault)
         .expect("sites")
         .into_iter()
-        .find(|site| site.id.as_deref() == Some("family@mail.com"))
+        .find(|site| site.id.as_deref() == Some("family@example.net"))
         .expect("the second account");
 
     change(
         &accounts.vault,
         &family.name,
         "쿠팡",
-        "family@mail.com",
+        "family@example.net",
         "",
         true,
     )
@@ -461,8 +476,8 @@ fn trusting_one_account_of_a_site_leaves_the_others_trusted() {
     assert_eq!(
         trusted,
         [
-            Some(String::from("family@mail.com")),
-            Some(String::from("minji.example@mail.com"))
+            Some(String::from("family@example.net")),
+            Some(String::from("minji.example@example.net"))
         ]
     );
 }
@@ -484,7 +499,7 @@ fn an_account_kept_without_a_page_can_be_let_log_in_alone() {
         &accounts.vault,
         &site.name,
         "쿠팡",
-        "minji.example@mail.com",
+        "minji.example@example.net",
         "",
         true,
     )
@@ -505,7 +520,7 @@ fn a_site_renamed_on_one_account_is_renamed_on_all_and_still_opens_by_its_host()
         &accounts.vault,
         &name,
         "  장보기\n 쿠팡 ",
-        "family@mail.com",
+        "family@example.net",
         "",
         false,
     )
@@ -532,7 +547,7 @@ fn a_site_renamed_on_one_account_is_renamed_on_all_and_still_opens_by_its_host()
     accounts
         .keep(&Account {
             site: String::from("www.coupang.com"),
-            id: Some(String::from("third@mail.com")),
+            id: Some(String::from("third@example.net")),
             ..coupang()
         })
         .expect("kept");
@@ -555,7 +570,14 @@ fn a_site_name_left_empty_or_too_long_is_refused_and_nothing_changes() {
 
     for label in [" \n ", long.as_str()] {
         assert_eq!(
-            change(&accounts.vault, &name, label, "other@mail.com", "", false),
+            change(
+                &accounts.vault,
+                &name,
+                label,
+                "other@example.net",
+                "",
+                false
+            ),
             Err(Unchanged::Label)
         );
     }
@@ -563,7 +585,7 @@ fn a_site_name_left_empty_or_too_long_is_refused_and_nothing_changes() {
     let site = &sites(&accounts.vault).expect("sites")[0];
     assert_eq!(
         (site.site.as_str(), site.id.as_deref()),
-        ("쿠팡", Some("minji.example@mail.com"))
+        ("쿠팡", Some("minji.example@example.net"))
     );
 }
 
