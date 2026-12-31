@@ -25,7 +25,7 @@ export const SAMPLE_RUNNERS: SampleRunners = {
       label: "Claude",
       model: "Sonnet",
       account: "reader@example.com",
-      state: { text: "로그인됨 · 2.1.0", tone: "quiet" },
+      state: { text: "로그인됨, 2.1.0", tone: "quiet" },
     },
     {
       id: "two",
