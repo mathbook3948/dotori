@@ -3,7 +3,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { fileURLToPath } from "node:url";
 import { PC } from "../ffi/pc";
 import { buildPage } from "../tools/page";
-import { drawnAs, read } from "../tools/touch";
+import { drawnAs } from "../tools/touch";
 import { PHONE } from "../tools/web";
 
 const WAIT_MS = 10_000;
