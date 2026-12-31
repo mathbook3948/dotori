@@ -29,6 +29,7 @@ struct TestEnv {
     store: PcStore,
     scripts: Arc<ScriptConnectors>,
     icons: PathBuf,
+    logins: Logins,
 }
 
 fn env() -> TestEnv {
@@ -45,6 +46,7 @@ fn env() -> TestEnv {
         store,
         scripts,
         icons,
+        logins: Logins::new(&crate::settings::pages::Pages::new(&home)),
     }
 }
 
@@ -311,6 +313,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: Some(String::from("notion")),
             name: String::from("notion"),
@@ -320,6 +323,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("auto"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -337,6 +343,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: Some(String::from("github")),
             name: String::from("github"),
@@ -346,6 +353,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::from("   ")),
             ask: String::from("auto"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -358,6 +368,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: Some(String::from("github")),
             name: String::from(" GitHub "),
@@ -367,6 +378,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::from("ghp-123")),
             ask: String::from("auto"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert!(added_preset.note.is_none());
@@ -377,6 +391,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("github"),
@@ -386,6 +401,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("never"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -398,6 +416,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("bad name!"),
@@ -407,6 +426,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("never"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -419,6 +441,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("custom"),
@@ -428,6 +451,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("never"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -440,6 +466,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("custom"),
@@ -449,6 +476,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("changes"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert!(added_url.note.is_none());
@@ -458,6 +488,7 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("cli"),
@@ -467,6 +498,9 @@ fn adds_token_preset_custom_url_and_program_and_refuses_invalid_or_oauth_presets
             args: String::from("-y mcp-server"),
             token: Secret::new(String::from("cli-tok")),
             ask: String::from("every"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert!(added_prog.note.is_none());
@@ -482,6 +516,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: Some(String::from("github")),
             name: String::from("github"),
@@ -491,6 +526,9 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
             args: String::new(),
             token: Secret::new(String::from("tok-1")),
             ask: String::from("auto"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     assert!(added.note.is_none());
@@ -504,6 +542,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &ChangeConnector {
             was: String::from("github"),
             name: String::from("github"),
@@ -515,6 +554,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
             client_id: String::new(),
             client_secret: Secret::new(String::new()),
             ask: String::from("every"),
+            signs_in: false,
         },
     );
     assert!(kept_token.note.is_none());
@@ -530,6 +570,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &ChangeConnector {
             was: String::from("github"),
             name: String::from("gh"),
@@ -541,6 +582,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
             client_id: String::new(),
             client_secret: Secret::new(String::new()),
             ask: String::from("changes"),
+            signs_in: false,
         },
     );
     assert!(replaced_token.note.is_none());
@@ -580,6 +622,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &ChangeConnector {
             was: String::from("notion"),
             name: String::from("notion"),
@@ -591,6 +634,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
             client_id: String::new(),
             client_secret: Secret::new(String::new()),
             ask: String::from("auto"),
+            signs_in: false,
         },
     );
     assert_eq!(
@@ -644,6 +688,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &ChangeConnector {
             was: String::from("suite"),
             name: String::from("work-suite"),
@@ -655,6 +700,7 @@ fn edits_mcp_connectors_and_protects_active_oauth_logins_and_multi_part_servers(
             client_id: String::new(),
             client_secret: Secret::new(String::new()),
             ask: String::from("every"),
+            signs_in: false,
         },
     );
     assert!(edited_suite.note.is_none());
@@ -678,6 +724,7 @@ fn removes_mcp_and_script_connectors_and_cleans_up_grants_properly() {
         &env.vault,
         &env.store,
         &env.scripts,
+        &env.logins,
         &AddConnector {
             preset: None,
             name: String::from("custom"),
@@ -687,6 +734,9 @@ fn removes_mcp_and_script_connectors_and_cleans_up_grants_properly() {
             args: String::new(),
             token: Secret::new(String::from("tok-1")),
             ask: String::from("auto"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         },
     );
     let token_name = Settings::load(&env.settings).expect("loaded").mcp[0]

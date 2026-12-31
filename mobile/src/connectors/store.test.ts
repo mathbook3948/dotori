@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ConnectorList } from "../link/link";
+import type { ConnectorList, ConnectorLogin } from "../link/link";
 import { quietLink } from "../link/quiet";
 import { shortUrl, shownConnectors, shownPresets } from "./filter";
 import { connectorsStore } from "./store";
@@ -18,6 +18,10 @@ function harness() {
     },
     changeConnector(input) {
       sent.push(`change:${input.was}->${input.name}:${input.ask}`);
+      return true;
+    },
+    connectorLogin(step) {
+      sent.push(`login:${step.kind}`);
       return true;
     },
     removeConnector(name) {
@@ -110,11 +114,13 @@ const SAMPLE: ConnectorList = {
   empty: "No connectors yet.",
   noMatch: "No matches.",
   note: null,
+  login: null,
+  late: false,
 };
 
 test("connectors store subscribes, merges icons, tracks pending saves, and handles removals", () => {
   const { link, sent, emit } = harness();
-  const store = connectorsStore(link);
+  const store = connectorsStore(link, () => {});
   const stop = store.subscribe(() => {});
   expect(sent).toEqual(["connectors"]);
 
@@ -136,7 +142,10 @@ test("connectors store subscribes, merges icons, tracks pending saves, and handl
       program: "",
       args: "",
       token: "",
+      clientId: "",
+      clientSecret: "",
       ask: "auto",
+      signsIn: false,
     },
     () => {
       saved += 1;
@@ -166,7 +175,10 @@ test("connectors store subscribes, merges icons, tracks pending saves, and handl
       program: "",
       args: "",
       token: "tok",
+      clientId: "",
+      clientSecret: "",
       ask: "auto",
+      signsIn: false,
     },
     () => {
       saved += 1;
@@ -190,6 +202,7 @@ test("connectors store subscribes, merges icons, tracks pending saves, and handl
       clientId: "",
       clientSecret: "",
       ask: "every",
+      signsIn: false,
     },
     () => {
       saved += 1;
@@ -224,7 +237,7 @@ test("connectors store subscribes, merges icons, tracks pending saves, and handl
 
 test("the answer to a refresh asked before a save neither saves it nor hides why it was refused", () => {
   const { link, emit } = harness();
-  const store = connectorsStore(link);
+  const store = connectorsStore(link, () => {});
   store.subscribe(() => {});
   store.refresh();
   let saved = 0;
@@ -237,7 +250,10 @@ test("the answer to a refresh asked before a save neither saves it nor hides why
       program: "",
       args: "",
       token: "",
+      clientId: "",
+      clientSecret: "",
       ask: "auto",
+      signsIn: false,
     },
     () => {
       saved += 1;
@@ -265,7 +281,7 @@ test("the answer to a refresh asked before a save neither saves it nor hides why
 
 test("a change the PC failed to answer asks for the list again, and a failed refresh does not", () => {
   const { link, sent, emit } = harness();
-  const store = connectorsStore(link);
+  const store = connectorsStore(link, () => {});
   store.subscribe(() => {});
   emit({ kind: "connectors", list: SAMPLE });
   store.removeMcp("mcp:github", "github");
@@ -291,4 +307,77 @@ test("shownConnectors and shownPresets filter multi-word queries and shortUrl fo
     "zapier",
   ]);
   expect(shortUrl("https://mcp.zapier.com/")).toBe("mcp.zapier.com");
+});
+
+const SIGNING: ConnectorLogin = {
+  item: ADD_ITEM,
+  fromForm: true,
+  going: true,
+  said: "Checking",
+  alarm: false,
+  url: "",
+  shown: "",
+  asksClient: false,
+};
+
+const NOTION = {
+  preset: "notion",
+  name: "notion",
+  byProgram: false,
+  address: "https://mcp.notion.com/mcp",
+  program: "",
+  args: "",
+  token: "",
+  clientId: "",
+  clientSecret: "",
+  ask: "auto",
+  signsIn: true,
+};
+
+test("a connector that signs in first is saved once the sign-in ends well", () => {
+  const { link, emit } = harness();
+  const pages: string[] = [];
+  const store = connectorsStore(link, (url) => pages.push(url));
+  store.subscribe(() => {});
+  const heard = (login: ConnectorLogin | null, late: boolean) =>
+    emit({ kind: "connectors", list: { ...SAMPLE, login, late } });
+  heard(null, false);
+  let saved = 0;
+  store.addMcp(NOTION, () => {
+    saved += 1;
+  });
+  heard(SIGNING, false);
+  expect([saved, store.snapshot().saving]).toEqual([0, ADD_ITEM]);
+  const url = "https://login.example.com/authorize";
+  heard({ ...SIGNING, url }, true);
+  heard({ ...SIGNING, url }, true);
+  expect(pages).toEqual([url]);
+  heard(null, true);
+  expect([saved, store.snapshot().saving]).toEqual([1, null]);
+});
+
+test("a sign-in that fails or is given up saves nothing", () => {
+  const { link, sent, emit } = harness();
+  const store = connectorsStore(link, () => {});
+  store.subscribe(() => {});
+  const heard = (login: ConnectorLogin | null, late: boolean) =>
+    emit({ kind: "connectors", list: { ...SAMPLE, login, late } });
+  heard(null, false);
+  let saved = 0;
+  const add = () =>
+    store.addMcp(NOTION, () => {
+      saved += 1;
+    });
+  add();
+  heard(SIGNING, false);
+  heard({ ...SIGNING, going: false, alarm: true }, true);
+  expect([saved, store.snapshot().saving]).toEqual([0, null]);
+  add();
+  heard(SIGNING, false);
+  store.login({ kind: "cancel" });
+  heard(null, false);
+  expect([saved, store.snapshot().saving]).toEqual([0, null]);
+  heard({ ...SIGNING, going: false }, true);
+  store.openAdd();
+  expect(sent.filter((said) => said === "login:cancel").length).toBe(2);
 });

@@ -10,10 +10,12 @@ use base64::engine::general_purpose::STANDARD;
 use dotori_mcp::oauth::Pages;
 
 use crate::language;
+use crate::settings::Settings;
 use crate::window::parts::css;
 use crate::window::theme::Look;
 use crate::window::theme::Theme;
 use crate::window::theme::chosen;
+use crate::window::theme::index_of;
 use crate::window::themes::THEMES;
 use crate::words::words;
 
@@ -33,6 +35,20 @@ const CLOSE_AFTER_MS: u32 = 1200;
 /// The pages for a sign-in that starts now.
 pub(crate) fn pages() -> Arc<Pages> {
     let (index, look) = chosen();
+    drawn(index, look)
+}
+
+/// The pages for a sign-in that starts now, in the theme and look `settings` keep. A process
+/// without windows has chosen neither.
+pub(crate) fn pages_of(settings: &Settings) -> Arc<Pages> {
+    let kept = settings.window.clone().unwrap_or_default();
+    drawn(
+        index_of(&kept.theme.unwrap_or_default()),
+        Look::named(&kept.look.unwrap_or_default()),
+    )
+}
+
+fn drawn(index: usize, look: Look) -> Arc<Pages> {
     let (_, light, dark) = THEMES[index];
     let said = &words().settings;
     Arc::new(Pages {

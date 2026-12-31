@@ -1,7 +1,6 @@
 //! Signing in to a connector, from its form before it is saved or from the list after, and the
 //! sign-in address the owner can open by hand.
 
-use dotori_core::clock::now_ms;
 use dotori_http::WebAddress;
 use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
@@ -16,6 +15,7 @@ use gpui::prelude::*;
 use crate::asked::short_url;
 use crate::connector_add;
 use crate::connector_add::Draft;
+use crate::connector_sign_in::Ask;
 use crate::settings::RelaySettings;
 use crate::window::input::TextInput;
 use crate::window::parts::Value;
@@ -36,17 +36,7 @@ impl SettingsView {
     pub(super) fn sign_in_draft(&mut self, draft: Draft, cx: &mut Context<Self>) {
         let run = (!cfg!(test)).then(|| {
             sign_in::run(
-                sign_in::Ask {
-                    urls: draft
-                        .server
-                        .addresses()
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect(),
-                    earlier: None,
-                    client: draft.client(),
-                    scope: draft.server.scope.clone(),
-                },
+                Ask::first(&draft),
                 cx,
                 |view, url, cx| {
                     if let Some(signing) = view
@@ -123,11 +113,9 @@ impl SettingsView {
         let Some(server) = self.connectors.iter().find(|server| server.name == name) else {
             return;
         };
-        let urls: Vec<String> = server.addresses().into_iter().map(str::to_owned).collect();
-        if urls.is_empty() {
+        if server.addresses().is_empty() {
             return;
         }
-        let scope = server.scope.clone();
         let typed = self
             .connector_login
             .as_ref()
@@ -141,19 +129,7 @@ impl SettingsView {
                     secret: (!secret.is_empty()).then(|| Secret::new(secret)),
                 })
             });
-        let own = typed.clone().or_else(|| {
-            let id = server.client_id.clone()?;
-            let secret = server
-                .client_secret_name
-                .as_deref()
-                .and_then(|kept| self.vault.get(kept).ok().flatten());
-            Some(oauth::OwnClient { id, secret })
-        });
-        let earlier = server
-            .login
-            .as_deref()
-            .and_then(|kept| self.vault.get(kept).ok().flatten())
-            .and_then(|text| Credential::read(text.expose()));
+        let ask = Ask::again(server, &self.vault, typed.clone());
         self.connector_note = None;
         self.connector_said = None;
         if cfg!(test) {
@@ -169,12 +145,7 @@ impl SettingsView {
         let opening = name.to_owned();
         let signer = name.to_owned();
         let run = sign_in::run(
-            sign_in::Ask {
-                urls,
-                earlier,
-                client: own,
-                scope,
-            },
+            ask,
             cx,
             move |view, url, cx| {
                 if let Some(login) = &mut view.connector_login
@@ -256,53 +227,13 @@ impl SettingsView {
                 return;
             }
         };
-        let kept = connector_add::vault_name(name).and_then(|kept| {
-            self.vault.set(&kept, &credential.text(), now_ms())?;
-            Ok(kept)
-        });
-        let saved = kept.and_then(|kept| {
-            let secret = match client
-                .as_ref()
-                .and_then(|client| client.secret.as_ref())
-                .map(Secret::expose)
-            {
-                Some(secret) => {
-                    let stored = connector_add::vault_name(name)?;
-                    if let Err(error) = self.vault.set(&stored, secret, now_ms()) {
-                        let _ = self.vault.remove(&kept, now_ms());
-                        return Err(error.to_string());
-                    }
-                    Some(stored)
-                }
-                None => None,
-            };
-            let discard = |names: &[&Option<String>]| {
-                for stored in names.iter().copied().flatten() {
-                    let _ = self.vault.remove(stored, now_ms());
-                }
-            };
-            let saved = connector_add::rewrite(&self.home.settings(), |connectors| {
-                let Some(server) = connectors.iter_mut().find(|server| server.name == name) else {
-                    return Err(String::from("the connector was removed meanwhile"));
-                };
-                let earlier = server.login.replace(kept.clone());
-                let earlier_secret = client.map(|client| {
-                    server.client_id = Some(client.id);
-                    std::mem::replace(&mut server.client_secret_name, secret.clone())
-                });
-                Ok((connectors.clone(), earlier, earlier_secret.flatten()))
-            });
-            match saved {
-                Ok((connectors, earlier, earlier_secret)) => {
-                    discard(&[&earlier, &earlier_secret]);
-                    Ok(connectors)
-                }
-                Err(error) => {
-                    discard(&[&Some(kept), &secret]);
-                    Err(error)
-                }
-            }
-        });
+        let saved = connector_add::signed_in(
+            &self.home.settings(),
+            &self.vault,
+            name,
+            client,
+            &credential,
+        );
         self.connector_login = None;
         match saved {
             Ok(connectors) => {

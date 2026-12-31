@@ -6,7 +6,6 @@ import { tick } from "../feel";
 import { presets as marks } from "../icons.gen";
 import type { ConnectorList, ConnectorPreset } from "../link/link";
 import { Arrived } from "../page/Arrived";
-import { FormGroup } from "../page/Form";
 import { ICON_SMALL } from "../chat/look";
 import { Icon } from "../page/Icon";
 import { MarkTile } from "../page/MarkTile";
@@ -40,6 +39,7 @@ export function PresetsPane() {
         />
         <PaneSearch
           testID="connector-preset-search"
+          place="title"
           value={query}
           placeholder={words.searchConnectors}
           onChange={setQuery}
@@ -68,8 +68,6 @@ export function Presets({
 }) {
   const router = useRouter();
   const found = shownPresets(list.presets, query);
-  const here = found.filter((preset) => !preset.pcOnly);
-  const onPc = found.filter((preset) => preset.pcOnly);
 
   function choose(preset: string) {
     if (away) {
@@ -81,69 +79,45 @@ export function Presets({
   }
 
   return (
-    <>
-      <Table
-        columns={[
-          { id: "known", name: words.connectorSuggested, cell: "tableRest" },
-        ]}
-        ends={1}
-      >
-        {here.map((preset) => (
-          <TableLine key={preset.id}>
-            <TableRow
-              testID={`connector-preset-${preset.id}`}
-              opens={{
-                label: preset.title,
-                mark: "chevron-forward",
-                run: () => choose(preset.id),
-              }}
-            >
-              <Preset preset={preset} />
-            </TableRow>
-          </TableLine>
-        ))}
-        <TableLine>
+    <Table
+      columns={[
+        { id: "known", name: words.connectorSuggested, cell: "tableRest" },
+      ]}
+      ends={1}
+    >
+      {found.map((preset) => (
+        <TableLine key={preset.id}>
           <TableRow
-            testID="connector-add-own"
+            testID={`connector-preset-${preset.id}`}
             opens={{
-              label: words.connectorOwn,
+              label: preset.title,
               mark: "chevron-forward",
-              run: () => choose(OWN_PRESET),
+              run: () => choose(preset.id),
             }}
           >
-            <NamedCell
-              cell="tableNamedWide"
-              name={words.connectorOwn}
-              under={words.connectorOwnAbout}
-            >
-              <Own />
-            </NamedCell>
+            <Preset preset={preset} />
           </TableRow>
         </TableLine>
-      </Table>
-      {onPc.length === 0 ? null : (
-        <FormGroup
-          title={words.connectorPcOnlyGroup}
-          about={words.connectorPcOnly}
+      ))}
+      <TableLine>
+        <TableRow
+          testID="connector-add-own"
+          opens={{
+            label: words.connectorOwn,
+            mark: "chevron-forward",
+            run: () => choose(OWN_PRESET),
+          }}
         >
-          <Table
-            testID="connector-pc-only-group"
-            columns={[
-              { id: "pc", name: words.connectorColumn, cell: "tableRest" },
-            ]}
-            ends={0}
+          <NamedCell
+            cell="tableNamedWide"
+            name={words.connectorOwn}
+            under={words.connectorOwnAbout}
           >
-            {onPc.map((preset) => (
-              <TableLine key={preset.id}>
-                <TableRow testID={`connector-preset-pc-${preset.id}`}>
-                  <Preset preset={preset} />
-                </TableRow>
-              </TableLine>
-            ))}
-          </Table>
-        </FormGroup>
-      )}
-    </>
+            <Own />
+          </NamedCell>
+        </TableRow>
+      </TableLine>
+    </Table>
   );
 }
 

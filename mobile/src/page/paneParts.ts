@@ -111,7 +111,8 @@ export function paneParts(scheme: Scheme) {
       fontWeight: 600,
       textDecorationLine: "underline",
     },
-    paneSearchUnder: { paddingTop: spacing.sm, paddingBottom: spacing.md },
+    paneSearchTitle: { paddingVertical: spacing.md },
+    paneSearchUnder: { paddingTop: spacing.xs, paddingBottom: spacing.md },
     paneSearchBeside: { width: size.search, marginRight: spacing.md },
     paneSearch: {
       borderRadius: rounded.field,

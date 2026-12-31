@@ -52,6 +52,7 @@ import {
   CONNECTORS,
   addConnectorLine,
   changeConnectorLine,
+  connectorLoginLine,
   removeConnectorLine,
   setScriptConnectorAskLine,
   removeScriptConnectorLine,
@@ -1451,6 +1452,8 @@ test("the connectors page reads as the PC words it and connector changes encode 
       empty: "No connectors yet.",
       noMatch: "No matches.",
       note: { item: "add", field: "token", text: "Needs token" },
+      login: null,
+      late: false,
     },
   });
   expect(JSON.parse(CONNECTORS)).toEqual({ kind: "connectors" });
@@ -1464,7 +1467,10 @@ test("the connectors page reads as the PC words it and connector changes encode 
         program: "",
         args: "",
         token: "secret",
+        clientId: "",
+        clientSecret: "",
         ask: "auto",
+        signsIn: false,
       }),
     ),
   ).toEqual({
@@ -1488,7 +1494,10 @@ test("the connectors page reads as the PC words it and connector changes encode 
         program: "npx",
         args: "-y tool",
         token: "",
+        clientId: "",
+        clientSecret: "",
         ask: "every",
+        signsIn: false,
       }),
     ),
   ).toEqual({
@@ -1514,6 +1523,7 @@ test("the connectors page reads as the PC words it and connector changes encode 
         clientId: "cid",
         clientSecret: "csec",
         ask: "changes",
+        signsIn: false,
       }),
     ),
   ).toEqual({
@@ -2659,4 +2669,53 @@ test("a usage limit that ended a job is read with its reset, or without one", ()
   expect(limitOf(',"limit":{"resets":90}')).toEqual({ resets: 90 });
   expect(limitOf(',"limit":{}')).toEqual({ resets: null });
   expect(limitOf("")).toBeNull();
+});
+
+test("the sign-in to a connector crosses the line both ways", () => {
+  expect(
+    JSON.parse(
+      connectorLoginLine({
+        kind: "start",
+        name: "notion",
+        clientId: "own",
+        clientSecret: "hidden",
+      }),
+    ),
+  ).toEqual({
+    kind: "connector_login",
+    step: {
+      kind: "start",
+      name: "notion",
+      client_id: "own",
+      client_secret: "hidden",
+    },
+  });
+  const heard = heardEvent(
+    JSON.stringify({
+      kind: "connectors_listed",
+      list: {
+        empty: "",
+        late: true,
+        login: {
+          item: "mcp:notion",
+          going: true,
+          said: "Finish signing in",
+          url: "https://login.example.com/authorize",
+        },
+      },
+    }),
+    "1",
+    read,
+  );
+  expect(heard?.kind === "connectors" ? heard.list : null).toMatchObject({
+    late: true,
+    login: {
+      item: "mcp:notion",
+      fromForm: false,
+      going: true,
+      alarm: false,
+      url: "https://login.example.com/authorize",
+      asksClient: false,
+    },
+  });
 });

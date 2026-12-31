@@ -1,10 +1,9 @@
-import { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import type { RunnerLogin } from "../link/link";
 import { CopyValue } from "../page/CopyValue";
+import { HandBack } from "../page/HandBack";
 import { Press } from "../page/Press";
-import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 
 export function RunnerLoginBox({
@@ -51,49 +50,14 @@ export function RunnerLoginBox({
           </View>
         </View>
       )}
-      {login.takesCode && login.url !== "" ? <Code onCode={onCode} /> : null}
+      {login.takesCode && login.url !== "" ? (
+        <HandBack
+          id="runner-code"
+          help={words.runnerCodeHelp}
+          hint={words.runnerCodeHint}
+          onHand={onCode}
+        />
+      ) : null}
     </View>
-  );
-}
-
-function Code({ onCode }: { readonly onCode: (code: string) => void }) {
-  const styles = useSheet();
-  const [code, setCode] = useState("");
-
-  function enter() {
-    if (code.trim() !== "") {
-      onCode(code);
-      setCode("");
-    }
-  }
-
-  return (
-    <>
-      <Text style={styles.formNote}>{words.runnerCodeHelp}</Text>
-      <View style={styles.runnerLine}>
-        <View style={[styles.field, styles.formField]}>
-          <TextInput
-            testID="runner-code-input"
-            accessibilityLabel={words.runnerCodeHint}
-            value={code}
-            onChangeText={setCode}
-            onSubmitEditing={enter}
-            placeholder={words.runnerCodeHint}
-            placeholderTextColor={palettes[useScheme()].muted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.fieldInput}
-          />
-        </View>
-        <Press
-          testID="runner-code-enter"
-          onPress={enter}
-          styles={styles}
-          look="runnerEnter"
-        >
-          <Text style={styles.runnerEnterText}>{words.runnerContinue}</Text>
-        </Press>
-      </View>
-    </>
   );
 }

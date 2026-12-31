@@ -550,3 +550,34 @@ test("a heading opens to its other names and groups, and one is split off there"
   await page.getByTestId("memory-undo-거래처").click();
   await page.getByTestId("memory-joined").waitFor({ state: "detached" });
 });
+
+test("a connector signs in from the page, and the address the browser ended at is handed back", async () => {
+  const page = await openedSection("connectors");
+  await page.getByTestId("connector-login-notion").click();
+  const signing = page.getByTestId("connector-signing");
+  await page.getByTestId("connector-url").waitFor();
+  await page.getByTestId("connector-back-input").fill("elsewhere");
+  await page.getByTestId("connector-back-enter").click();
+  await signing.waitFor();
+  await page
+    .getByTestId("connector-back-input")
+    .fill("http://127.0.0.1:4000/callback?code=1");
+  await page.getByTestId("connector-back-enter").click();
+  await gone(page, "connector-signing");
+  await gone(page, "connector-login-notion");
+});
+
+test("a connector that signs in first is added once the sign-in is done", async () => {
+  const page = await openedSection("connectors");
+  await page.getByTestId("connector-add").click();
+  await page.getByTestId("connector-preset-linear").click();
+  expect(await page.getByTestId("connector-token-input").count()).toBe(0);
+  await page.getByTestId("connector-save").click();
+  await page.getByTestId("connector-signing-cancel").click();
+  await page.getByTestId("connector-save").click();
+  await page
+    .getByTestId("connector-back-input")
+    .fill("http://127.0.0.1:4000/callback?code=1");
+  await page.getByTestId("connector-back-enter").click();
+  await page.getByTestId("connector-item-mcp:linear").waitFor();
+});

@@ -54,7 +54,7 @@ fn every_connector_offered_ready_made_has_its_own_mark() {
     assert!(!marks.contains(PLUG_ICON));
 }
 
-const SHARED_WITH_THE_PAGE: [&str; 49] = [
+const SHARED_WITH_THE_PAGE: [&str; 50] = [
     ARROW_DOWN_ICON,
     BACK_ICON,
     BAG_ICON,
@@ -100,6 +100,7 @@ const SHARED_WITH_THE_PAGE: [&str; 49] = [
     SKILL_ICON,
     SLACK_ICON,
     SLIDERS_ICON,
+    SPINNER_ICON,
     STOP_ICON,
     TELEGRAM_ICON,
     TRASH_ICON,

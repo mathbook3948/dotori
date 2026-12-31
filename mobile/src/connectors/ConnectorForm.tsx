@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
@@ -11,6 +11,7 @@ import {
 import { entrySheets } from "../entries/look";
 import { tick } from "../feel";
 import type {
+  ConnectorLogin,
   ConnectorNote,
   ConnectorStatus,
   SettingsOption,
@@ -24,6 +25,7 @@ import { useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { shortUrl } from "./filter";
+import { FormLogin } from "./LoginBox";
 
 export type Draft = {
   readonly name: string;
@@ -52,6 +54,7 @@ export function McpForm({
   options,
   askLabel,
   note,
+  login,
   busy,
   away,
   saveLabel,
@@ -67,6 +70,7 @@ export function McpForm({
   readonly options: readonly SettingsOption[];
   readonly askLabel: string | null;
   readonly note: ConnectorNote | null;
+  readonly login: ConnectorLogin | null;
   readonly busy: boolean;
   readonly away: boolean;
   readonly saveLabel: string;
@@ -74,7 +78,12 @@ export function McpForm({
   readonly onCancel?: (() => void) | null;
 }) {
   const [draft, setDraft] = useState(initialDraft);
-  const disabled = away || busy;
+  const signing = login?.going === true;
+  const disabled = away || busy || signing;
+  const asksClient = login?.asksClient === true;
+  const secretPlaceholder =
+    clientSecretPlaceholder ??
+    (asksClient || draft.clientId !== "" ? words.optional : null);
 
   function change(changed: Partial<Draft>) {
     setDraft((was) => ({ ...was, ...changed }));
@@ -129,35 +138,71 @@ export function McpForm({
             onSubmit={save}
           />
         )}
-        {clientSecretPlaceholder === null ? null : (
+        {secretPlaceholder === null ? null : (
           <ClientFields
             draft={draft}
-            secretPlaceholder={clientSecretPlaceholder}
-            bad={note?.field === "client"}
+            secretPlaceholder={secretPlaceholder}
+            bad={note?.field === "client" || asksClient}
             disabled={disabled}
             onChange={change}
           />
         )}
       </FormCard>
       <TokenPageCard tokenPage={tokenPage} />
-      <AskPicker
-        ask={draft.ask}
-        options={options}
-        askLabel={askLabel ?? draft.ask}
-        disabled={disabled}
-        away={away}
-        onChoose={(ask) => change({ ask })}
-      />
-      <NoteBanner testID="connector-edit-note" note={note} />
-      <PrimaryButton
-        testID="connector-save"
-        label={saveLabel}
-        disabled={disabled}
-        onPress={save}
-        onCancel={onCancel}
-      />
+      <InOrder
+        note={
+          <NoteBanner
+            testID="connector-edit-note"
+            note={note ?? endedNote(login)}
+          />
+        }
+      >
+        <AskPicker
+          ask={draft.ask}
+          options={options}
+          askLabel={askLabel ?? draft.ask}
+          disabled={disabled}
+          away={away}
+          onChoose={(ask) => change({ ask })}
+        />
+      </InOrder>
+      {login !== null && signing ? (
+        <FormLogin login={login} />
+      ) : (
+        <PrimaryButton
+          testID="connector-save"
+          label={saveLabel}
+          disabled={disabled}
+          onPress={save}
+          onCancel={onCancel}
+        />
+      )}
     </>
   );
+}
+
+function InOrder({
+  note,
+  children,
+}: {
+  readonly note: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return useWide() ? (
+    <>
+      {note}
+      {children}
+    </>
+  ) : (
+    <>
+      {children}
+      {note}
+    </>
+  );
+}
+
+function endedNote(login: ConnectorLogin | null) {
+  return login === null || login.going ? null : { text: login.said };
 }
 
 function KindToggle({

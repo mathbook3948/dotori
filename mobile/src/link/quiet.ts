@@ -47,6 +47,7 @@ export function quietLink(answers: Partial<Link> = {}) {
     connectors: no,
     addConnector: no,
     changeConnector: no,
+    connectorLogin: no,
     removeConnector: no,
     setScriptConnectorAsk: no,
     removeScriptConnector: no,

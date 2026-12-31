@@ -375,6 +375,52 @@ pub(crate) fn change(
     Ok(connectors)
 }
 
+/// Keeps `credential` as the login of the kept connector `name`, with the `client` the owner gave
+/// for it, and gives every connector the settings then hold. What it signed in with before leaves
+/// the vault, and nothing new stays there when this fails.
+pub(crate) fn signed_in(
+    settings: &Path,
+    vault: &Vault,
+    name: &str,
+    client: Option<oauth::OwnClient>,
+    credential: &Credential,
+) -> Result<Vec<RelaySettings>, String> {
+    let kept = vault_name(name)?;
+    vault.set(&kept, &credential.text(), now_ms())?;
+    let mut stored = vec![kept.clone()];
+    let saved = client
+        .as_ref()
+        .and_then(|client| client.secret.as_ref())
+        .map(|secret| {
+            let named = vault_name(name)?;
+            vault.set(&named, secret.expose(), now_ms())?;
+            stored.push(named.clone());
+            Ok(named)
+        })
+        .transpose()
+        .and_then(|secret: Option<String>| {
+            rewrite(settings, |connectors| {
+                let Some(server) = connectors.iter_mut().find(|server| server.name == name) else {
+                    return Err(String::from("the connector was removed meanwhile"));
+                };
+                let mut earlier = vec![server.login.replace(kept)];
+                if let Some(client) = client {
+                    server.client_id = Some(client.id);
+                    earlier.push(std::mem::replace(&mut server.client_secret_name, secret));
+                }
+                Ok((connectors.clone(), earlier))
+            })
+        });
+    let (saved, unused) = match saved {
+        Ok((connectors, earlier)) => (Ok(connectors), earlier.into_iter().flatten().collect()),
+        Err(error) => (Err(error), stored),
+    };
+    for name in &unused {
+        let _ = vault.remove(name, now_ms());
+    }
+    saved
+}
+
 /// Changes the connectors of the settings at `settings` as `change` says, in one write that keeps
 /// every other writer out, so a connector another process or PC kept meanwhile stays. Nothing
 /// changes when `change` refuses.

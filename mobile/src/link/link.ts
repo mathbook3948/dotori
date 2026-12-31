@@ -635,6 +635,27 @@ export type ConnectorItem =
       readonly status: string;
     };
 
+export type ConnectorLogin = {
+  readonly item: string;
+  readonly fromForm: boolean;
+  readonly going: boolean;
+  readonly said: string;
+  readonly alarm: boolean;
+  readonly url: string;
+  readonly shown: string;
+  readonly asksClient: boolean;
+};
+
+export type LoginStep =
+  | {
+      readonly kind: "start";
+      readonly name: string;
+      readonly clientId: string;
+      readonly clientSecret: string;
+    }
+  | { readonly kind: "back"; readonly address: string }
+  | { readonly kind: "cancel" };
+
 export type ConnectorList = {
   readonly items: readonly ConnectorItem[];
   readonly presets: readonly ConnectorPreset[];
@@ -643,6 +664,8 @@ export type ConnectorList = {
   readonly empty: string;
   readonly noMatch: string;
   readonly note: ConnectorNote | null;
+  readonly login: ConnectorLogin | null;
+  readonly late: boolean;
 };
 
 export type AddConnectorInput = {
@@ -653,7 +676,10 @@ export type AddConnectorInput = {
   readonly program: string;
   readonly args: string;
   readonly token: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
   readonly ask: string;
+  readonly signsIn: boolean;
 };
 
 export type ChangeConnectorInput = {
@@ -667,6 +693,7 @@ export type ChangeConnectorInput = {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly ask: string;
+  readonly signsIn: boolean;
 };
 
 export type SpanName = {
@@ -962,6 +989,7 @@ export type Link = {
   readonly connectors: () => boolean;
   readonly addConnector: (input: AddConnectorInput) => boolean;
   readonly changeConnector: (input: ChangeConnectorInput) => boolean;
+  readonly connectorLogin: (step: LoginStep) => boolean;
   readonly removeConnector: (name: string) => boolean;
   readonly setScriptConnectorAsk: (name: string, ask: string) => boolean;
   readonly removeScriptConnector: (name: string) => boolean;

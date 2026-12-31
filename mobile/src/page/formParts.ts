@@ -568,8 +568,10 @@ export function formParts(scheme: Scheme) {
       borderColor: palette.line,
       borderRadius: ACCOUNT_ROUND,
     },
+    runnerSteps: { gap: spacing.sm },
     runnerLine: { ...middle, gap: spacing.sm },
     runnerSaid: { flex: 1, minWidth: 0, color: palette.muted, ...fine },
+    signingSaid: { flex: 1, minWidth: 0, ...middle, gap: spacing.rise },
     runnerValue: {
       ...middle,
       gap: spacing.ring,
@@ -603,7 +605,7 @@ export function formParts(scheme: Scheme) {
       fontWeight: 600,
     },
     tableWarn: { color: palette.warn, ...fine },
-    tableBelow: { paddingHorizontal: spacing.lg, paddingBottom: ROW_GAP },
+    tableBelow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
     fieldBad: { boxShadow: `0 0 0 1px ${palette.danger}` },
     formButtons: {
       ...middle,

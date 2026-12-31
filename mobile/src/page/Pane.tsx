@@ -144,23 +144,29 @@ export function PaneAbout({
   );
 }
 
+const searchPlaces = {
+  title: "paneSearchTitle",
+  under: "paneSearchUnder",
+  beside: "paneSearchBeside",
+} as const;
+
 export function PaneSearch({
   testID,
   value,
   placeholder,
-  beside = false,
+  place = "under",
   onChange,
 }: {
   readonly testID: string;
   readonly value: string;
   readonly placeholder: string;
-  readonly beside?: boolean;
+  readonly place?: keyof typeof searchPlaces;
   readonly onChange: (value: string) => void;
 }) {
   const styles = useSheet();
   const { muted } = palettes[useScheme()];
   return (
-    <View style={beside ? styles.paneSearchBeside : styles.paneSearchUnder}>
+    <View style={styles[searchPlaces[place]]}>
       <View style={styles.paneSearch}>
         <Icon
           name="search"

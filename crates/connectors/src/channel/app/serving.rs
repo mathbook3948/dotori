@@ -442,6 +442,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
         let mut skills = kept::OpenSites::skills(own_out.clone());
         let mut vault = kept::OpenSites::vault(own_out.clone());
         let mut connectors = kept::OpenSites::connectors(own_out.clone());
+        let mut login = kept::FollowedLogin::new(own_out.clone());
         let mut finding = kept::Finding::new(own_out.clone());
         while let Some(said) = reader.next().await {
             let (text, files, carried, quote, named, topic) = match said {
@@ -712,7 +713,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                 }
                 Some(FromWindow::Connectors) => {
                     if let Some(keeping) = &keeping {
-                        connectors.open(keeping).await;
+                        login.beside(keeping, connectors.open(keeping)).await;
                     }
                     continue;
                 }
@@ -724,7 +725,10 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     program,
                     args,
                     token,
+                    client_id,
+                    client_secret,
                     ask,
+                    signs_in,
                 }) => {
                     if let Some(keeping) = &keeping {
                         let asked = kept::Asked::AddConnector(kept::AddConnector {
@@ -735,9 +739,13 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                             program,
                             args,
                             token,
+                            client_id,
+                            client_secret,
                             ask,
+                            signs_in,
                         });
-                        kept::answer(keeping, asked, &own_out).await;
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
                     }
                     continue;
                 }
@@ -752,6 +760,7 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                     client_id,
                     client_secret,
                     ask,
+                    signs_in,
                 }) => {
                     if let Some(keeping) = &keeping {
                         let asked = kept::Asked::ChangeConnector(kept::ChangeConnector {
@@ -765,29 +774,42 @@ async fn talk(mut write: Out, mut reader: In, talk: Talk, hub: Arc<Hub>, inbox: 
                             client_id,
                             client_secret,
                             ask,
+                            signs_in,
                         });
-                        kept::answer(keeping, asked, &own_out).await;
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
+                    }
+                    continue;
+                }
+                Some(FromWindow::ConnectorLogin { step }) => {
+                    if let Some(keeping) = &keeping {
+                        let asked = kept::Asked::ConnectorLogin(step);
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
                     }
                     continue;
                 }
                 Some(FromWindow::RemoveConnector { name }) => {
                     if let Some(keeping) = &keeping {
                         let asked = kept::Asked::RemoveConnector { name };
-                        kept::answer(keeping, asked, &own_out).await;
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
                     }
                     continue;
                 }
                 Some(FromWindow::SetScriptConnectorAsk { name, ask }) => {
                     if let Some(keeping) = &keeping {
                         let asked = kept::Asked::SetScriptConnectorAsk { name, ask };
-                        kept::answer(keeping, asked, &own_out).await;
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
                     }
                     continue;
                 }
                 Some(FromWindow::RemoveScriptConnector { name }) => {
                     if let Some(keeping) = &keeping {
                         let asked = kept::Asked::RemoveScriptConnector { name };
-                        kept::answer(keeping, asked, &own_out).await;
+                        let answering = kept::answer(keeping, asked, &own_out);
+                        login.beside(keeping, answering).await;
                     }
                     continue;
                 }

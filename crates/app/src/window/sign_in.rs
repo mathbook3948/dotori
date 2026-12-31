@@ -1,31 +1,15 @@
-//! Signing in to a connector's server in the browser, for a view that shows how far it got. The
-//! sign-in runs on its own thread, so the window keeps drawing while the browser is out.
+//! Signing in to a connector's server in the browser, for a view that shows how far it got.
 
-use std::thread;
-use std::time::Duration;
-
-use dotori_core::clock::now_ms;
 use dotori_http::WebAddress;
-use dotori_mcp::oauth;
 use dotori_mcp::oauth::Credential;
 use dotori_mcp::oauth::NotStarted;
-use dotori_mcp::oauth::Snag;
-use dotori_mcp::oauth::Unsigned;
 use gpui::Context;
 use gpui::Task;
 use tokio::sync::oneshot;
 
+use crate::connector_sign_in;
+use crate::connector_sign_in::Ask;
 use crate::window::sign_in_page;
-
-const WAIT: Duration = Duration::from_secs(600);
-
-/// What a sign-in starts from.
-pub(crate) struct Ask {
-    pub(crate) urls: Vec<String>,
-    pub(crate) earlier: Option<Credential>,
-    pub(crate) client: Option<oauth::OwnClient>,
-    pub(crate) scope: Option<String>,
-}
 
 /// A sign-in under way. Dropping it stops it.
 pub(crate) struct Run {
@@ -41,64 +25,24 @@ pub(crate) fn run<V: 'static>(
     opened: impl FnOnce(&mut V, WebAddress, &mut Context<V>) + 'static,
     finished: impl FnOnce(&mut V, Result<Credential, NotStarted>, &mut Context<V>) + 'static,
 ) -> Run {
-    let (open_url, open) = oneshot::channel::<WebAddress>();
-    let (stop, stopped) = oneshot::channel::<()>();
-    let (done, signing) = oneshot::channel::<Result<Credential, NotStarted>>();
-    let pages = sign_in_page::pages();
-    let signing_in = async move {
-        let started = oauth::start(
-            &asked.urls,
-            oauth::Wanted {
-                earlier: asked.earlier.as_ref(),
-                client: asked.client.as_ref(),
-                scope: asked.scope.as_deref(),
-                pages: Some(&pages),
-            },
-        )
-        .await?;
-        let _ = open_url.send(started.authorize_url.clone());
-        started
-            .finish(WAIT, now_ms())
-            .await
-            .map_err(NotStarted::Failed)
-    };
-    thread::spawn(move || {
-        let result = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(runtime) => runtime.block_on(async move {
-                tokio::select! {
-                    result = signing_in => Some(result),
-                    _ = stopped => None,
-                }
-            }),
-            Err(error) => Some(Err(NotStarted::Failed(Unsigned {
-                snag: Snag::Other,
-                why: error.to_string(),
-            }))),
-        };
-        if let Some(result) = result {
-            let _ = done.send(result);
-        }
-    });
+    let signing = connector_sign_in::start(asked, Some(sign_in_page::pages()));
     let opener = cx.spawn(async move |view, cx| {
-        let Ok(url) = open.await else {
+        let Ok(page) = signing.opened.await else {
             return;
         };
         let _ = view.update(cx, |view, cx| {
-            opened(view, url, cx);
+            opened(view, page.url, cx);
             cx.notify();
         });
     });
     let waiter = cx.spawn(async move |view, cx| {
-        let Ok(result) = signing.await else {
+        let Ok(result) = signing.finished.await else {
             return;
         };
         let _ = view.update(cx, |view, cx| finished(view, result, cx));
     });
     Run {
-        _stop: stop,
+        _stop: signing.stop,
         _tasks: vec![opener, waiter],
     }
 }

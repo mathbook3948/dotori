@@ -39,6 +39,10 @@ import {
   fakeSetScriptAsk,
   initialConnectors,
   localizedConnectors,
+  loginGoing,
+  loginUnfound,
+  comesBack,
+  signedIn,
 } from "./fakeConnectors";
 import {
   SAMPLE_ASK,
@@ -347,6 +351,7 @@ export function fakeLink(
     ? { ...SAMPLE_VAULT, items: [] }
     : SAMPLE_VAULT;
   let connectors: ConnectorList = initialConnectors(pc.bare);
+  let loginEnds: ConnectorList = connectors;
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
@@ -383,6 +388,21 @@ export function fakeLink(
   function listVault(list: VaultList) {
     vault = { ...list, note: null };
     return answer({ kind: "vault", list });
+  }
+
+  function showConnectors(kept: ConnectorList): boolean {
+    return listConnectors({
+      kept,
+      sent: localizedConnectors(kept, inEnglish()),
+    });
+  }
+
+  function beginLogin(item: string, ends: ConnectorList): boolean {
+    loginEnds = { ...ends, login: null };
+    return showConnectors({
+      ...connectors,
+      login: loginGoing(item, item === "add", inEnglish()),
+    });
   }
 
   function listConnectors(next: {
@@ -1271,7 +1291,27 @@ export function fakeLink(
       });
     },
     addConnector(input) {
-      return listConnectors(fakeAddConnector(connectors, input, inEnglish()));
+      const next = fakeAddConnector(connectors, input, inEnglish());
+      const signs =
+        input.signsIn && !input.byProgram && input.token.trim() === "";
+      return next.sent.note === null && signs
+        ? beginLogin("add", next.kept)
+        : listConnectors(next);
+    },
+    connectorLogin(step) {
+      const { login } = connectors;
+      if (step.kind === "start") {
+        const item = `mcp:${step.name}`;
+        return beginLogin(item, signedIn(connectors, item));
+      }
+      if (step.kind === "cancel" || login === null) {
+        return showConnectors({ ...connectors, login: null });
+      }
+      return showConnectors(
+        comesBack(step.address)
+          ? loginEnds
+          : { ...connectors, login: loginUnfound(login, inEnglish()) },
+      );
     },
     changeConnector(input) {
       return listConnectors(

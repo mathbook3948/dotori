@@ -243,6 +243,7 @@ test("a reply that the link refuses stays in the composer", () => {
     changeConnector: () => false,
     removeConnector: () => false,
     setScriptConnectorAsk: () => false,
+    connectorLogin: () => false,
     removeScriptConnector: () => false,
     usage: () => false,
     watched: () => false,

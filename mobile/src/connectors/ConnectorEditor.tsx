@@ -5,9 +5,11 @@ import { entrySheets } from "../entries/look";
 import type {
   ConnectorItem,
   ConnectorList,
+  ConnectorLogin,
   ConnectorNote,
   SettingsOption,
 } from "../link/link";
+import { useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { AskPicker, McpForm, StatusBanner } from "./ConnectorForm";
@@ -47,6 +49,7 @@ export function Editor({
         note={note}
         busy={busy}
         away={away}
+        login={formLogin(list, item.id)}
         onDone={onDone}
         onCancel={onCancel}
       />
@@ -66,6 +69,14 @@ export function Editor({
   return (
     <NoteBanner testID="connector-broken-status" note={{ text: item.status }} />
   );
+}
+
+function formLogin(
+  list: ConnectorList | null,
+  item: string,
+): ConnectorLogin | null {
+  const login = list?.login ?? null;
+  return login !== null && login.fromForm && login.item === item ? login : null;
 }
 
 function tokenPlaceholderOf(item: EditProps<"mcp">["item"]): string | null {
@@ -93,17 +104,21 @@ function McpEdit({
   note,
   busy,
   away,
+  login,
   onDone,
   onCancel,
 }: EditProps<"mcp"> & {
+  readonly login: ConnectorLogin | null;
   readonly onDone: () => void;
   readonly onCancel: (() => void) | null;
 }) {
+  const wide = useWide();
   const picksKind = !item.multiPart && item.asksToken;
   return (
     <>
-      <StatusBanner status={item.status} />
+      {wide ? null : <StatusBanner status={item.status} />}
       <McpForm
+        login={login}
         initialDraft={{
           name: item.name,
           byProgram: item.byProgram,
@@ -127,7 +142,11 @@ function McpEdit({
         away={away}
         saveLabel={words.connectorSave}
         onSave={(draft) =>
-          connectors.changeMcp(item.id, { was: item.name, ...draft }, onDone)
+          connectors.changeMcp(
+            item.id,
+            { was: item.name, ...draft, signsIn: wide },
+            onDone,
+          )
         }
         onCancel={onCancel}
       />

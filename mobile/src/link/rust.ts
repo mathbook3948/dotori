@@ -14,11 +14,13 @@ import {
   type ConnectorField,
   type ConnectorItem,
   type ConnectorList,
+  type ConnectorLogin,
   type ConnectorNote,
   type ConnectorPreset,
   type ConnectorStatus,
   type Piece,
   type ConnectorTone,
+  type LoginStep,
   Failure,
   Finds,
   Glance,
@@ -1102,6 +1104,10 @@ export function addConnectorLine(input: AddConnectorInput): string {
     args: input.args,
     token: input.token,
     ask: input.ask,
+    ...(input.clientId === ""
+      ? {}
+      : { client_id: input.clientId, client_secret: input.clientSecret }),
+    ...(input.signsIn ? { signs_in: true } : {}),
   });
 }
 
@@ -1118,6 +1124,22 @@ export function changeConnectorLine(input: ChangeConnectorInput): string {
     client_id: input.clientId,
     client_secret: input.clientSecret,
     ask: input.ask,
+    ...(input.signsIn ? { signs_in: true } : {}),
+  });
+}
+
+export function connectorLoginLine(step: LoginStep): string {
+  return JSON.stringify({
+    kind: "connector_login",
+    step:
+      step.kind === "start"
+        ? {
+            kind: step.kind,
+            name: step.name,
+            client_id: step.clientId,
+            client_secret: step.clientSecret,
+          }
+        : step,
   });
 }
 
@@ -1873,6 +1895,25 @@ function optionsOf(said: object, key: string): readonly SettingsOption[] {
   }));
 }
 
+function connectorLoginOf(said: unknown): ConnectorLogin | null {
+  if (typeof said !== "object" || said === null) {
+    return null;
+  }
+  const item = wordOrNull(said, "item");
+  return item === null
+    ? null
+    : {
+        item,
+        fromForm: field(said, "from_form") === true,
+        going: field(said, "going") === true,
+        said: wordOf(said, "said"),
+        alarm: field(said, "alarm") === true,
+        url: wordOf(said, "url"),
+        shown: wordOf(said, "shown"),
+        asksClient: field(said, "asks_client") === true,
+      };
+}
+
 function connectorListOf(said: unknown): ConnectorList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
@@ -1889,6 +1930,8 @@ function connectorListOf(said: unknown): ConnectorList {
     empty: wordOf(list, "empty"),
     noMatch: wordOf(list, "no_match"),
     note: connectorNoteOf(field(list, "note")),
+    login: connectorLoginOf(field(list, "login")),
+    late: field(list, "late") === true,
   };
 }
 
@@ -2268,6 +2311,9 @@ export function rustLink(
     },
     changeConnector(input) {
       return line.say(changeConnectorLine(input));
+    },
+    connectorLogin(step) {
+      return line.say(connectorLoginLine(step));
     },
     removeConnector(name) {
       return line.say(removeConnectorLine(name));

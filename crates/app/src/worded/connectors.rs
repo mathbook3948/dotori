@@ -40,6 +40,7 @@ use crate::words::connectors::PRESETS;
 use crate::words::connectors::SignIn;
 use crate::words::words;
 
+use super::connector_logins::Logins;
 use super::vault::vault_failed;
 
 /// The note target for an add-connector form.
@@ -93,6 +94,8 @@ pub(crate) fn listed(
                     field: None,
                     text: error,
                 })),
+                login: None,
+                late: false,
             };
         }
     };
@@ -187,6 +190,8 @@ pub(crate) fn listed(
                 text,
             })
         }),
+        login: None,
+        late: false,
     }
 }
 
@@ -249,9 +254,10 @@ pub(crate) fn add_mcp(
     vault: &Vault,
     store: &PcStore,
     script_connectors: &ScriptConnectors,
+    logins: &Logins,
     input: &AddConnector,
 ) -> ConnectorList {
-    let refused = try_add_mcp(settings_path, vault, input).err();
+    let refused = try_add_mcp(settings_path, vault, logins, input).err();
     listed(settings_path, vault, store, script_connectors, refused)
 }
 
@@ -261,9 +267,10 @@ pub(crate) fn change_mcp(
     vault: &Vault,
     store: &PcStore,
     script_connectors: &ScriptConnectors,
+    logins: &Logins,
     input: &ChangeConnector,
 ) -> ConnectorList {
-    let refused = try_change_mcp(settings_path, vault, input).err();
+    let refused = try_change_mcp(settings_path, vault, logins, input).err();
     listed(settings_path, vault, store, script_connectors, refused)
 }
 
@@ -359,6 +366,7 @@ pub(crate) fn remove_script(
 fn try_add_mcp(
     settings_path: &Path,
     vault: &Vault,
+    logins: &Logins,
     input: &AddConnector,
 ) -> Result<(), ConnectorNote> {
     let said = &words().settings;
@@ -373,6 +381,8 @@ fn try_add_mcp(
     let program = input.program.trim().to_owned();
     let args = input.args.trim();
     let token = input.token.expose().trim().to_owned();
+    let client_id = input.client_id.trim().to_owned();
+    let client_secret = input.client_secret.expose().trim().to_owned();
 
     if name.is_empty() {
         return Err(refuse(
@@ -414,7 +424,7 @@ fn try_add_mcp(
         .and_then(|id| PRESETS.iter().find(|preset| preset.name == id));
     if let Some(preset) = preset {
         match preset.sign_in {
-            SignIn::Registers if token.is_empty() => {
+            SignIn::Registers if token.is_empty() && !input.signs_in => {
                 return Err(refuse(None, String::from(said.connector_login_on_pc)));
             }
             SignIn::Token { .. } if token.is_empty() => {
@@ -438,11 +448,16 @@ fn try_add_mcp(
                 Vec::new()
             },
             ask,
+            client_id: (!client_id.is_empty()).then_some(client_id),
             ..RelaySettings::default()
         },
         token: (!token.is_empty()).then(|| Secret::new(token)),
-        client_secret: None,
+        client_secret: (!client_secret.is_empty()).then(|| Secret::new(client_secret)),
     };
+    if input.signs_in && draft.signs_in() {
+        logins.add(draft);
+        return Ok(());
+    }
     match connector_add::keep(settings_path, vault, draft, None) {
         Ok(_) | Err(Refused::Gone) => Ok(()),
         Err(Refused::Taken) => Err(refuse(
@@ -457,6 +472,7 @@ fn try_add_mcp(
 fn try_change_mcp(
     settings_path: &Path,
     vault: &Vault,
+    logins: &Logins,
     input: &ChangeConnector,
 ) -> Result<(), ConnectorNote> {
     let said = &words().settings;
@@ -557,7 +573,12 @@ fn try_change_mcp(
             String::from(said.connector_needs_token),
         ));
     }
-    if old.login.is_some() && connector_add::signs_in_again(&old, &draft) {
+    let again = connector_add::signs_in_again(&old, &draft);
+    if again && input.signs_in {
+        logins.change(was, draft);
+        return Ok(());
+    }
+    if again && old.login.is_some() {
         return Err(refuse(None, String::from(said.connector_login_on_pc)));
     }
 

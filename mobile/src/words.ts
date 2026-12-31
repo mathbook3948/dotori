@@ -232,6 +232,10 @@ const ko = {
   connectorSuggested: "추천",
   connectorPcOnlyGroup: "PC에서 추가",
   connectorPcOnly: "브라우저 로그인이 필요해 PC의 설정 창에서 추가할 수 있어요",
+  connectorLogin: "로그인",
+  connectorBackHelp:
+    "다른 기기에서 로그인해 페이지가 열리지 않으면 그 페이지의 주소를 붙여 넣어 주세요",
+  connectorBackHint: "http://127.0.0.1로 시작하는 주소",
   connectorLoginOnPc: "브라우저 로그인은 PC의 설정 창에서 진행해 주세요",
   connectorKind: "연결 방식",
   connectorAddress: "주소",
@@ -603,6 +607,10 @@ const en: Words = {
   connectorSuggested: "Suggested",
   connectorPcOnlyGroup: "Add on your PC",
   connectorPcOnly: "Needs browser sign-in. Add it from Settings on your PC.",
+  connectorLogin: "Sign in",
+  connectorBackHelp:
+    "If you signed in on another device and the last page didn't open, paste that page's address.",
+  connectorBackHint: "The address starting with http://127.0.0.1",
   connectorLoginOnPc: "Sign in to this connector from Settings on your PC.",
   connectorKind: "Connection",
   connectorAddress: "Address",

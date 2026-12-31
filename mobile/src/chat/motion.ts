@@ -24,6 +24,11 @@ const breathe = css.keyframes({
   "100%": { opacity: 1 },
 });
 
+const turn = css.keyframes({
+  from: { transform: [{ rotate: "0deg" }] },
+  to: { transform: [{ rotate: "360deg" }] },
+});
+
 const rise = css.keyframes({
   from: { transform: [{ scale: 0.92 }] },
   to: { transform: [{ scale: 1 }] },
@@ -40,6 +45,12 @@ export const moving = css.create({
     animationName: breathe,
     animationDuration: motion.working.duration,
     animationTimingFunction: motion.working.timingFunction,
+    animationIterationCount: "infinite",
+  },
+  turning: {
+    animationName: turn,
+    animationDuration: motion.spin.duration,
+    animationTimingFunction: motion.spin.timingFunction,
     animationIterationCount: "infinite",
   },
   scrim: {

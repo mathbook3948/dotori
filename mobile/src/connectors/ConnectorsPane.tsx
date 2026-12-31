@@ -6,7 +6,13 @@ import { iconOf } from "../entries/filter";
 import { Mark } from "../entries/Mark";
 import { WideFields, WideNote } from "../entries/WideForm";
 import { tick } from "../feel";
-import type { ConnectorItem, ConnectorList, SiteIcon } from "../link/link";
+import type {
+  ConnectorItem,
+  ConnectorList,
+  ConnectorLogin,
+  ConnectorStatus,
+  SiteIcon,
+} from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { ADD_ICON } from "../page/formParts";
 import { Icon } from "../page/Icon";
@@ -27,6 +33,7 @@ import {
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { Editor } from "./ConnectorEditor";
+import { RowLogin } from "./LoginBox";
 import { removeItem } from "./remove";
 import { Presets } from "./PresetsPane";
 import { CONNECTOR_ADD } from "./where";
@@ -162,6 +169,13 @@ function Listed({
   );
 }
 
+function rowLogin(list: ConnectorList, item: string): ConnectorLogin | null {
+  const { login } = list;
+  return login !== null && !login.fromForm && login.item === item
+    ? login
+    : null;
+}
+
 function whereOf(item: ConnectorItem): string {
   if (item.kind === "mcp") {
     return item.location;
@@ -188,7 +202,6 @@ function Item({
 }) {
   const styles = useSheet();
   const broken = item.kind === "broken";
-  const status = broken ? null : item.status;
   return (
     <TableLine>
       <TableRow
@@ -227,15 +240,7 @@ function Item({
           {whereOf(item)}
         </Text>
       </TableRow>
-      {status === null ? null : (
-        <View style={styles.tableBelow}>
-          <WideNote
-            testID={`connector-status-${item.id}`}
-            text={status.text}
-            warns={status.tone === "warn"}
-          />
-        </View>
-      )}
+      <Below item={item} login={rowLogin(list, item.id)} away={away} />
       {open ? (
         <View testID="connector-item-page" style={styles.tableFold}>
           <WideFields>
@@ -252,5 +257,48 @@ function Item({
         </View>
       ) : null}
     </TableLine>
+  );
+}
+
+function Below({
+  item,
+  login,
+  away,
+}: {
+  readonly item: ConnectorItem;
+  readonly login: ConnectorLogin | null;
+  readonly away: boolean;
+}) {
+  const styles = useSheet();
+  if (item.kind === "broken" || (item.status === null && login === null)) {
+    return null;
+  }
+  if (item.kind === "script") {
+    return (
+      <View style={styles.tableBelow}>
+        <Status id={item.id} status={item.status} />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.tableBelow}>
+      <RowLogin item={item} login={login} away={away} />
+    </View>
+  );
+}
+
+function Status({
+  id,
+  status,
+}: {
+  readonly id: string;
+  readonly status: ConnectorStatus | null;
+}) {
+  return status === null ? null : (
+    <WideNote
+      testID={`connector-status-${id}`}
+      text={status.text}
+      warns={status.tone === "warn"}
+    />
   );
 }
