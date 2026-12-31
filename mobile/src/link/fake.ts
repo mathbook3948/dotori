@@ -1110,6 +1110,16 @@ export function fakeLink(
           persona: { ...SAMPLE_PC_PERSONA, language: value },
         });
       }
+      if (note === null && (row === "theme" || row === "look")) {
+        tell({
+          kind: "persona",
+          persona: {
+            ...SAMPLE_PC_PERSONA,
+            theme: kept["theme"] ?? "acorn",
+            look: kept["look"] ?? "system",
+          },
+        });
+      }
       return answer({
         kind: "settings",
         page: settingsPage(part, kept, note, pc.bare),

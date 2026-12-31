@@ -9,11 +9,13 @@ import { useListEnd, useHeadRoom } from "../page/end";
 import { pageSheets, type PageSheet } from "../page/look";
 import { Page } from "../page/Page";
 import { Group, PreviewRow } from "../page/Rows";
+import { useWide } from "../room";
 import { placed, spacing, useScheme } from "../theme";
 import { USAGE } from "../usage/where";
 import { vault as vaultStore } from "../vault";
 import { VAULT } from "../vault/where";
 import { filled, words } from "../words";
+import { PartPane } from "./PartPane";
 import { RowChoice } from "./RowChoice";
 import { SettingRow } from "./PartPage";
 import { ABOUT, CHAT_BY, CHAT_MODEL, PC_ROW, settingFor } from "./where";
@@ -55,6 +57,10 @@ function useShown(part: SettingsPart): SettingsPage | null {
 }
 
 export function IndexPage() {
+  return useWide() ? <PartPane part="profile" /> : <Narrow />;
+}
+
+function Narrow() {
   const general = useShown("general");
   const instructions = useShown("instructions");
   const model = useShown("model");

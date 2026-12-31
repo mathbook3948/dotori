@@ -1,15 +1,12 @@
 import { useRef, useSyncExternalStore } from "react";
 import { FlatList, ScrollView, Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
-import { ICON_SMALL } from "../chat/look";
 import type { MemoryList, MemoryPart } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
-import { Icon } from "../page/Icon";
+import { NavItem } from "../page/NavItem";
 import { Pane, PaneHead, PaneMain, PaneSearch, PaneTop } from "../page/Pane";
-import { Press } from "../page/Press";
 import { Failed } from "../page/Wrong";
-import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { FactPlace } from "./FactPlace";
 import { Heading } from "./Heading";
@@ -19,7 +16,6 @@ import { usePlace, type Place } from "./place";
 import { nothingKept } from "./store";
 import { memory } from ".";
 
-const NAV_ICON = 17;
 const FIRST_FACTS = 24;
 const SOUGHT_AT = 0.3;
 
@@ -110,29 +106,16 @@ function PartRow({
   readonly onPress: () => void;
 }) {
   const styles = useSheet();
-  const palette = palettes[useScheme()];
   return (
     <View style={part.id === RECENT ? styles.paneNavFirst : null}>
-      <Press
+      <NavItem
         testID={`memory-part-${part.id}`}
-        state={{ selected: on }}
+        icon={partIcon(part.id)}
+        label={part.name}
+        count={part.count}
+        on={on}
         onPress={onPress}
-        styles={styles}
-        look={on ? "navRowOn" : "navRow"}
-      >
-        <Icon
-          name={partIcon(part.id)}
-          size={ICON_SMALL}
-          wideSize={NAV_ICON}
-          color={on ? palette.text : palette.muted}
-        />
-        <Text numberOfLines={1} style={on ? styles.navTextOn : styles.navText}>
-          {part.name}
-        </Text>
-        {part.count === null ? null : (
-          <Text style={styles.navCount}>{part.count}</Text>
-        )}
-      </Press>
+      />
     </View>
   );
 }

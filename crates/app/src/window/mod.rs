@@ -49,7 +49,7 @@ mod spaced;
 mod stall;
 mod surface;
 mod table;
-mod theme;
+pub(crate) mod theme;
 mod themes;
 mod tokens;
 mod topped;

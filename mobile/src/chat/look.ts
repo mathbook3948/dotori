@@ -16,6 +16,7 @@ import {
   typography,
   type Scheme,
 } from "../theme";
+import { formParts } from "../page/formParts";
 import { paneParts } from "../page/paneParts";
 import { deskParts } from "./deskParts";
 
@@ -1537,6 +1538,7 @@ function sheet(scheme: Scheme) {
     },
     ...deskParts(scheme),
     ...paneParts(scheme),
+    ...formParts(scheme),
     topicPlace: {},
     topicHead: {
       flexDirection: "row",

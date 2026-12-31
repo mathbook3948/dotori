@@ -8,6 +8,19 @@ import type {
 } from "../link/link";
 import { store, type Store } from "../store";
 
+export const ON = "on";
+export const OFF = "off";
+
+function worn(
+  value: Extract<SettingsValue, { readonly kind: "character" }>,
+  to: string,
+): SettingsValue {
+  const choice = value.rows
+    .flatMap((row) => row.choices)
+    .find((dress) => dress.id === to);
+  return choice === undefined ? value : { ...value, worn: choice };
+}
+
 function changed(value: SettingsValue, to: string): SettingsValue {
   if (value.kind === "text") {
     return { ...value, text: to };
@@ -17,6 +30,15 @@ function changed(value: SettingsValue, to: string): SettingsValue {
   }
   if (value.kind === "secret") {
     return { ...value, set: to !== "" };
+  }
+  if (value.kind === "switch") {
+    return { ...value, on: to === ON };
+  }
+  if (value.kind === "track" || value.kind === "themes") {
+    return { ...value, chosen: to };
+  }
+  if (value.kind === "character") {
+    return worn(value, to);
   }
   return value;
 }

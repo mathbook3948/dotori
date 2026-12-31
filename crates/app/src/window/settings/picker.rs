@@ -19,6 +19,8 @@ use crate::settings::RunnerKind;
 use crate::settings::choices;
 use crate::settings::choices::Choice;
 use crate::settings::choices::Choices;
+use crate::settings::choices::zone_cities;
+use crate::settings::choices::zones;
 use crate::settings::served::Served;
 use crate::usage::Span;
 use crate::window::input::TextInput;
@@ -138,63 +140,12 @@ pub(super) const RUNNER_MODEL_PICKER: &str = "runner-model-picker";
 pub(super) const CHAT_PICKER: &str = "chat-picker";
 pub(super) const CONNECTOR_ASK_PICKER: &str = "connector-ask";
 
-fn zone_names() -> &'static [String] {
-    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| {
-        let mut names: Vec<String> = jiff::tz::db()
-            .available()
-            .map(|name| name.as_str().to_owned())
-            .filter(|name| name.contains('/'))
-            .collect();
-        names.sort();
-        names
-    })
-}
-
-const KOREAN_ZONES: [(&str, &str); 32] = [
-    ("Asia/Seoul", "서울 한국"),
-    ("Asia/Tokyo", "도쿄 일본"),
-    ("Asia/Shanghai", "상하이 베이징 중국"),
-    ("Asia/Hong_Kong", "홍콩"),
-    ("Asia/Taipei", "타이베이 대만"),
-    ("Asia/Singapore", "싱가포르"),
-    ("Asia/Bangkok", "방콕 태국"),
-    ("Asia/Ho_Chi_Minh", "호찌민 베트남"),
-    ("Asia/Jakarta", "자카르타 인도네시아"),
-    ("Asia/Manila", "마닐라 필리핀"),
-    ("Asia/Kolkata", "콜카타 뭄바이 인도"),
-    ("Asia/Dubai", "두바이 아랍에미리트"),
-    ("Europe/London", "런던 영국"),
-    ("Europe/Paris", "파리 프랑스"),
-    ("Europe/Berlin", "베를린 독일"),
-    ("Europe/Madrid", "마드리드 스페인"),
-    ("Europe/Rome", "로마 이탈리아"),
-    ("Europe/Amsterdam", "암스테르담 네덜란드"),
-    ("Europe/Moscow", "모스크바 러시아"),
-    ("Europe/Istanbul", "이스탄불 튀르키예"),
-    ("America/New_York", "뉴욕 미국 동부"),
-    ("America/Chicago", "시카고 미국 중부"),
-    ("America/Denver", "덴버 미국 산악"),
-    ("America/Los_Angeles", "로스앤젤레스 샌프란시스코 미국 서부"),
-    ("America/Toronto", "토론토 캐나다"),
-    ("America/Vancouver", "밴쿠버 캐나다"),
-    ("America/Mexico_City", "멕시코시티 멕시코"),
-    ("America/Sao_Paulo", "상파울루 브라질"),
-    ("Australia/Sydney", "시드니 호주"),
-    ("Australia/Melbourne", "멜버른 호주"),
-    ("Pacific/Auckland", "오클랜드 뉴질랜드"),
-    ("Pacific/Honolulu", "호놀룰루 하와이"),
-];
-
 fn matches(query: &str, value: &str, label: &str) -> bool {
     let query = query.trim().to_lowercase().replace(' ', "_");
     if query.is_empty() {
         return true;
     }
-    let korean = KOREAN_ZONES
-        .iter()
-        .find(|(zone, _)| *zone == value)
-        .map_or("", |(_, names)| names);
+    let korean = zone_cities(value);
     let loose = |text: &str| {
         text.to_lowercase()
             .chars()
@@ -346,21 +297,7 @@ impl SettingsView {
     }
 
     fn zone_picks(&self) -> Picker {
-        let system = jiff::tz::TimeZone::system().iana_name().map(str::to_owned);
-        let follow = match &system {
-            Some(here) => format!("{} ({here})", words().common.follow_system),
-            None => words().common.follow_system.to_owned(),
-        };
-        let mut picks = vec![Pick {
-            value: String::new(),
-            label: SharedString::from(follow),
-            default: true,
-        }];
-        picks.extend(zone_names().iter().map(|name| Pick {
-            value: name.clone(),
-            label: SharedString::from(name.clone()),
-            default: false,
-        }));
+        let picks: Vec<Pick> = zones().into_iter().map(Pick::from).collect();
         let chosen = self.zone.clone().unwrap_or_default();
         let shown = picks.iter().find(|pick| pick.value == chosen).map_or_else(
             || SharedString::from(chosen.clone()),

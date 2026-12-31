@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
+import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
 import {
   FormCard,
@@ -15,7 +16,11 @@ import type {
   SettingsOption,
 } from "../link/link";
 import { ChoiceSheet } from "../page/ChoiceSheet";
+import { FormRow } from "../page/Form";
 import { Group, LinkRow, PreviewRow } from "../page/Rows";
+import { Track } from "../page/Track";
+import { Picker } from "../picking/Picker";
+import { useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { shortUrl } from "./filter";
@@ -31,6 +36,9 @@ export type Draft = {
   readonly clientSecret: string;
   readonly ask: string;
 };
+
+const ADDRESS = "address";
+const PROGRAM = "program";
 
 type Change = (change: Partial<Draft>) => void;
 
@@ -48,6 +56,7 @@ export function McpForm({
   away,
   saveLabel,
   onSave,
+  onCancel = null,
 }: {
   readonly initialDraft: Draft;
   readonly picksKind: boolean;
@@ -62,6 +71,7 @@ export function McpForm({
   readonly away: boolean;
   readonly saveLabel: string;
   readonly onSave: (draft: Draft) => void;
+  readonly onCancel?: (() => void) | null;
 }) {
   const [draft, setDraft] = useState(initialDraft);
   const disabled = away || busy;
@@ -144,6 +154,7 @@ export function McpForm({
         label={saveLabel}
         disabled={disabled}
         onPress={save}
+        onCancel={onCancel}
       />
     </>
   );
@@ -159,6 +170,22 @@ function KindToggle({
   readonly onChange: (next: boolean) => void;
 }) {
   const styles = entrySheets[useScheme()];
+  if (useWide()) {
+    return (
+      <FormRow label={words.connectorKind} holds="control">
+        <Track
+          id="connector-kind"
+          chosen={byProgram ? PROGRAM : ADDRESS}
+          disabled={disabled}
+          onChoose={(kind) => onChange(kind === PROGRAM)}
+          options={[
+            { id: ADDRESS, label: words.connectorAddress },
+            { id: PROGRAM, label: words.connectorProgram },
+          ]}
+        />
+      </FormRow>
+    );
+  }
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{words.connectorKind}</Text>
@@ -300,8 +327,24 @@ function ClientFields({
 }
 
 function TokenPageCard({ tokenPage }: { readonly tokenPage: string | null }) {
+  const wide = useWide();
+  const styles = useSheet();
   if (tokenPage === null || !tokenPage.startsWith("https://")) {
     return null;
+  }
+  if (wide) {
+    return (
+      <Text
+        testID="connector-token-page"
+        accessibilityRole="link"
+        onPress={() => {
+          void Linking.openURL(tokenPage);
+        }}
+        style={styles.formSmallLink}
+      >
+        {shortUrl(tokenPage)}
+      </Text>
+    );
   }
   return (
     <Group>
@@ -316,21 +359,43 @@ function TokenPageCard({ tokenPage }: { readonly tokenPage: string | null }) {
   );
 }
 
-export function AskPicker({
-  ask,
-  options,
-  askLabel,
-  disabled,
-  away,
-  onChoose,
-}: {
+type Asking = {
   readonly ask: string;
   readonly options: readonly SettingsOption[];
   readonly askLabel: string;
   readonly disabled: boolean;
   readonly away: boolean;
   readonly onChoose: (ask: string) => void;
-}) {
+};
+
+export function AskPicker(asking: Asking) {
+  const wide = useWide();
+  return wide ? (
+    <FormRow label={words.connectorAsk} holds="control">
+      <Picker
+        id="connector-ask-row"
+        label={words.connectorAsk}
+        options={asking.options}
+        chosen={asking.ask}
+        blank={asking.askLabel}
+        narrow
+        disabled={asking.disabled}
+        onPick={asking.onChoose}
+      />
+    </FormRow>
+  ) : (
+    <AskRow
+      ask={asking.ask}
+      options={asking.options}
+      askLabel={asking.askLabel}
+      disabled={asking.disabled}
+      away={asking.away}
+      onChoose={asking.onChoose}
+    />
+  );
+}
+
+function AskRow({ ask, options, askLabel, disabled, away, onChoose }: Asking) {
   const [picking, setPicking] = useState(false);
   return (
     <>

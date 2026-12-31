@@ -8,18 +8,21 @@ import { useListEnd, useHeadRoom } from "../page/end";
 import { ABOUT_FACE, pageSheets } from "../page/look";
 import { Page } from "../page/Page";
 import { Group } from "../page/Rows";
+import { useWide } from "../room";
 import { palettes, placed, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { SettingRow } from "./PartPage";
-import { PC_ROW } from "./where";
+import { PC_ROW, UPDATE, VERSION } from "./where";
+import { AboutPane } from "./AboutPane";
 import { settings } from ".";
-
-const VERSION = "version";
-const UPDATE = "update";
 
 const face = moves(ABOUT_FACE);
 
 export function AboutPage() {
+  return useWide() ? <AboutPane /> : <Narrow />;
+}
+
+function Narrow() {
   const about = settings.of("about");
   const general = settings.of("general");
   const said = useSyncExternalStore(about.subscribe, about.snapshot);

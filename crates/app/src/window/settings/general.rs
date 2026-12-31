@@ -1,8 +1,6 @@
 //! The general section of the settings: the look, the language, the time zone, the browser,
 //! starting at login, and whether commands ask first.
 
-use std::path::Path;
-
 use dotori_core::clock::now_ms;
 use gpui::App;
 use gpui::ClickEvent;
@@ -35,6 +33,7 @@ use crate::routines::Routines;
 use crate::settings::COMMANDS_ASK;
 use crate::settings::Settings;
 use crate::settings::WindowSettings;
+use crate::settings::choices::browser_file;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;
@@ -454,35 +453,6 @@ pub(super) fn choice_widths(
 
 fn theme_label(name: &str) -> &'static str {
     (words().common.theme)(name)
-}
-
-pub(super) fn browser_file(typed: &str) -> String {
-    let mut text = typed.trim();
-    for quote in ['"', '\''] {
-        if let Some(inner) = text
-            .strip_prefix(quote)
-            .and_then(|rest| rest.strip_suffix(quote))
-        {
-            text = inner.trim();
-            break;
-        }
-    }
-    let path = Path::new(text);
-    let bundle = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
-    if bundle
-        && path.is_dir()
-        && let Some(stem) = path.file_stem()
-    {
-        return path
-            .join("Contents")
-            .join("MacOS")
-            .join(stem)
-            .display()
-            .to_string();
-    }
-    text.to_owned()
 }
 
 pub(super) const LOGIN_SWITCH: &str = "login-switch";

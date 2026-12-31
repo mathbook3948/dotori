@@ -16,7 +16,9 @@ import { useScheme } from "../theme";
 import { words } from "../words";
 import { shownConnectors } from "./filter";
 import { CONNECTOR_ADD, CONNECTOR_ITEM } from "./where";
+import { ConnectorsPane } from "./ConnectorsPane";
 import { connectors } from ".";
+import { useWide } from "../room";
 
 function rowSubtitle(item: ConnectorItem): string {
   if (item.kind === "mcp") {
@@ -29,6 +31,10 @@ function rowSubtitle(item: ConnectorItem): string {
 }
 
 export function ConnectorsPage() {
+  return useWide() ? <ConnectorsPane initialOpen="" /> : <Narrow />;
+}
+
+function Narrow() {
   const router = useRouter();
   const { list, icons } = useSyncExternalStore(
     connectors.subscribe,

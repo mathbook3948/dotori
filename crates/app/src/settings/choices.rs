@@ -1,6 +1,8 @@
 //! What the owner can pick for the model settings, worded once for the settings window and for a
 //! phone, so both offer the same choices.
 
+use std::path::Path;
+
 use dotori_connectors::llm::anthropic::DEFAULT_MODEL;
 use dotori_connectors::llm::anthropic::DEFAULT_SUMMARY_MODEL;
 
@@ -239,6 +241,106 @@ pub(crate) fn typed_count(typed: &str, largest: u32) -> Result<Option<u32>, ()> 
         .filter(|count| (1..=largest).contains(count))
         .map(Some)
         .ok_or(())
+}
+
+/// The time zones the owner can keep routine times in: each PC's own first, then every one by its
+/// name.
+pub(crate) fn zones() -> Vec<Choice> {
+    let follow = words().common.follow_system;
+    let follow = match jiff::tz::TimeZone::system().iana_name() {
+        Some(here) => format!("{follow} ({here})"),
+        None => follow.to_owned(),
+    };
+    let mut zones = vec![Choice::default(&follow)];
+    zones.extend(zone_names().iter().map(|name| Choice::new(name, name)));
+    zones
+}
+
+const KOREAN_ZONES: [(&str, &str); 32] = [
+    ("Asia/Seoul", "서울 한국"),
+    ("Asia/Tokyo", "도쿄 일본"),
+    ("Asia/Shanghai", "상하이 베이징 중국"),
+    ("Asia/Hong_Kong", "홍콩"),
+    ("Asia/Taipei", "타이베이 대만"),
+    ("Asia/Singapore", "싱가포르"),
+    ("Asia/Bangkok", "방콕 태국"),
+    ("Asia/Ho_Chi_Minh", "호찌민 베트남"),
+    ("Asia/Jakarta", "자카르타 인도네시아"),
+    ("Asia/Manila", "마닐라 필리핀"),
+    ("Asia/Kolkata", "콜카타 뭄바이 인도"),
+    ("Asia/Dubai", "두바이 아랍에미리트"),
+    ("Europe/London", "런던 영국"),
+    ("Europe/Paris", "파리 프랑스"),
+    ("Europe/Berlin", "베를린 독일"),
+    ("Europe/Madrid", "마드리드 스페인"),
+    ("Europe/Rome", "로마 이탈리아"),
+    ("Europe/Amsterdam", "암스테르담 네덜란드"),
+    ("Europe/Moscow", "모스크바 러시아"),
+    ("Europe/Istanbul", "이스탄불 튀르키예"),
+    ("America/New_York", "뉴욕 미국 동부"),
+    ("America/Chicago", "시카고 미국 중부"),
+    ("America/Denver", "덴버 미국 산악"),
+    ("America/Los_Angeles", "로스앤젤레스 샌프란시스코 미국 서부"),
+    ("America/Toronto", "토론토 캐나다"),
+    ("America/Vancouver", "밴쿠버 캐나다"),
+    ("America/Mexico_City", "멕시코시티 멕시코"),
+    ("America/Sao_Paulo", "상파울루 브라질"),
+    ("Australia/Sydney", "시드니 호주"),
+    ("Australia/Melbourne", "멜버른 호주"),
+    ("Pacific/Auckland", "오클랜드 뉴질랜드"),
+    ("Pacific/Honolulu", "호놀룰루 하와이"),
+];
+
+/// What Koreans call the cities of the time zone `name`, or nothing for one without such names.
+pub(crate) fn zone_cities(name: &str) -> &'static str {
+    KOREAN_ZONES
+        .iter()
+        .find(|(zone, _)| *zone == name)
+        .map_or("", |(_, cities)| cities)
+}
+
+fn zone_names() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names: Vec<String> = jiff::tz::db()
+            .available()
+            .map(|name| name.as_str().to_owned())
+            .filter(|name| name.contains('/'))
+            .collect();
+        names.sort();
+        names
+    })
+}
+
+/// The program a typed browser path names: without quotes around it, and inside the bundle when it
+/// names a macOS app.
+pub(crate) fn browser_file(typed: &str) -> String {
+    let mut text = typed.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = text
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            text = inner.trim();
+            break;
+        }
+    }
+    let path = Path::new(text);
+    let bundle = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    if bundle
+        && path.is_dir()
+        && let Some(stem) = path.file_stem()
+    {
+        return path
+            .join("Contents")
+            .join("MacOS")
+            .join(stem)
+            .display()
+            .to_string();
+    }
+    text.to_owned()
 }
 
 #[cfg(test)]

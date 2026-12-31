@@ -43,6 +43,7 @@ use super::Settings;
 use super::checked_name;
 use super::drafts::Drafts;
 use lookups::Lookups;
+use profile::profile;
 use rows::option;
 use rows::row;
 use rows::shown;
@@ -66,6 +67,7 @@ const CONNECTORS: &str = "mcp";
 #[derive(Clone)]
 pub(crate) struct Pages {
     path: PathBuf,
+    home: Home,
     vault: std::sync::Arc<Vault>,
     store: PcStore,
     script_connectors: std::sync::Arc<ScriptConnectors>,
@@ -83,6 +85,7 @@ impl Pages {
     pub(crate) fn new(home: &Home) -> Self {
         Self {
             path: home.settings(),
+            home: home.clone(),
             vault: std::sync::Arc::new(Vault::new(home)),
             store: PcStore::new(home),
             script_connectors: ScriptConnectors::of(home),
@@ -136,7 +139,9 @@ impl Pages {
             | SettingsPart::General
             | SettingsPart::Instructions
             | SettingsPart::Connectors
-            | SettingsPart::Vault => false,
+            | SettingsPart::Vault
+            | SettingsPart::Profile
+            | SettingsPart::Desk => false,
         }
     }
 
@@ -155,6 +160,8 @@ impl Pages {
     ) -> SettingsPage {
         let set = match (part, row) {
             (SettingsPart::Model, _) => self.set_model(row, value),
+            (SettingsPart::Profile, _) => self.set_profile(row, value, was),
+            (SettingsPart::Desk, _) => self.set_desk(row, value),
             (SettingsPart::Connectors, row) if row.starts_with(SCRIPT_ASKS) => {
                 self.set_script_ask(&row[SCRIPT_ASKS.len()..], value)
             }
@@ -179,6 +186,8 @@ impl Pages {
             (Ok(settings), SettingsPart::Model) => self.model_rows(settings),
             (Ok(_), SettingsPart::Vault) => self.kept(),
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
+            (Ok(settings), SettingsPart::Profile) => profile(settings),
+            (Ok(settings), SettingsPart::Desk) => self.desk_rows(settings),
             (Ok(_), SettingsPart::About) => about(self.lookups.newest.known().as_ref()),
             _ => Vec::new(),
         };
@@ -335,7 +344,9 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::General
         | SettingsPart::Instructions
         | SettingsPart::Model
-        | SettingsPart::About => String::new(),
+        | SettingsPart::About
+        | SettingsPart::Profile
+        | SettingsPart::Desk => String::new(),
     }
 }
 
@@ -343,7 +354,8 @@ fn title(part: SettingsPart) -> String {
     let said = &words().settings;
     match part {
         SettingsPart::Index => String::from(words().common.settings),
-        SettingsPart::General => String::from(said.general),
+        SettingsPart::General | SettingsPart::Desk => String::from(said.general),
+        SettingsPart::Profile => String::from(said.profile),
         SettingsPart::Instructions => String::from(said.instructions_title),
         SettingsPart::Model => String::from(said.models),
         SettingsPart::Connectors => String::from(said.group_connections),
@@ -375,7 +387,9 @@ fn page(
         SettingsPart::Model
         | SettingsPart::Connectors
         | SettingsPart::Vault
-        | SettingsPart::About => Vec::new(),
+        | SettingsPart::About
+        | SettingsPart::Profile
+        | SettingsPart::Desk => Vec::new(),
     };
     SettingsPage {
         part,
@@ -401,9 +415,24 @@ fn index() -> Vec<SettingsRow> {
     .collect()
 }
 
+fn language_row(path: &Path) -> SettingsRow {
+    row(
+        LANGUAGE,
+        words().common.language,
+        SettingsValue::Choice {
+            chosen: crate::language::saved(path).code().to_owned(),
+            options: Language::ALL
+                .into_iter()
+                .map(|language| option(language.code(), language.name()))
+                .collect(),
+            blank: String::new(),
+            longest: None,
+        },
+    )
+}
+
 fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
     let said = &words().settings;
-    let language = crate::language::saved(path);
     let pc = settings.pc.as_ref().and_then(|pc| pc.name.clone());
     vec![
         row(
@@ -415,19 +444,7 @@ fn general(settings: &Settings, path: &Path) -> Vec<SettingsRow> {
                 &AssistantSettings::name_of(None),
             ),
         ),
-        row(
-            LANGUAGE,
-            words().common.language,
-            SettingsValue::Choice {
-                chosen: language.code().to_owned(),
-                options: Language::ALL
-                    .into_iter()
-                    .map(|language| option(language.code(), language.name()))
-                    .collect(),
-                blank: String::new(),
-                longest: None,
-            },
-        ),
+        language_row(path),
         row(
             PC,
             words().pcs.this_pc_section,
@@ -506,8 +523,10 @@ fn set(
     }
 }
 
+mod desk;
 mod lookups;
 mod model;
+mod profile;
 mod rows;
 
 #[cfg(test)]

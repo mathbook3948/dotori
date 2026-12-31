@@ -25,7 +25,7 @@ export function fieldOf(value: Typed): Field {
   }
   return {
     shown: "",
-    blank: value.set ? words.secretKept : words.secretNone,
+    blank: value.set ? words.secretKept : value.blank || words.secretNone,
     longest: undefined,
   };
 }

@@ -79,6 +79,17 @@ pub(crate) const fn hex(value: u32) -> Rgba {
     }
 }
 
+/// `color` as the `#rrggbb` a page writes it, without how clear it is.
+pub(crate) fn written(color: Rgba) -> String {
+    let part = |part: f32| (part * 255.).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        part(color.r),
+        part(color.g),
+        part(color.b)
+    )
+}
+
 /// The least contrast a selection mark keeps against the fill it is drawn on.
 pub(crate) const MARK_SHOWS: f32 = 1.2;
 
