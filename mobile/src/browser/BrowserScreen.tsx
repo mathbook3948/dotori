@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Glass } from "../chat/Glass";
 import { ICON, sheets, type Sheet } from "../chat/look";
 import { tick } from "../feel";
+import { useWide } from "../room";
 import { palettes } from "../theme";
 import { words } from "../words";
 import { BrowserStage } from "./BrowserStage";
@@ -35,6 +36,7 @@ export function BrowserScreen() {
   const styles = sheets[LOOK];
   const shown = useSyncExternalStore(browser.subscribe, browser.snapshot);
   const router = useRouter();
+  const wide = useWide();
   const [trackpad, setTrackpad] = useState(false);
   const [pointer, setPointer] = useState<OnPage | null>(null);
   const pointerAt = useRef<OnPage | null>(null);
@@ -128,12 +130,12 @@ export function BrowserScreen() {
           />
         ) : null}
         {picker === null ? null : (
-          <View style={styles.browserSheet}>
+          <View style={wide ? styles.browserSheetWide : styles.browserSheet}>
             <PickerSheet key={picker.id} picker={picker} styles={styles} />
           </View>
         )}
         {login === null ? null : (
-          <View style={styles.browserSheet}>
+          <View style={wide ? styles.browserSheetWide : styles.browserSheet}>
             <SiteLogin key={login.id} login={login} styles={styles} />
           </View>
         )}

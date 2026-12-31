@@ -74,8 +74,8 @@ fn the_card_holds_everything_it_shows(cx: &mut TestAppContext) {
     let (_view, cx) = cx.add_window_view(|_, cx| {
         host(
             String::from(
-                "유노의 사내포털은 https://works.sailingstone.io (Sailingworks)이고 Microsoft \
-                 로그인(yhjung@sailingstone.io)을 쓰고, 회의실 예약은 /meeting-room에서 확인한다.",
+                "민수의 사내포털은 https://portal.example.com (Exampleworks)이고 Microsoft \
+                 로그인(minsu@example.com)을 쓰고, 회의실 예약은 /meeting-room에서 확인한다.",
             ),
             cx,
         )

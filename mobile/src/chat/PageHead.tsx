@@ -1,12 +1,19 @@
-import { useRouter } from "expo-router";
+import { useRoute, useRouter } from "expo-router";
+import { useNavigationState } from "expo-router/react-navigation";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tick } from "../feel";
 import { HEAD_FADE, pageSheets } from "../page/look";
+import { useWide } from "../room";
 import { placed, useScheme } from "../theme";
 import { GlassButton } from "./GlassButton";
 import { words } from "../words";
+
+function useOverChat(): boolean {
+  const { key } = useRoute();
+  return useNavigationState(({ routes }) => routes[1]?.key === key);
+}
 
 export function PageHead({
   title,
@@ -18,6 +25,8 @@ export function PageHead({
   const scheme = useScheme();
   const styles = pageSheets[scheme];
   const router = useRouter();
+  const wide = useWide();
+  const leaves = useOverChat() && wide;
   const { top } = useSafeAreaInsets();
 
   function back() {
@@ -44,8 +53,8 @@ export function PageHead({
       </Text>
       <GlassButton
         testID="back"
-        label={words.back}
-        icon="chevron-back"
+        label={leaves ? words.close : words.back}
+        icon={leaves ? "close" : "chevron-back"}
         scheme={scheme}
         onPress={back}
       />

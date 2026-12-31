@@ -1,0 +1,15 @@
+[package]
+name = "dotori-starts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The one lock of a process that keeps programs from starting while a program file is written"
+rust-version.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true

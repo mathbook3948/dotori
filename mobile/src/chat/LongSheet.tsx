@@ -23,7 +23,7 @@ export function LongSheet({
   const id = useId();
   const { title, text, code } = unfolded;
   return (
-    <Sheet id={id} testID="long-sheet" onClose={chat.fold}>
+    <Sheet id={id} testID="long-sheet" roomy onClose={chat.fold}>
       <SheetHead id={id}>
         <View style={styles.longHead}>
           <Text style={styles.longTitle}>{keptTogether(title)}</Text>

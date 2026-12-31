@@ -17,6 +17,8 @@ mod programs;
 mod stall;
 mod visitor;
 
+pub use dotori_starts::spawn;
+pub use dotori_starts::writing;
 pub use group::Group;
 pub use group::spawn_grouped;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -341,32 +343,6 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     command
 }
 
-static STARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-fn starts_shared() -> std::sync::RwLockReadGuard<'static, ()> {
-    STARTS
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[cfg(windows)]
-fn starts_alone() -> std::sync::RwLockWriteGuard<'static, ()> {
-    STARTS
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Starts `command`, made with [`command`], and returns once the program runs. No program starts
-/// while [`writing`] runs.
-pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
-    let _start = starts_shared();
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one place that starts a program, so no program starts while writing runs"
-    )]
-    command.spawn()
-}
-
 /// Whether this Linux lets only the programs its AppArmor profiles name set up a user namespace,
 /// as Ubuntu does since 23.10. Browsers and bubblewrap protect the PC with one.
 #[must_use]
@@ -427,27 +403,12 @@ pub fn output(command: &mut std::process::Command) -> std::io::Result<std::proce
 pub fn spawn_async(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<tokio::process::Child> {
-    let _start = starts_shared();
+    let _start = dotori_starts::shared();
     #[expect(
         clippy::disallowed_methods,
         reason = "the one place that starts a program, so no program starts while writing runs"
     )]
     command.spawn()
-}
-
-/// Runs `write`, which opens a file, writes it, and closes it, while no program starts. Use it
-/// for a file a program may run right after, and leave slow work such as syncing the file to
-/// disk outside it. On Unix a program that starts while the file is open for writing keeps it
-/// open in the child until that child runs, and running the file meanwhile fails with "Text
-/// file busy". Windows gives a child only the handles marked for it, so there nothing waits.
-/// `write` must not start a program itself, since that would wait for this forever.
-pub fn writing<T>(write: impl FnOnce() -> T) -> T {
-    let _written = cfg!(unix).then(|| {
-        STARTS
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    });
-    write()
 }
 
 /// Syncs the file at `path`, closed by [`writing`], to disk without holding it open for writing

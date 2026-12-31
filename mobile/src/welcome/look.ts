@@ -46,6 +46,28 @@ function sheet(scheme: Scheme) {
     gap: spacing.sm,
     borderRadius: rounded.field,
   } as const;
+  const talk = {
+    ...rim,
+    marginTop: spacing.group,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
+    gap: spacing.md,
+    borderRadius: rounded.group,
+    backgroundColor: palette.surface,
+    boxShadow: soft(scheme, 1),
+  } as const;
+  const start = { ...main, backgroundColor: palette.text } as const;
+  const foot = {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+  } as const;
+  const form = {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: size.form + spacing.xl * 2,
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     page: { flex: 1 },
@@ -62,16 +84,26 @@ function sheet(scheme: Scheme) {
     },
     what: { marginTop: spacing.sm },
     whatText: { color: palette.muted, ...typography.title, fontWeight: "400" },
-    talk: {
-      ...rim,
-      marginTop: spacing.group,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.xl,
-      gap: spacing.md,
-      borderRadius: rounded.group,
-      backgroundColor: palette.surface,
-      boxShadow: soft(scheme, 1),
+    talk,
+    talkBeside: {
+      ...talk,
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 0,
+      maxWidth: size.walk,
+      marginTop: 0,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.group,
     },
+    beside: {
+      flexGrow: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.group,
+      padding: spacing.group,
+    },
+    greetedBeside: { width: size["greet-text"] - spacing.turn * 2 },
     asked: { alignItems: "flex-end" },
     ask: {
       maxWidth: "80%",
@@ -118,13 +150,10 @@ function sheet(scheme: Scheme) {
       borderRadius: rounded.full,
       backgroundColor: palette.muted,
     },
-    foot: {
-      paddingHorizontal: spacing.xl,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.lg,
-      gap: spacing.md,
-    },
-    start: { ...main, backgroundColor: palette.text },
+    foot,
+    footBeside: { marginTop: spacing.turn },
+    start,
+    startBeside: { ...start, width: size.sidebar },
     startText: { color: palette.canvas, ...typography.title },
     faceSlot: { width: FACE, height: FACE },
     carried: {
@@ -138,6 +167,9 @@ function sheet(scheme: Scheme) {
       justifyContent: "center",
       paddingHorizontal: spacing.xl,
     },
+    pageWide: { flex: 1, justifyContent: "center" },
+    joinPageWide: { ...form, paddingHorizontal: spacing.xl },
+    footWide: { ...foot, ...form, paddingTop: spacing.group },
     title: {
       marginTop: spacing.xl,
       color: palette.text,

@@ -12,7 +12,7 @@ categories.workspace = true
 publish = false
 
 [target.'cfg(unix)'.dependencies]
-dotori-native = { path = "../native" }
+dotori-starts = { path = "../starts" }
 
 [lints]
 workspace = true

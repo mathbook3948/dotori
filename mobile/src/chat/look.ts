@@ -109,6 +109,25 @@ function sheet(scheme: Scheme) {
     textAlign: "right",
     fontVariant: ["tabular-nums"],
   } as const;
+  const column = {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: size.column,
+  } as const;
+  const lines = {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  } as const;
+  const composerArea = {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+  } as const;
+  const topicModalButtons = {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     ask: { ...card, backgroundColor: palette.surface },
@@ -444,7 +463,8 @@ function sheet(scheme: Scheme) {
       justifyContent: "flex-end",
     },
     arriving: { opacity: 0 },
-    lines: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+    lines,
+    linesWide: { ...lines, ...column },
     ownerRow: {
       flexDirection: "row",
       justifyContent: "flex-end",
@@ -998,6 +1018,13 @@ function sheet(scheme: Scheme) {
       left: spacing.md,
       maxHeight: "70%",
     },
+    browserSheetWide: {
+      position: "absolute",
+      bottom: spacing.group,
+      alignSelf: "center",
+      width: size.form,
+      maxHeight: "70%",
+    },
     pickerCard: {
       ...card,
       backgroundColor: palette.surface,
@@ -1090,6 +1117,11 @@ function sheet(scheme: Scheme) {
     },
     placeText: { color: palette.text, ...typography.title, fontWeight: 500 },
     placesFoot: { paddingBottom: spacing.sm },
+    findWide: {
+      flex: 1,
+      flexDirection: "column-reverse",
+      paddingTop: spacing.sm,
+    },
     findBar: {
       flexDirection: "row",
       alignItems: "center",
@@ -1215,10 +1247,11 @@ function sheet(scheme: Scheme) {
     },
     toLatestPress: { flex: 1, alignItems: "center", justifyContent: "center" },
     composerFloat: { position: "absolute", left: 0, right: 0, bottom: 0 },
-    composerArea: {
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.xs,
-      paddingBottom: spacing.sm,
+    composerArea,
+    composerAreaWide: {
+      ...composerArea,
+      ...column,
+      paddingBottom: spacing.xl,
     },
     composer: {
       borderRadius: COMPOSER_RADIUS,
@@ -1591,11 +1624,8 @@ function sheet(scheme: Scheme) {
       color: palette.danger,
       ...typography.caption,
     },
-    topicModalButtons: {
-      flexDirection: "row",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.xl,
-    },
+    topicModalButtons,
+    topicModalButtonsWide: { ...topicModalButtons, paddingBottom: spacing.lg },
     topicModalCancel: {
       flex: 1,
       minHeight: BUTTON,

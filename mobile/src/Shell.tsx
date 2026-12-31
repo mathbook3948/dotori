@@ -8,6 +8,7 @@ import { connectors } from "./connectors";
 import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
+import { useWide } from "./room";
 import { vault } from "./vault";
 
 const browserHeld = {
@@ -39,17 +40,28 @@ const chatSeen = {
   blur: () => notices.onChat(false),
 };
 
+const ALONE = { headerShown: false, presentation: "card" } as const;
+
+const OVER = { headerShown: false, presentation: "transparentModal" } as const;
+
 export function Shell() {
+  const wide = useWide();
   useSyncExternalStore(notices.subscribe, notices.snapshot);
   useSyncExternalStore(persona.subscribe, persona.snapshot);
   const voice = useSyncExternalStore(speech.subscribe, speech.snapshot);
   return (
     <GestureHandlerRootView key={voice.id} style={styles.root}>
       <KeyboardProvider>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={wide ? OVER : ALONE}>
           <Stack.Screen name="index" listeners={chatSeen} />
           <Stack.Screen name="fact" dangerouslySingular={eachFact} />
-          <Stack.Screen name="browser" listeners={browserHeld} />
+          <Stack.Screen
+            name="browser"
+            options={ALONE}
+            listeners={browserHeld}
+          />
+          <Stack.Screen name="connect" options={ALONE} />
+          <Stack.Screen name="scan" options={ALONE} />
           <Stack.Screen name="vault" listeners={vaultFocused} />
           <Stack.Screen name="vault-item" listeners={vaultItemLeft} />
           <Stack.Screen name="connectors" listeners={connectorsFocused} />

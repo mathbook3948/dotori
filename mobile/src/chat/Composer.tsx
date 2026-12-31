@@ -1,14 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
-import { Image, Pressable, Text, TextInput, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  type TextInputKeyPressEvent,
+} from "react-native";
 import { camera, files, photos } from "../attach/pick";
 import { seenWaiting } from "./pictures";
 import type { Line } from "../link/link";
+import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
 import { words } from "../words";
 import { ICON, INPUT_ROWS, type Sheet } from "./look";
 import { AttachMenu } from "./AttachMenu";
+import { sends } from "./enter";
 import { Glass } from "./Glass";
 import { keptTogether } from "./keep";
 import { quoteOf } from "./quote";
@@ -36,6 +45,7 @@ export function Composer({
 }) {
   const [draft, setDraft] = useState("");
   const [written, setWritten] = useState({ id: 0, focused: false });
+  const wide = useWide();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
@@ -54,8 +64,20 @@ export function Composer({
     }
   }
 
+  function pressed(event: TextInputKeyPressEvent) {
+    if (sends(event)) {
+      event.preventDefault();
+      if (!off) {
+        send();
+      }
+    }
+  }
+
   return (
-    <View testID="composer-area" style={styles.composerArea}>
+    <View
+      testID="composer-area"
+      style={wide ? styles.composerAreaWide : styles.composerArea}
+    >
       <Glass
         styles={styles}
         scheme={scheme}
@@ -65,37 +87,10 @@ export function Composer({
       >
         <View style={[styles.composerInside, ready ? null : styles.waiting]}>
           {replying === null ? null : (
-            <View testID="replying" style={styles.replying}>
-              <View style={styles.replyingSaid}>
-                <QuoteText
-                  quote={quoteOf(replying)}
-                  styles={styles}
-                  scheme={scheme}
-                />
-              </View>
-              <Pressable
-                testID="reply-off"
-                accessibilityRole="button"
-                accessibilityLabel={words.replyOff}
-                onPress={chat.stopReplying}
-                style={styles.iconButton}
-              >
-                <Ionicons name="close" size={ICON} color={palette.muted} />
-              </Pressable>
-            </View>
+            <Replying to={replying} styles={styles} scheme={scheme} />
           )}
           {drafts.length === 0 ? null : (
-            <View testID="drafts" style={styles.drafts}>
-              {drafts.map((picked) => (
-                <DraftChip
-                  key={picked.id}
-                  picked={picked}
-                  styles={styles}
-                  scheme={scheme}
-                  onLook={() => chat.look(seenWaiting(drafts), picked.id)}
-                />
-              ))}
-            </View>
+            <Drafts drafts={drafts} styles={styles} scheme={scheme} />
           )}
           {tooLarge ? (
             <Text testID="too-large" style={styles.composerNote}>
@@ -120,29 +115,98 @@ export function Composer({
               style={styles.input}
               value={draft}
               onChangeText={setDraft}
+              onKeyPress={pressed}
               placeholder={words.message}
               placeholderTextColor={palette.muted}
               multiline
               rows={INPUT_ROWS}
             />
-            <Pressable
-              testID="send"
-              accessibilityRole="button"
-              accessibilityLabel={words.send}
-              accessibilityState={{ disabled: off }}
-              disabled={off}
-              onPress={send}
-              style={off ? styles.sendOff : styles.send}
-            >
-              <Ionicons
-                name="arrow-up"
-                size={ICON}
-                color={off ? palette.muted : palette.canvas}
-              />
-            </Pressable>
+            <Send off={off} styles={styles} scheme={scheme} onPress={send} />
           </View>
         </View>
       </Glass>
+    </View>
+  );
+}
+
+function Replying({
+  to,
+  styles,
+  scheme,
+}: {
+  readonly to: Line;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  return (
+    <View testID="replying" style={styles.replying}>
+      <View style={styles.replyingSaid}>
+        <QuoteText quote={quoteOf(to)} styles={styles} scheme={scheme} />
+      </View>
+      <Pressable
+        testID="reply-off"
+        accessibilityRole="button"
+        accessibilityLabel={words.replyOff}
+        onPress={chat.stopReplying}
+        style={styles.iconButton}
+      >
+        <Ionicons name="close" size={ICON} color={palettes[scheme].muted} />
+      </Pressable>
+    </View>
+  );
+}
+
+function Send({
+  off,
+  styles,
+  scheme,
+  onPress,
+}: {
+  readonly off: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onPress: () => void;
+}) {
+  const palette = palettes[scheme];
+  return (
+    <Pressable
+      testID="send"
+      accessibilityRole="button"
+      accessibilityLabel={words.send}
+      accessibilityState={{ disabled: off }}
+      disabled={off}
+      onPress={onPress}
+      style={off ? styles.sendOff : styles.send}
+    >
+      <Ionicons
+        name="arrow-up"
+        size={ICON}
+        color={off ? palette.muted : palette.canvas}
+      />
+    </Pressable>
+  );
+}
+
+function Drafts({
+  drafts,
+  styles,
+  scheme,
+}: {
+  readonly drafts: readonly Draft[];
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  return (
+    <View testID="drafts" style={styles.drafts}>
+      {drafts.map((picked) => (
+        <DraftChip
+          key={picked.id}
+          picked={picked}
+          styles={styles}
+          scheme={scheme}
+          onLook={() => chat.look(seenWaiting(drafts), picked.id)}
+        />
+      ))}
     </View>
   );
 }

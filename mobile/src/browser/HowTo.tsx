@@ -14,7 +14,7 @@ export function HowTo({ onClose }: { readonly onClose: () => void }) {
   const palette = palettes[scheme];
   const id = useId();
   return (
-    <Sheet id={id} testID="browser-how-to-sheet" onClose={onClose}>
+    <Sheet id={id} testID="browser-how-to-sheet" roomy onClose={onClose}>
       <SheetHead id={id}>
         <View style={styles.browserHowToHead}>
           <Text accessibilityRole="header" style={styles.browserHowToTitle}>
