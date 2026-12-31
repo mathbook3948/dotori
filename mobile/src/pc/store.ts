@@ -31,6 +31,8 @@ export const RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 const HEAD_START_MS = 800;
 
+const WELCOMES = 2;
+
 type Dialed =
   | (Extract<Opened, { readonly kind: "opened" }> & { readonly key: string })
   | (Extract<Opened, { readonly kind: "failed" }> & {
@@ -279,20 +281,38 @@ export function connectionStore(
     await connect();
   }
 
-  async function welcomed(): Promise<boolean> {
+  async function welcomed(again = 0): Promise<boolean> {
     const free = () => running && state.pc === null && !state.joining;
-    const code = free() ? await pairing.welcomed?.() : null;
-    if (typeof code !== "string" || !free()) {
+    const said = free() ? await askedIn() : null;
+    if (said === null || !free()) {
       return false;
     }
-    change({ ...state, joining: true });
-    const joined = await pairing.join(code);
-    if (joined.kind === "failed") {
+    if (said !== "busy") {
+      change({ ...state, joining: true });
+      const joined = await pairing.join(said.code);
+      if (joined.kind === "joined") {
+        await meet(joined.pc);
+        return true;
+      }
       change({ ...state, joining: false });
+    }
+    const pause = again < WELCOMES ? retries[again] : undefined;
+    if (pause === undefined) {
       return false;
     }
-    await meet(joined.pc);
-    return true;
+    await new Promise<void>((then) => {
+      setTimeout(then, pause);
+    });
+    return await welcomed(again + 1);
+  }
+
+  async function askedIn(): Promise<{ readonly code: string } | "busy" | null> {
+    try {
+      const code = await pairing.welcomed?.();
+      return typeof code === "string" ? { code } : null;
+    } catch {
+      return "busy";
+    }
   }
 
   async function start() {

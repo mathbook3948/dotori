@@ -295,6 +295,44 @@ async fn one_address_holds_only_so_many_connections_of_browsers() {
     .expect("refused while full, and let in once there is room");
 }
 
+async fn kept_open(pc: &Pc) -> TcpStream {
+    let mut stream = TcpStream::connect(pc.at).await.expect("connected");
+    stream
+        .write_all(b"HEAD / HTTP/1.1\r\nHost: pc\r\n\r\n")
+        .await
+        .expect("sent");
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        let read = stream.read_buf(&mut answer).await.expect("answered");
+        assert_ne!(read, 0, "still open");
+    }
+    stream
+}
+
+#[tokio::test]
+async fn connections_a_browser_is_done_with_make_room_for_the_ones_that_arrive() {
+    let pc = Pc::start(true, true).await;
+    let mut kept = Vec::new();
+    for _ in 0..BROWSING_FROM_ONE {
+        kept.push(kept_open(&pc).await);
+    }
+    assert!(pc.socket(None).await.is_some(), "the line gets a place");
+    let _another = kept_open(&pc).await;
+    for stream in kept.iter_mut().take(2) {
+        assert_eq!(stream.read_u8().await.ok(), None, "the oldest left");
+    }
+}
+
+#[tokio::test]
+async fn pages_the_owner_opened_together_all_join() {
+    let pc = Pc::start(true, true).await;
+    pc.hub.know_owner_by(|_| true);
+    let own = Start::Join(pc.own_code().await.expect("a link").secret);
+    let joined =
+        futures_util::future::join_all((0..3).map(|_| joined_at(&pc, OWN_LINE, own))).await;
+    assert!(joined.iter().all(Option::is_some));
+}
+
 #[test]
 fn a_doorway_counts_all_addresses_together_and_each_alone() {
     let doorway = Doorway::new(3, 2);

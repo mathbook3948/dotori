@@ -52,6 +52,7 @@ use dialing::Doorway;
 use dialing::GREETING;
 use dialing::GREETING_FROM_ONE;
 use dialing::Redial;
+use guests::Guests;
 pub use joining::JoinError;
 pub use joining::join;
 pub use keep::Keep;
@@ -59,6 +60,7 @@ pub use keep::KeptInMemory;
 pub use serving::Visit;
 
 mod dialing;
+mod guests;
 mod hearing;
 mod joining;
 mod keep;
@@ -236,7 +238,7 @@ pub struct Hub {
     listening: Mutex<Option<(SocketAddr, tokio::task::AbortHandle)>>,
     door: watch::Sender<Door>,
     greeting: Doorway,
-    browsing: Doorway,
+    browsing: Guests,
     asking: Doorway,
     owns: OnceLock<fn(Visit) -> bool>,
     own_invite: Mutex<Option<Invite>>,
@@ -316,7 +318,7 @@ impl Hub {
             listening: Mutex::new(None),
             door: watch::Sender::new(door),
             greeting: Doorway::new(GREETING, GREETING_FROM_ONE),
-            browsing: Doorway::new(serving::BROWSING, serving::BROWSING_FROM_ONE),
+            browsing: Guests::new(serving::BROWSING, serving::BROWSING_FROM_ONE),
             asking: Doorway::new(serving::ASKING, serving::ASKING_FROM_ONE),
             owns: OnceLock::new(),
             own_invite: Mutex::new(None),

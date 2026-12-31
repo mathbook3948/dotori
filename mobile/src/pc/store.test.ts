@@ -250,6 +250,37 @@ test("a page of the owner's opens the chat without a code, and never shows it fa
   expect(refused.store.snapshot().joining).toBe(false);
 });
 
+test("a page of the owner's asks again when the PC is busy or the first try fails", async () => {
+  const made = testPairing(null);
+  let asked = 0;
+  let joins = 0;
+  const store = connectionStore(
+    {
+      ...made.pairing,
+      welcomed() {
+        asked += 1;
+        return asked === 1
+          ? Promise.reject(new Error("busy"))
+          : Promise.resolve("link");
+      },
+      join() {
+        joins += 1;
+        return Promise.resolve<Joined>(
+          joins === 1
+            ? { kind: "failed", why: "refused" }
+            : { kind: "joined", pc: PC },
+        );
+      },
+    },
+    [5, 5],
+  );
+  const phases: string[] = [];
+  store.subscribe(() => phases.push(store.snapshot().phase));
+  await until(() => store.snapshot().phase === "open");
+  expect(asked).toBe(3);
+  expect(phases).not.toContain("unpaired");
+});
+
 test("a phone with no PC kept waits to be paired", async () => {
   const store = connectionStore(testPairing(null).pairing, SHORT);
   store.subscribe(() => {});

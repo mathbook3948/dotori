@@ -50,6 +50,7 @@ use crate::peer::now;
 
 use super::Hub;
 use super::dialing::Caller;
+use super::dialing::Turn;
 
 pub(super) const BROWSING: usize = 64;
 pub(super) const BROWSING_FROM_ONE: usize = 16;
@@ -86,10 +87,16 @@ const KINDS: [(&str, &str); 12] = [
 ];
 
 impl Hub {
-    pub(super) async fn serve_page(self: Arc<Self>, stream: TcpStream, from: SocketAddr) {
-        let Some(turn) = self.browsing.enter(from.ip()) else {
+    pub(super) async fn serve_page(
+        self: Arc<Self>,
+        stream: TcpStream,
+        from: SocketAddr,
+        arriving: Turn,
+    ) {
+        let Some(guest) = self.browsing.enter(from.ip()).await else {
             return;
         };
+        drop(arriving);
         let Ok(to) = stream.local_addr() else {
             return;
         };
@@ -99,18 +106,32 @@ impl Hub {
         let mut door = self.door.subscribe();
         let service = service_fn(|request| {
             let hub = Arc::clone(&self);
-            async move { Ok::<_, std::convert::Infallible>(hub.answer_browser(request, visit).await) }
+            let guest = &guest;
+            async move {
+                guest.asks();
+                let answer = hub.answer_browser(request, visit).await;
+                guest.waits();
+                Ok::<_, std::convert::Infallible>(answer)
+            }
         });
         let serving = http1::Builder::new()
             .timer(TokioTimer::new())
             .header_read_timeout(HEADERS_WAIT)
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades();
+        let mut serving = std::pin::pin!(serving);
+        let staying = async {
+            tokio::select! {
+                _ = serving.as_mut() => return,
+                () = guest.asked_to_leave() => {}
+            }
+            serving.as_mut().graceful_shutdown();
+            let _ = serving.await;
+        };
         tokio::select! {
-            _ = time::timeout(LONGEST_VISIT, serving) => {}
+            _ = time::timeout(LONGEST_VISIT, staying) => {}
             _ = door.wait_for(|door| door.page.is_none()) => {}
         }
-        drop(turn);
     }
 
     async fn answer_browser(

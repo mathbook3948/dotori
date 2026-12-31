@@ -218,14 +218,14 @@ impl Hub {
             tokio::spawn(async move {
                 let mut first = [0u8];
                 let peeked = time::timeout(FIRST_BYTE_WAIT, stream.peek(&mut first)).await;
-                drop(turn);
                 match peeked {
                     Ok(Ok(1)) if wire::opens_a_line(first[0]) => {
+                        drop(turn);
                         if door.lines {
                             hub.greet_a_line(stream, from);
                         }
                     }
-                    Ok(Ok(1)) => hub.serve_page(stream, visitor).await,
+                    Ok(Ok(1)) => hub.serve_page(stream, visitor, turn).await,
                     _ => {}
                 }
             });
@@ -249,7 +249,13 @@ impl Hub {
             Start::Link if book.removed.contains(&hex(key)) => Admit::Removed,
             Start::Link => Admit::No,
             Start::Join(_) => {
-                if book.removed.contains(&hex(key)) || self.joining.swap(true, Ordering::SeqCst) {
+                if book.removed.contains(&hex(key)) {
+                    return Admit::No;
+                }
+                if from == Caller::OwnPage {
+                    return Admit::Yes;
+                }
+                if self.joining.swap(true, Ordering::SeqCst) {
                     return Admit::No;
                 }
                 took.store(true, Ordering::SeqCst);
