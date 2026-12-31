@@ -10,6 +10,7 @@
 - dotori keeps more of what is ahead at your work, such as meetings, deadlines and releases. Tidying often took them for passing details and ended them. A changed date or place replaces the old one even when it is only about work. What you change late in a long conversation also replaces what dotori knew.
 - dotori remembers a habit or limit of yours also when you say it as a request, such as not reading work messages after 11 at night.
 - A change you tell dotori in few words, such as "it moved to Friday", replaces what it remembered also when you say it a while after the talk about it. What you did not change, such as the place when only the day moved, stays remembered. What you say in one channel no longer changes what dotori remembers from another.
+- dotori keeps track of what a conversation is about when it looks for facts to attach. Once you named a project, "merge it the usual way" brings up the rules of that project and not those of another one.
 - When you ask about the weather, a place nearby or the way somewhere without saying where you are, dotori more often remembers on its own where you live.
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.

@@ -26,6 +26,7 @@ use dotori_core::message::Message;
 use dotori_core::record::Record;
 use dotori_core::record::RecordStore;
 use dotori_memory::FoundFact;
+use dotori_memory::Line;
 use dotori_memory::Memory;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -43,16 +44,19 @@ const FACTS: u64 = 5;
 const EARLIER: usize = 4;
 const EARLIER_LENGTH: usize = 100;
 const MESSAGE_LENGTH: usize = 300;
+const TALK: usize = 24;
 const HEADER: &str =
     "Related memory (not the owner's words; a fact with no subject is about the owner):";
 
 /// What facts are looked up with for one message: `said` is the message, and `text` is the few
-/// turns before it and the message, heard at `heard_ms`.
+/// turns before it and the message, heard at `heard_ms`. `talk` is the last lines up to the
+/// message, with what was attached to each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Search {
     pub(crate) text: String,
     pub(crate) said: String,
     pub(crate) heard_ms: i64,
+    pub(crate) talk: Vec<Line>,
 }
 
 /// Finds the facts for a search.
@@ -69,7 +73,13 @@ pub(crate) fn nearest(memory: Arc<Memory>) -> Find {
         let memory = Arc::clone(&memory);
         Box::pin(async move {
             memory
-                .nearest_facts(search.text, search.said, search.heard_ms, FACTS)
+                .nearest_facts(
+                    search.text,
+                    search.said,
+                    search.heard_ms,
+                    search.talk,
+                    FACTS,
+                )
                 .await
         })
     })
@@ -270,7 +280,7 @@ impl Recall {
         let mut topics = self.kept();
         let kept = topics.entry(topic.clone()).or_default();
         for (index, message) in unseen {
-            let find = (self.find)(query(conversation, *index));
+            let find = (self.find)(query(conversation, *index, kept));
             let ready = Arc::clone(&ready);
             let (tell, looking) = watch::channel(None);
             tokio::spawn(async move {
@@ -392,7 +402,7 @@ fn spoken(entry: &Entry) -> Vec<&str> {
     }
 }
 
-fn query(conversation: &[Entry], index: usize) -> Search {
+fn query(conversation: &[Entry], index: usize, kept: &Kept) -> Search {
     let earlier = conversation[..index]
         .iter()
         .rev()
@@ -408,7 +418,27 @@ fn query(conversation: &[Entry], index: usize) -> Search {
         heard_ms: heard(&conversation[index])
             .and_then(|message| message.at)
             .map_or(i64::MAX, ms),
+        talk: talk(&conversation[..=index], kept),
     }
+}
+
+fn talk(conversation: &[Entry], kept: &Kept) -> Vec<Line> {
+    let mut lines: Vec<Line> = conversation
+        .iter()
+        .rev()
+        .flat_map(|entry| {
+            let facts = heard(entry)
+                .and_then(|message| kept.get(&MessageRef::of(message)))
+                .map_or(&[][..], Got::facts);
+            spoken(entry).into_iter().rev().map(|text| Line {
+                said: clip(text, MESSAGE_LENGTH),
+                facts: facts.to_vec(),
+            })
+        })
+        .take(TALK)
+        .collect();
+    lines.reverse();
+    lines
 }
 
 /// `said` after the few lines before it, taken from `earlier`, which starts at the last one. A

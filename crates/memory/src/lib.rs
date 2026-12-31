@@ -26,6 +26,7 @@ mod redo;
 mod relink;
 mod replication;
 mod restyle;
+mod talk;
 mod vectors;
 
 use std::collections::HashMap;
@@ -96,6 +97,7 @@ pub use replication::Mark;
 pub use replication::lsn_of;
 pub use restyle::OldFact;
 pub use restyle::Reworded;
+pub use talk::Line;
 
 const BATCH: i64 = 200;
 const FORGET_BATCH: usize = 200;

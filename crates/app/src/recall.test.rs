@@ -214,6 +214,20 @@ async fn the_search_text_is_the_last_few_turns_and_the_message() {
             text: String::from("둘째 말\n둘째 답\n셋째 말\n셋째 답\n새 말"),
             said: String::from("새 말"),
             heard_ms: 1500,
+            talk: [
+                "가장 오래된 말",
+                "첫 답",
+                "둘째 말",
+                "둘째 답",
+                "셋째 말",
+                "셋째 답",
+                "새 말",
+            ]
+            .map(|said| Line {
+                said: said.to_owned(),
+                facts: Vec::new(),
+            })
+            .to_vec(),
         }]
     );
 }
@@ -238,6 +252,12 @@ async fn what_a_message_got_stays_the_same_in_later_requests() {
         .await;
 
     assert_eq!(asked.queries().len(), 2, "each message is looked up once");
+    assert_eq!(asked.searches()[1].talk[0].facts, ["f1"]);
+    assert!(
+        asked.searches()[1].talk[1..]
+            .iter()
+            .all(|line| line.facts.is_empty())
+    );
     assert_eq!(again[0], attached[0]);
     assert_eq!(again.len(), 2);
     assert_eq!(again[1].message, reference("m2"));

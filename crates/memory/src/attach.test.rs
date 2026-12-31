@@ -218,8 +218,11 @@ async fn score(language: &str, near: Option<Near>, cued: bool) -> Score {
         let attached: Vec<String> = memory
             .near_facts(
                 &mut memory.lock(),
-                &case.said,
-                i64::MAX,
+                &facts::Message {
+                    said: &case.said,
+                    heard_ms: i64::MAX,
+                    talk: &[],
+                },
                 &meanings,
                 ATTACHED,
                 near,
