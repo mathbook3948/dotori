@@ -32,7 +32,6 @@ use dotori_connectors::record::sqlite::Past;
 use dotori_core::BoxFuture;
 use dotori_core::message::Attachment;
 use dotori_core::message::Missed;
-use dotori_core::sub_session::ResultFile;
 use dotori_core::sub_session::ResultFiles;
 use dotori_document::received;
 use dotori_document::received::Partial;
@@ -64,7 +63,7 @@ const AGAIN_AFTER: [Duration; 3] = [
     Duration::from_secs(3),
 ];
 const SET: usize = 16;
-const UNASKED_MOST: u64 = 32 << 20;
+pub(crate) const UNASKED_MOST: u64 = 32 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -239,23 +238,48 @@ impl FileRelay {
         received::path(&self.places.work, run, name).is_none_or(|kept| kept.is_file())
     }
 
-    /// Brings the file `file` that the sub-session run `run` left from whichever linked PC has it.
+    /// Brings the file `name` that the sub-session run `run` left from whichever linked PC has it.
+    /// One larger than `most` stays there.
     pub(crate) async fn seek_result(
         self: &Arc<Self>,
         run: &str,
-        file: &ResultFile,
+        name: &str,
+        most: Option<u64>,
     ) -> Option<PathBuf> {
         let linked = self.linked.get()?.hub.linked();
         let wanted = Wanted::Result {
             run: run.to_owned(),
-            name: file.name.clone(),
+            name: name.to_owned(),
         };
         let pcs = linked.into_iter().map(|(pc, _)| pc).collect();
         let pc = self.who_has(pcs, &wanted).await.ok()?;
-        self.bring(&pc, &wanted, run, &file.name, Some(UNASKED_MOST))
+        self.bring(&pc, &wanted, run, name, most)
             .await
             .ok()
             .flatten()
+    }
+
+    /// Brings the sub-session file whose place on this PC is `path` when it is not here, as after
+    /// the main session moved here from the PC that got it.
+    pub(crate) async fn fill_in(self: &Arc<Self>, path: &str) {
+        let path = Path::new(path);
+        if let Some((run, name)) = received::parts(&self.places.work, path)
+            && !path.is_file()
+        {
+            self.seek_result(&run, &name, None).await;
+        }
+    }
+
+    /// The files kept here that have the name of the file at `path`, but not that one itself.
+    pub(crate) fn of_that_name(&self, path: &str) -> Vec<PathBuf> {
+        let mut found = received::called(&self.places.work, &received::safe_name(name_in(path)));
+        found.retain(|kept| kept != Path::new(path));
+        found
+    }
+
+    /// The name this PC's own records carry.
+    pub(crate) fn device(&self) -> &str {
+        &self.places.device
     }
 
     /// Brings the files a sub-session run left on the PC `pc` here, and names each that did not

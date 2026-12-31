@@ -148,6 +148,20 @@ impl Past {
         Ok(None)
     }
 
+    /// The PC that wrote down the record `id`, as its records name it.
+    pub fn device(&self, id: &str) -> Result<Option<String>, RecordError> {
+        for year in self.years.iter().rev() {
+            let device = year
+                .prepare_cached("SELECT device FROM records WHERE id = ?1")
+                .and_then(|mut query| query.query_row([id], |row| row.get(0)).optional())
+                .map_err(fail)?;
+            if device.is_some() {
+                return Ok(device);
+            }
+        }
+        Ok(None)
+    }
+
     /// The last `count` records before `id` that say something, oldest first.
     pub fn before(&self, id: &str, count: usize) -> Result<Stretch, RecordError> {
         let mut found = Vec::new();

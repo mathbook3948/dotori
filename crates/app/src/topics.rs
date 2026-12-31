@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use dotori_connectors::attachment::Named;
+use dotori_connectors::attachment::result_file;
 use dotori_connectors::channel::ANSWERED;
 use dotori_connectors::channel::TOPIC as TOPIC_CHANNEL;
 use dotori_connectors::channel::app::APP;
@@ -21,6 +22,7 @@ use dotori_connectors::record::sqlite::Numbered;
 use dotori_connectors::record::sqlite::Past;
 use dotori_connectors::versioned;
 use dotori_core::BoxFuture;
+use dotori_core::carried::every_file_mut;
 use dotori_core::channel::Channel;
 use dotori_core::channel::ChannelError;
 use dotori_core::channel::Inbox;
@@ -1330,6 +1332,7 @@ impl TopicTools {
                 let folder = self.record_folder.clone();
                 let routines = Arc::clone(&self.routines);
                 let query_topic = target_id.clone();
+                let pcs = Arc::clone(&self.pcs);
                 let page = tokio::task::spawn_blocking(move || {
                     let past = Past::open(&folder).map_err(|error| error.detail)?;
                     let stretch = past
@@ -1338,6 +1341,7 @@ impl TopicTools {
                     let zone = routines.zone();
                     Ok::<_, String>(topic_page(
                         &past,
+                        &pcs,
                         query_topic.as_deref(),
                         &target_name,
                         stretch.records,
@@ -1520,6 +1524,7 @@ async fn resolve_target(
 
 fn topic_page(
     past: &Past,
+    pcs: &PcTools,
     topic: Option<&str>,
     name: &str,
     rows: Vec<Numbered>,
@@ -1530,23 +1535,30 @@ fn topic_page(
     let mut spent = 0;
     let mut older = more.is_some();
     let mut app_threads = std::collections::HashMap::new();
-    'rows: for Numbered { id, record } in rows.into_iter().rev() {
-        let at_ms = record
+    'rows: for Numbered { id, mut record } in rows.into_iter().rev() {
+        let time = record
             .at
             .duration_since(UNIX_EPOCH)
             .ok()
-            .and_then(|since| i64::try_from(since.as_millis()).ok());
+            .and_then(|since| i64::try_from(since.as_millis()).ok())
+            .and_then(|at| local_time(at, zone));
+        if !every_file_mut(&mut record.entry).is_empty()
+            && let Ok(Some(device)) = past.device(&id)
+        {
+            pcs.name_places(&mut record.entry, &device);
+        }
         let items = record_messages(
             past,
             topic,
             &mut app_threads,
             &id,
             &record.entry,
-            at_ms,
-            zone,
+            pcs.result_pc(),
+            time.as_deref(),
         );
         for item in items.into_iter().rev() {
-            let cost = item["text"].as_str().map_or(0, |text| text.chars().count());
+            let files = item.get("files").map_or(0, |files| files.to_string().len());
+            let cost = files + item["text"].as_str().map_or(0, |text| text.chars().count());
             if spent + cost > PAGE_CHARS && !kept.is_empty() {
                 older = true;
                 break 'rows;
@@ -1579,8 +1591,8 @@ fn record_messages(
     app_threads: &mut std::collections::HashMap<dotori_core::conversation::ThreadRef, bool>,
     id: &str,
     entry: &Entry,
-    at_ms: Option<i64>,
-    zone: &TimeZone,
+    pc: Option<&str>,
+    time: Option<&str>,
 ) -> Vec<Value> {
     let mut out = Vec::new();
     match entry {
@@ -1590,9 +1602,10 @@ fn record_messages(
                 "role": message.sender.role.name(),
                 "text": clipped(message.content.as_str()),
             });
-            if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+            if let Some(time) = time {
                 item["time"] = json!(time);
             }
+            with_files(&mut item, message.content.attachments());
             out.push(item);
         }
         Entry::Heard { message, .. } if message.address.channel.as_str() == TOPIC => {
@@ -1602,9 +1615,10 @@ fn record_messages(
                 "from": sender_label(&message.sender.name).unwrap_or(message.sender.name.as_str()),
                 "text": clipped(message.content.as_str()),
             });
-            if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+            if let Some(time) = time {
                 item["time"] = json!(time);
             }
+            with_files(&mut item, message.content.attachments());
             out.push(item);
         }
         Entry::Acted { actions, .. } => {
@@ -1612,7 +1626,7 @@ fn record_messages(
                 if let Action::Say {
                     thread, content, ..
                 } = action
-                    && !content.as_str().trim().is_empty()
+                    && !(content.as_str().trim().is_empty() && content.attachments().is_empty())
                 {
                     if topic.is_none() {
                         let is_own = *app_threads.entry(*thread).or_insert_with(|| {
@@ -1633,16 +1647,54 @@ fn record_messages(
                         "role": "you",
                         "text": clipped(content.as_str()),
                     });
-                    if let Some(time) = at_ms.and_then(|at| local_time(at, zone)) {
+                    if let Some(time) = time {
                         item["time"] = json!(time);
                     }
+                    with_files(&mut item, content.attachments());
                     out.push(item);
                 }
             }
         }
+        Entry::SubSessionReturned { spec, files, .. } if !files.kept.is_empty() => {
+            let kept: Vec<Value> = files
+                .kept
+                .iter()
+                .filter_map(|file| {
+                    let path = result_file(&spec.id, &file.name)?;
+                    Some(file_item(&path.to_string_lossy(), file.size, pc))
+                })
+                .collect();
+            let mut item = json!({
+                "id": id,
+                "role": "sub_session",
+                "title": spec.title,
+                "files": kept,
+            });
+            if let Some(time) = time {
+                item["time"] = json!(time);
+            }
+            out.push(item);
+        }
         _ => {}
     }
     out
+}
+
+fn with_files(item: &mut Value, files: &[Attachment]) {
+    if !files.is_empty() {
+        item["files"] = files
+            .iter()
+            .map(|file| file_item(&file.path, file.size, file.pc.as_deref()))
+            .collect();
+    }
+}
+
+fn file_item(path: &str, size: u64, pc: Option<&str>) -> Value {
+    let mut item = json!({ "path": path, "bytes": size });
+    if let Some(pc) = pc {
+        item["pc"] = json!(pc);
+    }
+    item
 }
 
 fn clipped(text: &str) -> String {
