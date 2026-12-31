@@ -47,7 +47,7 @@ pub trait AppWindow: Channel {
     fn working(&self, _topic: Option<&str>, _busy: bool) {}
 
     /// Core calls this when the model could not answer and nothing more is under way. `origin`
-    /// is where the owner last spoke, if a card should go there too.
+    /// is where the owner asked for it, if a card should go there too.
     fn failed(
         &self,
         _topic: Option<&str>,

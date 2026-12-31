@@ -41,5 +41,8 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "SCScreenshotManager", "SCShareableContent", "SCStream"] }
 raw-window-handle = "0.6.2"
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "block2"] }
+
 [lints]
 workspace = true

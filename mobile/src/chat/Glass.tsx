@@ -66,7 +66,7 @@ export function Glass({
   }
   if (PAINTS_GLASS) {
     return (
-      <View testID={testID} style={[styles[shape], styles.painted]}>
+      <View testID={testID} style={[styles.painted, styles[shape]]}>
         {children}
       </View>
     );

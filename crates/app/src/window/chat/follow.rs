@@ -32,10 +32,10 @@ use crate::window::motion::FOLLOW;
 use crate::window::motion::Fold;
 use crate::window::motion::GLIDE;
 use crate::window::motion::now;
-use crate::window::parts::ICON_BUTTON_ICON;
 use crate::window::parts::tip;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::ICON_BUTTON_ICON;
 use crate::words::words;
 
 impl ChatView {

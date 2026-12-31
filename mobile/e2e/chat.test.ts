@@ -78,6 +78,7 @@ import {
   say,
   slide,
   swipe,
+  settledBox,
 } from "../tools/touch";
 
 let web: Web | null = null;
@@ -1544,7 +1545,7 @@ for (const scheme of ["light", "dark"] as const) {
   test(`what floats over the ${scheme} chat is painted in the theme's surface`, async () => {
     const page = await opened(scheme);
     const surface = partsOf(tokens.colors.acorn[scheme].surface);
-    for (const id of ["menu", "composer"]) {
+    for (const id of ["menu", "plate", "composer"]) {
       const { x, y, width } = await settledBox(page.getByTestId(id));
       expect(await drawnColor(page, x + width / 2, y + 4)).toEqual(surface);
     }
@@ -1849,19 +1850,6 @@ test("a past conversation says the PC is away once cut off", async () => {
   await page.goto(new URL("/past?away=1", page.url()).href);
   await page.getByTestId("page-away").waitFor();
 });
-
-async function settledBox(locator: Locator) {
-  let last = await locator.boundingBox();
-  for (let tries = 0; tries < 40; tries += 1) {
-    await locator.page().waitForTimeout(50);
-    const now = await locator.boundingBox();
-    if (now !== null && last !== null && now.x === last.x) {
-      return now;
-    }
-    last = now;
-  }
-  throw new Error("the element never came to rest");
-}
 
 const WHEEL = 400;
 

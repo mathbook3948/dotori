@@ -327,3 +327,36 @@ fn a_helper_is_named_as_the_program_in_its_place() {
     let shown = String::from_utf8_lossy(&shown.stdout);
     assert!(shown.contains(&named), "{shown}");
 }
+
+#[cfg(unix)]
+fn hears_signals() -> bool {
+    let mut asks = command("sh");
+    asks.args(["-c", "kill -TERM $$; echo held back"]);
+    let told = output(&mut asks).expect("sh runs");
+    told.stdout.is_empty() && !told.status.success()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_hears_signals_also_when_the_thread_that_started_it_held_them_back() {
+    assert!(hears_signals(), "started from a common thread");
+    let (first, second) = dotori_testing::holding_signals(|| (hears_signals(), hears_signals()));
+    assert!(first, "started from a thread that holds signals back");
+    assert!(second, "and the next one from the same thread");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_started_from_a_background_queue_of_macos_hears_signals() {
+    let (tell, told) = std::sync::mpsc::channel();
+    dispatch2::DispatchQueue::global_queue(dispatch2::GlobalQueueIdentifier::QualityOfService(
+        dispatch2::DispatchQoS::Default,
+    ))
+    .exec_async(move || {
+        let _ = tell.send(hears_signals());
+    });
+    let heard = told
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the queue ran it");
+    assert!(heard);
+}

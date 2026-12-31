@@ -64,7 +64,7 @@ pub(crate) enum Effect {
     Acknowledge(u64, bool),
     /// Answers which jobs have no result yet.
     TellOpenJobs(u64, Vec<SubSessionSpec>),
-    /// Tells the owner the model could not answer. `origin` is where the owner last spoke.
+    /// Tells the owner the model could not answer. `origin` is where the owner asked for it.
     Failed {
         topic: Option<String>,
         failure: Failure,

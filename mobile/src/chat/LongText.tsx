@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
+import { Icon } from "../page/Icon";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON_SMALL, type Sheet as Look } from "./look";
@@ -35,9 +35,10 @@ export function LongText({
         style={styles.longOpen}
       >
         <Text style={styles.askNote}>{words.showWhole}</Text>
-        <Ionicons
+        <Icon
           name="chevron-forward"
           size={ICON_SMALL}
+          wideSize={ICON_SMALL}
           color={palettes[scheme].muted}
         />
       </Pressable>

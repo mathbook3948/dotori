@@ -2,12 +2,7 @@
 //! store alone opens none of them. A store whose key is gone, or that a key here does not open,
 //! starts over: its sealed values are dropped and made again, as on a new PC.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Mutex;
-
 use dotori_connectors::versioned::immediate;
-use dotori_core::lock::locked;
 use dotori_secret::Secret;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
@@ -29,32 +24,30 @@ const CHECK: &str = "check";
 
 const CHECK_TEXT: &str = "dotori pc";
 
-static KEYS: Mutex<BTreeMap<PathBuf, Secret<Key>>> = Mutex::new(BTreeMap::new());
-
 pub(super) fn account(id: i64) -> String {
     format!("pc {id}")
 }
 
 impl PcStore {
     pub(super) fn seal_key(&self) -> Result<Key, String> {
-        let cached = locked(&KEYS).get(&self.path).map(|key| *key.expose());
-        if let Some(key) = cached
-            && self.opens(&key)?
-        {
-            return Ok(key);
-        }
-        let key = match self.find_key()? {
-            (Found::Key(key), _) if self.opens(&key)? => key,
-            (Found::Unreadable(error), _) => return Err(error),
+        match self.find_key()? {
+            (Found::Key(key), _) if self.opens(&key)? => Ok(key),
+            (Found::Unreadable(error), _) => Err(error),
             _ => {
                 let lock = keychain::lock(&self.lock_file)?;
                 let made = self.key_locked();
                 drop(lock);
-                made?
+                made
             }
-        };
-        locked(&KEYS).insert(self.path.clone(), Secret::new(key));
-        Ok(key)
+        }
+    }
+
+    /// The key that seals this PC's secrets when the keychain keeps it, for the vault to seal its
+    /// own key with. `None` when it is in the key file, which guards less than a keychain.
+    pub(crate) fn keychain_key(&self) -> Result<Option<Key>, String> {
+        let key = self.seal_key()?;
+        let place = self.with(|connection| meta(connection, SEAL_PLACE))?;
+        Ok((place == Some(KEPT_IN_KEYCHAIN)).then_some(key))
     }
 
     fn key_locked(&self) -> Result<Key, String> {

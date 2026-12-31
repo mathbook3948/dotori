@@ -60,6 +60,7 @@ use crate::door;
 use crate::door::Door;
 use crate::door::Name;
 use crate::home::Home;
+use crate::keychain;
 use crate::live;
 use crate::live::Looked;
 use crate::owner_words::OwnerWords;
@@ -100,6 +101,14 @@ pub(crate) fn holds_job(store: &PcStore, job: &str) -> bool {
     store.job(job).ok().flatten().unwrap_or(true)
 }
 
+#[derive(Serialize, Deserialize)]
+struct Given {
+    #[serde(flatten)]
+    daemon: Door,
+    #[serde(default)]
+    keys: Vec<keychain::Handed>,
+}
+
 /// `dotori mcp`: serves the shared tools until its input closes.
 pub(crate) async fn serve(home: Home) -> Result<(), String> {
     crate::daemon::keep_to_itself();
@@ -110,8 +119,9 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
         .read_line(&mut first)
         .await
         .map_err(|error| error.to_string())?;
-    let daemon: Door = serde_json::from_str(first.trim())
+    let Given { daemon, keys } = serde_json::from_str(first.trim())
         .map_err(|error| format!("the daemon gave no channel: {error}"))?;
+    keychain::hold(keys);
     let vault = Arc::new(Vault::new(&home));
     let store = PcStore::new(&home);
     let relayed_at = live::looked(&home.settings(), &vault);
@@ -518,7 +528,11 @@ async fn launch(daemon: &Door) -> Result<Running, String> {
             .stdout(Stdio::piped()),
     )
     .map_err(|error| format!("cannot start the MCP server: {error}"))?;
-    let mut line = serde_json::to_string(daemon).map_err(|error| error.to_string())?;
+    let given = Given {
+        daemon: daemon.clone(),
+        keys: keychain::to_hand(),
+    };
+    let mut line = serde_json::to_string(&given).map_err(|error| error.to_string())?;
     line.push('\n');
     let input = child.stdin.as_mut().ok_or("the MCP server has no input")?;
     input

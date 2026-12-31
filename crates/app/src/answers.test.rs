@@ -10,6 +10,9 @@ use dotori_core::message::Content;
 use dotori_core::message::Message;
 use dotori_core::message::Place;
 use dotori_core::message::Sender;
+use dotori_core::sub_session::ResultFiles;
+use dotori_core::sub_session::SubSessionOutcome;
+use dotori_core::sub_session::SubSessionSpec;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
@@ -100,6 +103,43 @@ fn an_answer_to_a_job_asked_in_a_messenger_is_to_be_told_on_its_thread() {
             "{told:?}"
         );
     }
+}
+
+#[test]
+fn a_job_passed_on_after_a_sub_session_was_asked_where_the_sub_session_was() {
+    let spec = SubSessionSpec {
+        id: String::from("j1"),
+        ..SubSessionSpec::default()
+    };
+    let mut conversation = vec![
+        heard(4, "discord", "D1", "m1"),
+        Entry::Acted {
+            actions: vec![Action::Delegate(spec.clone())],
+            answered: 1,
+            trace: None,
+            more: false,
+        },
+        heard(0, "app", "main", "m2"),
+        Entry::Acted {
+            actions: Vec::new(),
+            answered: 3,
+            trace: None,
+            more: false,
+        },
+        Entry::SubSessionReturned {
+            spec,
+            outcome: SubSessionOutcome::Finished(String::from("found")),
+            session: None,
+            files: ResultFiles::default(),
+            ran: None,
+        },
+    ];
+    pass(&mut conversation, "trips");
+    conversation.push(heard(5, "topic", "reply:trips", "a1"));
+
+    let told = told(None, &conversation);
+
+    assert!(told[0].contains("on thread 4, in discord"), "{told:?}");
 }
 
 #[test]

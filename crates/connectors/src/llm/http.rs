@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::io;
 use std::time::Duration;
 
 use dotori_core::llm::CheckError;
@@ -49,7 +50,10 @@ pub(crate) fn client() -> Result<Client, String> {
         .map_err(|error| chain(&error))
 }
 
-/// Sends the request, retrying overload and server errors, and returns the body of a success.
+/// Sends the request and returns the body of a success. It is sent again after an overload, a
+/// server error or a lost connection, also one lost in the middle of the answer: an answer is
+/// only used once it is whole, so nothing of a cut one was shown or run. It is not sent again
+/// once [`REQUEST_TIMEOUT`] is up.
 pub(crate) async fn send(
     provider: &str,
     retry: Retry,
@@ -67,32 +71,35 @@ pub(crate) async fn send(
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<u64>().ok())
                     .map(Duration::from_secs);
-                let body = response.text().await.map_err(|error| {
-                    ModelError::other(format!("{provider} reply unreadable: {}", chain(&error)))
-                })?;
-                if status.is_success() {
-                    return Ok(body);
+                match response.text().await {
+                    Ok(body) if status.is_success() => return Ok(body),
+                    Ok(body) => {
+                        let detail = status_detail(provider, status, &body);
+                        if !passing(status) {
+                            return Err(ModelError {
+                                failure: refused(status),
+                                detail,
+                            });
+                        }
+                        (Failure::Busy, detail, retry_after)
+                    }
+                    Err(error) => (
+                        Failure::Unreachable,
+                        lost(&error, format!("{provider} reply cut off"))?,
+                        retry_after,
+                    ),
                 }
-                let detail = status_detail(provider, status, &body);
-                if !passing(status) {
-                    return Err(ModelError {
-                        failure: refused(status),
-                        detail,
-                    });
-                }
-                (Failure::Busy, detail, retry_after)
             }
             Err(error) if error.is_connect() => (
                 Failure::Unreachable,
                 format!("{provider} unreachable: {}", chain(&error)),
                 None,
             ),
-            Err(error) => {
-                return Err(ModelError {
-                    failure: Failure::Unreachable,
-                    detail: format!("{provider} request failed: {}", chain(&error)),
-                });
-            }
+            Err(error) => (
+                Failure::Unreachable,
+                lost(&error, format!("{provider} request failed"))?,
+                None,
+            ),
         };
         if attempt >= retry.attempts {
             return Err(ModelError {
@@ -104,6 +111,24 @@ pub(crate) async fn send(
         wait = (wait * 2).min(retry.max_wait);
         attempt += 1;
     }
+}
+
+fn lost(error: &reqwest::Error, what: String) -> Result<String, ModelError> {
+    let detail = format!("{what}: {}", chain(error));
+    let time_is_up = error.is_timeout() && !system_gave_up(error);
+    if error.is_builder() || time_is_up {
+        return Err(ModelError {
+            failure: Failure::Unreachable,
+            detail,
+        });
+    }
+    Ok(detail)
+}
+
+fn system_gave_up(error: &(dyn Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| (*error).source())
+        .filter_map(|error| error.downcast_ref::<io::Error>())
+        .any(|error| error.kind() == io::ErrorKind::TimedOut)
 }
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);

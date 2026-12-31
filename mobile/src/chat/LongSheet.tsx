@@ -1,6 +1,6 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useId } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
+import { Icon } from "../page/Icon";
 import { Sheet, SheetHead } from "../page/Sheet";
 import { sheet } from "../page/store";
 import { palettes, type Scheme } from "../theme";
@@ -34,7 +34,7 @@ export function LongSheet({
             onPress={() => sheet.leave(id, chat.fold)}
             style={styles.iconButton}
           >
-            <Ionicons name="close" size={ICON} color={palettes[scheme].muted} />
+            <Icon name="close" size={ICON} color={palettes[scheme].muted} />
           </Pressable>
         </View>
       </SheetHead>

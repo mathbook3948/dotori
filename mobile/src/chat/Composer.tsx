@@ -1,5 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRef, useState, type ComponentRef, type RefObject } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentRef,
+  type Ref,
+  type RefObject,
+} from "react";
 import {
   Image,
   Pressable,
@@ -8,9 +14,11 @@ import {
   View,
   type TextInputKeyPressEvent,
 } from "react-native";
+import { Icon } from "../page/Icon";
 import { camera, files, photos } from "../attach/pick";
 import { seenWaiting } from "./pictures";
 import type { Line } from "../link/link";
+import { POINTED } from "../pointer";
 import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
@@ -26,7 +34,12 @@ import { QuoteText } from "./Said";
 import { browser } from "../browser";
 import { chat } from ".";
 
+const UP = "↑";
+
+export type ComposerHandle = { readonly type: () => void };
+
 export function Composer({
+  ref,
   replying,
   drafts,
   tooLarge,
@@ -35,6 +48,7 @@ export function Composer({
   styles,
   scheme,
 }: {
+  readonly ref: Ref<ComposerHandle>;
   readonly replying: Line | null;
   readonly drafts: readonly Draft[];
   readonly tooLarge: boolean;
@@ -49,6 +63,8 @@ export function Composer({
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
+
+  useImperativeHandle(ref, () => ({ type: () => input.current?.focus() }));
 
   async function pick(from: typeof photos) {
     chat.attach(await from());
@@ -65,11 +81,12 @@ export function Composer({
   }
 
   function pressed(event: TextInputKeyPressEvent) {
-    if (sends(event)) {
-      event.preventDefault();
-      if (!off) {
-        send();
-      }
+    if (!sends(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (!off) {
+      send();
     }
   }
 
@@ -111,7 +128,7 @@ export function Composer({
               key={written.id}
               testID="composer"
               ref={input}
-              autoFocus={written.focused}
+              autoFocus={written.focused || (wide && POINTED)}
               style={styles.input}
               value={draft}
               onChangeText={setDraft}
@@ -150,7 +167,7 @@ function Replying({
         onPress={chat.stopReplying}
         style={styles.iconButton}
       >
-        <Ionicons name="close" size={ICON} color={palettes[scheme].muted} />
+        <Icon name="close" size={ICON} color={palettes[scheme].muted} />
       </Pressable>
     </View>
   );
@@ -168,6 +185,7 @@ function Send({
   readonly onPress: () => void;
 }) {
   const palette = palettes[scheme];
+  const wide = useWide();
   return (
     <Pressable
       testID="send"
@@ -178,11 +196,15 @@ function Send({
       onPress={onPress}
       style={off ? styles.sendOff : styles.send}
     >
-      <Ionicons
-        name="arrow-up"
-        size={ICON}
-        color={off ? palette.muted : palette.canvas}
-      />
+      {wide ? (
+        <Text style={off ? styles.sendTextOff : styles.sendText}>{UP}</Text>
+      ) : (
+        <Icon
+          name="arrow-up"
+          size={ICON}
+          color={off ? palette.muted : palette.canvas}
+        />
+      )}
     </Pressable>
   );
 }
@@ -234,7 +256,7 @@ function DraftChip({
           <Image source={{ uri: picked.uri }} style={styles.draftPicture} />
         </Pressable>
       ) : (
-        <Ionicons
+        <Icon
           name="document-outline"
           size={ICON}
           color={palettes[scheme].muted}
@@ -250,7 +272,7 @@ function DraftChip({
         onPress={() => chat.detach(picked.id)}
         style={styles.takeOff}
       >
-        <Ionicons name="close" size={ICON} color={palettes[scheme].muted} />
+        <Icon name="close" size={ICON} color={palettes[scheme].muted} />
       </Pressable>
     </View>
   );
