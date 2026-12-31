@@ -1,5 +1,6 @@
-//! The lock every start of a program shares. It sits below `dotori-native` and `dotori-testing`,
-//! which both start programs, so a process that holds the two has one lock.
+//! How every program starts: under one lock, and able to hear signals. It sits below
+//! `dotori-native` and `dotori-testing`, which both start programs, so a process that holds the
+//! two has one lock.
 
 use std::sync::PoisonError;
 use std::sync::RwLock;
@@ -18,7 +19,39 @@ pub fn alone() -> RwLockWriteGuard<'static, ()> {
     STARTS.write().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Has this thread, and the threads and programs it starts from now on, hear every signal. On Unix
+/// a program starts with the signals held back that the thread starting it held back. A program
+/// that does not hear SIGCHLD never learns that one it started has ended, and one that does not
+/// hear SIGTERM does not end when asked. Call it first in `main`, since whatever started this
+/// process may have held signals back.
+pub fn hear_signals() {
+    #[cfg(unix)]
+    if let Err(error) = nix::sys::signal::SigSet::empty().thread_set_mask() {
+        eprintln!("dotori: signals stay held back: {error}");
+    }
+}
+
+/// Runs `start`, which starts a program, while this thread hears every signal, so the program does
+/// too. macOS holds signals back on the threads it lends for background work, which is where the
+/// windows start programs from.
+pub fn hearing_signals<T>(start: impl FnOnce() -> T) -> T {
+    #[cfg(unix)]
+    {
+        use nix::sys::signal::SigSet;
+        use nix::sys::signal::SigmaskHow;
+        let held = SigSet::empty().thread_swap_mask(SigmaskHow::SIG_SETMASK);
+        let started = start();
+        if let Ok(held) = held {
+            let _ = held.thread_set_mask();
+        }
+        started
+    }
+    #[cfg(not(unix))]
+    start()
+}
+
 /// Starts `command` and returns once the program runs. No program starts while [`writing`] runs.
+/// The program hears every signal, as [`hearing_signals`] says.
 /// `dotori_native::command` makes the command.
 pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     let _start = shared();
@@ -26,7 +59,7 @@ pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::proces
         clippy::disallowed_methods,
         reason = "the one place that starts a program, so no program starts while writing runs"
     )]
-    command.spawn()
+    hearing_signals(|| command.spawn())
 }
 
 /// Runs `write`, which opens a file, writes it, and closes it, while no program starts. Use it

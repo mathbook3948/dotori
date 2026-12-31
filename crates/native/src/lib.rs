@@ -17,6 +17,7 @@ mod programs;
 mod stall;
 mod visitor;
 
+pub use dotori_starts::hear_signals;
 pub use dotori_starts::spawn;
 pub use dotori_starts::writing;
 pub use group::Group;
@@ -408,7 +409,7 @@ pub fn spawn_async(
         clippy::disallowed_methods,
         reason = "the one place that starts a program, so no program starts while writing runs"
     )]
-    command.spawn()
+    dotori_starts::hearing_signals(|| command.spawn())
 }
 
 /// Syncs the file at `path`, closed by [`writing`], to disk without holding it open for writing
