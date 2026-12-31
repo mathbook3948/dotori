@@ -50,6 +50,7 @@ impl SqliteStore {
                             Marked {
                                 record,
                                 here: device == own,
+                                device: Some(device),
                             },
                         );
                     }

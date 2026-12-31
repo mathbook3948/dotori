@@ -133,6 +133,7 @@ fn words_beside_a_job_handed_off_are_not_its_answer() {
         job: None,
         session: None,
         topic: None,
+        files: Vec::new(),
     };
     let entries = [
         heard(0, TOPIC, PLACE),

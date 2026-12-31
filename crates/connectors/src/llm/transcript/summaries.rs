@@ -102,7 +102,7 @@ fn summary_blocks(conversation: &[Entry], entry: &Entry, zone: &TimeZone) -> Vec
         | Entry::Unsent { .. }
         | Entry::Card(_)
         | Entry::Recalled { .. } => Vec::new(),
-        other => vec![note(other, zone)],
+        other => vec![note(other, zone, None)],
     }
 }
 

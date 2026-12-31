@@ -53,7 +53,7 @@ pub(super) fn body(content: &Content) -> String {
 }
 
 /// What a sub-session run answered, with the files it left as part of its result.
-pub(super) fn result(text: &str, run: &str, files: &ResultFiles) -> String {
+pub(super) fn result(text: &str, run: &str, files: &ResultFiles, pc: Option<&str>) -> String {
     let mut body = escape(text);
     let mut come = false;
     for kept in &files.kept {
@@ -61,13 +61,10 @@ pub(super) fn result(text: &str, run: &str, files: &ResultFiles) -> String {
         match result_file(run, &kept.name) {
             Some(path) => {
                 come = true;
-                let mut tag = opening(
-                    "file",
-                    &[
-                        ("path", &path.to_string_lossy()),
-                        ("bytes", &kept.size.to_string()),
-                    ],
-                );
+                let (path, size) = (path.to_string_lossy(), kept.size.to_string());
+                let mut attributes = vec![("path", &*path), ("bytes", size.as_str())];
+                attributes.extend(pc.map(|pc| ("pc", pc)));
+                let mut tag = opening("file", &attributes);
                 tag.insert(tag.len() - 1, '/');
                 body.push_str(&tag);
             }

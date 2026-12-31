@@ -1643,6 +1643,7 @@ async fn openai_and_compatible_effort_reaches_the_wire() {
                 attached: Vec::new(),
                 time_zone: Some(String::from("UTC")),
                 topic: None,
+                files: dotori_core::llm::FilesHere::default(),
             })
             .await
             .expect("reply");

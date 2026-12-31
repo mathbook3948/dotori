@@ -308,6 +308,7 @@ impl RecordStore for MemoryStore {
                 .map(|(n, record)| Marked {
                     record,
                     here: !self.elsewhere.contains(&n),
+                    device: None,
                 })
                 .collect())
         })

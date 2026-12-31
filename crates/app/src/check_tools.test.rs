@@ -12,10 +12,11 @@ use serde_json::json;
 
 use super::*;
 use crate::browser_route::InTab;
+use crate::pc_tools::tests::office_and_home;
 use crate::room_cards::RoomCards;
 use crate::settings::Settings;
 
-const ELSEWHERE: [&str; 7] = [
+const ELSEWHERE: [&str; 8] = [
     "fetch_url",
     "read_page",
     "mail__send",
@@ -23,6 +24,7 @@ const ELSEWHERE: [&str; 7] = [
     "notes__read",
     "notes__add",
     "run_in_browser",
+    "read_file",
 ];
 
 struct Inner {
@@ -49,7 +51,7 @@ impl Toolbox for Inner {
     }
 
     fn only_reads(&self, call: &ToolCall) -> bool {
-        call.name.ends_with("__read")
+        call.name.ends_with("__read") || call.name == "read_file"
     }
 
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
@@ -180,6 +182,7 @@ fn a_check_may_list_what_the_asked_toolbox_and_the_desktop_have_less_what_reache
             "notes__add",
             "notes__read",
             "read_desktop",
+            "read_file",
             "read_page",
             "run_in_browser",
             "screenshot_desktop",
@@ -346,6 +349,35 @@ async fn fill_login_runs_in_the_runs_own_tab_through_the_owners_tools_and_shows_
     );
     assert!(shed.inner.ran.lock().expect("unpoisoned").is_empty());
     assert!(published.try_recv().is_err(), "no card is shown");
+}
+
+#[tokio::test]
+async fn a_new_check_names_the_pc_of_each_file_while_one_saved_before_goes_on_without() {
+    let shed = toolshed();
+    let (_office, home) = office_and_home("check-files", false).await;
+    shed.toolbox.asking.works_through(Arc::clone(&home.tools));
+    let unnamed = json!({ "path": "list.txt" });
+
+    let refused = open(&shed, &["read_file"], Mode::Try)
+        .call("read_file", unnamed.clone())
+        .await;
+    let Err(CheckFailure::Failed(why)) = refused else {
+        panic!("refused: {refused:?}");
+    };
+    assert!(why.contains("check-files-office"), "{why}");
+    assert!(shed.inner.ran.lock().expect("unpoisoned").is_empty());
+
+    open(&shed, &["read_file"], Mode::Try)
+        .call(
+            "read_file",
+            json!({ "path": "list.txt", "pc": "check-files-office" }),
+        )
+        .await
+        .expect("a PC is named");
+    open(&shed, &["read_file"], Mode::Run)
+        .call("read_file", unnamed)
+        .await
+        .expect("a routine saved before runs as it did");
 }
 
 #[tokio::test]

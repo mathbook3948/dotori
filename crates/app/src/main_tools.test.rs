@@ -754,6 +754,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         activity: Activity::new(),
         fleet: Arc::default(),
         heed: Arc::default(),
+        pcs: crate::pc_tools::tests::alone("host"),
     };
     let ask = || ModelRequest {
         conversation: vec![heard(Role::Owner)],
@@ -762,6 +763,7 @@ async fn the_model_hears_who_spoke_last_and_gets_the_owners_instructions_and_rel
         attached: Vec::new(),
         time_zone: None,
         topic: None,
+        files: dotori_core::llm::FilesHere::default(),
     };
     let told = || {
         seen.0
@@ -2007,6 +2009,7 @@ fn replying(folder: &std::path::Path, reply: &Arc<Reply>) -> MainModel {
         activity: Activity::new(),
         fleet: Arc::default(),
         heed: Arc::default(),
+        pcs: crate::pc_tools::tests::alone("host"),
     }
 }
 
@@ -2028,6 +2031,7 @@ async fn a_save_the_model_asks_for_reaches_dotori_as_the_edit_it_is() {
             attached: Vec::new(),
             time_zone: None,
             topic: None,
+            files: dotori_core::llm::FilesHere::default(),
         })
         .await
         .expect("answered");
@@ -2059,6 +2063,7 @@ async fn a_request_that_waits_on_a_rare_tools_form_has_not_ended_without_a_word(
                 attached: Vec::new(),
                 time_zone: None,
                 topic: Some(String::from("t2")),
+                files: dotori_core::llm::FilesHere::default(),
             })
             .await
             .expect("answered");
@@ -2083,6 +2088,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         job: None,
         session: None,
         topic: None,
+        files: Vec::new(),
     };
     let still_open = SubSessionSpec {
         id: String::from("job-open"),
@@ -2094,6 +2100,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
         job: None,
         session: None,
         topic: None,
+        files: Vec::new(),
     };
     let conversation = vec![
         heard(Role::Owner),
@@ -2125,6 +2132,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             job: Some(String::from("job-1")),
             session: None,
             topic: None,
+            files: Vec::new(),
         }),
         Action::Delegate(SubSessionSpec {
             id: String::new(),
@@ -2136,6 +2144,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             job: Some(String::from("job-1")),
             session: None,
             topic: None,
+            files: Vec::new(),
         }),
         Action::Delegate(SubSessionSpec {
             id: String::new(),
@@ -2147,6 +2156,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             job: Some(String::from("job-open")),
             session: None,
             topic: None,
+            files: Vec::new(),
         }),
     ];
     let out = model
@@ -2157,6 +2167,7 @@ async fn resuming_a_job_inherits_its_settings_and_rejects_running_or_duplicate_c
             attached: Vec::new(),
             time_zone: None,
             topic: None,
+            files: dotori_core::llm::FilesHere::default(),
         })
         .await
         .expect("completed");
@@ -2204,6 +2215,7 @@ async fn the_main_model_counts_its_own_work_while_a_linked_provider_could_take_i
         attached: Vec::new(),
         time_zone: None,
         topic: None,
+        files: dotori_core::llm::FilesHere::default(),
     };
     let next = |result: Result<ToolOutput, ToolError>| match result {
         Ok(output) => output.next,
@@ -2246,6 +2258,7 @@ async fn main_tools_dispatches_all_topic_tools_without_forwarding_to_shared() {
         routines: Arc::clone(&main.routines),
         turn: Arc::clone(&main.turn),
         deliver,
+        pcs: crate::pc_tools::tests::alone("host"),
     }));
     main.turn.heard(None, &[heard(Role::Owner)]);
 
@@ -2314,6 +2327,7 @@ fn channels(main: &mut MainTools, folder: &Path) -> Arc<crate::topics::Topics> {
         routines: Arc::clone(&main.routines),
         turn: Arc::clone(&main.turn),
         deliver,
+        pcs: crate::pc_tools::tests::alone("host"),
     }));
     topics
 }
@@ -2577,6 +2591,7 @@ async fn a_channels_answer_said_to_its_own_window_goes_to_the_request() {
                 attached: Vec::new(),
                 time_zone: None,
                 topic: topic.map(str::to_owned),
+                files: dotori_core::llm::FilesHere::default(),
             })
             .await
             .expect("completed");

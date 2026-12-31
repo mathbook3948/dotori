@@ -30,6 +30,7 @@ use tokio::sync::Semaphore;
 use tokio::time;
 use tokio::time::Instant;
 
+use crate::SAVED;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::cdp::Cdp;
@@ -287,7 +288,7 @@ impl ScreenshotTool {
             .await
             .map_err(|error| format!("saving the picture stopped: {error}"))??;
         let mut told = format!(
-            "A picture of the page \"{}\", {} by {} on the page, is saved at {}.",
+            "A picture of the page \"{}\", {} by {} on the page, is {SAVED} {}.",
             shot.title,
             shot.size.0,
             shot.size.1,

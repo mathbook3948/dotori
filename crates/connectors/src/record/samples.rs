@@ -60,6 +60,7 @@ fn spec() -> SubSessionSpec {
         job: Some(String::from("0192f0c8-0000-7000-8000-000000000099")),
         session: Some(String::from("sess-prev")),
         topic: None,
+        files: Vec::new(),
     }
 }
 

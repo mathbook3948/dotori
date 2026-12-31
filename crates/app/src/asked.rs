@@ -413,7 +413,7 @@ pub(crate) fn asked_fields(tool: &str, input: &str, whole: bool) -> (Vec<(String
             .filter(|(key, _)| !hidden.contains(&key.as_str()))
             .map(|(key, value)| match (tool, key.as_str()) {
                 (ADD_FACT, "about") => (shown_key(tool, key), named(value)),
-                (topics::SAY, "files") => (key, placed(value)),
+                (topics::SAY | UPLOAD, "files") => (key, placed(value)),
                 (routines::ADD | routines::EDIT, routine_shown::TOOLS) => {
                     (key, routine_tools(value))
                 }

@@ -121,7 +121,7 @@ impl OpenAi {
     }
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
-        let files = files::look(&request.conversation, self.room()).await;
+        let files = files::look(&request, self.room()).await;
         parse(
             &self
                 .post_sized(Work::Reply, |room| {

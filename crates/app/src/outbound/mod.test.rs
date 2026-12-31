@@ -81,6 +81,7 @@ fn a_job() -> SubSessionSpec {
         job: None,
         session: None,
         topic: None,
+        files: Vec::new(),
     }
 }
 

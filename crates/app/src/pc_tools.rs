@@ -18,13 +18,14 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use dotori_connectors::attachment::AttachmentForm;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::tool::basic;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::RUN_SHELL;
-use dotori_connectors::tool::basic::works_on_a_pc;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
+use dotori_core::message::Attachment;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
@@ -32,7 +33,9 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::SAVED;
 use dotori_mcp::ToolFuture;
+use dotori_mcp::browser::SCREENSHOT;
 use dotori_mcp::daemon_channel::Called;
 use dotori_mcp::daemon_channel::Connectors;
 use dotori_mcp::daemon_channel::Listed;
@@ -46,6 +49,7 @@ use tokio::time;
 use tokio::time::Instant;
 
 use crate::browser_route::RunsJob;
+use crate::file_relay::FileRelay;
 use crate::judge::Ground;
 use crate::judge::Looked;
 use crate::main_session::Linked;
@@ -55,10 +59,15 @@ use crate::pc_connectors::Goes;
 use crate::pc_connectors::Holder;
 use crate::pc_connectors::PcConnectors;
 use crate::pc_connectors::Source;
+use crate::pc_files;
+use crate::pc_files::Missing;
 use crate::places;
 use crate::places::Place;
 use crate::settings::Ask;
 use crate::settings::Asked as Policy;
+use crate::tool_place::Works;
+use crate::tool_place::asks_with_files;
+use crate::tool_place::works;
 
 const ASK: &str = "pc_tool_ask";
 const TOOK: &str = "pc_tool_took";
@@ -68,15 +77,22 @@ const AGAIN: Duration = Duration::from_secs(3);
 const SILENT: Duration = Duration::from_secs(20);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 const UNKNOWN: &str = "that PC's dotori does not know this kind of call";
+const TOO_OLD: &str =
+    "that PC's dotori is too old for this call; the owner has to update dotori there first";
 const JOBS_KEPT: usize = 256;
 const SUB_SESSION: &str = "sub_session";
 const UNDER: &str = "under";
+const SOMETHING_ELSE: &str = "the other PC answered something else";
 const RULE_CHANGED: &str = "Nothing was done, because the owner changed this connector or when it \
                             asks them on that PC just now. Make the call again.";
 
 /// Whether `name` is a tool that works on the PC its call names in `pc`.
 pub(crate) fn on_a_pc(name: &str) -> bool {
-    works_on_a_pc(name)
+    works(name) == Some(Works::There)
+}
+
+fn may_name_a_pc(name: &str) -> bool {
+    works(name) == Some(Works::ThereOrHere)
 }
 
 /// The secrets of the vault `call` gives the command it runs, by name.
@@ -106,17 +122,35 @@ enum What {
     /// What the rules of that PC say of the call.
     Look,
     Run,
+    /// Look at the file at the path in the input and give it to the PCs that fetch it.
+    Lend,
+    /// Fetch the file at the path in the input from the PC it names.
+    Keep,
     /// Like `Run`, for a command that gets something from the vault. A PC whose dotori is too old
     /// to give it refuses this, where it would run a plain call without it.
     RunWithVault,
+}
+
+#[derive(Serialize, Deserialize)]
+struct KeepInput {
+    from: String,
+    path: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Looked(Looked),
-    Ran { text: String, next: Option<String> },
-    Failed { text: String, next: Option<String> },
+    /// The file asked for, as it is on that PC.
+    File(AttachmentForm),
+    Ran {
+        text: String,
+        next: Option<String>,
+    },
+    Failed {
+        text: String,
+        next: Option<String>,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -179,6 +213,8 @@ pub(crate) struct PcTools {
     connectors: PcConnectors,
     source: OnceLock<Arc<Source>>,
     runs_job: OnceLock<RunsJob>,
+    relay: OnceLock<Arc<FileRelay>>,
+    missing: Mutex<Missing>,
 }
 
 impl PcTools {
@@ -196,7 +232,30 @@ impl PcTools {
             connectors: PcConnectors::default(),
             source: OnceLock::new(),
             runs_job: OnceLock::new(),
+            relay: OnceLock::new(),
+            missing: Mutex::default(),
         }
+    }
+
+    /// Moves files between the PCs through `relay` from now on.
+    pub(crate) fn move_files_with(&self, relay: Arc<FileRelay>) {
+        let _ = self.relay.set(relay);
+    }
+
+    pub(crate) fn linked(&self) -> Option<&Linked> {
+        self.linked.get()
+    }
+
+    pub(crate) fn relay(&self) -> Option<&Arc<FileRelay>> {
+        self.relay.get()
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn missing(&self) -> &Mutex<Missing> {
+        &self.missing
     }
 
     /// Reaches the other PCs through `linked` from now on.
@@ -345,16 +404,22 @@ impl PcTools {
     }
 
     fn place(&self, call: &ToolCall) -> Result<Place, String> {
-        match named_in(call) {
-            Some(pc) if self.linked.get().is_none() && places::same_name(&pc, &self.name) => {
+        self.place_at(named_in(call).as_deref())
+    }
+
+    /// The PC named `pc`, or this one when none is.
+    pub(crate) fn place_at(&self, pc: Option<&str>) -> Result<Place, String> {
+        match pc {
+            Some(pc) if self.linked.get().is_none() && places::same_name(pc, &self.name) => {
                 Ok(Place::Here)
             }
-            Some(pc) => places::named(self.linked.get(), &pc),
+            Some(pc) => places::named(self.linked.get(), pc),
             None => Ok(Place::Here),
         }
     }
 
-    fn place_named(&self, call: &ToolCall) -> Result<Place, ToolError> {
+    /// The PC `call` names, which it must while the owner has more than one.
+    pub(crate) fn place_named(&self, call: &ToolCall) -> Result<Place, ToolError> {
         if named_in(call).is_none()
             && let Some(linked) = self.linked.get()
             && !linked.hub.approved().is_empty()
@@ -362,6 +427,20 @@ impl PcTools {
             return Err(places::unsaid(linked).into());
         }
         self.place(call).map_err(ToolError::new)
+    }
+
+    fn refuses_place(&self, call: &ToolCall) -> Option<ToolError> {
+        let input: Value = serde_json::from_str(&call.input).unwrap_or_default();
+        let of_one_pc = input.get("path").is_some_and(|path| !path.is_null())
+            || (call.name == SCREENSHOT
+                && input["url"]
+                    .as_str()
+                    .is_some_and(dotori_mcp::on_this_machine));
+        if of_one_pc {
+            self.place_named(call).err()
+        } else {
+            self.place(call).map_err(ToolError::new).err()
+        }
     }
 
     /// What `call` asks of the vault, each with its name and hosts, or why it gets nothing. Every PC
@@ -395,9 +474,80 @@ impl PcTools {
             Place::There(key) => match self.ask(&key, What::Look, call, Asker::Main, None).await? {
                 Answer::Looked(looked) => Ok(looked),
                 Answer::Failed { text, .. } => Err(text),
-                Answer::Ran { .. } => Err(String::from("the other PC answered something else")),
+                Answer::Ran { .. } | Answer::File(_) => Err(String::from(SOMETHING_ELSE)),
             },
         }
+    }
+
+    /// Asks the PC with `key` to look at its file at `path` and give it to the PCs that fetch it.
+    pub(crate) async fn ask_to_lend(&self, key: &str, path: &str) -> Result<Attachment, ToolError> {
+        let input = json!({ "path": path });
+        self.ask_for_file(key, What::Lend, input).await
+    }
+
+    /// Asks the PC with the key `to` to copy the file at `path` of the PC `from` to itself.
+    pub(crate) async fn ask_to_keep(
+        &self,
+        to: &str,
+        from: &str,
+        path: &str,
+    ) -> Result<Attachment, ToolError> {
+        let input = json!(KeepInput {
+            from: from.to_owned(),
+            path: path.to_owned(),
+        });
+        self.ask_for_file(to, What::Keep, input).await
+    }
+
+    async fn ask_for_file(
+        &self,
+        key: &str,
+        what: What,
+        input: Value,
+    ) -> Result<Attachment, ToolError> {
+        let call = ToolCall {
+            id: ToolCallId::new("file"),
+            name: String::new(),
+            input: input.to_string(),
+        };
+        let answered = self.ask(key, what, &call, Asker::Main, None).await;
+        match answered.map_err(ToolError::new)? {
+            Answer::File(file) => Ok(file.into_attachment()),
+            Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
+            Answer::Ran { .. } | Answer::Looked(_) => {
+                Err(ToolError::new(String::from(SOMETHING_ELSE)))
+            }
+        }
+    }
+
+    async fn run_where_named(
+        &self,
+        call: ToolCall,
+        rest: &dyn Toolbox,
+    ) -> Result<ToolOutput, ToolError> {
+        let place = self.place(&call).map_err(ToolError::new)?;
+        let key = place.at();
+        let ran = match &key {
+            None => rest.run(pc_files::without_pc(call)).await,
+            Some(key) => ran(self.ask(key, What::Run, &call, Asker::Main, None).await),
+        };
+        let Some(linked) = self
+            .linked
+            .get()
+            .filter(|linked| !linked.hub.approved().is_empty())
+        else {
+            return ran;
+        };
+        let mut output = ran?;
+        if output.text.contains(SAVED) {
+            let pc = linked.hub.name_of(key.as_deref().unwrap_or(&linked.own));
+            let at = format!("The file is on {pc}. Name that PC with its path.");
+            output.next = Some(match output.next {
+                Some(next) => format!("{next}\n{at}"),
+                None => at,
+            });
+        }
+        Ok(output)
     }
 
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
@@ -409,15 +559,7 @@ impl PcTools {
                 } else {
                     What::RunWithVault
                 };
-                match self.ask(&key, what, &call, Asker::Main, None).await {
-                    Ok(Answer::Failed { text, .. }) if text == UNKNOWN => {
-                        Err(ToolError::new(String::from(
-                            "that PC's dotori is too old for this call; the owner has to update \
-                             dotori there first",
-                        )))
-                    }
-                    answer => ran(answer),
-                }
+                ran(self.ask(&key, what, &call, Asker::Main, None).await)
             }
         }
     }
@@ -471,7 +613,13 @@ impl PcTools {
             linked.hub.send(pc, asked.clone());
             tokio::select! {
                 answer = &mut answered => {
-                    return answer.map_err(|_| String::from("the other PC stopped answering"));
+                    return match answer {
+                        Ok(Answer::Failed { text, .. }) if text == UNKNOWN => {
+                            Err(String::from(TOO_OLD))
+                        }
+                        answer => answer
+                            .map_err(|_| String::from("the other PC stopped answering")),
+                    };
                 }
                 () = time::sleep(AGAIN.min(self.silent)) => {}
             }
@@ -678,12 +826,32 @@ impl PcTools {
             Some(What::Run) if call.name.contains("__") => {
                 self.run_connector(call, under).await.into()
             }
-            _ => Answer::Failed {
-                text: String::from(UNKNOWN),
-                next: None,
+            Some(What::Run) if may_name_a_pc(&call.name) => match self.source.get() {
+                Some(source) => source.tools.run(pc_files::without_pc(call)).await.into(),
+                None => failed(String::from("that PC's dotori is still starting")),
             },
+            Some(What::Lend) => {
+                let path = serde_json::from_str::<Value>(&call.input)
+                    .ok()
+                    .and_then(|input| input["path"].as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                file_answer(self.lend(&path).await)
+            }
+            Some(What::Keep) => match serde_json::from_str::<KeepInput>(&call.input) {
+                Ok(input) => file_answer(self.keep(&input.from, &input.path).await),
+                Err(error) => failed(error.to_string()),
+            },
+            _ => failed(String::from(UNKNOWN)),
         }
     }
+}
+
+fn failed(text: String) -> Answer {
+    Answer::Failed { text, next: None }
+}
+
+fn file_answer(found: Result<Attachment, String>) -> Answer {
+    found.map_or_else(failed, |file| Answer::File(AttachmentForm::of(&file)))
 }
 
 impl From<Result<ToolOutput, ToolError>> for Answer {
@@ -708,9 +876,7 @@ fn ran(answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
             ..ToolOutput::from(text)
         }),
         Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
-        Answer::Looked(_) => Err(ToolError::new(String::from(
-            "the other PC answered something else",
-        ))),
+        Answer::Looked(_) | Answer::File(_) => Err(ToolError::new(String::from(SOMETHING_ELSE))),
     }
 }
 
@@ -783,7 +949,14 @@ impl Toolbox for OnPcs {
             self.rest
                 .specs()
                 .into_iter()
-                .filter(|spec| !on_a_pc(spec.name.as_str())),
+                .filter(|spec| !on_a_pc(spec.name.as_str()))
+                .map(|spec| match may_name_a_pc(spec.name.as_str()) {
+                    true => ToolSpec {
+                        input_schema: pc_files::with_pc(&spec.input_schema),
+                        ..spec
+                    },
+                    false => spec,
+                }),
         );
         match self.tools.linked.get() {
             Some(linked) => self.tools.connectors.listed(linked, Asker::Main, specs),
@@ -805,6 +978,9 @@ impl Toolbox for OnPcs {
     fn run(&self, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>> {
         if on_a_pc(&call.name) {
             return Box::pin(self.tools.run(call));
+        }
+        if may_name_a_pc(&call.name) {
+            return Box::pin(self.tools.run_where_named(call, self.rest.as_ref()));
         }
         match self.tools.goes(&call) {
             Ok(Goes::There(holder)) => {
@@ -832,6 +1008,12 @@ impl Placed {
                 .place_named(call)
                 .err()
                 .or_else(|| self.tools.lent(call).err().map(ToolError::from));
+        }
+        if may_name_a_pc(&call.name) {
+            return self.tools.refuses_place(call);
+        }
+        if asks_with_files(&call.name) {
+            return self.tools.refuses_files(call);
         }
         match self.tools.goes(call) {
             Ok(Goes::There(holder)) => holder.reached(self.tools.linked.get()?).err(),

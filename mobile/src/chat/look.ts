@@ -42,6 +42,7 @@ export const PLACES_WIDTH = 304;
 export const PLACES_SHARE = 0.82;
 export const VEIL = 36;
 export const NEEDS_TARGET = Platform.OS === "android";
+export const PAINTS_GLASS = Platform.OS === "web";
 export const COLORS_UNBLURRED = Platform.OS === "web";
 export const PLACE_ROW = 50;
 export const ASK_BUTTON = 44;
@@ -1359,6 +1360,11 @@ function sheet(scheme: Scheme) {
       width: MENU_WIDTH,
       paddingVertical: spacing.xs,
       borderRadius: rounded.lg,
+    },
+    painted: {
+      overflow: "hidden",
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 1),
     },
     frost: {
       overflow: "hidden",

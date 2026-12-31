@@ -579,8 +579,8 @@ impl Desktops {
                 let kept = self.keep(picture).await?;
                 Ok(ToolOutput {
                     text: format!(
-                        "A picture of window \"{}\" of {} on {pc}, saved at {}. It follows the \
-                         tool results. {DATA}",
+                        "A picture of window \"{}\" of {} on {pc}. The picture follows the tool \
+                         results and is kept at {}. {DATA}",
                         window.title, window.app, kept.path
                     ),
                     attachments: vec![kept],

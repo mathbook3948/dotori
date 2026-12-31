@@ -29,11 +29,13 @@ impl fmt::Display for RecordError {
 impl Error for RecordError {}
 
 /// A loaded record and whether this PC made it. Work started on another PC is that PC's to
-/// close.
+/// close, and a file such a record names with no PC is on that PC.
 #[derive(Clone, Debug)]
 pub struct Marked {
     pub record: Record,
     pub here: bool,
+    /// The device that made it, as its records name it, or nothing in a store of one PC.
+    pub device: Option<String>,
 }
 
 /// The append-only raw record. It is also where the main session resumes after a restart.
@@ -49,7 +51,11 @@ pub trait RecordStore: Send + Sync + 'static {
                 .load()
                 .await?
                 .into_iter()
-                .map(|record| Marked { record, here: true })
+                .map(|record| Marked {
+                    record,
+                    here: true,
+                    device: None,
+                })
                 .collect())
         })
     }

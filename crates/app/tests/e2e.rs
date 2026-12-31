@@ -1284,7 +1284,6 @@ struct CutOff {
     ends: PathBuf,
 }
 
-#[cfg(unix)]
 fn lets_main_go(home: &Path) {
     keep(home, "first_run", "joined");
     add_part(
@@ -1909,6 +1908,69 @@ async fn a_document_on_another_pc_is_read_there_without_a_sub_session() {
     let kept = |home: &Path| home.join("cache").join("documents.sqlite3").exists();
     assert!(kept(&later.home), "the PC that has the document parsed it");
     assert!(!kept(&first.home), "the main PC did not");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_on_another_pc_is_sent_from_there_also_after_the_main_session_moved() {
+    let model = model::start(Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    })
+    .await;
+    let first = home("send-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    add_part(&first, "pc", &serde_json::json!({ "name": "first-pc" }));
+    chosen_now(&first);
+    let first = Running {
+        daemon: daemon(&first),
+        home: first,
+    };
+    let mut window = Window::open(&first.home).await;
+    window.greeted().await;
+    let later = home("send-later");
+    let later = Running {
+        daemon: daemon(&later),
+        home: later,
+    };
+    takes_settings_from(&first.home, &later.home).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first.home) && !holds_main(&later.home)
+    })
+    .await;
+    let mut there = Window::open(&later.home).await;
+    ready(&mut there).await;
+    let file = |name: &str| {
+        let path = std::env::temp_dir().join(format!("dotori-e2e-{}-{name}", std::process::id()));
+        std::fs::write(&path, name).expect("written");
+        path.display().to_string()
+    };
+    let copied = |home: &Path, sent: &[String], holds: &str| {
+        let [sent] = sent else {
+            panic!("one file: {sent:?}");
+        };
+        assert!(Path::new(sent).starts_with(home), "{sent}");
+        assert_eq!(std::fs::read_to_string(sent).expect("copied"), holds);
+    };
+
+    there
+        .say_with("이 파일 돌려줘", vec![file("one.txt")])
+        .await;
+    copied(&first.home, &window.file_back().await, "one.txt");
+
+    window
+        .say_with("이 파일 돌려줘", vec![file("two.txt")])
+        .await;
+    window.file_back().await;
+    there.file_back().await;
+    there.file_back().await;
+    lets_main_go(&first.home);
+    until("the later PC runs the main session", || {
+        holds_main(&later.home)
+    })
+    .await;
+    there.say("아까 그 파일 돌려줘").await;
+    copied(&later.home, &there.file_back().await, "two.txt");
 }
 
 /// A program connector that writes each note it is asked to keep in the file it is started with.

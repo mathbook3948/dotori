@@ -14,7 +14,8 @@ use dotori_core::carried::MOST_PICTURES;
 use dotori_core::carried::Room;
 use dotori_core::carried::carried;
 use dotori_core::carried::files_of;
-use dotori_core::conversation::Entry;
+use dotori_core::llm::FilesHere;
+use dotori_core::llm::ModelRequest;
 use dotori_core::llm::SummaryRequest;
 use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
@@ -42,12 +43,22 @@ const _: () = assert!(
 
 /// The most base64 bytes of pictures one request carries, well under every provider's limit
 /// on a whole request.
-pub(crate) const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+pub const MOST_PICTURE_BYTES: usize = 16 * 1024 * 1024;
 
-/// How each file the owner sent or a tool made is now, by path, as the model is about to read the
-/// conversation. A file missing from it was not looked at, such as one on another PC.
+/// How each file the owner sent or a tool made is now, by the PC and path it is named with, as the
+/// model is about to read the conversation. A file missing from it was not looked at, such as a
+/// document on another PC.
 #[derive(Debug, Default)]
-pub(crate) struct Files(HashMap<String, Now>);
+pub(crate) struct Files {
+    pc: Option<String>,
+    now: HashMap<Place, Now>,
+}
+
+type Place = (Option<String>, String);
+
+fn place_of(file: &Attachment) -> Place {
+    (file.pc.clone(), file.path.clone())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Now {
@@ -57,6 +68,8 @@ pub(crate) enum Now {
     LeftOut,
     Changed,
     Gone,
+    /// A picture on another PC that could not be brought here.
+    Away,
 }
 
 /// A picture ready for a request: the bytes as base64 and their media type.
@@ -74,12 +87,20 @@ impl Picture {
 
 impl Files {
     pub(crate) fn now(&self, attachment: &Attachment) -> Option<&Now> {
-        self.0.get(&attachment.path)
+        self.now.get(&place_of(attachment))
+    }
+
+    /// What the owner calls the PC the conversation is read on, while they have more than one.
+    pub(crate) fn pc(&self) -> Option<&str> {
+        self.pc.as_deref()
     }
 
     /// `heard` with a picture sent along at `/shot.png`, and that picture as seen now.
     #[cfg(test)]
-    pub(crate) fn picture_sent(heard: Entry) -> (Entry, Self) {
+    pub(crate) fn picture_sent(
+        heard: dotori_core::conversation::Entry,
+    ) -> (dotori_core::conversation::Entry, Self) {
+        use dotori_core::conversation::Entry;
         let Entry::Heard {
             thread,
             mut message,
@@ -109,67 +130,102 @@ impl Files {
 
     #[cfg(test)]
     pub(crate) fn with(entries: Vec<(&str, Now)>) -> Self {
-        Self(
-            entries
+        Self {
+            pc: None,
+            now: entries
                 .into_iter()
-                .map(|(path, now)| (path.to_owned(), now))
+                .map(|(path, now)| ((None, path.to_owned()), now))
                 .collect(),
-        )
+        }
     }
 }
 
-/// Looks at every file sent or made on this PC in `conversation`, off the async threads. Only the
+/// Looks at every file sent or made on this PC in the conversation of `request` and at the copies
+/// it has of pictures on other PCs, off the async threads. Only the
 /// pictures a request with `room` shows are read: the newest it carries, up to [`MOST_PICTURES`]
 /// and [`MOST_PICTURE_BYTES`].
-pub(crate) async fn look(conversation: &[Entry], room: Room) -> Files {
+pub(crate) async fn look(request: &ModelRequest, room: Room) -> Files {
+    let conversation = &request.conversation;
+    let places = &request.files;
     let start = carried(conversation, room).start;
     let sent: Vec<Sent> = conversation
         .iter()
         .enumerate()
         .flat_map(|(index, entry)| {
-            files_of(entry).iter().map(move |file| Sent {
-                file: file.clone(),
-                carried: index >= start,
+            files_of(entry).iter().filter_map(move |file| {
+                Some(Sent {
+                    at: at(file, places)?,
+                    file: file.clone(),
+                    carried: index >= start,
+                })
             })
         })
-        .filter(|sent| sent.file.pc.is_none())
         .collect();
+    let pc = places.pc.clone();
     if sent.is_empty() {
-        return Files::default();
+        return Files {
+            pc,
+            ..Files::default()
+        };
     }
     static ALBUM: Mutex<Album> = Mutex::new(Album::new());
-    tokio::task::spawn_blocking(move || looked(&sent, &ALBUM, attachment::attachments_folder()))
-        .await
-        .unwrap_or_default()
+    let now = tokio::task::spawn_blocking(move || {
+        looked(&sent, &ALBUM, attachment::attachments_folder()).now
+    })
+    .await
+    .unwrap_or_default();
+    Files { pc, now }
+}
+
+fn at(file: &Attachment, places: &FilesHere) -> Option<At> {
+    let Some(pc) = file.pc.as_ref().filter(|pc| places.pc.as_ref() != Some(pc)) else {
+        return Some(At::Here(file.path.clone()));
+    };
+    file.image?;
+    Some(
+        places
+            .copies
+            .iter()
+            .find(|copy| copy.pc == *pc && copy.path == file.path)
+            .map_or(At::Away, |copy| At::Here(copy.here.clone())),
+    )
 }
 
 /// What [`look`] finds for the main conversation a summary is asked at the end of, if any.
 pub(crate) async fn look_branch(request: &SummaryRequest, room: Room) -> Files {
     match &request.branch {
-        Some(branch) => look(&branch.request.conversation, room).await,
+        Some(branch) => look(&branch.request, room).await,
         None => Files::default(),
     }
 }
 
+enum At {
+    Here(String),
+    Away,
+}
+
 struct Sent {
+    at: At,
     file: Attachment,
     carried: bool,
 }
 
 fn looked(sent: &[Sent], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
-    let mut files: HashMap<String, Now> = HashMap::new();
+    let mut files: HashMap<Place, Now> = HashMap::new();
     let mut shown = 0;
     let mut bytes = 0;
     let mut full = false;
-    for Sent { file, carried } in sent.iter().rev() {
-        let now = match files.get(&file.path) {
-            Some(now) => now.clone(),
-            None => match (unchanged(file, kept), file.image) {
+    for Sent { at, file, carried } in sent.iter().rev() {
+        let place = place_of(file);
+        let now = match (files.get(&place), at) {
+            (Some(now), _) => now.clone(),
+            (None, At::Away) => Now::Away,
+            (None, At::Here(at)) => match (unchanged(file, at, kept), file.image) {
                 (Err(now), _) => now,
                 (Ok(()), None) => Now::Same(None),
                 (Ok(()), Some(_)) if full || !carried => Now::LeftOut,
                 (Ok(()), Some(format)) => {
-                    match picture(file, format, album, MOST_PICTURE_BYTES - bytes) {
+                    match picture(file, at, format, album, MOST_PICTURE_BYTES - bytes) {
                         Seen::Fits(picture) => Now::Same(Some(picture)),
                         Seen::TooHeavy => Now::LeftOut,
                         Seen::Unreadable => Now::Same(None),
@@ -186,21 +242,25 @@ fn looked(sent: &[Sent], album: &Mutex<Album>, kept: Option<&Path>) -> Files {
             Now::LeftOut if *carried => full = true,
             _ => {}
         }
-        files.entry(file.path.clone()).or_insert(now);
+        files.entry(place).or_insert(now);
     }
-    Files(files)
+    Files {
+        pc: None,
+        now: files,
+    }
 }
 
-fn unchanged(sent: &Attachment, kept: Option<&Path>) -> Result<(), Now> {
-    let meta = fs::metadata(&sent.path)
+fn unchanged(sent: &Attachment, at: &str, kept: Option<&Path>) -> Result<(), Now> {
+    let at = Path::new(at);
+    let meta = fs::metadata(at)
         .ok()
         .filter(fs::Metadata::is_file)
         .ok_or(Now::Gone)?;
     if meta.len() != sent.size || attachment::modified_ms(&meta) != sent.modified_ms {
         return Err(Now::Changed);
     }
-    if kept.is_some_and(|folder| Path::new(&sent.path).parent() == Some(folder)) {
-        touch(Path::new(&sent.path), &meta, SystemTime::now());
+    if kept.is_some_and(|folder| at.parent() == Some(folder)) {
+        touch(at, &meta, SystemTime::now());
     }
     Ok(())
 }
@@ -279,8 +339,14 @@ impl Album {
     }
 }
 
-fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>, room: usize) -> Seen {
-    let key = (sent.path.clone(), sent.size, sent.modified_ms);
+fn picture(
+    sent: &Attachment,
+    at: &str,
+    format: ImageFormat,
+    album: &Mutex<Album>,
+    room: usize,
+) -> Seen {
+    let key = (at.to_owned(), sent.size, sent.modified_ms);
     {
         let mut album = locked(album);
         if let Some(picture) = album.get(&key) {
@@ -294,7 +360,7 @@ fn picture(sent: &Attachment, format: ImageFormat, album: &Mutex<Album>, room: u
             return Seen::TooHeavy;
         }
     }
-    let Some(picture) = encode(Path::new(&sent.path), format) else {
+    let Some(picture) = encode(Path::new(at), format) else {
         return Seen::Unreadable;
     };
     let mut album = locked(album);
