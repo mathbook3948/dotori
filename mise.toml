@@ -10,7 +10,7 @@ postinstall = "git config core.hooksPath .githooks"
 
 [tasks.quick]
 description = "The local check: format, lint, test, and guard checks, without the window tests and licenses"
-env = { DOTORI_SEARCH_PATH_READ = "1" }
+env = { DOTORI_SEARCH_PATH_READ = "1", CARGO_BUILD_WARNINGS = "deny" }
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -38,6 +38,7 @@ run = [
 
 [tasks.server]
 description = "Lint the build for a Linux server, which has no tray and no windows"
+env = { CARGO_BUILD_WARNINGS = "deny" }
 run = "cargo clippy --package dotori --no-default-features --locked -- -D warnings"
 
 [tasks.window-test]

@@ -61,6 +61,7 @@ runs:
         DOC_PACKAGES: ${{ inputs.doc_packages }}
         WINDOW: ${{ inputs.window }}
         DOTORI_SEARCH_PATH_READ: "1"
+        CARGO_BUILD_WARNINGS: deny
       run: |
         set -euo pipefail
         read -r -a pkg_args <<< "$PACKAGES"
