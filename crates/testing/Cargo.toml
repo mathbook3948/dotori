@@ -13,6 +13,7 @@ publish = false
 
 [target.'cfg(unix)'.dependencies]
 dotori-starts = { path = "../starts" }
+nix = { version = "0.31.4", default-features = false, features = ["signal"] }
 
 [lints]
 workspace = true

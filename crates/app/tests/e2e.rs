@@ -1050,6 +1050,42 @@ fn signal(running: &Running, signal: &str) {
     assert!(sent.success());
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn dotori_started_with_every_signal_held_back_hears_a_command_end_and_a_wish_to_stop() {
+    let model = model::start(Script {
+        command: String::from("echo e2e"),
+        purpose: String::from("확인 문구를 출력해요"),
+        ..Script::default()
+    })
+    .await;
+    let home = home("held-back");
+    settings(&home, model);
+    let runtime = tokio::runtime::Handle::current();
+    let started = dotori_testing::holding_signals(|| {
+        let _on = runtime.enter();
+        daemon(&home)
+    });
+    let mut running = Running {
+        daemon: started,
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+
+    window.say("확인 명령 실행해 줘").await;
+    time::timeout(WAIT / 3, window.reply(model::RAN))
+        .await
+        .expect("a command that ended is told before its limit of 110 seconds");
+
+    signal(&running, "-TERM");
+    let ended = time::timeout(WAIT / 3, running.daemon.wait())
+        .await
+        .expect("dotori ends when asked")
+        .expect("ended");
+    assert!(ended.success(), "{ended}");
+}
+
 /// How the jobs of sub-sessions ended, as the record at `home` tells.
 #[cfg(unix)]
 fn outcomes(home: &Path) -> Vec<String> {
