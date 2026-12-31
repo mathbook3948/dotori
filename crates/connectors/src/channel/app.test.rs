@@ -1035,7 +1035,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
         &[ToWindow::Traffic {
             channel: String::from("discord"),
             place: String::from("30/40"),
-            who: String::from("Yuno"),
+            who: String::from("Sora"),
             text: String::from("hi"),
             at: 1,
             files: Vec::new(),
@@ -1097,7 +1097,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
         &[ToWindow::Traffic {
             channel: String::from("discord"),
             place: String::from("kept"),
-            who: String::from("Yuno"),
+            who: String::from("Sora"),
             text: String::from("hi"),
             at: 1,
             files: Vec::new(),

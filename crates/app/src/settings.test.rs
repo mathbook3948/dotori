@@ -1096,7 +1096,7 @@ fn the_discord_form_needs_a_snowflake_owner() {
         ..DiscordForm::default()
     };
     assert!(form.settings().is_err());
-    form.owner = Some(String::from("yuno#1234"));
+    form.owner = Some(String::from("sora#1234"));
     assert!(form.settings().is_err());
     form.owner = Some(String::from("42"));
     assert!(form.settings().is_err());

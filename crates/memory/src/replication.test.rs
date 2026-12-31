@@ -34,7 +34,7 @@ fn said_as(config: &MemoryConfig, id: &str, text: &str) {
     record
         .execute(
             "INSERT INTO records (id, device, at_ms, kind, channel, place, sender_name, role, text, line) \
-             VALUES (?1, 'pc', 1700000000123, 'heard', 'app', 'main', '유노', 'owner', ?2, '{}')",
+             VALUES (?1, 'pc', 1700000000123, 'heard', 'app', 'main', '소라', 'owner', ?2, '{}')",
             params![id, text],
         )
         .expect("inserted");
@@ -124,7 +124,7 @@ async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds
         &writes,
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let writer = embedded(writes, base_url.clone());
@@ -137,7 +137,7 @@ async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds
     let follows = following(config());
     record(
         &follows,
-        &[("heard", Some("유노"), Some("여기서만 들은 저녁 이야기"))],
+        &[("heard", Some("소라"), Some("여기서만 들은 저녁 이야기"))],
     );
     let copy = embedded(follows.clone(), base_url);
 
@@ -177,7 +177,7 @@ async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds
     assert!(copy.drop_forgotten().is_ok());
 
     writer
-        .add_fact(fact("유노는 점심 메뉴를 고른다", "r0002"))
+        .add_fact(fact("소라는 점심 메뉴를 고른다", "r0002"))
         .await
         .expect("added");
     assert!(
@@ -186,7 +186,7 @@ async fn a_pc_that_follows_takes_the_writers_records_facts_and_vectors_and_finds
     );
     assert_eq!(
         ids(&copy, "MATCH (f:Fact) RETURN f.text"),
-        ["민지와 미팅은 3시", "유노는 점심 메뉴를 고른다"]
+        ["민지와 미팅은 3시", "소라는 점심 메뉴를 고른다"]
     );
 }
 

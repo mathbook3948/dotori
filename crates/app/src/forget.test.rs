@@ -50,7 +50,7 @@ fn said(text: &str, ms: u64) -> Record {
                 },
                 sender: Sender {
                     id: ExternalUserId::new("owner"),
-                    name: String::from("유노"),
+                    name: String::from("소라"),
                     role: Role::Owner,
                 },
                 content: Content::parse(text.to_owned()).expect("text"),
@@ -143,7 +143,7 @@ async fn the_card_shows_what_would_be_forgotten_and_an_unknown_number_never_reac
     assert_eq!(shown["records"], json!([ids[0]]));
     let forgetting = shown[RECORDS_SHOWN].as_str().expect("text");
     assert!(
-        forgetting.contains("유노: 내 카드 번호는 1234야"),
+        forgetting.contains("소라: 내 카드 번호는 1234야"),
         "{forgetting}"
     );
     assert!(!forgetting.contains("회의"));

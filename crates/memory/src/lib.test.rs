@@ -94,7 +94,7 @@ fn a_search_finds_records_by_their_words_and_names_them() {
         &[
             ("heard", Some("민지"), Some("내일 회의는 3시에 해요")),
             ("tool_returned", None, None),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = memory(config.clone());
@@ -339,7 +339,7 @@ async fn records_are_also_found_by_their_meaning() {
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
             ("tool_returned", None, None),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = embedded(config.clone(), embedding_api(false).await);
@@ -589,7 +589,7 @@ async fn a_text_the_api_refuses_is_passed_over() {
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
             ("heard", Some("민지"), Some("이건 거절될 글")),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = embedded(config, embedding_api(false).await);
@@ -613,7 +613,7 @@ fn records_from_every_year_are_found() {
              text TEXT, line TEXT NOT NULL) WITHOUT ROWID; \
              CREATE TABLE arrived (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE); \
              INSERT INTO records (id, device, at_ms, kind, sender_name, role, text, line) \
-             VALUES ('s0001', 'pc', 1704067200000, 'heard', '유노', 'owner', '올해 회의', '{}'); \
+             VALUES ('s0001', 'pc', 1704067200000, 'heard', '소라', 'owner', '올해 회의', '{}'); \
              INSERT INTO arrived (id) VALUES ('s0001');",
         )
         .expect("made");
@@ -638,7 +638,7 @@ fn a_record_copied_in_later_with_a_smaller_number_is_still_found() {
     let year = Connection::open(config.record.join("2023.sqlite3")).expect("opened");
     year.execute_batch(
         "INSERT INTO records (id, device, at_ms, kind, channel, place, sender_name, role, text, line) \
-         VALUES ('a0001', 'other-pc', 1700000000000, 'heard', 'slack', 'C1', '유노', 'owner', '다른 PC 회의', '{}'); \
+         VALUES ('a0001', 'other-pc', 1700000000000, 'heard', 'slack', 'C1', '소라', 'owner', '다른 PC 회의', '{}'); \
          INSERT INTO arrived (id) VALUES ('a0001');",
     )
     .expect("copied in");
@@ -707,7 +707,7 @@ async fn a_forgotten_record_loses_its_vector_too() {
         &config,
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = embedded(config.clone(), embedding_api(false).await);
@@ -790,7 +790,7 @@ fn memory_that_only_reads_writes_nothing_and_sees_no_graph_as_empty() {
             .contains("r0001")
     );
     drop(writer);
-    record(&config, &[("heard", Some("유노"), Some("회의 다시"))]);
+    record(&config, &[("heard", Some("소라"), Some("회의 다시"))]);
     let reader = memory(config);
 
     let found = reader.found("회의", 10, None).expect("searched");

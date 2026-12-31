@@ -228,7 +228,7 @@ fn said(text: &str) -> Record {
                 },
                 sender: Sender {
                     id: ExternalUserId::new("owner"),
-                    name: String::from("유노"),
+                    name: String::from("소라"),
                     role: Role::Owner,
                 },
                 content: Content::parse(text.to_owned()).expect("text"),

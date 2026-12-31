@@ -6319,11 +6319,11 @@ async fn the_tools_act_in_a_window_the_page_opens_until_it_closes() {
     assert!(read.contains("input text: Name"), "{read}");
 
     let asked =
-        run("await page.locator('#name').fill('Yuno'); await page.locator('#ask').click();")
+        run("await page.locator('#name').fill('Sora'); await page.locator('#ask').click();")
             .await
             .expect("joined")
             .expect("ran");
-    assert!(asked.contains("approve on your phone, Yuno"), "{asked}");
+    assert!(asked.contains("approve on your phone, Sora"), "{asked}");
 
     let refused = window
         .call(FILL, login_card())
@@ -6587,7 +6587,7 @@ const ASKS_THE_OWNER: &str = "<html><body style=\"margin:0\">\
 <p id=said>none</p>\
 <script>document.getElementById('go').addEventListener('click', () => {\
   const sure = confirm('Delete it?');\
-  const name = prompt('Your name?', 'Yuno');\
+  const name = prompt('Your name?', 'Sora');\
   document.getElementById('said').textContent = sure + ' ' + name;\
 });</script></body></html>";
 
@@ -6648,7 +6648,7 @@ async fn the_owner_answers_the_pages_confirm_and_prompt_while_holding_the_browse
         .answer(json!({ "kind": "pick", "accept": true }))
         .await;
     let name = window.dialog("prompt").await;
-    assert_eq!(name["value"], "Yuno");
+    assert_eq!(name["value"], "Sora");
     window
         .answer(json!({ "kind": "pick", "accept": true, "text": "Kim" }))
         .await;

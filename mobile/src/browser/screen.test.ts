@@ -235,7 +235,7 @@ test("a picker the page opened reads from the state", () => {
         kind: "dialog",
         type: "prompt",
         message: "Name?",
-        value: "Yuno",
+        value: "Sora",
       },
     }),
   );
@@ -244,7 +244,7 @@ test("a picker the page opened reads from the state", () => {
     kind: "dialog",
     asks: true,
     message: "Name?",
-    value: "Yuno",
+    value: "Sora",
   });
   const alert = screenSaid(
     state({ picker: { kind: "dialog", type: "alert", message: "Saved" } }),
@@ -326,10 +326,10 @@ test("the owner's lines ask the browser in the words it reads", () => {
   });
   expect(JSON.parse(pickLine(2))).toEqual({ kind: "pick", value: 2 });
   expect(JSON.parse(pickCancelLine())).toEqual({ kind: "pick", cancel: true });
-  expect(JSON.parse(answerLine(true, "Yuno"))).toEqual({
+  expect(JSON.parse(answerLine(true, "Sora"))).toEqual({
     kind: "pick",
     accept: true,
-    text: "Yuno",
+    text: "Sora",
   });
   expect(JSON.parse(answerLine(false, null))).toEqual({
     kind: "pick",

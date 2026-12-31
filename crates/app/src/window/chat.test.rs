@@ -1035,7 +1035,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
         Update::Event(ToWindow::Traffic {
             channel: String::from("decision"),
             place: String::from("run_shell"),
-            who: String::from("Yuno"),
+            who: String::from("Sora"),
             text: String::from("ran pwd"),
             at: 0,
             files: Vec::new(),
@@ -2925,7 +2925,7 @@ fn the_owner_answers_a_pages_prompt_in_the_browser_window(cx: &mut TestAppContex
         &mut shown,
         &wired,
         serde_json::json!({"mode": "owner", "picker": {
-            "kind": "dialog", "type": "prompt", "message": "이름은?", "value": "Yuno",
+            "kind": "dialog", "type": "prompt", "message": "이름은?", "value": "Sora",
         }}),
     );
 
@@ -2933,7 +2933,7 @@ fn the_owner_answers_a_pages_prompt_in_the_browser_window(cx: &mut TestAppContex
 
     assert_eq!(
         told_browser(&mut wired),
-        [serde_json::json!({"kind": "pick", "accept": true, "text": "Yuno"})]
+        [serde_json::json!({"kind": "pick", "accept": true, "text": "Sora"})]
     );
 }
 
@@ -5156,7 +5156,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
         .send(Update::Event(ToWindow::Traffic {
             channel: String::from("discord"),
             place: String::from("1580794940093374616/1580794940093374617"),
-            who: String::from("Yuno"),
+            who: String::from("Sora"),
             text: String::from("이 메시지 보여?"),
             at: 0,
             files: Vec::new(),

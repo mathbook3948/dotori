@@ -29,7 +29,7 @@ fn heard(thread: u32, channel: &str, place: &str) -> Entry {
             },
             sender: Sender {
                 id: ExternalUserId::new("u"),
-                name: String::from("유노"),
+                name: String::from("소라"),
                 role: Role::Owner,
             },
             content: Content::parse("배포해 줘").expect("words"),

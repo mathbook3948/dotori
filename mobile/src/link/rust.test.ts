@@ -657,7 +657,7 @@ test("what the owner typed goes back by field, and putting off sends nothing", (
 test("lines from other chat apps and routines read as the PC window shows them", () => {
   expect(
     heardEvent(
-      '{"kind":"traffic","channel":"slack","place":"C1","who":"Yuno","text":"hi","at":5}',
+      '{"kind":"traffic","channel":"slack","place":"C1","who":"Sora","text":"hi","at":5}',
       "1",
       read,
     ),
@@ -708,14 +708,14 @@ test("lines from other chat apps and routines read as the PC window shows them",
   ).toBeNull();
   expect(
     heardEvent(
-      '{"kind":"traffic","channel":"decision","place":"t","who":"Yuno","text":"ok","at":1}',
+      '{"kind":"traffic","channel":"decision","place":"t","who":"Sora","text":"ok","at":1}',
       "1",
       read,
     ),
   ).toEqual({ kind: "turn" });
   expect(
     heardEvent(
-      '{"kind":"traffic","channel":"routine","place":"r","who":"Yuno","text":"go","at":1}',
+      '{"kind":"traffic","channel":"routine","place":"r","who":"Sora","text":"go","at":1}',
       "1",
       read,
     ),

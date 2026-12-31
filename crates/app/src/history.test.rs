@@ -759,7 +759,7 @@ fn a_request_a_channel_ended_without_a_word_reads_back_as_ended() {
             0,
             "topic",
             "req:default:t1:1",
-            "topic:유노",
+            "topic:소라",
             "배포해 줘",
         ),
         said(11, &[]),
@@ -795,7 +795,7 @@ fn a_file_a_channel_answered_with_reads_back_with_its_path() {
         });
     }
     let shown = lines(&[
-        heard(10, 0, "topic", place, "topic:유노", "보고서 줘"),
+        heard(10, 0, "topic", place, "topic:소라", "보고서 줘"),
         answered,
     ]);
     assert_eq!(shown.len(), 2);

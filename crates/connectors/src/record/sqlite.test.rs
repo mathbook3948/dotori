@@ -933,7 +933,7 @@ fn said_on(channel: &str, id: &str) -> Record {
             },
             sender: Sender {
                 id: ExternalUserId::new("owner"),
-                name: String::from("유노"),
+                name: String::from("소라"),
                 role: Role::Owner,
             },
             content: Content::parse("커피는 아이스").expect("non-empty"),

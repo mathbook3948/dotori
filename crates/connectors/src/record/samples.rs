@@ -75,7 +75,7 @@ pub(crate) fn every_entry() -> Vec<Entry> {
                 },
                 sender: Sender {
                     id: ExternalUserId::new("U1"),
-                    name: String::from("유노"),
+                    name: String::from("소라"),
                     role: Role::Owner,
                 },
                 content: Content::received(

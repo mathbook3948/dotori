@@ -452,7 +452,7 @@ async fn the_nearest_facts_are_found_without_waiting_for_new_records_to_be_writt
         .add_fact(fact("민지와 내일 미팅", 1, &["r0001"]))
         .await
         .expect("added");
-    record(&config, &[("heard", Some("유노"), Some("미팅 언제였지"))]);
+    record(&config, &[("heard", Some("소라"), Some("미팅 언제였지"))]);
 
     let near = memory
         .nearest_facts(

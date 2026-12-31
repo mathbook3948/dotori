@@ -19,7 +19,7 @@ async fn words_are_scored_and_a_question_that_cannot_be_scored_is_left_out_with_
         &config,
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = memory(config);
@@ -67,7 +67,7 @@ async fn meaning_is_scored_once_records_have_vectors() {
         &config,
         &[
             ("heard", Some("민지"), Some("내일 미팅은 3시에 해요")),
-            ("heard", Some("유노"), Some("점심 메뉴 추천해줘")),
+            ("heard", Some("소라"), Some("점심 메뉴 추천해줘")),
         ],
     );
     let memory = embedded(config, embedding_api(false).await);

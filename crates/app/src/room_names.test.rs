@@ -125,7 +125,7 @@ async fn heard(app: &AppChannel, channel: &str, place: &str) {
             channel: ChannelId::parse(channel).expect("id"),
             place: Place::new(place),
         },
-        who: String::from("Yuno"),
+        who: String::from("Sora"),
         text: String::from("hi"),
         topic: None,
         files: Vec::new(),
@@ -237,7 +237,7 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
             ToWindow::Traffic {
                 channel: String::from("telegram"),
                 place: String::from("-5/9"),
-                who: String::from("Yuno"),
+                who: String::from("Sora"),
                 text: String::from("hi"),
                 at: 0,
                 files: Vec::new(),
@@ -246,7 +246,7 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
             ToWindow::Traffic {
                 channel: String::from(DECISION),
                 place: String::from("shell"),
-                who: String::from("Yuno"),
+                who: String::from("Sora"),
                 text: String::from("ok"),
                 at: 0,
                 files: Vec::new(),

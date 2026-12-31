@@ -27,7 +27,7 @@ fn fields_are_named_as_the_owner_would_say() {
 
 #[test]
 fn a_forget_card_shows_what_goes_and_not_the_numbers() {
-    let input = r#"{"records":["019a"],"carriers":["019b"],"facts":["019c"],"facts_shown":"카드 번호는 1234","records_shown":"2026-11-24 09:00 유노: 카드 번호"}"#;
+    let input = r#"{"records":["019a"],"carriers":["019b"],"facts":["019c"],"facts_shown":"카드 번호는 1234","records_shown":"2026-11-24 09:00 소라: 카드 번호"}"#;
 
     let (forget, _) = asked_fields("remove_memory", input, false);
     let (other, _) = asked_fields("mail__send", input, false);

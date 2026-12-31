@@ -97,7 +97,7 @@ fn said(id: &str, role: Role) -> Entry {
             },
             sender: Sender {
                 id: ExternalUserId::new("u"),
-                name: String::from("유노"),
+                name: String::from("소라"),
                 role,
             },
             content: Content::parse("우리 엄마 생일은 5월 3일이야. 기억해 줘").expect("non-empty"),
@@ -2250,7 +2250,7 @@ async fn main_tools_dispatches_all_topic_tools_without_forwarding_to_shared() {
             channel: ChannelId::parse("app").expect("app"),
             place: Place::new("main"),
         },
-        owner: String::from("Yuno"),
+        owner: String::from("Sora"),
         audience: Some(Audience::Owner),
     });
 
@@ -2320,7 +2320,7 @@ async fn asked_in<T>(audience: dotori_core::message::Audience, run: impl Future<
             channel: ChannelId::parse("app").expect("valid"),
             place: Place::new("main"),
         },
-        owner: String::from("유노"),
+        owner: String::from("소라"),
         audience: Some(audience),
     };
     dotori_core::tool::asked_from(Some(origin), run).await

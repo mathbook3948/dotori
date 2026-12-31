@@ -75,7 +75,7 @@ fn said_at(ms: u64) -> Entry {
             address: address(),
             sender: Sender {
                 id: ExternalUserId::new("u"),
-                name: String::from("유노"),
+                name: String::from("소라"),
                 role: Role::Owner,
             },
             content: Content::parse("그거 해도 돼").expect("words"),
@@ -177,7 +177,7 @@ async fn run(
     };
     let owner = Some(Origin {
         address: address(),
-        owner: String::from("유노"),
+        owner: String::from("소라"),
         audience: Some(Audience::Owner),
     });
     in_topic(
