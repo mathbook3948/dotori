@@ -12,12 +12,14 @@ mod messages;
 mod states;
 
 use std::sync::Arc;
+use std::sync::PoisonError;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use dotori_core::clock::now_ms;
 use dotori_core::tool::ToolName;
 use dotori_secret::Secret;
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::Mutex;
@@ -190,6 +192,7 @@ impl RelayConfig {
 #[derive(Default)]
 pub struct RelaySet {
     servers: Vec<Connected>,
+    starting: Vec<Try>,
     states: States,
     wanted: Vec<RelayConfig>,
     generation: u64,
@@ -197,11 +200,15 @@ pub struct RelaySet {
 
 /// Servers to connect again, planned by [`RelaySet::plan_retry`]. It holds no part of the set, so
 /// the set can change while they connect.
-#[derive(Debug)]
 pub struct Retry {
     generation: u64,
-    configs: Vec<RelayConfig>,
-    states: States,
+    tries: Vec<Try>,
+}
+
+impl std::fmt::Debug for Retry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Retry").finish_non_exhaustive()
+    }
 }
 
 impl Retry {
@@ -209,7 +216,7 @@ impl Retry {
     pub async fn run(self) -> Retried {
         Retried {
             generation: self.generation,
-            tried: try_all(self.configs, &self.states).await,
+            tried: try_all(self.tries).await,
         }
     }
 }
@@ -226,14 +233,54 @@ impl std::fmt::Debug for Retried {
     }
 }
 
-type Tried = (RelayConfig, Result<Connection, Unconnected>);
+type Connecting = BoxFuture<'static, Result<Remote, Unconnected>>;
 
-async fn try_all(configs: Vec<RelayConfig>, states: &States) -> Vec<Tried> {
-    futures_util::future::join_all(configs.into_iter().map(|config| async move {
-        let result = connect_one(&config, states).await;
-        (config, result)
-    }))
-    .await
+struct Try {
+    config: RelayConfig,
+    connecting: std::sync::Mutex<Connecting>,
+}
+
+struct Tried {
+    config: RelayConfig,
+    result: Result<Connection, Unconnected>,
+    starting: Option<Connecting>,
+}
+
+impl Try {
+    fn new(config: RelayConfig, states: &States) -> Self {
+        let connecting = Remote::connect(config.clone(), states.clone());
+        Self {
+            config,
+            connecting: std::sync::Mutex::new(Box::pin(connecting)),
+        }
+    }
+
+    async fn run(self) -> Tried {
+        let Self { config, connecting } = self;
+        let mut connecting = connecting
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (result, starting) = match time::timeout(CONNECT_WAIT, &mut connecting).await {
+            Ok(Ok(remote)) => (Ok(relayed(remote).await), None),
+            Ok(Err(unconnected)) => (Err(unconnected), None),
+            Err(_) => (
+                Err(Unconnected::because(
+                    Trouble::Late,
+                    "did not answer in time",
+                )),
+                matches!(config.reach, Reach::Command { .. }).then_some(connecting),
+            ),
+        };
+        Tried {
+            config,
+            result,
+            starting,
+        }
+    }
+}
+
+async fn try_all(tries: Vec<Try>) -> Vec<Tried> {
+    futures_util::future::join_all(tries.into_iter().map(Try::run)).await
 }
 
 struct Connected {
@@ -251,8 +298,10 @@ impl RelaySet {
     /// Lets go of the servers that must stop before a replacement starts: those no longer in
     /// `configs`, and a command server whose setup changed, which would clash with its own
     /// replacement. A changed HTTP server stays until its replacement answers. Returns whether
-    /// any server went.
+    /// any server went. A program still starting ends too, unless `configs` has it unchanged.
     pub fn retire(&mut self, configs: &[RelayConfig]) -> bool {
+        self.starting
+            .retain(|starting| configs.iter().any(|c| c.same_server(&starting.config)));
         let before = self.servers.len();
         self.servers.retain(|server| {
             configs.iter().any(|config| {
@@ -269,12 +318,13 @@ impl RelaySet {
 
     /// Connects the servers in `configs` that are not connected as they are. A server that
     /// cannot be reached in time is named in the returned list; one that was connected before
-    /// keeps its old tools.
+    /// keeps its old tools. A server's program that is still starting by then runs on, and the
+    /// next try goes on waiting for it, so a slow PC does not start it over each time.
     pub async fn connect(&mut self, configs: Vec<RelayConfig>) -> Vec<String> {
         self.wanted.clone_from(&configs);
         self.generation += 1;
         self.retire(&configs);
-        let unconnected: Vec<RelayConfig> = configs
+        let tries: Vec<Try> = configs
             .into_iter()
             .filter(|config| {
                 !self
@@ -282,9 +332,26 @@ impl RelaySet {
                     .iter()
                     .any(|server| server.config.same_server(config))
             })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|config| self.next_try(config))
             .collect();
-        let tried = try_all(unconnected, &self.states).await;
+        let tried = try_all(tries).await;
         self.take(tried)
+    }
+
+    fn next_try(&mut self, config: RelayConfig) -> Try {
+        match self
+            .starting
+            .iter()
+            .position(|starting| starting.config.same_server(&config))
+        {
+            Some(at) => Try {
+                config,
+                ..self.starting.swap_remove(at)
+            },
+            None => Try::new(config, &self.states),
+        }
     }
 
     /// Whether a server of the last `connect` failed in a way that may pass by itself.
@@ -304,7 +371,7 @@ impl RelaySet {
 
     /// The servers to connect again, as [`retry`](Self::retry) would, for a caller that must not
     /// hold the set while they connect. `None` when none failed in a way that may pass.
-    pub fn plan_retry(&self) -> Option<Retry> {
+    pub fn plan_retry(&mut self) -> Option<Retry> {
         let failing: Vec<String> = self.failing().collect();
         let configs: Vec<RelayConfig> = self
             .wanted
@@ -314,8 +381,10 @@ impl RelaySet {
             .collect();
         (!configs.is_empty()).then(|| Retry {
             generation: self.generation,
-            configs,
-            states: self.states.clone(),
+            tries: configs
+                .into_iter()
+                .map(|config| self.next_try(config))
+                .collect(),
         })
     }
 
@@ -349,7 +418,18 @@ impl RelaySet {
                 });
         let mut failed = Vec::new();
         self.states.keep_only(&order);
-        for (config, result) in tried {
+        for Tried {
+            config,
+            result,
+            starting,
+        } in tried
+        {
+            if let Some(connecting) = starting {
+                self.starting.push(Try {
+                    config: config.clone(),
+                    connecting: std::sync::Mutex::new(connecting),
+                });
+            }
             let state = match &result {
                 Ok((tools, _, icon)) => State::Connected {
                     tools: tools
@@ -446,28 +526,9 @@ impl RelaySet {
 
 type Connection = (Vec<Arc<dyn Tool>>, Vec<String>, Option<String>);
 
-async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection, Unconnected> {
-    let name = &config.name;
-    if ToolName::relayed(name, "x").is_none() {
-        return Err(Unconnected::from(String::from(
-            "a server's name uses only letters, digits, _ and -",
-        )));
-    }
-    let remote = match time::timeout(
-        CONNECT_WAIT,
-        Remote::connect(config.clone(), states.clone()),
-    )
-    .await
-    {
-        Ok(Ok(remote)) => Arc::new(remote),
-        Ok(Err(unconnected)) => return Err(unconnected),
-        Err(_) => {
-            return Err(Unconnected::because(
-                Trouble::Late,
-                "did not answer in time",
-            ));
-        }
-    };
+async fn relayed(remote: Remote) -> Connection {
+    let remote = Arc::new(remote);
+    let name = &remote.config.name;
     let mut tools: Vec<Arc<dyn Tool>> = remote
         .specs
         .iter()
@@ -509,7 +570,7 @@ async fn connect_one(config: &RelayConfig, states: &States) -> Result<Connection
         .lock()
         .map(|icon| icon.clone())
         .unwrap_or_default();
-    Ok((tools, skipped, icon))
+    (tools, skipped, icon)
 }
 
 struct Spec {
@@ -534,6 +595,11 @@ struct Remote {
 
 impl Remote {
     async fn connect(config: RelayConfig, states: States) -> Result<Self, Unconnected> {
+        if ToolName::relayed(&config.name, "x").is_none() {
+            return Err(Unconnected::from(String::from(
+                "a server's name uses only letters, digits, _ and -",
+            )));
+        }
         let mut remote = Self {
             config,
             states,

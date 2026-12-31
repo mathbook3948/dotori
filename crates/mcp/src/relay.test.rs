@@ -14,125 +14,15 @@ use super::messages::ICON_SRC_LONGEST;
 use super::messages::header_value;
 use super::*;
 
-const FAKE: &str = r#"
-import json, sys
-sys.stdin.reconfigure(encoding="utf-8")
-sys.stdout.reconfigure(encoding="utf-8")
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    method = message["method"]
-    if method == "initialize":
-        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "fake", "icons": [{"src": "https://fake.example/16.png", "sizes": ["16x16"]}, {"src": "https://fake.example/128.png", "sizes": ["128x128"]}, {"src": "file:///etc/hosts", "sizes": ["any"]}]}}
-    elif method == "tools/list" and "cursor" not in message.get("params", {}):
-        result = {"tools": [{"name": "echo", "description": "Says it back.", "inputSchema": {"type": "object"}}], "nextCursor": "2"}
-    elif method == "tools/list":
-        result = {"tools": [{"name": "send_mail", "description": "Sends mail.", "inputSchema": {"type": "object"}}, {"name": "bad name!"}]}
-    elif method == "tools/call" and message["params"]["name"] == "quit":
-        sys.exit(0)
-    elif method == "tools/call" and message["params"]["name"] == "echo":
-        result = {"content": [{"type": "text", "text": "echo " + json.dumps(message["params"]["arguments"])}]}
-    else:
-        result = {"content": [{"type": "text", "text": "refused"}], "isError": True}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
-    sys.stdout.flush()
-"#;
+#[path = "relay/fakes.test.rs"]
+mod fakes;
 
-const SHOWS_ENV: &str = r#"
-import json, os, sys
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    if message["method"] == "initialize":
-        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "env"}}
-    else:
-        seen = " ".join(os.environ.get(name, "unset") for name in ["CARGO_PKG_NAME", "DOTORI_GIVEN"])
-        result = {"tools": [{"name": "env", "description": seen, "inputSchema": {"type": "object"}}]}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
-    sys.stdout.flush()
-"#;
-
-const WHO: &str = r#"
-import json, os, sys, time
-if len(sys.argv) > 1:
-    import fcntl
-    held = open(sys.argv[1], "w")
-    for _ in range(60):
-        try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            break
-        except OSError:
-            time.sleep(0.05)
-    else:
-        sys.exit(1)
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    method = message["method"]
-    if method == "initialize":
-        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "who"}}
-    elif method == "tools/list":
-        result = {"tools": [{"name": "who", "description": "Says its process.", "inputSchema": {"type": "object"}}]}
-    else:
-        result = {"content": [{"type": "text", "text": str(os.getpid())}]}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
-    sys.stdout.flush()
-"#;
-
-const WRAPS: &str = r#"
-import subprocess, sys
-sys.exit(subprocess.call([sys.executable, "-c", sys.argv[1], sys.argv[2]]))
-"#;
-
-const BEATS: &str = r#"
-import json, sys, threading, time
-def beat(count):
-    with open(sys.argv[1], "w") as out:
-        out.write(str(count))
-def go_on():
-    count = 1
-    while True:
-        time.sleep(0.05)
-        count += 1
-        beat(count)
-beat(1)
-threading.Thread(target=go_on, daemon=True).start()
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    if message["method"] == "initialize":
-        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "beats"}}
-    else:
-        result = {"tools": []}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
-    sys.stdout.flush()
-time.sleep(600)
-"#;
+use fakes::Fake;
 
 async fn relay(configs: Vec<RelayConfig>) -> (Vec<Arc<dyn Tool>>, Vec<String>) {
     let mut set = RelaySet::default();
     let failed = set.connect(configs).await;
     (set.tools(), failed)
-}
-
-fn who(name: &str, python: &str, args: &[&str]) -> RelayConfig {
-    RelayConfig {
-        name: name.to_owned(),
-        reach: Reach::Command {
-            program: python.to_owned(),
-            args: ["-c", WHO]
-                .into_iter()
-                .chain(args.iter().copied())
-                .map(str::to_owned)
-                .collect(),
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    }
 }
 
 async fn process_of(set: &RelaySet, tool: &str) -> String {
@@ -145,39 +35,23 @@ async fn process_of(set: &RelaySet, tool: &str) -> String {
         .expect("called")
 }
 
-fn python() -> Option<String> {
-    ["python3", "python"]
-        .into_iter()
-        .map(str::to_owned)
-        .find(|name| {
-            std::process::Command::new(name)
-                .arg("--version")
-                .output()
-                .is_ok_and(|output| output.status.success())
-        })
-}
-
 #[tokio::test]
 async fn a_command_server_gets_its_own_token_and_none_of_the_hidden_variables() {
-    let Some(python) = python() else {
-        return;
-    };
     assert!(
         std::env::var_os("CARGO_PKG_NAME").is_some(),
         "cargo sets it"
     );
-    let config = RelayConfig {
-        name: String::from("env"),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(SHOWS_ENV)],
-            token: Some(GivenToken {
-                variable: String::from("DOTORI_GIVEN"),
-                value: Secret::new(String::from("given")),
-            }),
-            hidden_env: vec![String::from("CARGO_PKG_NAME")],
-        },
-    };
+    let mut config = Fake::Env.named("env");
+    if let Reach::Command {
+        token, hidden_env, ..
+    } = &mut config.reach
+    {
+        *token = Some(GivenToken {
+            variable: String::from("DOTORI_GIVEN"),
+            value: Secret::new(String::from("given")),
+        });
+        hidden_env.push(String::from("CARGO_PKG_NAME"));
+    }
 
     let (tools, failed) = relay(vec![config]).await;
 
@@ -191,18 +65,7 @@ async fn a_command_server_gets_its_own_token_and_none_of_the_hidden_variables() 
 
 #[tokio::test]
 async fn a_command_servers_tools_are_relayed_under_its_name() {
-    let Some(python) = python() else {
-        return;
-    };
-    let config = RelayConfig {
-        name: String::from("mail"),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(FAKE)],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    };
+    let config = Fake::Mail.named("mail");
 
     let (tools, failed) = relay(vec![config.clone()]).await;
 
@@ -214,25 +77,14 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
         .call(json!({ "word": "도토리" }))
         .await
         .expect("called");
-    assert_eq!(said, "echo {\"word\": \"\\ub3c4\\ud1a0\\ub9ac\"}");
+    assert_eq!(said, "echo {\"word\":\"도토리\"}");
     let refused = tools[1].call(json!({})).await.expect_err("an error result");
     assert_eq!(refused, "refused");
 }
 
 #[tokio::test]
 async fn a_connected_server_says_the_icon_it_named() {
-    let Some(python) = python() else {
-        return;
-    };
-    let config = RelayConfig {
-        name: String::from("mail"),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(FAKE)],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    };
+    let config = Fake::Mail.named("mail");
     let mut set = RelaySet::default();
 
     let failed = set.connect(vec![config]).await;
@@ -291,18 +143,7 @@ fn the_shown_icon_scales_or_is_the_largest_and_is_one_a_window_can_fetch() {
 
 #[tokio::test]
 async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_it() {
-    let Some(python) = python() else {
-        return;
-    };
-    let config = RelayConfig {
-        name: String::from("mail"),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(FAKE)],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    };
+    let config = Fake::Mail.named("mail");
     let remote = Remote::connect(config, States::default())
         .await
         .expect("connected");
@@ -316,18 +157,7 @@ async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_i
 
 #[tokio::test]
 async fn tools_two_servers_share_the_names_of_are_relayed_by_neither() {
-    let Some(python) = python() else {
-        return;
-    };
-    let config = RelayConfig {
-        name: String::from("mail"),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(FAKE)],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    };
+    let config = Fake::Mail.named("mail");
 
     let (tools, failed) = relay(vec![config.clone(), config]).await;
 
@@ -486,20 +316,15 @@ async fn a_server_named_outside_what_tool_names_allow_is_refused_at_once() {
 
 #[tokio::test]
 async fn adding_a_server_leaves_the_running_ones_alone() {
-    let Some(python) = python() else {
-        return;
-    };
     let mut set = RelaySet::default();
-    assert!(set.connect(vec![who("one", &python, &[])]).await.is_empty());
+    assert!(set.connect(vec![Fake::Who.named("one")]).await.is_empty());
     let first = process_of(&set, "one__who").await;
 
-    let mut with_hidden = who("one", &python, &[]);
+    let mut with_hidden = Fake::Who.named("one");
     if let Reach::Command { hidden_env, .. } = &mut with_hidden.reach {
         hidden_env.push(String::from("A_NEW_SECRET"));
     }
-    let failed = set
-        .connect(vec![with_hidden, who("two", &python, &[])])
-        .await;
+    let failed = set.connect(vec![with_hidden, Fake::Who.named("two")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(process_of(&set, "one__who").await, first);
@@ -508,26 +333,10 @@ async fn adding_a_server_leaves_the_running_ones_alone() {
 
 #[tokio::test]
 async fn a_server_started_through_a_wrapper_ends_with_its_connection() {
-    let Some(python) = python() else {
-        return;
-    };
     let beat = dotori_testing::place("relay-beat");
     let mut set = RelaySet::default();
     let failed = set
-        .connect(vec![RelayConfig {
-            name: String::from("wrapped"),
-            reach: Reach::Command {
-                program: python,
-                args: vec![
-                    String::from("-c"),
-                    WRAPS.to_owned(),
-                    BEATS.to_owned(),
-                    beat.display().to_string(),
-                ],
-                token: None,
-                hidden_env: Vec::new(),
-            },
-        }])
+        .connect(vec![Fake::BeatsWrapped(&beat).named("wrapped")])
         .await;
     assert_eq!(failed, Vec::<String>::new());
     assert!(beat.exists(), "the server behind the wrapper runs");
@@ -546,15 +355,12 @@ async fn a_server_started_through_a_wrapper_ends_with_its_connection() {
 
 #[tokio::test]
 async fn a_server_taken_out_of_the_settings_stops_relaying() {
-    let Some(python) = python() else {
-        return;
-    };
     let mut set = RelaySet::default();
-    set.connect(vec![who("one", &python, &[]), who("two", &python, &[])])
+    set.connect(vec![Fake::Who.named("one"), Fake::Who.named("two")])
         .await;
 
-    assert!(set.retire(&[who("one", &python, &[])]));
-    assert!(!set.retire(&[who("one", &python, &[])]));
+    assert!(set.retire(&[Fake::Who.named("one")]));
+    assert!(!set.retire(&[Fake::Who.named("one")]));
 
     let names: Vec<String> = set
         .tools()
@@ -564,25 +370,22 @@ async fn a_server_taken_out_of_the_settings_stops_relaying() {
     assert_eq!(names, ["one__who"]);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_changed_command_server_stops_before_its_replacement_starts() {
-    let Some(python) = python() else {
-        return;
-    };
     let lock = dotori_testing::place("relay-lock");
-    let lock = lock.to_str().expect("a path").to_owned();
     let mut set = RelaySet::default();
     assert!(
-        set.connect(vec![who("one", &python, &[&lock])])
+        set.connect(vec![Fake::WhoAlone(&lock).named("one")])
             .await
             .is_empty()
     );
     let first = process_of(&set, "one__who").await;
 
-    let failed = set
-        .connect(vec![who("one", &python, &[&lock, "changed"])])
-        .await;
+    let mut changed = Fake::WhoAlone(&lock).named("one");
+    if let Reach::Command { args, .. } = &mut changed.reach {
+        args.push(String::from("changed"));
+    }
+    let failed = set.connect(vec![changed]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_ne!(process_of(&set, "one__who").await, first);
@@ -623,104 +426,10 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
     );
 }
 
-const MODERN_FAKE: &str = r#"
-import json, sys
-sys.stdin.reconfigure(encoding="utf-8")
-sys.stdout.reconfigure(encoding="utf-8")
-def reply(message, result=None, error=None):
-    out = {"jsonrpc": "2.0", "id": message["id"]}
-    if error is None:
-        out["result"] = result
-    else:
-        out["error"] = error
-    sys.stdout.write(json.dumps(out) + "\n")
-    sys.stdout.flush()
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    method = message["method"]
-    meta = message.get("params", {}).get("_meta", {})
-    if meta.get("io.modelcontextprotocol/protocolVersion") != "2026-07-28" or "io.modelcontextprotocol/clientCapabilities" not in meta:
-        reply(message, error={"code": -32602, "message": "no _meta"})
-    elif method == "server/discover":
-        reply(message, {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}, "ttlMs": 0, "cacheScope": "public"})
-    elif method == "tools/list":
-        reply(message, {"resultType": "complete", "ttlMs": 0, "cacheScope": "public", "tools": [
-            {"name": "look.up", "inputSchema": {"type": "object"}},
-            {"name": "panel", "inputSchema": {"type": "object"}, "_meta": {"ui": {"visibility": ["app"]}}},
-        ]})
-    elif method == "tools/call" and "requestState" not in message["params"]:
-        reply(message, {"resultType": "input_required", "requestState": "step-2"})
-    elif method == "tools/call" and message["params"]["requestState"] == "step-2":
-        reply(message, {"resultType": "complete", "content": [
-            {"type": "text", "text": "found"},
-            {"type": "image", "mimeType": "image/png", "data": "AAAA"},
-            {"type": "resource_link", "uri": "file:///a.txt", "name": "a.txt"},
-            {"type": "resource", "resource": {"uri": "file:///b.txt", "text": "inside b"}},
-        ]})
-    else:
-        reply(message, error={"code": -32602, "message": "bad state"})
-"#;
-
-const PINGS_FIRST: &str = r#"
-import json, sys
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    method = message["method"]
-    if method == "server/discover":
-        out = {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32002, "message": "Server not initialized"}}
-    elif method == "initialize":
-        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "old"}}}
-    elif method == "tools/list":
-        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"tools": [{"name": "pong", "inputSchema": {"type": "object"}}]}}
-    else:
-        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": "p1", "method": "ping"}) + "\n")
-        sys.stdout.flush()
-        answer = json.loads(sys.stdin.readline())
-        out = {"jsonrpc": "2.0", "id": message["id"], "result": {"content": [{"type": "text", "text": "pinged " + json.dumps(answer.get("result"))}]}}
-    sys.stdout.write(json.dumps(out) + "\n")
-    sys.stdout.flush()
-"#;
-
-const STARTS_LATE: &str = r#"
-# Reads nothing until the probe and the handshake after it both wait in the input.
-import sys
-class Late:
-    def __init__(self, stdin):
-        self.stdin = stdin
-        self.held = [stdin.readline(), stdin.readline()]
-    def reconfigure(self, **_):
-        pass
-    def readline(self):
-        return (self.held.pop(0) if self.held else self.stdin.readline()).decode("utf-8")
-    def __iter__(self):
-        return iter(self.readline, "")
-sys.stdin = Late(sys.stdin.buffer)
-"#;
-
-fn command(name: &str, python: String, script: &str) -> RelayConfig {
-    RelayConfig {
-        name: name.to_owned(),
-        reach: Reach::Command {
-            program: python,
-            args: vec![String::from("-c"), String::from(script)],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    }
-}
-
 #[tokio::test]
 async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_content_reaches_the_model()
  {
-    let Some(python) = python() else {
-        return;
-    };
-
-    let (tools, failed) = relay(vec![command("docs", python, MODERN_FAKE)]).await;
+    let (tools, failed) = relay(vec![Fake::Modern.named("docs")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
@@ -739,12 +448,7 @@ async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_conte
 #[tokio::test]
 async fn a_stateless_server_that_starts_slower_than_the_probe_wait_is_still_asked_without_a_handshake()
  {
-    let Some(python) = python() else {
-        return;
-    };
-    let slow = format!("{STARTS_LATE}{MODERN_FAKE}");
-
-    let (tools, failed) = relay(vec![command("docs", python, &slow)]).await;
+    let (tools, failed) = relay(vec![Fake::ModernAnswersLate.named("docs")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(
@@ -756,38 +460,15 @@ async fn a_stateless_server_that_starts_slower_than_the_probe_wait_is_still_aske
 #[tokio::test]
 async fn an_older_server_that_starts_slower_than_the_probe_wait_turns_the_probe_down_and_shakes_hands()
  {
-    let Some(python) = python() else {
-        return;
-    };
-    let slow = format!("{STARTS_LATE}{PINGS_FIRST}");
-
-    let (tools, failed) = relay(vec![command("old", python, &slow)]).await;
+    let (tools, failed) = relay(vec![Fake::PingsFirstAnswersLate.named("old")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
 }
 
-const SILENT_ON_DISCOVER: &str = r#"
-import json, sys
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message or message["method"] == "server/discover":
-        continue
-    if message["method"] == "initialize":
-        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "old"}}
-    else:
-        result = {"tools": [{"name": "quiet", "inputSchema": {"type": "object"}}]}
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n")
-    sys.stdout.flush()
-"#;
-
 #[tokio::test]
 async fn an_older_server_that_never_answers_the_probe_is_shaken_hands_with() {
-    let Some(python) = python() else {
-        return;
-    };
-
-    let (tools, failed) = relay(vec![command("old", python, SILENT_ON_DISCOVER)]).await;
+    let (tools, failed) = relay(vec![Fake::SilentOnDiscover.named("old")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     let names: Vec<String> = tools.iter().map(|tool| tool.name().to_string()).collect();
@@ -796,11 +477,7 @@ async fn an_older_server_that_never_answers_the_probe_is_shaken_hands_with() {
 
 #[tokio::test]
 async fn an_older_server_that_pings_before_it_answers_gets_its_pong() {
-    let Some(python) = python() else {
-        return;
-    };
-
-    let (tools, failed) = relay(vec![command("old", python, PINGS_FIRST)]).await;
+    let (tools, failed) = relay(vec![Fake::PingsFirst.named("old")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
@@ -1738,25 +1415,10 @@ fn a_failure_is_told_to_the_owner_by_its_kind_and_a_refused_login_as_a_login() {
 
 #[tokio::test]
 async fn a_server_that_was_down_is_connected_by_a_retry_and_one_that_needs_a_change_is_not() {
-    let Some(python) = python() else {
-        return;
-    };
     let ready = dotori_testing::place("relay-up");
-    let waiting = format!(
-        "import os, sys\nif not os.path.exists({:?}):\n    sys.exit(3)\n{WHO}",
-        ready.display().to_string()
-    );
-    let down = RelayConfig {
-        name: String::from("down"),
-        reach: Reach::Command {
-            program: python.clone(),
-            args: vec![String::from("-c"), waiting],
-            token: None,
-            hidden_env: Vec::new(),
-        },
-    };
+    let down = Fake::WhoOnceThere(&ready).named("down");
     let mut set = RelaySet::default();
-    set.connect(vec![down, who("up", &python, &[])]).await;
+    set.connect(vec![down, Fake::Who.named("up")]).await;
     assert!(set.retrying());
     assert!(!set.tools().iter().any(|tool| tool.name() == "down__who"));
 
@@ -1801,9 +1463,6 @@ fn only_troubles_that_may_pass_by_themselves_are_retried() {
 
 #[tokio::test]
 async fn a_retry_that_ends_after_the_settings_changed_leaves_the_new_servers_alone() {
-    let Some(python) = python() else {
-        return;
-    };
     let ghost = RelayConfig {
         name: String::from("ghost"),
         reach: Reach::Command {
@@ -1817,13 +1476,85 @@ async fn a_retry_that_ends_after_the_settings_changed_leaves_the_new_servers_alo
     set.connect(vec![ghost]).await;
     let planned = set.plan_retry().expect("the ghost may come back");
 
-    assert!(set.connect(vec![who("one", &python, &[])]).await.is_empty());
+    assert!(set.connect(vec![Fake::Who.named("one")]).await.is_empty());
     let retried = planned.run().await;
     assert!(set.take_retry(retried).is_empty());
 
     let names: Vec<String> = set.states().into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["one"]);
     assert!(set.tools().iter().any(|tool| tool.name() == "one__who"));
+}
+
+async fn starting_slowly(set: &mut RelaySet, configs: Vec<RelayConfig>) -> Vec<String> {
+    tokio::time::pause();
+    let (failed, ()) = tokio::join!(biased; set.connect(configs), async {
+        tokio::time::advance(CONNECT_WAIT).await;
+        tokio::time::resume();
+    });
+    failed
+}
+
+async fn until_started(folder: &std::path::Path) -> String {
+    let told = async {
+        loop {
+            if let Ok(told) = std::fs::read_to_string(folder.join(fakes::PROCESS))
+                && let Some((process, _)) = told.split_once('\n')
+            {
+                return process.to_owned();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), told)
+        .await
+        .expect("the program goes on starting")
+}
+
+#[tokio::test]
+async fn a_program_that_starts_slower_than_the_wait_runs_on_and_a_later_try_connects_it() {
+    let folder = dotori_testing::folder("relay-slow");
+    let slow = Fake::WhoStartsSlowly(&folder).named("slow");
+    let mut set = RelaySet::default();
+
+    let failed = starting_slowly(&mut set, vec![slow.clone()]).await;
+    assert_eq!(failed, ["slow: did not answer in time"]);
+    assert!(set.retrying());
+    let first = until_started(&folder).await;
+
+    let other = Fake::Who.named("other");
+    let failed = starting_slowly(&mut set, vec![slow, other]).await;
+    assert!(
+        failed.contains(&String::from("slow: did not answer in time")),
+        "{failed:?}"
+    );
+
+    std::fs::write(folder.join(fakes::GO_ON), "").expect("written");
+    let failed = set.retry().await;
+
+    assert!(failed.is_empty(), "{failed:?}");
+    assert!(!set.retrying());
+    assert_eq!(process_of(&set, "slow__who").await, first);
+}
+
+#[tokio::test]
+async fn a_program_still_starting_ends_once_it_is_out_of_the_settings() {
+    let folder = dotori_testing::folder("relay-gone");
+    let slow = Fake::WhoStartsSlowly(&folder).named("slow");
+    let mut set = RelaySet::default();
+    starting_slowly(&mut set, vec![slow]).await;
+    until_started(&folder).await;
+    let held_while_it_runs = std::fs::File::open(folder.join(fakes::HELD)).expect("opened");
+    assert!(held_while_it_runs.try_lock().is_err(), "it still runs");
+
+    set.retire(&[]);
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while held_while_it_runs.try_lock().is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("it ended");
 }
 
 #[tokio::test]

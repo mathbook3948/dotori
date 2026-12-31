@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A connector that runs as a program and starts slowly now connects once it is ready. dotori ended it after 15 seconds and started it over each time, so on a slow PC it might never connect.
+
 ## 0.1.19
 
 - Update every PC you have linked, and only then add an account's ID to an item in the vault. PCs on 0.1.15 to 0.1.18 stay linked, but a PC on an older version drops the ID when the item is changed there, and tools that work with files, documents or logins of another PC need this version on both. Until all of them are updated, the memory page can fail to load on a PC other than the one that runs dotori. Nothing is lost, and the page loads again once they are.

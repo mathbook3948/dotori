@@ -154,7 +154,7 @@ pub(super) async fn retry(
     loop {
         time::sleep(relay_retries::LOOK).await;
         let planned = {
-            let connected = connected.lock().await;
+            let mut connected = connected.lock().await;
             if !retries.due(connected.retrying(), Instant::now()) {
                 continue;
             }
