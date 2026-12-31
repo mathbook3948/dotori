@@ -61,7 +61,10 @@ export const GLASS_IN = {
 } as const;
 export const FROST = {
   light: "systemChromeMaterialLight",
-  dark: "systemChromeMaterialDark",
+  dark:
+    Platform.OS === "android"
+      ? "systemThickMaterialDark"
+      : "systemChromeMaterialDark",
   intensity: 80,
 } as const;
 export const GLASS_OUT = { ...GLASS_IN, style: "none" } as const;
