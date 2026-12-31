@@ -632,7 +632,7 @@ fn a_new_group_title_replaces_the_kept_one() {
         TelegramChannel::new(TelegramConfig::new("123:t", OWNER, only_owner)).expect("made");
     channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Family" }));
     channel.learn_title(&json!({ "id": -100, "type": "group", "title": "Home" }));
-    channel.learn_title(&json!({ "id": OWNER, "type": "private", "first_name": "Yuno" }));
+    channel.learn_title(&json!({ "id": OWNER, "type": "private", "first_name": "Sora" }));
 
     let titles = channel.titles.lock().expect("unpoisoned");
     assert_eq!(titles.get(&-100).as_deref(), Some("Home"));

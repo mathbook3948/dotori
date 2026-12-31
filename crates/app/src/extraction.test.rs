@@ -226,7 +226,7 @@ impl Setup {
                 },
                 sender: Sender {
                     id: ExternalUserId::new("u"),
-                    name: String::from("유노"),
+                    name: String::from("소라"),
                     role: Role::Owner,
                 },
                 content: Content::parse(text).expect("non-empty"),

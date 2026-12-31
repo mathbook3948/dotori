@@ -2637,9 +2637,9 @@ fn the_next_message_gets_its_own_reminder() {
 #[test]
 fn filler_after_the_answer_went_out_ends_the_turn_unasked() {
     let mut h = Harness::new();
-    h.owner_says("call me Yuno");
-    let thread = h.thread_of("call me Yuno");
-    h.model_answers(vec![say(thread, "Got it, Yuno."), use_tool("t1")]);
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
+    h.model_answers(vec![say(thread, "Got it, Sora."), use_tool("t1")]);
     h.tool_returns(Ok(String::from("kept")));
 
     h.model_writes_only(".");
@@ -2655,10 +2655,10 @@ fn filler_after_the_answer_went_out_ends_the_turn_unasked() {
 #[test]
 fn text_a_say_of_this_turn_already_holds_ends_the_turn_unasked() {
     let mut h = Harness::new();
-    h.owner_says("call me Yuno");
-    let thread = h.thread_of("call me Yuno");
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
     h.model_answers(vec![
-        say(thread, "Got it, Yuno. I will call you that."),
+        say(thread, "Got it, Sora. I will call you that."),
         use_tool("t1"),
     ]);
     h.tool_returns(Ok(String::from("kept")));
@@ -2672,12 +2672,12 @@ fn text_a_say_of_this_turn_already_holds_ends_the_turn_unasked() {
 #[test]
 fn a_say_before_the_heard_message_does_not_count() {
     let mut h = Harness::new();
-    h.owner_says("call me Yuno");
-    let thread = h.thread_of("call me Yuno");
-    h.model_answers(vec![say(thread, "Got it, Yuno.")]);
+    h.owner_says("call me Sora");
+    let thread = h.thread_of("call me Sora");
+    h.model_answers(vec![say(thread, "Got it, Sora.")]);
     h.owner_says("say it again");
 
-    h.model_writes_only("Got it, Yuno.");
+    h.model_writes_only("Got it, Sora.");
 
     assert_eq!(h.model_calls().len(), 1);
 }

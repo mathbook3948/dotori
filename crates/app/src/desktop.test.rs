@@ -1559,7 +1559,7 @@ fn owner_said(id: &str) -> Entry {
             },
             sender: dotori_core::message::Sender {
                 id: dotori_core::id::ExternalUserId::new("owner"),
-                name: String::from("Yuno"),
+                name: String::from("Sora"),
                 role: dotori_core::message::Role::Owner,
             },
             content: dotori_core::message::Content::parse("stop").expect("words"),

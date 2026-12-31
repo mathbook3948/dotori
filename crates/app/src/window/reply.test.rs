@@ -41,7 +41,7 @@ fn anything_said_is_answered_wherever_it_was_said() {
         Some(QuoteForm::new(SpeakerForm::Dotori, "9시예요", 6))
     );
     assert_eq!(
-        quote_of(&traffic("slack", "유노", "hi")),
+        quote_of(&traffic("slack", "소라", "hi")),
         Some(QuoteForm::new(SpeakerForm::Owner, "hi", 7).from_place("slack", "C1"))
     );
     assert_eq!(

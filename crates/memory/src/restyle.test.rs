@@ -42,7 +42,7 @@ async fn only_facts_written_in_an_older_way_are_found_with_the_owners_words() {
     let config = config();
     record(
         &config,
-        &[("heard", Some("유노"), Some("내 강아지 이름은 보리야"))],
+        &[("heard", Some("소라"), Some("내 강아지 이름은 보리야"))],
     );
     let memory = memory(config);
     let old = memory
@@ -66,7 +66,7 @@ async fn a_reworded_fact_keeps_its_number_and_drops_the_names_it_no_longer_links
     let config = config();
     record(
         &config,
-        &[("heard", Some("유노"), Some("내 강아지 이름은 보리야"))],
+        &[("heard", Some("소라"), Some("내 강아지 이름은 보리야"))],
     );
     let memory = memory(config);
     let reworded = memory
@@ -117,7 +117,7 @@ async fn a_reworded_fact_drops_the_owner_from_what_it_mentions_too() {
     let config = config();
     record(
         &config,
-        &[("heard", Some("유노"), Some("민지는 내 여동생이야"))],
+        &[("heard", Some("소라"), Some("민지는 내 여동생이야"))],
     );
     let memory = memory(config);
     let id = memory
@@ -155,7 +155,7 @@ async fn a_fact_that_no_longer_reads_as_it_did_is_not_reworded() {
     let config = config();
     record(
         &config,
-        &[("heard", Some("유노"), Some("내 강아지 이름은 보리야"))],
+        &[("heard", Some("소라"), Some("내 강아지 이름은 보리야"))],
     );
     let memory = memory(config);
     let id = memory

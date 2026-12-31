@@ -70,7 +70,7 @@ fn message(author: &str, guild: Option<&str>, content: &str) -> Value {
         "channel_id": "300",
         "type": 0,
         "content": content,
-        "author": { "id": author, "username": "yuno", "global_name": "Yuno" },
+        "author": { "id": author, "username": "sora", "global_name": "Sora" },
         "mentions": [],
     });
     if let Some(guild) = guild {
@@ -149,7 +149,7 @@ fn the_owners_direct_messages_are_heard_and_nobody_elses() {
     assert_eq!(heard.place, "300");
     assert_eq!(heard.id, "300:500");
     assert_eq!(heard.server, None);
-    assert_eq!(heard.name, "Yuno");
+    assert_eq!(heard.name, "Sora");
     assert_eq!(heard.text, "안녕");
 
     assert_eq!(read(&message("222", None, "안녕"), OWNER, &bot()), None);
@@ -283,7 +283,7 @@ async fn the_owners_mention_reaches_the_inbox_and_heartbeats_keep_the_gateway() 
         .expect("pushed");
     assert_eq!(incoming.place.as_str(), "300/500");
     assert_eq!(incoming.sender_id.as_str(), OWNER);
-    assert_eq!(incoming.sender_name, "Yuno");
+    assert_eq!(incoming.sender_name, "Sora");
     assert_eq!(incoming.content.as_str(), "안녕");
     assert_eq!(
         incoming.audience,
@@ -622,7 +622,7 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
     let card = asking_card();
 
     let posted = card_message(Some(&card), None);
-    let settled = card_message(Some(&card), Some("유노 님이 승인했어요"));
+    let settled = card_message(Some(&card), Some("소라 님이 승인했어요"));
 
     assert_eq!(
         posted["components"],
@@ -643,7 +643,7 @@ fn a_card_is_a_message_with_a_row_of_buttons_and_none_once_settled() {
         settled["content"]
             .as_str()
             .expect("text")
-            .ends_with("\n\n유노 님이 승인했어요")
+            .ends_with("\n\n소라 님이 승인했어요")
     );
 }
 
@@ -673,7 +673,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
     let stranger = json!({ "op": 0, "s": 3, "t": "INTERACTION_CREATE",
         "d": press(json!({ "id": "222", "username": "mina" }), None) });
     let owner = json!({ "op": 0, "s": 4, "t": "INTERACTION_CREATE",
-        "d": press(json!({ "id": OWNER, "username": "yuno" }), None) });
+        "d": press(json!({ "id": OWNER, "username": "sora" }), None) });
     let again = stranger.clone();
     let (socket, _heard) = gateway(vec![ready(), mine, stranger, again, owner], None).await;
     let (base, mut requests) = mock::serve(vec![
@@ -724,7 +724,7 @@ async fn only_the_owners_press_is_passed_on_and_anyone_else_is_told_only_them() 
     assert_eq!(body["data"]["flags"], 64);
     assert_eq!(
         body["data"]["content"],
-        "이 버튼은 Yuno 님만 누를 수 있어요"
+        "이 버튼은 Sora 님만 누를 수 있어요"
     );
     let quiet = requests.recv().await.expect("stranger's second answer");
     assert_eq!(
@@ -762,7 +762,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
         .settle(
             posted.clone(),
             Some(asking_card()),
-            String::from("유노 님이 거절했어요"),
+            String::from("소라 님이 거절했어요"),
         )
         .await
         .expect("settled");
@@ -790,7 +790,7 @@ async fn a_card_is_posted_as_an_answer_and_edited_without_its_buttons() {
         body["content"]
             .as_str()
             .expect("text")
-            .ends_with("유노 님이 거절했어요")
+            .ends_with("소라 님이 거절했어요")
     );
 }
 
@@ -842,7 +842,7 @@ fn said_by(id: &str, author: Value, content: &str) -> Value {
 
 #[test]
 fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
-    let owner = json!({ "id": OWNER, "username": "yuno", "global_name": "별명" });
+    let owner = json!({ "id": OWNER, "username": "sora", "global_name": "별명" });
     let mut asked = said_by(
         "1448590000000000000",
         owner.clone(),
@@ -878,7 +878,7 @@ fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
         spoken(&other_bot, OWNER, BOT).expect("said").speaker,
         Speaker::Bot
     );
-    let mut posing = said_by("4", json!({ "id": OWNER, "username": "yuno" }), "가짜 주인");
+    let mut posing = said_by("4", json!({ "id": OWNER, "username": "sora" }), "가짜 주인");
     posing["webhook_id"] = json!("55");
     assert_eq!(
         spoken(&posing, OWNER, BOT).expect("said").speaker,
@@ -923,8 +923,8 @@ async fn a_server_room_reads_its_latest_messages_oldest_first_with_its_readers()
         (
             200,
             r#"[
-                {"id":"502","type":0,"content":"<@999> 내가 위에 적은 숫자 보여?","author":{"id":"111","global_name":"Yuno"},"mentions":[{"id":"999","username":"Dotori"}]},
-                {"id":"501","type":0,"content":"982","author":{"id":"111","global_name":"Yuno"},"mentions":[]}
+                {"id":"502","type":0,"content":"<@999> 내가 위에 적은 숫자 보여?","author":{"id":"111","global_name":"Sora"},"mentions":[{"id":"999","username":"Dotori"}]},
+                {"id":"501","type":0,"content":"982","author":{"id":"111","global_name":"Sora"},"mentions":[]}
             ]"#,
         ),
     ])

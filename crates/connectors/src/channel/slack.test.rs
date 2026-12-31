@@ -81,7 +81,7 @@ async fn the_owners_mention_reaches_the_inbox_with_their_name_and_is_acknowledge
         ),
         (
             200,
-            r#"{"ok":true,"user":{"name":"yuno","real_name":"Yuno","profile":{"display_name":""}}}"#,
+            r#"{"ok":true,"user":{"name":"sora","real_name":"Sora","profile":{"display_name":""}}}"#,
         ),
     ])
     .await;
@@ -101,7 +101,7 @@ async fn the_owners_mention_reaches_the_inbox_with_their_name_and_is_acknowledge
     assert_eq!(incoming.id.as_str(), "C1/10.5");
     assert_eq!(incoming.place.as_str(), "C1/10.5");
     assert_eq!(incoming.sender_id.as_str(), "U1");
-    assert_eq!(incoming.sender_name, "Yuno");
+    assert_eq!(incoming.sender_name, "Sora");
     assert_eq!(incoming.content.as_str(), "안녕");
     assert_eq!(
         incoming.audience,
@@ -586,7 +586,7 @@ fn a_message_read_back_names_who_said_it_and_who_it_mentions() {
     });
     let users = named(&message);
     assert_eq!(users, ["U2", "U1", "UBOT"]);
-    let names: HashMap<String, String> = [("U2", "Mina"), ("U1", "Yuno"), ("UBOT", "dotori")]
+    let names: HashMap<String, String> = [("U2", "Mina"), ("U1", "Sora"), ("UBOT", "dotori")]
         .into_iter()
         .map(|(id, name)| (id.to_owned(), name.to_owned()))
         .collect();
@@ -595,7 +595,7 @@ fn a_message_read_back_names_who_said_it_and_who_it_mentions() {
 
     assert_eq!(said.who, "Mina");
     assert_eq!(said.speaker, Speaker::Person);
-    assert_eq!(said.text, "@Yuno @dotori 회의는 3시 & #general");
+    assert_eq!(said.text, "@Sora @dotori 회의는 3시 & #general");
     assert_eq!(said.files, ["plan.pdf"]);
     assert_eq!(said.at_ms, Some(1_765_425_480_000));
 
@@ -629,7 +629,7 @@ async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
         ),
         (
             200,
-            r#"{"ok":true,"user":{"profile":{"display_name":"Yuno"}}}"#,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Sora"}}}"#,
         ),
         (
             200,
@@ -656,7 +656,7 @@ async fn a_thread_reads_its_latest_messages_and_names_the_channel_it_is_in() {
         .collect();
     assert_eq!(
         lines,
-        [("Yuno", "@dotori 위에 숫자 보여?"), ("dotori", "982요")]
+        [("Sora", "@dotori 위에 숫자 보여?"), ("dotori", "982요")]
     );
     assert!(page.older, "the thread's first message was left out");
     assert_eq!(page.audience, Audience::Anyone(String::from(WORKSPACE)));
@@ -745,7 +745,7 @@ async fn a_channel_reads_older_messages_before_a_timestamp() {
         ),
         (
             200,
-            r#"{"ok":true,"user":{"profile":{"display_name":"Yuno"}}}"#,
+            r#"{"ok":true,"user":{"profile":{"display_name":"Sora"}}}"#,
         ),
         (
             200,
