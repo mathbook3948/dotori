@@ -45,12 +45,13 @@ use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::icon_button;
 use crate::window::parts::link_line;
 use crate::window::parts::typeface;
+use crate::window::removal;
+use crate::window::removal::Asks;
 use crate::window::routines::RoutinesView;
 use crate::window::settings::BackToChat;
 use crate::window::settings::Part;
 use crate::window::skills::AfterEdit;
 use crate::window::skills::DiscardEdit;
-use crate::window::skills::ForgetSkill;
 use crate::window::skills::SkillsView;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
@@ -116,6 +117,12 @@ pub(crate) struct KeptView {
     focus: FocusHandle,
 }
 
+impl Asks for KeptView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
+}
+
 impl gpui::EventEmitter<BackToChat> for KeptView {}
 impl gpui::EventEmitter<OpenSettings> for KeptView {}
 
@@ -169,14 +176,17 @@ impl KeptView {
         let opening = opening.into();
         let page = opening.page();
         self.page = page;
-        self.ask = None;
+        self.drop_question(cx);
         match page {
             Kept::Memory if self.memory.is_none() => {
                 let page = ScrollHandle::clone(&self.scroll);
                 let memory = cx.new(|cx| MemoryView::new(&self.home, true, page, cx));
                 cx.observe(&memory, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&memory, |view, _, event: &ForgetFact, cx| {
-                    view.ask_erase(event.id.clone(), event.text.clone(), cx);
+                    let _ = view.say.send(FromWindow::ForgetFact {
+                        id: event.id.clone(),
+                    });
+                    view.show_memory(cx);
                 })
                 .detach();
                 cx.subscribe(&memory, |view, _, event: &SplitFact, _| {
@@ -208,7 +218,9 @@ impl KeptView {
             }
             Kept::Routines if self.routines.is_none() => {
                 let (home, page) = (self.home.clone(), ScrollHandle::clone(&self.scroll));
-                self.routines = Some(cx.new(|cx| RoutinesView::new(&home, page, cx)));
+                let routines = cx.new(|cx| RoutinesView::new(&home, page, cx));
+                cx.observe(&routines, |_, _, cx| cx.notify()).detach();
+                self.routines = Some(routines);
             }
             Kept::Skills if self.skills.is_none() => {
                 let page = ScrollHandle::clone(&self.scroll);
@@ -216,10 +228,6 @@ impl KeptView {
                 cx.observe(&skills, |_, _, cx| cx.notify()).detach();
                 cx.subscribe(&skills, |view, _, event: &DiscardEdit, cx| {
                     view.ask_discard(event.then, cx);
-                })
-                .detach();
-                cx.subscribe(&skills, |view, _, event: &ForgetSkill, cx| {
-                    view.ask_remove(event.name.clone(), event.base.clone(), cx);
                 })
                 .detach();
                 self.skills = Some(skills);
@@ -275,45 +283,25 @@ impl KeptView {
         }
     }
 
-    pub(crate) fn ask_erase(&mut self, id: String, text: String, cx: &mut Context<Self>) {
-        let said = &words().memory;
-        let ask = Modal::new(
-            SharedString::from(said.erase_title),
-            (
-                SharedString::from(said.erase),
-                Rc::new(cx.listener(move |view, _, _, cx| view.erase_asked(id.clone(), cx))),
-            ),
-            cx,
-        )
-        .line(SharedString::from(text.replace('\n', " ")))
-        .decline((
-            SharedString::from(words().chat.cancel),
-            Rc::new(cx.listener(|view, _, _, cx| view.decline_asked(cx))),
-        ));
-        self.ask = Some(ask);
-        cx.notify();
+    fn drop_question(&mut self, cx: &mut Context<Self>) {
+        self.ask = None;
+        if let Some(memory) = &self.memory {
+            memory.update(cx, |memory, _| memory.ask = None);
+        }
+        if let Some(routines) = &self.routines {
+            routines.update(cx, |routines, _| routines.ask = None);
+        }
+        if let Some(skills) = &self.skills {
+            skills.update(cx, |skills, _| skills.ask = None);
+        }
     }
 
-    fn ask_remove(&mut self, name: String, base: String, cx: &mut Context<Self>) {
-        let said = &words().skills;
-        let ask = Modal::new(
-            SharedString::from(said.remove_title),
-            (
-                SharedString::from(said.remove_ask),
-                Rc::new(cx.listener({
-                    let name = name.clone();
-                    move |view, _, _, cx| view.remove_asked(name.clone(), base.clone(), cx)
-                })),
-            ),
-            cx,
-        )
-        .line(SharedString::from(name))
-        .decline((
-            SharedString::from(words().chat.cancel),
-            Rc::new(cx.listener(|view, _, _, cx| view.decline_asked(cx))),
-        ));
-        self.ask = Some(ask);
-        cx.notify();
+    fn asked<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Modal> {
+        self.ask.as_ref().or_else(|| match self.page {
+            Kept::Memory => self.memory.as_ref()?.read(cx).ask.as_ref(),
+            Kept::Routines => self.routines.as_ref()?.read(cx).ask.as_ref(),
+            Kept::Skills => self.skills.as_ref()?.read(cx).ask.as_ref(),
+        })
     }
 
     fn ask_discard(&mut self, then: AfterEdit, cx: &mut Context<Self>) {
@@ -364,26 +352,6 @@ impl KeptView {
         } else {
             cx.emit(BackToChat);
         }
-    }
-
-    fn remove_asked(&mut self, name: String, base: String, cx: &mut Context<Self>) {
-        self.ask = None;
-        if let Some(skills) = &self.skills {
-            skills.update(cx, |skills, cx| skills.remove(&name, &base, cx));
-        }
-        cx.notify();
-    }
-
-    fn erase_asked(&mut self, id: String, cx: &mut Context<Self>) {
-        self.ask = None;
-        let _ = self.say.send(FromWindow::ForgetFact { id });
-        self.show_memory(cx);
-        cx.notify();
-    }
-
-    fn decline_asked(&mut self, cx: &mut Context<Self>) {
-        self.ask = None;
-        cx.notify();
     }
 
     fn head(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -462,20 +430,29 @@ impl KeptView {
                     }
                 })),
         );
-        let remove = icon_button("skill-remove", TRASH_ICON, words().skills.remove, theme)
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                let open = view.skills.as_ref().and_then(|skills| {
-                    let skills = skills.read(cx);
-                    Some((
-                        skills.open_name()?.to_owned(),
-                        skills.open_base()?.to_owned(),
-                    ))
-                });
-                if let Some((name, base)) = open {
-                    view.ask_remove(name, base, cx);
-                }
-            }));
+        let base = self
+            .skills
+            .as_ref()
+            .and_then(|skills| skills.read(cx).open_base().map(str::to_owned));
+        let remove = base.map(|base| {
+            let said = &words().removals.skill;
+            removal::asks(
+                icon_button("skill-remove", TRASH_ICON, said.button, theme),
+                theme,
+                said,
+                name.clone(),
+                cx,
+                {
+                    let name = name.clone();
+                    move |view: &mut Self, cx| {
+                        if let Some(skills) = &view.skills {
+                            skills.update(cx, |skills, cx| skills.remove(&name, &base, cx));
+                        }
+                    }
+                },
+            )
+            .into_button()
+        });
         let editing = self
             .skills
             .as_ref()
@@ -483,17 +460,15 @@ impl KeptView {
         back_head(
             back,
             &name,
-            (!editing).then(|| div().flex().items_center().child(remove).child(close)),
+            (!editing).then(|| div().flex().items_center().children(remove).child(close)),
         )
     }
 }
 
 impl Render for KeptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match &self.ask {
-            Some(ask) if !ask.focus_handle().contains_focused(window, cx) => {
-                window.focus(&ask.focus_handle(), cx)
-            }
+        match self.asked(cx).map(Modal::focus_handle) {
+            Some(ask) if !ask.contains_focused(window, cx) => window.focus(&ask, cx),
             None if !self.focus.contains_focused(window, cx) => window.focus(&self.focus, cx),
             _ => {}
         }
@@ -583,8 +558,7 @@ impl Render for KeptView {
             )
             .child(card)
             .children(
-                self.ask
-                    .as_ref()
+                self.asked(cx)
                     .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
             )
     }

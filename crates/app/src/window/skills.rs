@@ -33,16 +33,17 @@ use crate::site_icons::Kept;
 use crate::site_icons::Source;
 use crate::skills::Skills;
 use crate::vault::Vault;
-use crate::window::focus::TabStopExt;
 use crate::window::fold::Folding;
 use crate::window::form;
 use crate::window::icons::SKILL_ICON;
 use crate::window::input::TextInput;
+use crate::window::modal::Modal;
 use crate::window::pages::SearchField;
 use crate::window::pages::finds;
 use crate::window::pages::search_field;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
+use crate::window::removal::Asks;
 use crate::window::select::Selection;
 use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
@@ -68,14 +69,6 @@ const FILES: f32 = 72.;
 const BODY_RADIUS: f32 = 8.;
 
 type ReadIcons = fn(&Path, &[Source]) -> bool;
-
-/// Asks the page's card to offer the skill `name` for removing in a modal. `base` is the
-/// fingerprint of the skill as the owner was looking at it, which the removal must still find.
-#[derive(Clone)]
-pub(crate) struct ForgetSkill {
-    pub(crate) name: String,
-    pub(crate) base: String,
-}
 
 /// Asks the page's card whether a changed text may be let go, before the page goes on to `then`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,10 +178,16 @@ pub(crate) struct SkillsView {
     page: ScrollHandle,
     edits: u64,
     wanted: Option<String>,
+    pub(super) ask: Option<Modal>,
     _refresh: Task<()>,
 }
 
-impl gpui::EventEmitter<ForgetSkill> for SkillsView {}
+impl Asks for SkillsView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
+}
+
 impl gpui::EventEmitter<DiscardEdit> for SkillsView {}
 
 impl SkillsView {
@@ -247,6 +246,7 @@ impl SkillsView {
             page,
             edits: 0,
             wanted: None,
+            ask: None,
             _refresh: refresh,
         }
     }
@@ -428,19 +428,15 @@ impl SkillsView {
         let remove = table::remove(
             theme,
             SharedString::from(format!("skill-remove-{name}")),
-            said.remove,
-        )
-        .in_tab_order(theme)
-        .on_click(cx.listener({
-            let name = name.clone();
-            let base = skills::fingerprint(&skill.files);
-            move |_, _, _, cx| {
-                cx.emit(ForgetSkill {
-                    name: name.clone(),
-                    base: base.clone(),
-                })
-            }
-        }));
+            &words().removals.skill,
+            skill.name.clone(),
+            cx,
+            {
+                let name = name.clone();
+                let base = skills::fingerprint(&skill.files);
+                move |view: &mut Self, cx| view.remove(&name, &base, cx)
+            },
+        );
         Row::new(format!("skill-{name}"), cells)
             .removed_by(remove)
             .leads(cx.listener(move |view, _, _, cx| view.open_skill(&name, cx)))

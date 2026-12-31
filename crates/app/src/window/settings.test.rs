@@ -265,6 +265,7 @@ fn sub_session_providers_are_registered_labeled_and_edited(cx: &mut TestAppConte
     assert_eq!(section.providers[0].id, id, "renaming keeps the id");
 
     click(cx, "remove-provider-0");
+    click(cx, "modal-allow");
     let saved = Settings::load(&home.settings()).expect("saved");
     let section = saved.sub_sessions.expect("a section");
     assert!(section.providers.is_empty());
@@ -1055,7 +1056,13 @@ fn each_linked_account_has_its_own_row_and_one_can_be_unlinked(cx: &mut TestAppC
         "each account has its own row"
     );
 
-    view.update(cx, |view, cx| view.unlink(&name, cx));
+    click(cx, selector);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.sites.len()),
+        2,
+        "the press only asks"
+    );
+    click(cx, "modal-allow");
 
     let left = view.read_with(cx, |view, _| view.sites.clone());
     assert_eq!(left.len(), 1);
@@ -3196,6 +3203,12 @@ fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
         Some(0)
     );
     click(cx, "remove-provider-0");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.providers.len()),
+        2,
+        "the press only asks"
+    );
+    click(cx, "modal-allow");
     assert!(
         view.read_with(cx, |view, _| view.provider_form.get().is_none()),
         "the form closes with the runner"
@@ -3287,6 +3300,7 @@ fn another_runner_can_be_removed_while_one_is_being_edited(cx: &mut TestAppConte
         Some(0)
     );
     click(cx, "remove-provider-1");
+    click(cx, "modal-allow");
     assert_eq!(
         view.read_with(cx, |view, _| view.providers.len()),
         1,
@@ -3337,6 +3351,7 @@ fn removing_a_runner_above_the_edited_one_keeps_the_form_on_the_same_runner(
     click(cx, "provider-2");
     settle(cx);
     click(cx, "remove-provider-0");
+    click(cx, "modal-allow");
     assert_eq!(
         view.read_with(cx, |view, _| view
             .provider_form
@@ -5656,6 +5671,68 @@ fn a_connector_of_several_servers_is_one_card_in_the_worst_state_of_its_parts(
 }
 
 #[gpui::test]
+fn every_trash_in_the_settings_asks_before_it_removes(cx: &mut TestAppContext) {
+    let home = onboarding_home(
+        "trash-asks",
+        json!({ "mcp": [{ "name": "notes", "url": "https://notes.example/mcp" }] }),
+    );
+    crate::desktop_apps::allow(&home.settings(), "notepad.exe", "Notepad").expect("allowed");
+    let vault = Vault::without_keychain(&home.root);
+    crate::secrets::keep(
+        &vault,
+        "todoist",
+        "a-made-up-value",
+        &[String::from("api.todoist.com")],
+    )
+    .expect("kept");
+    PcStore::new(&home)
+        .edit_book(&mut |book| {
+            book.peers.push(dotori_connectors::peer::Peer {
+                device: String::from("phone"),
+                name: String::from("My phone"),
+                public_key: String::from("aa11"),
+                address: None,
+                since: 1,
+                heard: 1,
+                window: true,
+            });
+            true
+        })
+        .expect("linked");
+    let kept = |home: &Home| {
+        let settings = Settings::load(&home.settings()).expect("settings");
+        [
+            settings.mcp.len(),
+            crate::desktop_apps::apps(&settings).len(),
+            crate::secrets::named(&Vault::without_keychain(&home.root))
+                .expect("named")
+                .len(),
+            PcStore::new(home).book().expect("a book").peers.len(),
+        ]
+    };
+    let (_view, cx) = opened(&home, cx);
+
+    let mut left = [1; 4];
+    assert_eq!(kept(&home), left);
+    for (at, section, trash) in [
+        (0, "section-connectors", "forget-connector-notes"),
+        (1, "section-pcs", "app-remove-notepad.exe"),
+        (2, "section-vault", "forget-todoist"),
+        (3, "section-pcs", "remove-aa11"),
+    ] {
+        click(cx, section);
+        click(cx, trash);
+        assert_eq!(kept(&home), left, "{trash} only asks");
+        click(cx, "modal-decline");
+        assert_eq!(kept(&home), left, "a no after {trash} keeps it");
+        click(cx, trash);
+        click(cx, "modal-allow");
+        left[at] = 0;
+        assert_eq!(kept(&home), left, "a yes after {trash} removes it");
+    }
+}
+
+#[gpui::test]
 fn a_server_that_signs_in_only_known_apps_asks_for_the_client_id(cx: &mut TestAppContext) {
     let home = onboarding_home(
         "connector-client-id",
@@ -6354,6 +6431,7 @@ fn a_removed_runner_folding_shut_never_shows_under_the_row_that_takes_its_place(
     settle(cx);
     click(cx, "provider-1");
     click(cx, "remove-provider-0");
+    click(cx, "modal-allow");
     let under = view.read_with(cx, |view, cx| {
         let left = view.providers.first().expect("the other runner");
         view.provider_form
@@ -6815,6 +6893,11 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
     );
 
     click(cx, "forget-script-connector-imap");
+    assert!(
+        connectors.get("imap").expect("get").is_some(),
+        "the press only asks"
+    );
+    click(cx, "modal-allow");
     assert!(connectors.get("imap").expect("get").is_none());
     assert!(
         !crate::grants::connector_granted(&vault, &draft.grant_name()).expect("checked"),

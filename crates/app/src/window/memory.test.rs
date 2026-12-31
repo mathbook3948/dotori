@@ -139,13 +139,11 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(880.), px(640.)));
     cx.run_until_parked();
 
-    let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let heard = std::rc::Rc::new(std::cell::Cell::new(false));
     let heard_at = std::rc::Rc::clone(&heard);
     cx.update(|_, cx| {
-        cx.subscribe(&view, move |_, event: &ForgetFact, _| {
-            *heard_at.borrow_mut() = Some(event.clone());
-        })
-        .detach();
+        cx.subscribe(&view, move |_, _: &ForgetFact, _| heard_at.set(true))
+            .detach();
     });
     view.read_with(cx, |view, _| {
         assert!(!view.loading);
@@ -155,9 +153,10 @@ fn the_screen_lists_the_newest_fact_with_its_record(cx: &mut TestAppContext) {
 
     let forget = format!("memory-forget-{id}").leak();
     click(cx, forget);
-    let heard = heard.borrow().clone().expect("asked");
-    assert_eq!(heard.id, id);
-    assert_eq!(heard.text, "민수는 부산에 살아요");
+    assert!(!heard.get(), "the press only asks");
+    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    view.update(cx, |view, _| view.ask = None);
+    cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert!(
             view.open.get().is_none(),

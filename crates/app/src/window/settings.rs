@@ -85,6 +85,7 @@ use crate::window::parts::Copied;
 use crate::window::parts::prose;
 use crate::window::parts::typeface;
 use crate::window::pcs::PcsView;
+use crate::window::removal::Asks;
 use crate::window::sandbox::SandboxSetup;
 use crate::window::theme::Theme;
 use crate::window::tokens::ABOUT;
@@ -780,6 +781,12 @@ impl ModelForm {
     }
 }
 
+impl Asks for SettingsView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
+}
+
 impl Focusable for SettingsView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.model.focus_handle(cx)
@@ -796,10 +803,10 @@ impl Render for SettingsView {
         self.script_fold.settle(window, cx);
         self.vault_form.settle(window, cx);
         self.name_the_fields(cx);
-        if let Some(ask) = &self.ask
-            && !ask.focus_handle().contains_focused(window, cx)
+        if let Some(ask) = self.asked(cx).map(Modal::focus_handle)
+            && !ask.contains_focused(window, cx)
         {
-            window.focus(&ask.focus_handle(), cx);
+            window.focus(&ask, cx);
         }
         let theme = Theme::of(window);
         if let Some(step) = self.walk {
@@ -898,8 +905,7 @@ impl Render for SettingsView {
                     ),
             )
             .children(
-                self.ask
-                    .as_ref()
+                self.asked(cx)
                     .map(|ask| div().absolute().inset_0().child(ask.render(window, &theme))),
             )
             .into_any_element()
@@ -907,6 +913,10 @@ impl Render for SettingsView {
 }
 
 impl SettingsView {
+    fn asked<'a>(&'a self, cx: &'a App) -> Option<&'a Modal> {
+        self.ask.as_ref().or_else(|| self.pcs.read(cx).ask.as_ref())
+    }
+
     /// Dresses the assistant as `character` and keeps it in the settings.
     pub(super) fn dress(&mut self, character: Character, cx: &mut Context<Self>) {
         let dressed = Settings::load(&self.home.settings()).and_then(|mut settings| {

@@ -256,16 +256,14 @@ impl SettingsView {
                 let forget = table::remove(
                     theme,
                     SharedString::from(format!("forget-connector-{name}")),
-                    said.connector_remove,
-                )
-                .in_tab_order(theme)
-                .on_click(cx.listener({
-                    let name = name.clone();
-                    move |view, _, _, cx| {
-                        view.remove_connector(&name, cx);
-                        cx.stop_propagation();
-                    }
-                }));
+                    &words().removals.connector,
+                    name.clone(),
+                    cx,
+                    {
+                        let name = name.clone();
+                        move |view: &mut SettingsView, cx| view.remove_connector(&name, cx)
+                    },
+                );
                 let open = editing.as_ref().is_some_and(Folded::opens);
                 Row::new(
                     key,
@@ -317,16 +315,14 @@ impl SettingsView {
             let forget = table::remove(
                 theme,
                 SharedString::from(format!("forget-script-connector-{name}")),
-                said.connector_remove,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener({
-                let name = name.clone();
-                move |view, _, _, cx| {
-                    view.remove_script_connector(&name, cx);
-                    cx.stop_propagation();
-                }
-            }));
+                &words().removals.connector,
+                name.clone(),
+                cx,
+                {
+                    let name = name.clone();
+                    move |view: &mut SettingsView, cx| view.remove_script_connector(&name, cx)
+                },
+            );
             mine_rows.push(
                 Row::new(
                     key.clone(),
@@ -366,16 +362,14 @@ impl SettingsView {
             let forget = table::remove(
                 theme,
                 SharedString::from(format!("forget-script-connector-{name}")),
-                said.connector_remove,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener({
-                let name = name.clone();
-                move |view, _, _, cx| {
-                    view.remove_script_connector(&name, cx);
-                    cx.stop_propagation();
-                }
-            }));
+                &words().removals.connector,
+                name.clone(),
+                cx,
+                {
+                    let name = name.clone();
+                    move |view: &mut SettingsView, cx| view.remove_script_connector(&name, cx)
+                },
+            );
             mine_rows.push(
                 Row::new(
                     key,

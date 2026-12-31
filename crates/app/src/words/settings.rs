@@ -92,8 +92,6 @@ pub(crate) struct Settings {
     pub(crate) account_unnamed: &'static str,
     pub(crate) account_add: &'static str,
     pub(crate) account_active: &'static str,
-    pub(crate) account_remove: &'static str,
-    pub(crate) account_remove_ask: &'static str,
     pub(crate) account_waiting: &'static str,
     pub(crate) account_starting: &'static str,
     pub(crate) account_code_hint: &'static str,
@@ -308,14 +306,10 @@ pub(crate) struct Settings {
     /// The names of the connectors table's columns: the connector, and the address or program
     /// it runs at.
     pub(crate) connector_column: &'static str,
-    /// The names of the sub-session runners table's columns, and the tooltip of its remove
-    /// button.
+    /// The names of the sub-session runners table's columns.
     pub(crate) provider_column: &'static str,
     pub(crate) provider_account_column: &'static str,
-    pub(crate) provider_remove: &'static str,
     pub(crate) connector_where_column: &'static str,
-    /// The tooltip of the button that removes a connector.
-    pub(crate) connector_remove: &'static str,
     /// What a chat channel that is not connected says under its name, if anything.
     pub(crate) channel_link: fn(Link) -> Option<&'static str>,
     /// What a connector that could not connect says under its address, with why.
@@ -368,23 +362,17 @@ pub(crate) struct Settings {
     pub(crate) logs_in_alone: &'static str,
     /// How dotori logs in to any other site.
     pub(crate) login_asks: &'static str,
-    /// The tooltip of the button that unlinks a site's account.
-    pub(crate) unlink: &'static str,
     /// The group of the apps on this PC that dotori acts on without asking.
     pub(crate) apps_title: &'static str,
     pub(crate) apps_empty: &'static str,
     /// The names of that table's columns: the app, and the switch that lets sends go too.
     pub(crate) app_column: &'static str,
     pub(crate) sends_column: &'static str,
-    /// The tooltip of the button that takes an app off the table.
-    pub(crate) app_remove: &'static str,
     pub(crate) apps_failed: &'static str,
     /// What a token the owner gave by name is, and the fact under it: it goes only to the
     /// hosts its row names.
     pub(crate) token: &'static str,
     pub(crate) token_sent: &'static str,
-    /// The tooltip of the button that forgets such a token.
-    pub(crate) forget: &'static str,
 }
 
 pub(crate) const KOREAN: Settings = Settings {
@@ -434,8 +422,6 @@ pub(crate) const KOREAN: Settings = Settings {
     account_unnamed: "새 계정",
     account_add: "계정 추가",
     account_active: "사용하고 있어요",
-    account_remove: "삭제",
-    account_remove_ask: "이 계정을 삭제할까요?",
     account_waiting: "브라우저에서 로그인을 마쳐 주세요",
     account_starting: "로그인을 시작하고 있어요",
     account_code_hint: "브라우저에 표시된 코드",
@@ -659,9 +645,7 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_column: "커넥터",
     provider_column: "실행기",
     provider_account_column: "계정",
-    provider_remove: "실행기 삭제",
     connector_where_column: "연결",
-    connector_remove: "커넥터 삭제",
     channel_link: |link| match link {
         Link::Starting | Link::Up => None,
         Link::Retrying => Some("연결이 끊겨 다시 연결하고 있어요"),
@@ -714,16 +698,13 @@ pub(crate) const KOREAN: Settings = Settings {
     trusted: "자동 로그인",
     logs_in_alone: "자동으로 로그인해요",
     login_asks: "로그인할 때마다 승인을 요청해요",
-    unlink: "연동 해제",
     apps_title: "자동 승인하는 앱",
     apps_empty: "자동 승인하는 앱이 없어요",
     app_column: "앱",
     sends_column: "전송도 자동 승인",
-    app_remove: "제거",
     apps_failed: "자동 승인하는 앱을 변경하지 못했어요",
     token: "토큰",
     token_sent: "입력한 주소에만 전송해요",
-    forget: "삭제",
 };
 
 pub(crate) const ENGLISH: Settings = Settings {
@@ -773,8 +754,6 @@ pub(crate) const ENGLISH: Settings = Settings {
     account_unnamed: "New account",
     account_add: "Add account",
     account_active: "Active",
-    account_remove: "Remove",
-    account_remove_ask: "Remove this account?",
     account_waiting: "Finish signing in in your browser",
     account_starting: "Starting sign-in",
     account_code_hint: "The code shown in the browser",
@@ -1000,9 +979,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_column: "Connector",
     provider_column: "Runner",
     provider_account_column: "Account",
-    provider_remove: "Remove runner",
     connector_where_column: "Runs at",
-    connector_remove: "Remove connector",
     channel_link: |link| match link {
         Link::Starting | Link::Up => None,
         Link::Retrying => Some("Lost the connection. Reconnecting."),
@@ -1061,16 +1038,13 @@ pub(crate) const ENGLISH: Settings = Settings {
     trusted: "Log in automatically",
     logs_in_alone: "Logs in automatically",
     login_asks: "Asks for approval each time",
-    unlink: "Unlink",
     apps_title: "Auto-approved apps",
     apps_empty: "No app is approved automatically.",
     app_column: "App",
     sends_column: "Auto-approve sending too",
-    app_remove: "Remove",
     apps_failed: "Couldn't change the auto-approved apps.",
     token: "Token",
     token_sent: "Sent only to these hosts",
-    forget: "Remove",
 };
 
 fn object(word: &str) -> &'static str {

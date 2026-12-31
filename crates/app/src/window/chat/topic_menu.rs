@@ -45,6 +45,8 @@ use crate::window::line::line;
 use crate::window::modal;
 use crate::window::modal::Modal;
 use crate::window::parts::tip;
+use crate::window::removal;
+use crate::window::removal::Asks;
 use crate::window::reply;
 use crate::window::surface::hairline;
 use crate::window::theme::Theme;
@@ -70,6 +72,26 @@ pub(super) struct TopicMenu {
     id: Option<String>,
     name: String,
     button: Bounds<Pixels>,
+}
+
+impl Asks for ChatView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.topic_remove
+    }
+
+    fn ready(&mut self, cx: &mut Context<Self>) -> bool {
+        let ready = matches!(self.link, LinkState::Connected)
+            && self.drawer.is_some_and(|drawer| drawer.opens());
+        if ready {
+            self.shut_drawer(cx);
+            self.focus_composer = false;
+        }
+        ready
+    }
+
+    fn answered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
 }
 
 impl ChatView {
@@ -168,20 +190,19 @@ impl ChatView {
                 )
             })
             .when_some(id.clone(), |menu, id| {
-                let name = name.clone();
+                let said = &words().removals.topic;
                 menu.child(
-                    reply::menu_row(
+                    removal::asks(
+                        reply::menu_row(theme, "topic-menu-remove", TRASH_ICON, said.button),
                         theme,
-                        "topic-menu-remove",
-                        TRASH_ICON,
-                        words().chat.remove_topic_confirm,
-                    )
-                    .in_tab_order(theme)
-                    .on_click(cx.listener(
-                        move |view, _: &ClickEvent, window, cx| {
-                            view.ask_remove_topic(id.clone(), name.clone(), window, cx);
+                        said,
+                        name.clone(),
+                        cx,
+                        move |view: &mut Self, _| {
+                            view.remove_topic(id.clone());
                         },
-                    )),
+                    )
+                    .into_button(),
                 )
             });
         Some(
@@ -307,54 +328,10 @@ impl ChatView {
         ))
     }
 
-    fn ask_remove_topic(
-        &mut self,
-        id: String,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.link, LinkState::Connected)
-            || !self.drawer.is_some_and(|drawer| drawer.opens())
-        {
-            return;
-        }
-        self.shut_drawer(cx);
-        self.focus_composer = false;
-        let said = &words().chat;
-        let modal = Modal::new(
-            SharedString::from(said.remove_topic_title),
-            (
-                SharedString::from(said.remove_topic_confirm),
-                Rc::new(cx.listener(move |view, _, window, cx| {
-                    view.confirm_remove_topic(id.clone(), window, cx);
-                })),
-            ),
-            cx,
-        )
-        .line(SharedString::from(name))
-        .decline((
-            SharedString::from(said.cancel),
-            Rc::new(cx.listener(|view, _, window, cx| view.decline_remove_topic(window, cx))),
-        ));
-        window.focus(&modal.focus_handle(), cx);
-        self.topic_remove = Some(modal);
-        cx.notify();
-    }
-
-    fn confirm_remove_topic(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.topic_remove = None;
+    fn remove_topic(&self, id: String) {
         if matches!(self.link, LinkState::Connected) {
             let _ = self.say.send(FromWindow::RemoveTopic { id });
         }
-        window.focus(&self.input.focus_handle(cx), cx);
-        cx.notify();
-    }
-
-    fn decline_remove_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.topic_remove = None;
-        window.focus(&self.input.focus_handle(cx), cx);
-        cx.notify();
     }
 
     pub(super) fn topic_remove_modal(&self, theme: &Theme, window: &Window) -> Option<Div> {

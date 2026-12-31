@@ -8,6 +8,7 @@ pub(crate) mod connectors;
 mod memory;
 mod onboarding;
 mod pcs;
+pub(crate) mod removals;
 mod routines;
 mod screen;
 #[cfg(target_os = "linux")]
@@ -35,6 +36,7 @@ pub(crate) struct Words {
     pub(crate) memory: memory::Memory,
     pub(crate) skills: skills::Skills,
     pub(crate) usage: usage::Usage,
+    pub(crate) removals: removals::Removals,
 }
 
 static KOREAN: Words = Words {
@@ -51,6 +53,7 @@ static KOREAN: Words = Words {
     memory: memory::KOREAN,
     skills: skills::KOREAN,
     usage: usage::KOREAN,
+    removals: removals::KOREAN,
 };
 
 static ENGLISH: Words = Words {
@@ -67,6 +70,7 @@ static ENGLISH: Words = Words {
     memory: memory::ENGLISH,
     skills: skills::ENGLISH,
     usage: usage::ENGLISH,
+    removals: removals::ENGLISH,
 };
 
 /// A piece of [`Linked`] words.

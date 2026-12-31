@@ -376,16 +376,14 @@ impl SettingsView {
             let forget = table::remove(
                 theme,
                 SharedString::from(format!("forget-{name}")),
-                said.forget,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener({
-                let name = name.clone();
-                move |view, _, _, cx| {
-                    view.forget_secret(&name, cx);
-                    cx.stop_propagation();
-                }
-            }));
+                &words().removals.secret,
+                name.clone(),
+                cx,
+                {
+                    let name = name.clone();
+                    move |view: &mut SettingsView, cx| view.forget_secret(&name, cx)
+                },
+            );
             let key = format!("secret-{name}");
             let form = self.vault_form.find(&key, cx);
             let open = form.as_ref().is_some_and(Folded::opens);
@@ -431,16 +429,14 @@ impl SettingsView {
             let unlink = table::remove(
                 theme,
                 SharedString::from(format!("unlink-{name}")),
-                said.unlink,
-            )
-            .in_tab_order(theme)
-            .on_click(cx.listener({
-                let name = name.clone();
-                move |view, _, _, cx| {
-                    view.unlink(&name, cx);
-                    cx.stop_propagation();
-                }
-            }));
+                &words().removals.site,
+                site.site.clone(),
+                cx,
+                {
+                    let name = name.clone();
+                    move |view: &mut SettingsView, cx| view.unlink(&name, cx)
+                },
+            );
             let form = self.vault_form.find(&name, cx);
             let open = form.as_ref().is_some_and(Folded::opens);
             Row::new(
