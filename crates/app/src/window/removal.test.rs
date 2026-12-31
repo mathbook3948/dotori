@@ -105,3 +105,24 @@ fn a_view_that_cannot_ask_removes_nothing(cx: &mut TestAppContext) {
         assert_eq!(view.kept, ["Notion"]);
     });
 }
+
+#[gpui::test]
+fn the_keyboard_goes_back_to_the_button_after_a_no(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx, true);
+    cx.update(|window, cx| window.focus_next(cx));
+    let button = cx.update(|window, cx| window.focused(cx));
+    assert!(button.is_some(), "the button takes the keyboard");
+
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.ask.is_some()));
+    assert_ne!(cx.update(|window, cx| window.focused(cx)), button);
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| view.ask.is_none()));
+    assert_eq!(cx.update(|window, cx| window.focused(cx)), button);
+}

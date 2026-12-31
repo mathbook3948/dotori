@@ -3203,6 +3203,11 @@ fn deleting_the_runner_being_edited_closes_its_form(cx: &mut TestAppContext) {
         Some(0)
     );
     click(cx, "remove-provider-0");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.providers.len()),
+        2,
+        "the press only asks"
+    );
     click(cx, "modal-allow");
     assert!(
         view.read_with(cx, |view, _| view.provider_form.get().is_none()),
@@ -6880,6 +6885,10 @@ fn a_script_connector_shows_in_settings_changes_ask_and_removes_its_grant(cx: &m
     );
 
     click(cx, "forget-script-connector-imap");
+    assert!(
+        connectors.get("imap").expect("get").is_some(),
+        "the press only asks"
+    );
     click(cx, "modal-allow");
     assert!(connectors.get("imap").expect("get").is_none());
     assert!(

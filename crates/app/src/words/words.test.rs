@@ -554,7 +554,7 @@ fn a_button_that_removes_is_worded_with_its_question() {
     for (name, text) in strings_in(&elsewhere) {
         assert!(
             TAKES_NOTHING_AWAY.contains(&name.as_str())
-                || !["삭제", "제거", "해제", "초기화"]
+                || !["삭제", "제거", "해제", "초기화", "지우기", "끊기", "비우기"]
                     .iter()
                     .any(|verb| text.ends_with(verb)),
             "{name} names a button that removes something, so its words and its question go in \

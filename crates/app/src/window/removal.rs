@@ -1,11 +1,14 @@
 //! Every button that removes something the owner has. A press never removes it: it opens the
 //! modal that asks about it by name, and only the owner's yes there runs the removal. A guard
-//! keeps the trash icon to these buttons, so none is drawn that skips the question.
+//! keeps the trash icon to these buttons, so none is drawn that skips the question. Once it is
+//! answered the keyboard goes back to where it was, unless the view sends it elsewhere.
 
 use std::rc::Rc;
 
+use gpui::App;
 use gpui::Context;
 use gpui::Div;
+use gpui::FocusHandle;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::Window;
@@ -65,6 +68,8 @@ pub(crate) fn asks<V: Asks>(
                     return;
                 }
                 let remove = Rc::clone(&remove);
+                let before = window.focused(cx);
+                let after = before.clone();
                 let question = Modal::new(
                     SharedString::from(said.title),
                     (
@@ -72,6 +77,7 @@ pub(crate) fn asks<V: Asks>(
                         Rc::new(cx.listener(move |view, _, window, cx| {
                             *view.question() = None;
                             remove(view, cx);
+                            back_to(before.as_ref(), window, cx);
                             view.answered(window, cx);
                             cx.notify();
                         })),
@@ -81,8 +87,9 @@ pub(crate) fn asks<V: Asks>(
                 .line(name.clone())
                 .decline((
                     SharedString::from(words().chat.cancel),
-                    Rc::new(cx.listener(|view, _, window, cx| {
+                    Rc::new(cx.listener(move |view, _, window, cx| {
                         *view.question() = None;
+                        back_to(after.as_ref(), window, cx);
                         view.answered(window, cx);
                         cx.notify();
                     })),
@@ -92,4 +99,11 @@ pub(crate) fn asks<V: Asks>(
                 cx.notify();
             })),
     )
+}
+
+fn back_to(before: Option<&FocusHandle>, window: &mut Window, cx: &mut App) {
+    match before {
+        Some(before) => window.focus(before, cx),
+        None => window.blur(cx),
+    }
 }
