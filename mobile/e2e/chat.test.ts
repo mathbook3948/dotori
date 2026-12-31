@@ -1165,9 +1165,9 @@ test("the menu opens the routines page, where a routine turns off, and a pull sh
   await page.getByTestId("composer").waitFor();
 });
 
-test("a pull past half a routine's row asks by its name, and only a yes removes it", async () => {
+test("a pull past half a routine's row asks by its name, and a no keeps it", async () => {
   const page = await openedRoutines();
-  const [first, second] = SAMPLE_ROUTINES.routines;
+  const [first] = SAMPLE_ROUTINES.routines;
   await pullRoutine(page, 0.7);
   expect(await read(page.getByTestId("routine-remove-ask"))).toContain(
     first?.name ?? "?",
@@ -1175,6 +1175,11 @@ test("a pull past half a routine's row asks by its name, and only a yes removes 
   await page.getByTestId("routine-remove-no").click();
   await page.getByTestId("routine-remove-ask").waitFor({ state: "detached" });
   expect(await page.getByTestId("routine").count()).toBe(3);
+});
+
+test("a routine pulled past half its row is removed on a yes", async () => {
+  const page = await openedRoutines();
+  const [, second] = SAMPLE_ROUTINES.routines;
   await pullRoutine(page, 0.7);
   await page.getByTestId("routine-remove-yes").click();
   await page.getByTestId("routine").nth(2).waitFor({ state: "detached" });
