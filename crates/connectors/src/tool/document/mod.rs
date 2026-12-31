@@ -116,12 +116,13 @@ struct Start {
 
 impl ReadDocument {
     /// What the model is told about the tool. A relative path starts in `files`' folder, named
-    /// as `folder`.
+    /// as `folder`, and `on` says where the documents are, when the call chooses that.
     #[must_use]
-    pub fn description(folder: &str) -> String {
+    pub fn description(folder: &str, on: &str) -> String {
         format!(
-            "Read a PDF, Word (DOCX or DOC), or Hangul (HWP or HWPX) document as Markdown, such as \
-             a file fetch_url saved or one the owner sent. Lines are counted from the first line \
+            "Read a PDF, Word (DOCX or DOC), or Hangul (HWP or HWPX) document{on} as Markdown, tables \
+             included, such as a file fetch_url saved or one the owner sent. Reading one needs no \
+             other program. Lines are counted from the first line \
              of `page`, and a `--- N쪽 ---` line marks where each page starts. With `find`, it \
              returns the lines that match instead, as `N쪽 L줄: text`, so you can read around one \
              with `page` N and `offset` L. The text of a scanned page is \
@@ -240,4 +241,4 @@ fn pages_in(count: u32) -> String {
 
 #[cfg(test)]
 #[path = "fake.test.rs"]
-mod fake;
+pub(crate) mod fake;

@@ -60,6 +60,7 @@ use crate::confirm::Waits;
 use crate::connector_states;
 use crate::delegated::Delegated;
 use crate::desktop::Desktops;
+use crate::document;
 use crate::door;
 use crate::door::Name;
 use crate::extraction;
@@ -1390,6 +1391,7 @@ pub(crate) fn keep_to_itself() {
 fn basic(home: &Home, secrets: &[String], vault: &Arc<Vault>) -> BasicTools {
     let reach = Reach::here(Some(home.private()));
     BasicTools {
+        documents: document::documents(home),
         folder: home.work(),
         limit: SHELL_LIMIT,
         hidden_env: secrets.to_vec(),

@@ -49,6 +49,7 @@ use crate::judge::Ground;
 use crate::main_session::Linked;
 use crate::pc_store::PcStore;
 use crate::pc_tools::PcTools;
+use crate::pc_tools::tests::no_parser;
 use crate::room_cards::RoomCards;
 use crate::script_connectors::ScriptConnectors;
 use crate::secrets;
@@ -132,6 +133,7 @@ fn owner_entry(role: Role) -> Entry {
 
 fn pc_tools(folder: &Path) -> PcTools {
     let basic = BasicTools {
+        documents: no_parser(),
         folder: folder.to_path_buf(),
         limit: Duration::from_secs(20),
         hidden_env: Vec::new(),

@@ -7,6 +7,7 @@ use dotori_reach::Bases;
 use dotori_reach::Private;
 
 use super::*;
+use crate::tool::document::fake::no_parser;
 
 struct Nothing;
 
@@ -28,6 +29,7 @@ fn tools() -> (WithBasic, PathBuf) {
     let folder = dotori_testing::place("basic");
     let tools = WithBasic {
         basic: BasicTools {
+            documents: no_parser(),
             folder: folder.join("work"),
             limit: Duration::from_secs(5),
             hidden_env: vec![String::from("DOTORI_TEST_SECRET")],
@@ -277,7 +279,14 @@ async fn other_tools_pass_through_and_the_basic_ones_come_first() {
         .collect();
     assert_eq!(
         names,
-        [READ_FILE, WRITE_FILE, EDIT_FILE, RUN_SHELL, "fetch_url"]
+        [
+            READ_FILE,
+            READ_DOCUMENT,
+            WRITE_FILE,
+            EDIT_FILE,
+            RUN_SHELL,
+            "fetch_url"
+        ]
     );
     assert_eq!(
         run(&tools, "fetch_url", json!({})).await.expect("ran"),

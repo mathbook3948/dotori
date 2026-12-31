@@ -1,4 +1,4 @@
-//! The file and shell tools on whichever of the owner's PCs a call names in `pc`. The PC that
+//! The file, document and shell tools on whichever of the owner's PCs a call names in `pc`. The PC that
 //! runs the main session moves, so it says nothing of which PC the owner is talking about: while
 //! the owner has more than one PC, a call that names none does nothing. A call for another PC
 //! goes there by a number drawn at random and is said again until that PC answers. That PC does
@@ -21,10 +21,8 @@ use std::time::Duration;
 use dotori_connectors::peer::hub::Heard;
 use dotori_connectors::tool::basic;
 use dotori_connectors::tool::basic::BasicTools;
-use dotori_connectors::tool::basic::EDIT_FILE;
-use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::basic::RUN_SHELL;
-use dotori_connectors::tool::basic::WRITE_FILE;
+use dotori_connectors::tool::basic::works_on_a_pc;
 use dotori_core::BoxFuture;
 use dotori_core::lock::locked;
 use dotori_core::tool::Told;
@@ -78,7 +76,7 @@ const RULE_CHANGED: &str = "Nothing was done, because the owner changed this con
 
 /// Whether `name` is a tool that works on the PC its call names in `pc`.
 pub(crate) fn on_a_pc(name: &str) -> bool {
-    matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
+    works_on_a_pc(name)
 }
 
 /// The secrets of the vault `call` gives the command it runs, by name.
@@ -168,7 +166,7 @@ impl Jobs {
     }
 }
 
-/// The file and shell tools of this PC and the tools of its own connectors, and the way to those
+/// The file, document and shell tools of this PC and the tools of its own connectors, and the way to those
 /// of the linked PCs.
 pub(crate) struct PcTools {
     basic: BasicTools,

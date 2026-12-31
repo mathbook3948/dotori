@@ -1864,6 +1864,53 @@ async fn a_job_runs_on_a_pc_that_does_not_know_its_line_here_is_gone() {
     let _ = std::fs::remove_dir_all(&agent);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_on_another_pc_is_read_there_without_a_sub_session() {
+    let script = Script {
+        think: Duration::from_millis(50),
+        ..Script::default()
+    };
+    let model = model::start(script.clone()).await;
+    let first = home("document-first");
+    settings(&first, model);
+    add_part(&first, "peers", &serde_json::json!({}));
+    add_part(&first, "pc", &serde_json::json!({ "name": "first-pc" }));
+    chosen_now(&first);
+    let first = Running {
+        daemon: daemon(&first),
+        home: first,
+    };
+    Window::open(&first.home).await.greeted().await;
+    let later = home("document-later");
+    let later = Running {
+        daemon: daemon(&later),
+        home: later,
+    };
+    takes_settings_from(&first.home, &later.home).await;
+    until("the PCs settle on the first", || {
+        holds_main(&first.home) && !holds_main(&later.home)
+    })
+    .await;
+    let mut there = Window::open(&later.home).await;
+    ready(&mut there).await;
+
+    let document = Path::new(env!("CARGO_MANIFEST_DIR")).join("../document/fixtures/pages.docx");
+    there
+        .say_with("이 문서 읽어 줘", vec![document.display().to_string()])
+        .await;
+    let read = there
+        .until("what the document says", |event| match event {
+            ToWindow::Reply { text, .. } => text.strip_prefix(model::READ).map(str::to_owned),
+            _ => None,
+        })
+        .await;
+
+    assert!(read.contains("--- 1쪽 ---"), "{read}");
+    let kept = |home: &Path| home.join("cache").join("documents.sqlite3").exists();
+    assert!(kept(&later.home), "the PC that has the document parsed it");
+    assert!(!kept(&first.home), "the main PC did not");
+}
+
 /// A program connector that writes each note it is asked to keep in the file it is started with.
 #[cfg(unix)]
 const NOTES: &str = r#"

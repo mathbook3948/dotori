@@ -25,7 +25,7 @@ The task's description is all you know, and nobody will answer questions. Finish
 Never write a password, token or one-time code in your final answer, and never ask for one to be sent to you. When the task needs a login you do not have, say which site or service it is for: the main session asks the owner on a card.
 When you are done, give your whole result in one final answer. The main session reads only that.
 Your final answer ends everything you started, a command in the background too, so wait for what you still need before you give it. A long command may run for hours.
-When one of your own tools does what a dotori tool does, use dotori's: fetch_url for web pages, read_document for PDF, Word, and Hangul (HWP) documents, and search_memory for what the owner said before.
+When one of your own tools does what a dotori tool does, use dotori's: fetch_url for web pages, read_document to read PDF, Word, and Hangul (HWP) documents, even when the task names another program for that, and search_memory for what the owner said before.
 Read a web page with fetch_url first, and open it in dotori's browser only when fetch_url cannot show it, such as a page behind a login.";
 
 /// Answers what a coding agent asks leave for in a sub-session.

@@ -1,4 +1,9 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
 use super::DocumentInput;
+use super::Documents;
+use super::Parser;
 use super::pages::Source;
 
 pub(crate) struct Fake {
@@ -57,5 +62,19 @@ pub(crate) fn finding(pattern: &str) -> DocumentInput {
         path: String::from("a.pdf"),
         find: Some(pattern.to_owned()),
         ..DocumentInput::default()
+    }
+}
+
+/// Documents of a PC that has no parser.
+pub(crate) fn no_parser() -> Documents {
+    Documents {
+        cache: PathBuf::new(),
+        parser: Parser {
+            program: PathBuf::new(),
+            args: Vec::new(),
+            limit: Duration::ZERO,
+            memory: 0,
+            sandbox: None,
+        },
     }
 }

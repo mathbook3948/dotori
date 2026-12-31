@@ -1,7 +1,8 @@
-//! `read_document` as the MCP server serves it to every session, and `dotori document`: the
-//! parser process it starts for each read. The parser parses the file the MCP server sends on
-//! its input and answers on its output, within the memory cap its environment sets.
+//! How this PC reads documents, `read_document` as the MCP server serves it to sub-sessions, and
+//! `dotori document`: the parser process each read starts. The parser parses the file it is sent
+//! on its input and answers on its output, within the memory cap its environment sets.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,31 +32,40 @@ pub(crate) struct DocumentTool {
     description: String,
 }
 
+/// How the documents of this PC are read: by the parser this binary serves, with what it parsed
+/// kept in `home`.
+pub(crate) fn documents(home: &Home) -> Documents {
+    let program = dotori_native::own_program().unwrap_or_else(|error| {
+        eprintln!("dotori: documents cannot be read, since this program is not found: {error}");
+        PathBuf::new()
+    });
+    let reach = Reach::here(Some(home.private()));
+    Documents {
+        cache: home.documents(),
+        parser: Parser {
+            program,
+            args: vec![String::from(COMMAND)],
+            limit: LIMIT,
+            memory: dotori_document::MEMORY,
+            sandbox: Some(Arc::new(
+                Sandbox::new(&home.private()).hiding_secrets(reach),
+            )),
+        },
+    }
+}
+
 impl DocumentTool {
-    pub(crate) fn new(home: &Home) -> Result<Self, String> {
-        let program = dotori_native::own_program().map_err(|error| error.to_string())?;
-        Ok(Self {
+    pub(crate) fn new(home: &Home) -> Self {
+        Self {
             tool: ReadDocument {
                 files: Files {
                     folder: home.work(),
                     reach: Reach::here(Some(home.private())),
                 },
-                documents: Documents {
-                    cache: home.documents(),
-                    parser: Parser {
-                        program,
-                        args: vec![String::from(COMMAND)],
-                        limit: LIMIT,
-                        memory: dotori_document::MEMORY,
-                        sandbox: Some(Arc::new(
-                            Sandbox::new(&home.private())
-                                .hiding_secrets(Reach::here(Some(home.private()))),
-                        )),
-                    },
-                },
+                documents: documents(home),
             },
-            description: ReadDocument::description(&home.work().display().to_string()),
-        })
+            description: ReadDocument::description(&home.work().display().to_string(), ""),
+        }
     }
 }
 
@@ -73,6 +83,10 @@ impl Tool for DocumentTool {
     }
 
     fn marks_next(&self) -> bool {
+        true
+    }
+
+    fn only_in_runs(&self) -> bool {
         true
     }
 
