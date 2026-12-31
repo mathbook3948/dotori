@@ -15,7 +15,6 @@ use crate::link::Link;
 use crate::link::Update;
 use crate::screen_link::ScreenLink;
 use crate::window::Title;
-use crate::window::attach;
 use crate::window::feed::Feed;
 use crate::window::fold::Folding;
 use crate::window::head::Head;
@@ -163,7 +162,8 @@ impl ChatView {
             sent_files: HashMap::new(),
             looked_at: 0,
             sent_sizes: HashSet::new(),
-            thumbs: attach::Thumbs::default(),
+            thumbs: HashMap::new(),
+            stamps: HashMap::new(),
             spots: HashMap::new(),
             spots_looked: 0,
             home: None,

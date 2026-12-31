@@ -18,7 +18,7 @@ function line(id: string, ...names: string[]): Line {
   };
 }
 
-function rig(waitFor?: number) {
+function rig(waitFor?: number, ratio = () => Promise.resolve(1.5)) {
   const asked: string[] = [];
   const dropped: string[] = [];
   let hear: (event: LinkEvent) => void = () => {};
@@ -48,7 +48,7 @@ function rig(waitFor?: number) {
       snapshot: () => ({ lines, pictures }),
     },
     {
-      ratio: () => Promise.resolve(1.5),
+      ratio,
       start(name) {
         let whole = "";
         return {
@@ -111,6 +111,19 @@ test("a picture comes by itself, piece by piece, and a file waits to be asked fo
   await Bun.sleep(0);
   expect(store.snapshot().ratios.get("/1/a.png")).toBe(1.5);
   expect([...store.snapshot().uris]).toEqual([["/1/a.png", "a.png:AAAAAAAA"]]);
+  expect(store.snapshot().coming.size).toBe(0);
+});
+
+test("a picture that came but cannot be drawn is told so", async () => {
+  const { store, says, piece } = rig(undefined, () =>
+    Promise.reject(new Error("not a picture")),
+  );
+  open(store);
+  says([line("1", "a.png")]);
+  piece("/1/a.png", 0, 3);
+  await Bun.sleep(0);
+  expect(store.snapshot().unreadable.has("/1/a.png")).toBe(true);
+  expect(store.snapshot().uris.has("/1/a.png")).toBe(true);
   expect(store.snapshot().coming.size).toBe(0);
 });
 

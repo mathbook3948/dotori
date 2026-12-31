@@ -19,6 +19,7 @@ export type Got = {
   readonly ratios: ReadonlyMap<string, number>;
   readonly coming: ReadonlyMap<string, number>;
   readonly away: ReadonlySet<string>;
+  readonly unreadable: ReadonlySet<string>;
 };
 
 export type SentStore = Store<Got> & {
@@ -39,7 +40,7 @@ type Active = Wanted & {
 
 type Piece = Extract<LinkEvent, { kind: "piece" }>;
 
-export const UNASKED_MOST = 8 * 1024 * 1024;
+export const UNASKED_MOST = 32 * 1024 * 1024;
 export const UNASKED_LINES = 30;
 export const PIECE_WAIT_MS = 75_000;
 
@@ -64,6 +65,7 @@ export function sentStore(
       ratios: new Map(),
       coming: new Map(),
       away: new Set(),
+      unreadable: new Set(),
     },
     start,
   );
@@ -179,7 +181,12 @@ export function sentStore(
     if (isImage(file.name)) {
       void place.ratio(uri).then(
         (ratio) => show(file.id, uri, ratio),
-        () => show(file.id, uri, 1),
+        () => {
+          change({
+            unreadable: new Set([...got.snapshot().unreadable, file.id]),
+          });
+          show(file.id, uri, 1);
+        },
       );
     } else {
       show(file.id, uri, 1);

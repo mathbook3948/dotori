@@ -1448,5 +1448,12 @@ export const SAMPLE_CODE_BLOCKS: readonly Block[] = [
 export const SAMPLE_FILES_ASK = "파일 샘플";
 export const SAMPLE_FILES_TEXT = "정리했어요. 표와 그래프를 같이 보내 드려요.";
 export const SAMPLE_FILES: readonly string[] = ["그래프.png", "보고서.pdf"];
+export const SAMPLE_PICTURES_ASK = "사진 여러 장 샘플";
+export const SAMPLE_PICTURES: readonly string[] = [
+  "월별.png",
+  "주별.png",
+  "보고서.pdf",
+  "일별.png",
+];
 export const SAMPLE_CHART =
   "iVBORw0KGgoAAAANSUhEUgAAAUAAAADIBAMAAABrKiWYAAAAGFBMVEX7+vjwqFzr6eRaUEawYB4AAAAAAAAAAADgNEdrAAABmElEQVR42u3YQU6DQBQGYKAs3FlvQDxJD256FEO8QNmaNNSVBtIWa4HhVb5/NW+SJp+vTH1DlomIiIjImpN31q9hVG39s9xE9GX5c/O9LLLzVYBcYlWhHr3qDFjEOhtRXQPSKhisergOAgICAq4UWPbLlz99+NToICAgIGDiH+qDDgICAgIC3gmsg8Hqh+tgG8vVnj+DdchvuANsQzaw+wy+B/LVmYiIiIjIQyRfnlDuOsVbwIv77moRA1gOVCGAu8HSyyNAQEBAwP8OLGeZ4bad4hCwg9urRQxgPuVIXMzdwLEtdIoBAQEBAY1by05hKTt41xSWEHjfFFYs1MCbW+gUAwKu5D/JlFfxWTo45VV8DuCkV/E5gJNexZ1iQEBAQEDAyS7uCaawcR1MMIWNAqaYworJGjhTC51iQEBAQMCVjVvLvca6sYMJBqhRwAVfY90GTDFAOcWAgICAgICAgICAgICAgICAgICAgGmy6ZefT72ySbD9UfW298MdPF2u5tw+9raPv3Sw/2c2SbZ7LdxnIiIiIpIyX8RcPTfqc5QpAAAAAElFTkSuQmCC";

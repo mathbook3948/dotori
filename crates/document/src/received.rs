@@ -1,7 +1,8 @@
 //! Files that came from a sub-session or from another PC, in the `received` folder of the work
 //! folder. Those that came together share a folder there, and each keeps its own name. A folder
 //! goes after a month without use, and earlier, the longest unused first, when all of them
-//! together outgrow [`MOST`].
+//! together outgrow [`MOST`]. Files start one at a time, since a folder made for a file that is not
+//! in it yet reads as unused since forever.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -10,6 +11,7 @@ use std::fs::OpenOptions;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use crate::kept;
@@ -22,6 +24,8 @@ const NAME: usize = 200;
 const SET: usize = 100;
 const PARTIAL: &str = ".part";
 const FALLBACK: &str = "file";
+
+static STARTING: Mutex<()> = Mutex::new(());
 
 /// Where the file `name` of the files that came together as `set` is kept, whether or not it is
 /// there, or nothing when either could name a place outside its folder.
@@ -78,6 +82,7 @@ impl Partial {
                 "not a name to keep a file under",
             )
         })?;
+        let _starting = STARTING.lock().expect("unpoisoned");
         let received = kept::folder(work, RECEIVED)?;
         let folder = kept::folder(&received, set)?;
         tidy(&received, SystemTime::now(), MOST, set);

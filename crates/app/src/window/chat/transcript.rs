@@ -31,7 +31,6 @@ use gpui::rems;
 use crate::routines;
 use crate::routines::ROUTINE;
 use crate::when::Mark;
-use crate::window::attach::Size;
 use crate::window::feed::Item;
 use crate::window::focus::TabStopExt;
 use crate::window::hug::Edge;
@@ -496,10 +495,7 @@ impl ChatView {
                         ))
                     })
                     .when(!files.is_empty(), |line| {
-                        line.child(
-                            self.sent_chips(theme, n, files, Size::Large, Edge::Start, cx)
-                                .max_w_full(),
-                        )
+                        line.child(self.sent_together(theme, n, files, cx))
                     }),
                 Some(Hover {
                     copy: Some(text.clone()),
@@ -603,7 +599,7 @@ impl ChatView {
             .gap_2()
             .when(!files.is_empty(), |line| {
                 line.child(
-                    self.sent_chips(theme, n, files, Size::Small, Edge::End, cx)
+                    self.sent_chips(theme, n, files, Edge::End, cx)
                         .telling(&widest)
                         .max_w(relative(0.8)),
                 )

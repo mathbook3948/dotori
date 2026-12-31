@@ -248,6 +248,7 @@ pub struct Hub {
     joining: AtomicBool,
     routes: Mutex<Routes>,
     reached: Mutex<BTreeMap<String, Way>>,
+    ways: watch::Sender<()>,
     said: AtomicU64,
     carrying: AtomicU64,
     windows: mpsc::UnboundedSender<Window>,
@@ -326,6 +327,7 @@ impl Hub {
             joining: AtomicBool::new(false),
             routes: Mutex::new(Routes::default()),
             reached: Mutex::new(BTreeMap::new()),
+            ways: watch::Sender::default(),
             said: AtomicU64::new(now_ms().cast_unsigned()),
             carrying: AtomicU64::new(now_ms().cast_unsigned() << 20),
             windows,
@@ -413,6 +415,11 @@ impl Hub {
             return false;
         };
         self.offer_on(&by, message, room)
+    }
+
+    /// Changes each time a PC comes into reach, goes out of it, or is reached another way.
+    pub fn ways(&self) -> watch::Receiver<()> {
+        self.ways.subscribe()
     }
 
     /// Whether this PC's own line leads to the PC with `key`, with no PC between to pass its
