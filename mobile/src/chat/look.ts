@@ -42,6 +42,7 @@ export const PLACES_WIDTH = 304;
 export const PLACES_SHARE = 0.82;
 export const VEIL = 36;
 export const NEEDS_TARGET = Platform.OS === "android";
+export const COLORS_UNBLURRED = Platform.OS === "web";
 export const PLACE_ROW = 50;
 export const ASK_BUTTON = 44;
 export const ROUND = 48;
