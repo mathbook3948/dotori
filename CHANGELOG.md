@@ -17,6 +17,7 @@
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
 - Work handed to a sub-session uses the logins you already have, whichever of your PCs it runs on. When a site asks for a login on one PC and you are logged in on another, dotori goes on there, and a login page no longer counts as the site being open. Two sites under one company domain can be logged in on different PCs. A sub-session can also log in with an account in the vault that you set not to ask for, without seeing the password. Update every PC you have linked.
+- dotori no longer stops responding in the rare case where it looks something up in its memory just as it saves to it. With more than one PC, update them all: until they run the same version, the memory page can fail to load on a PC other than the one that runs dotori.
 
 ## 0.1.18
 
