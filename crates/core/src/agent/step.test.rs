@@ -1058,27 +1058,18 @@ fn a_failed_model_call_tells_the_owner_where_they_last_spoke() {
 }
 
 #[test]
-fn a_failed_model_call_after_a_sub_session_returned_has_no_room() {
+fn a_failed_model_call_after_a_sub_session_returned_is_told_where_the_job_was_asked() {
     let mut h = Harness::new();
     h.owner_says_on_slack("C1/10.5", "book a table");
-    h.model_answers(vec![Action::Delegate(SubSessionSpec {
-        title: String::from("booking"),
-        brief: String::from("book a table for two"),
-        ..SubSessionSpec::default()
-    })]);
-    let sub_session = h
-        .effects
-        .iter()
-        .find_map(|effect| match effect {
-            Effect::SpawnSubSession { sub_session, .. } => Some(*sub_session),
-            _ => None,
-        })
-        .expect("sub-session spawned");
+    let sub_session = hand_out(&mut h, "table");
     h.sub_session_finishes(sub_session);
 
     h.model_fails(Failure::Other);
 
-    assert!(matches!(h.failures().as_slice(), [(_, _, None)]));
+    let failures = h.failures();
+    assert_eq!(failures.len(), 1);
+    let origin = failures[0].2.as_ref().expect("the room is known");
+    assert_eq!(origin.address.place, Place::new("C1/10.5"));
 }
 
 #[test]
@@ -2126,31 +2117,127 @@ fn a_tool_call_carries_the_room_the_owner_last_spoke_in() {
     );
 }
 
-#[test]
-fn a_tool_call_after_a_sub_session_returned_has_no_room() {
-    let mut h = Harness::new();
-    h.owner_says_on_slack("C1/10.5", "book a table");
+fn hand_out(h: &mut Harness, id: &str) -> SubSessionId {
     h.model_answers(vec![Action::Delegate(SubSessionSpec {
+        id: String::from(id),
         title: String::from("booking"),
         brief: String::from("book a table for two"),
         ..SubSessionSpec::default()
     })]);
-    let sub_session = h
-        .effects
+    h.effects
         .iter()
         .find_map(|effect| match effect {
             Effect::SpawnSubSession { sub_session, .. } => Some(*sub_session),
             _ => None,
         })
-        .expect("sub-session spawned");
+        .expect("sub-session spawned")
+}
+
+fn rooms_of_calls(h: &Harness) -> Vec<Option<(&str, bool)>> {
+    h.effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::RunTool { origin, .. } => Some(origin.as_ref().map(|origin| {
+                (
+                    origin.address.place.as_str(),
+                    origin.audience == Some(Audience::Owner),
+                )
+            })),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_tool_call_after_a_sub_session_returned_carries_the_room_the_job_was_asked_in() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack_alone("D1", "book a table");
+    let sub_session = hand_out(&mut h, "table");
+    h.owner_says_on_slack("C1/10.5", "hello");
+    h.model_answers(Vec::new());
     h.sub_session_finishes(sub_session);
     h.model_answers(vec![use_tool("t1")]);
 
-    assert!(
-        h.effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::RunTool { origin: None, .. }))
-    );
+    assert_eq!(rooms_of_calls(&h), [Some(("D1", true))]);
+}
+
+#[test]
+fn a_job_asked_for_in_a_shared_room_stays_of_that_room_after_it_returned() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1/10.5", "book a table");
+    let sub_session = hand_out(&mut h, "table");
+    h.owner_says_on_slack_alone("D1", "hello");
+    h.model_answers(Vec::new());
+    h.sub_session_finishes(sub_session);
+    h.model_answers(vec![use_tool("t1")]);
+
+    assert_eq!(rooms_of_calls(&h), [Some(("C1/10.5", false))]);
+}
+
+#[test]
+fn a_turn_with_a_job_of_a_shared_room_stays_of_that_room_when_another_job_or_word_joins() {
+    for shared_first in [true, false] {
+        let mut h = Harness::new();
+        h.owner_says_on_slack("C1/10.5", "book a table");
+        let shared = hand_out(&mut h, "table");
+        h.effects.clear();
+        h.owner_says_on_slack_alone("D1", "book a trip");
+        let alone = hand_out(&mut h, "trip");
+        let (first, second) = if shared_first {
+            (shared, alone)
+        } else {
+            (alone, shared)
+        };
+        h.sub_session_finishes(first);
+        h.model_answers(vec![use_tool("t1")]);
+        h.sub_session_finishes(second);
+        h.tool_returns(Ok(String::from("read")));
+        h.effects.clear();
+        h.model_answers(vec![use_tool("t2")]);
+
+        assert_eq!(rooms_of_calls(&h), [Some(("C1/10.5", false))]);
+    }
+
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1/10.5", "book a table");
+    let shared = hand_out(&mut h, "table");
+    h.owner_types("pass it on");
+    h.sub_session_finishes(shared);
+    h.gather_fires();
+    h.model_answers(vec![use_tool("t1")]);
+
+    assert_eq!(rooms_of_calls(&h), [Some(("C1/10.5", false))]);
+}
+
+#[test]
+fn a_turn_with_jobs_of_two_shared_rooms_is_of_the_one_that_returned_last() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C1", "book a table");
+    let first = hand_out(&mut h, "table");
+    h.effects.clear();
+    h.owner_says_on_slack("C2", "book a trip");
+    let second = hand_out(&mut h, "trip");
+    h.sub_session_finishes(second);
+    h.model_answers(vec![use_tool("t1")]);
+    h.sub_session_finishes(first);
+    h.tool_returns(Ok(String::from("read")));
+    h.effects.clear();
+    h.model_answers(vec![use_tool("t2")]);
+
+    assert_eq!(rooms_of_calls(&h), [Some(("C1", false))]);
+}
+
+#[test]
+fn a_tool_call_for_a_message_heard_just_before_another_job_returned_carries_its_room() {
+    let mut h = Harness::new();
+    h.owner_says("book a table");
+    let sub_session = hand_out(&mut h, "table");
+    h.owner_types_on_slack("C1/10.5", "pass it on");
+    h.sub_session_finishes(sub_session);
+    h.gather_fires();
+    h.model_answers(vec![use_tool("t1")]);
+
+    assert_eq!(rooms_of_calls(&h), [Some(("C1/10.5", false))]);
 }
 
 #[test]
