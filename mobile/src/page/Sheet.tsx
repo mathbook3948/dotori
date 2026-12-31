@@ -16,7 +16,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { STAY_STILL } from "../chat/pull";
 import { START_SLIDE, landsOpen, slidTo } from "../chat/slide";
 import { tick } from "../feel";
-import { motion, useScheme } from "../theme";
+import { useWide } from "../room";
+import { motion, spacing, useScheme } from "../theme";
 import { words } from "../words";
 import { pageSheets } from "./look";
 import { sheet } from "./store";
@@ -27,30 +28,39 @@ const SLIDE = {
   easing: Easing.bezier(0.32, 0.72, 0, 1),
 };
 
+const FADE = {
+  duration: Number.parseInt(motion["message-enter"].duration, 10),
+  easing: Easing.out(Easing.cubic),
+};
+
 export function Sheet({
   id,
   testID,
   holds = false,
+  roomy = false,
   onClose,
   children,
 }: {
   readonly id: string;
   readonly testID: string;
   readonly holds?: boolean;
+  readonly roomy?: boolean;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
   const styles = pageSheets[useScheme()];
+  const wide = useWide();
+  const takes = wide ? FADE : SLIDE;
   const screen = useWindowDimensions();
   const shown = useSharedValue(0);
   const tall = useSharedValue(screen.height);
 
   function raise() {
-    shown.set(withTiming(1, SLIDE));
+    shown.set(withTiming(1, takes));
   }
 
   function lower() {
-    shown.set(withTiming(0, SLIDE));
+    shown.set(withTiming(0, takes));
   }
 
   function leave() {
@@ -58,6 +68,7 @@ export function Sheet({
   }
 
   const how = {
+    lasts: takes.duration,
     lower,
     dragged(moved: number) {
       shown.set(slidTo(true, -moved, tall.get()));
@@ -73,7 +84,10 @@ export function Sheet({
   };
 
   const slid = useAnimatedStyle(() => ({
-    transform: [{ translateY: (1 - shown.get()) * tall.get() }],
+    opacity: wide ? shown.get() : 1,
+    transform: [
+      { translateY: (1 - shown.get()) * (wide ? spacing.rise : tall.get()) },
+    ],
   }));
 
   return (
@@ -97,13 +111,19 @@ export function Sheet({
         >
           <KeyboardAvoidingView
             behavior="padding"
-            style={styles.sheetRoom}
+            style={wide ? styles.sheetRoomWide : styles.sheetRoom}
             pointerEvents="box-none"
           >
             <SafeAreaView
               testID={testID}
               edges={["bottom"]}
-              style={styles.sheet}
+              style={
+                wide
+                  ? roomy
+                    ? styles.sheetRoomy
+                    : styles.sheetWide
+                  : styles.sheet
+              }
               onLayout={(event) => {
                 tall.set(event.nativeEvent.layout.height);
                 sheet.raised(id, how);
@@ -129,8 +149,10 @@ export function SheetHead({
   readonly children: ReactNode;
 }) {
   const styles = pageSheets[useScheme()];
+  const wide = useWide();
   const pan = usePanGesture({
     runOnJS: true,
+    enabled: !wide,
     activeOffsetY: START_SLIDE,
     failOffsetY: -START_SLIDE,
     failOffsetX: [-STAY_STILL, STAY_STILL],
@@ -144,7 +166,7 @@ export function SheetHead({
   return (
     <GestureDetector gesture={pan}>
       <View testID="sheet-head">
-        <View style={styles.sheetGrip} />
+        <View style={wide ? styles.sheetGripWide : styles.sheetGrip} />
         {children}
       </View>
     </GestureDetector>

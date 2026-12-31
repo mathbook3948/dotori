@@ -53,6 +53,7 @@ export function VaultItemPage() {
   return (
     <ItemPage
       testID="vault-item-page"
+      form
       title={item === null ? words.partVault : titleOf(item)}
       item={item}
       gone={{

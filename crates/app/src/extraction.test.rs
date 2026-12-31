@@ -344,7 +344,7 @@ async fn a_fact_the_owner_stated_is_kept_resting_on_their_message() {
 async fn the_owners_words_name_the_pc_they_were_typed_on() {
     let mut setup = Setup::new();
     setup
-        .typed("app", "이 PC는 회사 PC야", Some("desktop-17qec5d"))
+        .typed("app", "이 PC는 회사 PC야", Some("desktop-example"))
         .await;
     let model = Scripted::answering(json!([]));
 
@@ -353,7 +353,7 @@ async fn the_owners_words_name_the_pc_they_were_typed_on() {
     let asked = &model.asked()[0];
     assert!(
         asked.input.contains(
-            "<owner id=\"m1\" time=\"2026-01-01 Thu 00:01\" pc=\"desktop-17qec5d\">\n이 PC는 회사 PC야\n</owner>"
+            "<owner id=\"m1\" time=\"2026-01-01 Thu 00:01\" pc=\"desktop-example\">\n이 PC는 회사 PC야\n</owner>"
         ),
         "{}",
         asked.input

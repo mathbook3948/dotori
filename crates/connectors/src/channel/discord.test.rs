@@ -842,7 +842,7 @@ fn said_by(id: &str, author: Value, content: &str) -> Value {
 
 #[test]
 fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
-    let owner = json!({ "id": OWNER, "username": "yuno", "global_name": "수학자습서" });
+    let owner = json!({ "id": OWNER, "username": "yuno", "global_name": "별명" });
     let mut asked = said_by(
         "1448590000000000000",
         owner.clone(),
@@ -853,7 +853,7 @@ fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
     let said = spoken(&asked, OWNER, BOT).expect("said");
 
     assert_eq!(said.speaker, Speaker::Owner);
-    assert_eq!(said.who, "수학자습서");
+    assert_eq!(said.who, "별명");
     assert_eq!(said.text, "@Dotori 내가 위에 적은 숫자 보여?");
     assert_eq!(
         said.at_ms,
@@ -892,7 +892,7 @@ fn a_room_read_back_says_who_spoke_and_names_who_they_mentioned() {
     assert_eq!(person.speaker, Speaker::Person);
     assert_eq!(person.who, "mina");
     assert_eq!(person.files, vec![String::from("plan.pdf")]);
-    assert_eq!(person.answers.as_deref(), Some("수학자습서"));
+    assert_eq!(person.answers.as_deref(), Some("별명"));
 }
 
 #[test]

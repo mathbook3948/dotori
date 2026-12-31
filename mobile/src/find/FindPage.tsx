@@ -14,7 +14,9 @@ import { tick } from "../feel";
 import type { Hit } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyPart } from "../page/Empty";
+import { Frame } from "../page/Frame";
 import { EMPTY_ICON } from "../page/look";
+import { useWide } from "../room";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { marked } from "./marked";
@@ -22,11 +24,14 @@ import { arrivedFind, type Looked } from "./store";
 import { PAST } from "./where";
 import { find } from ".";
 
+const ABOVE_BAR = ["top", "left", "right"] as const;
+
 export function FindPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const palette = palettes[scheme];
   const router = useRouter();
+  const wide = useWide();
   const insets = useSafeAreaInsets();
   const { looked } = useSyncExternalStore(find.subscribe, find.snapshot);
 
@@ -36,15 +41,11 @@ export function FindPage() {
   }
 
   return (
-    <SafeAreaView
-      testID="find"
-      edges={["top", "left", "right"]}
-      style={styles.screen}
-    >
+    <Frame testID="find" edges={ABOVE_BAR}>
       <KeyboardAvoidingView
         behavior="padding"
         keyboardVerticalOffset={-insets.bottom}
-        style={styles.screen}
+        style={wide ? styles.findWide : styles.screen}
       >
         <View style={styles.findBody}>
           <Found looked={looked} styles={styles} scheme={scheme} />
@@ -78,7 +79,7 @@ export function FindPage() {
           />
         </SafeAreaView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </Frame>
   );
 }
 

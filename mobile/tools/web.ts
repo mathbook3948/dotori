@@ -21,7 +21,10 @@ async function page(file: Bun.BunFile): Promise<Response> {
   );
 }
 
-export const PHONE = { width: 393, height: 852 } as const;
+export type Size = { readonly width: number; readonly height: number };
+
+export const PHONE: Size = { width: 393, height: 852 };
+export const DESKTOP: Size = { width: 1440, height: 900 };
 
 export const STEP_TIMEOUT_MS = 4_000;
 
@@ -66,7 +69,11 @@ function serve() {
 export type Web = {
   readonly open: (
     route: string,
-    look: { readonly scheme: Scheme; readonly scale: number },
+    look: {
+      readonly scheme: Scheme;
+      readonly scale: number;
+      readonly size?: Size;
+    },
     before?: (page: Page) => Promise<void>,
   ) => Promise<Page>;
   readonly close: () => Promise<void>;
@@ -77,15 +84,15 @@ export async function start(): Promise<Web> {
   const browser: Browser = await chromium.launch();
   let showing: BrowserContext | null = null;
   return {
-    async open(route, { scheme, scale }, before) {
+    async open(route, { scheme, scale, size = PHONE }, before) {
       await showing?.close();
       const context = await browser.newContext({
-        viewport: PHONE,
+        viewport: size,
         deviceScaleFactor: scale,
         colorScheme: scheme,
         locale: "ko-KR",
-        hasTouch: true,
-        isMobile: true,
+        hasTouch: size === PHONE,
+        isMobile: size === PHONE,
       });
       showing = context;
       context.setDefaultTimeout(STEP_TIMEOUT_MS);

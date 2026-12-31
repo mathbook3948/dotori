@@ -43,7 +43,7 @@ export function JobSheet({
   }
 
   return (
-    <Sheet id={id} testID="job-sheet" onClose={close}>
+    <Sheet id={id} testID="job-sheet" roomy onClose={close}>
       <SheetHead id={id}>
         <View style={styles.jobSheetHead}>
           <View style={styles.jobMark}>

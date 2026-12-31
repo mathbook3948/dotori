@@ -6,6 +6,7 @@ const leaving = new Set<string>();
 const raised = new Map<string, Raised>();
 
 export type Raised = {
+  readonly lasts?: number;
   readonly lower: () => void;
   readonly dragged: (moved: number) => void;
   readonly dropped: (
@@ -37,11 +38,12 @@ export const sheet = {
       return;
     }
     leaving.add(id);
-    raised.get(id)?.lower();
+    const how = raised.get(id);
+    how?.lower();
     setTimeout(() => {
       onClose();
       leaving.delete(id);
       raised.delete(id);
-    }, LEAVE_MS);
+    }, how?.lasts ?? LEAVE_MS);
   },
 };

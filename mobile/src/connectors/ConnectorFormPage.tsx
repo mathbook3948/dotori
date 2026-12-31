@@ -68,6 +68,7 @@ export function ConnectorFormPage() {
   return (
     <Page
       testID="connector-form-page"
+      form
       title={
         preset === null
           ? words.connectorOwn
