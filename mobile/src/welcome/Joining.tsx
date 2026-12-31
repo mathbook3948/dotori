@@ -18,6 +18,7 @@ import { tap } from "../feel";
 import { connection, draft, joined, scanning } from "../pc";
 import { HOME, SCAN } from "../pc/code";
 import { PASTES, SCANS } from "../pc/ways";
+import { useWide } from "../room";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { keptTogether } from "../chat/keep";
@@ -43,6 +44,7 @@ export function Joining({
     connection.snapshot,
   );
   const router = useRouter();
+  const wide = useWide();
   const scheme = useScheme();
   const styles = sheets[scheme];
   const palette = palettes[scheme];
@@ -79,8 +81,11 @@ export function Joining({
 
   return (
     <SafeAreaView testID="screen" style={styles.screen}>
-      <KeyboardAvoidingView behavior="padding" style={styles.page}>
-        <View style={styles.joinPage}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        style={wide ? styles.pageWide : styles.page}
+      >
+        <View style={wide ? styles.joinPageWide : styles.joinPage}>
           {children}
           <Animated.View style={moving.forward}>
             <Text style={styles.title}>{words.connectTitle}</Text>
@@ -128,7 +133,7 @@ export function Joining({
             ) : null}
           </Animated.View>
         </View>
-        <View style={[styles.foot, styles.buttons]}>
+        <View style={[wide ? styles.footWide : styles.foot, styles.buttons]}>
           <Pressable
             testID="back"
             accessibilityRole="button"
@@ -138,38 +143,51 @@ export function Joining({
           >
             <Text style={styles.backText}>{words.back}</Text>
           </Pressable>
-          {typed || !SCANS ? (
-            <Pressable
-              testID="join"
-              accessibilityRole="button"
-              accessibilityState={{ disabled: joining || !typed }}
-              disabled={joining || !typed}
-              onPress={join}
-              style={styles.main}
-            >
-              {joining ? (
-                <ActivityIndicator color={palette.canvas} />
-              ) : (
-                <Text style={styles.mainText}>{words.join}</Text>
-              )}
-            </Pressable>
-          ) : (
-            <Pressable
-              testID="scan"
-              accessibilityRole="button"
-              onPress={scan}
-              style={styles.main}
-            >
-              <Ionicons
-                name="qr-code-outline"
-                size={ICON}
-                color={palette.canvas}
-              />
-              <Text style={styles.mainText}>{words.scan}</Text>
-            </Pressable>
-          )}
+          <Going joining={joining} typed={typed} onJoin={join} onScan={scan} />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+function Going({
+  joining,
+  typed,
+  onJoin,
+  onScan,
+}: {
+  readonly joining: boolean;
+  readonly typed: boolean;
+  readonly onJoin: () => void;
+  readonly onScan: () => void;
+}) {
+  const scheme = useScheme();
+  const styles = sheets[scheme];
+  const palette = palettes[scheme];
+  return typed || !SCANS ? (
+    <Pressable
+      testID="join"
+      accessibilityRole="button"
+      accessibilityState={{ disabled: joining || !typed }}
+      disabled={joining || !typed}
+      onPress={onJoin}
+      style={styles.main}
+    >
+      {joining ? (
+        <ActivityIndicator color={palette.canvas} />
+      ) : (
+        <Text style={styles.mainText}>{words.join}</Text>
+      )}
+    </Pressable>
+  ) : (
+    <Pressable
+      testID="scan"
+      accessibilityRole="button"
+      onPress={onScan}
+      style={styles.main}
+    >
+      <Ionicons name="qr-code-outline" size={ICON} color={palette.canvas} />
+      <Text style={styles.mainText}>{words.scan}</Text>
+    </Pressable>
   );
 }

@@ -53,6 +53,7 @@ export function ConnectorItemPage() {
   return (
     <ItemPage
       testID="connector-item-page"
+      form
       title={item === null ? words.partConnectors : item.name}
       item={item}
       gone={{

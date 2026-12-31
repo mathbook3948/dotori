@@ -1,15 +1,9 @@
+import type { Back } from "../back/store";
 import { store, type OwnStore, type Store } from "../store";
 
 export type MenuStore = Store<boolean> & {
   readonly open: (shut: () => void) => void;
   readonly close: () => void;
-};
-
-export type Back = {
-  readonly addEventListener: (
-    kind: "hardwareBackPress",
-    handle: () => boolean,
-  ) => { readonly remove: () => void };
 };
 
 export function menuStore(back: Back, initial = false): MenuStore {

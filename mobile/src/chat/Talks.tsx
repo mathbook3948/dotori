@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import type { Line, Quote, Room } from "../link/link";
 import { connection } from "../pc";
+import { useWide } from "../room";
 import { palettes, placed, type Scheme } from "../theme";
 import { CardView } from "./CardView";
 import { ChatFoot } from "./ChatFoot";
@@ -162,6 +163,8 @@ function ChatFeed({
   readonly onQuote: (quote: Quote) => void;
   readonly onHold: (line: Line, frame: Frame, touch: Point) => void;
 }) {
+  const wide = useWide();
+
   function saw({ viewableItems }: Watched) {
     onSeen(new Set(viewableItems.map(({ item }) => item.id)));
   }
@@ -230,7 +233,7 @@ function ChatFeed({
       }
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.lines}
+      contentContainerStyle={wide ? styles.linesWide : styles.lines}
     />
   );
 }
