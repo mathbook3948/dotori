@@ -10,6 +10,8 @@ import {
 
 export const MENU_ROW = 38;
 export const MENU_EDGE = spacing.xs;
+export const MENU_TOLD = 56;
+export const MENU_WIDE = 320;
 export const MENU_ROWS = 8;
 export const NAV_ICON = 17;
 export const FIELD_ICON = 14;
@@ -17,6 +19,9 @@ export const CHECK_ICON = 13;
 export const BADGE_ICON = 11;
 export const ADD_ICON = 13;
 export const CHIP_ICON = 17;
+
+export const MARK_ICON = size.mark / 2;
+export const MARK_ADD = Math.round(size.mark * 0.44);
 
 export const DESK_CHART = 132;
 
@@ -44,6 +49,15 @@ const TRACK_ROUND = 11;
 const TRACK_ROOM = 3;
 const TILE = size.swatch + 3 * 2 * spacing.ring;
 const PRESETS = 5;
+const ACCOUNT_ROUND = 12;
+const INVITE_GAP = 20;
+const RADIO = 14;
+const RADIO_TOP = 3.5;
+const READING = 12;
+const LINE_EDGE = 1;
+const STEP = 18;
+const STEP_TEXT = 11;
+const STEP_TOP = 1.5;
 
 function share(of: `${number}%`) {
   return { flexGrow: 0, flexShrink: 0, flexBasis: of, minWidth: 0 } as const;
@@ -88,6 +102,31 @@ export function formParts(scheme: Scheme) {
     height: MENU_ROW,
     paddingHorizontal: spacing.md,
     borderRadius: rounded.md,
+  } as const;
+  const pickTold = { ...menuRow, gap: ROW_GAP, height: MENU_TOLD } as const;
+  const account = {
+    ...middle,
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderRadius: ACCOUNT_ROUND,
+  } as const;
+  const inviteWay = {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: ROW_GAP,
+    borderRadius: rounded.lg,
+  } as const;
+  const noted = {
+    ...fine,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.rise,
+    borderRadius: rounded.lg,
+    overflow: "hidden",
   } as const;
   const themePicture = {
     flexDirection: "row",
@@ -176,7 +215,7 @@ export function formParts(scheme: Scheme) {
       backgroundColor: palette.line,
     },
     formRow: { gap: spacing.rise },
-    formLine,
+    formLine: { ...formLine, paddingVertical: LINE_EDGE },
     formLineBeside: { ...formLine, alignItems: "center" },
     formLabel,
     formLabelField: { ...formLabel, paddingTop: spacing.sm },
@@ -209,6 +248,37 @@ export function formParts(scheme: Scheme) {
       color: palette.text,
       ...typography.body,
       fontWeight: "500",
+    },
+    formPageLink: { color: palette.link, textDecorationLine: "underline" },
+    formHead: { ...middle, gap: spacing.md },
+    formHeadName: {
+      color: palette.text,
+      ...typography.title,
+      lineHeight: LINE,
+    },
+    formHeadSaid: { flex: 1, minWidth: 0, gap: spacing.xs },
+    formSteps: {
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.canvas,
+    },
+    formStep: { flexDirection: "row", gap: spacing.sm },
+    formStepNumber: {
+      ...round,
+      width: STEP,
+      height: STEP,
+      marginTop: STEP_TOP,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.selection,
+    },
+    formStepNumberText: {
+      color: palette.text,
+      ...typography.caption,
+      fontSize: STEP_TEXT,
+      lineHeight: STEP,
+      fontWeight: 600,
     },
     formSmallLink: {
       color: palette.link,
@@ -282,6 +352,8 @@ export function formParts(scheme: Scheme) {
     pickList: { padding: MENU_EDGE },
     pickRow: menuRow,
     pickRowOn: { ...menuRow, backgroundColor: palette.bubble },
+    pickTold,
+    pickToldOn: { ...pickTold, backgroundColor: palette.bubble },
     pickLabel: {
       flex: 1,
       minWidth: 0,
@@ -351,7 +423,170 @@ export function formParts(scheme: Scheme) {
     deskVersion: { color: palette.muted, ...typography.body },
     tableHalf: { ...middle, ...share("50%"), gap: spacing.md },
     tableForty: { ...middle, ...share("40%"), gap: spacing.md },
+    tableMost: { ...middle, ...share("45%"), gap: spacing.md },
     tableCount: share("15%"),
+    invite: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "flex-start",
+      gap: INVITE_GAP,
+      padding: spacing.lg,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.canvas,
+    },
+    inviteTile: {
+      width: size.qr,
+      height: size.qr,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.md,
+      backgroundColor: scheme === "dark" ? palette.text : palette.canvas,
+      overflow: "hidden",
+    },
+    inviteBeside: {
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: size["qr-beside"],
+      minWidth: 0,
+      gap: spacing.md,
+    },
+    inviteGuests: { flexDirection: "row" },
+    inviteSaid: {
+      color: palette.muted,
+      ...fine,
+      paddingHorizontal: spacing.md,
+    },
+    inviteWays: { gap: spacing.xs },
+    inviteWay,
+    inviteWayOn: {
+      ...inviteWay,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.4),
+    },
+    inviteRadio: {
+      ...round,
+      width: RADIO,
+      height: RADIO,
+      marginTop: RADIO_TOP,
+      backgroundColor: palette.bubble,
+    },
+    inviteRadioOn: {
+      ...round,
+      width: RADIO,
+      height: RADIO,
+      marginTop: RADIO_TOP,
+      borderWidth: 4,
+      borderColor: palette.primary,
+      backgroundColor: palette.surface,
+    },
+    inviteWaySaid: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      columnGap: spacing.sm,
+    },
+    inviteWayName: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
+    inviteWayAddress: { color: palette.muted, ...typography.code },
+    inviteRevoke: {
+      alignSelf: "flex-start",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.rise,
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    inviteRevokeText: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
+    inviteTitle: { flex: 1, color: palette.text, ...typography.title },
+    inviteGood: {
+      ...noted,
+      color: palette.ok,
+      backgroundColor: palette["ok-soft"],
+    },
+    inviteBad: {
+      ...noted,
+      color: palette.danger,
+      backgroundColor: palette["danger-soft"],
+    },
+    deviceLinked: { color: palette.ok, ...typography.small },
+    deviceWrong: { color: palette.danger, ...typography.small },
+    runnerHead: {
+      ...middle,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: ROW_GAP,
+    },
+    runnerAdd: {
+      ...middle,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: ROW_GAP,
+    },
+    runnerFold: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
+    runnerAddText: { color: palette.muted, ...typography.body },
+    runnerText: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+      alignSelf: "flex-start",
+    },
+    runnerEnter: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.rise,
+      borderRadius: rounded.md,
+      backgroundColor: palette.text,
+    },
+    runnerEnterText: { color: palette.canvas, ...fine, fontWeight: 600 },
+    tableReading: {
+      width: size.label,
+      height: READING,
+      borderRadius: rounded.sm,
+      backgroundColor: palette.bubble,
+    },
+    runnerAccounts: { gap: spacing.sm },
+    runnerAccount: account,
+    runnerAccountOn: { ...account, borderColor: palette.primary },
+    runnerAccountLines: { flex: 1, minWidth: 0, gap: spacing.ring },
+    runnerAccountName: {
+      color: palette.text,
+      ...typography.small,
+      lineHeight: LINE,
+      fontWeight: 500,
+    },
+    runnerLogin: {
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: ACCOUNT_ROUND,
+    },
+    runnerLine: { ...middle, gap: spacing.sm },
+    runnerSaid: { flex: 1, minWidth: 0, color: palette.muted, ...fine },
+    runnerValue: {
+      ...middle,
+      gap: spacing.ring,
+      minWidth: 0,
+      paddingLeft: spacing.md,
+      paddingRight: spacing.xs,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+      backgroundColor: palette.canvas,
+    },
+    runnerValueText: { flex: 1, minWidth: 0, color: palette.text, ...fine },
+    runnerValueCode: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.code,
+    },
     tableMark: {
       width: size.mark,
       height: size.mark,

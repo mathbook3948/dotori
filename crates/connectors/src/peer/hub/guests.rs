@@ -19,6 +19,7 @@ const ROOM_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub(super) struct Guests {
     doorway: Doorway,
+    from_one: usize,
     staying: Arc<Mutex<Vec<Arc<Stay>>>>,
     left: Arc<Notify>,
 }
@@ -43,6 +44,7 @@ impl Guests {
     pub(super) fn new(places: usize, from_one: usize) -> Self {
         Self {
             doorway: Doorway::new(places, from_one),
+            from_one,
             staying: Arc::default(),
             left: Arc::default(),
         }
@@ -86,8 +88,11 @@ impl Guests {
 
     fn ask_one_to_leave(&self, from: IpAddr) {
         let staying = self.staying.lock().expect("unpoisoned");
+        let own_are_too_many =
+            staying.iter().filter(|stay| stay.from == from).count() >= self.from_one;
         let longest = staying
             .iter()
+            .filter(|stay| !own_are_too_many || stay.from == from)
             .filter_map(|stay| {
                 let since = (*stay.idle.lock().expect("unpoisoned"))?;
                 Some((stay.from != from, since, stay))
@@ -133,3 +138,7 @@ impl Drop for Guest {
         self.left.notify_waiters();
     }
 }
+
+#[cfg(test)]
+#[path = "guests.test.rs"]
+mod tests;

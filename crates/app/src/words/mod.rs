@@ -87,6 +87,14 @@ pub(crate) enum Bit {
 }
 
 impl Bit {
+    /// The words the owner sees.
+    pub(crate) fn shown(self) -> &'static str {
+        match self {
+            Bit::Said(words) | Bit::Address(words) => words,
+            Bit::Named { shown, .. } => shown,
+        }
+    }
+
     /// The page this piece opens, when it is a link.
     pub(crate) fn page(self) -> Option<String> {
         match self {

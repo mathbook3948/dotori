@@ -3,13 +3,17 @@
 //! change under it, so going back and forth between two choices loses nothing, as in the settings
 //! window.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+
+use dotori_secret::Secret;
 
 use super::EmbeddingSettings;
 use super::Form;
 use super::MemorySettings;
 use super::ModelSettings;
 use super::Provider;
+use super::messenger::Messenger;
 
 #[derive(Clone, Debug, Default)]
 struct Draft<T, D> {
@@ -100,11 +104,31 @@ impl ApiFields {
     }
 }
 
+/// The fields of one messenger. Its tokens wait here while it is off or lacks something, since
+/// the vault keeps none that nothing reads.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MessengerFields {
+    pub(crate) on: bool,
+    pub(crate) owner: String,
+    pub(crate) tokens: BTreeMap<&'static str, Secret<String>>,
+}
+
+impl MessengerFields {
+    fn of(kept: Option<&String>) -> Self {
+        Self {
+            on: kept.is_some(),
+            owner: kept.cloned().unwrap_or_default(),
+            tokens: BTreeMap::new(),
+        }
+    }
+}
+
 /// Every draft of one PC's settings.
 #[derive(Debug, Default)]
 pub(crate) struct Drafts {
     model: Draft<ModelSettings, ModelFields>,
     memory: Draft<Option<MemorySettings>, ApiFields>,
+    messengers: HashMap<Messenger, Draft<Option<String>, MessengerFields>>,
 }
 
 impl Drafts {
@@ -126,5 +150,25 @@ impl Drafts {
 
     pub(crate) fn keep_memory(&mut self, now: Option<MemorySettings>, fields: ApiFields) {
         self.memory.keep(now, fields);
+    }
+
+    /// The fields of `messenger`, which `now` says the owner of while it is on.
+    pub(crate) fn messenger(&self, messenger: Messenger, now: &Option<String>) -> MessengerFields {
+        let fresh = || MessengerFields::of(now.as_ref());
+        self.messengers
+            .get(&messenger)
+            .map_or_else(fresh, |draft| draft.fields(now, fresh))
+    }
+
+    pub(crate) fn keep_messenger(
+        &mut self,
+        messenger: Messenger,
+        now: Option<String>,
+        fields: MessengerFields,
+    ) {
+        self.messengers
+            .entry(messenger)
+            .or_default()
+            .keep(now, fields);
     }
 }

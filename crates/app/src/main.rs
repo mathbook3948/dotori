@@ -91,6 +91,7 @@ mod peers;
 mod permits;
 mod places;
 mod provider_status;
+mod qr;
 mod query;
 mod recall;
 mod relay_retries;

@@ -1,5 +1,3 @@
-use dotori_connectors::peer::hub::LinkState;
-use dotori_connectors::peer::now;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
@@ -16,6 +14,8 @@ use crate::joining::shown_name;
 use crate::pc_store::Web;
 use crate::peers;
 use crate::peers::Route;
+use crate::settings::devices::Guest;
+use crate::settings::devices::Linked;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::icons::GLOBE_ICON;
@@ -43,7 +43,6 @@ use crate::window::theme::Theme;
 use crate::window::tokens::QR_BESIDE;
 use crate::words::words;
 
-use super::Guest;
 use super::INVITE;
 use super::PcsView;
 
@@ -94,13 +93,13 @@ fn input_box(
 impl PcsView {
     fn ways(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let words = &words().pcs;
-        if self.reaches.is_empty() {
+        if self.devices.reaches.is_empty() {
             return None;
         }
-        let choosing = self.reaches.len() > 1;
-        let picked = peers::picked(self.via, &self.reaches);
+        let choosing = self.devices.reaches.len() > 1;
+        let picked = self.devices.picked();
         let mut ways = div().flex().flex_col().gap_1();
-        for reach in &self.reaches {
+        for reach in &self.devices.reaches {
             let (id, title) = match reach.route {
                 Route::Tailscale => ("via-tailscale", words.tailscale_route),
                 Route::Local => ("via-local", words.local_route),
@@ -156,7 +155,7 @@ impl PcsView {
 
     fn guests(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let words = &words().pcs;
-        let chosen = self.guest();
+        let chosen = self.devices.guest();
         let options = [
             (Guest::App, "guest-app", words.for_app),
             (Guest::Browser, "guest-browser", words.for_browser),
@@ -185,7 +184,7 @@ impl PcsView {
     ) -> Option<gpui::Div> {
         let words = &words().pcs;
         let panel = div().p_4().rounded_xl().bg(theme.canvas);
-        let note = self.note.clone().map(|note| {
+        let note = self.devices.note.clone().map(|note| {
             let (color, soft, words) = match note {
                 Ok(words) => (theme.ok, theme.ok_soft, words),
                 Err(words) => (theme.danger, theme.danger_soft, words),
@@ -199,17 +198,10 @@ impl PcsView {
                 .text_xs()
                 .child(prose(&words))
         });
-        match &self.invite {
+        match &self.devices.invite {
             None => note,
             Some((code, until)) => {
-                let minutes = until.saturating_sub(now()).div_ceil(60);
-                let left = match self.guest() {
-                    Guest::App if self.reaches.is_empty() => {
-                        String::from(words.invite_without_address)
-                    }
-                    Guest::App => (words.invite_left)(minutes),
-                    Guest::Browser => (words.link_left)(minutes),
-                };
+                let left = self.devices.invite_left(*until);
                 let beside = div()
                     .flex()
                     .flex_col()
@@ -217,7 +209,11 @@ impl PcsView {
                     .flex_basis(px(QR_BESIDE))
                     .min_w_0()
                     .gap_3()
-                    .children(self.picks_guest().then(|| self.guests(theme, window, cx)))
+                    .children(
+                        self.devices
+                            .picks_guest()
+                            .then(|| self.guests(theme, window, cx)),
+                    )
                     .child(value_field(
                         theme,
                         Value {
@@ -273,7 +269,7 @@ impl PcsView {
     pub(super) fn linked(&self, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let removal = &words().removals.device;
         let words = &words().pcs;
-        if self.book.peers.is_empty() {
+        if self.devices.book.peers.is_empty() {
             return form::empty(theme, words.no_devices);
         }
         let columns = [
@@ -287,25 +283,16 @@ impl PcsView {
             },
         ];
         let rows = self
+            .devices
             .book
             .peers
             .iter()
             .map(|peer| {
-                let seen = self.seen.peers.get(&peer.public_key);
-                let (state, color) = match seen {
-                    Some(seen) => match seen.state {
-                        LinkState::Linked => match &seen.via {
-                            Some(via) => ((words.connected_through)(&self.name_of(via)), theme.ok),
-                            None => (String::from(words.connected), theme.ok),
-                        },
-                        LinkState::Dropped => {
-                            ((words.dropped)(now().saturating_sub(seen.at)), theme.muted)
-                        }
-                        LinkState::OtherVersion => {
-                            (String::from(words.other_version), theme.danger)
-                        }
-                    },
-                    None => (String::from(words.never_connected), theme.muted),
+                let (state, linked) = self.devices.state_of(peer);
+                let color = match linked {
+                    Linked::Now => theme.ok,
+                    Linked::Away => theme.muted,
+                    Linked::OtherVersion => theme.danger,
                 };
                 let name = shown_name(&peer.name, &peer.device);
                 let key = peer.public_key.clone();
@@ -346,9 +333,9 @@ impl PcsView {
                 .debug_selector(move || String::from(id))
                 .child(prose(said))
         };
-        match self.web {
-            _ if !self.opens_to_browsers() => None,
-            Web::Open if self.reaches.is_empty() => {
+        match self.devices.web {
+            _ if !self.devices.opens_to_browsers() => None,
+            Web::Open if self.devices.reaches.is_empty() => {
                 Some(form::warn(said("web-nowhere", words.web_nowhere)))
             }
             Web::Open => None,
@@ -373,9 +360,16 @@ impl PcsView {
         let reach_row = form::row_beside(
             theme,
             words.reach_title,
-            super::super::settings::switch(theme, "reach-switch", self.reachable(), self.flips)
-                .in_tab_order(theme)
-                .on_click(cx.listener(|view, _, _, cx| view.set_reachable(!view.reachable(), cx))),
+            super::super::settings::switch(
+                theme,
+                "reach-switch",
+                self.devices.reachable(),
+                self.flips,
+            )
+            .in_tab_order(theme)
+            .on_click(
+                cx.listener(|view, _, _, cx| view.set_reachable(!view.devices.reachable(), cx)),
+            ),
             [],
         );
         let web_row = form::row_beside(
@@ -384,16 +378,16 @@ impl PcsView {
             super::super::settings::switch(
                 theme,
                 "web-switch",
-                self.opens_to_browsers(),
+                self.devices.opens_to_browsers(),
                 self.web_flips,
             )
             .in_tab_order(theme)
             .on_click(cx.listener(|view, _, _, cx| {
-                view.set_browsers(!view.opens_to_browsers(), cx);
+                view.set_browsers(!view.devices.opens_to_browsers(), cx);
             })),
             self.web_note(),
         );
-        let address_row = self.web_reach().map(|reach| {
+        let address_row = self.devices.web_reach().map(|reach| {
             form::row(
                 theme,
                 words.web_address,
@@ -420,7 +414,7 @@ impl PcsView {
         });
         let rows = [name_row, reach_row]
             .into_iter()
-            .chain(self.offers_web().then_some(web_row))
+            .chain(self.devices.offers_web().then_some(web_row))
             .chain(address_row);
         form::filled(theme, form::rows(theme, rows))
     }

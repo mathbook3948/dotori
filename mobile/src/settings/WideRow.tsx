@@ -4,6 +4,7 @@ import { useSheet } from "../chat/desk";
 import { ICON_SMALL } from "../chat/look";
 import { Toggle } from "../chat/Toggle";
 import type { SettingsRow, SettingsValue } from "../link/link";
+import { CopyValue } from "../page/CopyValue";
 import { FormRow } from "../page/Form";
 import { CHIP_ICON } from "../page/formParts";
 import { Icon } from "../page/Icon";
@@ -13,6 +14,7 @@ import { Picker, TypedPicker } from "../picking/Picker";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
 import { CharacterRow, Themes } from "./Choices";
+import { Steps } from "./Steps";
 import { fieldOf } from "./field";
 import { OFF, ON } from "./store";
 import { ISSUES, PROVIDER } from "./where";
@@ -74,8 +76,15 @@ export function WideRow(shown: Shown) {
           onChoose={shown.onChange}
         />
       );
+    case "steps":
+      return <Steps steps={value.steps} />;
     case "switch":
       return <SwitchRow shown={shown} on={value.on} />;
+    case "copied":
+      return <CopiedRow shown={shown} text={value.text} />;
+    case "devices":
+    case "runners":
+      return null;
     default:
       return <SaidRow shown={shown} value={value} />;
   }
@@ -92,8 +101,16 @@ function FieldRow({
   const { row, wrong, away, onChange } = shown;
   const { typed, setTyped, keep } = useTyped(onChange);
   const field = fieldOf(value);
+  const blank =
+    value.kind === "secret" && !value.set ? (value.blank ?? "") : field.blank;
   return (
-    <FormRow label={row.label} under={row.under} wrong={wrong} holds="field">
+    <FormRow
+      label={row.label}
+      under={row.under}
+      hint={row.hint}
+      wrong={wrong}
+      holds="field"
+    >
       <View style={styles.field}>
         <TextInput
           testID={`setting-${row.id}`}
@@ -105,7 +122,7 @@ function FieldRow({
           editable={!away}
           maxLength={field.longest}
           secureTextEntry={value.kind === "secret"}
-          placeholder={field.blank}
+          placeholder={blank}
           placeholderTextColor={palettes[useScheme()].muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -254,7 +271,13 @@ function SwitchRow({
 }) {
   const { row, wrong, away, onChange } = shown;
   return (
-    <FormRow label={row.label} under={row.under} wrong={wrong} holds="control">
+    <FormRow
+      label={row.label}
+      under={row.under}
+      wrong={wrong}
+      warns={row.status?.text}
+      holds="control"
+    >
       <Toggle
         id={`setting-${row.id}`}
         label={row.label}
@@ -266,6 +289,21 @@ function SwitchRow({
         }}
         styles={useSheet()}
       />
+    </FormRow>
+  );
+}
+
+function CopiedRow({
+  shown,
+  text,
+}: {
+  readonly shown: Shown;
+  readonly text: string;
+}) {
+  const { row } = shown;
+  return (
+    <FormRow label={row.label} warns={row.status?.text} holds="field">
+      <CopyValue testID={`setting-${row.id}`} text={text} shown={text} coded />
     </FormRow>
   );
 }

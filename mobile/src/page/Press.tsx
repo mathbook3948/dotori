@@ -55,6 +55,7 @@ export function Press({
 
 type Pressed =
   | "iconButton"
+  | "inviteRevoke"
   | "lineMetaCopy"
   | "menuItem"
   | "shelfHead"
@@ -69,6 +70,11 @@ type Pressed =
   | "deskAdd"
   | "pickRow"
   | "pickRowOn"
+  | "pickTold"
+  | "pickToldOn"
+  | "runnerAdd"
+  | "runnerEnter"
+  | "runnerText"
   | "stripButton"
   | "tableButton"
   | "tableButtonAway"

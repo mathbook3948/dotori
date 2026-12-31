@@ -2313,12 +2313,15 @@ impl Keeping for Shelf {
         SettingsPage {
             part,
             title: String::from("General"),
+            about: String::new(),
             rows: vec![SettingsRow {
                 id: row.to_owned(),
                 label: String::from("Name"),
                 under: None,
                 group: String::new(),
                 group_about: String::new(),
+                hint: Vec::new(),
+                status: None,
                 value: SettingsValue::Text {
                     text: value.to_owned(),
                     longest: 20,

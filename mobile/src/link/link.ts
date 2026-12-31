@@ -348,12 +348,16 @@ export type SettingsPart =
   | "vault"
   | "about"
   | "profile"
-  | "desk";
+  | "desk"
+  | "messengers"
+  | "sub_sessions"
+  | "devices";
 
 export type SettingsOption = {
   readonly id: string;
   readonly label: string;
   readonly also?: string;
+  readonly about?: string;
   readonly usual?: boolean;
 };
 
@@ -392,7 +396,91 @@ export type SettingsValue =
       readonly kind: "character";
       readonly worn: Dress;
       readonly rows: readonly DressRow[];
+    }
+  | { readonly kind: "steps"; readonly steps: readonly (readonly Piece[])[] }
+  | { readonly kind: "copied"; readonly text: string }
+  | {
+      readonly kind: "devices";
+      readonly items: readonly LinkedDevice[];
+      readonly invite: DeviceInvite | null;
+      readonly note: { readonly text: string; readonly good: boolean } | null;
+    }
+  | {
+      readonly kind: "runners";
+      readonly items: readonly Runner[];
+      readonly kinds: readonly SettingsOption[];
+      readonly form: RunnerForm | null;
     };
+
+export type DeviceLink = "linked" | "away" | "other_version";
+
+export type LinkedDevice = {
+  readonly id: string;
+  readonly name: string;
+  readonly address: string;
+  readonly browser: boolean;
+  readonly state: string;
+  readonly link: DeviceLink;
+};
+
+export type InviteWay = {
+  readonly id: string;
+  readonly label: string;
+  readonly address: string;
+};
+
+export type DeviceInvite = {
+  readonly code: string;
+  readonly qr: { readonly side: number; readonly path: string } | null;
+  readonly said: string;
+  readonly guest: string;
+  readonly guests: readonly SettingsOption[];
+  readonly way: string;
+  readonly ways: readonly InviteWay[];
+};
+
+export type RunnerNote = {
+  readonly text: string;
+  readonly tone: "quiet" | "warn" | "danger";
+};
+
+export type Runner = {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly model: string | null;
+  readonly account: string;
+  readonly state: RunnerNote | null;
+};
+
+export type RunnerAccount = {
+  readonly id: string;
+  readonly name: string;
+  readonly chosen: boolean;
+  readonly state: RunnerNote | null;
+};
+
+export type RunnerLogin = {
+  readonly said: string;
+  readonly url: string;
+  readonly shown: string;
+  readonly code: string;
+  readonly takesCode: boolean;
+};
+
+export type RunnerForm = {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly model: string;
+  readonly models: readonly SettingsOption[];
+  readonly accounts: readonly RunnerAccount[] | null;
+  readonly skips: boolean | null;
+  readonly login: RunnerLogin | null;
+  readonly note: string | null;
+};
+
+export type Piece = { readonly text: string; readonly url: string };
 
 export type ThemeSide = {
   readonly canvas: string;
@@ -428,12 +516,15 @@ export type SettingsRow = {
   readonly under: string | null;
   readonly group: string;
   readonly groupAbout?: string;
+  readonly hint?: readonly Piece[];
+  readonly status?: ConnectorStatus | null;
   readonly value: SettingsValue;
 };
 
 export type SettingsPage = {
   readonly part: SettingsPart;
   readonly title: string;
+  readonly about?: string;
   readonly rows: readonly SettingsRow[];
   readonly empty: string;
   readonly note: string | null;

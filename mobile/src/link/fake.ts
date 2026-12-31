@@ -21,6 +21,8 @@ import {
   type VaultItem,
   type VaultList,
   type VaultNote,
+  type SettingsPart,
+  type SettingsRow,
 } from "./link";
 import {
   withoutAlias,
@@ -159,6 +161,20 @@ import {
   settingsRefusal,
   type KeptSettings,
 } from "./samplesettings";
+import {
+  deviceRows,
+  devicesAfter,
+  SAMPLE_DEVICES,
+  SAMPLE_NO_DEVICES,
+  type SampleDevices,
+} from "./sampledevices";
+import {
+  runnersAfter,
+  runnersRow,
+  SAMPLE_NO_RUNNERS,
+  SAMPLE_RUNNERS,
+  type SampleRunners,
+} from "./samplerunners";
 
 export const REPLY_DELAY_MS = 150;
 
@@ -334,7 +350,17 @@ export function fakeLink(
   let memory: MemoryList = pc.bare
     ? { ...SAMPLE_MEMORY, facts: [], parts: [] }
     : SAMPLE_MEMORY;
+  let devices: SampleDevices = pc.bare ? SAMPLE_NO_DEVICES : SAMPLE_DEVICES;
+  let runners: SampleRunners = pc.bare ? SAMPLE_NO_RUNNERS : SAMPLE_RUNNERS;
   let kept: KeptSettings = pc.bare ? SAMPLE_BARE_SETTINGS : SAMPLE_SETTINGS;
+
+  function rowsOf(part: SettingsPart): readonly SettingsRow[] | null {
+    if (part === "sub_sessions") {
+      return [runnersRow(runners)];
+    }
+    return part === "devices" ? deviceRows(devices) : null;
+  }
+
   let held: SamplePage = SAMPLE_PAGE_START;
   const split = new Set<string>();
 
@@ -1094,12 +1120,21 @@ export function fakeLink(
       return answer({ kind: "usage", usage });
     },
     settings(part) {
+      const page = settingsPage(part, kept, null, pc.bare);
       return answer({
         kind: "settings",
-        page: settingsPage(part, kept, null, pc.bare),
+        page: { ...page, rows: rowsOf(part) ?? page.rows },
       });
     },
     setSetting(part, row, value) {
+      if (part === "sub_sessions") {
+        runners = runnersAfter(runners, row, value);
+        return this.settings(part);
+      }
+      if (part === "devices") {
+        devices = devicesAfter(devices, row, value);
+        return this.settings(part);
+      }
       const note = settingsRefusal(row, value);
       if (note === null) {
         kept = { ...kept, [row]: value.trim() };

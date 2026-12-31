@@ -15,7 +15,16 @@ import { words } from "../words";
 import { ABOUT, settingFor } from "./where";
 
 export type Section =
-  "profile" | "desk" | "model" | "usage" | "connectors" | "vault" | "about";
+  | "profile"
+  | "desk"
+  | "model"
+  | "sub-sessions"
+  | "usage"
+  | "messengers"
+  | "connectors"
+  | "vault"
+  | "devices"
+  | "about";
 
 type Place = {
   readonly id: Section;
@@ -61,6 +70,12 @@ function shelves(assistant: string): readonly Shelf[] {
           to: settingFor("model"),
         },
         {
+          id: "sub-sessions",
+          icon: "git-network-outline",
+          label: words.partSubSessions,
+          to: settingFor("sub_sessions"),
+        },
+        {
           id: "usage",
           icon: "bar-chart-outline",
           label: words.usage,
@@ -73,6 +88,12 @@ function shelves(assistant: string): readonly Shelf[] {
       name: words.shelfConnections,
       places: [
         {
+          id: "messengers",
+          icon: "chatbubble-outline",
+          label: words.partMessengers,
+          to: settingFor("messengers"),
+        },
+        {
           id: "connectors",
           icon: "extension-puzzle-outline",
           label: words.partConnectors,
@@ -83,6 +104,12 @@ function shelves(assistant: string): readonly Shelf[] {
           icon: "lock-closed-outline",
           label: words.partVault,
           to: VAULT,
+        },
+        {
+          id: "devices",
+          icon: "desktop-outline",
+          label: words.partDevices,
+          to: settingFor("devices"),
         },
       ],
     },

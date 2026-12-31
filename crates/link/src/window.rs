@@ -349,6 +349,12 @@ pub enum SettingsPart {
     /// What the settings window calls general: its look, the language, the time zone, the browser
     /// and what starts by itself.
     Desk,
+    /// The messengers the owner can talk to the assistant through.
+    Messengers,
+    /// The coding agents that run the sub-sessions on this PC.
+    SubSessions,
+    /// This PC to the other devices of the owner, and those linked to it.
+    Devices,
 }
 
 /// What this PC's owner calls the assistant and how they dressed its character, by the names the
@@ -380,6 +386,9 @@ pub struct Persona {
 pub struct SettingsPage {
     pub part: SettingsPart,
     pub title: String,
+    /// What the part is for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     #[serde(default)]
     pub rows: Vec<SettingsRow>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -404,7 +413,21 @@ pub struct SettingsRow {
     /// What its group is for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group_about: String,
+    /// Words under the label that open pages, in place of `under`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hint: Vec<Piece>,
+    /// What is wrong with what it turns on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ConnectorStatus>,
     pub value: SettingsValue,
+}
+
+/// Some of the words of one sentence, which open the web address `url` when they have one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// What a settings row holds and how a window changes it.
@@ -468,6 +491,176 @@ pub enum SettingsValue {
     /// The assistant's character as it is `worn`, with what the owner can dress it in. A dress is
     /// set by its four names in the order of [`Dress`], with a space between them.
     Character { worn: Dress, rows: Vec<DressRow> },
+    /// What the owner does outside dotori first, one step after another.
+    Steps { steps: Vec<Vec<Piece>> },
+    /// Words to copy, such as an address.
+    Copied { text: String },
+    /// The devices linked to this PC, and the invite for a new one while one is open.
+    Devices {
+        items: Vec<LinkedDevice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invite: Option<Box<DeviceInvite>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<DevicesNote>,
+    },
+    /// What runs the sub-sessions, the `kinds` the owner can add, and the one being filled in.
+    Runners {
+        items: Vec<Runner>,
+        kinds: Vec<RunnerKindOption>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        form: Option<Box<RunnerForm>>,
+    },
+}
+
+/// What the owner's last change to the devices came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevicesNote {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub good: bool,
+}
+
+/// A device linked to this PC, by the `id` it is unlinked with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedDevice {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
+    pub state: String,
+    pub link: DeviceLink,
+}
+
+/// How a device is linked now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceLink {
+    Linked,
+    Away,
+    OtherVersion,
+}
+
+/// An open invite: its `code`, the same as a QR code, what it is for and the ways it leads in
+/// by, where the owner has a choice.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInvite {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qr: Option<QrPicture>,
+    pub said: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guest: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guests: Vec<SettingsOption>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub way: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ways: Vec<InviteWay>,
+}
+
+impl std::fmt::Debug for DeviceInvite {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DeviceInvite")
+            .field("said", &self.said)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The dark modules of a QR code as an SVG path, in a square whose sides are `side` long.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QrPicture {
+    pub side: u32,
+    pub path: String,
+}
+
+impl std::fmt::Debug for QrPicture {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("QrPicture")
+            .field("side", &self.side)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One way into this PC for a new device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteWay {
+    pub id: String,
+    pub label: String,
+    pub address: String,
+}
+
+/// A coding agent the owner registered. `model` is missing while its name is still read, and
+/// `state` while its sign-in is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Runner {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<RanNote>,
+}
+
+/// A kind of coding agent the owner can register.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerKindOption {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+}
+
+/// A coding agent being registered, or changed when it has an `id`. `accounts` and `skips` are
+/// missing for a kind that has no such choice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerForm {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub model: String,
+    pub models: Vec<SettingsOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<RunnerAccount>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skips: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<RunnerLogin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// An account a coding agent signs in with. The one it is signed in to by itself has no `id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerAccount {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<RanNote>,
+}
+
+/// A sign-in the owner finishes in a browser: the page to open, the `code` to type there, or
+/// whether the page gives a code that goes back to the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerLogin {
+    pub said: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_code: bool,
 }
 
 /// A color theme as a small picture of its light and dark side, each color as `#rrggbb`.

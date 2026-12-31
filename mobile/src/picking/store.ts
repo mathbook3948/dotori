@@ -14,6 +14,7 @@ export type Picking = {
   readonly options: readonly SettingsOption[];
   readonly chosen: string;
   readonly field: Field;
+  readonly marks?: Readonly<Record<string, string>>;
   readonly query: string;
   readonly at: number;
 };

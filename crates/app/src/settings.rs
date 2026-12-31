@@ -599,6 +599,19 @@ impl RunnerKind {
         }
     }
 
+    /// What it runs, in one line.
+    pub(crate) fn about(self) -> &'static str {
+        let words = &words().settings;
+        match self {
+            Self::ClaudeCode => words.runner_about_claude,
+            Self::Codex => words.runner_about_codex,
+            Self::OpenCode => words.runner_about_opencode,
+            Self::Pi => words.runner_about_pi,
+            Self::Gemini => words.runner_about_gemini,
+            Self::Antigravity => words.runner_about_antigravity,
+        }
+    }
+
     pub(crate) fn default_label(self) -> String {
         self.name().to_owned()
     }
@@ -859,8 +872,10 @@ pub(crate) fn new_provider_id() -> String {
 
 pub(crate) mod choices;
 mod configs;
+pub(crate) mod devices;
 mod drafts;
 mod forms;
+pub(crate) mod messenger;
 pub(crate) mod pages;
 pub(crate) mod served;
 mod store;

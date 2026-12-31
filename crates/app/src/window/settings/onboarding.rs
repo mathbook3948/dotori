@@ -30,6 +30,7 @@ use super::vault::VaultEdit;
 use super::vault::typed_hosts;
 use crate::settings::EMBEDDING_KEY;
 use crate::settings::Provider;
+use crate::settings::messenger::Messenger;
 use crate::window::chrome::Frame;
 use crate::window::focus::TabStopExt;
 use crate::window::icons::PENCIL_ICON;
@@ -255,13 +256,19 @@ impl SettingsView {
                 &self.slack_bot_token,
                 named(words.slack_bot_token, "xoxb-…"),
             ),
-            (&self.slack_owner, named(words.slack_member, "U012AB3CD")),
+            (
+                &self.slack_owner,
+                named(words.slack_member, Messenger::Slack.owner_example()),
+            ),
             (&self.telegram_token, named(words.bot_token, "")),
-            (&self.telegram_owner, named(words.user_id, "123456789")),
+            (
+                &self.telegram_owner,
+                named(words.user_id, Messenger::Telegram.owner_example()),
+            ),
             (&self.discord_token, named(words.bot_token, "")),
             (
                 &self.discord_owner,
-                named(words.user_id, "123456789012345678"),
+                named(words.user_id, Messenger::Discord.owner_example()),
             ),
         ] {
             let placeholder = if kept.contains(&input.entity_id()) {

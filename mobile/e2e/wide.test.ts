@@ -288,6 +288,57 @@ test("a kept login opens where it stands, and is deleted from its row once asked
   await gone(page, "vault-item-secret:bank");
 });
 
+test("a messenger turned on shows how to link it, and one turned off folds away", async () => {
+  const page = await openedSection("messengers");
+  await page.getByTestId("setting-slack").click();
+  await page.getByTestId("setting-slack:owner").fill("U012AB3CD");
+  await page.getByTestId("setting-slack:bot").fill("example");
+  await page.keyboard.press("Tab");
+  expect(await page.getByRole("link", { name: "slack.example" }).count()).toBe(
+    1,
+  );
+  expect(await page.getByTestId("setting-slack:owner").inputValue()).toBe(
+    "U012AB3CD",
+  );
+  expect(await page.getByTestId("setting-slack:bot").inputValue()).toBe("");
+  await page.getByTestId("setting-slack").click();
+  await gone(page, "setting-slack:owner");
+});
+
+test("a runner is added from the menu of kinds, signed in, and changed where it stands", async () => {
+  const page = await openedSection("sub-sessions");
+  await page.getByTestId("runner-add").click();
+  await page.getByTestId("pick-codex").click();
+  const form = page.getByTestId("runner-form");
+  await form.getByTestId("runner-name").fill("Night shift");
+  await form.getByTestId("runner-account-add").click();
+  expect(await form.getByTestId("runner-code").innerText()).toBe("ABCD-1234");
+  await form.getByTestId("runner-login-cancel").click();
+  await form.getByTestId("runner-save").click();
+  await gone(page, "runner-form");
+  await page.getByRole("button", { name: "Night shift", exact: true }).click();
+  expect(await form.getByTestId("runner-name").inputValue()).toBe(
+    "Night shift",
+  );
+  await page.getByRole("button", { name: "Night shift", exact: true }).click();
+  await gone(page, "runner-form");
+});
+
+test("a new device is invited by a code and its picture, and a linked one is unlinked", async () => {
+  const page = await openedSection("devices");
+  await page.getByTestId("device-add").click();
+  await page.getByTestId("device-qr").waitFor();
+  await page.getByTestId("device-guest-browser").click();
+  await page.getByText("http://100.64.0.7:47820/#x", { exact: true }).waitFor();
+  await page.getByTestId("device-revoke").click();
+  await gone(page, "device-invite");
+  await page.getByTestId("device-browser").hover();
+  await page.getByTestId("device-remove-browser").click();
+  await page.getByTestId("device-remove-browser-yes").click();
+  await gone(page, "device-browser");
+  expect(await page.getByTestId("device-laptop").count()).toBe(1);
+});
+
 test("a connector is changed where it stands", async () => {
   const page = await openedSection("connectors");
   await page.getByTestId("connector-item-mcp:notion").click();

@@ -110,7 +110,9 @@ impl Hub {
             async move {
                 guest.asks();
                 let answer = hub.answer_browser(request, visit).await;
-                guest.waits();
+                if answer.status() != StatusCode::SWITCHING_PROTOCOLS {
+                    guest.waits();
+                }
                 Ok::<_, std::convert::Infallible>(answer)
             }
         });

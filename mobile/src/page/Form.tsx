@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
+import type { Piece } from "../link/link";
+import { Pieces } from "./Pieces";
 
 export function FormGroup({
   title,
@@ -55,13 +57,17 @@ export function FormNotes({
 export function FormRow({
   label,
   under = null,
+  hint = [],
   wrong = null,
+  warns,
   holds,
   children,
 }: {
   readonly label: string;
   readonly under?: string | null;
+  readonly hint?: readonly Piece[] | undefined;
   readonly wrong?: string | null;
+  readonly warns?: string | undefined;
   readonly holds: "field" | "part" | "control";
   readonly children: ReactNode;
 }) {
@@ -78,6 +84,10 @@ export function FormRow({
           {children}
         </View>
       </View>
+      {hint.length === 0 ? null : <Pieces pieces={hint} />}
+      {warns === undefined ? null : (
+        <Text style={styles.tableWarn}>{keptTogether(warns)}</Text>
+      )}
       <FormNotes under={under} wrong={wrong} />
     </View>
   );

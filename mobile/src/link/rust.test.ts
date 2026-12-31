@@ -1860,6 +1860,7 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
     page: {
       part: "general",
       title: "General",
+      about: "",
       rows: [
         {
           id: "assistant",
@@ -1867,6 +1868,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: {
             kind: "text",
             text: "Dotori",
@@ -1882,6 +1885,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: "Spoken everywhere",
           group: "Voice",
           groupAbout: "How it talks",
+          hint: [],
+          status: null,
           value: {
             kind: "choice",
             chosen: "en",
@@ -1896,6 +1901,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "?", about: "" },
         },
         {
@@ -1904,6 +1911,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "link", text: "code", url: "https://example.com" },
         },
         {
@@ -1912,6 +1921,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "odd", about: "" },
         },
         {
@@ -1920,6 +1931,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "secret", set: false, blank: "sk-…" },
         },
         {
@@ -1928,6 +1941,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "KURE", about: "For Korean" },
         },
         {
@@ -1936,6 +1951,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "opens", part: "index" },
         },
       ],
@@ -1944,6 +1961,199 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
       late: true,
     },
   });
+});
+
+test("a settings part tells the steps of a messenger, what is wrong with it, and only pages of the web", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "messengers",
+      title: "Messengers",
+      about: "Answers there too",
+      rows: [
+        {
+          id: "slack",
+          label: "Slack",
+          status: { tone: "danger", text: "The token is wrong" },
+          hint: [{ text: "Ask " }, { text: "a.example", url: "tel:1" }, 3],
+          value: {
+            kind: "steps",
+            steps: [[{ text: "b.example", url: "https://b.example" }], "odd"],
+          },
+        },
+      ],
+    },
+  };
+
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "settings",
+    page: {
+      part: "messengers",
+      title: "Messengers",
+      about: "Answers there too",
+      rows: [
+        {
+          id: "slack",
+          label: "Slack",
+          under: null,
+          group: "",
+          groupAbout: "",
+          hint: [
+            { text: "Ask ", url: "" },
+            { text: "a.example", url: "" },
+          ],
+          status: {
+            tone: "danger",
+            text: "The token is wrong",
+            needsLogin: false,
+          },
+          value: {
+            kind: "steps",
+            steps: [[{ text: "b.example", url: "https://b.example" }], []],
+          },
+        },
+      ],
+      empty: "",
+      note: null,
+      late: false,
+    },
+  });
+});
+
+test("the runners of a PC are read with the form being filled in, and only a web page is opened to sign in", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "sub_sessions",
+      title: "Sub-sessions",
+      rows: [
+        {
+          id: "runners",
+          label: "",
+          value: {
+            kind: "runners",
+            items: [
+              { id: "one", kind: "codex", label: "Codex" },
+              {
+                id: "two",
+                kind: "pi",
+                label: "Pi",
+                model: "Default",
+                account: "a@example.com",
+                state: { tone: "warn", text: "Sign in" },
+              },
+            ],
+            kinds: [{ id: "pi", name: "Pi", about: "Runs models" }],
+            form: {
+              kind: "codex",
+              label: "Codex 2",
+              model: "",
+              models: [{ id: "", label: "Default" }],
+              accounts: [{ name: "Default", chosen: true }],
+              login: { said: "Waiting", url: "file:///etc", takes_code: true },
+            },
+          },
+        },
+      ],
+    },
+  };
+
+  const heard = heardEvent(JSON.stringify(shown), "1", read);
+  expect(heard?.kind === "settings" ? heard.page.rows[0]?.value : null).toEqual(
+    {
+      kind: "runners",
+      items: [
+        {
+          id: "one",
+          kind: "codex",
+          label: "Codex",
+          model: null,
+          account: "",
+          state: null,
+        },
+        {
+          id: "two",
+          kind: "pi",
+          label: "Pi",
+          model: "Default",
+          account: "a@example.com",
+          state: { tone: "warn", text: "Sign in" },
+        },
+      ],
+      kinds: [{ id: "pi", label: "Pi", about: "Runs models" }],
+      form: {
+        id: "",
+        kind: "codex",
+        label: "Codex 2",
+        model: "",
+        models: [{ id: "", label: "Default", also: "", usual: false }],
+        accounts: [{ id: "", name: "Default", chosen: true, state: null }],
+        skips: null,
+        login: {
+          said: "Waiting",
+          url: "",
+          shown: "",
+          code: "",
+          takesCode: true,
+        },
+        note: null,
+      },
+    },
+  );
+});
+
+test("the linked devices of a PC are read with the open invite and its picture", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "devices",
+      rows: [
+        {
+          id: "devices",
+          value: {
+            kind: "devices",
+            items: [
+              { id: "k", name: "Laptop", state: "Connected", link: "linked" },
+            ],
+            invite: {
+              code: "dotori://a#b",
+              qr: { side: 9, path: "M4 4h1v1h-1z" },
+              said: "10 minutes",
+              ways: [{ id: "local", label: "Wi-Fi", address: "192.0.2.1:1" }],
+            },
+            note: { text: "Laptop joined", good: true },
+          },
+        },
+      ],
+    },
+  };
+
+  const heard = heardEvent(JSON.stringify(shown), "1", read);
+  expect(heard?.kind === "settings" ? heard.page.rows[0]?.value : null).toEqual(
+    {
+      kind: "devices",
+      items: [
+        {
+          id: "k",
+          name: "Laptop",
+          address: "",
+          browser: false,
+          state: "Connected",
+          link: "linked",
+        },
+      ],
+      invite: {
+        code: "dotori://a#b",
+        qr: { side: 9, path: "M4 4h1v1h-1z" },
+        said: "10 minutes",
+        guest: "",
+        guests: [],
+        way: "",
+        ways: [{ id: "local", label: "Wi-Fi", address: "192.0.2.1:1" }],
+      },
+      note: { text: "Laptop joined", good: true },
+    },
+  );
 });
 
 test("a phone asks for a settings part and sets one of its rows", () => {

@@ -1,11 +1,13 @@
 //! Making the rows of a settings page.
 
+use dotori_link::window::Piece;
 use dotori_link::window::SettingsOption;
 use dotori_link::window::SettingsRow;
 use dotori_link::window::SettingsValue;
 
 use crate::settings::choices::Choice;
 use crate::settings::choices::Choices;
+use crate::words::Bit;
 
 /// A row by itself, with nothing under its label.
 pub(super) fn row(id: impl Into<String>, label: &str, value: SettingsValue) -> SettingsRow {
@@ -15,6 +17,8 @@ pub(super) fn row(id: impl Into<String>, label: &str, value: SettingsValue) -> S
         under: None,
         group: String::new(),
         group_about: String::new(),
+        hint: Vec::new(),
+        status: None,
         value,
     }
 }
@@ -103,4 +107,15 @@ pub(super) fn grouped(
         group_about: about.clone(),
         ..row
     })
+}
+
+/// `words` as the pieces another device draws them from.
+pub(super) fn pieces(words: &[Bit]) -> Vec<Piece> {
+    words
+        .iter()
+        .map(|bit| Piece {
+            text: bit.shown().to_owned(),
+            url: bit.page(),
+        })
+        .collect()
 }

@@ -634,22 +634,15 @@ pub(crate) fn linked(theme: &Theme, key: &str, bits: Linked) -> Spaced {
                 .min_w_0()
                 .flex()
                 .children(unit.into_iter().map(|bit| match bit.page() {
-                    None => SharedString::new_static(shown(bit)).into_any_element(),
+                    None => SharedString::new_static(bit.shown()).into_any_element(),
                     Some(page) => {
                         let id = format!("{key}-link-{links}");
                         links += 1;
-                        link(theme, id, shown(bit), page).into_any_element()
+                        link(theme, id, bit.shown(), page).into_any_element()
                     }
                 })),
         )
     }))
-}
-
-fn shown(bit: Bit) -> &'static str {
-    match bit {
-        Bit::Said(words) | Bit::Address(words) => words,
-        Bit::Named { shown, .. } => shown,
-    }
 }
 
 fn units(bits: &[Bit]) -> Vec<Vec<Bit>> {

@@ -208,7 +208,7 @@ pub(crate) struct Settings {
     pub(crate) app_token: &'static str,
     pub(crate) bot_token: &'static str,
     pub(crate) slack_owner: &'static str,
-    pub(crate) slack_owner_hint: &'static str,
+    pub(crate) slack_owner_hint: Linked,
     pub(crate) slack_owner_shape: &'static str,
     pub(crate) telegram_about: fn() -> String,
     pub(crate) telegram_steps: &'static [Linked],
@@ -218,7 +218,7 @@ pub(crate) struct Settings {
     pub(crate) discord_about: fn() -> String,
     pub(crate) discord_steps: &'static [Linked],
     pub(crate) discord_owner: &'static str,
-    pub(crate) discord_owner_hint: &'static str,
+    pub(crate) discord_owner_hint: Linked,
     pub(crate) discord_owner_shape: &'static str,
     pub(crate) openai_needs_address: &'static str,
     pub(crate) key_address_not_https: &'static str,
@@ -533,7 +533,9 @@ pub(crate) const KOREAN: Settings = Settings {
     app_token: "앱 토큰",
     bot_token: "봇 토큰",
     slack_owner: "내 Slack 멤버 ID",
-    slack_owner_hint: "Slack에서 내 프로필을 열고 더보기 메뉴에서 \"멤버 ID 복사\"를 눌러 보세요. 내 메시지에만 답해요.",
+    slack_owner_hint: &[Said(
+        "Slack에서 내 프로필을 열고 더보기 메뉴에서 \"멤버 ID 복사\"를 눌러 보세요. 내 메시지에만 답해요.",
+    )],
     slack_owner_shape: "Slack 멤버 ID는 U012AB3CD처럼 U나 W로 시작하는 대문자와 숫자예요",
     telegram_about: || channel_about_ko("그룹"),
     telegram_steps: &[
@@ -566,7 +568,9 @@ pub(crate) const KOREAN: Settings = Settings {
         &[Said("토큰을 아래에 붙여 넣어 주세요")],
     ],
     discord_owner: "내 Discord 사용자 ID",
-    discord_owner_hint: "설정의 고급에서 개발자 모드를 켜고, 내 프로필에서 \"사용자 ID 복사\"를 눌러 보세요. 내 메시지에만 답해요.",
+    discord_owner_hint: &[Said(
+        "설정의 고급에서 개발자 모드를 켜고, 내 프로필에서 \"사용자 ID 복사\"를 눌러 보세요. 내 메시지에만 답해요.",
+    )],
     discord_owner_shape: "Discord 사용자 ID는 123456789012345678처럼 긴 숫자예요",
     openai_needs_address: "주소를 입력하고 모델을 선택해 주세요",
     key_address_not_https: "이 PC가 아닌 주소는 https://로 시작해야 해요",
@@ -867,7 +871,9 @@ pub(crate) const ENGLISH: Settings = Settings {
     app_token: "App token",
     bot_token: "Bot token",
     slack_owner: "Your Slack member ID",
-    slack_owner_hint: "Open your profile in Slack and choose \"Copy member ID\" from the more menu. Only your messages get an answer.",
+    slack_owner_hint: &[Said(
+        "Open your profile in Slack and choose \"Copy member ID\" from the more menu. Only your messages get an answer.",
+    )],
     slack_owner_shape: "A Slack member ID starts with U or W and has only capital letters and digits, like U012AB3CD.",
     telegram_about: || channel_about_en("group"),
     telegram_steps: &[
@@ -902,7 +908,9 @@ pub(crate) const ENGLISH: Settings = Settings {
         &[Said("Paste the token below.")],
     ],
     discord_owner: "Your Discord user ID",
-    discord_owner_hint: "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". Only your messages get an answer.",
+    discord_owner_hint: &[Said(
+        "Turn on Developer Mode under Advanced in Discord's settings, then click your profile and choose \"Copy User ID\". Only your messages get an answer.",
+    )],
     discord_owner_shape: "A Discord user ID is a long number, like 123456789012345678.",
     openai_needs_address: "Enter the address and choose a model.",
     key_address_not_https: "An address off this PC starts with https://.",
