@@ -63,8 +63,13 @@ pub fn program(path: &Path, script: &str) {
     #[cfg(unix)]
     {
         use std::io::Write;
-        let mut writer = dotori_native::spawn(
-            dotori_native::command("sh")
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "sh is on every PATH and Unix has no console window to keep closed"
+        )]
+        let mut shell = std::process::Command::new("sh");
+        let mut writer = dotori_starts::spawn(
+            shell
                 .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
                 .arg(path)
                 .stdin(std::process::Stdio::piped()),
