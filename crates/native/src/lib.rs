@@ -33,6 +33,8 @@ pub use pipes::PipedChild;
 #[cfg(target_os = "windows")]
 pub use pipes::spawn_with_pipes;
 
+use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::time::Duration;
 
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
@@ -122,6 +124,46 @@ pub fn return_freed_memory_at_once() {
     // ast-grep-ignore
     // SAFETY: mi_option_set takes no pointers, and mimalloc reads the purge delay again at every purge.
     unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, 0) }
+}
+
+/// While any is held, mimalloc hands freed memory back to the operating system at once, as after
+/// [`return_freed_memory_at_once`]. Dropping the last one brings back the delay from before the
+/// first.
+#[derive(Debug)]
+#[must_use]
+pub struct ReturningMemory(());
+
+struct Returning {
+    held: usize,
+    delay: std::ffi::c_long,
+}
+
+static RETURNING: Mutex<Returning> = Mutex::new(Returning { held: 0, delay: 0 });
+
+impl ReturningMemory {
+    pub fn start() -> Self {
+        let mut returning = RETURNING.lock().unwrap_or_else(PoisonError::into_inner);
+        if returning.held == 0 {
+            // ast-grep-ignore
+            // SAFETY: mi_option_get takes no pointers and only reads the option.
+            returning.delay = unsafe { libmimalloc_sys::mi_option_get(PURGE_DELAY) };
+            return_freed_memory_at_once();
+        }
+        returning.held += 1;
+        Self(())
+    }
+}
+
+impl Drop for ReturningMemory {
+    fn drop(&mut self) {
+        let mut returning = RETURNING.lock().unwrap_or_else(PoisonError::into_inner);
+        returning.held -= 1;
+        if returning.held == 0 {
+            // ast-grep-ignore
+            // SAFETY: as in return_freed_memory_at_once.
+            unsafe { libmimalloc_sys::mi_option_set(PURGE_DELAY, returning.delay) }
+        }
+    }
 }
 
 /// Shows `small` and `big`, whole PNG images of their side in pixels, as the icon of the window
