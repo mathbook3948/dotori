@@ -53,6 +53,7 @@ pub use belong::Member;
 pub use belong::NoBelonging;
 pub use belong::Thing;
 pub use cues::CUES;
+pub use cues::Foreseen;
 use embedding::Embedder;
 pub use embedding::Embedding;
 pub use embedding::EmbeddingConfig;
@@ -486,7 +487,12 @@ impl Memory {
                 .embed(std::slice::from_ref(&cued.text), Use::Record)
                 .await?;
             vectors.extend(embedding.embed(&cued.cues, Use::Cue).await?);
-            made_cues.push((cued, vectors));
+            let at_home = if cued.home {
+                embedding.embed(&embedding.said_at_home(), Use::Cue).await?
+            } else {
+                Vec::new()
+            };
+            made_cues.push((cued, vectors, at_home));
         }
         let memory = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
@@ -502,8 +508,8 @@ impl Memory {
             }
             let tried: Vec<String> = facts.into_iter().map(|(id, _)| id).collect();
             graph.store_fact_vectors(&model, &made_facts, &tried)?;
-            for (cued, vectors) in &made_cues {
-                graph.store_cue_vectors(&model, cued, vectors)?;
+            for (cued, vectors, at_home) in &made_cues {
+                graph.store_cue_vectors(&model, cued, vectors, at_home)?;
             }
             if !made_records.is_empty() || !made_facts.is_empty() {
                 memory.ready_for(&model);

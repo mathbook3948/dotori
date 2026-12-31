@@ -10,7 +10,7 @@ fn a_fact_left_out_or_given_too_few_messages_waits() {
     ];
     let answer = json!({
         "facts": [
-            { "fact": "f1", "messages": [" 우산\n챙겨? ", "오늘 추워?", "오늘 추워?", "", "근처 맛집"] },
+            { "fact": "f1", "messages": [" 우산\n챙겨? ", "오늘 추워?", "오늘 추워?", "", "근처 맛집"], "home": true },
             { "fact": "f3", "messages": ["물 언제 줬지", "물 언제 줬지", "가".repeat(LONGEST + 1)] },
             { "fact": "f9", "messages": ["하나", "둘", "셋"] }
         ]
@@ -20,8 +20,9 @@ fn a_fact_left_out_or_given_too_few_messages_waits() {
     let foreseen = decide(&answer, &waiting).expect("read");
 
     assert_eq!(foreseen.len(), 1);
-    assert_eq!(foreseen[0].0.id, "a");
-    assert_eq!(foreseen[0].1, ["우산 챙겨?", "오늘 추워?", "근처 맛집"]);
+    assert_eq!(foreseen[0].fact.id, "a");
+    assert_eq!(foreseen[0].cues, ["우산 챙겨?", "오늘 추워?", "근처 맛집"]);
+    assert!(foreseen[0].home);
 }
 
 #[test]
