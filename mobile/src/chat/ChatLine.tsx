@@ -129,21 +129,48 @@ function LineContent({
           scheme={scheme}
         />
       )}
-      <View
+      <Bubble
         ref={ref}
-        style={[
-          blank
-            ? styles.noBubble
-            : line.speaker === "owner"
-              ? styles.ownerBubble
-              : styles.assistantBubble,
-          whole ? styles.assistantWhole : null,
-          blank || line.quote === null ? null : styles.answerBubble,
-          pointed ? styles.lineWords : null,
-        ]}
-      >
-        {blank ? null : <Said line={line} alone={false} styles={styles} />}
-      </View>
+        line={line}
+        blank={blank}
+        whole={whole}
+        pointed={pointed}
+        styles={styles}
+      />
+    </View>
+  );
+}
+
+function Bubble({
+  ref,
+  line,
+  blank,
+  whole,
+  pointed,
+  styles,
+}: {
+  readonly ref: Ref<ComponentRef<typeof View>>;
+  readonly line: Line;
+  readonly blank: boolean;
+  readonly whole: boolean;
+  readonly pointed: boolean;
+  readonly styles: Sheet;
+}) {
+  return (
+    <View
+      ref={ref}
+      style={[
+        blank
+          ? styles.noBubble
+          : line.speaker === "owner"
+            ? styles.ownerBubble
+            : styles.assistantBubble,
+        whole ? styles.assistantWhole : null,
+        blank || line.quote === null ? null : styles.answerBubble,
+        pointed ? styles.lineWords : null,
+      ]}
+    >
+      {blank ? null : <Said line={line} alone={false} styles={styles} />}
     </View>
   );
 }
