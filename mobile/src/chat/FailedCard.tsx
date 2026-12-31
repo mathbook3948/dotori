@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import type { Failure } from "../link/link";
 import { palettes, type Scheme } from "../theme";
@@ -96,7 +96,7 @@ export function FailedCard({
             style={styles.details}
           >
             <Text style={styles.askNote}>{words.details}</Text>
-            <Ionicons
+            <Icon
               name={open ? "chevron-up" : "chevron-down"}
               size={ICON}
               color={palettes[scheme].muted}
@@ -141,7 +141,7 @@ function Detail({
 
 function Mark({ scheme }: { readonly scheme: Scheme }) {
   return (
-    <Ionicons
+    <Icon
       name="alert-circle-outline"
       size={ICON}
       color={palettes[scheme].danger}

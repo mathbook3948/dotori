@@ -2,7 +2,7 @@ import {
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
-import { Platform, StyleSheet } from "react-native";
+import { Platform, StyleSheet, type ViewStyle } from "react-native";
 import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
 import {
@@ -16,6 +16,7 @@ import {
   typography,
   type Scheme,
 } from "../theme";
+import { deskParts } from "./deskParts";
 
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
@@ -1513,6 +1514,8 @@ function sheet(scheme: Scheme) {
       ...typography.body,
       textAlign: "right",
     },
+    ...deskParts(scheme),
+    topicPlace: {},
     topicHead: {
       flexDirection: "row",
       alignItems: "center",
@@ -1675,9 +1678,55 @@ function sheet(scheme: Scheme) {
   });
 }
 
-export type Sheet = ReturnType<typeof sheet>;
+type Placing = "alignItems" | "justifyContent";
 
-export const sheets = { light: sheet("light"), dark: sheet("dark") };
+type Loose<Style> = {
+  readonly [Part in keyof Style]: Part extends "fontWeight"
+    ? Style[Part]
+    : Style[Part] extends number
+      ? number
+      : Part extends Placing
+        ? NonNullable<ViewStyle[Part]>
+        : Style[Part] extends `#${string}`
+          ? string
+          : Style[Part];
+};
+
+type Drawn = ReturnType<typeof sheet>;
+
+type Added = Pick<
+  ViewStyle,
+  | "alignItems"
+  | "backgroundColor"
+  | "borderRadius"
+  | "borderTopColor"
+  | "borderTopWidth"
+  | "boxShadow"
+  | "flexDirection"
+  | "flexWrap"
+  | "gap"
+  | "height"
+  | "justifyContent"
+  | "marginBottom"
+  | "marginTop"
+  | "marginVertical"
+  | "padding"
+  | "paddingBottom"
+  | "paddingLeft"
+  | "paddingRight"
+  | "paddingTop"
+  | "paddingVertical"
+>;
+
+export type Sheet = {
+  readonly [Name in keyof Drawn]: Loose<Drawn[Name]> &
+    Omit<Added, keyof Drawn[Name]>;
+};
+
+export const sheets: Readonly<Record<Scheme, Sheet>> = {
+  light: sheet("light"),
+  dark: sheet("dark"),
+};
 
 export const HEAD = size.picture;
 

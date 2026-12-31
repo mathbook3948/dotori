@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
@@ -27,11 +27,7 @@ export function FormCard({
   if (card.said !== null) {
     return (
       <View testID="form-came" style={styles.outcome}>
-        <Ionicons
-          name="lock-closed-outline"
-          size={ICON}
-          color={palette.muted}
-        />
+        <Icon name="lock-closed-outline" size={ICON} color={palette.muted} />
         <Text style={styles.outcomeText}>{keptTogether(card.said)}</Text>
       </View>
     );
@@ -58,11 +54,7 @@ export function FormCard({
       style={[styles.ask, card.fresh ? moving.entering : null]}
     >
       <View style={styles.failedHead}>
-        <Ionicons
-          name="lock-closed-outline"
-          size={ICON}
-          color={palette.muted}
-        />
+        <Icon name="lock-closed-outline" size={ICON} color={palette.muted} />
         <Text style={styles.formTitle}>{keptTogether(form.title)}</Text>
       </View>
       {form.lines.length === 0 ? null : (

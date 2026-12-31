@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { LIFT, heldPlace, menuPlace, type HeldPlace, type Size } from "./held";
+import {
+  LIFT,
+  heldPlace,
+  menuPlace,
+  pointerPlace,
+  type HeldPlace,
+  type Size,
+} from "./held";
 
 const MENU: Size = { width: 220, height: 140 };
 const SCREEN = { width: 390, band: { top: 60, bottom: 810 } };
@@ -126,4 +133,15 @@ test("a menu opens under the press, above it when there is no room, and inside t
   const over = menuPlace({ x: 390, y: 780 }, menu, screen);
   expect(over.left + menu.width).toBeLessThan(400);
   expect(over.top + menu.height).toBeLessThan(780);
+});
+
+test("a menu opened with the mouse starts at the pointer and stays inside the window", () => {
+  const screen = { width: 1200, height: 800 };
+  expect(pointerPlace({ x: 300, y: 200 }, MENU, screen)).toEqual({
+    left: 300,
+    top: 200,
+  });
+  const cornered = pointerPlace({ x: 1190, y: 790 }, MENU, screen);
+  expect(cornered.left + MENU.width).toBeLessThan(screen.width);
+  expect(cornered.top + MENU.height).toBeLessThan(screen.height);
 });

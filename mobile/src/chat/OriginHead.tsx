@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
+import { Icon } from "../page/Icon";
 import { TOPIC, type From, type Origin } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { ICON_SMALL, type Sheet } from "./look";
@@ -109,6 +109,11 @@ function Logo({
 }) {
   const glyph = logoOf(channel);
   return glyph === null ? null : (
-    <Ionicons name={glyph} size={ICON_SMALL} color={palettes[scheme].muted} />
+    <Icon
+      name={glyph}
+      size={ICON_SMALL}
+      wideSize={ICON_SMALL}
+      color={palettes[scheme].muted}
+    />
   );
 }

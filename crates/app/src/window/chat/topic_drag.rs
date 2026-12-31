@@ -24,6 +24,7 @@ use crate::window::motion::FOLLOW;
 use crate::window::parts::typeface;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::CHANNEL_ROW;
 use crate::window::tokens::DRAWER;
 
 use super::ChatView;
@@ -31,7 +32,6 @@ use super::LinkState;
 use super::topic_menu::ADD_RIGHT_PAD;
 use super::topic_menu::MD;
 use super::topic_menu::PAD;
-use super::topic_menu::ROW_HEIGHT;
 use super::topic_menu::ROWS_GAP;
 
 /// The channel being dragged, and the order the drawer shows meanwhile.
@@ -98,7 +98,7 @@ impl Render for Floating {
             .flex()
             .items_center()
             .w(px(DRAWER - 2. * PAD))
-            .h(px(ROW_HEIGHT))
+            .h(px(CHANNEL_ROW))
             .pl(px(PAD))
             .pr(px(ADD_RIGHT_PAD))
             .rounded(px(MD))
@@ -147,7 +147,7 @@ impl ChatView {
             let Some(drag) = &mut view.topic_drag else {
                 return;
             };
-            let middle = moved.event.position.y - drag.grabbed_at + px(ROW_HEIGHT / 2.);
+            let middle = moved.event.position.y - drag.grabbed_at + px(CHANNEL_ROW / 2.);
             let along = (middle - moved.bounds.top()) / moved.bounds.size.height;
             if drag.over(along) {
                 cx.notify();
@@ -166,7 +166,7 @@ impl ChatView {
         }
         match place_of(&drag.before, id) {
             Some(was) if was != n => {
-                let from = (was as f32 - n as f32) * (ROW_HEIGHT + ROWS_GAP);
+                let from = (was as f32 - n as f32) * (CHANNEL_ROW + ROWS_GAP);
                 row.relative()
                     .with_animation(
                         SharedString::from(format!("topic-room-{id}-{}", drag.turns)),

@@ -50,12 +50,12 @@ use crate::window::icons::OPEN_ICON;
 use crate::window::icons::PLUS_ICON;
 use crate::window::motion::MESSAGE_ENTER;
 use crate::window::motion::RISE;
-use crate::window::parts::ICON_BUTTON_ICON;
-use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::icon_button;
 use crate::window::parts::tip;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::ICON_BUTTON_ICON;
+use crate::window::tokens::ICON_BUTTON_SIDE;
 use crate::words::words;
 
 const SIDE: f32 = 64.;

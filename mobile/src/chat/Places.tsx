@@ -1,8 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
 import {
   useState,
   useSyncExternalStore,
   type ComponentRef,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { useRouter, type Href } from "expo-router";
@@ -15,7 +15,10 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import type { Glyph } from "../page/glyphs";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
+import { glance } from "../glance";
 import { FIND } from "../find/where";
 import type { TopicInfo } from "../link/link";
 import { MEMORY } from "../memory/where";
@@ -23,11 +26,14 @@ import { persona } from "../persona";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
 import { menu } from "../menu";
+import { useWide } from "../room";
+import { Press } from "../page/Press";
 import { VeilBy, type Shown } from "../page/Veil";
-import { motion, palettes, placed, type Scheme } from "../theme";
+import { motion, palettes, placed, size as sizes, type Scheme } from "../theme";
 import { SETTINGS } from "../usage/where";
 import { words } from "../words";
 import { ICON, type Sheet } from "./look";
+import { Shelf } from "./Shelf";
 import { STAY_STILL } from "./pull";
 import { START_SLIDE, landsOpen, slidTo } from "./slide";
 import { Glass } from "./Glass";
@@ -37,8 +43,6 @@ import { TopicMenu, type Channel, type More } from "./TopicMenu";
 import { TopicRows } from "./TopicRows";
 import { InstructionsSheet, TopicModals, type Removed } from "./TopicSheets";
 import { chat } from ".";
-
-type Glyph = keyof typeof Ionicons.glyphMap;
 
 type Place = {
   readonly id: string;
@@ -102,6 +106,9 @@ export function useSiding(wide: number): Siding {
 
   function show() {
     Keyboard.dismiss();
+    if (!menu.snapshot()) {
+      glance.refresh();
+    }
     shown.set(withTiming(1, SLIDE));
     menu.open(slideShut);
   }
@@ -161,8 +168,6 @@ export function Places({
   readonly defaultInstructions: string;
   readonly defaultUnread: boolean;
 }) {
-  const router = useRouter();
-  const palette = palettes[scheme];
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const { open, shown, wide, more, setMore, shut, dragged, dropped } = siding;
   const [adding, setAdding] = useState(false);
@@ -186,14 +191,6 @@ export function Places({
   const slid = useAnimatedStyle(() => ({
     transform: [{ translateX: (shown.get() - 1) * wide }],
   }));
-
-  function going(to: () => Href) {
-    return () => {
-      tick();
-      shut();
-      router.navigate(to());
-    };
-  }
 
   function selectTopic(target: string | null) {
     if (chat.openTopic(target)) {
@@ -243,75 +240,29 @@ export function Places({
                 edges={["top", "bottom", "left"]}
                 style={styles.placesBody}
               >
-                <View style={styles.placesHead}>
-                  <Text style={styles.placesName}>{look.name}</Text>
-                  <Pressable
-                    testID="place-find"
-                    accessibilityRole="button"
-                    accessibilityLabel={words.findMessages}
-                    onPress={going(() => FIND)}
-                    style={styles.iconButton}
-                  >
-                    <Ionicons name="search" size={ICON} color={palette.text} />
-                  </Pressable>
-                </View>
-                <FlatList
-                  testID="places-list"
-                  data={PLACES}
-                  keyExtractor={(place) => place.id}
-                  style={styles.placesList}
-                  contentContainerStyle={styles.placesListContent}
-                  bounces={false}
-                  alwaysBounceVertical={false}
-                  showsVerticalScrollIndicator={false}
-                  ListHeaderComponent={
-                    <TopicsSection
-                      connected={connected}
-                      defaultTitle={look.name}
-                      topic={topic}
-                      topics={topics}
-                      arranges={arranges}
-                      instructs={instructs}
-                      defaultInstructions={defaultInstructions}
-                      defaultUnread={defaultUnread}
-                      onAdd={() => setAdding(connected)}
-                      onSelect={selectTopic}
-                      onMore={(target, at) => setMore({ topic: target, at })}
-                      styles={styles}
-                      scheme={scheme}
-                    />
-                  }
-                  renderItem={({ item: place }) => (
-                    <Pressable
-                      testID={`place-${place.id}`}
-                      accessibilityRole="button"
-                      onPress={going(() => place.to)}
-                      style={styles.placeRow}
-                    >
-                      <Ionicons
-                        name={place.icon}
-                        size={ICON}
-                        color={palette.text}
-                      />
-                      <Text style={styles.placeText}>{words[place.name]}</Text>
-                    </Pressable>
-                  )}
-                />
-                <View style={styles.placesFoot}>
-                  <Pressable
-                    testID="place-settings"
-                    accessibilityRole="button"
-                    onPress={going(() => SETTINGS)}
-                    style={styles.placeRow}
-                  >
-                    <Ionicons
-                      name="settings-outline"
-                      size={ICON}
-                      color={palette.text}
-                    />
-                    <Text style={styles.placeText}>{words.settings}</Text>
-                  </Pressable>
-                </View>
+                <DrawerBody
+                  name={look.name}
+                  styles={styles}
+                  scheme={scheme}
+                  onLeave={shut}
+                >
+                  <TopicsSection
+                    connected={connected}
+                    defaultTitle={look.name}
+                    topic={topic}
+                    topics={topics}
+                    arranges={arranges}
+                    instructs={instructs}
+                    defaultInstructions={defaultInstructions}
+                    defaultUnread={defaultUnread}
+                    opened={more?.topic.id}
+                    onAdd={() => setAdding(connected)}
+                    onSelect={selectTopic}
+                    onMore={(target, at) => setMore({ topic: target, at })}
+                    styles={styles}
+                    scheme={scheme}
+                  />
+                </DrawerBody>
               </SafeAreaView>
             </Glass>
           </Animated.View>
@@ -358,6 +309,89 @@ export function Places({
   );
 }
 
+function DrawerBody({
+  name,
+  styles,
+  scheme,
+  onLeave,
+  children,
+}: {
+  readonly name: string;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onLeave: () => void;
+  readonly children: ReactNode;
+}) {
+  const router = useRouter();
+  const wide = useWide();
+  const palette = palettes[scheme];
+
+  function going(to: () => Href) {
+    return () => {
+      tick();
+      onLeave();
+      router.navigate(to());
+    };
+  }
+
+  if (wide) {
+    return (
+      <Shelf styles={styles} scheme={scheme} onLeave={onLeave}>
+        {children}
+      </Shelf>
+    );
+  }
+  return (
+    <>
+      <View style={styles.placesHead}>
+        <Text style={styles.placesName}>{name}</Text>
+        <Pressable
+          testID="place-find"
+          accessibilityRole="button"
+          accessibilityLabel={words.findMessages}
+          onPress={going(() => FIND)}
+          style={styles.iconButton}
+        >
+          <Icon name="search" size={ICON} color={palette.text} />
+        </Pressable>
+      </View>
+      <FlatList
+        testID="places-list"
+        data={PLACES}
+        keyExtractor={(place) => place.id}
+        style={styles.placesList}
+        contentContainerStyle={styles.placesListContent}
+        bounces={false}
+        alwaysBounceVertical={false}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={<>{children}</>}
+        renderItem={({ item: place }) => (
+          <Pressable
+            testID={`place-${place.id}`}
+            accessibilityRole="button"
+            onPress={going(() => place.to)}
+            style={styles.placeRow}
+          >
+            <Icon name={place.icon} size={ICON} color={palette.text} />
+            <Text style={styles.placeText}>{words[place.name]}</Text>
+          </Pressable>
+        )}
+      />
+      <View style={styles.placesFoot}>
+        <Pressable
+          testID="place-settings"
+          accessibilityRole="button"
+          onPress={going(() => SETTINGS)}
+          style={styles.placeRow}
+        >
+          <Icon name="settings-outline" size={ICON} color={palette.text} />
+          <Text style={styles.placeText}>{words.settings}</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+}
+
 function TopicsSection({
   connected,
   defaultTitle,
@@ -367,6 +401,7 @@ function TopicsSection({
   instructs,
   defaultInstructions,
   defaultUnread,
+  opened,
   onAdd,
   onSelect,
   onMore,
@@ -381,6 +416,7 @@ function TopicsSection({
   readonly instructs: boolean;
   readonly defaultInstructions: string;
   readonly defaultUnread: boolean;
+  readonly opened: string | null | undefined;
   readonly onAdd: () => void;
   readonly onSelect: (target: string | null) => void;
   readonly onMore: (target: Channel, touch: Point) => void;
@@ -388,57 +424,68 @@ function TopicsSection({
   readonly scheme: Scheme;
 }) {
   const palette = palettes[scheme];
+  const desk = useWide();
 
   return (
     <View testID="place-topics">
       <View style={styles.topicHead}>
-        <Ionicons name="chatbubble-outline" size={ICON} color={palette.text} />
+        <Icon
+          name="chatbubble-outline"
+          size={ICON}
+          wideSize={sizes["channel-icon"]}
+          color={desk ? palette.muted : palette.text}
+        />
         <Text style={styles.topicHeadText}>{words.topics}</Text>
-        <Pressable
+        <Press
           testID="topic-add"
-          accessibilityRole="button"
-          accessibilityLabel={words.newTopic}
+          label={words.newTopic}
           disabled={!connected}
           onPress={onAdd}
-          style={styles.topicAddIcon}
+          styles={styles}
+          look="topicAddIcon"
         >
-          <Ionicons
+          <Icon
             name="add"
             size={ICON}
+            wideSize={sizes["channel-icon"]}
             color={connected ? palette.muted : palette.line}
           />
-        </Pressable>
+        </Press>
       </View>
-      <TopicItem
-        testID="topic-default"
-        title={defaultTitle}
-        active={topic === null}
-        unread={defaultUnread}
-        connected={connected}
-        styles={styles}
-        scheme={scheme}
-        onSelect={() => onSelect(null)}
-        moreTestID="topic-more-default"
-        onMore={
-          instructs
-            ? (touch) => {
-                tick();
-                onMore(
-                  {
-                    id: null,
-                    name: defaultTitle,
-                    instructions: defaultInstructions,
-                  },
-                  touch,
-                );
-              }
-            : undefined
-        }
-      />
+      <View style={styles.topicPlace}>
+        <TopicItem
+          testID="topic-default"
+          title={defaultTitle}
+          active={topic === null}
+          unread={defaultUnread}
+          opened={opened === null}
+          connected={connected}
+          styles={styles}
+          scheme={scheme}
+          onSelect={() => onSelect(null)}
+          moreTestID="topic-more-default"
+          onMore={
+            instructs
+              ? (touch) => {
+                  tick();
+                  onMore(
+                    {
+                      id: null,
+                      name: defaultTitle,
+                      instructions: defaultInstructions,
+                    },
+                    touch,
+                  );
+                }
+              : undefined
+          }
+        />
+      </View>
       <TopicRows
         topic={topic}
         topics={topics}
         connected={connected}
+        opened={opened}
         arranges={arranges}
         styles={styles}
         scheme={scheme}

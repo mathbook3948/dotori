@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import {
   useRef,
   useState,
@@ -20,7 +19,9 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { Icon } from "../page/Icon";
 import type { Job, JobNow, Line, Quote, TopicInfo } from "../link/link";
+import { POINTED } from "../pointer";
 import { useWide } from "../room";
 import {
   palettes,
@@ -33,11 +34,12 @@ import {
 import { filled, words } from "../words";
 import { tick } from "../feel";
 import { ChatHead } from "./ChatHead";
-import { Composer } from "./Composer";
+import { Composer, type ComposerHandle } from "./Composer";
 import { LineMenu } from "./LineMenu";
 import { PictureView } from "./PictureView";
 import { JobSheet } from "./JobSheet";
 import { LongSheet } from "./LongSheet";
+import { Strip } from "./Strip";
 import { Places, useSiding, type Siding } from "./Places";
 import {
   EXPAND_MS,
@@ -46,9 +48,9 @@ import {
   PLACES_SHARE,
   PLACES_WIDTH,
   RISE,
-  sheets,
   type Sheet,
 } from "./look";
+import { useSheet } from "./desk";
 import { Glass } from "./Glass";
 import { GlassButton } from "./GlassButton";
 import {
@@ -100,10 +102,16 @@ function ChatTop({
   readonly onOpenMenu: () => void;
   readonly onMeasured: (height: number) => void;
 }) {
+  const wide = useWide();
   return (
     <>
       <View
-        style={[styles.headFade, placed({ height: over })]}
+        testID="head-cover"
+        style={
+          wide
+            ? [styles.headCover, placed({ height: over + spacing.turn })]
+            : [styles.headFade, placed({ height: over })]
+        }
         pointerEvents="none"
       />
       <SafeAreaView
@@ -119,24 +127,34 @@ function ChatTop({
             scheme={scheme}
             behind={behind}
           />
-          <View style={styles.menuSpot}>
-            <GlassButton
-              testID="menu"
-              label={words.menu}
-              icon="menu"
-              scheme={scheme}
-              onPress={onOpenMenu}
+          {wide ? (
+            <Strip
+              unread={topicUnread}
               expanded={expanded}
-              behind={behind}
+              styles={styles}
+              scheme={scheme}
+              onOpenMenu={onOpenMenu}
             />
-            {topicUnread ? (
-              <View
-                testID="topic-unread"
-                pointerEvents="none"
-                style={styles.topicDot}
+          ) : (
+            <View style={styles.menuSpot}>
+              <GlassButton
+                testID="menu"
+                label={words.menu}
+                icon="menu"
+                scheme={scheme}
+                onPress={onOpenMenu}
+                expanded={expanded}
+                behind={behind}
               />
-            ) : null}
-          </View>
+              {topicUnread ? (
+                <View
+                  testID="topic-unread"
+                  pointerEvents="none"
+                  style={styles.topicDot}
+                />
+              ) : null}
+            </View>
+          )}
         </View>
       </SafeAreaView>
     </>
@@ -195,6 +213,7 @@ function ToLatestButton({
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
   readonly onPress: () => void;
 }) {
+  const wide = useWide();
   const latestShown = useAnimatedStyle(() => ({
     opacity: GLASS ? 1 : latest.get(),
     transform: [{ translateY: (1 - latest.get()) * RISE }],
@@ -228,8 +247,8 @@ function ToLatestButton({
           style={styles.toLatestPress}
         >
           <Animated.View pointerEvents="none" style={latestFace}>
-            <Ionicons
-              name="chevron-down"
+            <Icon
+              name={wide ? "arrow-down" : "chevron-down"}
               size={ICON}
               color={palettes[scheme].text}
             />
@@ -314,6 +333,7 @@ function ChatOverlays({
   scheme,
   behind,
   onQuote,
+  onReply,
 }: {
   readonly siding: Siding;
   readonly openedJob: Job | undefined;
@@ -334,6 +354,7 @@ function ChatOverlays({
   readonly scheme: Scheme;
   readonly behind: RefObject<ComponentRef<typeof View> | null>;
   readonly onQuote: (quote: Quote) => void;
+  readonly onReply: () => void;
 }) {
   return (
     <>
@@ -378,6 +399,7 @@ function ChatOverlays({
           scheme={scheme}
           behind={behind}
           onQuote={onQuote}
+          onReply={onReply}
         />
       )}
     </>
@@ -440,9 +462,10 @@ export function Chat() {
   const thinking = working && phase === "open" && !waitsOnOwner;
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
-  const styles = sheets[scheme];
+  const styles = useSheet();
   const feed = useRef<TalkHandle>(null);
   const behind = useRef<ComponentRef<typeof View>>(null);
+  const composer = useRef<ComposerHandle>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
   const [away, setAway] = useState<string | null>(null);
   const [seen, setSeen] = useState<Watch | null>(null);
@@ -455,7 +478,8 @@ export function Chat() {
   );
   const sliding = usePanGesture({
     runOnJS: true,
-    enabled: !siding.open && held === null && looked === null,
+    enabled:
+      !(wide && POINTED) && !siding.open && held === null && looked === null,
     activeOffsetX: START_SLIDE,
     failOffsetX: -START_SLIDE,
     failOffsetY: [-STAY_STILL, STAY_STILL],
@@ -571,6 +595,7 @@ export function Chat() {
               onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
             >
               <Composer
+                ref={composer}
                 replying={replying}
                 drafts={drafts}
                 tooLarge={tooLarge}
@@ -603,6 +628,7 @@ export function Chat() {
         scheme={scheme}
         behind={behind}
         onQuote={toQuoted}
+        onReply={() => composer.current?.type()}
       />
     </SafeAreaView>
   );

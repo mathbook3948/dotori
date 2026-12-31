@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
@@ -80,7 +80,7 @@ export function JobCard({
           />
         </View>
         <View style={styles.jobStopRoom} />
-        <Ionicons name="chevron-forward" size={ICON} color={palette.muted} />
+        <Icon name="chevron-forward" size={ICON} color={palette.muted} />
       </Pressable>
       {now.stoppable ? (
         <Pressable
@@ -90,11 +90,7 @@ export function JobCard({
           onPress={stop}
           style={styles.jobStop}
         >
-          <Ionicons
-            name="stop-circle-outline"
-            size={ICON}
-            color={palette.muted}
-          />
+          <Icon name="stop-circle-outline" size={ICON} color={palette.muted} />
         </Pressable>
       ) : null}
     </Animated.View>

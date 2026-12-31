@@ -26,6 +26,7 @@ type Rows = {
   readonly topic: string | null;
   readonly topics: readonly TopicInfo[];
   readonly connected: boolean;
+  readonly opened: string | null | undefined;
   readonly styles: Sheet;
   readonly scheme: Scheme;
   readonly onSelect: (target: string | null) => void;
@@ -95,6 +96,7 @@ function TopicRow({
   topic,
   topics,
   connected,
+  opened,
   movable,
   height,
   shift,
@@ -127,7 +129,7 @@ function TopicRow({
   return (
     <GestureDetector gesture={pan}>
       <Animated.View
-        style={[lifted ? styles.topicOver : null, moving]}
+        style={[styles.topicPlace, lifted ? styles.topicOver : null, moving]}
         onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
       >
         <TopicItem
@@ -136,6 +138,7 @@ function TopicRow({
           title={item.name}
           active={topic === item.id}
           unread={item.unread}
+          opened={opened === item.id}
           connected={connected}
           styles={styles}
           scheme={scheme}
@@ -158,6 +161,7 @@ export function TopicRows({
   topic,
   topics,
   connected,
+  opened,
   arranges,
   styles,
   scheme,
@@ -180,6 +184,7 @@ export function TopicRows({
           topic={topic}
           topics={shown}
           connected={connected}
+          opened={opened}
           movable={movable}
           height={height}
           shift={now === null ? 0 : shiftOf(now, item.id) * height}
