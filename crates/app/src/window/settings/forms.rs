@@ -18,8 +18,8 @@ use crate::window::input::TextInput;
 
 use super::SettingsView;
 use super::fields::typed_count;
-use super::general::browser_file;
 use super::providers::ProviderDraft;
+use crate::settings::choices::browser_file;
 
 impl SettingsView {
     pub(super) fn form(&self, cx: &Context<Self>) -> Form {

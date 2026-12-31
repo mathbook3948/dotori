@@ -46,6 +46,8 @@ import {
   RoutineList,
   SentFile,
   Counted,
+  Dress,
+  DressRow,
   FactPage,
   FactRow,
   Figure,
@@ -56,6 +58,7 @@ import {
   SettingsPage,
   SettingsPart,
   SettingsValue,
+  ThemeSide,
   Toward,
   UsageReport,
   UsageSpan,
@@ -527,7 +530,16 @@ function personaOf(persona: unknown): Persona | null {
     typeof texture === "string" &&
     typeof body === "string" &&
     typeof top === "string"
-    ? { name, language: wordOf(persona, "language"), kind, texture, body, top }
+    ? {
+        name,
+        language: wordOf(persona, "language"),
+        kind,
+        texture,
+        body,
+        top,
+        theme: wordOf(persona, "theme"),
+        look: wordOf(persona, "look"),
+      }
     : null;
 }
 
@@ -1121,6 +1133,8 @@ const PARTS: readonly SettingsPart[] = [
   "connectors",
   "vault",
   "about",
+  "profile",
+  "desk",
 ];
 
 function partOf(said: unknown): SettingsPart {
@@ -1145,25 +1159,100 @@ function settingsValueOf(said: object): SettingsValue {
     return {
       kind,
       chosen: wordOf(said, "chosen"),
-      options: listed(said, "options").map((option) => ({
-        id: wordOf(option, "id"),
-        label: wordOf(option, "label"),
-      })),
+      options: listed(said, "options").map(optionOf),
       blank: wordOf(said, "blank"),
       longest: typeof longest === "number" ? longest : null,
     };
   }
   if (kind === "secret") {
-    return { kind, set: field(said, "set") === true };
+    return {
+      kind,
+      set: field(said, "set") === true,
+      blank: wordOf(said, "blank"),
+    };
   }
   if (kind === "opens") {
     return { kind, part: partOf(field(said, "part")) };
   }
+  return drawnValueOf(said, kind) ?? wordsValueOf(said, kind);
+}
+
+function optionOf(option: object): SettingsOption {
+  return {
+    id: wordOf(option, "id"),
+    label: wordOf(option, "label"),
+    also: wordOf(option, "also"),
+    usual: field(option, "usual") === true,
+  };
+}
+
+function dressOf(said: unknown): Dress {
+  const dress = typeof said === "object" && said !== null ? said : {};
+  const kind = wordOf(dress, "kind");
+  const texture = wordOf(dress, "texture");
+  const body = wordOf(dress, "body");
+  const top = wordOf(dress, "top");
+  return { id: [kind, texture, body, top].join(" "), kind, texture, body, top };
+}
+
+function dressRowOf(row: object): DressRow {
+  const paints = field(row, "paints");
+  const name = wordOf(row, "name");
+  return {
+    id: name,
+    name,
+    paints: paints === "body" || paints === "top" ? paints : "",
+    choices: listed(row, "choices").map(dressOf),
+  };
+}
+
+function themeSideOf(said: unknown): ThemeSide {
+  const side = typeof said === "object" && said !== null ? said : {};
+  return {
+    canvas: wordOf(side, "canvas"),
+    line: wordOf(side, "line"),
+    primary: wordOf(side, "primary"),
+  };
+}
+
+function drawnValueOf(said: object, kind: unknown): SettingsValue | null {
+  if (kind === "switch") {
+    return { kind, on: field(said, "on") === true };
+  }
+  if (kind === "track") {
+    return {
+      kind,
+      chosen: wordOf(said, "chosen"),
+      options: listed(said, "options").map(optionOf),
+    };
+  }
+  if (kind === "themes") {
+    return {
+      kind,
+      chosen: wordOf(said, "chosen"),
+      options: listed(said, "options").map((option) => ({
+        id: wordOf(option, "id"),
+        label: wordOf(option, "label"),
+        light: themeSideOf(field(option, "light")),
+        dark: themeSideOf(field(option, "dark")),
+      })),
+    };
+  }
+  return kind === "character"
+    ? {
+        kind,
+        worn: dressOf(field(said, "worn")),
+        rows: listed(said, "rows").map(dressRowOf),
+      }
+    : null;
+}
+
+function wordsValueOf(said: object, kind: unknown): SettingsValue {
   const text = wordOf(said, "text");
   const url = wordOf(said, "url");
   return kind === "link" && url.startsWith("https://")
     ? { kind, text, url }
-    : { kind: "shown", text };
+    : { kind: "shown", text, about: wordOf(said, "about") };
 }
 
 function askedPageOf(said: object): AskedPage | null {
@@ -1187,6 +1276,7 @@ function settingsPageOf(said: unknown): SettingsPage {
         label: wordOf(row, "label"),
         under: wordOrNull(row, "under"),
         group: wordOf(row, "group"),
+        groupAbout: wordOf(row, "group_about"),
         value: settingsValueOf(
           typeof value === "object" && value !== null ? value : {},
         ),

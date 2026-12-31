@@ -1,11 +1,13 @@
 //! The model part: the model that carries the conversation, and the one memory search finds
 //! meaning with.
 
+use dotori_connectors::llm::anthropic::DEFAULT_MAX_TOKENS;
 use dotori_core::clock::now_ms;
 use dotori_http::WebAddress;
 use dotori_link::window::SettingsRow;
 use dotori_link::window::SettingsValue;
 use dotori_mcp::fetch::Url;
+use dotori_memory::LocalModel;
 
 use crate::language;
 use crate::settings::EMBEDDING_KEY;
@@ -79,6 +81,12 @@ fn chat_agent(settings: &Settings) -> Option<RunnerKind> {
     settings.chat_agent.filter(|kind| kind.agent().chats())
 }
 
+fn key_blank(provider: Provider) -> &'static str {
+    provider
+        .key_example()
+        .unwrap_or(words().onboarding.key_optional)
+}
+
 fn not_empty(typed: &str) -> Option<String> {
     let typed = typed.trim();
     (!typed.is_empty()).then(|| typed.to_owned())
@@ -97,10 +105,11 @@ impl Pages {
         let said = &words().settings;
         let memory = self.typed().drafts.memory(&settings.memory);
         let local = local_model(language::saved(&self.path));
-        grouped(said.model_title, self.chat_rows(settings))
+        grouped(said.model_title, "", self.chat_rows(settings))
             .chain(grouped(
                 said.search_title,
-                self.search_rows(&memory, local.title()),
+                &(said.search_about)(),
+                self.search_rows(&memory, local),
             ))
             .collect()
     }
@@ -164,32 +173,46 @@ impl Pages {
                 said.same_as_chat,
             ),
         ));
-        rows.push(row(API_KEY, said.api_key, self.secret(provider.key_name())));
+        rows.push(row(
+            API_KEY,
+            said.api_key,
+            self.secret(provider.key_name(), key_blank(provider)),
+        ));
         let effort = form.effort.clone().unwrap_or_default();
         rows.push(row(
             EFFORT,
             said.effort,
             choice(choices::efforts(provider, &model, &effort), ""),
         ));
+        let reply = match provider {
+            Provider::Anthropic => DEFAULT_MAX_TOKENS.to_string(),
+            Provider::Openai | Provider::OpenaiCompatible => said.server_chooses.to_owned(),
+        };
         rows.push(row(
             CONTEXT_WINDOW,
             said.context_window,
-            number(form.context_window, said.default_pick),
+            number(
+                form.context_window,
+                &form.default_context_window().to_string(),
+            ),
         ));
         rows.push(row(
             SUMMARY_CONTEXT_WINDOW,
             said.summary_context_window,
-            number(form.summary_context_window, said.default_pick),
+            number(
+                form.summary_context_window,
+                &form.default_summary_context_window().to_string(),
+            ),
         ));
         rows.push(row(
             MAX_TOKENS,
             said.max_tokens,
-            number(form.max_tokens, said.default_pick),
+            number(form.max_tokens, &reply),
         ));
         rows
     }
 
-    fn search_rows(&self, fields: &ApiFields, local: &str) -> Vec<SettingsRow> {
+    fn search_rows(&self, fields: &ApiFields, local: LocalModel) -> Vec<SettingsRow> {
         let said = &words().settings;
         let id = |field: &str| format!("{SEARCH}{field}");
         let mut rows = vec![row(
@@ -206,7 +229,17 @@ impl Pages {
             },
         )];
         if !fields.on {
-            rows.push(row(id(API_MODEL), said.model, shown(local)));
+            rows.push(row(
+                id(API_MODEL),
+                said.model,
+                SettingsValue::Shown {
+                    text: local.title().to_owned(),
+                    about: String::from(match local {
+                        LocalModel::Korean => said.search_for_korean,
+                        LocalModel::English => said.search_for_english,
+                    }),
+                },
+            ));
             return rows;
         }
         rows.push(row(
@@ -219,7 +252,11 @@ impl Pages {
             said.model,
             text(fields.model.as_str(), MODEL_LONGEST, ""),
         ));
-        rows.push(row(id(API_KEY), said.api_key, self.secret(EMBEDDING_KEY)));
+        rows.push(row(
+            id(API_KEY),
+            said.api_key,
+            self.secret(EMBEDDING_KEY, words().onboarding.key_optional),
+        ));
         rows.push(row(
             id(DIMENSIONS),
             said.dimensions,
@@ -228,9 +265,10 @@ impl Pages {
         rows
     }
 
-    fn secret(&self, name: &str) -> SettingsValue {
+    fn secret(&self, name: &str, blank: &str) -> SettingsValue {
         SettingsValue::Secret {
             set: self.vault.get(name).is_ok_and(|kept| kept.is_some()),
+            blank: blank.to_owned(),
         }
     }
 

@@ -11,9 +11,11 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { keptTogether } from "../chat/keep";
 import type { SiteIcon } from "../link/link";
 import { useHeadRoom, useListEnd } from "../page/end";
+import { useWide } from "../room";
 import { palettes, placed, spacing, useScheme } from "../theme";
 import { entrySheets } from "./look";
 import { Mark, type MarkOf } from "./Mark";
+import { WideButtons, WideFields, WideInput, WideNote } from "./WideForm";
 
 export function FormScroll({
   flat = false,
@@ -81,12 +83,67 @@ export function FormCard({
   readonly children: ReactNode;
 }) {
   const styles = entrySheets[useScheme()];
+  if (useWide()) {
+    return <WideFields>{children}</WideFields>;
+  }
   return (
     <View style={away ? styles.formCardAway : styles.formCard}>{children}</View>
   );
 }
 
-export function LabeledInput({
+export type Labeled = Pick<
+  TextInputProps,
+  | "autoCapitalize"
+  | "maxLength"
+  | "onChangeText"
+  | "placeholder"
+  | "secureTextEntry"
+  | "testID"
+  | "value"
+> & {
+  readonly label: string;
+  readonly hint?: string | undefined;
+  readonly bad?: boolean | undefined;
+  readonly disabled: boolean;
+  readonly onSubmit?: (() => void) | undefined;
+};
+
+export function LabeledInput(field: Labeled) {
+  const wide = useWide();
+  return wide ? (
+    <WideInput
+      testID={field.testID}
+      label={field.label}
+      hint={field.hint}
+      bad={field.bad}
+      disabled={field.disabled}
+      onSubmit={field.onSubmit}
+      value={field.value}
+      onChangeText={field.onChangeText}
+      placeholder={field.placeholder}
+      secureTextEntry={field.secureTextEntry}
+      maxLength={field.maxLength}
+      autoCapitalize={field.autoCapitalize}
+    />
+  ) : (
+    <StackedInput
+      testID={field.testID}
+      label={field.label}
+      hint={field.hint}
+      bad={field.bad}
+      disabled={field.disabled}
+      onSubmit={field.onSubmit}
+      value={field.value}
+      onChangeText={field.onChangeText}
+      placeholder={field.placeholder}
+      secureTextEntry={field.secureTextEntry}
+      maxLength={field.maxLength}
+      autoCapitalize={field.autoCapitalize}
+    />
+  );
+}
+
+function StackedInput({
   label,
   hint,
   bad = false,
@@ -99,22 +156,7 @@ export function LabeledInput({
   secureTextEntry,
   maxLength,
   autoCapitalize = "none",
-}: Pick<
-  TextInputProps,
-  | "autoCapitalize"
-  | "maxLength"
-  | "onChangeText"
-  | "placeholder"
-  | "secureTextEntry"
-  | "testID"
-  | "value"
-> & {
-  readonly label: string;
-  readonly hint?: string;
-  readonly bad?: boolean;
-  readonly disabled: boolean;
-  readonly onSubmit?: () => void;
-}) {
+}: Labeled) {
   const scheme = useScheme();
   const styles = entrySheets[scheme];
   return (
@@ -151,6 +193,10 @@ export function NoteBanner({
   readonly note: { readonly text: string } | null;
 }) {
   const styles = entrySheets[useScheme()];
+  const wide = useWide();
+  if (note !== null && wide) {
+    return <WideNote testID={testID} text={note.text} />;
+  }
   return note === null ? null : (
     <View testID={testID} style={styles.note}>
       <Text style={styles.noteText}>{keptTogether(note.text)}</Text>
@@ -163,13 +209,26 @@ export function PrimaryButton({
   label,
   disabled,
   onPress,
+  onCancel = null,
 }: {
   readonly testID: string;
   readonly label: string;
   readonly disabled: boolean;
   readonly onPress: () => void;
+  readonly onCancel?: (() => void) | null;
 }) {
   const styles = entrySheets[useScheme()];
+  if (useWide()) {
+    return (
+      <WideButtons
+        testID={testID}
+        label={label}
+        disabled={disabled}
+        onPress={onPress}
+        onCancel={onCancel}
+      />
+    );
+  }
   return (
     <Pressable
       testID={testID}

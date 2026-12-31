@@ -41,15 +41,21 @@ function known<T extends string>(
   return isKey(from, name) ? name : otherwise;
 }
 
-export function lookOf(persona: Persona): Look {
+type Worn = Pick<Persona, "kind" | "texture" | "body" | "top">;
+
+export function wornOf(worn: Worn): Omit<Look, "name"> {
   const first = firstLook();
   return {
-    name: persona.name.trim() === "" ? first.name : persona.name,
-    kind: known(shapes, persona.kind, first.kind),
-    texture: known(textures, persona.texture, first.texture),
-    body: known(paints.light, persona.body, first.body),
-    top: known(paints.light, persona.top, first.top),
+    kind: known(shapes, worn.kind, first.kind),
+    texture: known(textures, worn.texture, first.texture),
+    body: known(paints.light, worn.body, first.body),
+    top: known(paints.light, worn.top, first.top),
   };
+}
+
+export function lookOf(persona: Persona): Look {
+  const name = persona.name.trim() === "" ? firstLook().name : persona.name;
+  return { name, ...wornOf(persona) };
 }
 
 export function personaStore(link: Link): Store<Look> {

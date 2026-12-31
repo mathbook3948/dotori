@@ -12,12 +12,14 @@ use crate::character::Character;
 use crate::language::Language;
 use crate::settings::AssistantSettings;
 use crate::settings::Settings;
+use crate::settings::WindowSettings;
 
-/// The assistant as the windows show it.
+/// The assistant as the windows show it, and how the windows themselves are dressed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Identity {
     pub(crate) name: Option<String>,
     pub(crate) character: Character,
+    pub(crate) window: WindowSettings,
 }
 
 /// A Korean particle after the assistant's name, which changes with the sound the name ends on.
@@ -48,12 +50,14 @@ impl Identity {
 
     /// The assistant as `settings` name and dress it.
     pub(crate) fn of(settings: Settings) -> Self {
+        let window = settings.window.unwrap_or_default();
         let assistant = settings.assistant;
         Self {
             name: Some(AssistantSettings::name_of(assistant.as_ref())),
             character: assistant
                 .and_then(|assistant| assistant.character)
                 .unwrap_or_default(),
+            window,
         }
     }
 }
@@ -71,6 +75,8 @@ impl Identity {
             texture: self.character.texture.name().to_owned(),
             body: self.character.body.name().to_owned(),
             top: self.character.top.name().to_owned(),
+            theme: self.window.theme.clone().unwrap_or_default(),
+            look: self.window.look.clone().unwrap_or_default(),
         }
     }
 }
@@ -120,6 +126,7 @@ pub(crate) fn persona() -> Persona {
     Identity {
         name: Some(name()),
         character: character(),
+        window: chosen(|chosen| chosen.map(|chosen| chosen.window.clone())).unwrap_or_default(),
     }
     .persona(crate::language::chosen())
 }

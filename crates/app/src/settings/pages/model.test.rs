@@ -143,10 +143,10 @@ fn a_kept_key_never_follows_an_address_to_another_place() {
     assert_eq!(page.note, None);
     assert_eq!(kept(&pages).model, compatible(ELSEWHERE, "local"));
     assert_eq!(key(), None);
-    assert_eq!(
+    assert!(matches!(
         row_of(&page, API_KEY).value,
-        SettingsValue::Secret { set: false }
-    );
+        SettingsValue::Secret { set: false, .. }
+    ));
 }
 
 #[test]

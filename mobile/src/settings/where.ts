@@ -13,3 +13,11 @@ export const PC_ROW = "pc";
 export const CHAT_MODEL = "chat_model";
 
 export const CHAT_BY = "chat_by";
+
+export const PROVIDER = "provider";
+
+export const VERSION = "version";
+
+export const ISSUES = "issues";
+
+export const UPDATE = "update";

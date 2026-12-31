@@ -183,28 +183,104 @@ test("the search opens from the button beside the menu", async () => {
 test("a page opens on a card over the chat, and a press beside it closes it", async () => {
   const page = await opened("/");
   await page.getByTestId("menu").click();
-  await page.getByTestId("place-settings").click();
+  await page.getByTestId("place-skills").click();
   await page.getByTestId("page-title").waitFor();
   expect(await page.getByTestId("composer-area").isVisible()).toBe(true);
   await page.mouse.click(20, DESKTOP.height / 2);
   await gone(page, "page-title");
 });
 
-test("a page over another takes its place on the card, and Escape goes back one page at a time", async () => {
+async function openedSection(section: string) {
   const page = await opened("/");
   await page.getByTestId("menu").click();
   await page.getByTestId("place-settings").click();
-  await page.getByTestId("settings-usage").click();
-  await page.getByTestId("usage").waitFor();
-  expect(await page.getByTestId("page-outside").count()).toBe(2);
-  expect(
-    await page.getByTestId("page-outside").filter({ visible: true }).count(),
-  ).toBe(1);
+  await page.getByTestId(`section-${section}`).click();
+  return page;
+}
+
+test("the settings fill the window, and Escape goes back one page at a time", async () => {
+  const page = await openedSection("connectors");
+  await page.getByTestId("connector-add").click();
+  await page.getByTestId("connector-add-page").waitFor();
+  await page.keyboard.press("Escape");
+  await gone(page, "connector-add-page");
+  expect(await page.getByTestId("connectors").isVisible()).toBe(true);
+  await page.getByTestId("section-usage").click();
+  await page.getByTestId("usage-totals").waitFor();
   await page.keyboard.press("Escape");
   await gone(page, "usage");
-  expect(await page.getByTestId("settings-usage").isVisible()).toBe(true);
+  expect(await page.getByTestId("composer-area").isVisible()).toBe(true);
+});
+
+test("a setting picked from its menu by the arrow keys is kept", async () => {
+  const page = await openedSection("desk");
+  const zone = page.getByTestId("setting-zone");
+  const before = await zone.innerText();
+  await zone.click();
+  await page.getByTestId("setting-zone-search").fill("tokyo");
+  await page.keyboard.press("Enter");
+  await gone(page, "setting-zone-menu");
+  expect(await zone.innerText()).not.toBe(before);
+  await zone.click();
+  await page.getByTestId("setting-zone-menu").waitFor();
   await page.keyboard.press("Escape");
-  await gone(page, "page-title");
+  await gone(page, "setting-zone-menu");
+  expect(await page.getByTestId("setting-page").last().isVisible()).toBe(true);
+});
+
+test("the page takes the look and the theme picked for the PC", async () => {
+  const page = await openedSection("desk");
+  const canvas = async () =>
+    await page
+      .getByTestId("setting-page")
+      .last()
+      .evaluate((node) => getComputedStyle(node).backgroundColor);
+  const light = await canvas();
+  await page.getByTestId("setting-look-dark").click();
+  await expect.poll(canvas).not.toBe(light);
+  const dark = await canvas();
+  await page.getByTestId("setting-theme-forest").click();
+  await page.waitForEvent("load");
+  await page.getByTestId("setting-page").last().waitFor();
+  expect(await canvas()).not.toBe(dark);
+});
+
+test("the character's look changes from the wardrobe that opens under it", async () => {
+  const page = await openedSection("profile");
+  await page.getByTestId("setting-character").click();
+  const looks = page.getByTestId("wardrobe").getByRole("radio");
+  const other = looks.and(page.locator("[aria-checked=false]")).first();
+  const id = (await other.getAttribute("data-testid")) ?? "";
+  await other.click();
+  await page
+    .getByTestId(id)
+    .first()
+    .and(page.locator("[aria-checked=true]"))
+    .waitFor();
+});
+
+test("a kept login opens where it stands, and is deleted from its row once asked", async () => {
+  const page = await openedSection("vault");
+  const row = page.getByTestId("vault-item-secret:bank");
+  await row.click();
+  await page.getByTestId("vault-value-input").waitFor();
+  await row.click();
+  await gone(page, "vault-value-input");
+  await row.hover();
+  await page.getByTestId("vault-remove-secret:bank").click();
+  await page.getByTestId("vault-remove-secret:bank-yes").click();
+  await gone(page, "vault-item-secret:bank");
+});
+
+test("a connector is changed where it stands", async () => {
+  const page = await openedSection("connectors");
+  await page.getByTestId("connector-item-mcp:notion").click();
+  const fold = page.getByTestId("connector-item-page");
+  await fold.getByTestId("connector-ask-row").click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await fold.getByTestId("connector-save").click();
+  await gone(page, "connector-item-page");
 });
 
 test("a press beside a page with a form keeps what is being filled in", async () => {
@@ -216,13 +292,13 @@ test("a press beside a page with a form keeps what is being filled in", async ()
 });
 
 test("Escape keeps the instructions being written, as leaving the field does", async () => {
-  const page = await opened("/settings");
-  await page.getByTestId("settings-instructions").click();
+  const page = await openedSection("profile");
   const field = page.getByTestId("setting-instructions");
   await field.fill("Answer in short.");
   await page.keyboard.press("Escape");
   await gone(page, "setting-instructions");
-  await page.getByTestId("settings-instructions").click();
+  await page.getByTestId("menu").click();
+  await page.getByTestId("place-settings").click();
   expect(await field.inputValue()).toBe("Answer in short.");
 });
 

@@ -139,14 +139,14 @@ fn a_phone_changes_the_models_and_keeps_a_new_key_without_ever_reading_it() {
             .iter()
             .find(|row| row.id == API_KEY)
             .map(|row| &row.value),
-        Some(SettingsValue::Secret { set: false })
+        Some(SettingsValue::Secret { set: false, .. })
     ));
     assert!(matches!(
         page.rows
             .iter()
             .find(|row| row.id == API_KEY)
             .map(|row| &row.value),
-        Some(SettingsValue::Secret { set: true })
+        Some(SettingsValue::Secret { set: true, .. })
     ));
     assert_eq!(
         text_of(&page, CHAT_MODEL).as_deref(),
@@ -236,7 +236,7 @@ fn the_about_part_says_the_version_and_the_vault_part_only_names() {
 
     assert!(matches!(
         about.rows.first().map(|row| &row.value),
-        Some(SettingsValue::Shown { text }) if text == about::VERSION
+        Some(SettingsValue::Shown { text, .. }) if text == about::VERSION
     ));
     assert_eq!(vault.rows.len(), 1);
     assert_eq!(vault.rows[0].label, "bank");
@@ -540,4 +540,81 @@ fn legacy_connectors_part_reports_worst_state_across_multi_part_servers() {
         row.under.as_deref(),
         Some(words().settings.connector_needs_login)
     );
+}
+
+fn value_of(page: &SettingsPage, row: &str) -> SettingsValue {
+    page.rows
+        .iter()
+        .find(|shown| shown.id == row)
+        .map(|shown| shown.value.clone())
+        .expect("the row")
+}
+
+#[test]
+fn a_browser_dresses_the_character_and_a_dress_no_one_can_wear_is_refused() {
+    let pages = pages();
+
+    let page = pages.set(
+        SettingsPart::Profile,
+        "character",
+        "seed stripe sky navy",
+        None,
+    );
+
+    assert_eq!(page.note, None);
+    let SettingsValue::Character { worn, rows } = value_of(&page, "character") else {
+        panic!("the character row");
+    };
+    assert_eq!((worn.kind.as_str(), worn.top.as_str()), ("seed", "navy"));
+    assert!(rows.iter().skip(1).all(|row| row.choices.contains(&worn)));
+    pages.set(SettingsPart::Profile, ASSISTANT, "밤톨", None);
+    let kept = Settings::load(&pages.path).expect("settings").assistant;
+    assert!(kept.is_some_and(|kept| kept.character.is_some() && kept.name.is_some()));
+
+    let refused = pages.set(SettingsPart::Profile, "character", "seed stripe", None);
+    assert!(refused.note.is_some());
+}
+
+#[test]
+fn a_browser_changes_what_the_settings_window_calls_general() {
+    let pages = pages();
+
+    pages.set(SettingsPart::Desk, "commands", "off", None);
+    pages.set(SettingsPart::Desk, "login", "off", None);
+    pages.set(SettingsPart::Desk, "look", "dark", None);
+    pages.set(SettingsPart::Desk, "theme", "forest", None);
+    let page = pages.set(SettingsPart::Desk, "zone", "Asia/Tokyo", None);
+
+    assert_eq!(page.note, None);
+    assert_eq!(text_of(&page, "zone").as_deref(), Some("Asia/Tokyo"));
+    for row in ["commands", "login"] {
+        assert_eq!(value_of(&page, row), SettingsValue::Switch { on: false });
+    }
+    let kept = Settings::load(&pages.path).expect("settings");
+    assert!(kept.commands_ask);
+    let window = kept.window.expect("the look");
+    assert_eq!(window.theme.as_deref(), Some("forest"));
+    assert_eq!(window.look.as_deref(), Some("dark"));
+    let own = pages.set(SettingsPart::Desk, "zone", "", None);
+    assert_eq!(text_of(&own, "zone").as_deref(), Some(""));
+}
+
+#[test]
+fn a_browser_path_is_kept_only_when_it_names_a_file() {
+    let pages = pages();
+    let program = pages.path.with_file_name("chrome");
+    std::fs::create_dir_all(program.parent().expect("a folder")).expect("the folder");
+    std::fs::write(&program, "").expect("the program");
+    let program = program.display().to_string();
+
+    let quoted = format!("\"{program}\"");
+    let kept = pages.set(SettingsPart::Desk, "browser", &quoted, None);
+    assert_eq!(text_of(&kept, "browser"), Some(program.clone()));
+
+    let refused = pages.set(SettingsPart::Desk, "browser", "nowhere", None);
+    assert_eq!(
+        refused.note.as_deref(),
+        Some(words().settings.browser_not_a_file)
+    );
+    assert_eq!(text_of(&refused, "browser"), Some(program));
 }

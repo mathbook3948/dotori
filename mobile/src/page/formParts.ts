@@ -1,0 +1,512 @@
+import {
+  palettes,
+  rounded,
+  size,
+  soft,
+  spacing,
+  typography,
+  type Scheme,
+} from "../theme";
+
+export const MENU_ROW = 38;
+export const MENU_EDGE = spacing.xs;
+export const MENU_ROWS = 8;
+export const NAV_ICON = 17;
+export const FIELD_ICON = 14;
+export const CHECK_ICON = 13;
+export const BADGE_ICON = 11;
+export const ADD_ICON = 13;
+export const CHIP_ICON = 17;
+
+export const DESK_CHART = 132;
+
+const STRIP = 38;
+const PICTURE = 18;
+const LETTER = 15;
+const ROW_GAP = 10;
+const SPAN = 160;
+const COUNT = 20;
+const COUNT_LINE = 28;
+const BAR_GAP = 3;
+const PANE_EDGE = 40;
+const BADGE = 24;
+const FACE_TOP = 24;
+const NAME = 24;
+const LINE = typography.body.lineHeight;
+const FIELD_ROW = LINE + 2 * spacing.sm;
+const THEME_TALL = 52;
+const THEME_GAP = 10;
+const THEME_ROUND = 10;
+const THEME_BAR = 4;
+const LINE_BAR = "70%";
+const PRIMARY_BAR = "45%";
+const TRACK_ROUND = 11;
+const TRACK_ROOM = 3;
+const TILE = size.swatch + 3 * 2 * spacing.ring;
+const PRESETS = 5;
+
+function share(of: `${number}%`) {
+  return { flexGrow: 0, flexShrink: 0, flexBasis: of, minWidth: 0 } as const;
+}
+
+export function formParts(scheme: Scheme) {
+  const palette = palettes[scheme];
+  const middle = { flexDirection: "row", alignItems: "center" } as const;
+  const fine = { ...typography.caption, lineHeight: LINE } as const;
+  const field = {
+    ...middle,
+    gap: spacing.sm,
+    minWidth: 0,
+    minHeight: FIELD_ROW,
+    paddingHorizontal: spacing.md,
+    borderRadius: rounded.field,
+    backgroundColor: palette.canvas,
+  } as const;
+  const formLine = {
+    flexDirection: "row",
+    minHeight: FIELD_ROW,
+    gap: spacing.xl,
+  } as const;
+  const formLabel = {
+    flexGrow: 0,
+    flexShrink: 0,
+    width: size.label,
+    color: palette.text,
+    ...typography.body,
+    fontWeight: 500,
+  } as const;
+  const segment = {
+    minWidth: size.choice,
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: rounded.md,
+  } as const;
+  const menuRow = {
+    ...middle,
+    gap: spacing.sm,
+    height: MENU_ROW,
+    paddingHorizontal: spacing.md,
+    borderRadius: rounded.md,
+  } as const;
+  const themePicture = {
+    flexDirection: "row",
+    height: THEME_TALL,
+    padding: spacing.ring,
+    borderRadius: THEME_ROUND,
+    backgroundColor: palette.line,
+  } as const;
+  const themeHalf = {
+    flex: 1,
+    justifyContent: "flex-end",
+    gap: spacing.xs,
+    padding: spacing.rise,
+  } as const;
+  const themeBar = { height: THEME_BAR, borderRadius: rounded.full } as const;
+  const round = { borderRadius: rounded.full } as const;
+  return {
+    deskRoom: {
+      flex: 1,
+      alignItems: "center",
+      paddingTop: STRIP,
+      paddingBottom: spacing.xl,
+      backgroundColor: palette.canvas,
+    },
+    deskInside: {
+      flex: 1,
+      flexDirection: "row",
+      width: "100%",
+      maxWidth: size.settings,
+    },
+    deskNav: { flexGrow: 0, width: size.sidebar },
+    deskNavInside: {
+      gap: spacing.ring,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.lg,
+    },
+    deskBack: { paddingBottom: spacing.sm },
+    deskShelf: {
+      color: palette.muted,
+      ...typography.caption,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xs,
+    },
+    deskSeam: {
+      height: 1,
+      margin: spacing.md,
+      backgroundColor: palette.line,
+    },
+    deskPanel: {
+      flex: 1,
+      minWidth: 0,
+      marginRight: spacing.xl,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.surface,
+      overflow: "hidden",
+    },
+    deskHead: {
+      width: "100%",
+      maxWidth: size.page + 2 * PANE_EDGE,
+      alignSelf: "center",
+    },
+    deskBody: {
+      width: "100%",
+      maxWidth: size.page + 2 * PANE_EDGE,
+      alignSelf: "center",
+      gap: spacing.group,
+      paddingHorizontal: PANE_EDGE,
+      paddingTop: spacing.xl,
+      paddingBottom: PANE_EDGE,
+    },
+    formGroup: { gap: spacing.md },
+    formName: { color: palette.text, ...typography.title },
+    formCard: {
+      padding: spacing.xl,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.raised,
+    },
+    formRows: { gap: spacing.lg },
+    formSeam: {
+      height: 1,
+      marginVertical: spacing.lg,
+      backgroundColor: palette.line,
+    },
+    formRow: { gap: spacing.rise },
+    formLine,
+    formLineBeside: { ...formLine, alignItems: "center" },
+    formLabel,
+    formLabelField: { ...formLabel, paddingTop: spacing.sm },
+    formField: { flex: 1, minWidth: 0 },
+    formEnd: { flex: 1, minWidth: 0, alignItems: "flex-end" },
+    formNote: { color: palette.muted, ...fine },
+    formAlarm: { color: palette.danger, ...fine },
+    formShown: { color: palette.muted, ...typography.body },
+    formShownField: {
+      color: palette.muted,
+      ...typography.body,
+      paddingVertical: spacing.sm,
+    },
+    formLink: {
+      color: palette.link,
+      ...typography.body,
+      textDecorationLine: "underline",
+    },
+    formChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderRadius: rounded.md,
+      backgroundColor: palette.canvas,
+    },
+    formChipSaid: { flex: 1, minWidth: 0 },
+    formChipName: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: "500",
+    },
+    formSmallLink: {
+      color: palette.link,
+      ...typography.caption,
+      lineHeight: typography.small.lineHeight,
+      textDecorationLine: "underline",
+    },
+    field,
+    fieldOpen: { boxShadow: `0 0 0 1px ${palette.primary}` },
+    fieldPicker: { width: size.picker },
+    fieldInput: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.body,
+      padding: 0,
+      outlineStyle: "solid",
+      outlineWidth: 0,
+    },
+    fieldText: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.body,
+    },
+    fieldTextBlank: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.muted,
+      ...typography.body,
+    },
+    fieldTall: {
+      minHeight: size["field-tall"],
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.rise,
+      borderRadius: rounded.field,
+      backgroundColor: palette.canvas,
+    },
+    fieldTallGrows: {
+      ...typography.small,
+      lineHeight: LINE,
+      opacity: 0,
+    },
+    fieldTallInput: {
+      position: "absolute",
+      inset: 0,
+      color: palette.text,
+      ...typography.small,
+      lineHeight: LINE,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.rise,
+      outlineStyle: "solid",
+      outlineWidth: 0,
+      overflow: "hidden",
+    },
+    pickMenu: {
+      position: "absolute",
+      borderRadius: rounded.field,
+      backgroundColor: palette.canvas,
+      boxShadow: soft(scheme, 1),
+      overflow: "hidden",
+    },
+    pickSearch: {
+      ...middle,
+      gap: spacing.sm,
+      height: MENU_ROW + 1,
+      paddingHorizontal: spacing.lg,
+      borderBottomWidth: 1,
+      borderBottomColor: palette.line,
+    },
+    pickList: { padding: MENU_EDGE },
+    pickRow: menuRow,
+    pickRowOn: { ...menuRow, backgroundColor: palette.bubble },
+    pickLabel: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.body,
+    },
+    pickLabelOn: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    pickMark: { width: CHECK_ICON },
+    track: {
+      flexDirection: "row",
+      padding: TRACK_ROOM,
+      borderRadius: TRACK_ROUND,
+      backgroundColor: palette.bubble,
+    },
+    segment,
+    segmentOn: {
+      ...segment,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.4),
+    },
+    segmentText: {
+      color: palette.muted,
+      ...typography.small,
+      lineHeight: LINE,
+    },
+    segmentTextOn: {
+      color: palette.text,
+      ...typography.small,
+      lineHeight: LINE,
+      fontWeight: 600,
+    },
+    themes: { flexDirection: "row", gap: THEME_GAP },
+    themeTile: { flex: 1, minWidth: 0, gap: spacing.rise },
+    themePicture,
+    themePictureOn: { ...themePicture, backgroundColor: palette.primary },
+    themeLight: {
+      ...themeHalf,
+      borderTopLeftRadius: THEME_ROUND - spacing.ring,
+      borderBottomLeftRadius: THEME_ROUND - spacing.ring,
+    },
+    themeDark: {
+      ...themeHalf,
+      borderTopRightRadius: THEME_ROUND - spacing.ring,
+      borderBottomRightRadius: THEME_ROUND - spacing.ring,
+    },
+    themeLine: { ...themeBar, width: LINE_BAR },
+    themePrimary: { ...themeBar, width: PRIMARY_BAR },
+    themeName: { color: palette.muted, ...fine },
+    themeNameOn: { color: palette.text, ...fine, fontWeight: 600 },
+    deskFace: {
+      alignItems: "center",
+      gap: spacing.xs,
+      paddingTop: FACE_TOP,
+    },
+    deskName: {
+      color: palette.text,
+      ...typography.heading,
+      fontSize: NAME,
+      paddingTop: spacing.sm,
+    },
+    deskVersion: { color: palette.muted, ...typography.body },
+    tableHalf: { ...middle, ...share("50%"), gap: spacing.md },
+    tableForty: { ...middle, ...share("40%"), gap: spacing.md },
+    tableCount: share("15%"),
+    tableMark: {
+      width: size.mark,
+      height: size.mark,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    tableMarkPicture: { width: PICTURE, height: PICTURE },
+    tableMarkLetter: {
+      color: palette.muted,
+      ...typography.body,
+      fontSize: LETTER,
+      fontWeight: 600,
+    },
+    tableWarn: { color: palette.warn, ...fine },
+    tableBelow: { paddingHorizontal: spacing.lg, paddingBottom: ROW_GAP },
+    fieldBad: { boxShadow: `0 0 0 1px ${palette.danger}` },
+    formButtons: {
+      ...middle,
+      justifyContent: "flex-end",
+      gap: spacing.md,
+      paddingTop: spacing.xs,
+    },
+    formSave: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.md,
+      backgroundColor: palette.text,
+    },
+    formSaveOff: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    formSaveText: {
+      color: palette.canvas,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    formSaveOffText: {
+      color: palette.muted,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    formCancel: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+    },
+    formEmpty: {
+      alignItems: "center",
+      paddingVertical: spacing.xl + spacing.xs,
+      borderWidth: 1,
+      borderColor: palette.line,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.raised,
+    },
+    formEmptyText: { color: palette.muted, ...typography.body },
+    deskAdd: {
+      ...middle,
+      gap: spacing.rise,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
+    },
+    deskAddText: {
+      color: palette.muted,
+      ...typography.small,
+      lineHeight: LINE,
+    },
+    spanPick: { width: SPAN },
+    countCard: { gap: spacing.xl + spacing.xs },
+    countTotals: { flexDirection: "row", gap: spacing.lg },
+    countFigure: { flex: 1, minWidth: 0, gap: spacing.xs },
+    countValue: {
+      color: palette.text,
+      ...typography.heading,
+      fontSize: COUNT,
+      lineHeight: COUNT_LINE,
+    },
+    countName: {
+      flex: 1,
+      minWidth: 0,
+      color: palette.text,
+      ...typography.small,
+      lineHeight: LINE,
+      fontWeight: 500,
+    },
+    countChart: { gap: spacing.sm },
+    countBars: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: BAR_GAP,
+      height: DESK_CHART,
+      borderBottomWidth: 1,
+      borderBottomColor: palette.line,
+    },
+    countSlot: {
+      flex: 1,
+      minWidth: 0,
+      height: "100%",
+      justifyContent: "flex-end",
+    },
+    countBar: {
+      minHeight: spacing.ring,
+      borderTopLeftRadius: BAR_GAP,
+      borderTopRightRadius: BAR_GAP,
+      backgroundColor: palette.primary,
+    },
+    countEnds: { flexDirection: "row", justifyContent: "space-between" },
+    dressNow: { width: size.avatar, height: size.avatar },
+    dressBadge: {
+      ...round,
+      position: "absolute",
+      right: 0,
+      bottom: 0,
+      width: BADGE,
+      height: BADGE,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.text,
+    },
+    dressRows: { gap: spacing.lg },
+    dressChoices: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xs,
+    },
+    dressPresets: { maxWidth: PRESETS * (TILE + spacing.xs) - spacing.xs },
+    dressChoice: {
+      margin: spacing.ring,
+      padding: 2 * spacing.ring,
+      borderRadius: rounded.md + 2 * spacing.ring,
+    },
+    dressChoiceOn: {
+      margin: spacing.ring,
+      padding: spacing.ring,
+      borderWidth: spacing.ring,
+      borderColor: palette.primary,
+      borderRadius: rounded.md + 2 * spacing.ring,
+    },
+    dressDot: {
+      ...round,
+      margin: spacing.ring,
+      padding: 2 * spacing.ring,
+    },
+    dressDotOn: {
+      ...round,
+      margin: spacing.ring,
+      padding: spacing.ring,
+      borderWidth: spacing.ring,
+      borderColor: palette.primary,
+    },
+    dressPaint: { ...round, width: size.dot, height: size.dot },
+  } as const;
+}

@@ -8,6 +8,7 @@ import { connectors } from "./connectors";
 import { notices } from "./notices";
 import { persona } from "./persona";
 import { speech } from "./speech";
+import { tint } from "./tint";
 import { useWide } from "./room";
 import { vault } from "./vault";
 
@@ -48,6 +49,7 @@ export function Shell() {
   const wide = useWide();
   useSyncExternalStore(notices.subscribe, notices.snapshot);
   useSyncExternalStore(persona.subscribe, persona.snapshot);
+  useSyncExternalStore(tint.subscribe, tint.snapshot);
   const voice = useSyncExternalStore(speech.subscribe, speech.snapshot);
   return (
     <GestureHandlerRootView key={voice.id} style={styles.root}>

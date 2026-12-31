@@ -54,10 +54,11 @@ fn every_connector_offered_ready_made_has_its_own_mark() {
     assert!(!marks.contains(PLUG_ICON));
 }
 
-const SHARED_WITH_THE_PAGE: [&str; 39] = [
+const SHARED_WITH_THE_PAGE: [&str; 49] = [
     ARROW_DOWN_ICON,
     BACK_ICON,
     BAG_ICON,
+    BARS_ICON,
     BOX_ICON,
     BUBBLE_ICON,
     BUILDING_ICON,
@@ -66,6 +67,7 @@ const SHARED_WITH_THE_PAGE: [&str; 39] = [
     CHEVRON_ICON,
     CHEVRON_RIGHT_ICON,
     CHEVRON_UP_ICON,
+    CHIP_ICON,
     CLOCK_ICON,
     CLOSE_ICON,
     CODE_ICON,
@@ -74,22 +76,30 @@ const SHARED_WITH_THE_PAGE: [&str; 39] = [
     DOTS_ICON,
     ERROR_ICON,
     FILE_ICON,
+    FOLDER_ICON,
+    GLOBE_ICON,
     HOUSE_ICON,
+    INFO_ICON,
     LOCK_ICON,
     MENU_ICON,
     MORE_ICON,
     NOTEBOOK_ICON,
+    OPEN_ICON,
     PENCIL_ICON,
     PEOPLE_ICON,
     PERSON_ICON,
     PIN_ICON,
+    PLUG_ICON,
     PLUS_ICON,
+    REFRESH_ICON,
     REPLY_ICON,
+    RUNNER_ICON,
     SCREEN_ICON,
     SEARCH_ICON,
     SETTINGS_ICON,
     SKILL_ICON,
     SLACK_ICON,
+    SLIDERS_ICON,
     STOP_ICON,
     TELEGRAM_ICON,
     TRASH_ICON,
@@ -97,10 +107,25 @@ const SHARED_WITH_THE_PAGE: [&str; 39] = [
 ];
 
 fn page_module() -> String {
-    let icons: String = SHARED_WITH_THE_PAGE
-        .into_iter()
-        .map(|path| {
-            let name = path.trim_start_matches("icons/").trim_end_matches(".svg");
+    let shared = SHARED_WITH_THE_PAGE.into_iter().map(|path| {
+        (
+            path.trim_start_matches("icons/").trim_end_matches(".svg"),
+            path,
+        )
+    });
+    let presets = crate::words::connectors::PRESETS
+        .iter()
+        .map(|preset| (preset.name, preset_icon(preset.name)));
+    format!(
+        "export const icons = {{\n{}}} as const;\n\nexport const presets: Readonly<Record<string, string>> = {{\n{}}};\n",
+        page_icons(shared),
+        page_icons(presets)
+    )
+}
+
+fn page_icons<'a>(icons: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    icons
+        .map(|(name, path)| {
             let key = if name.contains('-') {
                 format!("\"{name}\"")
             } else {
@@ -112,8 +137,7 @@ fn page_module() -> String {
                 .replace("\"black\"", "\"currentColor\"");
             format!("  {key}: '{svg}',\n")
         })
-        .collect();
-    format!("export const icons = {{\n{icons}}} as const;\n")
+        .collect()
 }
 
 #[test]

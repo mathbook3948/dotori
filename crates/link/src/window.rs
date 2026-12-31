@@ -343,10 +343,18 @@ pub enum SettingsPart {
     Connectors,
     Vault,
     About,
+    /// The assistant's name, its character and the owner's instructions, as the settings window
+    /// of a PC shows them together.
+    Profile,
+    /// What the settings window calls general: its look, the language, the time zone, the browser
+    /// and what starts by itself.
+    Desk,
 }
 
 /// What this PC's owner calls the assistant and how they dressed its character, by the names the
 /// settings use: the kind of nut, the texture on its body, and the paints of its body and top.
+/// `theme` and `look` are how the owner dressed the windows, which a browser follows, and empty
+/// for the usual ones.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Persona {
     pub name: String,
@@ -358,6 +366,10 @@ pub struct Persona {
     pub texture: String,
     pub body: String,
     pub top: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub theme: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub look: String,
 }
 
 /// A settings part worded by this PC: its title, its rows, what it says while it has no rows,
@@ -389,6 +401,9 @@ pub struct SettingsRow {
     pub under: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// What its group is for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group_about: String,
     pub value: SettingsValue,
 }
 
@@ -421,21 +436,87 @@ pub enum SettingsValue {
         longest: Option<u32>,
     },
     /// A secret the owner can replace but never read back: `set` says whether one is kept.
-    Secret { set: bool },
-    /// Words only to read.
-    Shown { text: String },
+    /// `blank` stands in for it while none is.
+    Secret {
+        set: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        blank: String,
+    },
+    /// Words only to read, and what they are said to be good for.
+    Shown {
+        text: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        about: String,
+    },
     /// Opens the web address `url`, which `text` stands for. A phone that does not know links
     /// only shows `text`.
     Link { text: String, url: String },
     /// Opens the settings part `part`.
     Opens { part: SettingsPart },
+    /// On or off, set with `on` or `off`.
+    Switch { on: bool },
+    /// One of a few `options` that all stay in sight.
+    Track {
+        chosen: String,
+        options: Vec<SettingsOption>,
+    },
+    /// One of the color themes, by id.
+    Themes {
+        chosen: String,
+        options: Vec<ThemeOption>,
+    },
+    /// The assistant's character as it is `worn`, with what the owner can dress it in. A dress is
+    /// set by its four names in the order of [`Dress`], with a space between them.
+    Character { worn: Dress, rows: Vec<DressRow> },
+}
+
+/// A color theme as a small picture of its light and dark side, each color as `#rrggbb`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeOption {
+    pub id: String,
+    pub label: String,
+    pub light: ThemeSide,
+    pub dark: ThemeSide,
+}
+
+/// The colors a theme's picture is drawn in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeSide {
+    pub canvas: String,
+    pub line: String,
+    pub primary: String,
+}
+
+/// How the character is dressed, by the names the settings use.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dress {
+    pub kind: String,
+    pub texture: String,
+    pub body: String,
+    pub top: String,
+}
+
+/// One row of the wardrobe: its name, and the whole dress each choice leads to. `paints` says
+/// that the choices differ only in one paint, `body` or `top`, and show as dots of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DressRow {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub paints: String,
+    pub choices: Vec<Dress>,
 }
 
 /// A choice in a [`SettingsValue::Choice`] row: its id and its words.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsOption {
     pub id: String,
     pub label: String,
+    /// Other words that find it, such as a time zone's cities.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub also: String,
+    /// Whether it is what counts while the owner has chosen nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usual: bool,
 }
 
 /// How far back the usage page counts: today by the hour, the last 7 or 30 days by the day, or

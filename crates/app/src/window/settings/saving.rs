@@ -27,7 +27,7 @@ use super::ALL_PARTS;
 use super::ModelForm;
 use super::Note;
 use super::SettingsView;
-use super::general::browser_file;
+use crate::settings::choices::browser_file;
 use crate::worded::vault::vault_failed;
 
 fn pc_named(typed: &str) -> Result<Option<PcSettings>, String> {

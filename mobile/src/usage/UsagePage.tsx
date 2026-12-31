@@ -17,8 +17,10 @@ import type {
   UsageReport,
   UsageSpan,
 } from "../link/link";
+import { useWide } from "../room";
 import { placed, useScheme } from "../theme";
 import { filled, words } from "../words";
+import { UsagePane } from "./UsagePane";
 import { usage } from ".";
 
 const UNDER_LIST = ["top"] as const;
@@ -26,6 +28,10 @@ const UNDER_LIST = ["top"] as const;
 type Group = { readonly id: string; readonly counted: Counted };
 
 export function UsagePage() {
+  return useWide() ? <UsagePane /> : <Narrow />;
+}
+
+function Narrow() {
   const styles = sheets[useScheme()];
   const { span, report } = useSyncExternalStore(
     usage.subscribe,

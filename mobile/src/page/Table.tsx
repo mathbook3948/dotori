@@ -14,6 +14,9 @@ export type Cell =
   | "tableNamed"
   | "tableNamedWide"
   | "tableRest"
+  | "tableHalf"
+  | "tableForty"
+  | "tableCount"
   | "tableSwitch"
   | "tableFiles"
   | "tableEnd";
@@ -195,7 +198,7 @@ export function NamedCell({
   under,
   children,
 }: {
-  readonly cell: "tableNamed" | "tableNamedWide";
+  readonly cell: "tableNamed" | "tableNamedWide" | "tableHalf" | "tableForty";
   readonly name: string;
   readonly under: string;
   readonly children: ReactNode;

@@ -111,7 +111,7 @@ export function PaneTop({
       >
         {title}
       </Text>
-      <View style={styles.paneClose}>
+      <View style={closes ? styles.paneClose : styles.paneEnd}>
         {children}
         {closes ? (
           <PaneButton

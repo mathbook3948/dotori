@@ -14,12 +14,16 @@ pub(super) fn row(id: impl Into<String>, label: &str, value: SettingsValue) -> S
         label: label.to_owned(),
         under: None,
         group: String::new(),
+        group_about: String::new(),
         value,
     }
 }
 
 pub(super) fn shown(text: impl Into<String>) -> SettingsValue {
-    SettingsValue::Shown { text: text.into() }
+    SettingsValue::Shown {
+        text: text.into(),
+        about: String::new(),
+    }
 }
 
 /// Words of one line, at most `longest` characters.
@@ -72,7 +76,10 @@ pub(super) fn choice_or_typed(choices: Choices, typed_longest: u32, blank: &str)
 fn options(choices: Vec<Choice>) -> Vec<SettingsOption> {
     choices
         .into_iter()
-        .map(|choice| option(&choice.value, &choice.label))
+        .map(|choice| SettingsOption {
+            usual: choice.default,
+            ..option(&choice.value, &choice.label)
+        })
         .collect()
 }
 
@@ -80,14 +87,20 @@ pub(super) fn option(id: &str, label: &str) -> SettingsOption {
     SettingsOption {
         id: id.to_owned(),
         label: label.to_owned(),
+        ..SettingsOption::default()
     }
 }
 
-/// `rows` standing together under `group`.
-pub(super) fn grouped(group: &str, rows: Vec<SettingsRow>) -> impl Iterator<Item = SettingsRow> {
-    let group = group.to_owned();
+/// `rows` standing together under `group`, which `about` says more of.
+pub(super) fn grouped(
+    group: &str,
+    about: &str,
+    rows: Vec<SettingsRow>,
+) -> impl Iterator<Item = SettingsRow> {
+    let (group, about) = (group.to_owned(), about.to_owned());
     rows.into_iter().map(move |row| SettingsRow {
         group: group.clone(),
+        group_about: about.clone(),
         ..row
     })
 }

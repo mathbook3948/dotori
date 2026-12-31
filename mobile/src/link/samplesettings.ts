@@ -5,6 +5,7 @@ import type {
   SettingsRow,
   SettingsValue,
 } from "./link";
+import { deskRows, profileRows } from "./sampledesk";
 
 export type KeptSettings = Readonly<Record<string, string>>;
 
@@ -44,6 +45,8 @@ const TITLES: Readonly<Record<SettingsPart, Said>> = {
   connectors: { ko: "연결", en: "Connections" },
   vault: { ko: "금고", en: "Vault" },
   about: { ko: "정보", en: "About" },
+  profile: { ko: "프로필", en: "Profile" },
+  desk: { ko: "일반", en: "General" },
 };
 
 const OPENED: readonly SettingsPart[] = [
@@ -153,7 +156,14 @@ function searchRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
   );
   const model = say("모델", "Model");
   if (by === "local") {
-    return [first, row("search:model", model, shown("KURE v1"))];
+    return [
+      first,
+      row("search:model", model, {
+        kind: "shown",
+        text: "KURE v1",
+        about: say("한국어에 맞춘 모델", "Made for Korean"),
+      }),
+    ];
   }
   return [
     first,
@@ -166,6 +176,7 @@ function searchRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
     row("search:api_key", say("API 키", "API key"), {
       kind: "secret",
       set: (kept["search:api_key"] ?? "") !== "",
+      blank: say("선택 사항", "Optional"),
     }),
   ];
 }
@@ -264,6 +275,7 @@ function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
     row("api_key", say("API 키", "API key"), {
       kind: "secret",
       set: (kept["api_key"] ?? "") !== "",
+      blank: "sk-…",
     }),
     row(
       "effort",
@@ -353,6 +365,10 @@ function settingsRows(
       );
     case "general":
       return generalRows(kept, say);
+    case "profile":
+      return profileRows(kept, say);
+    case "desk":
+      return deskRows(kept, say);
     case "instructions":
       return [
         row("instructions", inKept(kept, TITLES.instructions), {
