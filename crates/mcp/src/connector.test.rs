@@ -74,7 +74,7 @@ struct DuplexDialer {
 }
 
 impl TlsDialer for DuplexDialer {
-    fn connect<'a>(&'a self, host: &'a str, port: u16) -> TlsFuture<'a> {
+    fn connect<'a>(&'a self, host: &'a str, port: u16, _inside: bool) -> TlsFuture<'a> {
         let host = host.to_owned();
         let expected_host = self.expected_host.clone();
         let expected_port = self.expected_port;

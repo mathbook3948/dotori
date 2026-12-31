@@ -5685,8 +5685,11 @@ fn every_trash_in_the_settings_asks_before_it_removes(cx: &mut TestAppContext) {
         &vault,
         "todoist",
         "a-made-up-value",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     PcStore::new(&home)
@@ -6059,8 +6062,11 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         &vault,
         "todoist",
         "tok-1",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let kept = accounts::VaultAccounts {
@@ -6148,8 +6154,11 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         &vault,
         "todoist",
         "tok-1",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let kept = accounts::VaultAccounts {
@@ -6330,8 +6339,11 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
         &vault,
         "todoist",
         "tok-1",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let (view, cx) = opened(&home, cx);
@@ -6373,8 +6385,11 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         &vault,
         "todoist",
         "tok-1",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     let kept = RelaySettings {

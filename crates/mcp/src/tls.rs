@@ -1,5 +1,6 @@
 //! Implicit TLS connections for script connectors. Only hosts listed by the connector and
-//! resolving solely to public addresses may be dialed. Vault placeholders are filled on write
+//! resolving solely to public addresses may be dialed, and inside the owner's network one the
+//! script opened something from the vault for. Vault placeholders are filled on write
 //! only for their bound hosts, and incoming reads are screened across a rolling overlap buffer
 //! so chunked reads cannot slice a secret past detection.
 
@@ -30,6 +31,7 @@ use tokio::time;
 
 use crate::fetch;
 use crate::held::Held;
+use crate::intranet;
 use crate::script::value::Value;
 use crate::script::value::from_json;
 use crate::script::value::number;
@@ -67,18 +69,20 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> TlsStream for T {}
 pub type TlsFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Box<dyn TlsStream>, String>> + Send + 'a>>;
 
-/// Opens an implicit TLS stream to `(host, port)`.
+/// Opens an implicit TLS stream to `(host, port)`, also `inside` the owner's network when the
+/// owner gave something from the vault for that host.
 pub trait TlsDialer: Send + Sync {
-    fn connect<'a>(&'a self, host: &'a str, port: u16) -> TlsFuture<'a>;
+    fn connect<'a>(&'a self, host: &'a str, port: u16, inside: bool) -> TlsFuture<'a>;
 }
 
-/// Dials only public IP addresses over implicit TLS using the system trust store.
+/// Dials public IP addresses, and inside ones where asked to, over implicit TLS using the system
+/// trust store.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PublicTls;
 
 impl TlsDialer for PublicTls {
-    fn connect<'a>(&'a self, host: &'a str, port: u16) -> TlsFuture<'a> {
-        Box::pin(async move { dial_public_tls(host, port).await })
+    fn connect<'a>(&'a self, host: &'a str, port: u16, inside: bool) -> TlsFuture<'a> {
+        Box::pin(async move { dial_tls(host, port, inside).await })
     }
 }
 
@@ -87,7 +91,7 @@ impl TlsDialer for PublicTls {
 pub struct NoTls;
 
 impl TlsDialer for NoTls {
-    fn connect<'a>(&'a self, host: &'a str, _port: u16) -> TlsFuture<'a> {
+    fn connect<'a>(&'a self, host: &'a str, _port: u16, _inside: bool) -> TlsFuture<'a> {
         let error = format!("TLS connections are not enabled here (tried {host})");
         Box::pin(async move { Err(error) })
     }
@@ -108,7 +112,7 @@ pub(crate) fn validate_tls_host(host: &str) -> Result<String, String> {
     Ok(trimmed)
 }
 
-async fn dial_public_tls(host: &str, port: u16) -> Result<Box<dyn TlsStream>, String> {
+async fn dial_tls(host: &str, port: u16, inside: bool) -> Result<Box<dyn TlsStream>, String> {
     let host = validate_tls_host(host)?;
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
         .await
@@ -117,7 +121,10 @@ async fn dial_public_tls(host: &str, port: u16) -> Result<Box<dyn TlsStream>, St
     if addrs.is_empty() {
         return Err(format!("{host} has no address"));
     }
-    if let Some(bad) = addrs.iter().find(|addr| !fetch::public(addr.ip())) {
+    if let Some(bad) = addrs
+        .iter()
+        .find(|addr| !(fetch::public(addr.ip()) || inside && intranet::inside(addr.ip())))
+    {
         return Err(format!(
             "{host} resolves to non-public address {}",
             bad.ip()
@@ -217,7 +224,7 @@ impl<'a> TlsPool<'a> {
         }
         let stream = self
             .dialer
-            .connect(&host, port)
+            .connect(&host, port, held.opened_for(&host))
             .await
             .map_err(|error| held.masked(&error))?;
         let (read_half, write_half) = tokio::io::split(stream);

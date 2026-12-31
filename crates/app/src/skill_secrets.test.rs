@@ -69,8 +69,11 @@ fn a_secret_the_owner_named_is_found_by_its_value() {
         &vault,
         "todoist",
         "tok-0123456789abcdef",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
 

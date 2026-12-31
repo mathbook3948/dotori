@@ -373,6 +373,7 @@ pub(crate) struct Settings {
     /// hosts its row names.
     pub(crate) token: &'static str,
     pub(crate) token_sent: &'static str,
+    pub(crate) token_for_commands: &'static str,
 }
 
 pub(crate) const KOREAN: Settings = Settings {
@@ -633,7 +634,7 @@ pub(crate) const KOREAN: Settings = Settings {
     connector_add: "추가",
     save: "저장",
     vault_hosts: "전송할 주소",
-    vault_hosts_shape: "api.example.com처럼 호스트 이름만 쉼표로 구분해 입력해 주세요",
+    vault_hosts_shape: "api.example.com이나 192.0.2.10처럼 주소만 쉼표로 구분해 입력해 주세요",
     vault_value_again: "새 주소로 전송하려면 값을 다시 입력해 주세요",
     vault_id_taken: |id| format!("이 사이트에 {id} 계정이 이미 있어요"),
     vault_needs_name: "이름을 입력해 주세요",
@@ -705,6 +706,7 @@ pub(crate) const KOREAN: Settings = Settings {
     apps_failed: "자동 승인하는 앱을 변경하지 못했어요",
     token: "토큰",
     token_sent: "입력한 주소에만 전송해요",
+    token_for_commands: "명령을 실행할 때 사용해요",
 };
 
 pub(crate) const ENGLISH: Settings = Settings {
@@ -967,7 +969,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     connector_add: "Add",
     save: "Save",
     vault_hosts: "Send to",
-    vault_hosts_shape: "Write host names only, split by commas, such as api.example.com.",
+    vault_hosts_shape: "Write addresses only, split by commas, such as api.example.com or 192.0.2.10.",
     vault_value_again: "Enter the value again to send it to a new host.",
     vault_id_taken: |id| format!("This site already has an account for {id}."),
     vault_needs_name: "Enter a name.",
@@ -1045,6 +1047,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     apps_failed: "Couldn't change the auto-approved apps.",
     token: "Token",
     token_sent: "Sent only to these hosts",
+    token_for_commands: "Used when running commands",
 };
 
 fn object(word: &str) -> &'static str {

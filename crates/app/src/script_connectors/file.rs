@@ -288,11 +288,16 @@ fn parse_hosts(given: Option<&Value>) -> Result<Vec<String>, String> {
             .ok_or("each item in `hosts` must be a host name string")?;
         raw.push(host.to_owned());
     }
-    let mut hosts = secrets::hosts_of(&raw)?;
+    let mut hosts = secrets::hosts_of(&raw, false)?;
     for host in &hosts {
-        if host == "localhost" || host.ends_with(".localhost") {
+        if host == "localhost"
+            || host.ends_with(".localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+        {
             return Err(format!(
-                "`{host}` is this machine; script connectors reach public hosts only"
+                "`{host}` is this machine, which script connectors do not reach"
             ));
         }
     }

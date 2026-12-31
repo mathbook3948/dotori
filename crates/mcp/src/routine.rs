@@ -32,6 +32,8 @@ use crate::fetch::WebRequest;
 pub use crate::held::NoSecrets;
 pub use crate::held::Opened;
 pub use crate::held::Secrets;
+pub use crate::held::without;
+pub use crate::held::without_cut;
 use crate::script::engine;
 use crate::script::value::BoxFuture;
 use crate::script::value::Host;

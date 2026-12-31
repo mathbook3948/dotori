@@ -381,6 +381,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
                     name: String::from("todoist"),
                     hosts: vec![String::from("api.todoist.com")],
                     login,
+                    commands: false,
                     replaces: None,
                 },
                 at: 0,
@@ -651,6 +652,7 @@ fn openai_token() -> dotori_link::form::Form {
         name: String::from("openai"),
         hosts: vec![String::from("api.openai.com")],
         login: false,
+        commands: false,
         replaces: None,
     }
 }
@@ -885,6 +887,7 @@ fn an_earlier_unanswered_form_does_not_hide_the_working_row(cx: &mut TestAppCont
                 name: String::from("todoist"),
                 hosts: vec![String::from("api.todoist.com")],
                 login: false,
+                commands: false,
                 replaces: None,
             },
             at: 0,
@@ -3164,6 +3167,7 @@ fn a_message_puts_off_every_card_that_offers_later(cx: &mut TestAppContext) {
                 name: String::from("todoist"),
                 hosts: vec![String::from("api.todoist.com")],
                 login: false,
+                commands: false,
                 replaces: None,
             },
             at: 0,

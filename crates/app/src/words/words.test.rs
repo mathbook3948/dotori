@@ -128,6 +128,7 @@ fn every_function(words: &Words) -> Vec<(&'static str, String)> {
         ("chat.login_declined", (chat.login_declined)("example.com")),
         ("chat.form_title", (chat.form_title)("todoist", false)),
         ("chat.form_hosts", (chat.form_hosts)("api.todoist.com")),
+        ("chat.form_commands_at", (chat.form_commands_at)("10.0.0.8")),
         (
             "chat.form_replaces",
             (chat.form_replaces)("api.todoist.com"),

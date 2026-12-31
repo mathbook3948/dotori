@@ -35,6 +35,7 @@ use crate::connector_add::Refused;
 use crate::desktop::Hand;
 use crate::main_session::Linked;
 use crate::secrets;
+use crate::secrets::Terms;
 use crate::settings::Ask;
 use crate::settings::RelaySettings;
 use crate::vault::Vault;
@@ -89,11 +90,14 @@ impl Forms {
                  they may give, so they never type it in the chat. Call it only when the owner \
                  asked for it, or asked for something that needs it.\n\
                  - `secret`: a secret that routine checks and script connectors send with \
-                 `vault(name)`: an API token alone, or with `login` an id and password, which \
+                 `vault(name)`, and with `commands` one that run_shell gives commands too, such as \
+                 for a server, a database or a program on the PC. It is a token or password alone, \
+                 or with `login` an id and password, which \
                  anything that signs in to an account needs, such as a mailbox. The owner types \
                  it on the card and it goes to the vault: you never see it. Name it as the owner \
-                 knows the service, such as `todoist`, and give the hosts it may be sent to, each \
-                 one exact name such as `api.todoist.com` or `imap.gmail.com`. An id and password \
+                 knows the service, such as `todoist`, and give the hosts it is for, each \
+                 one exact name or IP address, also inside the owner's network, such as \
+                 `imap.gmail.com`; with `commands` it may have none. An id and password \
                  for one host are kept as a linked site, which the browser can log in to as well; \
                  for several, such as a mailbox's IMAP and SMTP hosts, under `name`. A \
                  secret of the same name is replaced, and the card shows the owner the hosts it \
@@ -110,8 +114,9 @@ impl Forms {
                 "properties": {
                     "what": { "enum": [SECRET, CONNECTOR] },
                     "name": { "type": "string", "maxLength": 40 },
-                    "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8, "description": "A secret's hosts." },
+                    "hosts": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "A secret's hosts." },
                     "login": { "type": "boolean", "description": "A secret that is an account's id and password, in place of a token." },
+                    "commands": { "type": "boolean", "description": "A secret for commands too." },
                     "address": { "type": "string", "description": "A connector's server." },
                     "token": { "type": "boolean", "description": "A connector that takes a token." }
                 },
@@ -189,6 +194,7 @@ impl Forms {
                     name: asked.name.clone(),
                     hosts: asked.hosts.clone(),
                     login: asked.login,
+                    commands: asked.commands,
                     replaces,
                 };
                 self.settle(id, form, move |values| {
@@ -378,6 +384,7 @@ pub(crate) struct SecretAsked {
     name: String,
     hosts: Vec<String>,
     login: bool,
+    commands: bool,
 }
 
 impl SecretAsked {
@@ -388,21 +395,31 @@ impl SecretAsked {
                 .and_then(Value::as_str)
                 .ok_or("`name` is required")?,
         )?;
-        let given: Vec<String> = input
-            .get("hosts")
-            .and_then(Value::as_array)
-            .ok_or("`hosts` is a list of hosts")?
-            .iter()
-            .map(|host| host.as_str().map(str::to_owned).ok_or("each host is text"))
-            .collect::<Result<_, _>>()?;
-        let hosts = secrets::hosts_of(&given)?;
-        let login = input.get("login").and_then(Value::as_bool) == Some(true);
-        Ok(Self { name, hosts, login })
+        let set = |key: &str| input.get(key).and_then(Value::as_bool) == Some(true);
+        let (login, commands) = (set("login"), set("commands"));
+        let given: Vec<String> = match input.get("hosts") {
+            Some(hosts) => hosts
+                .as_array()
+                .ok_or("`hosts` is a list of hosts")?
+                .as_slice(),
+            None => &[],
+        }
+        .iter()
+        .map(|host| host.as_str().map(str::to_owned).ok_or("each host is text"))
+        .collect::<Result<_, _>>()?;
+        let hosts = secrets::hosts_of(&given, commands)?;
+        Ok(Self {
+            name,
+            hosts,
+            login,
+            commands,
+        })
     }
 
     fn looked_up(&self, vault: &Vault) -> Result<(String, bool, Option<Vec<String>>), String> {
         let replaced = secrets::replaced(vault, &self.name)?;
         let by_name = !self.login
+            || self.commands
             || self.hosts.len() > 1
             || replaced
                 .as_ref()
@@ -427,13 +444,18 @@ impl SecretAsked {
                 .map(|value| value.expose().as_str())
                 .unwrap_or_default()
         };
+        let terms = Terms {
+            hosts: &self.hosts,
+            id: None,
+            commands: self.commands,
+        };
         if self.login && by_name {
             secrets::keep_pair(
                 vault,
                 &self.name,
-                &self.hosts,
                 value(form::ID),
                 value(form::PASSWORD),
+                terms,
             )
         } else if self.login {
             secrets::keep_login(
@@ -444,13 +466,32 @@ impl SecretAsked {
                 value(form::PASSWORD),
             )
         } else {
-            secrets::keep(vault, &self.name, value(form::VALUE), &self.hosts, None)
+            secrets::keep(vault, &self.name, value(form::VALUE), terms)
         }
     }
 
     fn kept(&self, by_name: bool) -> Kept {
         let (name, hosts) = (&self.name, self.hosts.join(", "));
-        if self.login && by_name {
+        if self.commands {
+            Kept {
+                happened: format!(
+                    "The owner gave {} for {name}, and the vault keeps {name} for commands{}.",
+                    if self.login {
+                        "an id and password"
+                    } else {
+                        "a secret"
+                    },
+                    if hosts.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" that connect to {hosts}")
+                    }
+                ),
+                then: Some(format!(
+                    "Name it in the `vault` of run_shell. list_vault shows {name}'s id."
+                )),
+            }
+        } else if self.login && by_name {
             Kept {
                 happened: format!(
                     "The owner gave an id and password for {name}, and the vault keeps them to \

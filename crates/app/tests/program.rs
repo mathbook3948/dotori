@@ -37,3 +37,30 @@ fn the_program_names_its_version() {
         format!("dotori {}\n", env!("CARGO_PKG_VERSION"))
     );
 }
+
+#[test]
+fn the_program_answers_what_asks_for_a_password_with_the_one_secret() {
+    let ask = |question: &str| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_dotori"))
+            .arg(question)
+            .env("PW", "pw-tulip")
+            .env("DOTORI_ASKPASS", "PW")
+            .env("DOTORI_ASKPASS_ID", "mina")
+            .env("DOTORI_ASKPASS_HOSTS", "10.0.0.8,git.example.com")
+            .output()
+            .expect("the program runs")
+    };
+    let said = |question: &str| {
+        String::from_utf8_lossy(&ask(question).stdout)
+            .trim_end()
+            .to_owned()
+    };
+    assert_eq!(said("mina@10.0.0.8's password: "), "pw-tulip");
+    assert_eq!(said("Username for 'https://git.example.com': "), "mina");
+    let elsewhere = ask("mina@10.0.0.9's password: ");
+    assert!(!elsewhere.status.success());
+    assert!(elsewhere.stdout.is_empty());
+    let trust = ask("Are you sure you want to continue connecting (yes/no/[fingerprint])? ");
+    assert!(!trust.status.success());
+    assert!(trust.stdout.is_empty());
+}

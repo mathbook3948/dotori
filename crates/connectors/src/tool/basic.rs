@@ -20,6 +20,7 @@ use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
 use dotori_document::Kind;
+use dotori_secret::Secret;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -31,6 +32,7 @@ use crate::tool::document::READ_DOCUMENT;
 
 /// The name of the tool that reads a text file.
 pub use paths::Files;
+pub use shell::asked_of_vault;
 pub use shell::outputs;
 
 use dotori_reach::Reach;
@@ -69,6 +71,22 @@ pub struct BasicTools {
     pub reach: Reach,
     /// The sandbox commands run in when it works on this PC, which hides the private folder.
     pub sandbox: Option<Arc<Sandbox>>,
+    /// Where a command gets what the owner gave for commands.
+    pub vault: Option<Arc<dyn Lends>>,
+}
+
+/// What the owner gave under a name for commands to use.
+#[derive(Clone, Debug)]
+pub struct Lent {
+    pub id: Option<String>,
+    pub value: Secret<String>,
+    pub hosts: Vec<String>,
+}
+
+/// Opens what the owner gave for commands.
+pub trait Lends: std::fmt::Debug + Send + Sync {
+    /// What is kept under `name`, or why no command gets it.
+    fn lend(&self, name: &str) -> Result<Lent, Told>;
 }
 
 /// The basic tools in front of `rest`, which gets every other call.
@@ -191,7 +209,8 @@ impl BasicTools {
                     "Run a shell command on one of the owner's PCs, named in `pc`, as the \
                      owner and get its exit code and output. It runs in {folder} unless `folder` says otherwise, gets no input, \
                      and is stopped with everything it started when its time runs out. Hand long \
-                     work to a sub-session instead."
+                     work to a sub-session instead. A command that needs a password, key or token \
+                     from the owner's vault names it in `vault` and never holds the value itself."
                 ),
                 json!({
                     "type": "object",
@@ -203,6 +222,11 @@ impl BasicTools {
                             "description": "What the command does, in one short sentence in the owner's language. The owner reads it when the command waits for their OK."
                         },
                         "folder": { "type": "string" },
+                        "vault": {
+                            "type": "object",
+                            "additionalProperties": { "type": "string" },
+                            "description": "Environment variables to set, each to the name of a secret list_vault marks `for commands`, such as {\"DB_PASSWORD\": \"shop db\"}; use them only to sign in where the secret belongs. When it holds one, ssh and git also get it on asking for the password of a host it is for, and `sudo -A` one without hosts. The output shows [secret] in place of a value."
+                        },
                         "seconds": { "type": "integer", "minimum": 1, "description": "How long it may run." }
                     },
                     "required": ["command", "purpose"],
@@ -233,7 +257,7 @@ impl BasicTools {
                     .await
                     .map_err(|error| error.to_string())?
             }
-            RUN_SHELL => Ok(self.shell(parse(&call.input)?).await?),
+            RUN_SHELL => self.shell(parse(&call.input)?).await,
             other => Err(Told::from(format!("{other} is not a basic tool"))),
         }
     }

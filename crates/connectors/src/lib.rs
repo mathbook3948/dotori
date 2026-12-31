@@ -8,6 +8,7 @@
 )]
 
 pub mod agent;
+pub mod askpass;
 pub mod attachment;
 pub mod backoff;
 pub mod channel;

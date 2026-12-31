@@ -133,6 +133,7 @@ use crate::screen_relay::BrowserScreen;
 use crate::screen_relay::ScreenRelay;
 use crate::script_connectors;
 use crate::script_connectors::ScriptConnectors;
+use crate::secrets::ForCommands;
 use crate::settings::ModelError;
 use crate::settings::Settings;
 use crate::settings::pages::Pages;
@@ -262,7 +263,7 @@ pub(crate) async fn serve(
         Err(error) => eprintln!("dotori: the language was not saved: {error}"),
     }
     let secrets = vault::secret_names(&settings, &vault);
-    let basic = basic(&home, &secrets);
+    let basic = basic(&home, &secrets, &vault);
     dotori_reach::install(basic.reach.clone());
     let ground = Ground::new(Reach::here(Some(home.private())), home.work());
     let pc_tools = Arc::new(PcTools::new(basic, ground.clone(), here.clone()));
@@ -1386,7 +1387,7 @@ pub(crate) fn keep_to_itself() {
     }
 }
 
-fn basic(home: &Home, secrets: &[String]) -> BasicTools {
+fn basic(home: &Home, secrets: &[String], vault: &Arc<Vault>) -> BasicTools {
     let reach = Reach::here(Some(home.private()));
     BasicTools {
         folder: home.work(),
@@ -1397,6 +1398,7 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
                 .hiding_secrets(reach.clone())
                 .closing(peers::port()),
         )),
+        vault: Some(Arc::new(ForCommands(Arc::clone(vault)))),
         reach,
     }
 }

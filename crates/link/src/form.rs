@@ -20,11 +20,14 @@ pub const SIGNED_IN: &str = "signed_in";
 pub enum Form {
     /// A secret kept under `name` and sent only to `hosts`: a token, or an id and password when
     /// `login` is set. `replaces` holds the hosts the value the vault already keeps under that
-    /// name goes to, when it keeps one, so the owner sees where the old one went.
+    /// name goes to, when it keeps one, so the owner sees where the old one went. With `commands`
+    /// the commands dotori runs may use it too, and it may name no host.
     Secret {
         name: String,
         hosts: Vec<String>,
         login: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        commands: bool,
         replaces: Option<Vec<String>>,
     },
     /// A connector named `name` whose server is at `address`. With `token` the owner types its
