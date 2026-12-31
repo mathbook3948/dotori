@@ -1487,8 +1487,10 @@ async fn a_retry_that_ends_after_the_settings_changed_leaves_the_new_servers_alo
 
 async fn starting_slowly(set: &mut RelaySet, configs: Vec<RelayConfig>) -> Vec<String> {
     tokio::time::pause();
-    let failed = set.connect(configs).await;
-    tokio::time::resume();
+    let (failed, ()) = tokio::join!(biased; set.connect(configs), async {
+        tokio::time::advance(CONNECT_WAIT).await;
+        tokio::time::resume();
+    });
     failed
 }
 

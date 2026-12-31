@@ -23,6 +23,15 @@ jobs:
           cache: false
           version: 2026.12.10
           install_args: rust cargo-nextest
+      - name: Build the relay tests
+        shell: bash
+        run: cargo nextest run -p dotori-mcp --lib --locked --no-run
       - name: Run the relay tests twenty times
+        timeout-minutes: 8
         shell: bash
         run: cargo nextest run -p dotori-mcp --lib --locked --stress-count 20 relay
+      - name: Lint
+        shell: bash
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy -p dotori-mcp --all-targets --locked -- -D warnings
