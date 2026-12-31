@@ -2,7 +2,7 @@ import { Linking, Text } from "react-native";
 import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
 import type { Piece } from "../link/link";
-import { piecesInOrder } from "./pieces";
+import { piecesInOrder } from "./pieceOrder";
 
 export function Pieces({ pieces }: { readonly pieces: readonly Piece[] }) {
   const styles = useSheet();

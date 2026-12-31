@@ -268,7 +268,9 @@ impl Devices {
     }
 
     pub(crate) fn remove(&mut self, key: &str) {
-        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(key));
+        let removed = PcStore::new(&self.home).edit_book(&mut |book| {
+            book.peers.iter().any(|peer| peer.public_key == key) && book.remove(key)
+        });
         if let Err(error) = removed {
             self.note = Some(Err(error));
         }

@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import type { Piece } from "../link/link";
 import { Pieces } from "../page/Pieces";
-import { stepsInOrder } from "./steps";
+import { stepsInOrder } from "./stepOrder";
 
 export function Steps({
   steps,

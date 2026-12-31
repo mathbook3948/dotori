@@ -89,8 +89,13 @@ fn a_linked_device_is_listed_and_can_be_unlinked() {
     assert!(items[0].browser);
     assert_eq!(items[0].link, DeviceLink::Away);
 
+    let own = PcStore::new(&home).identity().expect("an identity");
+    set(&pages, "remove", &dotori_link::hex(&own.public));
     let (items, _) = devices(&set(&pages, "remove", &key));
     assert_eq!(items, Vec::new());
+    let book = PcStore::new(&home).book().expect("the book");
+    assert!(book.removed.contains(&key));
+    assert_eq!(book.removed.len(), 1, "only a listed device is unlinked");
 }
 
 #[test]
