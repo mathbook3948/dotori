@@ -1019,9 +1019,14 @@ export const VAULT = JSON.stringify({ kind: "vault" });
 export function changeSecretLine(
   name: string,
   hosts: readonly string[],
+  id: string | null,
   value: string,
 ): string {
-  return JSON.stringify({ kind: "change_secret", name, hosts, value });
+  return JSON.stringify(
+    id === null
+      ? { kind: "change_secret", name, hosts, value }
+      : { kind: "change_secret", name, hosts, id, value },
+  );
 }
 
 export function forgetSecretLine(name: string): string {
@@ -1432,6 +1437,8 @@ function vaultItemOf(row: object): VaultItem | null {
           id,
           name,
           hosts,
+          username: wordOrNull(row, "username"),
+          takesId: field(row, "takes_id") === true,
           label: wordOf(row, "label"),
           detail: wordOf(row, "detail"),
         };
@@ -1940,8 +1947,8 @@ export function rustLink(
     vault() {
       return line.say(VAULT);
     },
-    changeSecret(name, hosts, value) {
-      return line.say(changeSecretLine(name, hosts, value));
+    changeSecret(name, hosts, id, value) {
+      return line.say(changeSecretLine(name, hosts, id, value));
     },
     forgetSecret(name) {
       return line.say(forgetSecretLine(name));

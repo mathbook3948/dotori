@@ -338,8 +338,14 @@ impl Keeping for Keeper {
         (self.read_icons)(&self.icons, &wanted);
     }
 
-    fn change_secret(&self, name: &str, hosts: &[String], value: &Secret<String>) -> VaultList {
-        vault::change_secret(self.pages.vault(), name, hosts, value)
+    fn change_secret(
+        &self,
+        name: &str,
+        hosts: &[String],
+        id: Option<&str>,
+        value: &Secret<String>,
+    ) -> VaultList {
+        vault::change_secret(self.pages.vault(), name, hosts, id, value)
     }
 
     fn forget_secret(&self, name: &str) -> VaultList {

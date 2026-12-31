@@ -79,9 +79,18 @@ impl SettingsView {
             return;
         };
         let hosts = Self::text_field("api.example.com", Some(named.hosts.join(", ")), cx);
+        let id = Self::text_field(words().settings.optional, named.id.clone(), cx);
         let value = masked_field(cx);
         let name = named.name.clone();
-        self.edit_vault(VaultEdit::Secret { name, hosts, value }, cx);
+        self.edit_vault(
+            VaultEdit::Secret {
+                name,
+                hosts,
+                id,
+                value,
+            },
+            cx,
+        );
     }
 
     pub(super) fn edit_site(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -123,8 +132,13 @@ impl SettingsView {
         };
         let read = |input: &Entity<TextInput>| input.read(cx).text().to_owned();
         let refused = match &form.edit {
-            VaultEdit::Secret { name, hosts, value } => {
-                let value = read(value);
+            VaultEdit::Secret {
+                name,
+                hosts,
+                id,
+                value,
+            } => {
+                let (id, value) = (read(id), read(value));
                 match secrets::hosts_of(&typed_hosts(&read(hosts))) {
                     Err(_) => Some((
                         Some(VaultBad::Hosts),
@@ -136,7 +150,7 @@ impl SettingsView {
                             SharedString::from(said.vault_value_again),
                         ))
                     }
-                    Ok(hosts) => secrets::change(&self.vault, name, &value, &hosts)
+                    Ok(hosts) => secrets::change(&self.vault, name, &value, &hosts, Some(&id))
                         .err()
                         .map(|error| (None, SharedString::from(vault_failed(true, &error)))),
                 }
@@ -193,7 +207,9 @@ impl SettingsView {
     ) -> Div {
         let said = &words().settings;
         let fields = match &form.edit {
-            VaultEdit::Secret { hosts, value, .. } => div()
+            VaultEdit::Secret {
+                hosts, id, value, ..
+            } => div()
                 .flex()
                 .flex_col()
                 .gap_4()
@@ -205,6 +221,15 @@ impl SettingsView {
                     [],
                     hosts,
                     form.bad == Some(VaultBad::Hosts),
+                ))
+                .child(field_ringed(
+                    theme,
+                    window,
+                    cx,
+                    words().chat.login_name,
+                    [],
+                    id,
+                    false,
                 ))
                 .child(form::row(
                     theme,
@@ -294,7 +319,7 @@ impl SettingsView {
     }
 
     /// The secrets and site accounts that every word of the vault's query finds, by a secret's
-    /// name or hosts and by a site's name, host or id.
+    /// name, hosts or id and by a site's name, host or id.
     pub(super) fn shown_vault(&self, cx: &App) -> (Vec<&Named>, Vec<&Site>) {
         let query = self.vault_search.read(cx).text().to_owned();
         let named: Vec<&Named> = self
@@ -303,6 +328,7 @@ impl SettingsView {
             .filter(|named| {
                 let texts: Vec<&str> = std::iter::once(named.name.as_str())
                     .chain(named.hosts.iter().map(String::as_str))
+                    .chain(named.id.as_deref())
                     .collect();
                 finds(&query, &texts)
             })
@@ -370,7 +396,11 @@ impl SettingsView {
                         &name,
                         named.hosts.join(", ").as_str(),
                     ),
-                    table::stacked(theme, said.token, said.token_sent),
+                    table::stacked(
+                        theme,
+                        named.id.as_deref().unwrap_or(said.token),
+                        said.token_sent,
+                    ),
                 ],
             )
             .removed_by(forget)
@@ -440,6 +470,7 @@ pub(super) enum VaultEdit {
     Secret {
         name: String,
         hosts: Entity<TextInput>,
+        id: Entity<TextInput>,
         value: Entity<TextInput>,
     },
     Site {

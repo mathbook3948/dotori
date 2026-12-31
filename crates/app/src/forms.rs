@@ -86,14 +86,16 @@ impl Forms {
             name: ToolName::own(ADD),
             description: String::from(
                 "Shows the owner a card in the chat window to add something to dotori that only \
-                 they may give. Call it only when the owner asked for it, or asked for something \
-                 that needs it.\n\
+                 they may give, so they never type it in the chat. Call it only when the owner \
+                 asked for it, or asked for something that needs it.\n\
                  - `secret`: a secret that routine checks and script connectors send with \
-                 `vault(name)`: an API token, or an id and password with `login`. The owner types \
+                 `vault(name)`: an API token alone, or with `login` an id and password, which \
+                 anything that signs in to an account needs, such as a mailbox. The owner types \
                  it on the card and it goes to the vault: you never see it. Name it as the owner \
                  knows the service, such as `todoist`, and give the hosts it may be sent to, each \
                  one exact name such as `api.todoist.com` or `imap.gmail.com`. An id and password \
-                 go to the one host of the site, and the browser can log in with them too. A \
+                 for one host are kept as a linked site, which the browser can log in to as well; \
+                 for several, such as a mailbox's IMAP and SMTP hosts, under `name`. A \
                  secret of the same name is replaced, and the card shows the owner the hosts it \
                  went to.\n\
                  - `connector`: an external MCP server, by its Streamable HTTP `address`, under a \
@@ -109,7 +111,7 @@ impl Forms {
                     "what": { "enum": [SECRET, CONNECTOR] },
                     "name": { "type": "string", "maxLength": 40 },
                     "hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 8, "description": "A secret's hosts." },
-                    "login": { "type": "boolean", "description": "A secret that is an id and password, in place of a token." },
+                    "login": { "type": "boolean", "description": "A secret that is an account's id and password, in place of a token." },
                     "address": { "type": "string", "description": "A connector's server." },
                     "token": { "type": "boolean", "description": "A connector that takes a token." }
                 },
@@ -178,11 +180,11 @@ impl Forms {
             Asked::Secret(mut asked) => {
                 let looked = Arc::clone(&vault);
                 let shown = asked.clone();
-                let (shown, replaces) =
+                let (name, by_name, replaces) =
                     tokio::task::spawn_blocking(move || shown.looked_up(&looked))
                         .await
                         .map_err(|error| error.to_string())??;
-                asked.name = shown;
+                asked.name = name;
                 let form = Form::Secret {
                     name: asked.name.clone(),
                     hosts: asked.hosts.clone(),
@@ -190,8 +192,8 @@ impl Forms {
                     replaces,
                 };
                 self.settle(id, form, move |values| {
-                    asked.keep(&vault, &values)?;
-                    Ok(asked.kept())
+                    asked.keep(&vault, &values, by_name)?;
+                    Ok(asked.kept(by_name))
                 })
                 .await
             }
@@ -395,27 +397,29 @@ impl SecretAsked {
             .collect::<Result<_, _>>()?;
         let hosts = secrets::hosts_of(&given)?;
         let login = input.get("login").and_then(Value::as_bool) == Some(true);
-        if login && hosts.len() != 1 {
-            return Err(String::from(
-                "an id and password go to one site, so give its one host",
-            ));
-        }
         Ok(Self { name, hosts, login })
     }
 
-    fn looked_up(&self, vault: &Vault) -> Result<(String, Option<Vec<String>>), String> {
-        if self.login {
+    fn looked_up(&self, vault: &Vault) -> Result<(String, bool, Option<Vec<String>>), String> {
+        let replaced = secrets::replaced(vault, &self.name)?;
+        let by_name = !self.login
+            || self.hosts.len() > 1
+            || replaced
+                .as_ref()
+                .is_some_and(|hosts| hosts.contains(&self.hosts[0]));
+        if !by_name {
             let origin = format!("https://{}", self.hosts[0]);
             let name = crate::accounts::label_of(vault, &origin)?;
-            return Ok((name.unwrap_or_else(|| self.name.clone()), None));
+            return Ok((name.unwrap_or_else(|| self.name.clone()), false, None));
         }
-        Ok((self.name.clone(), secrets::replaced(vault, &self.name)?))
+        Ok((self.name.clone(), true, replaced))
     }
 
     fn keep(
         &self,
         vault: &Arc<Vault>,
         typed: &BTreeMap<String, Secret<String>>,
+        by_name: bool,
     ) -> Result<(), String> {
         let value = |key: &str| {
             typed
@@ -423,7 +427,15 @@ impl SecretAsked {
                 .map(|value| value.expose().as_str())
                 .unwrap_or_default()
         };
-        if self.login {
+        if self.login && by_name {
+            secrets::keep_pair(
+                vault,
+                &self.name,
+                &self.hosts,
+                value(form::ID),
+                value(form::PASSWORD),
+            )
+        } else if self.login {
             secrets::keep_login(
                 vault,
                 &self.name,
@@ -432,19 +444,27 @@ impl SecretAsked {
                 value(form::PASSWORD),
             )
         } else {
-            secrets::keep(vault, &self.name, value(form::VALUE), &self.hosts)
+            secrets::keep(vault, &self.name, value(form::VALUE), &self.hosts, None)
         }
     }
 
-    fn kept(&self) -> Kept {
+    fn kept(&self, by_name: bool) -> Kept {
         let (name, hosts) = (&self.name, self.hosts.join(", "));
-        if self.login {
+        if self.login && by_name {
+            Kept {
+                happened: format!(
+                    "The owner gave an id and password for {name}, and the vault keeps them to \
+                     send the password only to {hosts}."
+                ),
+                then: Some(opens_as(name)),
+            }
+        } else if self.login {
             Kept {
                 happened: format!(
                     "The owner gave an id and password for {name} ({hosts}), and the vault \
                      keeps them as a linked site."
                 ),
-                then: Some(format!("A routine's check opens it as vault('{hosts}').")),
+                then: Some(opens_as(&hosts)),
             }
         } else {
             Kept {
@@ -456,6 +476,13 @@ impl SecretAsked {
             }
         }
     }
+}
+
+fn opens_as(name: &str) -> String {
+    format!(
+        "A routine's check or a script connector opens it as vault('{name}'), with the account's \
+         id in `.id`."
+    )
 }
 
 /// A connector card as the model asked for it. A server dotori offers in the settings signs in

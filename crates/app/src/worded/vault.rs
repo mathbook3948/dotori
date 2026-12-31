@@ -31,7 +31,9 @@ pub(crate) fn listed(vault: &Vault, note: Option<VaultNote>) -> VaultList {
         id: secret_id(&named.name),
         name: named.name,
         hosts: named.hosts,
-        label: String::from(said.token),
+        label: named.id.clone().unwrap_or_else(|| String::from(said.token)),
+        username: named.id,
+        takes_id: true,
         detail: String::from(said.token_sent),
     });
     let sites = sites.into_iter().map(|site| {
@@ -84,6 +86,7 @@ pub(crate) fn change_secret(
     vault: &Vault,
     name: &str,
     hosts: &[String],
+    id: Option<&str>,
     value: &Secret<String>,
 ) -> VaultList {
     let said = &words().settings;
@@ -111,7 +114,7 @@ pub(crate) fn change_secret(
                     text: String::from(said.vault_value_again),
                 })
             }
-            Ok(Some(_)) => secrets::change(vault, name, value.expose(), &hosts)
+            Ok(Some(_)) => secrets::change(vault, name, value.expose(), &hosts, id)
                 .err()
                 .map(|error| VaultNote {
                     item,

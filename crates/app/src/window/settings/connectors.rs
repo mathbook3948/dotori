@@ -188,7 +188,7 @@ impl SettingsView {
                             window,
                             cx,
                             said.connector_client_secret,
-                            [form::about(said.connector_client_secret_optional)],
+                            [form::about(said.optional)],
                             &fields.secret,
                             false,
                         ))

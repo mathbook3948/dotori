@@ -33,7 +33,14 @@ fn with_tools(secrets: &[&str], tools: &[&str]) -> Uses {
 fn leave_holds_for_the_check_and_names_it_was_given_for() {
     let folder = folder();
     let vault = Arc::new(Vault::without_keychain(&folder));
-    secrets::keep(&vault, "todoist", "tok-1", &names(&["api.todoist.com"])).expect("kept");
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &names(&["api.todoist.com"]),
+        None,
+    )
+    .expect("kept");
     let todoist = secrets_only(&["todoist"]);
     assert_eq!(granted(&vault, &Uses::default(), CHECK), Ok(true));
     assert_eq!(granted(&vault, &todoist, CHECK), Ok(false));
@@ -170,7 +177,14 @@ fn in_use_names_the_leave_a_routine_with_tools_alone_needs() {
 fn a_card_names_each_secret_with_its_hosts_and_refuses_one_the_vault_lacks() {
     let folder = folder();
     let vault = Arc::new(Vault::without_keychain(&folder));
-    secrets::keep(&vault, "todoist", "tok-1", &names(&["api.todoist.com"])).expect("kept");
+    secrets::keep(
+        &vault,
+        "todoist",
+        "tok-1",
+        &names(&["api.todoist.com"]),
+        None,
+    )
+    .expect("kept");
     secrets::keep_login(&vault, "shop", "www.shop.com", "me", "pw").expect("kept");
     assert_eq!(
         lent(&vault, &names(&["www.shop.com", "todoist"])),

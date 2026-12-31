@@ -985,6 +985,7 @@ async fn a_check_opens_the_vault_only_once_the_owner_allowed_it() {
         "quotes",
         "q-123456",
         &[String::from("example.com")],
+        None,
     )
     .expect("kept");
     let check = "async function check({ fetch, vault }) {\n  \

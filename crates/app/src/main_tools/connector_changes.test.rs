@@ -273,6 +273,7 @@ async fn add_edit_list_read_and_remove_script_connector_through_approval_cards()
         "mail_pw",
         "super-secret-value-123",
         &[String::from("api.mail.example")],
+        None,
     )
     .expect("secret kept");
 

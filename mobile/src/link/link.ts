@@ -387,6 +387,8 @@ export type VaultItem =
       readonly id: string;
       readonly name: string;
       readonly hosts: readonly string[];
+      readonly username: string | null;
+      readonly takesId: boolean;
       readonly label: string;
       readonly detail: string;
     }
@@ -781,6 +783,7 @@ export type Link = {
   readonly changeSecret: (
     name: string,
     hosts: readonly string[],
+    id: string | null,
     value: string,
   ) => boolean;
   readonly forgetSecret: (name: string) => boolean;

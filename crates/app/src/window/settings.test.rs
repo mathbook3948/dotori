@@ -5686,6 +5686,7 @@ fn every_trash_in_the_settings_asks_before_it_removes(cx: &mut TestAppContext) {
         "todoist",
         "a-made-up-value",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     PcStore::new(&home)
@@ -6059,6 +6060,7 @@ fn the_vault_is_searched_by_every_word_typed(cx: &mut TestAppContext) {
         "todoist",
         "tok-1",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     let kept = accounts::VaultAccounts {
@@ -6147,6 +6149,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
         "todoist",
         "tok-1",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     let kept = accounts::VaultAccounts {
@@ -6225,13 +6228,16 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     click(cx, "secret-todoist");
     view.update(cx, |view, cx| {
         if let Some(VaultForm {
-            edit: VaultEdit::Secret { hosts, value, .. },
+            edit: VaultEdit::Secret {
+                hosts, id, value, ..
+            },
             ..
         }) = view.vault_form.get()
         {
             hosts.update(cx, |input, cx| {
                 input.set_text("api.todoist.com, todoist.com", cx);
             });
+            id.update(cx, |input, cx| input.set_text("me@example.com", cx));
             value.update(cx, |input, cx| input.set_text("tok-2", cx));
         }
     });
@@ -6239,6 +6245,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     let opened = secrets::open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-2");
     assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
+    assert_eq!(opened.id.as_deref(), Some("me@example.com"));
     assert!(view.read_with(cx, |view, _| view.vault_form.get().is_none()));
 
     let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
@@ -6324,6 +6331,7 @@ fn hosts_that_are_not_bare_names_hold_the_secret_as_it_was(cx: &mut TestAppConte
         "todoist",
         "tok-1",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     let (view, cx) = opened(&home, cx);
@@ -6366,6 +6374,7 @@ fn a_kept_connector_and_a_vault_entry_fold_out_and_back_in(cx: &mut TestAppConte
         "todoist",
         "tok-1",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     let kept = RelaySettings {

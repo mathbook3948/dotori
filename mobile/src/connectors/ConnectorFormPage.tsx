@@ -94,9 +94,7 @@ export function ConnectorFormPage() {
               picksKind={preset === null}
               hasWhere
               tokenPlaceholder={
-                preset?.pcOnly === false
-                  ? words.connectorToken
-                  : words.connectorOptional
+                preset?.pcOnly === false ? words.connectorToken : words.optional
               }
               tokenPage={preset?.tokenPage ?? null}
               clientSecretPlaceholder={null}

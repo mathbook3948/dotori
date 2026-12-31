@@ -171,6 +171,18 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         "todoist",
         "tok-xyz",
         &[String::from("api.todoist.com")],
+        None,
+    )
+    .expect("kept");
+    secrets::keep_pair(
+        &accounts.vault,
+        "mail",
+        &[
+            String::from("imap.mail.example"),
+            String::from("smtp.mail.example"),
+        ],
+        "minji@mail.example",
+        "mail-pass",
     )
     .expect("kept");
 
@@ -196,8 +208,15 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         "{told}"
     );
     assert!(told.contains("- nid.naver.com (네이버): minji_k"), "{told}");
-    assert!(told.contains("- todoist: api.todoist.com"), "{told}");
-    for secret in ["hunter22", "other-pass", "sk-ant", "tok-xyz"] {
+    assert!(
+        told.contains("- todoist: api.todoist.com (no id)"),
+        "{told}"
+    );
+    assert!(
+        told.contains("- mail: imap.mail.example, smtp.mail.example (id minji@mail.example)"),
+        "{told}"
+    );
+    for secret in ["hunter22", "other-pass", "sk-ant", "tok-xyz", "mail-pass"] {
         assert!(!told.contains(secret), "{told}");
     }
     assert!(listed.iter().all(|site| is_account(&site.name)));

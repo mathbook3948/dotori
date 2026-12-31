@@ -94,3 +94,14 @@ test("editing a token requires re-entering the value when adding a new host and 
   await page.getByTestId("vault-rows").waitFor();
   expect(await page.getByTestId("vault-item-secret:bank").count()).toBe(0);
 }, 15_000);
+
+test("an account id is added to a kept token without entering the value again", async () => {
+  const page = await openVault();
+  await page.getByTestId("vault-item-secret:bank").click();
+  await page.getByTestId("vault-item-page").waitFor();
+
+  await page.getByTestId("vault-secret-id-input").fill("me@bank.example.com");
+  await page.getByTestId("vault-save").click();
+  await page.getByTestId("vault-rows").waitFor();
+  await page.getByText("me@bank.example.com", { exact: true }).waitFor();
+}, 15_000);

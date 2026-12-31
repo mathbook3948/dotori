@@ -172,6 +172,7 @@ async fn script_tool_requires_grant_and_dry_run_rejects_write_tools() {
         "sample",
         "super-secret-token-99",
         &[String::from("api.example.com")],
+        None,
     )
     .unwrap();
     let store = ScriptConnectors::of(&home);

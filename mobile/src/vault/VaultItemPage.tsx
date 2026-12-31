@@ -104,6 +104,8 @@ function VaultForm({
         id={item.id}
         name={item.name}
         initialHosts={item.hosts.join(", ")}
+        initialUsername={item.username ?? ""}
+        takesId={item.takesId}
         note={note}
         busy={busy}
         away={away}
@@ -129,6 +131,8 @@ function SecretForm({
   id,
   name,
   initialHosts,
+  initialUsername,
+  takesId,
   note,
   busy,
   away,
@@ -136,9 +140,12 @@ function SecretForm({
   readonly id: string;
   readonly name: string;
   readonly initialHosts: string;
+  readonly initialUsername: string;
+  readonly takesId: boolean;
 }) {
   const router = useRouter();
   const [hosts, setHosts] = useState(initialHosts);
+  const [username, setUsername] = useState(initialUsername);
   const [value, setValue] = useState("");
   const disabled = away || busy;
 
@@ -147,7 +154,14 @@ function SecretForm({
       return;
     }
     tick();
-    vault.changeSecret(id, name, typedHosts(hosts), value, () => router.back());
+    vault.changeSecret(
+      id,
+      name,
+      typedHosts(hosts),
+      takesId ? username : null,
+      value,
+      () => router.back(),
+    );
   }
 
   return (
@@ -162,6 +176,16 @@ function SecretForm({
           bad={note?.field === "hosts"}
           disabled={disabled}
         />
+        {takesId ? (
+          <LabeledInput
+            testID="vault-secret-id-input"
+            label={words.loginName}
+            value={username}
+            onChangeText={setUsername}
+            placeholder={words.optional}
+            disabled={disabled}
+          />
+        ) : null}
         <LabeledInput
           testID="vault-value-input"
           label={words.vaultToken}

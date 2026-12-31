@@ -18,6 +18,7 @@ import {
   type RoutineList,
   type SkillList,
   type TopicInfo,
+  type VaultItem,
   type VaultList,
   type VaultNote,
 } from "./link";
@@ -246,6 +247,14 @@ const REMEMBERED: ReadonlySet<LinkEvent["kind"]> = new Set<LinkEvent["kind"]>([
   "job",
   "jobNow",
 ]);
+
+function idOf(
+  item: VaultItem & { readonly kind: "secret" },
+  id: string | null,
+): Pick<typeof item, "username" | "label"> {
+  const username = id === null ? item.username : id.trim() || null;
+  return { username, label: username ?? "토큰" };
+}
 
 function backlogLine(
   { speaker, text }: SampleSaid,
@@ -1078,17 +1087,17 @@ export function fakeLink(
       }
       return listVault(vault);
     },
-    changeSecret(name, hosts, value) {
+    changeSecret(name, hosts, id, value) {
       const cleaned = hosts
         .map((host) => host.trim().toLowerCase())
         .filter((host) => host !== "");
-      const id = `secret:${name}`;
+      const key = `secret:${name}`;
       const found = vault.items.find(
         (item) => item.kind === "secret" && item.name === name,
       );
       if (cleaned.length === 0 || cleaned.some((host) => !host.includes("."))) {
         const note: VaultNote = {
-          item: id,
+          item: key,
           field: "hosts",
           text: "api.example.com처럼 호스트 이름만 쉼표로 구분해 적어 주세요",
         };
@@ -1101,7 +1110,7 @@ export function fakeLink(
           cleaned.some((host) => !existing.has(host))
         ) {
           const note: VaultNote = {
-            item: id,
+            item: key,
             field: "value",
             text: "새 주소를 추가하려면 값을 다시 입력해 주세요",
           };
@@ -1112,7 +1121,7 @@ export function fakeLink(
         ...vault,
         items: vault.items.map((item) =>
           item.kind === "secret" && item.name === name
-            ? { ...item, hosts: cleaned }
+            ? { ...item, hosts: cleaned, ...idOf(item, id) }
             : item,
         ),
       });

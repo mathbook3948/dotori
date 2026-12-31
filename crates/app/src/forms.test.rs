@@ -103,6 +103,7 @@ async fn a_token_the_owner_types_goes_to_the_vault_and_the_model_hears_only_its_
         vec![secrets::Named {
             name: String::from("todoist"),
             hosts: vec![String::from("api.todoist.com")],
+            id: None,
         }]
     );
 }
@@ -189,6 +190,64 @@ async fn a_login_for_a_linked_site_shows_the_name_the_owner_gave_it_and_adds_an_
     );
 }
 
+#[tokio::test]
+async fn an_id_and_password_for_a_mailbox_go_to_all_its_hosts_from_one_card() {
+    let folder = folder();
+    let (forms, app, vault) = forms(&folder);
+    let mut lines = app.published();
+    for (id, input, replaces) in [
+        (
+            1,
+            r#"{"what":"secret","name":"mail","hosts":["imap.mail.example","smtp.mail.example"],"login":true}"#,
+            None,
+        ),
+        (
+            2,
+            r#"{"what":"secret","name":"mail","hosts":["imap.mail.example"],"login":true}"#,
+            Some(2),
+        ),
+    ] {
+        let running = {
+            let forms = Arc::clone(&forms);
+            tokio::spawn(async move { forms.run(id, Asked::parse(input).expect("asked")).await })
+        };
+        let ToWindow::Form { form, .. } = shown(&mut lines).await else {
+            panic!("a form card is shown");
+        };
+        let Form::Secret {
+            login: true,
+            replaces: shown_replaces,
+            hosts,
+            ..
+        } = form
+        else {
+            panic!("the card asks for an id and password");
+        };
+        assert_eq!(shown_replaces.map(|hosts| hosts.len()), replaces);
+        forms.fill((
+            id,
+            typed(&[(form::ID, "me@mail.example"), (form::PASSWORD, "pw-7788")]),
+        ));
+        let said = running
+            .await
+            .expect("ran")
+            .expect("said")
+            .expect("answered");
+        assert!(said.contains("vault('mail')"), "{said}");
+        assert!(!said.contains("pw-7788"), "{said}");
+        assert_eq!(closed_of(shown(&mut lines).await), (id, Closed::Kept));
+        assert_eq!(
+            secrets::named(&vault).expect("listed"),
+            vec![secrets::Named {
+                name: String::from("mail"),
+                hosts,
+                id: Some(String::from("me@mail.example")),
+            }]
+        );
+    }
+    assert!(crate::accounts::sites(&vault).expect("sites").is_empty());
+}
+
 #[test]
 fn a_card_the_model_asked_for_wrongly_is_refused() {
     for input in [
@@ -197,7 +256,6 @@ fn a_card_the_model_asked_for_wrongly_is_refused() {
         r#"{"what":"connector","name":"x","address":"a.com/mcp"}"#,
         r#"{"what":"connector","name":"x","address":"http://a.com/mcp","token":true}"#,
         r#"{"what":"secret","name":"x","hosts":["https://a.com"]}"#,
-        r#"{"what":"secret","name":"x","hosts":["a.com","b.com"],"login":true}"#,
         r#"{"what":"secret","name":"a:b","hosts":["a.com"]}"#,
     ] {
         assert!(Asked::parse(input).is_err(), "{input} is refused");

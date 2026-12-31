@@ -116,7 +116,13 @@ pub trait Keeping: Send + Sync + 'static {
     /// Blocks while it asks.
     fn read_vault_icons(&self);
     /// Changes a named secret in the vault, then the page, saying why when that did not take.
-    fn change_secret(&self, name: &str, hosts: &[String], value: &Secret<String>) -> VaultList;
+    fn change_secret(
+        &self,
+        name: &str,
+        hosts: &[String],
+        id: Option<&str>,
+        value: &Secret<String>,
+    ) -> VaultList;
     /// Removes a named secret from the vault, then the page, saying why when that did not take.
     fn forget_secret(&self, name: &str) -> VaultList;
     /// Changes a linked site account in the vault, then the page, saying why when that did not
@@ -192,6 +198,7 @@ pub(super) enum Asked {
     ChangeSecret {
         name: String,
         hosts: Vec<String>,
+        id: Option<String>,
         value: Secret<String>,
     },
     ForgetSecret {
@@ -546,8 +553,13 @@ pub(super) async fn answer(
         Asked::Vault => ToWindow::VaultListed {
             list: keeping.vault(),
         },
-        Asked::ChangeSecret { name, hosts, value } => ToWindow::VaultListed {
-            list: keeping.change_secret(&name, &hosts, &value),
+        Asked::ChangeSecret {
+            name,
+            hosts,
+            id,
+            value,
+        } => ToWindow::VaultListed {
+            list: keeping.change_secret(&name, &hosts, id.as_deref(), &value),
         },
         Asked::ForgetSecret { name } => ToWindow::VaultListed {
             list: keeping.forget_secret(&name),

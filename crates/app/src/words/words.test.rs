@@ -475,7 +475,7 @@ fn an_optional_field_says_it_is_optional_instead_of_suggesting_what_to_put() {
         let words = of(language);
         let optional: Vec<(String, String)> = fixed_strings(words)
             .into_iter()
-            .filter(|(name, _)| name.ends_with("_optional"))
+            .filter(|(name, _)| name == "optional" || name.ends_with("_optional"))
             .collect();
         assert!(
             optional.len() >= 2,

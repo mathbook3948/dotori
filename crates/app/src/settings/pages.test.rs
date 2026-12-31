@@ -224,6 +224,7 @@ fn the_about_part_says_the_version_and_the_vault_part_only_names() {
         "bank",
         "hunter2",
         &[String::from("bank.example")],
+        None,
     )
     .expect("kept");
 
@@ -251,6 +252,7 @@ fn the_vault_part_names_the_site_accounts_kept_beside_the_secrets() {
         "books",
         "hunter2",
         &[String::from("api.books.example")],
+        None,
     )
     .expect("a secret");
     secrets::keep_login(
