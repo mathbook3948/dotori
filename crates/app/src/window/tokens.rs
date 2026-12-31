@@ -32,6 +32,12 @@ pub(crate) const GREET_TEXT: f32 = 380.;
 pub(crate) const SIDEBAR: f32 = 220.;
 /// `size.drawer`: the width of the chat window's drawer.
 pub(crate) const DRAWER: f32 = 260.;
+pub(crate) const KEPT: f32 = 960.;
+pub(crate) const SEARCH: f32 = 180.;
+pub(crate) const MARK_SIDE: f32 = 32.;
+pub(crate) const ROW_BUTTON: f32 = 30.;
+pub(crate) const SWITCH_WIDTH: f32 = 40.;
+pub(crate) const SWITCH_HEIGHT: f32 = 22.;
 /// `size.settings`: the widest the settings grow, their list of sections and their pane as one
 /// group centered in the window.
 pub(crate) const SETTINGS: f32 = 1200.;

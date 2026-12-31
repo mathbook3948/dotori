@@ -48,6 +48,7 @@ pub(crate) fn listed(routines: &Routines, failed_change: Option<String>) -> Rout
     let zone = routines.zone();
     let now = Timestamp::now();
     RoutineList {
+        about: (strings.caption)(),
         routines: shown
             .routines
             .iter()

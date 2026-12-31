@@ -55,12 +55,12 @@ use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
 use crate::window::tokens::ICON_BUTTON_ICON;
 use crate::window::tokens::ICON_BUTTON_SIDE;
+use crate::window::tokens::KEPT;
 use crate::window::wheel::Wheel;
 use crate::window::wheel::scroller;
 use crate::words::words;
 use gpui::px;
 
-const CARD_WIDTH: f32 = 960.;
 const CARD_MARGIN: f32 = 32.;
 
 /// A page of what dotori keeps.
@@ -497,7 +497,7 @@ impl Render for KeptView {
             .occlude()
             .flex()
             .w_full()
-            .max_w(px(CARD_WIDTH))
+            .max_w(px(KEPT))
             .m(px(CARD_MARGIN))
             .rounded_xl()
             .card(&theme)

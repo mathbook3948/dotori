@@ -36,12 +36,11 @@ use crate::window::skeleton::Awaited;
 use crate::window::skeleton::Skeleton;
 use crate::window::skeleton::breathing;
 use crate::window::theme::Theme;
+use crate::window::tokens::MARK_SIDE;
+use crate::window::tokens::ROW_BUTTON;
 use crate::words::removals::Removal;
 use gpui::px;
 
-const MARK: f32 = 32.;
-/// The side of a row's remove button.
-pub(crate) const BUTTON: f32 = 30.;
 const BUTTON_ICON: f32 = 16.;
 const UNDER_SKELETON: f32 = 64.;
 
@@ -310,7 +309,7 @@ fn line_up(
             [remove, fold]
                 .into_iter()
                 .flatten()
-                .map(|end| div().flex_none().w(px(BUTTON)).child(end)),
+                .map(|end| div().flex_none().w(px(ROW_BUTTON)).child(end)),
         )
 }
 
@@ -430,18 +429,21 @@ pub(crate) fn mark_tile(theme: &Theme, mark: &Mark) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(MARK))
+        .size(px(MARK_SIDE))
         .rounded_lg()
         .bg(theme.bubble);
     match mark {
-        Mark::Picture(path) => tile.child(img(path.clone()).size(px(MARK * 0.56))),
-        Mark::Icon(icon) => {
-            tile.child(svg().path(*icon).size(px(MARK / 2.)).text_color(theme.text))
-        }
+        Mark::Picture(path) => tile.child(img(path.clone()).size(px(MARK_SIDE * 0.56))),
+        Mark::Icon(icon) => tile.child(
+            svg()
+                .path(*icon)
+                .size(px(MARK_SIDE / 2.))
+                .text_color(theme.text),
+        ),
         Mark::Add => tile.child(
             svg()
                 .path(PLUS_ICON)
-                .size(px(MARK * 0.44))
+                .size(px(MARK_SIDE * 0.44))
                 .text_color(theme.muted),
         ),
         Mark::Letter(letter) => tile.child(
@@ -476,7 +478,7 @@ pub(crate) fn remove<V: Asks>(
             .flex()
             .items_center()
             .justify_center()
-            .size(px(BUTTON))
+            .size(px(ROW_BUTTON))
             .rounded_md()
             .cursor_pointer()
             .hover(|button| button.bg(theme.danger_soft))

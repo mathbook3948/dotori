@@ -149,7 +149,19 @@ export async function dragRow(
   }
 }
 
+async function animated(locator: Locator) {
+  await locator.evaluate(async (drawn) => {
+    for (let at: Element | null = drawn; at !== null; at = at.parentElement) {
+      const ending = at
+        .getAnimations()
+        .filter((each) => each.effect?.getTiming().iterations !== Infinity);
+      await Promise.allSettled(ending.map((each) => each.finished));
+    }
+  });
+}
+
 export async function settledBox(locator: Locator) {
+  await animated(locator);
   let last = await locator.boundingBox();
   for (let tries = 0; tries < 40; tries += 1) {
     await locator.page().waitForTimeout(50);

@@ -16,6 +16,7 @@ import {
   typography,
   type Scheme,
 } from "../theme";
+import { paneParts } from "../page/paneParts";
 import { deskParts } from "./deskParts";
 
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
@@ -1535,6 +1536,7 @@ function sheet(scheme: Scheme) {
       textAlign: "right",
     },
     ...deskParts(scheme),
+    ...paneParts(scheme),
     topicPlace: {},
     topicHead: {
       flexDirection: "row",

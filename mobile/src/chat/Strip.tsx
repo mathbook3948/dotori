@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { View } from "react-native";
 import { FIND } from "../find/where";
 import { Icon } from "../page/Icon";
@@ -21,7 +21,11 @@ export function Strip({
   readonly onOpenMenu: () => void;
 }) {
   const router = useRouter();
+  const front = useIsFocused();
   const palette = palettes[scheme];
+  if (!front) {
+    return null;
+  }
   return (
     <View style={styles.menuSpot}>
       <Press

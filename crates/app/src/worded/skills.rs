@@ -5,6 +5,7 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use dotori_core::clock::now_ms;
 use dotori_link::window::Hinted;
 use dotori_link::window::SiteIcon;
 use dotori_link::window::SkillFile;
@@ -12,13 +13,19 @@ use dotori_link::window::SkillList;
 use dotori_link::window::SkillPage;
 use dotori_link::window::SkillRow;
 use dotori_mcp::skills;
+use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Listing;
 use dotori_mcp::skills::Refusal;
+use dotori_mcp::skills::Skill;
+use dotori_mcp::skills::Trouble;
 
 use crate::accounts;
 use crate::site_icons;
 use crate::site_icons::Kept;
 use crate::site_icons::Source;
+use crate::skill_secrets;
+use crate::skills::Skills;
+use crate::vault::Vault;
 use crate::words::words;
 
 /// The skills page worded for a window on another device, with why the owner's last change did
@@ -27,6 +34,7 @@ pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
     let said = &words().skills;
     let listing = skills::list(folder);
     SkillList {
+        about: (said.about)(),
         skills: listing
             .skills
             .iter()
@@ -118,6 +126,60 @@ pub(crate) fn shown(folder: &Path, name: &str) -> Option<SkillPage> {
         site: skill.origin.as_deref().map(accounts::host),
         confirmed: true,
         body: skill.body,
+    })
+}
+
+/// Gives the skill `name`, whose files are `files`, the instructions `body`, if the store still
+/// keeps the one `base` is the fingerprint of.
+pub(crate) fn edited(
+    store: &Skills,
+    vault: &Vault,
+    name: &str,
+    base: &str,
+    description: &str,
+    mut files: Vec<Entry>,
+    body: &str,
+) -> Result<Skill, Refusal> {
+    let format = |why: String| Refusal::new(Trouble::Format, why);
+    let main = files
+        .iter_mut()
+        .find(|entry| entry.path == skills::MAIN)
+        .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
+    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
+    let skill = skills::parse(name, files)?;
+    skill_secrets::check(vault, &skill.files)?;
+    store.keep(&skill, Some(base), now_ms())?;
+    Ok(skill)
+}
+
+/// Gives the skill `name` the instructions `body`, as a window on another device asks, or says
+/// why that did not take.
+pub(crate) fn change(
+    store: &Skills,
+    vault: &Vault,
+    name: &str,
+    base: &str,
+    body: &str,
+) -> Result<(), String> {
+    let said = |trouble| (words().skills.save_failed)(trouble).to_owned();
+    let skill = skills::list(store.folder())
+        .skills
+        .into_iter()
+        .find(|skill| skill.name == name)
+        .ok_or_else(|| said(Trouble::Changed))?;
+    edited(
+        store,
+        vault,
+        name,
+        base,
+        &skill.description,
+        skill.files,
+        body,
+    )
+    .map(|_| ())
+    .map_err(|refusal| {
+        eprintln!("dotori: a skill was not saved: {refusal}");
+        said(refusal.trouble)
     })
 }
 

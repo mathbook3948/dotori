@@ -23,6 +23,7 @@ function listing() {
 }
 
 const LIST: RoutineList = {
+  about: "",
   routines: [
     {
       id: "a",

@@ -401,10 +401,16 @@ export function connectionStore(
       skills: () => current?.skills() ?? false,
       skill: (name) => current?.skill(name) ?? false,
       removeSkill: (name, base) => current?.removeSkill(name, base) ?? false,
+      changeSkill: (name, base, body) =>
+        current?.changeSkill(name, base, body) ?? false,
       memory: (query) => current?.memory(query) ?? false,
       fact: (id) => current?.fact(id) ?? false,
       forgetFact: (id) => current?.forgetFact(id) ?? false,
       splitFact: (id) => current?.splitFact(id) ?? false,
+      splitAlias: (id) => current?.splitAlias(id) ?? false,
+      splitGroupName: (id) => current?.splitGroupName(id) ?? false,
+      leaveGroup: (entity, group) =>
+        current?.leaveGroup(entity, group) ?? false,
       settings: (part) => current?.settings(part) ?? false,
       setSetting: (part, row, value, was) =>
         current?.setSetting(part, row, value, was) ?? false,

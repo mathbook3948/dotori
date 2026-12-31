@@ -218,6 +218,7 @@ export type PastRun = {
 };
 
 export type RoutineList = {
+  readonly about: string;
   readonly routines: readonly RoutineRow[];
   readonly broken: readonly Hinted[];
   readonly empty: Hinted;
@@ -239,6 +240,7 @@ export type SiteIcon = {
 };
 
 export type SkillList = {
+  readonly about: string;
   readonly skills: readonly SkillRow[];
   readonly broken: readonly Hinted[];
   readonly empty: Hinted;
@@ -269,11 +271,22 @@ export type FactRow = {
   readonly subject: string;
 };
 
+export type HeadingName = { readonly id: string; readonly name: string };
+
+export type HeadingGroup = {
+  readonly id: string;
+  readonly name: string;
+  readonly names: readonly HeadingName[];
+};
+
 export type MemorySection = {
   readonly id: string;
   readonly kind: string;
   readonly name: string;
   readonly caption: string;
+  readonly names: readonly HeadingName[];
+  readonly groups: readonly HeadingGroup[];
+  readonly members: readonly HeadingName[];
   readonly facts: readonly FactRow[];
 };
 
@@ -677,6 +690,8 @@ export type LinkEvent =
       readonly kind: "skill";
       readonly name: string;
       readonly skill: SkillPage | null;
+      readonly changed: boolean;
+      readonly refused: string | null;
     }
   | { readonly kind: "memory"; readonly list: MemoryList }
   | {
@@ -767,10 +782,14 @@ export type Link = {
   readonly skills: () => boolean;
   readonly skill: (name: string) => boolean;
   readonly removeSkill: (name: string, base: string) => boolean;
+  readonly changeSkill: (name: string, base: string, body: string) => boolean;
   readonly memory: (query: string) => boolean;
   readonly fact: (id: string) => boolean;
   readonly forgetFact: (id: string) => boolean;
   readonly splitFact: (id: string) => boolean;
+  readonly splitAlias: (id: string) => boolean;
+  readonly splitGroupName: (id: string) => boolean;
+  readonly leaveGroup: (entity: string, group: string) => boolean;
   readonly usage: (span: UsageSpan) => boolean;
   readonly settings: (part: SettingsPart) => boolean;
   readonly setSetting: (

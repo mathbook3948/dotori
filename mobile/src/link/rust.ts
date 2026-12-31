@@ -49,6 +49,7 @@ import {
   FactPage,
   FactRow,
   Figure,
+  HeadingName,
   MemoryList,
   MemoryPart,
   type SettingsOption,
@@ -712,8 +713,14 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
   }
   if (field(said, "kind") === "skill_shown") {
     const name = field(said, "name");
-    return typeof name === "string"
-      ? { kind: "skill", name, skill: skillPageOf(field(said, "skill"), read) }
+    return typeof said === "object" && said !== null && typeof name === "string"
+      ? {
+          kind: "skill",
+          name,
+          skill: skillPageOf(field(said, "skill"), read),
+          changed: field(said, "changed") === true,
+          refused: wordOrNull(said, "refused"),
+        }
       : null;
   }
   if (field(said, "kind") === "memory_listed") {
@@ -985,6 +992,14 @@ export function removeSkillLine(name: string, base: string): string {
   return JSON.stringify({ kind: "remove_skill", name, base });
 }
 
+export function changeSkillLine(
+  name: string,
+  base: string,
+  body: string,
+): string {
+  return JSON.stringify({ kind: "change_skill", name, base, body });
+}
+
 export function memoryLine(query: string): string {
   return JSON.stringify({ kind: "memory", query });
 }
@@ -1206,6 +1221,18 @@ export function splitFactLine(id: string): string {
   return JSON.stringify({ kind: "split_fact", id });
 }
 
+export function splitAliasLine(id: string): string {
+  return JSON.stringify({ kind: "split_alias", id });
+}
+
+export function splitGroupNameLine(id: string): string {
+  return JSON.stringify({ kind: "split_group_name", id });
+}
+
+export function leaveGroupLine(entity: string, group: string): string {
+  return JSON.stringify({ kind: "leave_group", entity, group });
+}
+
 function undoOf(said: unknown): Undo | null {
   if (typeof said !== "object" || said === null) {
     return null;
@@ -1316,6 +1343,7 @@ function runOf(said: unknown, read: Read): PastRun {
 function routineListOf(said: unknown): RoutineList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
+    about: wordOf(list, "about"),
     routines: listed(list, "routines").flatMap((row) => {
       const id = wordOrNull(row, "id");
       return id === null
@@ -1376,6 +1404,7 @@ function siteIconsOf(said: object): readonly SiteIcon[] {
 function skillListOf(said: unknown): SkillList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
+    about: wordOf(list, "about"),
     skills: listed(list, "skills").flatMap((row) => {
       const name = wordOrNull(row, "name");
       return name === null
@@ -1702,9 +1731,23 @@ function memoryPartOf(part: object): MemoryPart {
       kind: wordOf(section, "kind"),
       name: wordOf(section, "name"),
       caption: wordOf(section, "caption"),
+      names: headingNamesOf(section, "names"),
+      groups: listed(section, "groups").map((group) => ({
+        id: wordOf(group, "name"),
+        name: wordOf(group, "name"),
+        names: headingNamesOf(group, "names"),
+      })),
+      members: headingNamesOf(section, "members"),
       facts: factRowsOf(section),
     })),
   };
+}
+
+function headingNamesOf(said: object, key: string): HeadingName[] {
+  return listed(said, key).map((name) => ({
+    id: wordOf(name, "id"),
+    name: wordOf(name, "name"),
+  }));
 }
 
 function memoryListOf(said: unknown): MemoryList {
@@ -1923,6 +1966,9 @@ export function rustLink(
     removeSkill(name, base) {
       return line.say(removeSkillLine(name, base));
     },
+    changeSkill(name, base, body) {
+      return line.say(changeSkillLine(name, base, body));
+    },
     memory(query) {
       return line.say(memoryLine(query));
     },
@@ -1934,6 +1980,15 @@ export function rustLink(
     },
     splitFact(id) {
       return line.say(splitFactLine(id));
+    },
+    splitAlias(id) {
+      return line.say(splitAliasLine(id));
+    },
+    splitGroupName(id) {
+      return line.say(splitGroupNameLine(id));
+    },
+    leaveGroup(entity, group) {
+      return line.say(leaveGroupLine(entity, group));
     },
     usage(span) {
       return line.say(usageLine(span));
