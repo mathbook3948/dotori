@@ -97,6 +97,10 @@ impl Place {
                 hidden_env: Vec::new(),
                 reach: Reach::new(None, &Bases::default()),
                 sandbox: None,
+                documents: Documents {
+                    cache: self.cache(),
+                    parser: dotori(),
+                },
             },
             rest: Arc::new(Nothing),
         }
@@ -348,6 +352,28 @@ async fn files_that_are_not_documents_are_named_and_not_parsed() {
         );
     }
     assert!(!place.cache().exists());
+}
+
+#[tokio::test]
+async fn every_kind_of_document_is_read_by_the_basic_tools_whatever_pc_the_call_names() {
+    let place = Place::new();
+    for name in [
+        "three.pdf",
+        "pages.docx",
+        "pages.doc",
+        "hello.hwp",
+        "sample.hwpx",
+    ] {
+        place.with(name, &fixture(name));
+        let read = call(
+            &place.basic(),
+            "read_document",
+            json!({ "pc": "desk", "path": name, "limit": 5 }),
+        )
+        .await
+        .expect(name);
+        assert!(read.contains("--- 1쪽 ---"), "{name}: {read}");
+    }
 }
 
 #[tokio::test]

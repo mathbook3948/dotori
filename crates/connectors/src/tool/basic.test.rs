@@ -28,6 +28,7 @@ fn tools() -> (WithBasic, PathBuf) {
     let folder = dotori_testing::place("basic");
     let tools = WithBasic {
         basic: BasicTools {
+            documents: Documents::default(),
             folder: folder.join("work"),
             limit: Duration::from_secs(5),
             hidden_env: vec![String::from("DOTORI_TEST_SECRET")],

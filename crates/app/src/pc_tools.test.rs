@@ -9,6 +9,11 @@ use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::peer::now;
+use dotori_connectors::tool::basic::READ_FILE;
+use dotori_connectors::tool::basic::RUN_SHELL;
+use dotori_connectors::tool::basic::WRITE_FILE;
+use dotori_connectors::tool::document::Documents;
+use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::tool::ToolName;
 use dotori_link::Code;
 use dotori_link::Identity;
@@ -66,6 +71,7 @@ fn tools_of(name: &str) -> (PcTools, PathBuf) {
     std::fs::create_dir_all(&folder).expect("made");
     let folder = folder.canonicalize().expect("real");
     let basic = BasicTools {
+        documents: Documents::default(),
         folder: folder.clone(),
         limit: Duration::from_secs(20),
         hidden_env: Vec::new(),
@@ -273,6 +279,32 @@ async fn an_error_there_comes_back_with_how_to_go_on() {
         error
             .next
             .is_some_and(|next| next.contains("read_document"))
+    );
+}
+
+#[tokio::test]
+async fn a_document_is_looked_for_on_the_pc_the_call_names_and_nowhere_without_one() {
+    let (office, home) = office_and_home("document", false).await;
+    std::fs::write(office.folder.join("notes.docx"), b"plain words").expect("written");
+    let read = |input: Value| {
+        let main = home.main();
+        async move {
+            main.run(call(READ_DOCUMENT, input))
+                .await
+                .expect_err("not read")
+        }
+    };
+
+    let there = read(json!({ "pc": "document-office", "path": "notes.docx" })).await;
+    let here = read(json!({ "pc": "document-home", "path": "notes.docx" })).await;
+    let unsaid = read(json!({ "path": "notes.docx" })).await;
+
+    assert!(there.detail.contains("is not a"), "{there}");
+    assert!(!here.detail.contains("is not a"), "{here}");
+    assert!(
+        unsaid
+            .next
+            .is_some_and(|next| next.contains("document-office")),
     );
 }
 

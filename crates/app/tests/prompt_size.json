@@ -1,5 +1,5 @@
 {
-  "(system prompt)": 9265,
+  "(system prompt)": 9274,
   "add_fact": 1330,
   "answer_card": 724,
   "ask_owner_in_browser": 736,
@@ -17,7 +17,7 @@
   "list_rooms": 284,
   "list_routines": 239,
   "list_topics": 505,
-  "read_document": 1515,
+  "read_document": 1738,
   "read_file": 723,
   "read_memory": 669,
   "read_page": 947,

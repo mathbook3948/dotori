@@ -120,9 +120,13 @@ impl Window {
     }
 
     pub async fn say(&mut self, text: &str) {
+        self.say_with(text, Vec::new()).await;
+    }
+
+    pub async fn say_with(&mut self, text: &str, files: Vec<String>) {
         self.send(&FromWindow::Say {
             quote: None,
-            files: Vec::new(),
+            files,
             carried: Vec::new(),
             text: text.to_owned(),
             id: None,

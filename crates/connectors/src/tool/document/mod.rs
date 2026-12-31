@@ -33,7 +33,7 @@ const LINE: usize = 4000;
 const SHOWN: usize = 256 * 1024;
 
 /// Where read documents are kept and how their parser runs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Documents {
     /// The document cache's SQLite file.
     pub cache: PathBuf,
@@ -43,7 +43,7 @@ pub struct Documents {
 /// The parser process: a program that serves [`dotori_document::serve`] on its input and
 /// output, how long one read may run it, the most memory it may take, in bytes, and the sandbox
 /// it runs in where this PC has one.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Parser {
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -116,12 +116,13 @@ struct Start {
 
 impl ReadDocument {
     /// What the model is told about the tool. A relative path starts in `files`' folder, named
-    /// as `folder`.
+    /// as `folder`, and `on` says where the documents are, when the call chooses that.
     #[must_use]
-    pub fn description(folder: &str) -> String {
+    pub fn description(folder: &str, on: &str) -> String {
         format!(
-            "Read a PDF, Word (DOCX or DOC), or Hangul (HWP or HWPX) document as Markdown, such as \
-             a file fetch_url saved or one the owner sent. Lines are counted from the first line \
+            "Read a PDF, Word (DOCX or DOC), or Hangul (HWP or HWPX) document{on} as Markdown, tables \
+             included, such as a file fetch_url saved or one the owner sent. Reading one needs no \
+             other program. Lines are counted from the first line \
              of `page`, and a `--- N쪽 ---` line marks where each page starts. With `find`, it \
              returns the lines that match instead, as `N쪽 L줄: text`, so you can read around one \
              with `page` N and `offset` L. The text of a scanned page is \

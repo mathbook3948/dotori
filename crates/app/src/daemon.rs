@@ -60,6 +60,7 @@ use crate::confirm::Waits;
 use crate::connector_states;
 use crate::delegated::Delegated;
 use crate::desktop::Desktops;
+use crate::document;
 use crate::door;
 use crate::door::Name;
 use crate::extraction;
@@ -262,7 +263,7 @@ pub(crate) async fn serve(
         Err(error) => eprintln!("dotori: the language was not saved: {error}"),
     }
     let secrets = vault::secret_names(&settings, &vault);
-    let basic = basic(&home, &secrets);
+    let basic = basic(&home, &secrets)?;
     dotori_reach::install(basic.reach.clone());
     let ground = Ground::new(Reach::here(Some(home.private())), home.work());
     let pc_tools = Arc::new(PcTools::new(basic, ground.clone(), here.clone()));
@@ -1386,9 +1387,10 @@ pub(crate) fn keep_to_itself() {
     }
 }
 
-fn basic(home: &Home, secrets: &[String]) -> BasicTools {
+fn basic(home: &Home, secrets: &[String]) -> Result<BasicTools, String> {
     let reach = Reach::here(Some(home.private()));
-    BasicTools {
+    Ok(BasicTools {
+        documents: document::documents(home)?,
         folder: home.work(),
         limit: SHELL_LIMIT,
         hidden_env: secrets.to_vec(),
@@ -1398,7 +1400,7 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
                 .closing(peers::port()),
         )),
         reach,
-    }
+    })
 }
 
 fn runs_job(records: Arc<dyn RecordStore>) -> RunsJob {

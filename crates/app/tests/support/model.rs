@@ -106,6 +106,9 @@ pub const HANDED_BACK: &str = "정리했어요. 목요일 오후에만 비가 �
 /// What the fake model says before the jobs it listed when the owner asks how far one got.
 pub const HOW_FAR: &str = "맡긴 일이에요. ";
 
+/// What the fake model says before what it read in the document the owner sent.
+pub const READ: &str = "문서 내용이에요. ";
+
 /// The file the fake model sends the owner when asked for something as a file, written fresh
 /// each time it is named.
 pub fn report() -> std::path::PathBuf {
@@ -367,6 +370,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     to_owner(RECALLED)
                 }
                 Some("search_memory") => to_owner(LISTED),
+                Some("read_document") => to_owner(&format!("{READ}{result}")),
                 Some("list_jobs") => to_owner(&format!("{HOW_FAR}{result}")),
                 Some("run_shell") if result.contains("exit code: 0") => to_owner(RAN),
                 Some("run_shell") if result.contains(BLOCKED) => to_owner(STOPPED),
@@ -497,6 +501,17 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                     return to_owner(RECALLED);
                 }
                 return call("search_memory", json!({ "query": "커피 아이스" }));
+            }
+            if said.text.contains("문서") {
+                let named = |name: &str| {
+                    let tag = said.text.split_once("<file ")?.1;
+                    let value = tag.split_once(&format!("{name}=\""))?.1;
+                    Some(value.split_once('"')?.0.to_owned())
+                };
+                return call(
+                    "read_document",
+                    json!({ "path": named("path"), "pc": named("pc") }),
+                );
             }
             if said.text.contains("일정") {
                 return call("search_memory", json!({ "query": "이번 주 일정" }));

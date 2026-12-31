@@ -13,6 +13,7 @@ use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::tool::basic::BasicTools;
+use dotori_connectors::tool::document::Documents;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
@@ -132,6 +133,7 @@ fn owner_entry(role: Role) -> Entry {
 
 fn pc_tools(folder: &Path) -> PcTools {
     let basic = BasicTools {
+        documents: Documents::default(),
         folder: folder.to_path_buf(),
         limit: Duration::from_secs(20),
         hidden_env: Vec::new(),

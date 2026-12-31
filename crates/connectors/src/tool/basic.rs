@@ -1,5 +1,6 @@
-//! The basic tools dotori's own loop has besides the shared MCP tools: reading and editing files
-//! and running a shell command. Coding agents bring their own.
+//! The basic tools dotori's own loop has besides the shared MCP tools: reading and editing files,
+//! reading documents, and running a shell command. Coding agents bring their own, and read
+//! documents with the shared tool.
 
 use std::fs::File;
 use std::io::Read;
@@ -27,7 +28,9 @@ use sha2::Digest;
 use sha2::Sha256;
 
 use crate::sandbox::Sandbox;
+use crate::tool::document::Documents;
 use crate::tool::document::READ_DOCUMENT;
+use crate::tool::document::ReadDocument;
 
 /// The name of the tool that reads a text file.
 pub use paths::Files;
@@ -69,6 +72,8 @@ pub struct BasicTools {
     pub reach: Reach,
     /// The sandbox commands run in when it works on this PC, which hides the private folder.
     pub sandbox: Option<Arc<Sandbox>>,
+    /// How the documents of this PC are read.
+    pub documents: Documents,
 }
 
 /// The basic tools in front of `rest`, which gets every other call.
@@ -104,6 +109,15 @@ struct EditInput {
     new: String,
     #[serde(default)]
     all: bool,
+}
+
+/// Whether `name` is a basic tool, which works on the PC its call names in `pc`.
+#[must_use]
+pub fn works_on_a_pc(name: &str) -> bool {
+    matches!(
+        name,
+        READ_FILE | READ_DOCUMENT | WRITE_FILE | EDIT_FILE | RUN_SHELL
+    )
 }
 
 impl BasicTools {
@@ -142,7 +156,14 @@ impl BasicTools {
                 "additionalProperties": false
             }),
         )];
+        let mut document = ReadDocument::input_schema();
+        document["properties"]["pc"] = json!({ "type": "string", "description": PC });
         specs.extend([
+            spec(
+                READ_DOCUMENT,
+                &ReadDocument::description(&folder, " on one of the owner's PCs, named in `pc`,"),
+                document,
+            ),
             spec(
                 WRITE_FILE,
                 &format!(
@@ -222,7 +243,7 @@ impl BasicTools {
     }
 
     fn handles(&self, name: &str) -> bool {
-        matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
+        works_on_a_pc(name)
     }
 
     async fn call(&self, call: &ToolCall) -> Result<String, Told> {
@@ -234,8 +255,22 @@ impl BasicTools {
                     .map_err(|error| error.to_string())?
             }
             RUN_SHELL => Ok(self.shell(parse(&call.input)?).await?),
+            READ_DOCUMENT => self.document(parse(&call.input)?).await,
             other => Err(Told::from(format!("{other} is not a basic tool"))),
         }
+    }
+
+    async fn document(&self, mut arguments: Value) -> Result<String, Told> {
+        if let Some(input) = arguments.as_object_mut() {
+            input.remove("pc");
+        }
+        ReadDocument {
+            files: self.files(),
+            documents: self.documents.clone(),
+        }
+        .call(arguments)
+        .await
+        .map_err(|error| Told::read(&error))
     }
 
     fn files(&self) -> Files {
