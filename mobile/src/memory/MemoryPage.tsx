@@ -18,8 +18,14 @@ import { partIcon } from "./icons";
 import { MEMORY_PART } from "./where";
 import { memory } from ".";
 import { nothingKept } from "./store";
+import { MemoryPane } from "./MemoryPane";
+import { useWide } from "../room";
 
 export function MemoryPage() {
+  return useWide() ? <MemoryPane /> : <SmallMemoryPage />;
+}
+
+function SmallMemoryPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const { query, list } = useSyncExternalStore(

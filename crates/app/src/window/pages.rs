@@ -28,6 +28,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::FIELD_RADIUS;
 use crate::window::tokens::ICON_BUTTON_ICON;
 use crate::window::tokens::ICON_BUTTON_SIDE;
+use crate::window::tokens::SEARCH;
 use crate::words::words;
 
 /// How far a page's words sit from the edges of its pane.
@@ -37,8 +38,6 @@ pub(crate) const PANE_EDGE: f32 = 40.;
 pub(crate) const PANE_GAP: f32 = 20.;
 /// How far a page's first part sits below its name.
 pub(crate) const PANE_TOP: f32 = 20.;
-
-const BESIDE: f32 = 180.;
 
 /// The row that returns to the conversation. The caller says what a click does.
 pub(crate) fn back_to_chat(theme: &Theme) -> Stateful<Div> {
@@ -192,7 +191,7 @@ pub(crate) fn beside(search: SearchField, action: impl IntoElement) -> Div {
         .child(
             div()
                 .debug_selector(|| "page-search".to_owned())
-                .w(px(BESIDE))
+                .w(px(SEARCH))
                 .child(search.0),
         )
         .child(action)

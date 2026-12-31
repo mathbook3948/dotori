@@ -23,6 +23,7 @@ function shelving() {
 }
 
 const LIST: SkillList = {
+  about: "",
   skills: [
     { id: "a", name: "a", summary: "A", files: 1, site: null },
     { id: "b", name: "b", summary: "B", files: 2, site: "b.example.com" },

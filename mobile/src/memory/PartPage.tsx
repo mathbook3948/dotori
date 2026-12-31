@@ -14,8 +14,15 @@ import { Fact } from "./Fact";
 import { headingIcon } from "./icons";
 import { partOf } from "./store";
 import { memory } from ".";
+import { MemoryPane } from "./MemoryPane";
+import { useWide } from "../room";
 
 export function PartPage() {
+  const { id = null } = useLocalSearchParams<{ id?: string }>();
+  return useWide() ? <MemoryPane initialPart={id} /> : <SmallPartPage />;
+}
+
+function SmallPartPage() {
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const scheme = useScheme();
   const styles = sheets[scheme];

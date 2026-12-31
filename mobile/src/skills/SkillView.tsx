@@ -11,10 +11,16 @@ import { tick } from "../feel";
 import type { SkillFile, SkillPage } from "../link/link";
 import { palettes, placed, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { SiteMark } from "./SkillsPage";
+import { SiteMark } from "./SiteMark";
 import { skills } from ".";
+import { SkillPane } from "./SkillPane";
+import { useWide } from "../room";
 
 export function SkillView() {
+  return useWide() ? <SkillPane /> : <SmallSkillView />;
+}
+
+function SmallSkillView() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const { opened } = useSyncExternalStore(skills.subscribe, skills.snapshot);

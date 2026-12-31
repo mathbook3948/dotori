@@ -511,6 +511,8 @@ export const SAMPLE_LEARNED_DAY = "12월 19일";
 export const SAMPLE_CHANGED_DAY = "어제";
 
 export const SAMPLE_ROUTINES: RoutineList = {
+  about:
+    "정해 둔 시간에 도토리가 자동으로 하는 일이에요. 결과는 대화창에 표시되고, 루틴마다 정한 곳에도 보내요.",
   routines: [
     {
       id: "아침-브리핑",
@@ -553,6 +555,8 @@ export const SAMPLE_ROUTINES: RoutineList = {
 };
 
 export const SAMPLE_SKILLS: SkillList = {
+  about:
+    "도토리가 일하는 방법을 정리한 메모예요. 사이트를 이용하며 익힌 방법은 자동으로 저장하고, 다른 스킬은 승인을 받아 추가해요.",
   skills: [
     {
       id: "shop-receipts",

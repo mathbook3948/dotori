@@ -578,10 +578,12 @@ pub struct PastLine {
     pub line: ToWindow,
 }
 
-/// The routines page worded by this PC: each routine, each routine file that cannot be read,
+/// The routines page worded by this PC: what the page is for, each routine, each routine file that cannot be read,
 /// what the page says when it holds nothing, and why the owner's last change did not take.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutineList {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     pub routines: Vec<RoutineRow>,
     #[serde(default)]
     pub broken: Vec<Hinted>,
@@ -610,10 +612,12 @@ pub struct RoutineRow {
     pub app: Option<String>,
 }
 
-/// The skills page worded by this PC: each skill, each folder that is not one, what the page
+/// The skills page worded by this PC: what the page is for, each skill, each folder that is not one, what the page
 /// says when it holds nothing, and why the owner's last change did not take.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillList {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     pub skills: Vec<SkillRow>,
     #[serde(default)]
     pub broken: Vec<Hinted>,

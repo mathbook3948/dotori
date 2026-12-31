@@ -29,7 +29,7 @@ export function Press({
   readonly disabled?: boolean;
   readonly styles: Sheet;
   readonly look: Pressed;
-  readonly over?: "over" | "overRow";
+  readonly over?: "over" | "overDanger" | "overRow";
   readonly lit?: boolean;
   readonly onPress: (event: GestureResponderEvent) => void;
   readonly children: ReactNode;
@@ -60,6 +60,13 @@ type Pressed =
   | "shelfHead"
   | "shelfRow"
   | "shelfSettings"
+  | "factAround"
+  | "factButton"
+  | "factButtonAway"
+  | "navRow"
+  | "navRowOn"
   | "stripButton"
+  | "tableButton"
+  | "tableButtonAway"
   | "topicAddIcon"
   | "topicMoreButton";

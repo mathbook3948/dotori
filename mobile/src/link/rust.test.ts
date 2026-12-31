@@ -1000,6 +1000,7 @@ test("the routines page reads as the PC words it", () => {
   expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
     kind: "routines",
     list: {
+      about: "",
       routines: [
         {
           id: "brief",
@@ -1075,6 +1076,7 @@ test("the skills page and an opened skill read as the PC words them", () => {
   expect(heardEvent(JSON.stringify(listed), "1", read)).toEqual({
     kind: "skills",
     list: {
+      about: "",
       skills: [
         {
           id: "shop-receipts",

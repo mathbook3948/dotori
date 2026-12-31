@@ -1316,6 +1316,7 @@ function runOf(said: unknown, read: Read): PastRun {
 function routineListOf(said: unknown): RoutineList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
+    about: wordOf(list, "about"),
     routines: listed(list, "routines").flatMap((row) => {
       const id = wordOrNull(row, "id");
       return id === null
@@ -1376,6 +1377,7 @@ function siteIconsOf(said: object): readonly SiteIcon[] {
 function skillListOf(said: unknown): SkillList {
   const list = typeof said === "object" && said !== null ? said : {};
   return {
+    about: wordOf(list, "about"),
     skills: listed(list, "skills").flatMap((row) => {
       const name = wordOrNull(row, "name");
       return name === null

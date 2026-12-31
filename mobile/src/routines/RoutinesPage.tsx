@@ -16,11 +16,17 @@ import type { RoutineList, RoutineRow } from "../link/link";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
 import { routines } from ".";
+import { RoutinesPane } from "./RoutinesPane";
+import { useWide } from "../room";
 
 const FIRST_ROWS = 10;
 const SOUGHT_AT = 0.3;
 
 export function RoutinesPage() {
+  return useWide() ? <RoutinesPane /> : <SmallRoutinesPage />;
+}
+
+function SmallRoutinesPage() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const list = useSyncExternalStore(routines.subscribe, routines.snapshot);

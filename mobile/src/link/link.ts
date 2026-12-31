@@ -218,6 +218,7 @@ export type PastRun = {
 };
 
 export type RoutineList = {
+  readonly about: string;
   readonly routines: readonly RoutineRow[];
   readonly broken: readonly Hinted[];
   readonly empty: Hinted;
@@ -239,6 +240,7 @@ export type SiteIcon = {
 };
 
 export type SkillList = {
+  readonly about: string;
   readonly skills: readonly SkillRow[];
   readonly broken: readonly Hinted[];
   readonly empty: Hinted;

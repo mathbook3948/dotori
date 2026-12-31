@@ -27,6 +27,7 @@ pub(crate) fn listed(folder: &Path, failed: Option<String>) -> SkillList {
     let said = &words().skills;
     let listing = skills::list(folder);
     SkillList {
+        about: (said.about)(),
         skills: listing
             .skills
             .iter()
