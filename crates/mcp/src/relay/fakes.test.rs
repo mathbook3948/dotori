@@ -14,7 +14,7 @@ use super::super::RelayConfig;
 pub(super) const PROCESS: &str = "process";
 pub(super) const HELD: &str = "held";
 pub(super) const GO_ON: &str = "go-on";
-const LAST_OWN_ARGUMENT: &str = "--nocapture";
+const SERVES: &str = "serves";
 
 pub(super) enum Fake<'a> {
     Mail,
@@ -53,7 +53,7 @@ impl Fake<'_> {
             "{}::the_fake_server_other_tests_start",
             module_path!().split_once("::").expect("a crate name").1
         );
-        [&test, "--exact", "--ignored", LAST_OWN_ARGUMENT, kind]
+        [&test, "--exact", "--ignored", "--nocapture", SERVES, kind]
             .into_iter()
             .map(str::to_owned)
             .chain(
@@ -88,7 +88,7 @@ fn own_program() -> String {
 #[test]
 #[ignore = "the tests beside it start it as the server they relay"]
 fn the_fake_server_other_tests_start() {
-    let mut given = std::env::args().skip_while(|argument| argument != LAST_OWN_ARGUMENT);
+    let mut given = std::env::args().skip_while(|argument| argument != SERVES);
     let Some(kind) = given.nth(1) else {
         return;
     };
