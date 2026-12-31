@@ -129,7 +129,7 @@ async fn imap_authenticate_plain_and_literal_read() {
     map.insert(
         String::from("imap.gmail.com"),
         Opened {
-            id: Some(String::from("me@gmail.com")),
+            id: Some(String::from("me@example.com")),
             value: Secret::new(String::from("app-pass-1234")),
             hosts: vec![String::from("imap.gmail.com")],
         },
@@ -178,7 +178,7 @@ async function call(tool, input, { tls, vault, state }) {
     assert_eq!(got.state.get("lastUid"), Some(&json!(1)));
     let expected = format!(
         "A1 AUTHENTICATE PLAIN {}",
-        STANDARD.encode("\0me@gmail.com\0app-pass-1234")
+        STANDARD.encode("\0me@example.com\0app-pass-1234")
     );
     assert_eq!(*seen_auth.lock().unwrap(), expected);
 }

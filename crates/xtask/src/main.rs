@@ -12,6 +12,7 @@ mod font;
 mod forbidden_chars;
 mod formats_kept;
 mod hooks;
+mod made_up;
 mod mobile_scope;
 mod publish;
 mod race;
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
     let violations = match guard {
         "forbidden-chars" => forbidden_chars::run(&workspace_root),
         "core-deps" => core_deps::run(&workspace_root),
+        "made-up" => made_up::run(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
         "root-entries" => root_entries::run(&workspace_root),
         "docs" => docs::check(&workspace_root),
@@ -60,7 +62,7 @@ fn main() -> ExitCode {
         "release-run" => publish::check_source(args.get(2).cloned()),
         _ => {
             eprintln!(
-                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|race <label>...|race-stop <work>|requeue <run id>|starved <run id>>"
+                "usage: xtask <forbidden-chars|core-deps|root-entries|docs|docs-write|font|font-write|hooks|made-up|sql-schema|formats-kept|design-tokens|design-write|secret-words|secret-words-write|systems|mobile-scope|publish|release-run <run id>|caches|race <label>...|race-stop <work>|requeue <run id>|starved <run id>>"
             );
             return ExitCode::from(2);
         }

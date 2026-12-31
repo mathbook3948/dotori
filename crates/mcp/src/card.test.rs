@@ -427,7 +427,7 @@ fn an_account_never_prints_its_id_or_password() {
 
 #[test]
 fn an_id_is_shortened_for_the_card() {
-    assert_eq!(shortened("minji.example@mail.com"), "minji.example");
+    assert_eq!(shortened("minji.example@example.net"), "minji.example");
     assert_eq!(shortened("minji_k"), "minji_k");
     assert_eq!(shortened("a-very-long-user-name-here"), "a-very-long-use…");
 }
