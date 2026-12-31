@@ -13,6 +13,8 @@ use dotori_core::lock::locked;
 use dotori_secret::Secret;
 
 const OPEN: &str = "[secret:";
+const MASK: &str = "[secret]";
+const SHORTEST_INSIDE: usize = 6;
 pub(crate) const MAX_HOLDS: usize = 256;
 pub(crate) const MAX_HOLD_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_TOTAL_HELD_BYTES: usize = 256 * 1024;
@@ -125,6 +127,17 @@ impl Held {
             from,
         });
         Ok(self.placeholder(holds.len() - 1))
+    }
+
+    /// Whether the script opened something from the vault that is bound to `host`.
+    pub(crate) fn opened_for(&self, host: &str) -> bool {
+        self.holds().iter().any(|hold| {
+            hold.from == Source::Vault
+                && hold
+                    .hosts
+                    .iter()
+                    .any(|bound| bound.eq_ignore_ascii_case(host))
+        })
     }
 
     pub(crate) fn holds_placeholder_str(&self, text: &str) -> bool {
@@ -290,7 +303,7 @@ impl Held {
         let mut masked = text.to_owned();
         for hold in holds.iter().filter(|hold| !hold.value.is_empty()) {
             for form in forms(&hold.value) {
-                masked = masked.replace(&form, "[secret]");
+                masked = masked.replace(&form, MASK);
             }
         }
         masked
@@ -371,6 +384,55 @@ impl Held {
     fn holds(&self) -> std::sync::MutexGuard<'_, Vec<Hold>> {
         locked(&self.holds)
     }
+}
+
+/// `text` with `value` taken out wherever it stands as it is, or as it reads in JSON, an address
+/// or base64, also inside a longer text that was encoded, as a login header is.
+pub fn without(text: &str, value: &str) -> String {
+    let mut forms = forms(value);
+    forms.extend(inside_base64(value));
+    forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+    let mut masked = text.to_owned();
+    for form in forms.iter().filter(|form| !form.is_empty()) {
+        if masked.contains(form.as_str()) {
+            masked = masked.replace(form, MASK);
+        }
+    }
+    masked
+}
+
+/// `text`, which starts somewhere in the middle of a longer one, without the end of `value` when
+/// the cut fell inside it.
+pub fn without_cut(text: &str, value: &str) -> String {
+    let left = forms(value)
+        .iter()
+        .flat_map(|form| {
+            form.char_indices()
+                .skip(1)
+                .find(|(at, _)| text.starts_with(&form[*at..]))
+                .map(|(at, _)| form.len() - at)
+        })
+        .max();
+    match left {
+        Some(left) => format!("{MASK}{}", &text[left..]),
+        None => text.to_owned(),
+    }
+}
+
+fn inside_base64(value: &str) -> Vec<String> {
+    (0..3_usize)
+        .flat_map(|before| {
+            let mut bytes = vec![0_u8; before];
+            bytes.extend_from_slice(value.as_bytes());
+            let whole = STANDARD.encode(&bytes);
+            let start = (before * 8).div_ceil(6);
+            let end = bytes.len() * 8 / 6;
+            let plain = whole.get(start..end).unwrap_or_default().to_owned();
+            let for_addresses = plain.replace('+', "-").replace('/', "_");
+            [plain, for_addresses]
+        })
+        .filter(|form| form.len() >= SHORTEST_INSIDE)
+        .collect()
 }
 
 fn forms(value: &str) -> Vec<String> {

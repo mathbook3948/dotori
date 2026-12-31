@@ -170,19 +170,26 @@ fn the_model_sees_each_site_and_its_ids_and_never_a_password() {
         &accounts.vault,
         "todoist",
         "tok-xyz",
-        &[String::from("api.todoist.com")],
-        None,
+        crate::secrets::Terms {
+            hosts: &[String::from("api.todoist.com")],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
     secrets::keep_pair(
         &accounts.vault,
         "mail",
-        &[
-            String::from("imap.mail.example"),
-            String::from("smtp.mail.example"),
-        ],
         "minji@mail.example",
         "mail-pass",
+        crate::secrets::Terms {
+            hosts: &[
+                String::from("imap.mail.example"),
+                String::from("smtp.mail.example"),
+            ],
+            id: None,
+            commands: false,
+        },
     )
     .expect("kept");
 

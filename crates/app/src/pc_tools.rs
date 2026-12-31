@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
+use dotori_connectors::tool::basic;
 use dotori_connectors::tool::basic::BasicTools;
 use dotori_connectors::tool::basic::EDIT_FILE;
 use dotori_connectors::tool::basic::READ_FILE;
@@ -68,6 +69,7 @@ const DROP: &str = "pc_tool_drop";
 const AGAIN: Duration = Duration::from_secs(3);
 const SILENT: Duration = Duration::from_secs(20);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+const UNKNOWN: &str = "that PC's dotori does not know this kind of call";
 const JOBS_KEPT: usize = 256;
 const SUB_SESSION: &str = "sub_session";
 const UNDER: &str = "under";
@@ -77,6 +79,15 @@ const RULE_CHANGED: &str = "Nothing was done, because the owner changed this con
 /// Whether `name` is a tool that works on the PC its call names in `pc`.
 pub(crate) fn on_a_pc(name: &str) -> bool {
     matches!(name, READ_FILE | WRITE_FILE | EDIT_FILE | RUN_SHELL)
+}
+
+/// The secrets of the vault `call` gives the command it runs, by name.
+pub(crate) fn asked_of_vault(call: &ToolCall) -> Vec<String> {
+    if call.name == RUN_SHELL {
+        basic::asked_of_vault(&call.input)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The PC `call` names in `pc`, if it names one.
@@ -97,6 +108,9 @@ enum What {
     /// What the rules of that PC say of the call.
     Look,
     Run,
+    /// Like `Run`, for a command that gets something from the vault. A PC whose dotori is too old
+    /// to give it refuses this, where it would run a plain call without it.
+    RunWithVault,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -352,6 +366,25 @@ impl PcTools {
         self.place(call).map_err(ToolError::new)
     }
 
+    /// What `call` asks of the vault, each with its name and hosts, or why it gets nothing. Every PC
+    /// of the owner keeps the same vault, so this one answers for the PC the call names.
+    pub(crate) fn lent(&self, call: &ToolCall) -> Result<Vec<Value>, Told> {
+        let names = asked_of_vault(call);
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(vault) = &self.basic.vault else {
+            return Err(Told::from("commands get nothing from the vault here"));
+        };
+        names
+            .iter()
+            .map(|name| {
+                let lent = vault.lend(name)?;
+                Ok(json!({ "name": name, "id": lent.id, "hosts": lent.hosts }))
+            })
+            .collect()
+    }
+
     /// What the rules of the PC `call` works on say of it.
     pub(crate) async fn look(&self, call: &ToolCall) -> Result<Looked, String> {
         let place = match self.holder(call) {
@@ -372,7 +405,22 @@ impl PcTools {
     async fn run(&self, call: ToolCall) -> Result<ToolOutput, ToolError> {
         match self.place(&call).map_err(ToolError::new)? {
             Place::Here => self.basic.run(&call).await,
-            Place::There(key) => ran(self.ask(&key, What::Run, &call, Asker::Main, None).await),
+            Place::There(key) => {
+                let what = if asked_of_vault(&call).is_empty() {
+                    What::Run
+                } else {
+                    What::RunWithVault
+                };
+                match self.ask(&key, what, &call, Asker::Main, None).await {
+                    Ok(Answer::Failed { text, .. }) if text == UNKNOWN => {
+                        Err(ToolError::new(String::from(
+                            "that PC's dotori is too old for this call; the owner has to update \
+                             dotori there first",
+                        )))
+                    }
+                    answer => ran(answer),
+                }
+            }
         }
     }
 
@@ -436,7 +484,7 @@ impl PcTools {
                 });
             if silent {
                 let name = linked.hub.name_of(pc);
-                return Err(if taken && what == What::Run {
+                return Err(if taken && what != What::Look {
                     format!(
                         "{name} took this call and then stopped answering, so it is not known \
                          whether it was done; check before making it again"
@@ -626,12 +674,14 @@ impl PcTools {
             Some(What::Look) if on_a_pc(&call.name) || self.has_connector(&call.name) => {
                 Answer::Looked(self.ground.look(&call))
             }
-            Some(What::Run) if on_a_pc(&call.name) => self.basic.run(&call).await.into(),
+            Some(What::Run | What::RunWithVault) if on_a_pc(&call.name) => {
+                self.basic.run(&call).await.into()
+            }
             Some(What::Run) if call.name.contains("__") => {
                 self.run_connector(call, under).await.into()
             }
             _ => Answer::Failed {
-                text: String::from("that PC's dotori does not know this kind of call"),
+                text: String::from(UNKNOWN),
                 next: None,
             },
         }
@@ -769,8 +819,8 @@ impl Toolbox for OnPcs {
 }
 
 /// The main session's tools, where a file, shell or connector call goes on only once it says which
-/// PC it is for and that PC can be reached, so no card asks the owner about a call that could not
-/// run.
+/// PC it is for, that PC can be reached and what it asks of the vault is there, so no card asks
+/// the owner about a call that could not run.
 pub(crate) struct Placed {
     pub(crate) tools: Arc<PcTools>,
     pub(crate) rest: Arc<dyn Toolbox>,
@@ -779,7 +829,11 @@ pub(crate) struct Placed {
 impl Placed {
     fn refused(&self, call: &ToolCall) -> Option<ToolError> {
         if on_a_pc(&call.name) {
-            return self.tools.place_named(call).err();
+            return self
+                .tools
+                .place_named(call)
+                .err()
+                .or_else(|| self.tools.lent(call).err().map(ToolError::from));
         }
         match self.tools.goes(call) {
             Ok(Goes::There(holder)) => holder.reached(self.tools.linked.get()?).err(),
@@ -816,4 +870,4 @@ impl Toolbox for Placed {
 
 #[cfg(test)]
 #[path = "pc_tools.test.rs"]
-mod tests;
+pub(crate) mod tests;

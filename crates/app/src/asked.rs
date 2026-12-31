@@ -219,6 +219,7 @@ pub(crate) fn field_label(key: &str) -> &str {
     match key {
         PURPOSE => chat.purpose_field,
         "command" => chat.command_field,
+        "vault" => chat.vault_field,
         "folder" => chat.folder_field,
         "path" => chat.path_field,
         "title" => chat.title_field,
@@ -736,11 +737,19 @@ pub(crate) fn form_lines(form: &Form) -> Vec<String> {
     let chat = &words().chat;
     match form {
         Form::Secret {
-            hosts, replaces, ..
+            hosts,
+            replaces,
+            commands,
+            ..
         } => {
-            let mut lines = vec![(chat.form_hosts)(&hosts.join(", "))];
+            let shown = hosts.join(", ");
+            let mut lines = vec![match (commands, hosts.is_empty()) {
+                (true, true) => String::from(chat.form_commands),
+                (true, false) => (chat.form_commands_at)(&shown),
+                (false, _) => (chat.form_hosts)(&shown),
+            }];
             if let Some(old) = replaces {
-                lines.push(if old == hosts {
+                lines.push(if old == hosts || old.is_empty() {
                     String::from(chat.form_replaces_same)
                 } else {
                     (chat.form_replaces)(&old.join(", "))

@@ -34,7 +34,11 @@ pub(crate) fn listed(vault: &Vault, note: Option<VaultNote>) -> VaultList {
         label: named.id.clone().unwrap_or_else(|| String::from(said.token)),
         username: named.id,
         takes_id: true,
-        detail: String::from(said.token_sent),
+        detail: String::from(if named.commands {
+            said.token_for_commands
+        } else {
+            said.token_sent
+        }),
     });
     let sites = sites.into_iter().map(|site| {
         let account = site.id.clone().unwrap_or_else(|| String::from(said.no_id));
@@ -91,7 +95,7 @@ pub(crate) fn change_secret(
 ) -> VaultList {
     let said = &words().settings;
     let item = Some(secret_id(name));
-    let refused = match secrets::hosts_of(hosts) {
+    let refused = match secrets::hosts_of(hosts, secrets::for_commands(vault, name)) {
         Err(_) => Some(VaultNote {
             item,
             field: Some(VaultField::Hosts),
