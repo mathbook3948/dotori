@@ -45,6 +45,7 @@ use crate::routines::OtherPcs;
 use crate::routines::RoutineChannel;
 use crate::routines::Routines;
 use crate::routines::RunRecord;
+use crate::tool_place;
 use crate::topics::TopicChannel;
 use crate::vault::Vault;
 
@@ -130,6 +131,37 @@ impl Turn {
                 }) as Arc<dyn Channel>
             })
             .collect();
+        let tools: Arc<dyn Toolbox> = Arc::new(FencedTools {
+            tools: Arc::new(Counted {
+                own_work: Arc::clone(&self.own_work),
+                rest: Arc::new(Checked {
+                    outbound: Arc::clone(&self.outbound),
+                    rest: Arc::new(Listing {
+                        fleet: Arc::clone(&self.fleet),
+                        rest: Arc::new(JobList {
+                            handoff: Arc::clone(&self.handoff),
+                            fleet: Arc::clone(&self.fleet),
+                            topics: Arc::clone(&self.topics),
+                            rest: Arc::new(RunningJobs {
+                                handoff: Arc::clone(&self.handoff),
+                                fleet: Arc::clone(&self.fleet),
+                                rest: Arc::new(WithDesktop {
+                                    desktops: Arc::clone(&self.desktops),
+                                    asking: Arc::clone(&self.asking),
+                                    rest: Arc::clone(&self.toolbox),
+                                }),
+                            }),
+                        }),
+                    }),
+                }),
+            }),
+            linked: self.linked.clone(),
+        });
+        if cfg!(debug_assertions)
+            && let Some(wrong) = tool_place::unplaced(&tools.specs())
+        {
+            panic!("{wrong}");
+        }
         Ports {
             app: Arc::new(AgentApp {
                 app: Arc::clone(&self.app),
@@ -139,34 +171,7 @@ impl Turn {
             }),
             channels,
             model: Arc::clone(&self.model),
-            toolbox: Arc::new(OnDemand {
-                rest: Arc::new(FencedTools {
-                    tools: Arc::new(Counted {
-                        own_work: Arc::clone(&self.own_work),
-                        rest: Arc::new(Checked {
-                            outbound: Arc::clone(&self.outbound),
-                            rest: Arc::new(Listing {
-                                fleet: Arc::clone(&self.fleet),
-                                rest: Arc::new(JobList {
-                                    handoff: Arc::clone(&self.handoff),
-                                    fleet: Arc::clone(&self.fleet),
-                                    topics: Arc::clone(&self.topics),
-                                    rest: Arc::new(RunningJobs {
-                                        handoff: Arc::clone(&self.handoff),
-                                        fleet: Arc::clone(&self.fleet),
-                                        rest: Arc::new(WithDesktop {
-                                            desktops: Arc::clone(&self.desktops),
-                                            asking: Arc::clone(&self.asking),
-                                            rest: Arc::clone(&self.toolbox),
-                                        }),
-                                    }),
-                                }),
-                            }),
-                        }),
-                    }),
-                    linked: self.linked.clone(),
-                }),
-            }),
+            toolbox: Arc::new(OnDemand { rest: tools }),
             sub_sessions: Arc::clone(&self.sub_sessions) as Arc<dyn SubSessionRunner>,
             records: Arc::clone(&self.records),
         }

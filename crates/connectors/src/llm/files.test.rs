@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
@@ -20,6 +21,10 @@ use super::*;
 
 fn folder(name: &str) -> PathBuf {
     dotori_testing::folder(&format!("files-{name}"))
+}
+
+fn request(conversation: &[Entry]) -> ModelRequest {
+    crate::llm::samples::request(conversation.to_vec())
 }
 
 fn sent(paths: &[&Path]) -> Vec<Entry> {
@@ -64,6 +69,7 @@ fn carried_files(conversation: &[Entry]) -> Vec<Sent> {
         .iter()
         .flat_map(files_of)
         .map(|file| Sent {
+            at: At::Here(file.path.clone()),
             file: file.clone(),
             carried: true,
         })
@@ -103,7 +109,7 @@ async fn a_big_picture_is_sent_scaled_down_and_a_small_one_as_it_is() {
         .expect("saved");
     let conversation = sent(&[&big, &small]);
 
-    let files = look(&conversation, Room::DEFAULT).await;
+    let files = look(&request(&conversation), Room::DEFAULT).await;
 
     let Now::Same(Some(wide)) = seen(&files, &conversation, 0) else {
         panic!("the wide picture is seen")
@@ -134,7 +140,7 @@ async fn a_file_that_changed_or_went_away_is_told_and_not_shown() {
     fs::write(&notes, b"%PDF-1.7 longer now").expect("rewritten");
     fs::remove_file(&picture).expect("removed");
 
-    let files = look(&conversation, Room::DEFAULT).await;
+    let files = look(&request(&conversation), Room::DEFAULT).await;
 
     assert_eq!(seen(&files, &conversation, 0), Now::Gone);
     assert_eq!(seen(&files, &conversation, 1), Now::Changed);
@@ -154,12 +160,45 @@ async fn a_file_on_another_pc_is_not_looked_at() {
     attachment.pc = Some(String::from("laptop"));
     message.content = Content::with_attachments("", vec![attachment]).expect("files");
 
-    let files = look(&conversation, Room::DEFAULT).await;
+    let files = look(&request(&conversation), Room::DEFAULT).await;
 
     let Entry::Heard { message, .. } = &conversation[0] else {
         unreachable!("sent makes a heard message")
     };
     assert_eq!(files.now(&message.content.attachments()[0]), None);
+}
+
+#[tokio::test]
+async fn a_picture_on_another_pc_is_seen_through_the_copy_here() {
+    let dir = folder("copied");
+    let copy = dir.join("copy.png");
+    RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 255]))
+        .save(&copy)
+        .expect("saved");
+    let mut there = attachment::describe(&copy).expect("described");
+    there.path = String::from("C:\\shot.png");
+    there.pc = Some(String::from("laptop"));
+    let mut own = attachment::describe(&copy).expect("described");
+    own.pc = Some(String::from("desk"));
+    let mut conversation = sent(&[&copy]);
+    let Entry::Heard { message, .. } = &mut conversation[0] else {
+        unreachable!("sent makes a heard message")
+    };
+    message.content = Content::with_attachments("", vec![there.clone(), own]).expect("files");
+    let mut request = request(&conversation);
+    request.files.pc = Some(String::from("desk"));
+
+    let without = look(&request, Room::DEFAULT).await;
+    request.files.copies.push(dotori_core::llm::CopyHere {
+        pc: String::from("laptop"),
+        path: there.path.clone(),
+        here: copy.to_string_lossy().into_owned(),
+    });
+    let with = look(&request, Room::DEFAULT).await;
+
+    assert_eq!(seen(&without, &conversation, 0), Now::Away);
+    assert!(matches!(seen(&with, &conversation, 0), Now::Same(Some(_))));
+    assert!(matches!(seen(&with, &conversation, 1), Now::Same(Some(_))));
 }
 
 #[tokio::test]
@@ -186,7 +225,7 @@ async fn a_picture_a_tool_made_is_looked_at_like_one_the_owner_sent() {
         },
     ];
 
-    let files = look(&conversation, Room::DEFAULT).await;
+    let files = look(&request(&conversation), Room::DEFAULT).await;
 
     assert!(matches!(files.now(&made), Some(Now::Same(Some(_)))));
 }

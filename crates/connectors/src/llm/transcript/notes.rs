@@ -24,7 +24,8 @@ use super::next_note;
 const LED_TO_IT: &str = "owner_said";
 const BEFORE_THAT: &str = "owner_said_before";
 
-pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
+/// `pc` is what the owner calls this PC, while they have more than one.
+pub(super) fn note(entry: &Entry, zone: &TimeZone, pc: Option<&str>) -> String {
     match entry {
         Entry::Heard { message, .. } if message.address.channel.as_str() == DECISION => {
             let tool = message.address.place.as_str();
@@ -85,7 +86,11 @@ pub(super) fn note(entry: &Entry, zone: &TimeZone) -> String {
             if session.is_some() && !job.is_empty() {
                 attributes.push(("job", job));
             }
-            element("sub_session", &attributes, &result(text, &spec.id, files))
+            element(
+                "sub_session",
+                &attributes,
+                &result(text, &spec.id, files, pc),
+            )
         }
         Entry::Refused(Action::Say {
             thread, content, ..

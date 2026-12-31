@@ -280,10 +280,31 @@ pub fn files_of(entry: &Entry) -> &[Attachment] {
     }
 }
 
+/// The files `entry` names, the ones the model sent included, to say more exactly where each one
+/// is.
+pub fn every_file_mut(entry: &mut Entry) -> Vec<&mut Attachment> {
+    match entry {
+        Entry::Heard { message, .. } => message.content.attachments_mut().iter_mut().collect(),
+        Entry::ToolReturned {
+            result: Ok(output), ..
+        } => output.attachments.iter_mut().collect(),
+        Entry::Acted { actions, .. } => actions.iter_mut().flat_map(said_files_mut).collect(),
+        Entry::Refused(action) => said_files_mut(action).iter_mut().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn said_files_mut(action: &mut Action) -> &mut [Attachment] {
+    match action {
+        Action::Say { content, .. } => content.attachments_mut(),
+        _ => &mut [],
+    }
+}
+
 fn pictures(entry: &Entry) -> usize {
     files_of(entry)
         .iter()
-        .filter(|file| file.image.is_some() && file.pc.is_none())
+        .filter(|file| file.image.is_some())
         .count()
 }
 

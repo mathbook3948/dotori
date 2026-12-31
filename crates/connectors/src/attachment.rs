@@ -15,6 +15,8 @@ use dotori_document::received;
 use dotori_reach::Reach;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
 
 const HEAD: usize = 16;
 
@@ -49,6 +51,63 @@ pub(crate) fn test_work() -> &'static Path {
         attachments_in(work.join(dotori_document::kept::ATTACHMENTS));
         work
     })
+}
+
+/// A file as the model names it: its path, and the PC it is on while the owner has more than one.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "Written")]
+pub struct Named {
+    pub path: String,
+    pub pc: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Written {
+    Path(String),
+    On { path: String, pc: Option<String> },
+}
+
+impl From<Written> for Named {
+    fn from(written: Written) -> Self {
+        let (path, pc) = match written {
+            Written::Path(path) => (path, None),
+            Written::On { path, pc } => (path, pc),
+        };
+        Self {
+            path,
+            pc: pc.filter(|pc| !pc.trim().is_empty()),
+        }
+    }
+}
+
+impl Named {
+    /// The schema of one such file in a tool's input.
+    pub fn schema() -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Its absolute path." },
+                "pc": {
+                    "type": "string",
+                    "description": "The name of the PC it is on. Required while the owner has more than one PC."
+                }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        })
+    }
+
+    /// The file before anyone looked at it, so with nothing known of it but where it is.
+    pub(crate) fn unseen(self) -> Attachment {
+        Attachment {
+            path: self.path,
+            size: 0,
+            modified_ms: 0,
+            image: None,
+            pc: self.pc,
+        }
+    }
 }
 
 /// The file at `path` as the owner sends it now. It must be an absolute path to a file.
@@ -126,11 +185,6 @@ enum ImageForm {
 }
 
 impl AttachmentForm {
-    /// Names `pc` as the PC the file is on, unless one is named already.
-    pub(crate) fn on(&mut self, pc: &str) {
-        self.pc.get_or_insert_with(|| pc.to_owned());
-    }
-
     pub fn of(attachment: &Attachment) -> Self {
         Self {
             path: attachment.path.clone(),

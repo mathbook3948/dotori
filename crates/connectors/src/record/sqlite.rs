@@ -402,6 +402,7 @@ impl RecordStore for SqliteStore {
                         Marked {
                             record,
                             here: device == own,
+                            device: Some(device),
                         },
                     ));
                 }

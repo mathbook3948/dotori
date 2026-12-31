@@ -201,7 +201,7 @@ pub(super) enum Turn {
 
 fn known(steps: Vec<Marked>, own: Option<&str>) -> BTreeMap<u64, Known> {
     let mut cards = BTreeMap::<u64, Known>::new();
-    for Marked { record, here } in steps {
+    for Marked { record, here, .. } in steps {
         let at_ms = ms(record.at);
         match record.entry {
             Entry::Card(step) => {

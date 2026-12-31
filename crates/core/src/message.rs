@@ -100,6 +100,11 @@ impl Content {
         &self.attachments
     }
 
+    /// The files, to say more exactly where each one is.
+    pub fn attachments_mut(&mut self) -> &mut [Attachment] {
+        &mut self.attachments
+    }
+
     pub fn missed(&self) -> &[Missed] {
         &self.missed
     }

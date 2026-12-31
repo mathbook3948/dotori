@@ -24,6 +24,7 @@ use reqwest::redirect;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::SAVED;
 use crate::Tool;
 use crate::ToolFuture;
 use crate::browser::RUN;
@@ -162,7 +163,7 @@ impl WebFetch {
                     .await
                     .map_err(|error| error.to_string())??;
             let note = format!(
-                "This address answered with a {} document, saved as {}. Read it with \
+                "This address answered with a {} document, {SAVED} {}. Read it with \
                  read_document.",
                 format.name(),
                 saved.display()

@@ -1,8 +1,9 @@
-use std::path::Path;
-
+use dotori_core::BoxFuture;
 use dotori_core::conversation::Action;
 use dotori_core::conversation::ThreadRef;
+use dotori_core::llm::ModelReply;
 use dotori_core::llm::Tokens;
+use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::sub_session::LIST_PROVIDERS;
 use dotori_core::sub_session::SubSessionSpec;
@@ -16,7 +17,7 @@ use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use crate::attachment;
+use crate::attachment::Named;
 
 pub(crate) const SAY: &str = "say";
 const MAX_FILES: usize = 10;
@@ -69,7 +70,7 @@ struct SayInput {
     #[serde(default)]
     text: String,
     #[serde(default)]
-    files: Vec<String>,
+    files: Vec<Named>,
     #[serde(default)]
     privately: bool,
     done: Option<bool>,
@@ -86,6 +87,8 @@ struct DelegateInput {
     provider: Option<String>,
     #[serde(default)]
     job: Option<String>,
+    #[serde(default)]
+    files: Vec<Named>,
 }
 
 /// Reads the calls of one reply. A reply that hands off a job is not to be called again for
@@ -135,18 +138,7 @@ fn action_of(call: &Use) -> Result<Asked, String> {
         SAY => {
             let input: SayInput = parse(&call.input)?;
             done = input.done.map_or(Done::LeftOut, Done::Said);
-            if input.files.len() > MAX_FILES {
-                return Err(format!("send at most {MAX_FILES} files at once"));
-            }
-            let files = input
-                .files
-                .iter()
-                .map(|path| {
-                    attachment::named(Path::new(path), dotori_reach::installed())
-                        .map_err(|error| format!("cannot send {path}: {error}"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let content = Content::with_attachments(input.text, files)
+            let content = Content::with_attachments(input.text, unseen(input.files)?)
                 .map_err(|_| String::from("`text` and `files` are both empty"))?;
             Action::Say {
                 thread: ThreadRef::new(input.thread),
@@ -178,6 +170,7 @@ fn action_of(call: &Use) -> Result<Asked, String> {
                     .map(|provider| provider.trim().to_owned())
                     .filter(|provider| !provider.is_empty()),
                 job,
+                files: unseen(input.files)?,
                 ..SubSessionSpec::default()
             })
         }
@@ -188,6 +181,61 @@ fn action_of(call: &Use) -> Result<Asked, String> {
         }),
     };
     Ok(Asked { action, done })
+}
+
+fn unseen(files: Vec<Named>) -> Result<Vec<Attachment>, String> {
+    if files.len() > MAX_FILES {
+        return Err(format!("send at most {MAX_FILES} files at once"));
+    }
+    Ok(files.into_iter().map(Named::unseen).collect())
+}
+
+/// Replaces each file the actions of `reply` name with what `bring` makes of it, given the PC the
+/// file is for: the one that runs the job it goes to, or nothing for this one. A call whose file
+/// cannot be had is turned down with why, as if the connector had done so, so the model hears it
+/// at once.
+pub async fn bring_files<'a>(
+    reply: &mut ModelReply,
+    bring: impl Fn(Attachment, Option<String>) -> BoxFuture<'a, Result<Attachment, String>> + Sync,
+) {
+    let mut refused = Vec::new();
+    for (at, action) in reply.actions.iter_mut().enumerate() {
+        let (files, to) = match action {
+            Action::Say { content, .. } => (content.attachments_mut(), None),
+            Action::Delegate(spec) => (spec.files.as_mut_slice(), spec.pc.clone()),
+            Action::UseTool(_) => continue,
+        };
+        for file in files {
+            match bring(file.clone(), to.clone()).await {
+                Ok(brought) => *file = brought,
+                Err(why) => {
+                    refused.push((at, why));
+                    break;
+                }
+            }
+        }
+    }
+    if refused.is_empty() {
+        return;
+    }
+    let mut trace = reply.trace.as_ref().and_then(|trace| {
+        serde_json::from_str::<Trace>(&trace.data)
+            .ok()
+            .filter(|trace| trace.ids.len() == reply.actions.len())
+    });
+    for (at, detail) in refused.into_iter().rev() {
+        reply.actions.remove(at);
+        if let Some(trace) = &mut trace {
+            let id = trace.ids.remove(at);
+            trace.rejected.insert(0, Rejected { id, detail });
+        }
+    }
+    if let (Some(kept), Some(trace)) = (&mut reply.trace, trace)
+        && let Ok(data) = serde_json::to_string(&trace)
+    {
+        kept.data = data;
+    }
+    reply.more = true;
 }
 
 fn parse<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T, String> {
@@ -270,8 +318,8 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  send them with `privately`, which goes to a room on the same channel that only \
                  the owner reads.",
             ),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute paths of files on the host PC to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come."}},"required":["thread","text","done"],"additionalProperties":false}"#,
+            input_schema: with_file(
+                r#"{"type":"object","properties":{"thread":{"type":"integer","description":"The thread number from the message you answer."},"text":{"type":"string","description":"What to send."},"files":{"type":"array","items":FILE,"description":"Files to send after the text."},"privately":{"type":"boolean","description":"Send it to the owner alone on the thread's channel instead of to the thread."},"done":{"type":"boolean","description":"True when you have said all you can say now, also when you wait for the owner or a sub-session. False when any part of your answer is still to come."}},"required":["thread","text","done"],"additionalProperties":false}"#,
             ),
         },
         ToolSpec {
@@ -302,8 +350,8 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
                  To choose its PC and provider, call list_providers first and name one by its \
                  id. The folder is on that provider's PC.",
             ),
-            input_schema: String::from(
-                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in. Required for a new job; leave it out when continuing a `job`."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job, or the follow-up request when continuing a `job`. The owner can read it beside the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."},"job":{"type":"string","description":"The `job` id from an earlier `<sub_session>` to resume in the same coding-agent session. Leave out title, folder, and provider when continuing."}},"required":["brief"],"additionalProperties":false}"#,
+            input_schema: with_file(
+                r#"{"type":"object","properties":{"title":{"type":"string","description":"A few words naming the job, in the language the owner writes in. Required for a new job; leave it out when continuing a `job`."},"brief":{"type":"string","description":"Everything the sub-session needs to know to do the job, or the follow-up request when continuing a `job`. The owner can read it beside the job."},"folder":{"type":"string","description":"An absolute folder on the owner's PC the job is about, such as a project to change. The sub-session works there: its relative paths and commands start in it."},"provider":{"type":"string","description":"The id of the provider to run it, from list_providers. Leave it out only while one PC alone has providers."},"files":{"type":"array","items":FILE,"description":"Files the job needs. They are copied to the PC it runs on."},"job":{"type":"string","description":"The `job` id from an earlier `<sub_session>` to resume in the same coding-agent session. Leave out title, folder, and provider when continuing."}},"required":["brief"],"additionalProperties":false}"#,
             ),
         },
     ];
@@ -317,6 +365,10 @@ pub(crate) fn tools(toolbox: &[ToolSpec]) -> Vec<ToolSpec> {
             .cloned(),
     );
     tools
+}
+
+fn with_file(schema: &str) -> String {
+    schema.replace("FILE", &Named::schema().to_string())
 }
 
 /// Says how much of a summary's input the provider read from its cache.

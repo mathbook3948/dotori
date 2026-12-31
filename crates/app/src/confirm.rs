@@ -492,6 +492,13 @@ impl Asking {
         there.or_else(here).or_else(connector)
     }
 
+    /// Why a routine's check may not be saved with `call`: it works on a file of one PC and does
+    /// not say which, so what it reads would change with the PC that runs the main session.
+    pub(crate) fn unplaced(&self, call: &ToolCall) -> Option<ToolError> {
+        let pcs = self.pcs.get()?;
+        on_a_pc(&call.name).then(|| pcs.place_named(call).err())?
+    }
+
     /// Shows each card from now on only once no act holds `hand`.
     pub(crate) fn show_between_acts(&self, hand: Hand) {
         let _ = self.hand.set(hand);

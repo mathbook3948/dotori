@@ -2,6 +2,7 @@
 
 use std::time::SystemTime;
 
+use dotori_core::carried::every_file_mut;
 use dotori_core::conversation::Entry;
 use dotori_core::id::ChannelId;
 use dotori_core::message::Address;
@@ -26,6 +27,13 @@ struct ThreadForm {
     place: String,
 }
 
+/// Names `pc` as where the files of `entry` are that name none.
+pub fn on_pc(entry: &mut Entry, pc: &str) {
+    for file in every_file_mut(entry) {
+        file.pc.get_or_insert_with(|| pc.to_owned());
+    }
+}
+
 /// `left` as JSON. `pc` is what the owner calls this PC, where the files of its messages are.
 pub fn to_value(left: &Left, pc: &str) -> Value {
     let now = SystemTime::now();
@@ -37,13 +45,13 @@ pub fn to_value(left: &Left, pc: &str) -> Value {
                 Entry::Heard { message, .. } => message.at.unwrap_or(now),
                 _ => now,
             };
-            let mut line = Line::of(&Record {
+            let mut entry = entry.clone();
+            on_pc(&mut entry, pc);
+            Line::of(&Record {
                 at,
                 topic: left.topic.clone(),
-                entry: entry.clone(),
-            });
-            line.files_on(pc);
-            line
+                entry,
+            })
         })
         .collect();
     let threads = left

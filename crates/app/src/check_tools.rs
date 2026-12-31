@@ -15,6 +15,7 @@ use std::sync::atomic::Ordering;
 
 use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::document::READ_DOCUMENT;
+use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolOutput;
@@ -322,6 +323,11 @@ impl OneRun {
             }
         } else {
             self.reaches(&call).await.map_err(CheckFailure::Failed)?;
+        }
+        if self.mode == Mode::Try
+            && let Some(unsaid) = self.asking.unplaced(&call)
+        {
+            return Err(CheckFailure::Failed(Told::from(unsaid).text()));
         }
         if self.waits(&call) {
             return Err(waits_for_owner(name));
