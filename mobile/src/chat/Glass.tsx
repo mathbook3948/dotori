@@ -1,9 +1,16 @@
 import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";
 import type { ComponentRef, ReactNode, RefObject } from "react";
-import type { View } from "react-native";
+import { View } from "react-native";
 import type { Scheme } from "../theme";
-import { FROST, GLASS, GLASS_IN, GLASS_OUT, type Sheet } from "./look";
+import {
+  FROST,
+  GLASS,
+  GLASS_IN,
+  GLASS_OUT,
+  PAINTS_GLASS,
+  type Sheet,
+} from "./look";
 
 type Clipped = {
   [Name in keyof Sheet]: "overflow" extends keyof Sheet[Name] ? Name : never;
@@ -55,6 +62,13 @@ export function Glass({
       >
         {children}
       </GlassView>
+    );
+  }
+  if (PAINTS_GLASS) {
+    return (
+      <View testID={testID} style={[styles[shape], styles.painted]}>
+        {children}
+      </View>
     );
   }
   if (behind === undefined) {

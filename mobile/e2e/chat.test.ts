@@ -1536,15 +1536,28 @@ async function drawnColor(page: Page, x: number, y: number) {
   );
 }
 
+function partsOf(color: string): number[] {
+  return [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`what floats over the ${scheme} chat is painted in the theme's surface`, async () => {
+    const page = await opened(scheme);
+    const surface = partsOf(tokens.colors.acorn[scheme].surface);
+    for (const id of ["menu", "composer"]) {
+      const { x, y, width } = await settledBox(page.getByTestId(id));
+      expect(await drawnColor(page, x + width / 2, y + 4)).toEqual(surface);
+    }
+  });
+}
+
 test("the chat keeps its colors under the shut places, before and after they open", async () => {
   const page = await opened("light");
   await say(page, "hi");
   const bubble = page.getByTestId("said").first().locator("..");
   const { x, y, width } = await settledBox(bubble);
   const color = () => drawnColor(page, x + width / 2, y + 4);
-  const owner = [1, 3, 5].map((at) =>
-    Number.parseInt(tokens.colors.acorn.light.owner.slice(at, at + 2), 16),
-  );
+  const owner = partsOf(tokens.colors.acorn.light.owner);
   expect(await color()).toEqual(owner);
   await page.getByTestId("menu").click();
   await page.getByTestId("places").waitFor();
