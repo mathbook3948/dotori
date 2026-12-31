@@ -189,14 +189,20 @@ impl FileRelay {
     }
 
     /// Copies the file at `path` of the PC `pc`, which that PC lends or once sent, to this one.
-    pub(crate) async fn fetch(self: &Arc<Self>, pc: &str, path: &str) -> Result<PathBuf, NotGiven> {
+    /// One larger than `most` stays there.
+    pub(crate) async fn fetch(
+        self: &Arc<Self>,
+        pc: &str,
+        path: &str,
+        most: Option<u64>,
+    ) -> Result<PathBuf, NotGiven> {
         let name = received::safe_name(name_in(path));
         self.bring(
             pc,
             &Wanted::Sent(path.to_owned()),
             &set_of(pc, path),
             &name,
-            None,
+            most,
         )
         .await?
         .ok_or(NotGiven::Unkept)

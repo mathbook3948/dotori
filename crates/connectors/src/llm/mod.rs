@@ -7,7 +7,7 @@ pub mod openai;
 pub mod openai_compatible;
 
 mod capacity;
-mod files;
+pub mod files;
 mod http;
 mod listing;
 #[cfg(test)]

@@ -130,7 +130,19 @@ fn path_without_pc(schema: &Value) -> Option<String> {
         let bare = fields.iter().find(|(key, field)| {
             let names_one = matches!(
                 key.as_str(),
-                "path" | "paths" | "file" | "files" | "folder" | "folders" | "directory"
+                "path"
+                    | "paths"
+                    | "file"
+                    | "files"
+                    | "folder"
+                    | "folders"
+                    | "directory"
+                    | "dir"
+                    | "file_path"
+                    | "filename"
+                    | "source"
+                    | "destination"
+                    | "output"
             );
             let holds_text = field["type"] == "string" || field["items"]["type"] == "string";
             names_one && holds_text && !fields.contains_key(PC)

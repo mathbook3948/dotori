@@ -220,5 +220,5 @@ async fn a_file_in_a_record_of_another_pc_is_on_that_pc() {
         .iter()
         .map(|record| files_of(&record.entry)[0].pc.as_deref())
         .collect();
-    assert_eq!(pcs, [None, Some("made-office"), None]);
+    assert_eq!(pcs, [None, Some("made-office"), Some(REMOVED)]);
 }

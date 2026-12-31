@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use dotori_connectors::attachment;
 use dotori_connectors::attachment::Named;
+use dotori_connectors::llm::files::MOST_PICTURE_BYTES;
 use dotori_connectors::peer::hub::Hub;
 use dotori_connectors::record::left;
 use dotori_core::BoxFuture;
@@ -35,6 +36,7 @@ use dotori_core::tool::ToolError;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::file_relay::NotGiven;
@@ -46,6 +48,8 @@ use crate::tool_place::FILES;
 use crate::tool_place::PC;
 
 const SEEN_WAIT: Duration = Duration::from_secs(30);
+const PICTURE_MOST: u64 = MOST_PICTURE_BYTES as u64;
+const REMOVED: &str = "a PC the owner removed";
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// What was looked for on another PC in vain, and when, so it is not asked for with each request.
@@ -79,7 +83,7 @@ impl PcTools {
 
     async fn seen(&self, place: &Place, path: &str) -> Result<Attachment, ToolError> {
         match place {
-            Place::Here => self.lend(path).await.map_err(|why| self.not_had(&why)),
+            Place::Here => own_file(path).await.map_err(|why| self.not_had(&why)),
             Place::There(key) => {
                 let found = self.ask_to_lend(key, path).await?;
                 Ok(Attachment {
@@ -105,13 +109,7 @@ impl PcTools {
 
     /// The file at `path` on this PC, which the linked PCs may fetch from now on.
     pub(super) async fn lend(&self, path: &str) -> Result<Attachment, String> {
-        let asked = PathBuf::from(path);
-        let found = tokio::task::spawn_blocking(move || {
-            attachment::named(&asked, dotori_reach::installed())
-        })
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| format!("cannot take {path}: {error}"))?;
+        let found = own_file(path).await?;
         if let Some(relay) = self.relay() {
             relay.lend(path);
         }
@@ -121,7 +119,7 @@ impl PcTools {
     /// Copies the file at `path` of the PC `from` to this one, for a call that names it here.
     pub(super) async fn keep(&self, from: &str, path: &str) -> Result<Attachment, String> {
         let relay = self.relay().ok_or("no other PC is linked now")?;
-        let kept = relay.fetch(from, path).await.map_err(|why| {
+        let kept = relay.fetch(from, path, None).await.map_err(|why| {
             format!(
                 "cannot bring {path}: {}",
                 match why {
@@ -159,6 +157,9 @@ impl PcTools {
         match (there, to) {
             (Some(from), None) => self.keep(from, &file.path).await.map_err(ToolError::new),
             (_, Some(to)) => {
+                if there.is_none() {
+                    self.lend(&file.path).await.map_err(ToolError::new)?;
+                }
                 let from = there.or(own).unwrap_or_default();
                 self.ask_to_keep(to, from, &file.path).await
             }
@@ -190,7 +191,7 @@ impl PcTools {
     /// Says of every file in `request` which PC it is on, and brings the pictures it shows that
     /// are on other PCs, and the files of sub-session results, which were on the PC that ran the
     /// main session then.
-    pub(crate) async fn place_files(&self, request: &mut ModelRequest, room: Room) {
+    pub(crate) async fn place_files(self: &Arc<Self>, request: &mut ModelRequest, room: Room) {
         let own = self.name();
         let several = self.several().is_some();
         for entry in &mut request.conversation {
@@ -218,28 +219,30 @@ impl PcTools {
         };
     }
 
-    async fn pictures(&self, shown: &[Entry]) -> Vec<CopyHere> {
+    async fn pictures(self: &Arc<Self>, shown: &[Entry]) -> Vec<CopyHere> {
         let elsewhere = shown
             .iter()
             .rev()
             .flat_map(|entry| files_of(entry).iter().rev())
-            .filter(|file| file.image.is_some())
+            .filter(|file| file.image.is_some() && file.size <= PICTURE_MOST)
             .take(MOST_PICTURES)
             .filter_map(|file| {
                 let pc = file.pc.as_ref()?;
                 (!places::same_name(pc, self.name())).then_some((pc, file))
             });
-        let mut copies = Vec::new();
+        let mut coming = JoinSet::new();
         for (pc, file) in elsewhere {
-            if let Some(here) = self.picture(pc, file).await {
-                copies.push(CopyHere {
-                    pc: pc.clone(),
-                    path: file.path.clone(),
+            let (tools, pc, file) = (Arc::clone(self), pc.clone(), file.clone());
+            coming.spawn(async move {
+                let here = tools.picture(&pc, &file).await?;
+                Some(CopyHere {
+                    pc,
+                    path: file.path,
                     here: here.to_string_lossy().into_owned(),
-                });
-            }
+                })
+            });
         }
-        copies
+        coming.join_all().await.into_iter().flatten().collect()
     }
 
     async fn picture(&self, pc: &str, file: &Attachment) -> Option<PathBuf> {
@@ -252,10 +255,11 @@ impl PcTools {
             return None;
         }
         let bring = async {
-            match relay.fetch(&key, &file.path).await {
+            let most = Some(PICTURE_MOST);
+            match relay.fetch(&key, &file.path, most).await {
                 Err(NotGiven::Gone) => {
                     self.ask_to_lend(&key, &file.path).await.ok()?;
-                    relay.fetch(&key, &file.path).await.ok()
+                    relay.fetch(&key, &file.path, most).await.ok()
                 }
                 fetched => fetched.ok(),
             }
@@ -300,6 +304,14 @@ impl PcTools {
         }
         brought
     }
+}
+
+async fn own_file(path: &str) -> Result<Attachment, String> {
+    let asked = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || attachment::named(&asked, dotori_reach::installed()))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("cannot take {path}: {error}"))
 }
 
 fn files_in(written: &str) -> Option<(Value, Vec<Named>)> {
@@ -352,7 +364,7 @@ impl RecordStore for WhereMade {
     fn load_marked(&self) -> BoxFuture<'_, Result<Vec<Marked>, RecordError>> {
         Box::pin(async move {
             let mut marked = self.store.load_marked().await?;
-            let mut names: HashMap<String, Option<String>> = HashMap::new();
+            let mut names: HashMap<String, String> = HashMap::new();
             for Marked {
                 record,
                 here,
@@ -362,12 +374,12 @@ impl RecordStore for WhereMade {
                 let Some(device) = device.as_ref().filter(|_| !*here) else {
                     continue;
                 };
-                let name = names
-                    .entry(device.clone())
-                    .or_insert_with(|| self.hub.name_of_device(device));
-                if let Some(name) = name {
-                    left::on_pc(&mut record.entry, name);
-                }
+                let name = names.entry(device.clone()).or_insert_with(|| {
+                    self.hub
+                        .name_of_device(device)
+                        .unwrap_or_else(|| String::from(REMOVED))
+                });
+                left::on_pc(&mut record.entry, name);
             }
             Ok(marked)
         })
