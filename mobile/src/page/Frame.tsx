@@ -11,10 +11,12 @@ import { Away } from "./Veil";
 export function Frame({
   testID,
   edges,
+  form = false,
   children,
 }: {
   readonly testID: string;
   readonly edges: readonly Edge[];
+  readonly form?: boolean;
   readonly children: ReactNode;
 }) {
   const styles = pageSheets[useScheme()];
@@ -27,7 +29,7 @@ export function Frame({
         wide ? (front ? styles.frameWide : styles.frameUnder) : styles.frame
       }
     >
-      {wide ? (
+      {wide && !form ? (
         <Away
           testID="page-outside"
           label={words.close}

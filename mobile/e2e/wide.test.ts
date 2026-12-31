@@ -107,6 +107,25 @@ test("a page over another takes its place on the card, and Escape goes back one 
   await gone(page, "page-title");
 });
 
+test("a press beside a page with a form keeps what is being filled in", async () => {
+  const page = await opened("/vault");
+  await page.getByTestId("vault-item-secret:bank").click();
+  await page.getByTestId("vault-value-input").fill("half");
+  await page.mouse.click(20, DESKTOP.height / 2);
+  expect(await page.getByTestId("vault-value-input").inputValue()).toBe("half");
+});
+
+test("Escape keeps the instructions being written, as leaving the field does", async () => {
+  const page = await opened("/settings");
+  await page.getByTestId("settings-instructions").click();
+  const field = page.getByTestId("setting-instructions");
+  await field.fill("Answer in short.");
+  await page.keyboard.press("Escape");
+  await gone(page, "setting-instructions");
+  await page.getByTestId("settings-instructions").click();
+  expect(await field.inputValue()).toBe("Answer in short.");
+});
+
 test("a sheet is a dialog in the middle, and Escape closes it alone", async () => {
   const page = await opened("/");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);

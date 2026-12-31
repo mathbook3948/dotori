@@ -27,6 +27,7 @@ export function ItemPage<T>({
   gone,
   removing,
   initialAsking = false,
+  form = false,
   render,
 }: {
   readonly testID: string;
@@ -35,6 +36,7 @@ export function ItemPage<T>({
   readonly gone: Gone;
   readonly removing: Removing<T>;
   readonly initialAsking?: boolean;
+  readonly form?: boolean;
   readonly render: (item: T, flat: boolean, away: boolean) => ReactNode;
 }) {
   const [asking, setAsking] = useState(initialAsking);
@@ -53,6 +55,7 @@ export function ItemPage<T>({
   return (
     <Page
       testID={testID}
+      form={form}
       title={title}
       side={
         item === null

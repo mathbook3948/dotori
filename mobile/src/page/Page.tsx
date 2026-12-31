@@ -14,17 +14,23 @@ export function Page({
   title,
   side = null,
   aboveEdge = false,
+  form = false,
   children,
 }: {
   readonly testID: string;
   readonly title: string;
   readonly side?: Side | null;
   readonly aboveEdge?: boolean;
+  readonly form?: boolean;
   readonly children: ReactNode;
 }) {
   const scheme = useScheme();
   return (
-    <Frame testID={testID} edges={aboveEdge ? ABOVE_EDGE : UNDER_LIST}>
+    <Frame
+      testID={testID}
+      edges={aboveEdge ? ABOVE_EDGE : UNDER_LIST}
+      form={form}
+    >
       <PageHead title={title}>
         {side === null ? null : (
           <GlassButton
