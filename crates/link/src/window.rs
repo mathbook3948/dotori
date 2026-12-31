@@ -381,6 +381,9 @@ pub enum SettingsPart {
     /// What the settings window calls general: its look, the language, the time zone, the browser
     /// and what starts by itself.
     Desk,
+    /// [`Self::Model`] with who carries the conversation to choose too, as the settings window
+    /// draws it.
+    DeskModel,
     /// The messengers the owner can talk to the assistant through.
     Messengers,
     /// The coding agents that run the sub-sessions on this PC.

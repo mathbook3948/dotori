@@ -244,6 +244,17 @@ test("an arrow key pressed as a menu opens already moves in it", async () => {
   expect(await language.innerText()).not.toBe(before);
 });
 
+test("a coding agent chosen for the conversation leaves no model to set", async () => {
+  const page = await openedSection("model");
+  const by = page.getByTestId("setting-chat_by");
+  await by.click();
+  await page.getByText("Codex", { exact: true }).click();
+  await page.getByTestId("setting-chat_model").waitFor({ state: "detached" });
+  await by.click();
+  await page.getByTestId("setting-chat_by-menu").getByText("API").click();
+  await page.getByTestId("setting-chat_model").waitFor();
+});
+
 test("the page takes the look and the theme picked for the PC", async () => {
   const page = await openedSection("desk");
   const canvas = async () =>

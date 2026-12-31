@@ -37,7 +37,7 @@ const PARTS: readonly SettingsPart[] = [
 
 const PANES: Readonly<Partial<Record<SettingsPart, PanePart>>> = {
   instructions: "profile",
-  model: "model",
+  model: "desk_model",
 };
 
 const TITLES = {
@@ -50,6 +50,7 @@ const TITLES = {
   about: "partAbout",
   profile: "partProfile",
   desk: "partGeneral",
+  desk_model: "partModel",
   messengers: "partMessengers",
   sub_sessions: "partSubSessions",
   devices: "partDevices",

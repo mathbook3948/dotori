@@ -349,6 +349,7 @@ export type SettingsPart =
   | "about"
   | "profile"
   | "desk"
+  | "desk_model"
   | "messengers"
   | "sub_sessions"
   | "devices";
