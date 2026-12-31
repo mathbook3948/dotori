@@ -872,6 +872,7 @@ pub(crate) fn new_provider_id() -> String {
 
 pub(crate) mod choices;
 mod configs;
+pub(crate) mod devices;
 mod drafts;
 mod forms;
 pub(crate) mod messenger;

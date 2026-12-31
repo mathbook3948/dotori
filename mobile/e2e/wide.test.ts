@@ -324,6 +324,21 @@ test("a runner is added from the menu of kinds, signed in, and changed where it 
   await gone(page, "runner-form");
 });
 
+test("a new device is invited by a code and its picture, and a linked one is unlinked", async () => {
+  const page = await openedSection("devices");
+  await page.getByTestId("device-add").click();
+  await page.getByTestId("device-qr").waitFor();
+  await page.getByTestId("device-guest-browser").click();
+  await page.getByText("http://100.64.0.7:47820/#x", { exact: true }).waitFor();
+  await page.getByTestId("device-revoke").click();
+  await gone(page, "device-invite");
+  await page.getByTestId("device-browser").hover();
+  await page.getByTestId("device-remove-browser").click();
+  await page.getByTestId("device-remove-browser-yes").click();
+  await gone(page, "device-browser");
+  expect(await page.getByTestId("device-laptop").count()).toBe(1);
+});
+
 test("a connector is changed where it stands", async () => {
   const page = await openedSection("connectors");
   await page.getByTestId("connector-item-mcp:notion").click();

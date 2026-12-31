@@ -1,9 +1,8 @@
-import { setStringAsync } from "expo-clipboard";
 import { useState } from "react";
-import { Linking, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import type { RunnerLogin } from "../link/link";
-import { PaneButton } from "../page/Pane";
+import { CopyValue } from "../page/CopyValue";
 import { Press } from "../page/Press";
 import { palettes, useScheme } from "../theme";
 import { words } from "../words";
@@ -32,62 +31,27 @@ export function RunnerLoginBox({
         </Press>
       </View>
       {login.url === "" ? null : (
-        <Value testID="runner-url" text={login.url} shown={login.shown} opens />
+        <CopyValue
+          testID="runner-url"
+          text={login.url}
+          shown={login.shown}
+          opens
+        />
       )}
       {login.code === "" ? null : (
         <View style={styles.runnerLine}>
           <Text style={styles.formNote}>{words.runnerCodeEnter}</Text>
           <View style={styles.formField}>
-            <Value testID="runner-code" text={login.code} shown={login.code} />
+            <CopyValue
+              testID="runner-code"
+              text={login.code}
+              shown={login.code}
+              coded
+            />
           </View>
         </View>
       )}
       {login.takesCode && login.url !== "" ? <Code onCode={onCode} /> : null}
-    </View>
-  );
-}
-
-function Value({
-  testID,
-  text,
-  shown,
-  opens = false,
-}: {
-  readonly testID: string;
-  readonly text: string;
-  readonly shown: string;
-  readonly opens?: boolean;
-}) {
-  const styles = useSheet();
-  const [copied, setCopied] = useState(false);
-  return (
-    <View style={styles.runnerValue}>
-      <Text
-        testID={testID}
-        numberOfLines={1}
-        selectable
-        style={opens ? styles.runnerValueText : styles.runnerValueCode}
-      >
-        {shown}
-      </Text>
-      <PaneButton
-        testID={`${testID}-copy`}
-        label={words.copy}
-        icon={copied ? "checkmark" : "copy-outline"}
-        onPress={() => {
-          void setStringAsync(text).then(() => setCopied(true));
-        }}
-      />
-      {opens ? (
-        <PaneButton
-          testID={`${testID}-open`}
-          label={words.openIt}
-          icon="open-outline"
-          onPress={() => {
-            void Linking.openURL(text);
-          }}
-        />
-      ) : null}
     </View>
   );
 }

@@ -353,6 +353,8 @@ pub enum SettingsPart {
     Messengers,
     /// The coding agents that run the sub-sessions on this PC.
     SubSessions,
+    /// This PC to the other devices of the owner, and those linked to it.
+    Devices,
 }
 
 /// What this PC's owner calls the assistant and how they dressed its character, by the names the
@@ -491,6 +493,16 @@ pub enum SettingsValue {
     Character { worn: Dress, rows: Vec<DressRow> },
     /// What the owner does outside dotori first, one step after another.
     Steps { steps: Vec<Vec<Piece>> },
+    /// Words to copy, such as an address.
+    Copied { text: String },
+    /// The devices linked to this PC, and the invite for a new one while one is open.
+    Devices {
+        items: Vec<LinkedDevice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        invite: Option<Box<DeviceInvite>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<DevicesNote>,
+    },
     /// What runs the sub-sessions, the `kinds` the owner can add, and the one being filled in.
     Runners {
         items: Vec<Runner>,
@@ -498,6 +510,87 @@ pub enum SettingsValue {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         form: Option<Box<RunnerForm>>,
     },
+}
+
+/// What the owner's last change to the devices came to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevicesNote {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub good: bool,
+}
+
+/// A device linked to this PC, by the `id` it is unlinked with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedDevice {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
+    pub state: String,
+    pub link: DeviceLink,
+}
+
+/// How a device is linked now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceLink {
+    Linked,
+    Away,
+    OtherVersion,
+}
+
+/// An open invite: its `code`, the same as a QR code, what it is for and the ways it leads in
+/// by, where the owner has a choice.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInvite {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qr: Option<QrPicture>,
+    pub said: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guest: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guests: Vec<SettingsOption>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub way: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ways: Vec<InviteWay>,
+}
+
+impl std::fmt::Debug for DeviceInvite {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DeviceInvite")
+            .field("said", &self.said)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The dark modules of a QR code as an SVG path, in a square whose sides are `side` long.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QrPicture {
+    pub side: u32,
+    pub path: String,
+}
+
+impl std::fmt::Debug for QrPicture {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("QrPicture")
+            .field("side", &self.side)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One way into this PC for a new device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteWay {
+    pub id: String,
+    pub label: String,
+    pub address: String,
 }
 
 /// A coding agent the owner registered. `model` is missing while its name is still read, and

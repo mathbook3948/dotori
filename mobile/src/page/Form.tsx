@@ -59,6 +59,7 @@ export function FormRow({
   under = null,
   hint = [],
   wrong = null,
+  warns,
   holds,
   children,
 }: {
@@ -66,6 +67,7 @@ export function FormRow({
   readonly under?: string | null;
   readonly hint?: readonly Piece[] | undefined;
   readonly wrong?: string | null;
+  readonly warns?: string | undefined;
   readonly holds: "field" | "part" | "control";
   readonly children: ReactNode;
 }) {
@@ -83,6 +85,9 @@ export function FormRow({
         </View>
       </View>
       {hint.length === 0 ? null : <Pieces pieces={hint} />}
+      {warns === undefined ? null : (
+        <Text style={styles.tableWarn}>{keptTogether(warns)}</Text>
+      )}
       <FormNotes under={under} wrong={wrong} />
     </View>
   );

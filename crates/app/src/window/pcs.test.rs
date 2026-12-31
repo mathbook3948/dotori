@@ -1,3 +1,13 @@
+use dotori_connectors::peer::hub::Keep;
+use dotori_connectors::peer::now;
+use dotori_link::Code;
+use dotori_secret::Secret;
+
+use crate::pc_store::PcStore;
+use crate::pc_store::Web;
+use crate::peers;
+use crate::peers::Reach;
+
 use super::*;
 
 fn home(name: &str) -> Home {
@@ -26,7 +36,7 @@ fn invite_drawn_at(
     let (_card, cx) = cx.add_window_view(|_, cx| {
         let pcs = cx.new(|cx| {
             let mut pcs = PcsView::new(home.clone(), settings, cx);
-            pcs.reaches = vec![
+            pcs.devices.reaches = vec![
                 Reach {
                     route: Route::Tailscale,
                     address: String::from("100.101.102.103:47820"),
@@ -36,7 +46,7 @@ fn invite_drawn_at(
                     address: String::from("192.168.0.5:47820"),
                 },
             ];
-            pcs.invite = Some((
+            pcs.devices.invite = Some((
                 Secret::from(format!("dotori://100.101.102.103:47820#{}", "a".repeat(80))),
                 now() + 600,
             ));
@@ -88,7 +98,7 @@ fn opened_with<'a>(
         cx.add_window_view(|_, cx| {
             let pcs = cx.new(|cx| {
                 let mut pcs = PcsView::new(home, settings, cx);
-                pcs.has_page = || true;
+                pcs.devices.has_page = || true;
                 pcs
             });
             *made = Some(pcs.clone());
@@ -107,7 +117,7 @@ fn press(cx: &mut gpui::VisualTestContext, id: &'static str) {
 
 fn found(web: Web, cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
     pcs.update(cx, |pcs, cx| {
-        PcStore::new(&pcs.home).keep_web(web).expect("kept");
+        PcStore::new(&pcs.devices.home).keep_web(web).expect("kept");
         pcs.reload(cx);
     });
     cx.run_until_parked();
@@ -116,7 +126,7 @@ fn found(web: Web, cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
 fn has_address(cx: &mut gpui::VisualTestContext, pcs: &Entity<PcsView>) {
     found(Web::Open, cx, pcs);
     pcs.update(cx, |pcs, cx| {
-        pcs.reaches = vec![Reach {
+        pcs.devices.reaches = vec![Reach {
             route: Route::Tailscale,
             address: String::from("100.101.102.103:47820"),
         }];
@@ -154,7 +164,7 @@ fn the_warning_goes_by_the_way_the_link_takes(cx: &mut gpui::TestAppContext) {
     press(cx, "web-switch");
     found(Web::Open, cx, &pcs);
     pcs.update(cx, |pcs, cx| {
-        pcs.reaches = vec![
+        pcs.devices.reaches = vec![
             Reach {
                 route: Route::Tailscale,
                 address: String::from("100.101.102.103:47820"),
@@ -226,7 +236,10 @@ fn no_address_is_shown_until_the_page_opens_there(cx: &mut gpui::TestAppContext)
         found(web, cx, &pcs);
         assert!(cx.debug_bounds(note).is_some(), "{note}");
         assert!(cx.debug_bounds("web-address-copy").is_none(), "{note}");
-        assert!(!pcs.read_with(cx, |pcs, _| pcs.picks_guest()), "{note}");
+        assert!(
+            !pcs.read_with(cx, |pcs, _| pcs.devices.picks_guest()),
+            "{note}"
+        );
     }
 }
 
@@ -236,7 +249,7 @@ fn a_build_without_a_page_offers_no_switch_for_browsers(cx: &mut gpui::TestAppCo
     assert!(cx.debug_bounds("web-switch").is_some());
 
     pcs.update(cx, |pcs, cx| {
-        pcs.has_page = || false;
+        pcs.devices.has_page = || false;
         cx.notify();
     });
     cx.run_until_parked();

@@ -23,6 +23,7 @@ export type Section =
   | "messengers"
   | "connectors"
   | "vault"
+  | "devices"
   | "about";
 
 type Place = {
@@ -103,6 +104,12 @@ function shelves(assistant: string): readonly Shelf[] {
           icon: "lock-closed-outline",
           label: words.partVault,
           to: VAULT,
+        },
+        {
+          id: "devices",
+          icon: "desktop-outline",
+          label: words.partDevices,
+          to: settingFor("devices"),
         },
       ],
     },

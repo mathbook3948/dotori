@@ -55,6 +55,9 @@ import {
   HeadingName,
   MemoryList,
   MemoryPart,
+  type DeviceInvite,
+  type DeviceLink,
+  type LinkedDevice,
   type Runner,
   type RunnerForm,
   type RunnerLogin,
@@ -1142,6 +1145,7 @@ const PARTS: readonly SettingsPart[] = [
   "desk",
   "messengers",
   "sub_sessions",
+  "devices",
 ];
 
 function partOf(said: unknown): SettingsPart {
@@ -1185,6 +1189,23 @@ function settingsValueOf(said: object): SettingsValue {
     const steps = field(said, "steps");
     return { kind, steps: Array.isArray(steps) ? steps.map(piecesOf) : [] };
   }
+  if (kind === "copied") {
+    return { kind, text: wordOf(said, "text") };
+  }
+  if (kind === "devices") {
+    const invite = field(said, "invite");
+    const note = field(said, "note");
+    return {
+      kind,
+      items: listed(said, "items").map(linkedDeviceOf),
+      invite:
+        typeof invite === "object" && invite !== null ? inviteOf(invite) : null,
+      note:
+        typeof note === "object" && note !== null
+          ? { text: wordOf(note, "text"), good: field(note, "good") === true }
+          : null,
+    };
+  }
   if (kind === "runners") {
     const form = field(said, "form");
     return {
@@ -1200,6 +1221,41 @@ function settingsValueOf(said: object): SettingsValue {
     };
   }
   return drawnValueOf(said, kind) ?? wordsValueOf(said, kind);
+}
+
+const DEVICE_LINKS: readonly DeviceLink[] = ["linked", "away", "other_version"];
+
+function linkedDeviceOf(said: object): LinkedDevice {
+  return {
+    id: wordOf(said, "id"),
+    name: wordOf(said, "name"),
+    address: wordOf(said, "address"),
+    browser: field(said, "browser") === true,
+    state: wordOf(said, "state"),
+    link: DEVICE_LINKS.find((known) => known === field(said, "link")) ?? "away",
+  };
+}
+
+function inviteOf(said: object): DeviceInvite {
+  const qr = field(said, "qr");
+  const side =
+    typeof qr === "object" && qr !== null ? field(qr, "side") : undefined;
+  return {
+    code: wordOf(said, "code"),
+    qr:
+      typeof qr === "object" && qr !== null && typeof side === "number"
+        ? { side, path: wordOf(qr, "path") }
+        : null,
+    said: wordOf(said, "said"),
+    guest: wordOf(said, "guest"),
+    guests: listed(said, "guests").map(optionOf),
+    way: wordOf(said, "way"),
+    ways: listed(said, "ways").map((way) => ({
+      id: wordOf(way, "id"),
+      label: wordOf(way, "label"),
+      address: wordOf(way, "address"),
+    })),
+  };
 }
 
 const RUNNER_TONES: readonly RunnerNote["tone"][] = ["quiet", "warn", "danger"];

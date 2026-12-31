@@ -350,7 +350,8 @@ export type SettingsPart =
   | "profile"
   | "desk"
   | "messengers"
-  | "sub_sessions";
+  | "sub_sessions"
+  | "devices";
 
 export type SettingsOption = {
   readonly id: string;
@@ -397,12 +398,46 @@ export type SettingsValue =
       readonly rows: readonly DressRow[];
     }
   | { readonly kind: "steps"; readonly steps: readonly (readonly Piece[])[] }
+  | { readonly kind: "copied"; readonly text: string }
+  | {
+      readonly kind: "devices";
+      readonly items: readonly LinkedDevice[];
+      readonly invite: DeviceInvite | null;
+      readonly note: { readonly text: string; readonly good: boolean } | null;
+    }
   | {
       readonly kind: "runners";
       readonly items: readonly Runner[];
       readonly kinds: readonly SettingsOption[];
       readonly form: RunnerForm | null;
     };
+
+export type DeviceLink = "linked" | "away" | "other_version";
+
+export type LinkedDevice = {
+  readonly id: string;
+  readonly name: string;
+  readonly address: string;
+  readonly browser: boolean;
+  readonly state: string;
+  readonly link: DeviceLink;
+};
+
+export type InviteWay = {
+  readonly id: string;
+  readonly label: string;
+  readonly address: string;
+};
+
+export type DeviceInvite = {
+  readonly code: string;
+  readonly qr: { readonly side: number; readonly path: string } | null;
+  readonly said: string;
+  readonly guest: string;
+  readonly guests: readonly SettingsOption[];
+  readonly way: string;
+  readonly ways: readonly InviteWay[];
+};
 
 export type RunnerNote = {
   readonly text: string;

@@ -2102,6 +2102,60 @@ test("the runners of a PC are read with the form being filled in, and only a web
   );
 });
 
+test("the linked devices of a PC are read with the open invite and its picture", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "devices",
+      rows: [
+        {
+          id: "devices",
+          value: {
+            kind: "devices",
+            items: [
+              { id: "k", name: "Laptop", state: "Connected", link: "linked" },
+            ],
+            invite: {
+              code: "dotori://a#b",
+              qr: { side: 9, path: "M4 4h1v1h-1z" },
+              said: "10 minutes",
+              ways: [{ id: "local", label: "Wi-Fi", address: "192.0.2.1:1" }],
+            },
+            note: { text: "Laptop joined", good: true },
+          },
+        },
+      ],
+    },
+  };
+
+  const heard = heardEvent(JSON.stringify(shown), "1", read);
+  expect(heard?.kind === "settings" ? heard.page.rows[0]?.value : null).toEqual(
+    {
+      kind: "devices",
+      items: [
+        {
+          id: "k",
+          name: "Laptop",
+          address: "",
+          browser: false,
+          state: "Connected",
+          link: "linked",
+        },
+      ],
+      invite: {
+        code: "dotori://a#b",
+        qr: { side: 9, path: "M4 4h1v1h-1z" },
+        said: "10 minutes",
+        guest: "",
+        guests: [],
+        way: "",
+        ways: [{ id: "local", label: "Wi-Fi", address: "192.0.2.1:1" }],
+      },
+      note: { text: "Laptop joined", good: true },
+    },
+  );
+});
+
 test("a phone asks for a settings part and sets one of its rows", () => {
   expect(JSON.parse(settingsLine("general"))).toEqual({
     kind: "settings",

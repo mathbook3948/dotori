@@ -55,6 +55,7 @@ export function Press({
 
 type Pressed =
   | "iconButton"
+  | "inviteRevoke"
   | "lineMetaCopy"
   | "menuItem"
   | "shelfHead"

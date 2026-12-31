@@ -3768,7 +3768,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
     let shown = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, cx| {
             let pcs = view.pcs.read(cx);
-            (pcs.shown_code(), pcs.note.clone())
+            (pcs.shown_code(), pcs.devices.note.clone())
         })
     };
     assert_eq!(shown(cx), (Some(copied.clone()), None));
@@ -3793,13 +3793,7 @@ fn the_code_shows_until_a_pc_joins_with_it_and_then_that_pc_is_named(cx: &mut Te
         .advance_clock(std::time::Duration::from_secs(2) + std::time::Duration::from_millis(16));
     cx.run_until_parked();
 
-    assert_eq!(
-        shown(cx),
-        (
-            None,
-            Some(Ok(SharedString::from((words().pcs.joined)("거실"))))
-        )
-    );
+    assert_eq!(shown(cx), (None, Some(Ok((words().pcs.joined)("거실")))));
 }
 
 fn memory_of(root: &std::path::Path) -> Option<MemorySettings> {

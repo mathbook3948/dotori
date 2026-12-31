@@ -8,39 +8,11 @@ use gpui::point;
 use gpui::prelude::*;
 use gpui::px;
 use gpui::size;
-use qrcode::Color;
-use qrcode::EcLevel;
-use qrcode::QrCode;
 
+use crate::qr::Modules;
+use crate::qr::QUIET;
 use crate::window::theme::Theme;
 use crate::window::tokens::QR;
-
-const QUIET: usize = 4;
-
-/// The modules of a QR code, row by row, `true` where a module is dark.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Modules {
-    pub(crate) width: usize,
-    pub(crate) dark: Vec<bool>,
-}
-
-impl Modules {
-    pub(crate) fn of(text: &str) -> Option<Self> {
-        let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M).ok()?;
-        Some(Self {
-            width: code.width(),
-            dark: code
-                .to_colors()
-                .into_iter()
-                .map(|color| color == Color::Dark)
-                .collect(),
-        })
-    }
-
-    pub(crate) fn is_dark(&self, x: usize, y: usize) -> bool {
-        self.dark.get(y * self.width + x).copied().unwrap_or(false)
-    }
-}
 
 /// The colors a camera reads in either look: the darker of `text` and `canvas` for the modules
 /// and the other for the tile.

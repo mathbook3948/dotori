@@ -50,6 +50,9 @@ const TRACK_ROOM = 3;
 const TILE = size.swatch + 3 * 2 * spacing.ring;
 const PRESETS = 5;
 const ACCOUNT_ROUND = 12;
+const INVITE_GAP = 20;
+const RADIO = 14;
+const RADIO_TOP = 3.5;
 const READING = 12;
 const LINE_EDGE = 1;
 const STEP = 18;
@@ -109,6 +112,21 @@ export function formParts(scheme: Scheme) {
     borderWidth: 1,
     borderColor: palette.line,
     borderRadius: ACCOUNT_ROUND,
+  } as const;
+  const inviteWay = {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: ROW_GAP,
+    borderRadius: rounded.lg,
+  } as const;
+  const noted = {
+    ...fine,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.rise,
+    borderRadius: rounded.lg,
+    overflow: "hidden",
   } as const;
   const themePicture = {
     flexDirection: "row",
@@ -407,6 +425,99 @@ export function formParts(scheme: Scheme) {
     tableForty: { ...middle, ...share("40%"), gap: spacing.md },
     tableMost: { ...middle, ...share("45%"), gap: spacing.md },
     tableCount: share("15%"),
+    invite: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "flex-start",
+      gap: INVITE_GAP,
+      padding: spacing.lg,
+      borderRadius: rounded.xl,
+      backgroundColor: palette.canvas,
+    },
+    inviteTile: {
+      width: size.qr,
+      height: size.qr,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: rounded.md,
+      backgroundColor: scheme === "dark" ? palette.text : palette.canvas,
+      overflow: "hidden",
+    },
+    inviteBeside: {
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: size["qr-beside"],
+      minWidth: 0,
+      gap: spacing.md,
+    },
+    inviteGuests: { flexDirection: "row" },
+    inviteSaid: {
+      color: palette.muted,
+      ...fine,
+      paddingHorizontal: spacing.md,
+    },
+    inviteWays: { gap: spacing.xs },
+    inviteWay,
+    inviteWayOn: {
+      ...inviteWay,
+      backgroundColor: palette.surface,
+      boxShadow: soft(scheme, 0.4),
+    },
+    inviteRadio: {
+      ...round,
+      width: RADIO,
+      height: RADIO,
+      marginTop: RADIO_TOP,
+      backgroundColor: palette.bubble,
+    },
+    inviteRadioOn: {
+      ...round,
+      width: RADIO,
+      height: RADIO,
+      marginTop: RADIO_TOP,
+      borderWidth: 4,
+      borderColor: palette.primary,
+      backgroundColor: palette.surface,
+    },
+    inviteWaySaid: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      columnGap: spacing.sm,
+    },
+    inviteWayName: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
+    inviteWayAddress: { color: palette.muted, ...typography.code },
+    inviteRevoke: {
+      alignSelf: "flex-start",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.rise,
+      borderRadius: rounded.md,
+      backgroundColor: palette.bubble,
+    },
+    inviteRevokeText: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
+    inviteTitle: { flex: 1, color: palette.text, ...typography.title },
+    inviteGood: {
+      ...noted,
+      color: palette.ok,
+      backgroundColor: palette["ok-soft"],
+    },
+    inviteBad: {
+      ...noted,
+      color: palette.danger,
+      backgroundColor: palette["danger-soft"],
+    },
+    deviceLinked: { color: palette.ok, ...typography.small },
+    deviceWrong: { color: palette.danger, ...typography.small },
     runnerHead: {
       ...middle,
       gap: spacing.md,

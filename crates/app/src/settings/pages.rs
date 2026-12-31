@@ -42,6 +42,7 @@ use super::PcSettings;
 use super::Settings;
 use super::checked_name;
 use super::drafts::Drafts;
+use devices::DevicesPart;
 use lookups::Lookups;
 use profile::profile;
 use rows::option;
@@ -75,6 +76,7 @@ pub(crate) struct Pages {
     lookups: std::sync::Arc<Lookups>,
     typed: std::sync::Arc<Mutex<Typed>>,
     runners: std::sync::Arc<Runners>,
+    devices: std::sync::Arc<DevicesPart>,
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +96,7 @@ impl Pages {
             lookups: std::sync::Arc::new(Lookups::new()),
             typed: std::sync::Arc::default(),
             runners: std::sync::Arc::new(Runners::new(home)),
+            devices: std::sync::Arc::new(DevicesPart::new(home)),
         }
     }
 
@@ -146,6 +149,7 @@ impl Pages {
             | SettingsPart::Profile
             | SettingsPart::Desk
             | SettingsPart::Messengers => false,
+            SettingsPart::Devices => self.devices.settle(),
             SettingsPart::SubSessions => {
                 Settings::load(&self.path).is_ok_and(|settings| self.runners.settle(&settings))
             }
@@ -170,6 +174,7 @@ impl Pages {
             (SettingsPart::Profile, _) => self.set_profile(row, value, was),
             (SettingsPart::Desk, _) => self.set_desk(row, value),
             (SettingsPart::Messengers, _) => self.set_messenger(row, value),
+            (SettingsPart::Devices, _) => self.devices.set(&self.path, row, value),
             (SettingsPart::SubSessions, _) => self.runners.set(&self.path, row, value),
             (SettingsPart::Connectors, row) if row.starts_with(SCRIPT_ASKS) => {
                 self.set_script_ask(&row[SCRIPT_ASKS.len()..], value)
@@ -198,6 +203,7 @@ impl Pages {
             (Ok(settings), SettingsPart::Profile) => profile(settings),
             (Ok(settings), SettingsPart::Desk) => self.desk_rows(settings),
             (Ok(settings), SettingsPart::Messengers) => self.messenger_rows(settings),
+            (Ok(settings), SettingsPart::Devices) => self.devices.rows(settings),
             (Ok(settings), SettingsPart::SubSessions) => vec![self.runners.row(settings)],
             (Ok(_), SettingsPart::About) => about(self.lookups.newest.known().as_ref()),
             _ => Vec::new(),
@@ -360,7 +366,8 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::Profile
         | SettingsPart::Desk
         | SettingsPart::Messengers
-        | SettingsPart::SubSessions => String::new(),
+        | SettingsPart::SubSessions
+        | SettingsPart::Devices => String::new(),
     }
 }
 
@@ -383,6 +390,7 @@ fn title(part: SettingsPart) -> String {
         SettingsPart::Vault => String::from(said.vault_title),
         SettingsPart::Messengers => String::from(said.messengers),
         SettingsPart::SubSessions => String::from(said.sub_sessions),
+        SettingsPart::Devices => String::from(words().pcs.title),
         SettingsPart::About => String::from(said.about),
     }
 }
@@ -414,7 +422,8 @@ fn page(
         | SettingsPart::Profile
         | SettingsPart::Desk
         | SettingsPart::Messengers
-        | SettingsPart::SubSessions => Vec::new(),
+        | SettingsPart::SubSessions
+        | SettingsPart::Devices => Vec::new(),
     };
     SettingsPage {
         part,
@@ -550,6 +559,7 @@ fn set(
 }
 
 mod desk;
+mod devices;
 mod lookups;
 mod messengers;
 mod model;

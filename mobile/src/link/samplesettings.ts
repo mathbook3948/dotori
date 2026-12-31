@@ -50,6 +50,7 @@ const TITLES: Readonly<Record<SettingsPart, Said>> = {
   desk: { ko: "일반", en: "General" },
   messengers: { ko: "메신저", en: "Messengers" },
   sub_sessions: { ko: "서브 세션", en: "Sub-sessions" },
+  devices: { ko: "기기", en: "Devices" },
 };
 
 const OPENED: readonly SettingsPart[] = [
@@ -457,6 +458,7 @@ function settingsRows(
             row("site", "책방", shown("reader@example.com")),
           ];
     case "sub_sessions":
+    case "devices":
       return [];
     case "about":
       return aboutRows(say, bare);
