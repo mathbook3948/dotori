@@ -194,11 +194,7 @@ function SentTile({
         });
       }}
     >
-      <Ionicons
-        name="image-outline"
-        size={ICON}
-        color={palettes[scheme].muted}
-      />
+      <Icon name="image-outline" size={ICON} color={palettes[scheme].muted} />
       <Text numberOfLines={1} style={styles.sentFileName}>
         {file.name}
       </Text>

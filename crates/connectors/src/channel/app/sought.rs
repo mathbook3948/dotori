@@ -39,8 +39,8 @@ pub trait Seeking: Send + Sync + 'static {
     /// reachable PC has sent such a file.
     fn read(self: Arc<Self>, path: String, at: u64) -> BoxFuture<'static, Option<FilePiece>>;
 
-    /// Changes each time a PC that may have a file comes into reach or goes out of it, or
-    /// nothing while there is no other PC.
+    /// Changes each time a PC that may have a file comes into reach, or nothing when this PC links
+    /// with no other.
     fn reach(&self) -> Option<watch::Receiver<()>>;
 }
 

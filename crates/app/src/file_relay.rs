@@ -567,7 +567,7 @@ impl Seeking for FileRelay {
     }
 
     fn reach(&self) -> Option<watch::Receiver<()>> {
-        self.linked.get().map(|linked| linked.hub.ways())
+        self.linked.get().map(|linked| linked.hub.arrivals())
     }
 }
 

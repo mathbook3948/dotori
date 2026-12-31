@@ -184,8 +184,8 @@ impl Hub {
             })
             .collect();
         let before = std::mem::replace(&mut *reached, now.clone());
-        if before != now {
-            self.ways.send_replace(());
+        if now.keys().any(|key| !before.contains_key(key)) {
+            self.arrivals.send_replace(());
         }
         for (key, way) in &now {
             if !before.contains_key(key) && !lines.contains_key(key) {
