@@ -377,3 +377,133 @@ fn every_older_format_moves_to_this_one() {
 
     dotori_connectors::versioned::frozen(&formats, SCHEMA, UPGRADES).expect("every format moves");
 }
+
+struct KeychainHome(Home);
+
+impl KeychainHome {
+    fn new() -> Self {
+        Self(Home { root: folder() })
+    }
+
+    fn vault(&self) -> Vault {
+        Vault::at(&self.0, true)
+    }
+
+    fn id(file: &Path, name: &str) -> i64 {
+        Connection::open(file)
+            .and_then(|connection| {
+                connection.query_row("SELECT value FROM meta WHERE key = ?1", [name], |row| {
+                    row.get(0)
+                })
+            })
+            .expect("an id in the keychain")
+    }
+
+    fn items(&self) -> [String; 2] {
+        [
+            format!("pc {}", Self::id(&self.0.pc(), "seal_id")),
+            format!("vault {}", Self::id(&self.0.vault(), VAULT_ID)),
+        ]
+    }
+
+    fn start_again(&self) {
+        let [pc, vault] = self.items();
+        keychain::os::start_again(&[&pc, &vault]);
+    }
+
+    fn asked(&self) -> [usize; 2] {
+        self.items().map(|item| keychain::os::asked(&item))
+    }
+
+    fn sealed_under_pc(&self) -> bool {
+        Connection::open(self.0.vault())
+            .and_then(|connection| {
+                connection.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM checks WHERE name = ?1)",
+                    [UNDER_PC],
+                    |row| row.get(0),
+                )
+            })
+            .expect("read")
+    }
+
+    fn as_an_older_dotori_left_it(&self) {
+        Connection::open(self.0.vault())
+            .and_then(|connection| {
+                connection.execute("DELETE FROM checks WHERE name = ?1", [UNDER_PC])
+            })
+            .expect("deleted");
+    }
+}
+
+#[test]
+fn starting_with_a_vault_asks_for_one_keychain_item() {
+    let home = KeychainHome::new();
+    home.vault().set("A", "one", 10).expect("kept");
+    home.start_again();
+
+    PcStore::at(&home.0, true).identity().expect("this PC");
+    let read = home.vault().get("A").expect("read");
+
+    assert_eq!(read.shown(), Some("one"));
+    assert_eq!(home.asked(), [1, 0]);
+}
+
+#[test]
+fn a_vault_from_an_older_dotori_asks_for_its_own_item_one_last_time() {
+    let home = KeychainHome::new();
+    home.vault().set("A", "one", 10).expect("kept");
+    home.as_an_older_dotori_left_it();
+    home.start_again();
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    assert_eq!(home.asked(), [1, 1]);
+    home.start_again();
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    assert_eq!(home.asked(), [1, 0]);
+}
+
+#[test]
+fn a_vault_opens_with_its_own_item_when_the_store_of_this_pc_is_gone() {
+    let home = KeychainHome::new();
+    home.vault().set("A", "one", 10).expect("kept");
+    home.start_again();
+    for end in ["", "-wal", "-shm"] {
+        let mut file = home.0.pc().into_os_string();
+        file.push(end);
+        let _ = std::fs::remove_file(file);
+    }
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    home.start_again();
+
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+    assert_eq!(home.asked(), [1, 0]);
+}
+
+#[test]
+fn a_refused_keychain_is_not_asked_for_the_other_item_and_loses_nothing() {
+    let home = KeychainHome::new();
+    home.vault().set("A", "one", 10).expect("kept");
+    home.start_again();
+    let [pc, _] = home.items();
+    keychain::os::refuse(&pc);
+
+    home.vault().get("A").expect_err("refused");
+    home.vault().set("B", "two", 20).expect_err("refused");
+
+    assert_eq!(home.asked()[1], 0);
+    assert_eq!(home.vault().names().expect("names"), vec!["A"]);
+}
+
+#[test]
+fn a_vault_key_in_the_keychain_is_never_sealed_with_a_key_kept_in_a_file() {
+    let home = KeychainHome::new();
+    PcStore::at(&home.0, false).identity().expect("this PC");
+
+    home.vault().set("A", "one", 10).expect("kept");
+
+    assert!(!home.sealed_under_pc());
+    assert_eq!(home.vault().get("A").expect("read").shown(), Some("one"));
+}

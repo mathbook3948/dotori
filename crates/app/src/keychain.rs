@@ -2,11 +2,17 @@
 //! Windows, the Secret Service on Linux), or, where there is no keychain, in a file only the owner
 //! can read. A value sealed with such a key is XChaCha20-Poly1305 with its name bound in, so a
 //! sealed value cannot be moved under another name.
+//!
+//! macOS asks the owner for each keychain item a new build reads, so this is the one place that
+//! reads the keychain. It reads an item once for the whole process and holds the key, and dotori
+//! hands the keys it holds to the MCP server it starts, which then has nothing to ask for.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -16,6 +22,10 @@ use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::XNonce;
 use chacha20poly1305::aead::Aead;
 use chacha20poly1305::aead::Payload;
+use dotori_core::lock::locked;
+use dotori_secret::Secret;
+use serde::Deserialize;
+use serde::Serialize;
 
 /// How long a key is, in bytes.
 pub(crate) const KEY_BYTES: usize = 32;
@@ -47,6 +57,35 @@ pub(crate) enum Found {
 }
 
 static IN_FILES: AtomicBool = AtomicBool::new(false);
+
+static HELD: Mutex<BTreeMap<String, Secret<Key>>> = Mutex::new(BTreeMap::new());
+
+/// A keychain key one dotori process hands to another it starts, over the pipe between them.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Handed {
+    account: String,
+    key: Secret<Key>,
+}
+
+/// The keychain keys this process holds, for a process it starts.
+pub(crate) fn to_hand() -> Vec<Handed> {
+    locked(&HELD)
+        .iter()
+        .map(|(account, key)| Handed {
+            account: account.clone(),
+            key: *key,
+        })
+        .collect()
+}
+
+/// Holds the keychain keys the process that started this one handed over.
+pub(crate) fn hold(handed: Vec<Handed>) {
+    locked(&HELD).extend(
+        handed
+            .into_iter()
+            .map(|handed| (handed.account, handed.key)),
+    );
+}
 
 /// Keeps the keys this process makes from now on in files, not in the keychain. A dotori that
 /// starts with the system does this, since no one has unlocked a keychain by then.
@@ -155,36 +194,78 @@ pub(crate) fn write_key_file(file: &Path, key: &Key) -> Result<(), String> {
     }
 }
 
-/// The key the keychain keeps for `account`.
+/// The key the keychain keeps for `account`, which this process asks the keychain for only until
+/// it has it. Others wait meanwhile, so the owner is never asked twice at once.
 pub(crate) fn read_keychain(account: &str) -> Found {
-    let entry = match keyring::Entry::new(KEYCHAIN_SERVICE, account) {
-        Ok(entry) => entry,
-        Err(error) => return Found::Unreadable(format!("the keychain cannot be used: {error}")),
-    };
-    match entry.get_secret() {
-        Ok(bytes) => Key::try_from(bytes.as_slice()).map_or_else(
-            |_| Found::Unreadable(format!("the keychain's {account} is not a key")),
-            Found::Key,
-        ),
-        Err(keyring::Error::NoEntry) => Found::Gone,
-        Err(error) => Found::Unreadable(format!("the keychain did not give {account}: {error}")),
+    let mut held = locked(&HELD);
+    if let Some(key) = held.get(account) {
+        return Found::Key(*key.expose());
     }
+    let found = os::read(account);
+    if let Found::Key(key) = &found {
+        held.insert(account.to_owned(), Secret::new(*key));
+    }
+    found
 }
 
 /// Keeps `key` in the keychain for `account`, and says whether it is there now.
 pub(crate) fn write_keychain(account: &str, key: &Key) -> bool {
-    let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) else {
-        return false;
-    };
-    entry.set_secret(key).is_ok() && entry.get_secret().is_ok_and(|kept| kept == key)
+    let mut held = locked(&HELD);
+    let kept = os::write(account, key);
+    if kept {
+        held.insert(account.to_owned(), Secret::new(*key));
+    }
+    kept
 }
 
 /// Takes the key the keychain keeps for `account` away, as far as the keychain lets it.
 pub(crate) fn forget_keychain(account: &str) {
-    if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) {
-        let _ = entry.delete_credential();
+    locked(&HELD).remove(account);
+    os::forget(account);
+}
+
+#[cfg(not(test))]
+mod os {
+    use super::Found;
+    use super::KEYCHAIN_SERVICE;
+    use super::Key;
+
+    pub(super) fn read(account: &str) -> Found {
+        let entry = match keyring::Entry::new(KEYCHAIN_SERVICE, account) {
+            Ok(entry) => entry,
+            Err(error) => {
+                return Found::Unreadable(format!("the keychain cannot be used: {error}"));
+            }
+        };
+        match entry.get_secret() {
+            Ok(bytes) => Key::try_from(bytes.as_slice()).map_or_else(
+                |_| Found::Unreadable(format!("the keychain's {account} is not a key")),
+                Found::Key,
+            ),
+            Err(keyring::Error::NoEntry) => Found::Gone,
+            Err(error) => {
+                Found::Unreadable(format!("the keychain did not give {account}: {error}"))
+            }
+        }
+    }
+
+    pub(super) fn write(account: &str, key: &Key) -> bool {
+        let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) else {
+            return false;
+        };
+        entry.set_secret(key).is_ok() && entry.get_secret().is_ok_and(|kept| kept == key)
+    }
+
+    pub(super) fn forget(account: &str) {
+        if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, account) {
+            let _ = entry.delete_credential();
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "keychain.test.rs"]
+pub(crate) mod os;
 
 /// Holds `file` locked, waiting a while for another process that holds it, so only one process
 /// at a time makes a key.

@@ -15,6 +15,7 @@ use crate::keychain::Key;
 use super::CHECK;
 use super::KEY_PLACE;
 use super::Make;
+use super::UNDER_PC;
 use super::VAULT_ID;
 use super::Vault;
 
@@ -96,7 +97,46 @@ impl Vault {
         if !self.keychain {
             return Ok(Found::Gone);
         }
-        Ok(keychain::read_keychain(&account(id)))
+        if let Some(sealed) = self.kept_check(UNDER_PC)? {
+            match self.pc.keychain_key() {
+                Ok(Some(pc)) => {
+                    if let Some(key) = keychain::open(&pc, UNDER_PC, &sealed)
+                        .ok()
+                        .and_then(|key| Key::try_from(key).ok())
+                    {
+                        return Ok(Found::Key(key));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => return Ok(Found::Unreadable(error)),
+            }
+        }
+        let found = keychain::read_keychain(&account(id));
+        if let Found::Key(key) = &found
+            && self.confirmed(key)?
+        {
+            self.keep_under_pc(key);
+        }
+        Ok(found)
+    }
+
+    fn keep_under_pc(&self, key: &Key) {
+        let kept = self.pc.keychain_key().and_then(|pc| {
+            let Some(pc) = pc else {
+                return Ok(());
+            };
+            let sealed = keychain::seal(&pc, UNDER_PC, key)?;
+            self.with(|connection| {
+                connection.execute(
+                    "INSERT OR REPLACE INTO checks (name, sealed) VALUES (?1, ?2)",
+                    params![UNDER_PC, sealed],
+                )?;
+                Ok(())
+            })
+        });
+        if let Err(error) = kept {
+            eprintln!("dotori: the vault still needs a keychain item of its own: {error}");
+        }
     }
 
     fn meta(&self, key: &str) -> Result<Option<i64>, String> {
@@ -110,13 +150,15 @@ impl Vault {
     }
 
     fn check(&self) -> Result<Option<Vec<u8>>, String> {
+        self.kept_check(CHECK)
+    }
+
+    fn kept_check(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
         self.with(|connection| {
             connection
-                .query_row(
-                    "SELECT sealed FROM checks WHERE name = ?1",
-                    [CHECK],
-                    |row| row.get(0),
-                )
+                .query_row("SELECT sealed FROM checks WHERE name = ?1", [name], |row| {
+                    row.get(0)
+                })
                 .optional()
         })
     }
@@ -148,6 +190,9 @@ impl Vault {
             })
         })?;
         self.mark(&key)?;
+        if place == KEPT_IN_KEYCHAIN {
+            self.keep_under_pc(&key);
+        }
         Ok(key)
     }
 
