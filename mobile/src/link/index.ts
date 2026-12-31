@@ -30,6 +30,7 @@ declare const BroadcastChannel: new (name: string) => {
 };
 
 const ASK_MS = 8_000;
+const BUSY = 503;
 
 const tab = oneTab(
   (then) => {
@@ -74,6 +75,9 @@ export const pairing = rustPairing(
         method: "POST",
         signal: AbortSignal.timeout(ASK_MS),
       });
+      if (said.status === BUSY) {
+        throw new Error("busy");
+      }
       return said.status === 200 ? await said.text() : null;
     },
     tab,

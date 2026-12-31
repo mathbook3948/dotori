@@ -2325,7 +2325,7 @@ export function rustPairing(
       }
     },
     async welcomed() {
-      return (await calls.welcomed?.().catch(() => null)) ?? null;
+      return (await calls.welcomed?.()) ?? null;
     },
     seal: () => sealFor(SEAL),
     forget: startShelfOver,
