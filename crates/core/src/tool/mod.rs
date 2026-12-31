@@ -169,7 +169,8 @@ const fn starts_with_word(name: &[u8], word: &[u8]) -> bool {
 
 /// The owner's message a tool call follows: where the agent last heard the owner before the
 /// model asked for the call, the name the owner goes by there, and who else can read that room.
-/// A call that follows a sub-session's result has no origin.
+/// A call that follows a sub-session's result has the origin of the job, unless the owner spoke
+/// in the same turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Origin {
     pub address: Address,

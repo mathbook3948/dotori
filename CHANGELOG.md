@@ -14,6 +14,7 @@
 - dotori keeps track of what a conversation is about when it looks for facts to attach. Once you named a project, "merge it the usual way" brings up the rules of that project and not those of another one.
 - When you ask about the weather, a place nearby or the way somewhere without saying where you are, dotori more often remembers on its own where you live.
 - Each message to the model carries about 40% less text before your conversation starts, so it costs less. dotori looks up how routines, apps on your screen, connectors, skills, the vault and new channels work only when it needs them.
+- When work handed to a sub-session comes back, dotori again knows where you asked for it. From a direct message on Discord, Slack or Telegram it can then pass work on to a channel, which it was refused before, and the channel's answer and any approval card come to that chat.
 - dotori uses less memory on Linux: about 40 MB less while only its tray icon is there, and more while memory search works.
 
 - Work handed to a sub-session uses the logins you already have, whichever of your PCs it runs on. When a site asks for a login on one PC and you are logged in on another, dotori goes on there, and a login page no longer counts as the site being open. Two sites under one company domain can be logged in on different PCs. A sub-session can also log in with an account in the vault that you set not to ask for, without seeing the password. Update every PC you have linked.

@@ -51,7 +51,9 @@ impl Left {
     }
 }
 
-fn turn_start(conversation: &[Entry]) -> usize {
+/// Where the turn that `conversation` ends in began: right after the last turn that ended, or at
+/// what arrived too late for that turn.
+pub(crate) fn turn_start(conversation: &[Entry]) -> usize {
     let mut open = false;
     for (index, entry) in conversation.iter().enumerate().rev() {
         match entry {
