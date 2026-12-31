@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 import { build, DESKTOP, PHONE, start, type Web } from "../tools/web";
 import { SAMPLE_ASK, SAMPLE_JOB_ASK } from "../src/link/sample";
 import { tokens } from "../src/theme.gen";
-import { said, say } from "../tools/touch";
+import { said, say, settledBox } from "../tools/touch";
 
 const { size } = tokens;
 
@@ -57,6 +57,64 @@ test("a wide window keeps the talk and the composer in one column in the middle"
   }
 });
 
+test("the talk starts under the head and grows down, as in the PC's window", async () => {
+  const page = await opened("/");
+  await say(page, "hi");
+  const head = await boxOf(page, "head");
+  const line = await page.getByTestId("said").first().boundingBox();
+  expect(line?.y).toBeGreaterThan(head.y + head.height);
+  expect(line?.y).toBeLessThan(DESKTOP.height / 2);
+});
+
+test("a line shows its time and a copy button only while the mouse is on it", async () => {
+  const page = await opened("/");
+  await say(page, "hi");
+  expect(await page.getByTestId("line-meta").count()).toBe(0);
+  const line = page.getByTestId("line").first();
+  await line.hover();
+  await page.getByTestId("line-copy").click({ trial: true });
+  const { y, height } = await boxOf(page, "line-meta");
+  const under = await line.boundingBox();
+  expect(y + height).toBeLessThanOrEqual(
+    (under?.y ?? 0) + (under?.height ?? 0),
+  );
+  await page.getByTestId("composer").hover();
+  await gone(page, "line-meta");
+});
+
+test("a right click opens the line's menu at the pointer, and replying goes on in the composer", async () => {
+  const page = await opened("/");
+  await say(page, "hi");
+  const box = await page.getByTestId("said").first().boundingBox();
+  const at = { x: (box?.x ?? 0) + 6, y: (box?.y ?? 0) + 6 };
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  const menu = await settledBox(page.getByTestId("held-menu"));
+  expect(menu.x).toBeCloseTo(at.x, 0);
+  expect(menu.y).toBeCloseTo(at.y, 0);
+  await page.getByTestId("menu-reply").click();
+  await page.getByTestId("replying").waitFor();
+  await page.keyboard.type("yes");
+  expect(await page.getByTestId("composer").inputValue()).toBe("yes");
+});
+
+test("words of a line can be selected with the mouse", async () => {
+  const page = await opened("/");
+  await say(page, "hello there");
+  const box = await page.getByTestId("said").first().boundingBox();
+  if (box === null) {
+    throw new Error("the line is not drawn");
+  }
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, y, { steps: 8 });
+  await page.mouse.up();
+  expect(
+    await page.evaluate("getSelection().toString().length"),
+  ).toBeGreaterThan(5);
+  expect(await page.getByTestId("places").count()).toBe(0);
+});
+
 test("a wide window greets with the words beside the talk, and connects in a form in the middle", async () => {
   const page = await opened("/?first=1");
   const start = await boxOf(page, "start");
@@ -78,6 +136,44 @@ test("the places open as a drawer, and Escape closes it", async () => {
   expect((await boxOf(page, "places")).width).toBe(size.drawer);
   await page.keyboard.press("Escape");
   await gone(page, "places");
+});
+
+test("the drawer lists what comes next and what is new, and a row opens its own page", async () => {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  for (const part of ["routines", "memory", "skills"]) {
+    await page.getByTestId(`shelf-${part}`).waitFor();
+  }
+  await page
+    .getByTestId(/^glimpse-memory-/)
+    .first()
+    .click();
+  await page.getByTestId("page-title").waitFor();
+  expect(page.url()).toContain("/fact");
+});
+
+test("a channel shows its more button only under the mouse, and its menu opens below it", async () => {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("topic-add").click();
+  await page.getByTestId("topic-add-input").fill("Travel");
+  await page.getByTestId("topic-add-submit").click();
+  await gone(page, "places");
+  await page.getByTestId("menu").click();
+  await settledBox(page.getByTestId("places"));
+  expect(await page.getByTestId("topic-more-default").count()).toBe(0);
+  await page.getByTestId("topic-default").hover();
+  const more = await boxOf(page, "topic-more-default");
+  await page.getByTestId("topic-more-default").click();
+  await page.getByTestId("topic-menu-instructions").click({ trial: true });
+  const row = await boxOf(page, "topic-menu-instructions");
+  expect(row.y).toBeGreaterThanOrEqual(more.y + more.height);
+});
+
+test("the search opens from the button beside the menu", async () => {
+  const page = await opened("/");
+  await page.getByTestId("find").click();
+  await page.waitForURL("**/find");
 });
 
 test("a page opens on a card over the chat, and a press beside it closes it", async () => {

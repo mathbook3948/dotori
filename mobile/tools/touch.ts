@@ -148,3 +148,16 @@ export async function dragRow(
     await page.mouse.up();
   }
 }
+
+export async function settledBox(locator: Locator) {
+  let last = await locator.boundingBox();
+  for (let tries = 0; tries < 40; tries += 1) {
+    await locator.page().waitForTimeout(50);
+    const now = await locator.boundingBox();
+    if (now !== null && last !== null && now.x === last.x) {
+      return now;
+    }
+    last = now;
+  }
+  throw new Error("the element never came to rest");
+}

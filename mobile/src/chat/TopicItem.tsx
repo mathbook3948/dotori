@@ -1,6 +1,15 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Pressable, Text, View } from "react-native";
-import { palettes, type Scheme } from "../theme";
+import {
+  Pressable,
+  Text,
+  View,
+  type GestureResponderEvent,
+} from "react-native";
+import { useHover } from "../page/hover";
+import { Icon } from "../page/Icon";
+import { Press } from "../page/Press";
+import { POINTED } from "../pointer";
+import { useWide } from "../room";
+import { palettes, size, spacing, type Scheme } from "../theme";
 import { words } from "../words";
 import { ICON_SMALL, type Sheet } from "./look";
 import type { Point } from "./store";
@@ -9,29 +18,90 @@ function TopicMark({
   testID,
   active,
   unread,
-  slotted,
+  inside,
+  alone,
   styles,
   scheme,
 }: {
   readonly testID: string;
   readonly active: boolean;
   readonly unread: boolean;
-  readonly slotted: boolean;
+  readonly inside: boolean;
+  readonly alone: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
-  if (!active && !unread) {
+  const wide = useWide();
+  if (wide === inside || (!active && !unread)) {
     return null;
   }
   const palette = palettes[scheme];
   return (
-    <View testID={testID} style={slotted ? styles.topicRowMark : undefined}>
+    <View
+      testID={testID}
+      style={wide || alone ? styles.topicRowMark : undefined}
+    >
       {active ? (
-        <Ionicons name="checkmark" size={ICON_SMALL} color={palette.primary} />
+        <Icon
+          name="checkmark"
+          size={ICON_SMALL}
+          wideSize={ICON_SMALL}
+          color={palette.primary}
+        />
       ) : (
         <View style={styles.topicRowDot} />
       )}
     </View>
+  );
+}
+
+function TopicMore({
+  testID,
+  opened,
+  connected,
+  styles,
+  scheme,
+  onMore,
+}: {
+  readonly testID: string;
+  readonly opened: boolean;
+  readonly connected: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onMore: (touch: Point) => void;
+}) {
+  const palette = palettes[scheme];
+  const wide = useWide();
+
+  function pressed(event: GestureResponderEvent) {
+    const { currentTarget, nativeEvent } = event;
+    if (wide && typeof currentTarget === "object") {
+      currentTarget.measureInWindow((x, y, _width, height) => {
+        onMore({ x, y: y + height + spacing.xs });
+      });
+    } else {
+      onMore({ x: nativeEvent.pageX, y: nativeEvent.pageY });
+    }
+  }
+
+  return (
+    <Press
+      testID={testID}
+      label={words.topicMore}
+      disabled={!connected}
+      styles={styles}
+      look="topicMoreButton"
+      over="overRow"
+      lit={opened}
+      onPress={pressed}
+    >
+      <Icon
+        name="ellipsis-horizontal"
+        size={ICON_SMALL}
+        wideSize={size["channel-icon"]}
+        color={connected ? palette.muted : palette.line}
+      />
+    </Press>
   );
 }
 
@@ -43,6 +113,7 @@ export function TopicItem({
   title,
   active,
   unread,
+  opened,
   connected,
   styles,
   scheme,
@@ -54,10 +125,11 @@ export function TopicItem({
   onMove,
 }: {
   readonly testID: string;
-  readonly moreTestID?: string;
+  readonly moreTestID: string;
   readonly title: string;
   readonly active: boolean;
   readonly unread: boolean;
+  readonly opened: boolean;
   readonly connected: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
@@ -68,14 +140,19 @@ export function TopicItem({
   readonly down?: boolean;
   readonly onMove?: (places: number) => void;
 }) {
-  const palette = palettes[scheme];
-  const showUnread = !active && unread;
+  const wide = useWide();
+  const { hovered, enter, leave } = useHover();
+  const pointed = wide && (hovered || opened);
+  const more = pointed || !(wide && POINTED) ? onMore : undefined;
   return (
     <View
       style={[
         active ? styles.topicRowActive : styles.topicRow,
+        pointed ? styles.over : null,
         lifted ? styles.topicRowLifted : null,
       ]}
+      onPointerEnter={enter}
+      onPointerLeave={leave}
     >
       <Pressable
         testID={testID}
@@ -99,30 +176,32 @@ export function TopicItem({
         <TopicMark
           testID={`${testID}-mark`}
           active={active}
-          unread={showUnread}
-          slotted={onMore === undefined}
+          unread={unread}
+          inside
+          alone={onMore === undefined}
           styles={styles}
           scheme={scheme}
         />
       </Pressable>
-      {onMore === undefined ? null : (
-        <Pressable
+      {more === undefined ? null : (
+        <TopicMore
           testID={moreTestID}
-          accessibilityRole="button"
-          accessibilityLabel={words.topicMore}
-          disabled={!connected}
-          onPress={({ nativeEvent: { pageX, pageY } }) =>
-            onMore({ x: pageX, y: pageY })
-          }
-          style={styles.topicMoreButton}
-        >
-          <Ionicons
-            name="ellipsis-horizontal"
-            size={ICON_SMALL}
-            color={connected ? palette.muted : palette.line}
-          />
-        </Pressable>
+          opened={opened}
+          connected={connected}
+          styles={styles}
+          scheme={scheme}
+          onMore={more}
+        />
       )}
+      <TopicMark
+        testID={`${testID}-mark`}
+        active={active}
+        unread={unread}
+        inside={false}
+        alone
+        styles={styles}
+        scheme={scheme}
+      />
     </View>
   );
 }

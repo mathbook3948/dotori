@@ -74,6 +74,18 @@ fn the_sizes_match_design_md() {
         ("qr", QR),
         ("qr-beside", QR_BESIDE),
         ("quote-least", QUOTE_LEAST),
+        ("edge", EDGE),
+        ("send", SEND_SIDE),
+        ("status", STATUS_HEIGHT),
+        ("button", ICON_BUTTON_SIDE),
+        ("button-icon", ICON_BUTTON_ICON),
+        ("button-small", SMALL_BUTTON_SIDE),
+        ("button-small-icon", SMALL_BUTTON_ICON),
+        ("menu", MENU_WIDTH),
+        ("menu-row", MENU_ROW),
+        ("channel", CHANNEL_ROW),
+        ("channel-button", CHANNEL_BUTTON),
+        ("channel-icon", CHANNEL_ICON),
     ] {
         assert_eq!(token("size", key), format!("{size}px"), "size.{key}");
     }
@@ -82,6 +94,7 @@ fn the_sizes_match_design_md() {
     assert_eq!(token("rounded", "lg"), format!("{GROUP_RADIUS}px"));
     assert_eq!(token("spacing", "xl"), format!("{GROUP_INSET}px"));
     assert_eq!(token("spacing", "ring"), format!("{RING}px"));
+    assert_eq!(token("spacing", "turn"), format!("{TURN_SPACE}px"));
     assert_eq!(token("spacing", "group"), format!("{GROUP_GAP}px"));
 }
 

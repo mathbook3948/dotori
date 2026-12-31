@@ -2,17 +2,21 @@ import {
   useRef,
   useSyncExternalStore,
   type ComponentRef,
+  type ReactNode,
   type Ref,
 } from "react";
 import { Text, View } from "react-native";
 import {
   GestureDetector,
+  MouseButton,
   useLongPressGesture,
 } from "react-native-gesture-handler";
 import type { From, Line, Quote, Room, TopicInfo } from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
 import { OriginHead, TopicHead } from "./OriginHead";
 import { roomKey, type Frame, type Point, type Sought } from "./store";
+import { POINTED } from "../pointer";
+import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { lift } from "../feel";
 import { persona } from "../persona";
@@ -20,7 +24,8 @@ import { words } from "../words";
 import Animated from "react-native-reanimated";
 import type { Sheet } from "./look";
 import { moving } from "./motion";
-import { actsOn } from "./acts";
+import { actsOn, type Act } from "./acts";
+import { Pointed } from "./Pointed";
 import { Pulled } from "./Pulled";
 import { HOLD_MS, STAY_STILL } from "./pull";
 import { SentFiles } from "./SentChip";
@@ -70,12 +75,14 @@ function LineContent({
   line,
   head,
   from,
+  pointed,
   pictures,
   styles,
   scheme,
   onQuote,
 }: {
   readonly from: From | null;
+  readonly pointed: boolean;
   readonly ref: Ref<ComponentRef<typeof View>>;
   readonly line: Line;
   readonly head: Head | null;
@@ -132,6 +139,7 @@ function LineContent({
               : styles.assistantBubble,
           whole ? styles.assistantWhole : null,
           blank || line.quote === null ? null : styles.answerBubble,
+          pointed ? styles.lineWords : null,
         ]}
       >
         {blank ? null : <Said line={line} alone={false} styles={styles} />}
@@ -171,17 +179,30 @@ export function ChatLine({
   const { head, label } = lineSummary(line, rooms, topics, look.name);
   const acts = still ? [] : actsOn(line, onQuote);
 
+  const pointed = useWide() && POINTED;
+
+  function held(touch: Point) {
+    bubble.current?.measureInWindow((x, y, width, height) => {
+      onHold(line, { x, y, width, height }, touch);
+    });
+  }
+
   const press = useLongPressGesture({
     runOnJS: true,
     enabled: acts.length > 0,
-    minDuration: HOLD_MS,
+    minDuration: pointed ? 0 : HOLD_MS,
     maxDistance: STAY_STILL,
+    mouseButton: pointed ? MouseButton.RIGHT : undefined,
     onActivate(event) {
-      lift();
-      const touch = { x: event.absoluteX, y: event.absoluteY };
-      bubble.current?.measureInWindow((x, y, width, height) => {
-        onHold(line, { x, y, width, height }, touch);
-      });
+      if (!pointed) {
+        lift();
+        held({ x: event.absoluteX, y: event.absoluteY });
+      }
+    },
+    onDeactivate(event) {
+      if (pointed) {
+        held({ x: event.absoluteX, y: event.absoluteY });
+      }
     },
   });
 
@@ -192,19 +213,15 @@ export function ChatLine({
           <Text style={styles.dayText}>{day}</Text>
         </View>
       )}
-      <Pulled
-        testID="line"
-        shape={line.speaker === "owner" ? "owner" : "assistant"}
+      <Row
+        line={line}
+        label={label}
+        pointed={pointed}
+        acts={acts}
+        still={still}
+        press={press}
         styles={styles}
-        icon="arrow-undo-outline"
-        color={palettes[scheme].muted}
-        heldBy={press}
-        onPulled={!still && quotable(line) ? () => chat.reply(line) : null}
-        said={{
-          label,
-          actions: acts.map((act) => ({ name: act.id, label: act.label })),
-          onAction: (name) => acts.find((act) => act.id === name)?.act(),
-        }}
+        scheme={scheme}
       >
         {flash === null ? null : (
           <Animated.View
@@ -220,13 +237,62 @@ export function ChatLine({
             line={line}
             head={head}
             from={from}
+            pointed={pointed}
             pictures={pictures}
             styles={styles}
             scheme={scheme}
             onQuote={onQuote}
           />
         </GestureDetector>
-      </Pulled>
+      </Row>
     </>
+  );
+}
+
+function Row({
+  line,
+  label,
+  pointed,
+  acts,
+  still,
+  press,
+  styles,
+  scheme,
+  children,
+}: {
+  readonly line: Line;
+  readonly label: string;
+  readonly pointed: boolean;
+  readonly acts: readonly Act[];
+  readonly still: boolean;
+  readonly press: ReturnType<typeof useLongPressGesture>;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly children: ReactNode;
+}) {
+  if (pointed) {
+    return (
+      <Pointed line={line} label={label} styles={styles} scheme={scheme}>
+        {children}
+      </Pointed>
+    );
+  }
+  return (
+    <Pulled
+      testID="line"
+      shape={line.speaker === "owner" ? "owner" : "assistant"}
+      styles={styles}
+      icon="arrow-undo-outline"
+      color={palettes[scheme].muted}
+      heldBy={press}
+      onPulled={!still && quotable(line) ? () => chat.reply(line) : null}
+      said={{
+        label,
+        actions: acts.map((act) => ({ name: act.id, label: act.label })),
+        onAction: (name) => acts.find((act) => act.id === name)?.act(),
+      }}
+    >
+      {children}
+    </Pulled>
   );
 }

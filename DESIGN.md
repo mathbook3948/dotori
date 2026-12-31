@@ -351,6 +351,18 @@ size:
   qr: 200px
   qr-beside: 280px
   quote-least: 120px
+  edge: 20px
+  send: 34px
+  status: 20px
+  button: 28px
+  button-icon: 16px
+  button-small: 20px
+  button-small-icon: 14px
+  menu: 160px
+  menu-row: 32px
+  channel: 34px
+  channel-button: 22px
+  channel-icon: 13px
 motion:
   hover:
     duration: 120ms

@@ -50,11 +50,11 @@ use crate::window::focus::TabStopExt;
 use crate::window::input::TextInput;
 use crate::window::line::line;
 use crate::window::motion::now;
-use crate::window::parts::ICON_BUTTON_SIDE;
 use crate::window::parts::lock;
 use crate::window::parts::prose;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::ICON_BUTTON_SIDE;
 use crate::window::wheel::Wheels;
 use crate::words::words;
 

@@ -70,6 +70,32 @@ pub(crate) const QUOTE_LEAST: f32 = 120.;
 /// `size.qr-beside`: the least width of what stands beside a QR code; narrower, it goes under
 /// the code.
 pub(crate) const QR_BESIDE: f32 = 280.;
+/// `size.edge`: how far the conversation sits in from the sides of its column.
+pub(crate) const EDGE: f32 = 20.;
+/// `size.send`: the round buttons of the composer and over the conversation's end.
+pub(crate) const SEND_SIDE: f32 = 34.;
+/// `size.status`: the line under the composer that says what is wrong, empty while nothing is.
+pub(crate) const STATUS_HEIGHT: f32 = 20.;
+/// `size.button`: how wide and tall an icon button is.
+pub(crate) const ICON_BUTTON_SIDE: f32 = 28.;
+/// `size.button-icon`: how wide and tall the icon in an icon button is.
+pub(crate) const ICON_BUTTON_ICON: f32 = 16.;
+/// `size.button-small`: a small icon button, one that sits among a reply's words.
+pub(crate) const SMALL_BUTTON_SIDE: f32 = 20.;
+/// `size.button-small-icon`: the icon in a small icon button.
+pub(crate) const SMALL_BUTTON_ICON: f32 = 14.;
+/// `size.menu`: the width of a menu that opens at the pointer or under a button.
+pub(crate) const MENU_WIDTH: f32 = 160.;
+/// `size.menu-row`: the height of such a menu's rows.
+pub(crate) const MENU_ROW: f32 = 32.;
+/// `size.channel`: the height of a channel's row in the drawer.
+pub(crate) const CHANNEL_ROW: f32 = 34.;
+/// `size.channel-button`: a button at the end of a channel's row or of the channels' heading.
+pub(crate) const CHANNEL_BUTTON: f32 = 22.;
+/// `size.channel-icon`: an icon in the drawer.
+pub(crate) const CHANNEL_ICON: f32 = 13.;
+/// `spacing.turn`: the room under each turn of the conversation, where its time shows.
+pub(crate) const TURN_SPACE: f32 = 36.;
 /// `rounded.composer`: the corners of the chat window's composer, which keep their shape however
 /// many lines it grows to.
 pub(crate) const COMPOSER_RADIUS: f32 = 23.5;

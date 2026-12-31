@@ -379,9 +379,11 @@ fn a_crate_manifest_or_fixture_runs_everywhere_but_stays_scoped_to_affected_crat
     assert_eq!(manifest.packages, selected(&["dotori"]));
     assert!(manifest.mac_bundle);
 
-    let character = scope(&["mobile/src/character.gen.ts"], &plain(), &graph(), false);
-    assert_eq!(character.systems, Systems::EVERY);
-    assert_eq!(character.packages, selected(&["dotori"]));
+    for made in ["mobile/src/character.gen.ts", "mobile/src/icons.gen.ts"] {
+        let drawn = scope(&[made], &plain(), &graph(), false);
+        assert_eq!(drawn.systems, Systems::EVERY, "{made}");
+        assert_eq!(drawn.packages, selected(&["dotori"]), "{made}");
+    }
 }
 
 #[test]

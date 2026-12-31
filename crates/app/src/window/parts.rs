@@ -59,6 +59,8 @@ use crate::window::spaced;
 use crate::window::spaced::Spaced;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::ICON_BUTTON_ICON;
+use crate::window::tokens::ICON_BUTTON_SIDE;
 use crate::window::tokens::TOOLTIP;
 use crate::words::Bit;
 use crate::words::Linked;
@@ -793,15 +795,6 @@ impl Render for Tip {
             )
     }
 }
-
-/// How wide and tall an icon button is.
-pub(crate) const ICON_BUTTON_SIDE: f32 = 28.;
-/// How wide and tall the icon in an icon button is.
-pub(crate) const ICON_BUTTON_ICON: f32 = 16.;
-/// How wide and tall a small icon button is, one that sits among a reply's words.
-pub(crate) const SMALL_BUTTON_SIDE: f32 = 20.;
-/// How wide and tall the icon in a small icon button is.
-pub(crate) const SMALL_BUTTON_ICON: f32 = 14.;
 
 /// A `muted` icon flat on what it sits on that shows `bubble` under the pointer and names what
 /// it does in a tooltip.

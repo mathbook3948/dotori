@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import {
@@ -12,6 +11,8 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import type { Glyph } from "../page/glyphs";
+import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import { motion } from "../theme";
 import { ICON, type Sheet } from "./look";
@@ -52,7 +53,7 @@ export function Pulled({
   readonly testID: string;
   readonly shape: Pulling;
   readonly styles: Sheet;
-  readonly icon: keyof typeof Ionicons.glyphMap;
+  readonly icon: Glyph;
   readonly color: string;
   readonly said?: {
     readonly label: string;
@@ -134,7 +135,7 @@ export function Pulled({
             showing,
           ]}
         >
-          <Ionicons name={icon} size={ICON} color={color} />
+          <Icon name={icon} size={ICON} color={color} />
         </Animated.View>
         <Animated.View
           style={[
