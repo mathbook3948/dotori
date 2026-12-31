@@ -101,7 +101,6 @@ pub(crate) fn holds_job(store: &PcStore, job: &str) -> bool {
     store.job(job).ok().flatten().unwrap_or(true)
 }
 
-/// What the daemon tells the MCP server on the first line of its input.
 #[derive(Serialize, Deserialize)]
 struct Given {
     daemon: Door,
