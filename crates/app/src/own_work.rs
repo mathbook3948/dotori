@@ -46,10 +46,15 @@ fn tells_between(before: usize, made: usize) -> bool {
 
 fn how_to_go_on(made: usize, passed_on: bool) -> String {
     if passed_on || made >= FIRST + AGAIN {
+        let keep = if passed_on {
+            "what needs the owner"
+        } else {
+            "what goes back and forth with a page or the owner"
+        };
         return format!(
             "You have made {made} calls for this job that a sub-session could make too, so it is \
              not small. Unless one more call ends it, hand off what is left with delegate in your \
-             next reply, with what you found so far in the brief. Keep only what needs the owner."
+             next reply, with what you found so far in the brief. Keep only {keep}."
         );
     }
     format!(
