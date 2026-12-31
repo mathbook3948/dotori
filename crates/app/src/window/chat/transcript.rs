@@ -53,6 +53,7 @@ use crate::window::rich::typed;
 use crate::window::select::Pen;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::window::tokens::QUOTE_LEAST;
 use crate::window::topped::Widest;
 use crate::window::topped::topped;
@@ -77,7 +78,7 @@ fn owner_bubble(theme: &Theme, text: &str, pen: &Pen) -> Div {
     div()
         .px_3p5()
         .py_2()
-        .rounded_2xl()
+        .rounded(px(MESSAGE_RADIUS))
         .bg(theme.owner)
         .text_color(theme.on_owner)
         .child(written(text, Writer::Person, theme, pen))
@@ -490,7 +491,7 @@ impl ChatView {
                             div()
                                 .px(px(REPLY_PAD))
                                 .py_2p5()
-                                .rounded_2xl()
+                                .rounded(px(MESSAGE_RADIUS))
                                 .raised(theme)
                                 .child(written(text, Writer::Dotori, theme, &pen)),
                         ))
