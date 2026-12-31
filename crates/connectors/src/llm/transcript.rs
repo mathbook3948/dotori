@@ -154,6 +154,8 @@ pub(crate) fn build(
         None if carried.left_out => builder.notes.push(Part::Note(String::from(LEFT_OUT))),
         None => {}
     }
+    let earlier = earlier_files(&conversation[..carried.start], files.pc());
+    builder.notes.extend(earlier.map(Part::Note));
     for index in order(conversation, carried.start) {
         let entry = &conversation[index];
         if matches!(entry, Entry::Unsent { .. }) && index + 1 < conversation.len() {
@@ -568,10 +570,12 @@ impl Builder {
     }
 }
 
+mod earlier;
 mod markup;
 mod notes;
 mod summaries;
 
+use earlier::earlier_files;
 use markup::element;
 use markup::file;
 use markup::tagged;

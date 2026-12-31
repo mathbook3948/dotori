@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use dotori_core::message::Attachment;
 use dotori_core::message::Content;
 use dotori_core::message::Missed;
+use dotori_core::sub_session::ResultFile;
 use dotori_core::sub_session::ResultFiles;
 
 use super::CLIPPED_AT;
@@ -58,14 +59,9 @@ pub(super) fn result(text: &str, run: &str, files: &ResultFiles, pc: Option<&str
     let mut come = false;
     for kept in &files.kept {
         body.push('\n');
-        match result_file(run, &kept.name) {
-            Some(path) => {
+        match result_tag(run, kept, pc, None) {
+            Some((_, tag)) => {
                 come = true;
-                let (path, size) = (path.to_string_lossy(), kept.size.to_string());
-                let mut attributes = vec![("path", &*path), ("bytes", size.as_str())];
-                attributes.extend(pc.map(|pc| ("pc", pc)));
-                let mut tag = opening("file", &attributes);
-                tag.insert(tag.len() - 1, '/');
                 body.push_str(&tag);
             }
             None => body.push_str(&not_received(&Missed {
@@ -84,6 +80,24 @@ pub(super) fn result(text: &str, run: &str, files: &ResultFiles, pc: Option<&str
         body.push_str(NOT_SHOWN);
     }
     body
+}
+
+/// Where the file `kept` that the run `run` left is on this PC, and the tag that names it, with
+/// the `job` that made it when it stands apart from that job's result.
+pub(super) fn result_tag(
+    run: &str,
+    kept: &ResultFile,
+    pc: Option<&str>,
+    job: Option<&str>,
+) -> Option<(String, String)> {
+    let path = result_file(run, &kept.name)?.to_string_lossy().into_owned();
+    let size = kept.size.to_string();
+    let mut attributes = vec![("path", path.as_str()), ("bytes", size.as_str())];
+    attributes.extend(pc.map(|pc| ("pc", pc)));
+    attributes.extend(job.map(|job| ("from_job", job)));
+    let mut tag = opening("file", &attributes);
+    tag.insert(tag.len() - 1, '/');
+    Some((path, tag))
 }
 
 fn not_received(missed: &Missed) -> String {

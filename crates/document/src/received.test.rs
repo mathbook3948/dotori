@@ -95,3 +95,24 @@ fn a_set_that_is_a_link_is_not_written_through() {
     assert!(Partial::new(&work, "job", "a.txt").is_err());
     assert_eq!(std::fs::read_dir(&elsewhere).expect("listed").count(), 0);
 }
+
+#[test]
+fn a_kept_file_is_found_by_its_place_and_by_its_name() {
+    let work = work("found");
+    let first = keep(&work, "job-1", "shot.png", b"1");
+    let second = keep(&work, "job-2", "shot.png", b"2");
+    keep(&work, "job-2", "other.png", b"3");
+    let earlier = SystemTime::now() - Duration::from_secs(60);
+    let file = OpenOptions::new().write(true).open(&first).expect("opened");
+    file.set_times(FileTimes::new().set_modified(earlier))
+        .expect("set");
+
+    assert_eq!(
+        parts(&work, &first),
+        Some((String::from("job-1"), String::from("shot.png")))
+    );
+    assert_eq!(parts(&work, &work.join("shot.png")), None);
+    assert_eq!(parts(&work, &first.join("deeper")), None);
+    assert_eq!(called(&work, "shot.png"), [second, first]);
+    assert!(called(&work, "none.png").is_empty());
+}

@@ -1948,3 +1948,68 @@ fn a_job_ended_by_a_usage_limit_tells_when_it_resets_in_the_owners_zone() {
         assert!(input.contains(told), "{input}");
     }
 }
+
+#[test]
+fn files_from_before_a_summary_keep_their_path_and_pc() {
+    crate::attachment::test_work();
+    let on = |path: &str, pc: &str| Attachment {
+        path: path.to_owned(),
+        size: 3,
+        modified_ms: 1,
+        image: None,
+        pc: Some(pc.to_owned()),
+    };
+    let mut conversation = long(4);
+    let anchor = first_word(&conversation[2]);
+    let mut sent = heard(9, "look at this");
+    if let Entry::Heard { message, .. } = &mut sent {
+        message.content = Content::with_attachments(
+            "look at this",
+            vec![on("/home/a.txt", "Desk"), on("/home/a.txt", "Laptop")],
+        )
+        .expect("files");
+    }
+    let made = Entry::SubSessionReturned {
+        spec: SubSessionSpec {
+            id: String::from("run-1"),
+            title: String::from("Take shots"),
+            ..SubSessionSpec::default()
+        },
+        outcome: SubSessionOutcome::Finished(String::from("Saved as C:\\out\\shot.png")),
+        session: None,
+        files: dotori_core::sub_session::ResultFiles {
+            kept: vec![dotori_core::sub_session::ResultFile {
+                name: String::from("shot.png"),
+                size: 7,
+            }],
+            missed: Vec::new(),
+        },
+        ran: None,
+    };
+    let shown = heard(8, "later");
+    conversation.splice(0..0, [sent.clone(), made, sent]);
+    conversation.push(shown);
+    conversation.push(summarized(&anchor, "they took shots"));
+
+    let turns = build(
+        &conversation,
+        &[],
+        &Files::on("Desk"),
+        "anthropic",
+        &TimeZone::UTC,
+        Room::DEFAULT,
+    );
+
+    let path = crate::attachment::result_file("run-1", "shot.png").expect("a place");
+    assert_eq!(
+        notes(&turns[0])[1],
+        format!(
+            "<earlier_files>
+<file path=\"{}\" bytes=\"7\" pc=\"Desk\" from_job=\"Take shots\"/>
+<file path=\"/home/a.txt\" bytes=\"3\" pc=\"Desk\"/>
+<file path=\"/home/a.txt\" bytes=\"3\" pc=\"Laptop\"/>
+</earlier_files>",
+            path.display()
+        )
+    );
+}

@@ -400,6 +400,10 @@ mod tools {
     use dotori_core::message::Sender;
     use dotori_core::record::Record;
     use dotori_core::record::RecordStore;
+    use dotori_core::sub_session::ResultFile;
+    use dotori_core::sub_session::ResultFiles;
+    use dotori_core::sub_session::SubSessionOutcome;
+    use dotori_core::sub_session::SubSessionSpec;
     use dotori_core::tool::Origin;
     use dotori_core::tool::asked_from;
     use dotori_core::tool::in_topic;
@@ -1002,5 +1006,95 @@ mod tools {
         }
         assert!(say(json!([{ "path": here, "pc": "desk" }])).await.is_err());
         assert!(say(json!([{ "path": root.join("no.zip") }])).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn reading_a_topic_tells_where_each_file_said_or_made_there_is() {
+        let (_office, home) = crate::pc_tools::tests::office_and_home("told", false).await;
+        let root = dir();
+        dotori_connectors::attachment::attachments_in(root.join("work").join("attachments"));
+        let record_folder = root.join("record");
+        let topics = Topics::new(root.join("topics.sqlite3"));
+        let topic = topics.add("개발", 100).expect("dev").id;
+        let (app, _) = AppChannel::bind().expect("bound");
+        let tools = TopicTools {
+            topics,
+            app: Arc::new(app),
+            record_folder: record_folder.clone(),
+            routines: Routines::new(root.join("routines.sqlite3"), root.join("routines")),
+            turn: Arc::new(OwnerTurn::default()),
+            deliver: mpsc::unbounded_channel().0,
+            pcs: Arc::clone(&home.tools),
+        };
+        let mut asked = heard("m1", "이거 봐 줘");
+        if let Entry::Heard { message, .. } = &mut asked {
+            message.content =
+                Content::with_attachments("이거 봐 줘", vec![on(Path::new("/a.txt"), None, 4)])
+                    .expect("a file");
+        }
+        let said = Entry::Acted {
+            actions: vec![Action::Say {
+                thread: ThreadRef::new(0),
+                content: Content::with_attachments("", vec![on(Path::new("/b.png"), None, 5)])
+                    .expect("a file"),
+                privately: false,
+            }],
+            answered: 1,
+            trace: None,
+            more: false,
+        };
+        let made = Entry::SubSessionReturned {
+            spec: SubSessionSpec {
+                id: String::from("run-1"),
+                title: String::from("화면 찍기"),
+                ..SubSessionSpec::default()
+            },
+            outcome: SubSessionOutcome::Finished(String::from("찍었어요")),
+            session: None,
+            files: ResultFiles {
+                kept: vec![ResultFile {
+                    name: String::from("shot.png"),
+                    size: 6,
+                }],
+                missed: Vec::new(),
+            },
+            ran: None,
+        };
+        for (device, second, entry) in [
+            ("told-office", 1, asked),
+            ("told-office", 2, made),
+            ("told-home", 3, said),
+        ] {
+            SqliteStore::new(record_folder.clone(), device)
+                .append(vec![Record {
+                    at: UNIX_EPOCH + Duration::from_secs(1_767_225_600 + second),
+                    entry,
+                    topic: Some(topic.clone()),
+                }])
+                .await
+                .expect("kept");
+        }
+
+        let read = asked_from(owner_origin(), tools.run(READ, &json!({ "topic": "개발" })))
+            .await
+            .expect("read");
+
+        let read: Value = serde_json::from_str(&read).expect("json");
+        let files: Vec<&Value> = read["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .map(|message| &message["files"])
+            .collect();
+        let shot = result_file("run-1", "shot.png").expect("a place");
+        assert_eq!(
+            files,
+            [
+                &json!([{ "path": "/a.txt", "bytes": 4, "pc": "told-office" }]),
+                &json!([{ "path": shot, "bytes": 6, "pc": "told-home" }]),
+                &json!([{ "path": "/b.png", "bytes": 5, "pc": "told-home" }]),
+            ]
+        );
+        assert_eq!(read["messages"][1]["title"], "화면 찍기");
     }
 }

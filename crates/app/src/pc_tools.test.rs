@@ -71,7 +71,7 @@ pub(crate) struct Pc {
 }
 
 impl Pc {
-    fn main(&self) -> Placed {
+    pub(crate) fn main(&self) -> Placed {
         main_of(&self.tools)
     }
 }

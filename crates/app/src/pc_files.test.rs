@@ -1,6 +1,8 @@
+use std::io::Write;
 use std::path::Path;
 use std::time::SystemTime;
 
+use dotori_connectors::tool::basic::READ_FILE;
 use dotori_core::conversation::ThreadRef;
 use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
@@ -12,6 +14,9 @@ use dotori_core::message::Place as MessagePlace;
 use dotori_core::message::Role;
 use dotori_core::message::Sender;
 use dotori_core::tool::Told;
+use dotori_core::tool::Toolbox;
+use dotori_document::received;
+use dotori_document::received::Partial;
 use dotori_mcp::browser::UPLOAD;
 
 use super::*;
@@ -221,4 +226,62 @@ async fn a_file_in_a_record_of_another_pc_is_on_that_pc() {
         .map(|record| files_of(&record.entry)[0].pc.as_deref())
         .collect();
     assert_eq!(pcs, [None, Some("made-office"), Some(REMOVED)]);
+}
+
+fn left_by(run: &str, pc: &Pc, name: &str, bytes: &[u8]) -> PathBuf {
+    let mut left = Partial::new(&pc.folder.join("work"), run, name).expect("started");
+    left.write_all(bytes).expect("written");
+    left.finish(None).expect("kept")
+}
+
+#[tokio::test]
+async fn a_result_that_only_another_pc_kept_comes_when_it_is_named_here() {
+    let (office, home) = office_and_home("moved", false).await;
+    left_by("run-1", &office, "shot.png", PNG);
+    left_by("run-1", &office, "note.txt", b"from the job");
+    let place = |name| {
+        received::path(&home.folder.join("work"), "run-1", name).expect("a place for the file")
+    };
+
+    let sent = home
+        .tools
+        .bring(on(Some("moved-home"), &place("shot.png")), None)
+        .await
+        .expect("brought");
+    assert_eq!(Path::new(&sent.path), place("shot.png"));
+    assert_eq!(std::fs::read(&sent.path).expect("here"), PNG);
+
+    let note = place("note.txt");
+    let read = home
+        .main()
+        .run(call(READ_FILE, json!({ "pc": "moved-home", "path": note })))
+        .await
+        .expect("read");
+    assert!(read.text.contains("from the job"), "{}", read.text);
+}
+
+#[tokio::test]
+async fn a_path_that_does_not_work_leads_to_the_file_a_job_left_here() {
+    let (_office, home) = office_and_home("lead", false).await;
+    let kept = left_by("run-1", &home, "shot.png", PNG);
+    let made = Path::new("C:\\Users\\mina\\out\\shot.png");
+
+    for pc in [None, Some("lead-home"), Some("lead-office"), Some("Attic")] {
+        let error = home.tools.bring(on(pc, made), None).await;
+        let error = told(error.expect_err("it is not there"));
+        assert!(error.contains("on lead-home"), "{pc:?}: {error}");
+        assert!(error.contains(&*kept.to_string_lossy()), "{pc:?}: {error}");
+        let upload = call(
+            UPLOAD,
+            json!({ "files": [{ "path": made, "pc": pc.unwrap_or_default() }] }),
+        );
+        if let Some(refused) = home.tools.refuses_files(&upload) {
+            assert!(told(refused).contains(&*kept.to_string_lossy()), "{pc:?}");
+        }
+    }
+
+    let other = Path::new("C:\\Users\\mina\\out\\other.png");
+    let error = home.tools.bring(on(Some("lead-home"), other), None).await;
+    let error = told(error.expect_err("it is not there"));
+    assert!(!error.contains("from a job"), "{error}");
 }

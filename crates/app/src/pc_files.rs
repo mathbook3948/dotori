@@ -40,6 +40,8 @@ use tokio::task::JoinSet;
 use tokio::time;
 
 use crate::file_relay::NotGiven;
+use crate::file_relay::UNASKED_MOST;
+use crate::file_relay::name_in;
 use crate::main_session::Linked;
 use crate::pc_tools::PcTools;
 use crate::places;
@@ -50,6 +52,7 @@ use crate::tool_place::PC;
 const SEEN_WAIT: Duration = Duration::from_secs(30);
 const PICTURE_MOST: u64 = MOST_PICTURE_BYTES as u64;
 const REMOVED: &str = "a PC the owner removed";
+const NAMESAKES: usize = 3;
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// What was looked for on another PC in vain, and when, so it is not asked for with each request.
@@ -72,18 +75,57 @@ impl PcTools {
     /// owner: one says no PC, or its PC is not reached now.
     pub(crate) fn refuses_files(&self, call: &ToolCall) -> Option<ToolError> {
         let (_, files) = files_in(&call.input)?;
-        files.iter().find_map(|file| self.place_of(file).err())
+        files.iter().find_map(|file| {
+            let error = self.place_of(file).err()?;
+            Some(self.or_received(&file.path, error))
+        })
     }
 
     /// `file` as it is now on the PC it is on, without moving it. One on another PC names that PC.
     pub(crate) async fn look_at(&self, file: Named) -> Result<Attachment, ToolError> {
-        let place = self.place_of(&file)?;
-        self.seen(&place, &file.path).await
+        let looked = async {
+            let place = self.place_of(&file)?;
+            self.seen(&place, &file.path).await
+        };
+        looked
+            .await
+            .map_err(|error| self.or_received(&file.path, error))
+    }
+
+    fn or_received(&self, path: &str, error: ToolError) -> ToolError {
+        let found = self
+            .relay()
+            .map(|relay| relay.of_that_name(path))
+            .unwrap_or_default();
+        if found.is_empty() {
+            return error;
+        }
+        let places: Vec<String> = found
+            .iter()
+            .take(NAMESAKES)
+            .map(|kept| kept.to_string_lossy().into_owned())
+            .collect();
+        let on = self
+            .several()
+            .map_or_else(|| String::from("here"), |_| format!("on {}", self.name()));
+        let kept = format!(
+            "A file named {} from a job or another PC is already {on}. If it is the one you mean, \
+             name it by its path there: {}",
+            name_in(path),
+            places.join(", ")
+        );
+        ToolError {
+            next: Some(match error.next {
+                Some(next) => format!("{next}\n{kept}"),
+                None => kept,
+            }),
+            ..error
+        }
     }
 
     async fn seen(&self, place: &Place, path: &str) -> Result<Attachment, ToolError> {
         match place {
-            Place::Here => own_file(path).await.map_err(|why| self.not_had(&why)),
+            Place::Here => self.own_file(path).await.map_err(|why| self.not_had(&why)),
             Place::There(key) => {
                 let found = self.ask_to_lend(key, path).await?;
                 Ok(Attachment {
@@ -107,9 +149,22 @@ impl PcTools {
         }
     }
 
+    async fn own_file(&self, path: &str) -> Result<Attachment, String> {
+        self.fill_in(path).await;
+        described(path).await
+    }
+
+    /// Brings the file at `path` when that is where this PC keeps a file of a sub-session that
+    /// only another PC has.
+    pub(super) async fn fill_in(&self, path: &str) {
+        if let Some(relay) = self.relay() {
+            relay.fill_in(path).await;
+        }
+    }
+
     /// The file at `path` on this PC, which the linked PCs may fetch from now on.
     pub(super) async fn lend(&self, path: &str) -> Result<Attachment, String> {
-        let found = own_file(path).await?;
+        let found = self.own_file(path).await?;
         if let Some(relay) = self.relay() {
             relay.lend(path);
         }
@@ -143,8 +198,8 @@ impl PcTools {
         file: Named,
         to: Option<&str>,
     ) -> Result<Attachment, ToolError> {
+        let found = self.look_at(file.clone()).await?;
         let from = self.place_of(&file)?;
-        let found = self.seen(&from, &file.path).await?;
         let own = self.linked().map(|linked| linked.own.as_str());
         let to = to.filter(|to| Some(*to) != own);
         let there = match &from {
@@ -186,6 +241,23 @@ impl PcTools {
             input: input.to_string(),
             ..call
         })
+    }
+
+    /// What a file this PC keeps says of the PC it is on, while the owner has more than one.
+    pub(crate) fn result_pc(&self) -> Option<&str> {
+        self.several().map(|_| self.name())
+    }
+
+    /// Names in `entry`, which the PC `device` wrote down, the PC of each file that names none.
+    pub(crate) fn name_places(&self, entry: &mut Entry, device: &str) {
+        let Some(linked) = self.several() else {
+            return;
+        };
+        if self.relay().is_some_and(|relay| relay.device() == device) {
+            left::on_pc(entry, self.name());
+        } else {
+            left::on_pc(entry, &made_on(&linked.hub, device));
+        }
     }
 
     /// Says of every file in `request` which PC it is on, and brings the pictures it shows that
@@ -277,7 +349,7 @@ impl PcTools {
             };
             for file in &files.kept {
                 if !relay.has_result(&spec.id, &file.name) {
-                    let bring = relay.seek_result(&spec.id, file);
+                    let bring = relay.seek_result(&spec.id, &file.name, Some(UNASKED_MOST));
                     self.once_a_while(&spec.id, &file.name, bring).await;
                 }
             }
@@ -306,7 +378,12 @@ impl PcTools {
     }
 }
 
-async fn own_file(path: &str) -> Result<Attachment, String> {
+fn made_on(hub: &Hub, device: &str) -> String {
+    hub.name_of_device(device)
+        .unwrap_or_else(|| String::from(REMOVED))
+}
+
+async fn described(path: &str) -> Result<Attachment, String> {
     let asked = PathBuf::from(path);
     tokio::task::spawn_blocking(move || attachment::named(&asked, dotori_reach::installed()))
         .await
@@ -374,11 +451,9 @@ impl RecordStore for WhereMade {
                 let Some(device) = device.as_ref().filter(|_| !*here) else {
                     continue;
                 };
-                let name = names.entry(device.clone()).or_insert_with(|| {
-                    self.hub
-                        .name_of_device(device)
-                        .unwrap_or_else(|| String::from(REMOVED))
-                });
+                let name = names
+                    .entry(device.clone())
+                    .or_insert_with(|| made_on(&self.hub, device));
                 left::on_pc(&mut record.entry, name);
             }
             Ok(marked)

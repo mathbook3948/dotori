@@ -29,6 +29,30 @@ pub fn path(work: &Path, set: &str, name: &str) -> Option<PathBuf> {
     (is_set(set) && is_name(name)).then(|| work.join(RECEIVED).join(set).join(name))
 }
 
+/// The set and the name of the file whose place [`path`] gives as `file`, or nothing for a path
+/// of any other place.
+pub fn parts(work: &Path, file: &Path) -> Option<(String, String)> {
+    let mut parts = file.strip_prefix(work.join(RECEIVED)).ok()?.iter();
+    let (set, name) = (parts.next()?.to_str()?, parts.next()?.to_str()?);
+    (path(work, set, name)? == file).then(|| (set.to_owned(), name.to_owned()))
+}
+
+/// The files kept here under the name `name`, whichever they came with, the last changed first.
+pub fn called(work: &Path, name: &str) -> Vec<PathBuf> {
+    let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(work.join(RECEIVED))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|set| {
+            let file = path(work, set.file_name().to_str()?, name)?;
+            let meta = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), file))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().rev().map(|(_, file)| file).collect()
+}
+
 /// `name` as every system takes it for a file name: itself when it is one already.
 pub fn safe_name(name: &str) -> String {
     if is_name(name) {

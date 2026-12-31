@@ -34,7 +34,7 @@ pub(crate) fn attachments_folder() -> Option<&'static Path> {
 }
 
 /// Where this PC keeps the file `name` that the sub-session run `run` left as part of its result.
-pub(crate) fn result_file(run: &str, name: &str) -> Option<PathBuf> {
+pub fn result_file(run: &str, name: &str) -> Option<PathBuf> {
     let work = attachments_folder()?.parent()?;
     received::path(work, run, name)
 }
