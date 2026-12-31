@@ -7,7 +7,11 @@ import { pageSheets } from "./look";
 import { Sheet, SheetHead } from "./Sheet";
 import { sheet } from "./store";
 
-export type Ask = { readonly title: string; readonly yes: string };
+export type Ask = {
+  readonly title: string;
+  readonly yes: string;
+  readonly no?: string;
+};
 
 export function Confirm({
   testID,
@@ -47,7 +51,7 @@ export function Confirm({
           onPress={() => sheet.leave(id, onClose)}
           style={styles.confirmNo}
         >
-          <Text style={styles.confirmNoText}>{words.cancel}</Text>
+          <Text style={styles.confirmNoText}>{ask.no ?? words.cancel}</Text>
         </Pressable>
         <Pressable
           testID={`${testID}-yes`}

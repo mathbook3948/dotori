@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SkillList, SkillPage } from "../link/link";
+import type { Back } from "../back/store";
 import { quietLink } from "../link/quiet";
 import { skillsStore } from "./store";
 
@@ -12,6 +13,10 @@ function shelving() {
     },
     skill(name) {
       said.push(`skill:${name}`);
+      return true;
+    },
+    changeSkill(name, base, body) {
+      said.push(`change:${name}:${base}:${body}`);
       return true;
     },
     removeSkill(name, base) {
@@ -43,9 +48,13 @@ const PAGE: SkillPage = {
   files: [],
 };
 
+const STILL: Back = { addEventListener: () => ({ remove: () => {} }) };
+
+const ANSWER = { kind: "skill", changed: false, refused: null } as const;
+
 test("the list comes once shown, and an opened skill takes only its own answer", () => {
   const { link, said, send } = shelving();
-  const store = skillsStore(link);
+  const store = skillsStore(link, STILL);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "skills", list: LIST });
   store.open("b");
@@ -53,21 +62,22 @@ test("the list comes once shown, and an opened skill takes only its own answer",
     name: "b",
     page: null,
     gone: false,
+    edit: null,
   });
-  send({ kind: "skill", name: "a", skill: { ...PAGE, name: "a" } });
+  send({ ...ANSWER, name: "a", skill: { ...PAGE, name: "a" } });
   expect(store.snapshot().opened?.page).toBeNull();
-  send({ kind: "skill", name: "b", skill: PAGE });
+  send({ ...ANSWER, name: "b", skill: PAGE });
   expect(store.snapshot().opened?.page).toEqual(PAGE);
   send({ kind: "again" });
   expect(said).toEqual(["skills", "skill:b", "skills", "skill:b"]);
-  send({ kind: "skill", name: "b", skill: null });
+  send({ ...ANSWER, name: "b", skill: null });
   expect(store.snapshot().opened?.gone).toBe(true);
   unsubscribe();
 });
 
 test("each site's icon is the newest the PC said, and outlasts a removal", () => {
   const { link, send } = shelving();
-  const store = skillsStore(link);
+  const store = skillsStore(link, STILL);
   const unsubscribe = store.subscribe(() => {});
   expect(store.snapshot().icons.size).toBe(0);
   const reading = { site: "b.example.com", picture: null, reading: true };
@@ -84,12 +94,12 @@ test("each site's icon is the newest the PC said, and outlasts a removal", () =>
 
 test("a skill opened before its screen listens is asked for once the screen does", () => {
   const { link, said, send } = shelving();
-  const store = skillsStore(link);
+  const store = skillsStore(link, STILL);
   store.open("b");
   expect(said).toEqual([]);
   const unsubscribe = store.subscribe(() => {});
   expect(said).toEqual(["skills", "skill:b"]);
-  send({ kind: "skill", name: "b", skill: PAGE });
+  send({ ...ANSWER, name: "b", skill: PAGE });
   expect(store.snapshot().opened?.page).toEqual(PAGE);
   unsubscribe();
   store.subscribe(() => {});
@@ -98,7 +108,7 @@ test("a skill opened before its screen listens is asked for once the screen does
 
 test("removing names the skill as it was seen and leaves the list at once", () => {
   const { link, said, send } = shelving();
-  const store = skillsStore(link);
+  const store = skillsStore(link, STILL);
   const unsubscribe = store.subscribe(() => {});
   send({ kind: "skills", list: LIST });
   store.open("b");
@@ -107,4 +117,71 @@ test("removing names the skill as it was seen and leaves the list at once", () =
   expect(store.snapshot().opened).toBeNull();
   expect(store.snapshot().list?.skills.map((row) => row.id)).toEqual(["a"]);
   unsubscribe();
+});
+
+function editing() {
+  const { link, said, send } = shelving();
+  const store = skillsStore(link, STILL);
+  store.subscribe(() => {});
+  store.open("b");
+  send({ ...ANSWER, name: "b", skill: PAGE });
+  store.edit();
+  return { store, said, send, edit: () => store.snapshot().opened?.edit };
+}
+
+test("a saved text closes the edit, and one typed on meanwhile stays open", () => {
+  const { store, said, send, edit } = editing();
+  store.write("one");
+  store.save();
+  store.save();
+  expect(said.filter((line) => line.startsWith("change"))).toEqual([
+    "change:b:seen:one",
+  ]);
+  store.write("two");
+  const saved = { ...PAGE, text: "one", base: "next" };
+  send({ ...ANSWER, name: "b", skill: saved, changed: true });
+  expect(edit()).toMatchObject({ text: "two", base: "next", saving: null });
+  store.save();
+  expect(said.at(-1)).toBe("change:b:next:two");
+  send({
+    ...ANSWER,
+    name: "b",
+    skill: { ...saved, text: "two" },
+    changed: true,
+  });
+  expect(edit()).toBeNull();
+});
+
+test("a refused text stays with the reason, and still names what the owner saw", () => {
+  const { store, said, send, edit } = editing();
+  store.write("one");
+  store.save();
+  const other = { ...PAGE, text: "theirs", base: "other" };
+  send({ ...ANSWER, name: "b", skill: other, refused: "changed elsewhere" });
+  expect(edit()).toMatchObject({ text: "one", refused: "changed elsewhere" });
+  store.save();
+  expect(said.at(-1)).toBe("change:b:seen:one");
+});
+
+test("leaving asks first only when something was written", () => {
+  const { store, edit } = editing();
+  expect(store.leave("list")).toBe(true);
+  expect(edit()).toBeNull();
+  store.edit();
+  store.write("one");
+  expect(store.leave("list")).toBe(false);
+  expect(edit()?.leaving).toBe("list");
+  store.stay();
+  expect(edit()).toMatchObject({ text: "one", leaving: null });
+  store.discard();
+  expect(edit()).toBeNull();
+});
+
+test("a line that dropped while saving lets the owner save again", () => {
+  const { store, said, send } = editing();
+  store.write("one");
+  store.save();
+  send({ kind: "again" });
+  store.save();
+  expect(said.filter((line) => line.startsWith("change"))).toHaveLength(2);
 });

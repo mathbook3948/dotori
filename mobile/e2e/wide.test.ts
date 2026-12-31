@@ -363,3 +363,47 @@ test("a memory is deleted from its row once asked", async () => {
   await page.getByTestId("fact-forget-yes").click();
   await gone(page, "fact-f3");
 });
+
+test("a skill's text is changed where it stands, and a refused one says why", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-edit").click();
+  const field = page.getByTestId("skill-field");
+  expect(await page.getByTestId("skill-remove").count()).toBe(0);
+  await field.fill("");
+  await page.getByTestId("skill-save").click();
+  await page.getByTestId("skill-refused").waitFor();
+  await field.fill("Open the orders first.");
+  await page.keyboard.press("Control+s");
+  await field.waitFor({ state: "detached" });
+  expect(await page.getByTestId("skill-body").innerText()).toContain(
+    "Open the orders first.",
+  );
+});
+
+test("leaving a changed skill asks first, by Escape as by the back button", async () => {
+  const page = await openedPlace("skills");
+  await page.getByTestId("skill-shop-receipts").click();
+  await page.getByTestId("skill-edit").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("skill-field").waitFor({ state: "detached" });
+  await page.getByTestId("skill-edit").click();
+  await page.getByTestId("skill-field").fill("half");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("skill-discard-no").click();
+  expect(await page.getByTestId("skill-field").inputValue()).toBe("half");
+  await page.getByTestId("back").last().click();
+  await page.getByTestId("skill-discard-yes").click();
+  await gone(page, "skill-page");
+});
+
+test("a heading opens to its other names and groups, and one is split off there", async () => {
+  const page = await openedPlace("memory");
+  await page.getByTestId("memory-part-work").click();
+  await page.getByTestId("memory-heading-e1").click();
+  await page.getByTestId("memory-joined").getByText("우리 회사").waitFor();
+  await page.getByTestId("memory-undo-a1").click();
+  await page.getByText("우리 회사").waitFor({ state: "detached" });
+  await page.getByTestId("memory-undo-거래처").click();
+  await page.getByTestId("memory-joined").waitFor({ state: "detached" });
+});

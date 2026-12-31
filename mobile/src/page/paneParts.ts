@@ -49,6 +49,12 @@ export function paneParts(scheme: Scheme) {
     justifyContent: "center",
     borderRadius: rounded.md,
   } as const;
+  const detailBody = {
+    borderRadius: rounded.md,
+    backgroundColor: palette.canvas,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  } as const;
   const factRow = {
     minHeight: FACT_ROW,
     flexDirection: "row",
@@ -221,12 +227,54 @@ export function paneParts(scheme: Scheme) {
       height: PANE_HEAD,
     },
     detailTools: { ...middle, gap: spacing.xs },
-    detailBody: {
-      borderRadius: rounded.md,
-      backgroundColor: palette.canvas,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
+    detailBody,
+    detailEdit: {
+      ...detailBody,
+      borderWidth: 1,
+      borderColor: palette.canvas,
     },
+    detailRefused: {
+      boxShadow: `0 0 0 ${String(spacing.ring)}px ${palette.danger}`,
+    },
+    detailRefusal: { color: palette.danger, ...tight },
+    detailGrows: { ...typography.body, opacity: 0 },
+    detailField: {
+      position: "absolute",
+      inset: 0,
+      color: palette.text,
+      ...typography.body,
+      padding: 0,
+      outlineStyle: "solid",
+      outlineWidth: 0,
+      overflow: "hidden",
+    },
+    factHeadingOpens: {
+      ...middle,
+      gap: spacing.sm,
+      marginHorizontal: FACT_OUT,
+      paddingHorizontal: FACT_ROOM,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.xs,
+      marginBottom: spacing.xs,
+      borderRadius: rounded.lg,
+    },
+    factJoined: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: spacing.group,
+      rowGap: spacing.md,
+      paddingLeft: spacing.xl + spacing.xs,
+      paddingBottom: spacing.md,
+    },
+    factJoinedTitle: { color: palette.muted, ...tight, fontWeight: 600 },
+    factJoinedRow: { ...middle, gap: spacing.xs, height: PANE_HEAD },
+    factJoinedUnder: {
+      ...middle,
+      gap: spacing.xs,
+      height: PANE_HEAD,
+      paddingLeft: spacing.md,
+    },
+    factJoinedName: { flexShrink: 1, color: palette.text, ...said },
     factDay: {
       color: palette.muted,
       ...tight,

@@ -217,6 +217,13 @@ pub enum FromWindow {
     /// A window on another device removes the skill `name`, if it is still the one `base` is
     /// the fingerprint of.
     RemoveSkill { name: String, base: String },
+    /// A window on another device gives the skill `name` the instructions `body`, if it is still
+    /// the one `base` is the fingerprint of, then hears [`ToWindow::SkillShown`].
+    ChangeSkill {
+        name: String,
+        base: String,
+        body: String,
+    },
     /// A window on another device asks for the memory page, finding `query` when it is not
     /// empty, as [`ToWindow::MemoryListed`].
     Memory {
@@ -705,7 +712,8 @@ pub struct MemoryPart {
 
 /// Facts under one heading, or under none when `name` is empty. `kind` says what the heading
 /// names: `person`, `organization`, `place`, `thing`, `pc`, `group`, `day`, or `rest` for the
-/// facts that share no heading. `caption` is what it is a part of.
+/// facts that share no heading. `caption` is what it is a part of. `names` are the other names
+/// taken into it, `groups` the groups it is in, and `members` who is in it when it is a group.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemorySection {
     pub id: String,
@@ -713,7 +721,28 @@ pub struct MemorySection {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub caption: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<HeadingName>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<HeadingGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<HeadingName>,
     pub facts: Vec<FactRow>,
+}
+
+/// A name under a heading, with the id that names it back when it is split off or taken out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadingName {
+    pub id: String,
+    pub name: String,
+}
+
+/// A group the heading is in, with the other names taken into the group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadingGroup {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<HeadingName>,
 }
 
 /// One fact on the memory page: the id that names it back, its words, the day it was learned,
@@ -1312,11 +1341,16 @@ pub enum ToWindow {
     /// page: before the page with what this PC keeps, and once more when it has asked the sites
     /// it had nothing kept for.
     SiteIcons { icons: Vec<SiteIcon> },
-    /// The skill `name` the window on another device opened, or `None` once it is gone.
+    /// The skill `name` the window on another device opened or changed, or `None` once it is
+    /// gone. After a change, `changed` says whether it was kept, and `refused` why it was not.
     SkillShown {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<SkillPage>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        changed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
     },
     /// The memory page, worded by this PC, for the window on another device that asked.
     MemoryListed { list: MemoryList },

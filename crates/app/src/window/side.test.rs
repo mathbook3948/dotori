@@ -191,6 +191,18 @@ fn a_phone_opens_a_skill_and_removes_it_only_as_it_saw_it(cx: &mut gpui::TestApp
     let stale = keeper.remove_skill("receipts", "not what the owner saw");
     assert_eq!(stale.skills.len(), 1, "a changed skill stays");
     assert!(stale.failed.is_some());
+    let steps = "# Steps\n\nOpen the orders first.";
+    assert!(
+        keeper
+            .change_skill("receipts", "not what the owner saw", steps)
+            .is_err()
+    );
+    keeper
+        .change_skill("receipts", &page.base, steps)
+        .expect("the text the owner wrote is kept");
+    let page = keeper.skill("receipts").expect("the skill");
+    assert_eq!(page.body.trim(), steps);
+    assert_eq!(page.files.len(), 1, "its other files stay");
     let gone = keeper.remove_skill("receipts", &page.base);
     assert!(gone.skills.is_empty() && gone.failed.is_none());
 }

@@ -14,13 +14,17 @@ import {
   NEXT_FRAME,
   removeRoutineLine,
   ROUTINES,
+  changeSkillLine,
   removeSkillLine,
   memoryLine,
   factLine,
   forgetFactLine,
   setSettingLine,
   settingsLine,
+  leaveGroupLine,
+  splitAliasLine,
   splitFactLine,
+  splitGroupNameLine,
   usageLine,
   skillLine,
   SKILLS,
@@ -1120,12 +1124,34 @@ test("the skills page and an opened skill read as the PC words them", () => {
         { id: "1:b.md", path: "b.md", text: "B", last: true },
       ],
     },
+    changed: false,
+    refused: null,
   });
+  const refused = { ...shown, changed: false, refused: "changed elsewhere" };
+  expect(heardEvent(JSON.stringify(refused), "1", read)).toMatchObject({
+    changed: false,
+    refused: "changed elsewhere",
+  });
+  expect(
+    heardEvent(JSON.stringify({ ...shown, changed: true }), "1", read),
+  ).toMatchObject({ changed: true, refused: null });
   expect(heardEvent('{"kind":"skill_shown","name":"gone"}', "1", read)).toEqual(
-    { kind: "skill", name: "gone", skill: null },
+    {
+      kind: "skill",
+      name: "gone",
+      skill: null,
+      changed: false,
+      refused: null,
+    },
   );
   expect(JSON.parse(SKILLS)).toEqual({ kind: "skills" });
   expect(JSON.parse(skillLine("a"))).toEqual({ kind: "skill", name: "a" });
+  expect(JSON.parse(changeSkillLine("a", "seen", "new"))).toEqual({
+    kind: "change_skill",
+    name: "a",
+    base: "seen",
+    body: "new",
+  });
   expect(JSON.parse(removeSkillLine("a", "seen"))).toEqual({
     kind: "remove_skill",
     name: "a",
@@ -1539,6 +1565,8 @@ test("the memory page and an opened fact read as the PC words them", () => {
               id: "e1",
               kind: "person",
               name: "Mina",
+              names: [{ id: "a1", name: "Minnie" }],
+              groups: [{ name: "Family", names: [{ id: "g1", name: "Us" }] }],
               facts: [{ id: "f1", text: "likes tea", learned: "Today" }],
             },
           ],
@@ -1567,6 +1595,15 @@ test("the memory page and an opened fact read as the PC words them", () => {
               kind: "person",
               name: "Mina",
               caption: "",
+              names: [{ id: "a1", name: "Minnie" }],
+              groups: [
+                {
+                  id: "Family",
+                  name: "Family",
+                  names: [{ id: "g1", name: "Us" }],
+                },
+              ],
+              members: [],
               facts: [
                 { id: "f1", text: "likes tea", learned: "Today", subject: "" },
               ],
@@ -1659,6 +1696,19 @@ test("the memory page and an opened fact read as the PC words them", () => {
   expect(JSON.parse(forgetFactLine("f1"))).toEqual({
     kind: "forget_fact",
     id: "f1",
+  });
+  expect(JSON.parse(splitAliasLine("a1"))).toEqual({
+    kind: "split_alias",
+    id: "a1",
+  });
+  expect(JSON.parse(splitGroupNameLine("g1"))).toEqual({
+    kind: "split_group_name",
+    id: "g1",
+  });
+  expect(JSON.parse(leaveGroupLine("e1", "Family"))).toEqual({
+    kind: "leave_group",
+    entity: "e1",
+    group: "Family",
   });
   expect(JSON.parse(splitFactLine("f2"))).toEqual({
     kind: "split_fact",

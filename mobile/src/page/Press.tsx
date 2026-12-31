@@ -63,6 +63,7 @@ type Pressed =
   | "factAround"
   | "factButton"
   | "factButtonAway"
+  | "factHeadingOpens"
   | "navRow"
   | "navRowOn"
   | "stripButton"

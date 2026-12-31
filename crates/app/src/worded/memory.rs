@@ -4,6 +4,8 @@
 use dotori_link::window::Around;
 use dotori_link::window::FactPage;
 use dotori_link::window::FactRow;
+use dotori_link::window::HeadingGroup;
+use dotori_link::window::HeadingName;
 use dotori_link::window::Heard;
 use dotori_link::window::Hinted;
 use dotori_link::window::MemoryList;
@@ -124,12 +126,25 @@ fn parts(book: &Book) -> Vec<MemoryPart> {
                 kind: String::from("day"),
                 name: day,
                 caption: String::new(),
+                names: Vec::new(),
+                groups: Vec::new(),
+                members: Vec::new(),
                 facts: facts.into_iter().map(row).collect(),
             })
             .collect(),
     };
     std::iter::once(recent)
         .chain(book.chapters.iter().map(part))
+        .collect()
+}
+
+fn names_of(names: &[(String, String)]) -> Vec<HeadingName> {
+    names
+        .iter()
+        .map(|(id, name)| HeadingName {
+            id: id.clone(),
+            name: name.clone(),
+        })
         .collect()
 }
 
@@ -174,6 +189,16 @@ fn part(chapter: &Chapter) -> MemoryPart {
                         kind: heading.kind.name().to_owned(),
                         name: heading.name.clone(),
                         caption: heading.caption.clone().unwrap_or_default(),
+                        names: names_of(&heading.names),
+                        groups: heading
+                            .groups
+                            .iter()
+                            .map(|(name, names)| HeadingGroup {
+                                name: name.clone(),
+                                names: names_of(names),
+                            })
+                            .collect(),
+                        members: names_of(&heading.members),
                         facts,
                     },
                     None => MemorySection {
@@ -185,6 +210,9 @@ fn part(chapter: &Chapter) -> MemoryPart {
                             words().memory.other.to_owned()
                         },
                         caption: String::new(),
+                        names: Vec::new(),
+                        groups: Vec::new(),
+                        members: Vec::new(),
                         facts,
                     },
                 }

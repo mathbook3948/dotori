@@ -20,9 +20,11 @@ export function useToChat(): () => void {
 
 export function Pane({
   testID,
+  onClose = null,
   children,
 }: {
   readonly testID: string;
+  readonly onClose?: (() => void) | null;
   readonly children: ReactNode;
 }) {
   const styles = useSheet();
@@ -30,7 +32,11 @@ export function Pane({
   const toChat = useToChat();
   return (
     <View style={front ? styles.paneRoom : styles.paneUnder}>
-      <Away testID="page-outside" label={words.close} onPress={toChat} />
+      <Away
+        testID="page-outside"
+        label={words.close}
+        onPress={onClose ?? toChat}
+      />
       <View testID={testID} style={styles.pane}>
         {children}
       </View>
@@ -75,10 +81,12 @@ export function PaneHead({ children }: { readonly children: ReactNode }) {
 export function PaneTop({
   title,
   onBack = null,
+  closes = true,
   children,
 }: {
   readonly title: string;
   readonly onBack?: (() => void) | null;
+  readonly closes?: boolean;
   readonly children?: ReactNode;
 }) {
   const styles = useSheet();
@@ -105,12 +113,14 @@ export function PaneTop({
       </Text>
       <View style={styles.paneClose}>
         {children}
-        <PaneButton
-          testID="close"
-          label={words.close}
-          icon="close"
-          onPress={toChat}
-        />
+        {closes ? (
+          <PaneButton
+            testID="close"
+            label={words.close}
+            icon="close"
+            onPress={toChat}
+          />
+        ) : null}
       </View>
     </View>
   );

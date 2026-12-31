@@ -2235,6 +2235,14 @@ impl Keeping for Shelf {
         }
     }
 
+    fn change_skill(&self, _: &str, base: &str, _: &str) -> Result<(), String> {
+        if base == "seen" {
+            Ok(())
+        } else {
+            Err(String::from("changed"))
+        }
+    }
+
     fn memory(&self, query: &str) -> MemoryList {
         let facts = vec![FactRow {
             id: String::from("f1"),
@@ -2639,11 +2647,26 @@ async fn a_phone_opens_a_skill_and_removes_it() {
     assert!(window.say(&FromWindow::Skill {
         name: String::from("receipts"),
     }));
-    let Some(ToWindow::SkillShown { name, skill }) = heard(&window).await else {
+    let Some(ToWindow::SkillShown { name, skill, .. }) = heard(&window).await else {
         panic!("the skill");
     };
     assert_eq!(name, "receipts");
     let base = skill.expect("found").base;
+    for (base, kept) in [("seen", true), ("older", false)] {
+        assert!(window.say(&FromWindow::ChangeSkill {
+            name: String::from("receipts"),
+            base: String::from(base),
+            body: String::from("# Steps\n\nOpen the orders."),
+        }));
+        let Some(ToWindow::SkillShown {
+            changed, refused, ..
+        }) = heard(&window).await
+        else {
+            panic!("the skill after the change");
+        };
+        assert_eq!(changed, kept);
+        assert_eq!(refused.is_none(), kept);
+    }
     assert!(window.say(&FromWindow::RemoveSkill {
         name: String::from("receipts"),
         base,

@@ -23,6 +23,18 @@ function remembering() {
       said.push(`forget:${id}`);
       return true;
     },
+    splitAlias(id) {
+      said.push(`split-alias:${id}`);
+      return true;
+    },
+    splitGroupName(id) {
+      said.push(`split-group-name:${id}`);
+      return true;
+    },
+    leaveGroup(entity, group) {
+      said.push(`leave-group:${entity}:${group}`);
+      return true;
+    },
     splitFact(id) {
       said.push(`split:${id}`);
       return true;
@@ -44,7 +56,16 @@ function rowOf(id: string): FactRow {
 }
 
 function sectionOf(id: string, facts: readonly string[]): MemorySection {
-  return { id, kind: "rest", name: "", caption: "", facts: facts.map(rowOf) };
+  return {
+    id,
+    kind: "rest",
+    name: "",
+    caption: "",
+    names: [],
+    groups: [],
+    members: [],
+    facts: facts.map(rowOf),
+  };
 }
 
 function listOf(query: string, ids: readonly string[]): MemoryList {
@@ -249,4 +270,64 @@ test("an erased fact leaves its part, and a part it leaves empty goes too", () =
   ).toEqual(["b"]);
   expect(list === null ? null : partOf(list, "part-a")).toBe(null);
   unsubscribe();
+});
+
+test("a name split off and a member taken out leave their headings at once", () => {
+  const { link, said, send } = remembering();
+  const store = memoryStore(link, null);
+  store.subscribe(() => {});
+  const name = { id: "a1", name: "Minnie" };
+  const old = { id: "g1", name: "Us" };
+  const person: MemorySection = {
+    ...sectionOf("e1", ["a"]),
+    kind: "person",
+    names: [name],
+    groups: [{ id: "Family", name: "Family", names: [old] }],
+  };
+  const family: MemorySection = {
+    ...sectionOf("e2", ["b"]),
+    kind: "group",
+    name: "Family",
+    names: [old],
+    members: [{ id: "e1", name: "Mina" }],
+  };
+  const part = { id: "people", name: "People", about: "", count: 2 };
+  send({
+    kind: "memory",
+    list: {
+      ...listOf("", ["a", "b"]),
+      parts: [{ ...part, sections: [person, family] }],
+    },
+  });
+  const sections = () => store.snapshot().list?.parts[0]?.sections;
+  store.splitAlias("a1");
+  expect(sections()?.map(({ names }) => names)).toEqual([[], [old]]);
+  store.splitGroupName("g1");
+  expect(sections()?.map(({ names }) => names)).toEqual([[], []]);
+  expect(sections()?.[0]?.groups).toEqual([
+    { id: "Family", name: "Family", names: [] },
+  ]);
+  store.leaveGroup("e1", "Family");
+  expect(sections()?.[0]?.groups).toEqual([]);
+  expect(sections()?.[1]?.members).toEqual([]);
+  expect(said.slice(-3)).toEqual([
+    "split-alias:a1",
+    "split-group-name:g1",
+    "leave-group:e1:Family",
+  ]);
+});
+
+test("a list asked for before a change arrives with the change in it", () => {
+  const { link, send } = remembering();
+  const store = memoryStore(link, null);
+  store.subscribe(() => {});
+  store.search("fact");
+  store.forget("a");
+  const ids = () => store.snapshot().list?.facts.map(({ id }) => id);
+  send({ kind: "memory", list: listOf("", ["a", "b"]) });
+  send({ kind: "memory", list: listOf("fact", ["a", "b"]) });
+  expect(ids()).toEqual(["b"]);
+  store.search("fact");
+  send({ kind: "memory", list: listOf("fact", ["a", "b"]) });
+  expect(ids()).toEqual(["a", "b"]);
 });

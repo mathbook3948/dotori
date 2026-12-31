@@ -66,6 +66,14 @@ function plain(text: string): Word[] {
   return text.split(" ").map((word) => [run(word)]);
 }
 
+export function sampleBody(text: string): readonly Block[] {
+  return text
+    .split("\n")
+    .map((line) =>
+      line === "" ? { kind: "gap" } : { kind: "line", words: plain(line) },
+    );
+}
+
 function bold(text: string): Word[] {
   return text.split(" ").map((word) => [run(word, true)]);
 }
@@ -841,6 +849,9 @@ export function sampleRoutines(more: number): RoutineList {
 const SAMPLE_SKILL_TEXT =
   "## 순서\n\n1. 주문 내역에서 이번 달 주문을 열어요.\n2. 주문마다 영수증을 PDF로 받아요.\n3. `영수증/2026-12` 폴더에 날짜 순으로 넣어요.\n\n받지 못한 영수증은 주문 번호와 함께 알려 줘요.";
 
+export const SAMPLE_REFUSED =
+  "스킬 형식에 맞지 않아요. 본문을 수정해 다시 저장해 보세요.";
+
 export const SAMPLE_SKILL: SkillPage = {
   name: "shop-receipts",
   description:
@@ -938,6 +949,14 @@ const SAMPLE_PARTS: readonly MemoryPart[] = [
       {
         ...sampleSection("e1", "organization", "회사", ["f3", "f0"]),
         caption: "판교",
+        names: [{ id: "a1", name: "우리 회사" }],
+        groups: [
+          {
+            id: "거래처",
+            name: "거래처",
+            names: [{ id: "g1", name: "협력사" }],
+          },
+        ],
       },
     ],
   },
@@ -972,6 +991,9 @@ function sampleSection(
     kind,
     name,
     caption: "",
+    names: [],
+    groups: [],
+    members: [],
     facts: SAMPLE_FACT_ROWS.filter((row) => wanted.has(row.id)).map((row) =>
       kind === "day" ? row : { ...row, subject: "" },
     ),

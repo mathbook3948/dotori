@@ -1,11 +1,8 @@
 //! Editing a skill's instructions: starting an edit, saving it, and leaving or discarding it.
 
-use dotori_core::clock::now_ms;
 use dotori_mcp::skills;
-use dotori_mcp::skills::Entry;
 use dotori_mcp::skills::Refusal;
 use dotori_mcp::skills::Skill;
-use dotori_mcp::skills::Trouble;
 use gpui::Context;
 use gpui::Div;
 use gpui::Focusable;
@@ -14,15 +11,13 @@ use gpui::Window;
 use gpui::div;
 use gpui::prelude::*;
 
-use crate::skill_secrets;
-use crate::skills::Skills;
-use crate::vault::Vault;
 use crate::window::input::Cancel;
 use crate::window::input::Save;
 use crate::window::input::Submit;
 use crate::window::input::TextInput;
 use crate::window::parts::prose;
 use crate::window::theme::Theme;
+use crate::worded::skills::edited;
 use crate::words::words;
 
 use super::AfterEdit;
@@ -36,27 +31,6 @@ use crate::window::surface::Outline;
 struct Sent {
     edit: u64,
     text: String,
-}
-
-fn save_body(
-    store: &Skills,
-    vault: &Vault,
-    name: &str,
-    base: &str,
-    description: &str,
-    mut files: Vec<Entry>,
-    body: &str,
-) -> Result<Skill, Refusal> {
-    let format = |why: String| Refusal::new(Trouble::Format, why);
-    let main = files
-        .iter_mut()
-        .find(|entry| entry.path == skills::MAIN)
-        .ok_or_else(|| format(format!("there is no {}", skills::MAIN)))?;
-    main.text = skills::rewritten(&main.text, description, body).map_err(format)?;
-    let skill = skills::parse(name, files)?;
-    skill_secrets::check(vault, &skill.files)?;
-    store.keep(&skill, Some(base), now_ms())?;
-    Ok(skill)
 }
 
 impl SkillsView {
@@ -157,8 +131,7 @@ impl SkillsView {
         cx.spawn(async move |view, cx| {
             let saved = cx
                 .background_spawn(async move {
-                    let kept =
-                        save_body(&store, &vault, &name, &base, &description, files, &typed)?;
+                    let kept = edited(&store, &vault, &name, &base, &description, files, &typed)?;
                     Ok::<_, Refusal>((kept, Shelf::read(&folder, &icons, true)))
                 })
                 .await;
