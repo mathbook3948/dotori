@@ -11,7 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 publish = false
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 dotori-native = { path = "../native" }
 
 [lints]

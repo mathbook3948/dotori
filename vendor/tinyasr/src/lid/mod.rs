@@ -20,8 +20,6 @@
 //! if let Some((lang, p)) = model.detect(&audio_16k, &["en", "ru", "uz-Cyrl"]) { println!("{lang} {p:.3}"); }
 //! ```
 
-#[cfg(feature = "c-api")]
-mod ffi;
 
 use alloc::string::String;
 use alloc::vec;
