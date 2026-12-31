@@ -774,7 +774,7 @@ fn add_fact_description(language: Language) -> String {
 fn edit_instructions_description(language: Language) -> String {
     format!(
         "Changes the owner's instructions when the owner asks for a lasting change in how you \
-         answer or work, such as which channel a kind of work goes to, or to drop something they \
+         answer or work, such as which channel a kind of work goes to or that a sub-session does it, or to drop something they \
          told you to keep. Leave `topic` out for what holds in every channel, and give it only \
          when the owner means one channel alone, such as \"in this channel\". Give the exact part to change as `from` and what it becomes as `to`. \
          Write `to` in {language}; keep a name or a phrase the owner asked for exactly as they \
