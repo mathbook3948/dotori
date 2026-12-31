@@ -22,6 +22,7 @@ use crate::window::icons::REPLY_ICON;
 use crate::window::line::line;
 use crate::window::surface::SurfaceExt;
 use crate::window::theme::Theme;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::words::words;
 
 /// The height of a row of a line's menu.
@@ -114,7 +115,7 @@ fn said(theme: &Theme, quote: &QuoteForm) -> Div {
         )
 }
 
-/// The line a sent message answers, shown above the message.
+/// The line a sent message answers, shown above the message with the same corners.
 pub(super) fn quoted(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -130,7 +131,7 @@ pub(super) fn quoted(
         .gap_2()
         .px_3()
         .py_1p5()
-        .rounded_xl()
+        .rounded(px(MESSAGE_RADIUS))
         .bg(theme.bubble)
         .cursor_pointer()
         .child(
