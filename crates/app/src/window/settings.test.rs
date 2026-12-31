@@ -5683,6 +5683,7 @@ fn every_trash_in_the_settings_asks_before_it_removes(cx: &mut TestAppContext) {
         "todoist",
         "a-made-up-value",
         &[String::from("api.todoist.com")],
+        None,
     )
     .expect("kept");
     PcStore::new(&home)
