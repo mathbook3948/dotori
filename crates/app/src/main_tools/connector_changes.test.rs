@@ -142,8 +142,6 @@ fn pc_tools(folder: &Path) -> PcTools {
     PcTools::new(basic, ground, String::from("desk"))
 }
 
-/// Links `tools` to a PC named Attic that is off now and told it has the program connector
-/// `notes`.
 async fn attic_has_notes(tools: &Arc<PcTools>) {
     let keep = Arc::new(KeptInMemory::default());
     let attic = "ab".repeat(32);

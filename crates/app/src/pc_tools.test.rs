@@ -449,7 +449,6 @@ async fn an_owner_with_one_pc_names_none() {
 const ADD: &str = "notes__add";
 const LIST: &str = "notes__list";
 
-/// The tools of the connector `notes` on the PC it is named for.
 #[derive(Default)]
 struct Notes {
     pc: String,
@@ -487,7 +486,6 @@ impl Toolbox for Notes {
     }
 }
 
-/// Connects a program connector `notes` on `pc` that asks the owner by `ask`.
 async fn connects_notes(pc: &Pc, ask: &str) -> Arc<Notes> {
     let notes = Arc::new(Notes {
         pc: pc.linked.hub.name_of(&pc.linked.own),
@@ -530,7 +528,6 @@ fn listed(main: &Placed, name: &str) -> Option<ToolSpec> {
         .find(|spec| spec.name.as_str() == name)
 }
 
-/// The main session of a PC that has the connector's tools `own` itself.
 fn main_with(pc: &Pc, own: &Arc<Notes>) -> Placed {
     Placed {
         tools: Arc::clone(&pc.tools),

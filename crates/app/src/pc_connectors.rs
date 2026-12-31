@@ -431,7 +431,6 @@ pub(crate) fn without_pc(call: ToolCall) -> ToolCall {
     }
 }
 
-/// Lets `spec` ask for the one of `pcs` a call is for.
 fn one_of(spec: &mut ToolSpec, pcs: &[String]) {
     let mut schema = serde_json::from_str::<Map<String, Value>>(&spec.input_schema)
         .unwrap_or_else(|_| Map::from_iter([(String::from("type"), json!("object"))]));

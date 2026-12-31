@@ -76,7 +76,6 @@ const RELAY_LOOK: Duration = Duration::from_secs(1);
 /// a login is refreshed, so the PC that refreshes is never late.
 pub(crate) const FRESH_LOOK: Duration = Duration::from_secs(30);
 const LIST_WAIT: Duration = Duration::from_secs(5);
-/// The run whose address the daemon lists the tools of every run at.
 const A_RUN: &str = "listing";
 
 /// Where the MCP server listens, as its first line of output: the tools every session and coding
@@ -245,7 +244,6 @@ fn together(base: &[Arc<dyn Tool>], relays: &RelaySet) -> Vec<Arc<dyn Tool>> {
     tools
 }
 
-/// The tools of the connectors on other PCs, as the daemon at `daemon` lists them now.
 async fn listed_elsewhere(daemon: &Door) -> Option<Vec<Listed>> {
     let asked = ask(daemon, "dotori", Ask::Connectors);
     let listed = time::timeout(LIST_WAIT, asked).await.ok()?.ok()?;
@@ -264,8 +262,6 @@ struct Relays {
 }
 
 impl Relays {
-    /// Shows the tools there are now. A tool this PC has itself stands before one of the same name
-    /// on another PC, since the owner gave the sub-session to this PC.
     async fn show(&self) {
         let mut tools = together(&self.base, &self.connected);
         let elsewhere: Vec<Arc<dyn Tool>> = self
