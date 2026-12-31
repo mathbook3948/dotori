@@ -506,6 +506,8 @@ mod folders;
 mod front_matter;
 mod yaml;
 
+pub use folders::Headed;
+pub use folders::headed;
 pub use folders::header;
 pub use folders::list;
 pub use folders::read;

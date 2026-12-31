@@ -16,6 +16,10 @@ use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
 use dotori_core::tool::without_tag;
+use dotori_mcp::browser::READ;
+use dotori_mcp::browser::RUN;
+use dotori_mcp::fetch::FETCH_URL;
+use dotori_mcp::skills::headed;
 use jiff::tz::TimeZone;
 use serde_json::value::RawValue;
 
@@ -126,7 +130,10 @@ impl PartialEq for Said {
     }
 }
 
-/// Each heard message is followed by what `attached` adds to it, in the same user turn.
+/// Each heard message is followed by what `attached` adds to it, in the same user turn. The line
+/// that names a site's skill stays only on the first result carried that has it and on each one
+/// where it changed. That depends on nothing after a result, so a longer conversation still starts
+/// with the same turns, and once the first result is left out the next one shows the line.
 pub(crate) fn build(
     conversation: &[Entry],
     attached: &[Attached],
@@ -310,9 +317,25 @@ struct Builder {
     names: HashMap<String, String>,
     next: HashMap<String, String>,
     notes: Vec<Part>,
+    headers: HashMap<String, String>,
 }
 
 impl Builder {
+    fn without_known_header(&mut self, from: &str, text: String) -> String {
+        if ![FETCH_URL, READ, RUN].contains(&from) {
+            return text;
+        }
+        let Some(found) = headed(&text) else {
+            return text;
+        };
+        if self.headers.get(found.name).map(String::as_str) == Some(found.header) {
+            return found.text.to_owned();
+        }
+        self.headers
+            .insert(found.name.to_owned(), found.header.to_owned());
+        text
+    }
+
     fn add(
         &mut self,
         index: usize,
@@ -335,6 +358,7 @@ impl Builder {
                     Err(error) => (error.detail.clone(), &error.next, true),
                 };
                 let from = self.names.get(id).cloned().unwrap_or_default();
+                let text = self.without_known_header(&from, text);
                 let next = next.as_ref().map(|next| next_note(&from, Some(id), next));
                 if self.expected.iter().any(|expected| expected == id)
                     && !self.results.contains_key(id)
