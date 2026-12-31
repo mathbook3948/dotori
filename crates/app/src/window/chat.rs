@@ -113,6 +113,7 @@ use crate::window::theme::Theme;
 use crate::window::tokens::COLUMN;
 use crate::window::tokens::EDGE;
 use crate::window::tokens::GROUP_RADIUS;
+use crate::window::tokens::MESSAGE_RADIUS;
 use crate::window::tokens::PICTURE;
 use crate::window::tokens::RING;
 use crate::window::tokens::SEND_SIDE;
@@ -906,7 +907,7 @@ impl Render for WorkingView {
                 div()
                     .px_4()
                     .py_2()
-                    .rounded_2xl()
+                    .rounded(px(MESSAGE_RADIUS))
                     .raised(&theme)
                     .child(thinking(theme.muted, "working-dots")),
             )

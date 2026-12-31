@@ -482,7 +482,7 @@ This file holds the tokens and the rules that every window follows. It does not 
 
 ## Shapes
 
-- Messages and cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. A single line in the composer reads as a pill.
+- Messages use `rounded.xl`, and so does the line a message answers, shown over it. Cards use `rounded.lg` or `rounded.xl`. Buttons and fields inside them use `rounded.md`. A single line in the composer reads as a pill.
 - A rounded box clips what is inside it to a square, so what fills it to its edge rounds its own corners to match. Nothing is drawn past its own box, not even a badge on a corner: the box keeps room for the badge, since whatever is drawn after it paints over the part that pokes out.
 
 ## Motion & Micro-interaction
