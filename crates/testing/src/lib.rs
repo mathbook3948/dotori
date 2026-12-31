@@ -149,3 +149,24 @@ pub fn left_running(pid: &str) -> Option<String> {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+/// Runs `work` on a thread that holds back every signal, as the threads macOS lends a program for
+/// its background work do. A program started there without more care holds them back too.
+///
+/// # Panics
+///
+/// When the signals cannot be held back, or when `work` panics.
+#[cfg(unix)]
+pub fn holding_signals<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                nix::sys::signal::SigSet::all()
+                    .thread_block()
+                    .expect("the signals are held back");
+                work()
+            })
+            .join()
+            .expect("the work ends")
+    })
+}
