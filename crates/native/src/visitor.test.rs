@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::io::Read;
 use std::net::TcpListener;
 use std::net::TcpStream;
