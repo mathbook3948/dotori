@@ -2100,6 +2100,7 @@ name = "dotori-native"
 version = "0.1.18"
 dependencies = [
  "block2 0.6.2",
+ "dotori-starts",
  "dotori-testing",
  "libc",
  "libmimalloc-sys",
@@ -2146,10 +2147,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotori-starts"
+version = "0.1.18"
+
+[[package]]
 name = "dotori-testing"
 version = "0.1.18"
 dependencies = [
- "dotori-native",
+ "dotori-starts",
 ]
 
 [[package]]

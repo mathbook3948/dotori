@@ -115,7 +115,7 @@ pub fn spawn_with_pipes(
     command: &Command,
     named: impl FnOnce(usize, usize) -> OsString,
 ) -> io::Result<(PipedChild, File, File)> {
-    let alone = crate::starts_alone();
+    let alone = dotori_starts::alone();
     let (child_reads, to_child) = pipe()?;
     let (from_child, child_writes) = pipe()?;
     for end in [&child_reads, &child_writes] {
