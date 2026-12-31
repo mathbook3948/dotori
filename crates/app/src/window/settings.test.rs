@@ -6237,7 +6237,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
             hosts.update(cx, |input, cx| {
                 input.set_text("api.todoist.com, todoist.com", cx);
             });
-            id.update(cx, |input, cx| input.set_text("me@todoist.com", cx));
+            id.update(cx, |input, cx| input.set_text("me@example.com", cx));
             value.update(cx, |input, cx| input.set_text("tok-2", cx));
         }
     });
@@ -6245,7 +6245,7 @@ fn a_named_secret_and_a_linked_account_are_changed_without_showing_what_they_kee
     let opened = secrets::open(&vault, "todoist", None).expect("opened");
     assert_eq!(opened.value.expose(), "tok-2");
     assert_eq!(opened.hosts, ["api.todoist.com", "todoist.com"]);
-    assert_eq!(opened.id.as_deref(), Some("me@todoist.com"));
+    assert_eq!(opened.id.as_deref(), Some("me@example.com"));
     assert!(view.read_with(cx, |view, _| view.vault_form.get().is_none()));
 
     let site = view.read_with(cx, |view, _| view.sites[0].name.clone());
