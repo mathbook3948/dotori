@@ -2,6 +2,7 @@
 //! `dotori document`: the parser process each read starts. The parser parses the file it is sent
 //! on its input and answers on its output, within the memory cap its environment sets.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,10 +34,13 @@ pub(crate) struct DocumentTool {
 
 /// How the documents of this PC are read: by the parser this binary serves, with what it parsed
 /// kept in `home`.
-pub(crate) fn documents(home: &Home) -> Result<Documents, String> {
-    let program = dotori_native::own_program().map_err(|error| error.to_string())?;
+pub(crate) fn documents(home: &Home) -> Documents {
+    let program = dotori_native::own_program().unwrap_or_else(|error| {
+        eprintln!("dotori: documents cannot be read, since this program is not found: {error}");
+        PathBuf::new()
+    });
     let reach = Reach::here(Some(home.private()));
-    Ok(Documents {
+    Documents {
         cache: home.documents(),
         parser: Parser {
             program,
@@ -47,21 +51,21 @@ pub(crate) fn documents(home: &Home) -> Result<Documents, String> {
                 Sandbox::new(&home.private()).hiding_secrets(reach),
             )),
         },
-    })
+    }
 }
 
 impl DocumentTool {
-    pub(crate) fn new(home: &Home) -> Result<Self, String> {
-        Ok(Self {
+    pub(crate) fn new(home: &Home) -> Self {
+        Self {
             tool: ReadDocument {
                 files: Files {
                     folder: home.work(),
                     reach: Reach::here(Some(home.private())),
                 },
-                documents: documents(home)?,
+                documents: documents(home),
             },
             description: ReadDocument::description(&home.work().display().to_string(), ""),
-        })
+        }
     }
 }
 

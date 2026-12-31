@@ -13,6 +13,7 @@ use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
 use dotori_connectors::tool::document::Documents;
+use dotori_connectors::tool::document::Parser;
 use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_core::tool::ToolName;
 use dotori_link::Code;
@@ -29,6 +30,20 @@ use crate::room_cards::RoomCards;
 use crate::settings::Settings;
 
 const SOON: Duration = Duration::from_secs(2);
+
+/// Documents of a PC that has no parser.
+pub(crate) fn no_parser() -> Documents {
+    Documents {
+        cache: PathBuf::new(),
+        parser: Parser {
+            program: PathBuf::new(),
+            args: Vec::new(),
+            limit: Duration::ZERO,
+            memory: 0,
+            sandbox: None,
+        },
+    }
+}
 
 struct Nothing;
 
@@ -71,7 +86,7 @@ fn tools_of(name: &str) -> (PcTools, PathBuf) {
     std::fs::create_dir_all(&folder).expect("made");
     let folder = folder.canonicalize().expect("real");
     let basic = BasicTools {
-        documents: Documents::default(),
+        documents: no_parser(),
         folder: folder.clone(),
         limit: Duration::from_secs(20),
         hidden_env: Vec::new(),

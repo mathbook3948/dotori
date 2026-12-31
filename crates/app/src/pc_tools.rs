@@ -813,4 +813,4 @@ impl Toolbox for Placed {
 
 #[cfg(test)]
 #[path = "pc_tools.test.rs"]
-mod tests;
+pub(crate) mod tests;

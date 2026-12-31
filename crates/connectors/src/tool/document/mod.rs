@@ -33,7 +33,7 @@ const LINE: usize = 4000;
 const SHOWN: usize = 256 * 1024;
 
 /// Where read documents are kept and how their parser runs.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Documents {
     /// The document cache's SQLite file.
     pub cache: PathBuf,
@@ -43,7 +43,7 @@ pub struct Documents {
 /// The parser process: a program that serves [`dotori_document::serve`] on its input and
 /// output, how long one read may run it, the most memory it may take, in bytes, and the sandbox
 /// it runs in where this PC has one.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Parser {
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -241,4 +241,4 @@ fn pages_in(count: u32) -> String {
 
 #[cfg(test)]
 #[path = "fake.test.rs"]
-mod fake;
+pub(crate) mod fake;

@@ -156,7 +156,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     }));
     base.push(Arc::new(MemorySearch::new(daemon.clone())));
     base.push(Arc::new(ReadSkill::new(home.skill_files())));
-    base.push(Arc::new(DocumentTool::new(&home)?));
+    base.push(Arc::new(DocumentTool::new(&home)));
     base.push(Arc::new(ScreenshotTool::new(
         Arc::clone(&browser),
         home.work(),

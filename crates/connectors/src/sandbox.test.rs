@@ -16,7 +16,7 @@ use super::*;
 use crate::tool::basic::BasicTools;
 use crate::tool::basic::RUN_SHELL;
 use crate::tool::basic::WithBasic;
-use crate::tool::document::Documents;
+use crate::tool::document::fake::no_parser;
 
 const SECRET: &str = "dotori-sandbox-probe-secret";
 const OUTSIDE: &str = "dotori-sandbox-probe-outside";
@@ -61,7 +61,7 @@ impl Probe {
         };
         let tools = WithBasic {
             basic: BasicTools {
-                documents: Documents::default(),
+                documents: no_parser(),
                 folder: work.clone(),
                 limit: Duration::from_secs(20),
                 hidden_env: Vec::new(),
