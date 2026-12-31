@@ -1,8 +1,8 @@
 //! Where the page a browser opens is. A package carries it in the folder `web`: beside the program
 //! in the Windows install and the Linux archive, in the bundle's resources on macOS, and in
 //! `share/dotori` when a Linux package put the program in a `bin` folder. A debug build carries
-//! none, so it takes the one in the repository it was built from, and makes it there when the owner
-//! lets browsers in.
+//! none, so it makes the one in the repository it was built from when the owner lets browsers in, and
+//! gives no page until it is made: one an earlier run left there may be of older sources.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -96,13 +96,20 @@ mod repository {
     use std::path::Path;
     use std::path::PathBuf;
     use std::process::Stdio;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering;
 
     use super::is_page;
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
+    static MADE_BY_THIS_RUN: AtomicBool = AtomicBool::new(false);
+
     pub(super) fn made() -> Option<PathBuf> {
-        Some(Path::new(ROOT).join("mobile/dist-page")).filter(|page| is_page(page))
+        MADE_BY_THIS_RUN
+            .load(Ordering::Acquire)
+            .then(|| Path::new(ROOT).join("mobile/dist-page"))
+            .filter(|page| is_page(page))
     }
 
     pub(super) fn makes() -> bool {
@@ -110,6 +117,7 @@ mod repository {
     }
 
     pub(super) fn make() -> Result<(), String> {
+        MADE_BY_THIS_RUN.store(false, Ordering::Release);
         eprintln!("dotori: making the page for browsers with `mise run mobile-page`");
         let mut making = dotori_native::command("mise");
         making
@@ -121,6 +129,7 @@ mod repository {
         if !ran.success() {
             return Err(format!("`mise run mobile-page` failed: {ran}"));
         }
+        MADE_BY_THIS_RUN.store(true, Ordering::Release);
         eprintln!("dotori: the page for browsers is ready");
         Ok(())
     }
