@@ -35,10 +35,6 @@ pub(crate) struct Memory {
     pub(crate) leave_group: &'static str,
     /// The people, places and things in a group.
     pub(crate) members: &'static str,
-    /// The title of the modal that asks before the screen erases a fact.
-    pub(crate) erase_title: &'static str,
-    /// The button of that modal that erases for good.
-    pub(crate) erase: &'static str,
     /// What the memory part says it holds, given its records and facts.
     pub(crate) overview: fn(u64, u64) -> String,
     /// The page of the newest facts.
@@ -74,8 +70,6 @@ pub(crate) const KOREAN: Memory = Memory {
     groups: "그룹",
     leave_group: "제거",
     members: "구성원",
-    erase_title: "이 기억을 삭제할까요?",
-    erase: "삭제",
     recent: "최근",
     work: "일",
     projects: "프로젝트",
@@ -118,8 +112,6 @@ pub(crate) const ENGLISH: Memory = Memory {
     groups: "Groups",
     leave_group: "Remove",
     members: "Members",
-    erase_title: "Delete this memory?",
-    erase: "Delete",
     recent: "Recent",
     work: "Work",
     projects: "Projects",

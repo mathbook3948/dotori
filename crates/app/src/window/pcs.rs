@@ -30,8 +30,10 @@ use crate::settings::Settings;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;
+use crate::window::modal::Modal;
 use crate::window::parts::Copied;
 use crate::window::parts::add_button;
+use crate::window::removal::Asks;
 use crate::window::theme::Theme;
 use crate::window::tokens::GROUP_GAP;
 use crate::words::words;
@@ -63,7 +65,14 @@ pub(crate) struct PcsView {
     web_flips: Option<usize>,
     copied: Copied,
     pub(super) note: Option<Result<SharedString, SharedString>>,
+    pub(super) ask: Option<Modal>,
     _refresh: Task<()>,
+}
+
+impl Asks for PcsView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
 }
 
 impl PcsView {
@@ -100,6 +109,7 @@ impl PcsView {
             web_flips: None,
             copied: Copied::default(),
             note: None,
+            ask: None,
             _refresh: refresh,
         };
         view.reload(cx);
@@ -314,8 +324,8 @@ impl PcsView {
         cx.notify();
     }
 
-    fn remove(&mut self, key: String, cx: &mut Context<Self>) {
-        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(&key));
+    fn remove(&mut self, key: &str, cx: &mut Context<Self>) {
+        let removed = PcStore::new(&self.home).edit_book(&mut |book| book.remove(key));
         if let Err(error) = removed {
             self.note = Some(Err(SharedString::from(error)));
         }

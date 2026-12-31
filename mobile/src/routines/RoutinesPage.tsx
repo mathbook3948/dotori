@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Text, View } from "react-native";
 import { keptTogether } from "../chat/keep";
 import { Arrived } from "../page/Arrived";
+import { Confirm } from "../page/Confirm";
 import { EmptyPart } from "../page/Empty";
 import { Page } from "../page/Page";
 import { Failed, WrongFoot } from "../page/Wrong";
@@ -24,15 +25,33 @@ export function RoutinesPage() {
   const styles = sheets[scheme];
   const list = useSyncExternalStore(routines.subscribe, routines.snapshot);
   const { id = null } = useLocalSearchParams<{ id?: string }>();
+  const [asking, setAsking] = useState<RoutineRow | null>(null);
 
   return (
     <Page testID="routines" title={words.routines} aboveEdge>
       <Arrived
         value={list}
         render={(arrived) => (
-          <Listed list={arrived} sought={id} styles={styles} scheme={scheme} />
+          <Listed
+            list={arrived}
+            sought={id}
+            styles={styles}
+            scheme={scheme}
+            onRemove={setAsking}
+          />
         )}
       />
+      {asking === null ? null : (
+        <Confirm
+          testID="routine-remove"
+          ask={{
+            title: `${asking.name}: ${words.asks.removeRoutine.title}`,
+            yes: words.asks.removeRoutine.yes,
+          }}
+          onYes={() => routines.remove(asking.id)}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </Page>
   );
 }
@@ -42,11 +61,13 @@ function Listed({
   sought,
   styles,
   scheme,
+  onRemove,
 }: {
   readonly list: RoutineList;
   readonly sought: string | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly onRemove: (row: RoutineRow) => void;
 }) {
   const rows = useRef<FlatList<RoutineRow>>(null);
   const brought = useRef(false);
@@ -98,6 +119,7 @@ function Listed({
             sought={item.id === sought}
             styles={styles}
             scheme={scheme}
+            onRemove={() => onRemove(item)}
           />
         )}
         ItemSeparatorComponent={() => <View style={styles.pageSeam} />}
@@ -118,11 +140,13 @@ function Routine({
   sought,
   styles,
   scheme,
+  onRemove,
 }: {
   readonly row: RoutineRow;
   readonly sought: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly onRemove: () => void;
 }) {
   const palette = palettes[scheme];
 
@@ -136,9 +160,9 @@ function Routine({
       said={{
         label: row.about === "" ? row.name : `${row.name}, ${row.about}`,
         actions: [{ name: "delete", label: words.removeRoutine }],
-        onAction: () => routines.remove(row.id),
+        onAction: onRemove,
       }}
-      onPulled={() => routines.remove(row.id)}
+      onPulled={onRemove}
     >
       {sought ? (
         <View

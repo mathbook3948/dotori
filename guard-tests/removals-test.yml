@@ -1,0 +1,26 @@
+id: a-removal-is-asked-about
+valid:
+  - use crate::window::icons::TRASH_ICON;
+  - |
+    fn remove(&self) -> Remover {
+        removal::asks(icon_button("remove", TRASH_ICON, said.button, theme), theme, said, name, cx, |view, cx| view.remove(cx))
+    }
+invalid:
+  - |
+    fn remove(&self) -> Stateful<Div> {
+        icon_button("remove", TRASH_ICON, "Delete", theme)
+            .in_tab_order(theme)
+            .on_click(cx.listener(|view, _, _, cx| view.remove(cx)))
+    }
+---
+id: a-removal-on-the-phone-is-asked-about
+valid:
+  - |
+    const page = () => (
+      <Page side={{ icon: "trash-outline", onPress: ask }}>
+        <Confirm ask={words.asks.removeSkill} onYes={remove} onClose={close} />
+      </Page>
+    );
+invalid:
+  - |
+    const row = () => <Pulled icon="trash-outline" onPulled={() => routines.remove(row.id)} />;

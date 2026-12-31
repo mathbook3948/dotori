@@ -369,24 +369,20 @@ impl MemoryView {
             });
         let group = SharedString::from(key.clone());
         let remove = self.can_forget.then(|| {
-            let (id, text) = (id.clone(), fact.text.clone());
+            let id = id.clone();
             table::remove(
                 theme,
                 SharedString::from(format!("memory-forget-{id}")),
-                words().memory.erase,
+                &words().removals.fact,
+                fact.text.clone(),
+                cx,
+                move |_: &mut MemoryView, cx| cx.emit(ForgetFact { id: id.clone() }),
             )
+            .into_button()
             .my(px((LINE - table::BUTTON) / 2.))
             .flex_none()
             .opacity(if opens { 1. } else { 0. })
             .group_hover(group.clone(), |button| button.opacity(1.))
-            .in_tab_order(theme)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.stop_propagation();
-                cx.emit(ForgetFact {
-                    id: id.clone(),
-                    text: text.clone(),
-                });
-            }))
         });
         let words = div()
             .id(SharedString::from(key.clone()))

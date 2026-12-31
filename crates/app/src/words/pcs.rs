@@ -32,10 +32,9 @@ pub(crate) struct Pcs {
     pub(crate) linked_section: &'static str,
     pub(crate) this_pc_section: &'static str,
     pub(crate) no_devices: &'static str,
-    /// The names of the linked devices table's columns, and the tooltip of its remove button.
+    /// The names of the linked devices table's columns.
     pub(crate) device_column: &'static str,
     pub(crate) state_column: &'static str,
-    pub(crate) remove: &'static str,
     pub(crate) connected: &'static str,
     /// A PC's state when it is reached only through the PC of the given name.
     pub(crate) connected_through: fn(&str) -> String,
@@ -73,7 +72,6 @@ pub(crate) const KOREAN: Pcs = Pcs {
     no_devices: "아직 연결된 기기가 없어요",
     device_column: "기기",
     state_column: "상태",
-    remove: "연결 해제",
     connected: "연결돼 있어요",
     connected_through: |name| format!("{} 거쳐 연결돼 있어요", followed(name, Particle::Object)),
     dropped: |passed| match passed {
@@ -117,7 +115,6 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     no_devices: "No devices connected yet",
     device_column: "Device",
     state_column: "Status",
-    remove: "Disconnect",
     connected: "Connected",
     connected_through: |name| format!("Connected through {name}"),
     dropped: |passed| {

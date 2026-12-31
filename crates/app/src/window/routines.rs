@@ -24,8 +24,10 @@ use crate::window::focus::TabStopExt;
 use crate::window::icons::BUBBLE_ICON;
 use crate::window::icons::CLOCK_ICON;
 use crate::window::icons::channel_icon;
+use crate::window::modal::Modal;
 use crate::window::parts::empty_state;
 use crate::window::parts::prose;
+use crate::window::removal::Asks;
 use crate::window::settings::switch;
 use crate::window::table;
 use crate::window::table::Column;
@@ -55,7 +57,14 @@ pub(crate) struct RoutinesView {
     zone: TimeZone,
     failed: Option<String>,
     flips: HashMap<String, usize>,
+    pub(super) ask: Option<Modal>,
     _refresh: Task<()>,
+}
+
+impl Asks for RoutinesView {
+    fn question(&mut self) -> &mut Option<Modal> {
+        &mut self.ask
+    }
 }
 
 impl RoutinesView {
@@ -79,6 +88,7 @@ impl RoutinesView {
             bring: Rc::new(Cell::new(false)),
             failed: None,
             flips: HashMap::new(),
+            ask: None,
             _refresh: refresh,
         }
     }
@@ -173,7 +183,6 @@ impl RoutinesView {
     }
 
     fn row(&self, routine: &Routine, theme: &Theme, cx: &mut Context<Self>) -> Row {
-        let strings = &words().routines;
         let key = routine.stem.clone();
         let on = routine.meta.enabled;
         let mark = channel_icon(routine.meta.deliver_to.name()).unwrap_or(BUBBLE_ICON);
@@ -195,13 +204,14 @@ impl RoutinesView {
         let remove = table::remove(
             theme,
             SharedString::from(format!("routine-remove-{key}")),
-            strings.remove,
-        )
-        .in_tab_order(theme)
-        .on_click(cx.listener({
-            let key = key.clone();
-            move |view, _, _, cx| view.remove(&key, cx)
-        }));
+            &words().removals.routine,
+            routine.meta.name.clone(),
+            cx,
+            {
+                let key = key.clone();
+                move |view: &mut Self, cx| view.remove(&key, cx)
+            },
+        );
         let turn = switch(
             theme,
             format!("routine-switch-{key}"),

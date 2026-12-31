@@ -33,7 +33,6 @@ pub(crate) struct Skills {
     /// The names of the icon buttons of one skill.
     pub(crate) edit: &'static str,
     pub(crate) copy: &'static str,
-    pub(crate) remove: &'static str,
     /// The icon buttons that keep a changed text or let it go, and the way back to the list.
     pub(crate) save: &'static str,
     pub(crate) cancel: &'static str,
@@ -42,9 +41,6 @@ pub(crate) struct Skills {
     pub(crate) discard_title: &'static str,
     pub(crate) discard: &'static str,
     pub(crate) keep_editing: &'static str,
-    /// The title of the modal that asks before a skill is removed, and its button.
-    pub(crate) remove_title: &'static str,
-    pub(crate) remove_ask: &'static str,
     /// Why a text was not saved, and why a skill was not removed, by the kind of trouble. The
     /// reason in full goes to the log, never to the window.
     pub(crate) save_failed: fn(Trouble) -> &'static str,
@@ -72,15 +68,12 @@ pub(crate) const KOREAN: Skills = Skills {
     files_title: "다른 파일",
     edit: "본문 편집",
     copy: "본문 복사",
-    remove: "스킬 삭제",
     save: "저장",
     cancel: "취소",
     back: "스킬 목록",
     discard_title: "변경한 내용을 버릴까요?",
     discard: "버리기",
     keep_editing: "계속 편집",
-    remove_title: "이 스킬을 삭제할까요?",
-    remove_ask: "삭제",
     save_failed: |trouble| match trouble {
         Trouble::Changed => "다른 곳에서 이 스킬이 바뀌었어요. 스킬 목록에서 다시 열어 보세요.",
         Trouble::Secret => {
@@ -123,15 +116,12 @@ pub(crate) const ENGLISH: Skills = Skills {
     files_title: "Other files",
     edit: "Edit body",
     copy: "Copy body",
-    remove: "Delete skill",
     save: "Save",
     cancel: "Cancel",
     back: "Skills",
     discard_title: "Discard your changes?",
     discard: "Discard",
     keep_editing: "Keep editing",
-    remove_title: "Delete this skill?",
-    remove_ask: "Delete",
     save_failed: |trouble| match trouble {
         Trouble::Changed => "This skill was changed elsewhere. Open it again from the skills list.",
         Trouble::Secret => {

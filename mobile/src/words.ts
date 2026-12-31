@@ -274,6 +274,7 @@ const ko = {
   stayChannel: "PC 연결",
   staying: "{pc}에 연결돼 있어요",
   asks: {
+    removeRoutine: { title: "이 루틴을 삭제할까요?", yes: "삭제" },
     removeSkill: { title: "이 스킬을 삭제할까요?", yes: "삭제" },
     forgetFact: { title: "이 기억을 삭제할까요?", yes: "삭제" },
     removeTopic: { title: "이 채널을 삭제할까요?", yes: "삭제" },
@@ -561,6 +562,7 @@ const en: Words = {
   stayChannel: "PC connection",
   staying: "Connected to {pc}",
   asks: {
+    removeRoutine: { title: "Delete this routine?", yes: "Delete" },
     removeSkill: { title: "Delete this skill?", yes: "Delete" },
     forgetFact: { title: "Delete this memory?", yes: "Delete" },
     removeTopic: { title: "Delete this channel?", yes: "Delete" },
