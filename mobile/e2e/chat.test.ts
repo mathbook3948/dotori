@@ -1521,6 +1521,43 @@ test("the menu button slides the places in from the left, and a press beside the
   expect(shut.x + shut.width).toBeLessThanOrEqual(0);
 });
 
+async function drawnColor(page: Page, x: number, y: number) {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  return await page.evaluate(
+    async (bytes) => {
+      const picture = await createImageBitmap(
+        new Blob([new Uint8Array(bytes)]),
+      );
+      const pen = new OffscreenCanvas(1, 1).getContext("2d");
+      pen?.drawImage(picture, 0, 0);
+      return [...(pen?.getImageData(0, 0, 1, 1).data ?? [])].slice(0, 3);
+    },
+    [...png],
+  );
+}
+
+test("the chat keeps its colors under the shut places, before and after they open", async () => {
+  const page = await opened("light");
+  await say(page, "hi");
+  const bubble = page.getByTestId("said").first().locator("..");
+  const { x, y, width } = await settledBox(bubble);
+  const color = () => drawnColor(page, x + width / 2, y + 4);
+  const owner = [1, 3, 5].map((at) =>
+    Number.parseInt(tokens.colors.acorn.light.owner.slice(at, at + 2), 16),
+  );
+  expect(await color()).toEqual(owner);
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  await page
+    .getByTestId("places-away")
+    .click({ position: { x: PHONE.width - 20, y: 700 } });
+  await page.getByTestId("places").waitFor({ state: "detached" });
+  await settledBox(page.getByTestId("places-shut"));
+  expect(await soon(async () => String(await color()) === String(owner))).toBe(
+    true,
+  );
+});
+
 test("the places are drawn once, shut or open", async () => {
   const page = await opened("dark");
   const settings = page.getByTestId("place-settings");

@@ -6,7 +6,7 @@ import Animated, {
   useAnimatedStyle,
   type useSharedValue,
 } from "react-native-reanimated";
-import { NEEDS_TARGET, VEIL, sheets } from "../chat/look";
+import { COLORS_UNBLURRED, NEEDS_TARGET, VEIL, sheets } from "../chat/look";
 import { moving } from "../chat/motion";
 import { useWide } from "../room";
 import { useScheme } from "../theme";
@@ -89,6 +89,33 @@ function BlurBy({
   );
 }
 
+function Blurred({
+  shown,
+  behind,
+}: {
+  readonly shown: Shown;
+  readonly behind: Behind | undefined;
+}) {
+  return COLORS_UNBLURRED ? (
+    <FadedBlur shown={shown} />
+  ) : (
+    <BlurBy shown={shown} behind={behind} />
+  );
+}
+
+function FadedBlur({ shown }: { readonly shown: Shown }) {
+  const styles = sheets[useScheme()];
+  const faded = useAnimatedStyle(() => ({ opacity: shown.get() }));
+  return (
+    <Blurring
+      tint="default"
+      intensity={VEIL}
+      style={[styles.overlay, faded]}
+      pointerEvents="none"
+    />
+  );
+}
+
 export function VeilBy({
   testID,
   label,
@@ -107,7 +134,7 @@ export function VeilBy({
   const dim = useAnimatedStyle(() => ({ opacity: shown.get() }));
   return (
     <>
-      {wide ? null : <BlurBy shown={shown} behind={behind} />}
+      {wide ? null : <Blurred shown={shown} behind={behind} />}
       <Animated.View style={[styles.scrim, dim]} pointerEvents="none" />
       <Away testID={testID} label={label} onPress={onPress} />
     </>
