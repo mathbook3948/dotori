@@ -387,7 +387,7 @@ pub(crate) async fn serve(
         None => Arc::new(NoTools),
     };
     let browser = BrowserRoute::new(tabbed, owner);
-    browser.bring_files_with(Arc::clone(&pc_tools));
+    browser.bring_files_with(&pc_tools);
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
     app.shape(crate::greeting::shown);

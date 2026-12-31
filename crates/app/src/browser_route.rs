@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -80,7 +81,7 @@ pub(crate) struct BrowserRoute {
     links: OnceLock<BrowserLinks>,
     picks: Picks,
     runs_job: OnceLock<RunsJob>,
-    files: OnceLock<Arc<PcTools>>,
+    files: OnceLock<Weak<PcTools>>,
     waiting: Mutex<Waiting>,
     next: AtomicU64,
     running: Mutex<HashMap<(String, u64), tokio::task::AbortHandle>>,
@@ -121,13 +122,14 @@ impl BrowserRoute {
     }
 
     /// Brings the files an upload names to the PC whose browser takes them with `files` from now
-    /// on.
-    pub(crate) fn bring_files_with(&self, files: Arc<PcTools>) {
-        let _ = self.files.set(files);
+    /// on. `files` runs calls of other PCs in this browser, so it is not kept alive from here:
+    /// the tool server would then outlive dotori's end, which on Windows waits for it.
+    pub(crate) fn bring_files_with(&self, files: &Arc<PcTools>) {
+        let _ = self.files.set(Arc::downgrade(files));
     }
 
     async fn with_files(&self, to: Option<&str>, call: ToolCall) -> Result<ToolCall, ToolError> {
-        match self.files.get() {
+        match self.files.get().and_then(Weak::upgrade) {
             Some(files) if call.name == UPLOAD => files.with_files_on(to, call).await,
             _ => Ok(call),
         }
