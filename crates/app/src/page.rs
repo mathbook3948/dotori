@@ -23,7 +23,7 @@ pub(crate) enum Page {
 
 impl Page {
     pub(crate) fn of_this_build() -> Self {
-        match carried().or_else(repository::made) {
+        match repository::made().or_else(carried) {
             Some(folder) => Self::Ready(folder),
             None if repository::makes() => Self::Makes,
             None => Self::Never,
@@ -71,8 +71,7 @@ impl Maker {
     /// Starts making the page when browsers are newly `let_in`. Gives why one could not be made.
     pub(crate) fn look(&mut self, let_in: bool) -> Option<String> {
         self.look_with(let_in, || {
-            (carried().is_none() && repository::makes())
-                .then(|| std::thread::spawn(repository::make))
+            repository::makes().then(|| std::thread::spawn(repository::make))
         })
     }
 

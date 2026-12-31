@@ -1,9 +1,16 @@
 //! Who on this PC opened a connection that came from this PC.
 
+#[cfg(any(target_os = "macos", test))]
+use std::collections::HashMap;
 use std::net::SocketAddr;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::time::Duration;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
 /// Whether the connection from `from` to this process at `to` was opened on this PC by a program
-/// of the user this process runs as. On Linux a program this process started, or one started by
+/// of the user this process runs as. On Linux and macOS a program this process started, or one started by
 /// such a program, does not count. False too when the system does not say who opened it.
 #[must_use]
 pub fn opened_by_this_user(from: SocketAddr, to: SocketAddr) -> bool {
@@ -34,7 +41,11 @@ mod owner {
             .find_map(|table| table.lines().find_map(|line| socket(line, from, to)));
         found.is_some_and(|(uid, inode)| {
             let holders = holders(own, &inode);
-            uid == own && !holders.is_empty() && !holders.into_iter().any(started_here)
+            uid == own
+                && !holders.is_empty()
+                && !holders
+                    .into_iter()
+                    .any(|pid| super::started_here(pid, parent))
         })
     }
 
@@ -82,18 +93,6 @@ mod owner {
             .collect()
     }
 
-    fn started_here(pid: u32) -> bool {
-        let own = std::process::id();
-        let mut at = parent(pid);
-        while let Some(above) = at.filter(|above| *above > 1) {
-            if above == own {
-                return true;
-            }
-            at = parent(above);
-        }
-        false
-    }
-
     fn parent(pid: u32) -> Option<u32> {
         let said = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let (_, after) = said.rsplit_once(')')?;
@@ -113,14 +112,62 @@ mod owner {
         asking.args(["-nP", "-a", "-u", &own.to_string()]).args([
             &format!("-iTCP:{}", from.port()),
             "-sTCP:ESTABLISHED",
-            "-Fn",
+            "-Fpn",
         ]);
-        crate::output(&mut asking).is_ok_and(|said| {
-            String::from_utf8_lossy(&said.stdout)
-                .lines()
-                .any(|line| super::is_line_of(line, from, to))
-        })
+        let holders = super::said(&mut asking).map(|said| super::holders(&said, from, to));
+        let mut asking = crate::command("/bin/ps");
+        asking.args(["-axo", "pid=,ppid="]);
+        let (Some(holders), Some(running)) = (holders, super::said(&mut asking)) else {
+            return false;
+        };
+        let parents = super::parents(&running);
+        !holders.is_empty()
+            && holders.into_iter().all(|pid| {
+                parents.contains_key(&pid)
+                    && !super::started_here(pid, |pid| parents.get(&pid).copied())
+            })
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn said(asking: &mut std::process::Command) -> Option<String> {
+    crate::said_within(asking, ANSWERS_WITHIN)
+        .ok()
+        .flatten()
+        .map(|(_, said)| said)
+}
+
+#[cfg(unix)]
+fn started_here(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> bool {
+    let own = std::process::id();
+    std::iter::successors(Some(pid), |pid| parent(*pid).filter(|above| *above > 1))
+        .skip(1)
+        .any(|above| above == own)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parents(running: &str) -> HashMap<u32, u32> {
+    running
+        .lines()
+        .filter_map(|line| {
+            let (pid, parent) = line.trim().split_once(char::is_whitespace)?;
+            Some((pid.parse().ok()?, parent.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn holders(said: &str, from: SocketAddr, to: SocketAddr) -> Vec<u32> {
+    let mut at: Option<u32> = None;
+    let mut holders = Vec::new();
+    for line in said.lines() {
+        if let Some(pid) = line.strip_prefix('p') {
+            at = pid.parse().ok();
+        } else if is_line_of(line, from, to) {
+            holders.extend(at);
+        }
+    }
+    holders
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -152,13 +199,11 @@ mod owner {
     pub(super) fn opened(from: SocketAddr, to: SocketAddr) -> bool {
         let mut asking = crate::command("netstat");
         asking.args(["-a", "-n", "-o"]);
-        let Ok(said) = crate::output(&mut asking) else {
-            return false;
-        };
-        String::from_utf8_lossy(&said.stdout)
-            .lines()
-            .find_map(|line| super::opener(line, from, to))
-            .is_some_and(is_ours)
+        super::said(&mut asking).is_some_and(|said| {
+            said.lines()
+                .find_map(|line| super::opener(line, from, to))
+                .is_some_and(is_ours)
+        })
     }
 
     fn is_ours(pid: u32) -> bool {

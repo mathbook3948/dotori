@@ -39,6 +39,7 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::Duration;
 
+const LOOK_AGAIN: Duration = Duration::from_millis(10);
 const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
 const RESERVE: &str = "MIMALLOC_RESERVE_OS_MEMORY";
 const ONLY_RESERVED: &str = "MIMALLOC_DISALLOW_OS_ALLOC";
@@ -378,6 +379,39 @@ pub fn user_namespaces_restricted() -> bool {
 /// Runs `command` through [`spawn`] to its end, with what it prints as `command` sets it.
 pub fn status(command: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
     spawn(command)?.wait()
+}
+
+/// How `command` ended and what it wrote to its standard output, or nothing when it had not ended
+/// `within` that time and was stopped.
+pub fn said_within(
+    command: &mut std::process::Command,
+    within: Duration,
+) -> std::io::Result<Option<(std::process::ExitStatus, String)>> {
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = spawn(command)?;
+    let saying = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            std::io::Read::read_to_end(&mut out, &mut said).map(|_| said)
+        })
+    });
+    let asked = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if asked.elapsed() >= within {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(LOOK_AGAIN);
+    };
+    let said = saying.and_then(|saying| saying.join().ok()?.ok());
+    Ok(said.map(|said| (status, String::from_utf8_lossy(&said).into_owned())))
 }
 
 /// Runs `command` through [`spawn`] to its end with nothing to read and takes what it prints.

@@ -270,7 +270,6 @@ impl Hub {
             &self.hello(),
         )
         .await;
-        let place = turn.from;
         drop(turn);
         let answered = answered.and_then(|(line, start)| match from {
             Caller::Page | Caller::OwnPage if !line.hello.window => {
@@ -293,7 +292,6 @@ impl Hub {
             Ok((line, Start::Link)) if line.hello.window => self.open_window(line),
             Ok((line, Start::Link)) => {
                 let dialer = line.public_key;
-                self.called_from.lock().expect("unpoisoned").insert(place);
                 self.take(line, dialer).await;
             }
             Err(Refused::OtherVersion { public_key, .. }) => {
@@ -304,23 +302,6 @@ impl Hub {
             }
             Err(Refused::Removed | Refused::Failed(_)) => {}
         }
-    }
-
-    /// Whether another of the owner's PCs is at `address`.
-    pub(super) fn is_known_pc(&self, address: IpAddr) -> bool {
-        let at = |peer: &Peer| {
-            peer.address
-                .as_deref()
-                .and_then(|known| known.parse::<SocketAddr>().ok())
-                .is_some_and(|known| known.ip().to_canonical() == address)
-        };
-        let called = self.called_from.lock().expect("unpoisoned");
-        called.contains(&address)
-            || self
-                .book()
-                .peers
-                .iter()
-                .any(|peer| !peer.window && at(peer))
     }
 
     async fn welcome(self: Arc<Self>, line: &Line, from: Caller) {

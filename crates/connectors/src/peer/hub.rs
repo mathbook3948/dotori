@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
-use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -241,7 +240,6 @@ pub struct Hub {
     asking: Doorway,
     owns: OnceLock<fn(Visit) -> bool>,
     own_invite: Mutex<Option<Invite>>,
-    called_from: Mutex<HashSet<IpAddr>>,
     address: Mutex<Option<String>>,
     known: Mutex<Known>,
     storing: Mutex<()>,
@@ -321,7 +319,6 @@ impl Hub {
             asking: Doorway::new(serving::ASKING, serving::ASKING_FROM_ONE),
             owns: OnceLock::new(),
             own_invite: Mutex::new(None),
-            called_from: Mutex::default(),
             known: Mutex::default(),
             storing: Mutex::new(()),
             unsaved: Notify::new(),

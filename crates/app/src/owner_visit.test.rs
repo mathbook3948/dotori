@@ -7,7 +7,6 @@ fn visit(from: &str, to: &str) -> Visit {
     Visit {
         from: at(from, 50_000),
         to: at(to, 47_820),
-        from_pc: false,
     }
 }
 
@@ -15,7 +14,7 @@ fn device(id: &str, account: Option<u64>) -> Said {
     Said::Device(Device {
         id: id.to_owned(),
         account,
-        system: String::from("linux"),
+        system: String::from("iOS"),
     })
 }
 
@@ -41,8 +40,8 @@ fn only_devices_of_the_same_account_are_the_owner() {
 }
 
 #[test]
-fn a_linux_pc_that_runs_dotori_is_not_taken_for_the_owner() {
-    let on = |system: &'static str, from_pc| {
+fn another_linux_pc_is_not_taken_for_the_owner() {
+    let on = |system: &'static str| {
         let who = move |address: SocketAddr| match network(address) {
             Said::Device(device) => Said::Device(Device {
                 system: system.to_owned(),
@@ -50,16 +49,15 @@ fn a_linux_pc_that_runs_dotori_is_not_taken_for_the_owner() {
             }),
             said => said,
         };
-        let visit = Visit {
-            from_pc,
-            ..visit("100.64.0.2", OWN)
-        };
-        owns(visit, who, |_| false)
+        owns(visit("100.64.0.2", OWN), who, |_| false)
     };
 
-    assert!(on("linux", false));
-    assert!(!on("linux", true));
-    assert!(on("macOS", true) && on("windows", true));
+    for system in SYSTEMS {
+        assert!(on(system), "{system}");
+    }
+    for system in ["linux", "freebsd", ""] {
+        assert!(!on(system), "{system}");
+    }
 }
 
 #[test]
@@ -108,12 +106,12 @@ fn one_passed_on_by_this_pc_for_another_device_is_that_device() {
 #[test]
 fn what_tailscale_prints_is_read() {
     let printed = r#"{"Node":{"ID":12,"StableID":"n1","Name":"phone.example.ts.net.","User":7,
-        "Hostinfo":{"OS":"linux"}},
+        "Hostinfo":{"OS":"iOS"}},
         "UserProfile":{"ID":7,"LoginName":"owner@example.com"},"CapMap":null}"#;
     assert_eq!(read(printed), device("n1", Some(7)));
 
     let tagged =
-        r#"{"Node":{"StableID":"n2","User":7,"Tags":["tag:server"],"Hostinfo":{"OS":"linux"}}}"#;
+        r#"{"Node":{"StableID":"n2","User":7,"Tags":["tag:server"],"Hostinfo":{"OS":"iOS"}}}"#;
     assert_eq!(read(tagged), device("n2", None));
     assert_eq!(read("{}"), Said::Unclear);
 }

@@ -394,31 +394,3 @@ async fn nobody_but_the_owners_own_page_is_given_the_link() {
         );
     }
 }
-
-#[tokio::test]
-async fn another_pc_of_the_owner_is_known_by_its_address() {
-    let pc = Pc::start(true, true).await;
-    let peer = |address: &str, window| crate::peer::Peer {
-        device: String::from("d"),
-        name: String::from("n"),
-        public_key: hex(address.as_bytes()),
-        address: Some(address.to_owned()),
-        since: 1,
-        heard: 1,
-        window,
-    };
-    pc.keep
-        .edit_book(&mut |book| {
-            book.approve(peer("100.64.0.2:47820", false)) | book.approve(peer("100.64.0.3:1", true))
-        })
-        .expect("kept");
-
-    assert!(
-        pc.hub
-            .is_known_pc("100.64.0.2".parse().expect("an address"))
-    );
-    assert!(
-        !pc.hub
-            .is_known_pc("100.64.0.3".parse().expect("an address"))
-    );
-}

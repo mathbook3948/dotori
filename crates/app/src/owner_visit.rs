@@ -1,14 +1,13 @@
 //! Whether the owner opened the page in a browser, told from the connection alone: a program of
 //! the owner's own account on this PC, or a device signed in to the Tailscale account this PC is
-//! signed in to. On a Linux PC dotori cannot keep the commands it runs from connecting here, so a
-//! page from one that runs dotori does not count. On macOS they cannot reach this port, and on
-//! Windows they could read that PC's own key anyway. Nothing tells who a device on the local network belongs to, so one never counts.
+//! signed in to. Another Linux PC never counts, since dotori there cannot keep the commands it
+//! runs from connecting here and nothing tells whether dotori runs there. On macOS they cannot
+//! reach this port, and on Windows they could read that PC's own key anyway. Nothing tells who a
+//! device on the local network belongs to, so one never counts.
 
 use std::net::IpAddr;
 use std::net::SocketAddr;
-use std::process::Stdio;
 use std::time::Duration;
-use std::time::Instant;
 
 use dotori_connectors::peer::hub::Visit;
 use serde::Deserialize;
@@ -23,9 +22,8 @@ const PROGRAMS: &[&str] = if cfg!(target_os = "macos") {
 } else {
     &["tailscale"]
 };
-const KEPT_FROM_COMMANDS: [&str; 2] = ["macOS", "windows"];
+const SYSTEMS: [&str; 4] = ["macOS", "windows", "iOS", "android"];
 const ANSWERS_WITHIN: Duration = Duration::from_secs(3);
-const LOOK_AGAIN: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Said {
@@ -89,7 +87,7 @@ fn owns(
             Said::Device(own) => {
                 own.account.is_some()
                     && own.account == visitor.account
-                    && (!visit.from_pc || KEPT_FROM_COMMANDS.contains(&visitor.system.as_str()))
+                    && SYSTEMS.contains(&visitor.system.as_str())
             }
             Said::Nobody | Said::Unclear => false,
         },
@@ -147,34 +145,11 @@ enum Answer {
 }
 
 fn answer(asking: &mut std::process::Command) -> Answer {
-    asking
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let Ok(mut child) = dotori_native::spawn(asking) else {
-        return Answer::NotThere;
-    };
-    let saying = child
-        .stdout
-        .take()
-        .map(|out| std::thread::spawn(move || std::io::read_to_string(out)));
-    let asked = Instant::now();
-    let ended = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if asked.elapsed() < ANSWERS_WITHIN => std::thread::sleep(LOOK_AGAIN),
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Answer::Late;
-            }
-        }
-    };
-    let said = saying.and_then(|saying| saying.join().ok()?.ok());
-    match said {
-        Some(said) if ended.success() => Answer::Said(said),
-        Some(_) => Answer::Refused,
-        None => Answer::Late,
+    match dotori_native::said_within(asking, ANSWERS_WITHIN) {
+        Ok(Some((status, said))) if status.success() => Answer::Said(said),
+        Ok(Some(_)) => Answer::Refused,
+        Ok(None) => Answer::Late,
+        Err(_) => Answer::NotThere,
     }
 }
 

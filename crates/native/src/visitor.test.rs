@@ -19,7 +19,7 @@ fn a_connection_of_this_user_is_told_from_one_nobody_opened() {
     assert!(!opened_by_this_user(to, address("127.0.0.1:1")));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn a_program_this_process_started_is_not_the_user() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("listening");
@@ -48,6 +48,13 @@ fn what_each_system_prints_of_a_connection_is_read() {
     assert!(is_line_of("n100.64.0.9:52814->100.64.0.9:47820", from, to));
     assert!(!is_line_of("n100.64.0.9:47820->100.64.0.9:52814", from, to));
     assert!(!is_line_of("p812", from, to));
+
+    let said = "p812\nf20\nn100.64.0.9:47820->100.64.0.9:52814\np901\nf7\nn100.64.0.9:52814->100.64.0.9:47820\n";
+    assert_eq!(holders(said, from, to), [901]);
+    assert_eq!(
+        parents("    1     0\n  901   812\n"),
+        HashMap::from([(1, 0), (901, 812)])
+    );
 
     let line = "  TCP    100.64.0.9:52814     100.64.0.9:47820     ESTABLISHED     8120";
     assert_eq!(opener(line, from, to), Some(8120));

@@ -855,8 +855,8 @@ async fn a_page_from_this_pc_is_pictured_and_opens_no_file_on_linux_with_google_
 }
 
 #[tokio::test]
-#[ignore = "starts a real Chrome"]
-async fn no_page_reaches_the_port_kept_from_the_browser() {
+#[ignore = "starts a real Chrome; set DOTORI_TEST_CHROME or let it download one"]
+async fn no_page_reaches_the_port_kept_from_the_browser_on_linux_with_google_chrome() {
     for closed in [false, true] {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -867,12 +867,14 @@ async fn no_page_reaches_the_port_kept_from_the_browser() {
             ..config()
         });
         let tools = browser.tools();
-        let code = format!("await page.goto('http://localhost:{port}/');");
-        let reached = tokio::select! {
-            arrived = listener.accept() => arrived.is_ok(),
-            _ = tools[0].call(json!({ "code": code })) => false,
-        };
-        assert_eq!(reached, !closed);
+        for host in ["localhost", "127.0.0.1"] {
+            let code = format!("await page.goto('http://{host}:{port}/');");
+            let reached = tokio::select! {
+                arrived = listener.accept() => arrived.is_ok(),
+                _ = tools[0].call(json!({ "code": code })) => false,
+            };
+            assert_eq!(reached, !closed, "{host}");
+        }
     }
 }
 

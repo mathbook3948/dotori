@@ -94,11 +94,7 @@ impl Hub {
             return;
         };
         let to = SocketAddr::new(to.ip().to_canonical(), to.port());
-        let visit = Visit {
-            from,
-            to,
-            from_pc: false,
-        };
+        let visit = Visit { from, to };
         let _ = stream.set_nodelay(true);
         let mut door = self.door.subscribe();
         let service = service_fn(|request| {
@@ -170,13 +166,7 @@ impl Hub {
     }
 
     fn is_owner(&self, visit: Visit) -> bool {
-        let Some(owns) = self.owns.get() else {
-            return false;
-        };
-        owns(Visit {
-            from_pc: self.is_known_pc(visit.from.ip()),
-            ..visit
-        })
+        self.owns.get().is_some_and(|owns| owns(visit))
     }
 
     fn own_link(&self, at: SocketAddr) -> Option<String> {
@@ -251,8 +241,6 @@ impl Hub {
 pub struct Visit {
     pub from: SocketAddr,
     pub to: SocketAddr,
-    /// Whether another of the owner's PCs is there, where the assistant runs commands too.
-    pub from_pc: bool,
 }
 
 async fn carry(socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>, near: DuplexStream) {
