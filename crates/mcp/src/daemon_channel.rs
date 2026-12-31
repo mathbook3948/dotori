@@ -177,6 +177,8 @@ pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<String, String> {
 pub struct ThroughDaemon {
     pub tool: Arc<dyn Tool>,
     pub channel: Door,
+    /// Whether only the runs with a tab of their own see it.
+    pub only_in_runs: bool,
 }
 
 impl std::fmt::Debug for ThroughDaemon {
@@ -202,6 +204,10 @@ impl Tool for ThroughDaemon {
 
     fn marks_next(&self) -> bool {
         self.tool.marks_next()
+    }
+
+    fn only_in_runs(&self) -> bool {
+        self.only_in_runs
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {

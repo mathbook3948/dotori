@@ -32,7 +32,6 @@ pub(crate) use footprints::Stored;
 pub(crate) use moves::Moved;
 pub(crate) use moves::Mover;
 pub(crate) use seats::KeptSeat;
-pub(crate) use sites::On;
 pub(crate) use sites::Visited;
 
 const PRAGMAS: &str = "PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 0;";
@@ -122,10 +121,12 @@ CREATE INDEX IF NOT EXISTS footprints_origin ON footprints (origin, seq);
 CREATE TABLE IF NOT EXISTS footprint_reads (origin TEXT PRIMARY KEY, read_seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS site_browsers (
     site TEXT NOT NULL,
+    host TEXT NOT NULL,
     pc TEXT NOT NULL,
     opened_ms INTEGER NOT NULL,
     logged_in_ms INTEGER,
-    PRIMARY KEY (site, pc)
+    shut_ms INTEGER,
+    PRIMARY KEY (site, host, pc)
 );
 CREATE TABLE IF NOT EXISTS window_places (
     window TEXT PRIMARY KEY,

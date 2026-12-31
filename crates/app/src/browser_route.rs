@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use dotori_connectors::peer::hub::Heard;
 use dotori_core::BoxFuture;
+use dotori_core::clock::now_ms;
 use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use dotori_core::tool::ToolCall;
@@ -32,9 +33,11 @@ use tokio::sync::oneshot;
 use tokio::time;
 
 use crate::main_session::Linked;
+use crate::pc_store::Visited;
 
 pub(crate) use picks::BrowserLinks;
 use picks::Picks;
+use picks::Site;
 
 mod picks;
 
@@ -42,16 +45,23 @@ const LINK_LOOK: Duration = Duration::from_secs(1);
 const LINK_LOST: u32 = 5;
 const ANSWER_WAIT: Duration = Duration::from_secs(150);
 
-type Waiting = HashMap<u64, (String, oneshot::Sender<Result<String, String>>)>;
+type Waiting = HashMap<u64, (String, oneshot::Sender<Answered>)>;
 /// Whether the PC with this key runs a delegated job now, as the record shows.
 pub(crate) type RunsJob = Arc<dyn Fn(String) -> BoxFuture<'static, bool> + Send + Sync>;
 const SUB_SESSION: &str = "sub_session";
 const TAB: &str = "tab";
+const SHUT: &str = "shut";
 
 /// A set of tools of this PC's MCP server, which also run a call in the browser tab of one run.
 pub(crate) trait InTab: Toolbox {
     /// Runs `call` in the tab named `tab`, apart from the main session's tab.
     fn run_in(&self, tab: String, call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Answered {
+    ran: Result<String, String>,
+    shut: bool,
 }
 
 enum Caller {
@@ -147,18 +157,29 @@ impl BrowserRoute {
             .pick(links, &tab, &call.input)
             .map_err(|text| ToolError::from(Told::read(&text)))?;
         let linked = &links.linked;
-        let ran = if picked.pc == linked.own {
-            self.here(run, call).await
+        let (ran, shut) = if picked.pc == linked.own {
+            let began = now_ms();
+            let ran = self.here(run, call).await;
+            let shut = shut_here(links, picked.site.as_ref(), began).is_some();
+            (ran, shut)
         } else {
             self.elsewhere(linked, &picked.pc, call, caller).await
         };
-        if !picked.moved || linked.others().is_empty() {
-            return ran;
-        }
-        let at = format!(
-            "This ran in the browser on {}, and calls without an address stay there.",
-            linked.hub.name_of(&picked.pc)
-        );
+        let moved = (picked.moved && !linked.others().is_empty()).then(|| {
+            format!(
+                "This ran in the browser on {}, and calls without an address stay there.",
+                linked.hub.name_of(&picked.pc)
+            )
+        });
+        let past = picked
+            .site
+            .filter(|_| shut)
+            .and_then(|site| links.past_login(&tab, &site, &picked.pc));
+        let at = match (moved, past) {
+            (None, None) => return ran,
+            (Some(at), None) | (None, Some(at)) => at,
+            (Some(moved), Some(past)) => format!("{moved}\n{past}"),
+        };
         ran.map(|output| ToolOutput {
             next: Some(joined(output.next, &at)),
             ..output
@@ -180,7 +201,7 @@ impl BrowserRoute {
     /// its run, on the PC whose browser it belongs in.
     pub(crate) async fn for_sub_session(&self, browse: Browse) -> Result<String, String> {
         let name = browse.name.as_str();
-        if !TOOLS.contains(&name) || MAIN_TOOLS.contains(&name) {
+        if !TOOLS.contains(&name) || !a_run_tab_has(name, &browse.tab) {
             return Err(format!("`{name}` is not a browser tool a sub-session has"));
         }
         let call = ToolCall {
@@ -194,7 +215,7 @@ impl BrowserRoute {
             .map_err(|error| Told::from(error).text())
     }
 
-    /// Runs `call` in the browser tab `tab` apart from the owner's, for a routine's check. Of the tools only the main session has, a run's tab gets `fill_login`
+    /// Runs `call` in the browser tab `tab` apart from the owner's, for a routine's check. Of the tools that reach the owner, a run's tab gets `fill_login`
     /// alone, which never asks the owner there.
     pub(crate) async fn in_tab(&self, tab: Tab, call: ToolCall) -> Result<ToolOutput, ToolError> {
         if !a_run_tab_has(&call.name, &tab) {
@@ -212,7 +233,7 @@ impl BrowserRoute {
         pc: &str,
         call: ToolCall,
         caller: Caller,
-    ) -> Result<ToolOutput, ToolError> {
+    ) -> (Result<ToolOutput, ToolError>, bool) {
         let (tab, sub_session) = match caller {
             Caller::Main => (None, false),
             Caller::Run(tab) => (Some(tab), false),
@@ -236,10 +257,13 @@ impl BrowserRoute {
         let failed = ToolError::new;
         if !sent {
             locked(&self.waiting).remove(&id);
-            return Err(failed(format!(
-                "the browser on {} cannot be reached now",
-                linked.hub.name_of(pc)
-            )));
+            return (
+                Err(failed(format!(
+                    "the browser on {} cannot be reached now",
+                    linked.hub.name_of(pc)
+                ))),
+                false,
+            );
         }
         let mut abandoned = Abandoned {
             linked,
@@ -255,11 +279,14 @@ impl BrowserRoute {
                 missed = if linked { 0 } else { missed + 1 };
             }
         };
+        let mut shut = false;
         let answer = tokio::select! {
             answer = time::timeout(wait, rx) => match answer {
-                Ok(Ok(result)) => {
+                Ok(Ok(answered)) => {
                     abandoned.answered = true;
-                    result
+                    shut = answered.shut;
+                    answered
+                        .ran
                         .map(|text| Told::read(&text).into())
                         .map_err(|text| Told::read(&text).into())
                 }
@@ -272,7 +299,7 @@ impl BrowserRoute {
             ))),
         };
         locked(&self.waiting).remove(&id);
-        answer
+        (answer, shut)
     }
 
     /// Takes a browser call or its answer from another PC. Says whether it was one.
@@ -308,7 +335,20 @@ impl BrowserRoute {
                 let Some(id) = heard.message.get("id").and_then(Value::as_u64) else {
                     return true;
                 };
-                let result = match heard.message.get("error").and_then(Value::as_str) {
+                let shut = heard
+                    .message
+                    .get(SHUT)
+                    .cloned()
+                    .and_then(|shut| serde_json::from_value::<Visited>(shut).ok());
+                if let Some(shut) = &shut
+                    && let Some(links) = self.links.get()
+                    && let Err(error) = links
+                        .store
+                        .keep_sites_of(&heard.public_key, std::slice::from_ref(shut))
+                {
+                    eprintln!("dotori: a login another PC's browser met was not kept: {error}");
+                }
+                let ran = match heard.message.get("error").and_then(Value::as_str) {
                     Some(error) => Err(error.to_owned()),
                     None => Ok(heard
                         .message
@@ -323,7 +363,10 @@ impl BrowserRoute {
                     .is_some_and(|(pc, _)| *pc == heard.public_key)
                     && let Some((_, waiter)) = waiting.remove(&id)
                 {
-                    let _ = waiter.send(result);
+                    let _ = waiter.send(Answered {
+                        ran,
+                        shut: shut.is_some(),
+                    });
                 }
                 true
             }
@@ -339,9 +382,11 @@ impl BrowserRoute {
     }
 
     async fn answer(&self, heard: Heard) {
-        let Some(linked) = self.links.get().map(|links| &links.linked) else {
+        let Some(links) = self.links.get() else {
             return;
         };
+        let linked = &links.linked;
+        let began = now_ms();
         let message = &heard.message;
         let id = message.get("id").and_then(Value::as_u64).unwrap_or(0);
         let name = message
@@ -359,7 +404,9 @@ impl BrowserRoute {
         let result = if !TOOLS.contains(&name) {
             Err(String::from("only browser tools are run for another PC"))
         } else if MAIN_TOOLS.contains(&name)
-            && (sub_session || tab.as_ref().is_some_and(|tab| !a_run_tab_has(name, tab)))
+            && tab
+                .as_ref()
+                .map_or(sub_session, |tab| !a_run_tab_has(name, tab))
         {
             Err(format!("`{name}` is the main session's alone"))
         } else if sub_session && !self.runs_job(&heard.public_key).await {
@@ -393,10 +440,18 @@ impl BrowserRoute {
             ran.map(|output| Told::from(output).text())
                 .map_err(|error| Told::from(error).text())
         };
-        let reply = match result {
+        let shut = message
+            .get("input")
+            .and_then(Value::as_str)
+            .and_then(Site::opened_by)
+            .and_then(|site| shut_here(links, Some(&site), began));
+        let mut reply = match result {
             Ok(result) => json!({ "kind": "tool_result", "id": id, "result": result }),
             Err(error) => json!({ "kind": "tool_result", "id": id, "error": error }),
         };
+        if let Some(shut) = shut {
+            reply[SHUT] = json!(shut);
+        }
         linked.hub.send(&heard.public_key, reply);
     }
 }
@@ -408,6 +463,21 @@ impl Caller {
             Self::Run(tab) | Self::SubSession(tab) => tab.clone(),
         }
     }
+}
+
+fn shut_here(links: &BrowserLinks, site: Option<&Site>, since_ms: i64) -> Option<Visited> {
+    let site = site?;
+    let at = links
+        .store
+        .shut_here(&site.name, &site.host, since_ms)
+        .ok()??;
+    Some(Visited {
+        site: site.name.clone(),
+        host: site.host.clone(),
+        opened_ms: 0,
+        logged_in_ms: None,
+        shut_ms: Some(at),
+    })
 }
 
 fn joined(next: Option<String>, more: &str) -> String {

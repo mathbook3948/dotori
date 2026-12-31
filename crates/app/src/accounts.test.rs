@@ -605,3 +605,22 @@ fn only_the_first_account_the_vault_holds_is_told_as_the_first() {
     assert_eq!(accounts.keep(&coupang()), Ok(Linked::More));
     assert_eq!(accounts.keep(&second()), Ok(Linked::More));
 }
+
+#[test]
+fn a_site_has_an_account_that_logs_in_unasked_only_once_the_owner_trusts_one() {
+    let folder = folder();
+    let accounts = accounts(&folder);
+    let kept = |unasked| kept_on(&accounts.vault, "coupang.com", unasked);
+
+    assert!(!kept(false));
+    accounts.keep(&coupang()).expect("kept");
+    assert_eq!((kept(false), kept(true)), (true, false));
+    accounts
+        .keep(&Account {
+            trusted: true,
+            ..second()
+        })
+        .expect("kept");
+    assert!(kept(true));
+    assert!(!kept_on(&accounts.vault, "example.net", false));
+}
