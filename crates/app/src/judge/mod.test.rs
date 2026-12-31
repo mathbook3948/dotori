@@ -15,6 +15,16 @@ pub(crate) struct Scripted {
 }
 
 impl Scripted {
+    /// The PC each call was said to work on, oldest first.
+    pub(crate) fn told_pcs(&self) -> Vec<Value> {
+        locked(&self.asked)
+            .iter()
+            .filter_map(|asked| asked.input.lines().next())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|line| line["pc"].clone())
+            .collect()
+    }
+
     /// What was under review each time, oldest first.
     pub(crate) fn reviewed(&self) -> Vec<Value> {
         locked(&self.asked)
@@ -303,4 +313,26 @@ async fn a_command_with_a_secret_is_always_judged_with_the_hosts_the_secret_is_f
         json!([{ "name": "server", "id": "mina", "hosts": ["10.0.0.8"] }])
     );
     assert!(!asked[0].input.contains("pw-tulip"));
+}
+
+#[tokio::test]
+async fn words_passed_on_by_a_channels_id_show_its_name() {
+    let work = dotori_testing::place("judged-channel");
+    let topics = crate::topics::Topics::new(work.join("topics.sqlite3"));
+    let made = topics.add("Trips", 1).expect("made");
+    let model = Arc::new(Scripted {
+        answers: Mutex::new(vec![says("allow")]),
+        ..Scripted::default()
+    });
+    let judge = Judge::new(
+        Arc::clone(&model) as Arc<dyn Model>,
+        Arc::new(Attach::new(work.join("settings.sqlite3"), topics)),
+        Ground::new(Reach::here(None), work),
+    );
+    let words = call(
+        topics::SAY,
+        json!({ "topic": made.id, "message": "book it" }),
+    );
+    assert_eq!(judge.review(&None, &words, None).await, None);
+    assert_eq!(model.reviewed()[0]["channel"], "Trips");
 }

@@ -352,6 +352,11 @@ impl Attach {
         }
     }
 
+    /// The name of the channel `named` by its name or id.
+    pub(crate) fn channel_named(&self, named: &str) -> Option<String> {
+        self.topics.target(named).ok().map(|(_, name)| name)
+    }
+
     /// The instructions as the main session answering in the topic `here` is told them: the ones
     /// for every topic, then the ones for that topic alone.
     pub(crate) fn context(&self, here: Option<&str>) -> Option<String> {
