@@ -10,14 +10,19 @@ postinstall = "git config core.hooksPath .githooks"
 
 [tasks.quick]
 description = "The local check: format, lint, test, and guard checks, without the window tests and licenses"
-env = { DOTORI_SEARCH_PATH_READ = "1", CARGO_BUILD_WARNINGS = "deny" }
+env = { DOTORI_SEARCH_PATH_READ = "1" }
 run = [
   "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "mise run clippy",
   "cargo nextest run --workspace --locked",
   "cargo test --workspace --doc --locked",
   "mise run guards",
 ]
+
+[tasks.clippy]
+description = "The lints alone, where a warning in vendor/ fails too"
+env = { CARGO_BUILD_WARNINGS = "deny" }
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
 
 [tasks.guards]
 description = "The guard checks alone, which also cover a change outside the Rust code"

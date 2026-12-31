@@ -61,12 +61,11 @@ runs:
         DOC_PACKAGES: ${{ inputs.doc_packages }}
         WINDOW: ${{ inputs.window }}
         DOTORI_SEARCH_PATH_READ: "1"
-        CARGO_BUILD_WARNINGS: deny
       run: |
         set -euo pipefail
         read -r -a pkg_args <<< "$PACKAGES"
         cargo fmt --all --check
-        cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
+        CARGO_BUILD_WARNINGS=deny cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
         cargo nextest run "${pkg_args[@]}" --locked
         if [ -n "$DOC_PACKAGES" ]; then
           read -r -a doc_args <<< "$DOC_PACKAGES"
