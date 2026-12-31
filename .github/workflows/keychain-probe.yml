@@ -30,6 +30,10 @@ jobs:
           git checkout origin/main -- crates && touch crates/app/src/main.rs
           cargo build -p dotori --locked && cp target/debug/dotori .github/keychain-probe/built/old
           git checkout HEAD -- crates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built
+          path: .github/keychain-probe/built
       - run: .github/keychain-probe/run.sh DOTORI_MODEL_API_KEY
         shell: bash
       - if: always()

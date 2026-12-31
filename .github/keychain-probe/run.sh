@@ -2,6 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 mkdir -p shots
+pip3 install --break-system-packages -q pynacl 2>&1 | tail -1
 security create-keychain -p probe probe.keychain
 security unlock-keychain -p probe probe.keychain
 security set-keychain-settings probe.keychain
@@ -28,7 +29,6 @@ ask() {
   grep -v "^$" out.txt | grep -i -e vault -e key -e notes -e error | head -5
   kill $pid; wait $pid 2>/dev/null; pkill -f "running mcp"; sleep 1
 }
-pip3 install --break-system-packages -q pynacl 2>&1 | tail -1
 new_build old 0
 python3 home.py "$DOTORI_HOME" "$PWD/running" "$1" || exit 1
 ask 0-old-first-start "Always Allow"
