@@ -9,7 +9,7 @@
 //!   words come out piece by piece as they are decoded (an iterator).
 //!
 //! Both recognize in exactly one language, given when they are created. They never choose among several: spoken
-//! language identification does that, once, before recognition: [`lid`] (tinylid; C API in include/tinylid.h), see
+//! language identification does that, once, before recognition: [`lid`] (tinylid), see
 //! [`lid::Model::detect`].
 //!
 //! Every model is a file the caller hands over as bytes ([`Files`]): the recognizer (.tzf, int4, with its end-of-turn
@@ -48,8 +48,6 @@ mod fbank;
 mod kernels;
 pub mod lid;
 mod model;
-#[cfg(feature = "c-api")]
-mod ffi;
 mod file;
 // a static library without std carries its allocator (the host's malloc) and panic handler
 #[cfg(all(not(feature = "std"), not(target_arch = "wasm32"), not(test)))]
