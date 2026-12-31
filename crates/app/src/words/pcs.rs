@@ -16,6 +16,12 @@ pub(crate) struct Pcs {
     pub(crate) web_address: &'static str,
     /// Under the address for browsers when it is one on the local network.
     pub(crate) web_unsafe: &'static str,
+    /// Under the switch for browsers while the page is not open yet.
+    pub(crate) web_waiting: &'static str,
+    /// Under the switch for browsers when the port could not be opened.
+    pub(crate) web_failed: &'static str,
+    /// Under the switch for browsers when this PC has no address to open.
+    pub(crate) web_nowhere: &'static str,
     /// What a code is for: another PC or the phone app, or a browser.
     pub(crate) for_app: &'static str,
     pub(crate) for_browser: &'static str,
@@ -55,6 +61,9 @@ pub(crate) const KOREAN: Pcs = Pcs {
     web_title: "브라우저의 연결 허용",
     web_address: "브라우저 주소",
     web_unsafe: "같은 Wi-Fi에 있는 사람이 연결을 가로챌 수 있어요",
+    web_waiting: "페이지를 준비하고 있어요",
+    web_failed: "다른 프로그램이 같은 포트를 쓰고 있어서 열지 못했어요",
+    web_nowhere: "네트워크에 연결되어 있지 않아요",
     for_app: "PC, 앱",
     for_browser: "브라우저",
     make_invite: "새 기기 연결",
@@ -94,6 +103,9 @@ pub(crate) const ENGLISH: Pcs = Pcs {
     web_title: "Allow connections from browsers",
     web_address: "Browser address",
     web_unsafe: "Someone on the same Wi-Fi could intercept the connection.",
+    web_waiting: "Getting the page ready.",
+    web_failed: "Another program is using the same port, so the page couldn’t open.",
+    web_nowhere: "This PC isn’t connected to a network.",
     for_app: "PC, app",
     for_browser: "Browser",
     make_invite: "Connect a new device",

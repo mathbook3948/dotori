@@ -156,6 +156,9 @@ const START_AT_LOGIN: &str = "start_at_login";
 #[cfg(target_os = "linux")]
 const SERVER: &str = "server";
 const REACH_OPENED: &str = "reach_opened_until";
+const WEB: &str = "web";
+const WEB_OPEN: &str = "open";
+const WEB_FAILED: &str = "failed";
 const MS: u64 = 1000;
 
 /// Who relays an MCP server, and so keeps its state here: the daemon relays those that ask the
@@ -207,6 +210,16 @@ pub(crate) struct PcStore {
 type Held = Arc<Mutex<Option<versioned::Scrubbing>>>;
 
 static HELD: Mutex<BTreeMap<PathBuf, Held>> = Mutex::new(BTreeMap::new());
+
+/// Whether browsers can open the page on this PC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Web {
+    /// Not yet, or not at all while the owner lets none in.
+    Waiting,
+    Open,
+    /// The port could not be opened.
+    Failed,
+}
 
 impl PcStore {
     pub(crate) fn new(home: &Home) -> Self {
@@ -320,6 +333,27 @@ impl PcStore {
                 Ok(true)
             })
         })
+    }
+
+    /// Whether browsers can open the page on this PC, as dotori last found.
+    pub(crate) fn web(&self) -> Web {
+        match self.kept(WEB) {
+            Ok(Some(kept)) if kept == WEB_OPEN => Web::Open,
+            Ok(Some(kept)) if kept == WEB_FAILED => Web::Failed,
+            Ok(_) | Err(_) => Web::Waiting,
+        }
+    }
+
+    /// Keeps `web` for the settings window.
+    pub(crate) fn keep_web(&self, web: Web) -> Result<(), String> {
+        self.keep(
+            WEB,
+            match web {
+                Web::Waiting => "",
+                Web::Open => WEB_OPEN,
+                Web::Failed => WEB_FAILED,
+            },
+        )
     }
 
     fn kept_or_made(

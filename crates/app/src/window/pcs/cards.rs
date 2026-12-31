@@ -13,6 +13,7 @@ use gpui::prelude::*;
 use gpui::px;
 
 use crate::joining::shown_name;
+use crate::pc_store::Web;
 use crate::peers;
 use crate::peers::Route;
 use crate::window::focus::TabStopExt;
@@ -338,6 +339,24 @@ impl PcsView {
         table(theme, &columns, rows)
     }
 
+    fn web_note(&self) -> Option<form::Note> {
+        let words = &words().pcs;
+        let said = |id: &'static str, said: &'static str| {
+            div()
+                .debug_selector(move || String::from(id))
+                .child(prose(said))
+        };
+        match self.web {
+            _ if !self.opens_to_browsers() => None,
+            Web::Open if self.reaches.is_empty() => {
+                Some(form::warn(said("web-nowhere", words.web_nowhere)))
+            }
+            Web::Open => None,
+            Web::Waiting => Some(form::about(said("web-waiting", words.web_waiting))),
+            Web::Failed => Some(form::warn(said("web-failed", words.web_failed))),
+        }
+    }
+
     pub(super) fn this_pc(
         &self,
         theme: &Theme,
@@ -372,38 +391,36 @@ impl PcsView {
             .on_click(cx.listener(|view, _, _, cx| {
                 view.set_browsers(!view.opens_to_browsers(), cx);
             })),
-            [],
+            self.web_note(),
         );
-        let address_row = self
-            .web_reach()
-            .filter(|_| self.opens_to_browsers())
-            .map(|reach| {
-                form::row(
+        let address_row = self.web_reach().map(|reach| {
+            form::row(
+                theme,
+                words.web_address,
+                value_field(
                     theme,
-                    words.web_address,
-                    value_field(
-                        theme,
-                        Value {
-                            id: "web-address",
-                            text: &format!("http://{}", reach.address),
-                            shown: None,
-                            opens: None,
-                            mono: true,
-                        },
-                        (&self.copied, |view: &mut Self| &mut view.copied),
-                        cx,
-                    ),
-                    (reach.route == Route::Local).then(|| {
-                        form::warn(
-                            div()
-                                .debug_selector(|| String::from("web-unsafe"))
-                                .child(prose(words.web_unsafe)),
-                        )
-                    }),
-                )
-            });
-        let rows = [name_row, reach_row, web_row]
+                    Value {
+                        id: "web-address",
+                        text: &format!("http://{}", reach.address),
+                        shown: None,
+                        opens: None,
+                        mono: true,
+                    },
+                    (&self.copied, |view: &mut Self| &mut view.copied),
+                    cx,
+                ),
+                (reach.route == Route::Local).then(|| {
+                    form::warn(
+                        div()
+                            .debug_selector(|| String::from("web-unsafe"))
+                            .child(prose(words.web_unsafe)),
+                    )
+                }),
+            )
+        });
+        let rows = [name_row, reach_row]
             .into_iter()
+            .chain(self.offers_web().then_some(web_row))
             .chain(address_row);
         form::filled(theme, form::rows(theme, rows))
     }

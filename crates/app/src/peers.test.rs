@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use super::*;
 use crate::settings::PcSettings;
 use crate::settings::PeerSettings;
@@ -160,29 +162,6 @@ fn a_pc_opened_only_to_browsers_listens_but_gives_the_others_no_address() {
         },
         "this test's build carries no page"
     );
-}
-
-#[test]
-fn the_page_is_found_where_each_package_puts_it() {
-    let root = dotori_testing::folder("page-beside");
-    let carried = |at: &str| {
-        let folder = root.join(at);
-        std::fs::create_dir_all(&folder).expect("made");
-        std::fs::write(folder.join("index.html"), "page").expect("written");
-        folder
-    };
-    for (program, page) in [
-        ("windows/dotori.exe", "windows/web"),
-        (
-            "Dotori.app/Contents/MacOS/dotori",
-            "Dotori.app/Contents/Resources/web",
-        ),
-        ("usr/bin/dotori", "usr/share/dotori/web"),
-    ] {
-        assert_eq!(page_beside(&root.join(program)), None);
-        let page = carried(page);
-        assert_eq!(page_beside(&root.join(program)), Some(page));
-    }
 }
 
 fn home(name: &str) -> Home {

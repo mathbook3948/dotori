@@ -1,7 +1,7 @@
 //! A PC for the phone app's tests to join: it listens on this machine, prints one JSON line
 //! with an invite code for it, and answers every message a window sends with the same words
-//! after `re: `. With a folder as its argument it also serves the page in it to browsers. It runs
-//! until its input closes.
+//! after `re: `. With a folder as its argument it also serves the page in it to browsers, and with
+//! `owner` after that it takes every browser for the owner's. It runs until its input closes.
 
 use std::sync::Arc;
 
@@ -59,6 +59,9 @@ async fn main() -> Result<(), String> {
             lines: true,
             page: Some(page.into()),
         });
+        if std::env::args().nth(2).as_deref() == Some("owner") {
+            hub.know_owner_by(|_| true);
+        }
     }
     let windows = hub.windows().ok_or("windows were taken")?;
     channel.serve_windows(windows);

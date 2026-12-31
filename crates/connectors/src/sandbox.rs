@@ -67,6 +67,7 @@ pub struct Sandbox {
     private: Private,
     opened: Vec<PathBuf>,
     secrets: Option<Reach>,
+    closed: Option<u16>,
     found: OnceLock<Confinement>,
 }
 
@@ -77,6 +78,7 @@ impl Sandbox {
             private: private.clone(),
             opened: Vec::new(),
             secrets: None,
+            closed: None,
             found: OnceLock::new(),
         }
     }
@@ -86,6 +88,14 @@ impl Sandbox {
     #[must_use]
     pub fn hiding_secrets(mut self, reach: Reach) -> Self {
         self.secrets = Some(reach);
+        self
+    }
+
+    /// The same sandbox that on macOS also keeps commands from connecting to `port` on any PC,
+    /// where dotori takes a page a program of the owner opened for the owner's.
+    #[must_use]
+    pub fn closing(mut self, port: u16) -> Self {
+        self.closed = Some(port);
         self
     }
 
@@ -169,6 +179,7 @@ impl Sandbox {
                     above: above.len(),
                     secrets: secrets.len(),
                     kept: kept.len(),
+                    closed: self.closed,
                 }));
                 command
             }
@@ -287,6 +298,7 @@ struct Counts {
     above: usize,
     secrets: usize,
     kept: usize,
+    closed: Option<u16>,
 }
 
 fn profile(counts: Counts) -> String {
@@ -322,6 +334,11 @@ fn profile(counts: Counts) -> String {
     for n in 0..counts.kept {
         profile.push_str(&format!(
             "(allow file-read* (literal (param \"KEPT{n}\")))\n"
+        ));
+    }
+    if let Some(port) = counts.closed {
+        profile.push_str(&format!(
+            "(deny network-outbound (remote tcp \"*:{port}\"))\n"
         ));
     }
     profile

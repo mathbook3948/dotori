@@ -1,9 +1,11 @@
 //! The page a browser opens on the port the other PCs use, and the WebSocket the page opens its
 //! line through. The page's files hold nothing of the owner's and go to anyone who can reach the
 //! port. What the owner says goes only through the line, which asks for the key of a window the
-//! owner approved, the same as from the phone app.
+//! owner approved, the same as from the phone app. A page this PC can tell the owner opened is
+//! handed an invite of its own, so the address alone is enough there.
 
 use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
@@ -11,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::UNIX_EPOCH;
 
+use dotori_link::Code;
 use dotori_link::wire::Ends;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
@@ -42,12 +45,21 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
+use crate::peer::Invite;
+use crate::peer::now;
+
 use super::Hub;
 use super::dialing::Caller;
 
 pub(super) const BROWSING: usize = 64;
 pub(super) const BROWSING_FROM_ONE: usize = 16;
+pub(super) const ASKING: usize = 4;
+pub(super) const ASKING_FROM_ONE: usize = 2;
 const LINE: &str = "/line";
+const OWN: &str = "/own";
+const OWN_LINE: &str = "/own/line";
+const OWN_GOOD_FOR: u64 = 60;
+const OWN_LEFT: u64 = 15;
 const NAMED_BY_CONTENT: &str = "/_expo/static/";
 const FIRST_FILE: &str = "index.html";
 const HEADERS_WAIT: Duration = Duration::from_secs(10);
@@ -74,23 +86,28 @@ const KINDS: [(&str, &str); 12] = [
 ];
 
 impl Hub {
-    pub(super) async fn serve_page(self: Arc<Self>, stream: TcpStream, from: IpAddr) {
-        let Some(turn) = self.browsing.enter(from) else {
+    pub(super) async fn serve_page(self: Arc<Self>, stream: TcpStream, from: SocketAddr) {
+        let Some(turn) = self.browsing.enter(from.ip()) else {
             return;
         };
+        let Ok(to) = stream.local_addr() else {
+            return;
+        };
+        let to = SocketAddr::new(to.ip().to_canonical(), to.port());
+        let visit = Visit { from, to };
         let _ = stream.set_nodelay(true);
         let mut door = self.door.subscribe();
         let service = service_fn(|request| {
             let hub = Arc::clone(&self);
-            async move { Ok::<_, std::convert::Infallible>(hub.answer_browser(request, from).await) }
+            async move { Ok::<_, std::convert::Infallible>(hub.answer_browser(request, visit).await) }
         });
-        let visit = http1::Builder::new()
+        let serving = http1::Builder::new()
             .timer(TokioTimer::new())
             .header_read_timeout(HEADERS_WAIT)
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades();
         tokio::select! {
-            _ = time::timeout(LONGEST_VISIT, visit) => {}
+            _ = time::timeout(LONGEST_VISIT, serving) => {}
             _ = door.wait_for(|door| door.page.is_none()) => {}
         }
         drop(turn);
@@ -99,13 +116,16 @@ impl Hub {
     async fn answer_browser(
         self: Arc<Self>,
         request: Request<Incoming>,
-        from: IpAddr,
+        visit: Visit,
     ) -> Response<Full<Bytes>> {
         let Some(folder) = self.door.borrow().page.clone() else {
             return only(StatusCode::NOT_FOUND);
         };
-        if request.uri().path() == LINE {
-            return self.open_page_line(request, from);
+        match request.uri().path() {
+            LINE => return self.open_page_line(request, visit.from.ip(), Caller::Page),
+            OWN_LINE => return self.open_page_line(request, visit.from.ip(), Caller::OwnPage),
+            OWN => return self.invite_owner(&request, visit).await,
+            _ => {}
         }
         if request.method() != Method::GET && request.method() != Method::HEAD {
             return only(StatusCode::METHOD_NOT_ALLOWED);
@@ -113,10 +133,68 @@ impl Hub {
         file(&folder, request.uri().path(), request.headers()).await
     }
 
+    async fn invite_owner(
+        self: Arc<Self>,
+        request: &Request<Incoming>,
+        visit: Visit,
+    ) -> Response<Full<Bytes>> {
+        if request.method() != Method::POST {
+            return only(StatusCode::METHOD_NOT_ALLOWED);
+        }
+        if !from_own_page(request.headers()) || !asked_at(request.headers(), visit.to) {
+            return only(StatusCode::FORBIDDEN);
+        }
+        let Some(turn) = self.asking.enter(visit.from.ip()) else {
+            return only(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let hub = Arc::clone(&self);
+        let owner = tokio::task::spawn_blocking(move || hub.is_owner(visit)).await;
+        drop(turn);
+        let link = match owner {
+            Ok(true) => self.own_link(visit.to),
+            Ok(false) | Err(_) => None,
+        };
+        let Some(link) = link else {
+            return only(StatusCode::NO_CONTENT);
+        };
+        let mut response = only(StatusCode::OK);
+        *response.body_mut() = Full::new(Bytes::from(link));
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    }
+
+    fn is_owner(&self, visit: Visit) -> bool {
+        self.owns.get().is_some_and(|owns| owns(visit))
+    }
+
+    fn own_link(&self, at: SocketAddr) -> Option<String> {
+        let mut kept = self.own_invite.lock().expect("unpoisoned");
+        let secret = match kept
+            .as_ref()
+            .and_then(|invite| invite.open(now() + OWN_LEFT))
+        {
+            Some(secret) => secret,
+            None => {
+                let (invite, secret) = Invite::new(now() + OWN_GOOD_FOR).ok()?;
+                *kept = Some(invite);
+                secret
+            }
+        };
+        let code = Code {
+            public_key: self.config.identity.public,
+            secret,
+            addresses: vec![format!("{at}{OWN}")],
+        };
+        code.link().map(dotori_secret::Secret::into_inner)
+    }
+
     fn open_page_line(
         self: Arc<Self>,
         mut request: Request<Incoming>,
         from: IpAddr,
+        caller: Caller,
     ) -> Response<Full<Bytes>> {
         let Some(accept) = asked_socket(&request) else {
             return only(StatusCode::BAD_REQUEST);
@@ -143,7 +221,7 @@ impl Hub {
             )
             .await;
             let (near, far) = tokio::io::duplex(CARRIED_AT_ONCE);
-            tokio::spawn(self.greet(Ends::over(far), Caller::Page, turn));
+            tokio::spawn(self.greet(Ends::over(far), caller, turn));
             tokio::select! {
                 () = carry(socket, near) => {}
                 _ = door.wait_for(|door| door.page.is_none()) => {}
@@ -156,6 +234,13 @@ impl Hub {
         headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
         response
     }
+}
+
+/// A connection a browser made: where it came from and the address of this PC it reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Visit {
+    pub from: SocketAddr,
+    pub to: SocketAddr,
 }
 
 async fn carry(socket: WebSocketStream<impl AsyncRead + AsyncWrite + Unpin>, near: DuplexStream) {
@@ -219,6 +304,13 @@ fn from_own_page(headers: &HeaderMap) -> bool {
     origin
         .split_once("://")
         .is_some_and(|(_, page)| page.eq_ignore_ascii_case(host))
+}
+
+fn asked_at(headers: &HeaderMap, to: SocketAddr) -> bool {
+    headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok()?.parse::<SocketAddr>().ok())
+        == Some(to)
 }
 
 fn takes_gzip(headers: &HeaderMap) -> bool {

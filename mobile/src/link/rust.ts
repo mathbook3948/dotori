@@ -2014,6 +2014,7 @@ export type JoinedPc = {
 export type RustCalls = {
   readonly newDevice: (name: string) => Device;
   readonly join: (device: Device, code: string) => Promise<JoinedPc>;
+  readonly welcomed?: () => Promise<string | null>;
   readonly open: (
     device: Device,
     pcKey: string,
@@ -2170,6 +2171,9 @@ export function rustPairing(
       } catch (thrown) {
         return { kind: "failed", why: failureOf(thrown) };
       }
+    },
+    async welcomed() {
+      return (await calls.welcomed?.().catch(() => null)) ?? null;
     },
     seal: () => sealFor(SEAL),
     forget: startShelfOver,

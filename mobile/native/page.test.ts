@@ -20,8 +20,11 @@ function textOf(said: unknown, name: string): string {
   return value;
 }
 
-async function besidePc(act: (link: string) => Promise<void>): Promise<void> {
-  const pc = Bun.spawn([PC, page], { stdin: "pipe", stdout: "pipe" });
+async function besidePc(
+  act: (link: string) => Promise<void>,
+  knows: readonly string[] = [],
+): Promise<void> {
+  const pc = Bun.spawn([PC, page, ...knows], { stdin: "pipe", stdout: "pipe" });
   try {
     const { value } = await pc.stdout.getReader().read();
     await act(textOf(JSON.parse(new TextDecoder().decode(value)), "link"));
@@ -121,6 +124,20 @@ test("a visitor without a link meets the greeting, and a used link is refused", 
     await stranger.getByTestId("join").click();
     await stranger.getByTestId("failure").waitFor();
   });
+}, 60_000);
+
+test("the owner's browser is linked from the address alone, and stays so", async () => {
+  await besidePc(
+    async (link) => {
+      const page = await visitor();
+      const address = new URL(link).origin;
+      await page.goto(address);
+      await says(page, "주소만");
+      await page.goto(address);
+      await says(page, "다시 주소만");
+    },
+    ["owner"],
+  );
 }, 60_000);
 
 test("two tabs of one browser take turns instead of cutting each other", async () => {

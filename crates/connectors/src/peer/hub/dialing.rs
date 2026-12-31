@@ -64,11 +64,13 @@ const ARRIVING: usize = 64;
 const ARRIVING_FROM_ONE: usize = 16;
 const FIRST_BYTE_WAIT: Duration = Duration::from_secs(3);
 
-/// What opened a line: dotori itself, or a page in a browser.
-#[derive(Clone, Copy, Debug)]
+/// What opened a line: dotori itself, a page in a browser, or a page that asks to join with the
+/// invite this PC gives only a page the owner opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Caller {
     App,
     Page,
+    OwnPage,
 }
 
 /// How many may be let in at once, in all and from one address.
@@ -201,7 +203,8 @@ impl Hub {
                 continue;
             };
             let door = self.door.borrow().clone();
-            let from = from.ip();
+            let visitor = SocketAddr::new(from.ip().to_canonical(), from.port());
+            let from = visitor.ip();
             if door.page.is_none() {
                 if door.lines {
                     self.greet_a_line(stream, from);
@@ -222,7 +225,7 @@ impl Hub {
                             hub.greet_a_line(stream, from);
                         }
                     }
-                    Ok(Ok(1)) => hub.serve_page(stream, from).await,
+                    Ok(Ok(1)) => hub.serve_page(stream, visitor).await,
                     _ => {}
                 }
             });
@@ -258,23 +261,24 @@ impl Hub {
             &self.config.identity,
             admit,
             || {
-                self.config
-                    .keep
-                    .invite()
-                    .and_then(|invite| invite.open(now()))
+                let invite = match from {
+                    Caller::App | Caller::Page => self.config.keep.invite(),
+                    Caller::OwnPage => self.own_invite.lock().expect("unpoisoned").clone(),
+                };
+                invite.and_then(|invite| invite.open(now()))
             },
             &self.hello(),
         )
         .await;
         drop(turn);
         let answered = answered.and_then(|(line, start)| match from {
-            Caller::Page if !line.hello.window => {
+            Caller::Page | Caller::OwnPage if !line.hello.window => {
                 Err(Refused::from("a page opens a line only as a window"))
             }
-            Caller::Page | Caller::App => Ok((line, start)),
+            Caller::App | Caller::Page | Caller::OwnPage => Ok((line, start)),
         });
         if let Ok((line, Start::Join(_))) = &answered {
-            Arc::clone(&self).welcome(line).await;
+            Arc::clone(&self).welcome(line, from).await;
         }
         if took.load(Ordering::SeqCst) {
             self.joining.store(false, Ordering::SeqCst);
@@ -300,7 +304,7 @@ impl Hub {
         }
     }
 
-    async fn welcome(self: Arc<Self>, line: &Line) {
+    async fn welcome(self: Arc<Self>, line: &Line, from: Caller) {
         let peer = Peer {
             device: line.hello.device.clone(),
             name: line.hello.name.clone(),
@@ -312,7 +316,9 @@ impl Hub {
         };
         let hub = Arc::clone(&self);
         let approved = tokio::task::spawn_blocking(move || {
-            hub.config.keep.spend_invite();
+            if from != Caller::OwnPage {
+                hub.config.keep.spend_invite();
+            }
             hub.approve(peer)
         })
         .await;

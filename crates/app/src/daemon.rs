@@ -1393,7 +1393,9 @@ fn basic(home: &Home, secrets: &[String]) -> BasicTools {
         limit: SHELL_LIMIT,
         hidden_env: secrets.to_vec(),
         sandbox: Some(Arc::new(
-            Sandbox::new(&home.private()).hiding_secrets(reach.clone()),
+            Sandbox::new(&home.private())
+                .hiding_secrets(reach.clone())
+                .closing(peers::port()),
         )),
         reach,
     }

@@ -14,6 +14,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -42,6 +43,7 @@ use tokio::sync::watch;
 use tokio::time;
 
 use crate::peer::Book;
+use crate::peer::Invite;
 use crate::peer::Peer;
 use crate::peer::route::Routes;
 #[cfg(test)]
@@ -54,6 +56,7 @@ pub use joining::JoinError;
 pub use joining::join;
 pub use keep::Keep;
 pub use keep::KeptInMemory;
+pub use serving::Visit;
 
 mod dialing;
 mod hearing;
@@ -234,6 +237,9 @@ pub struct Hub {
     door: watch::Sender<Door>,
     greeting: Doorway,
     browsing: Doorway,
+    asking: Doorway,
+    owns: OnceLock<fn(Visit) -> bool>,
+    own_invite: Mutex<Option<Invite>>,
     address: Mutex<Option<String>>,
     known: Mutex<Known>,
     storing: Mutex<()>,
@@ -310,6 +316,9 @@ impl Hub {
             door: watch::Sender::new(door),
             greeting: Doorway::new(GREETING, GREETING_FROM_ONE),
             browsing: Doorway::new(serving::BROWSING, serving::BROWSING_FROM_ONE),
+            asking: Doorway::new(serving::ASKING, serving::ASKING_FROM_ONE),
+            owns: OnceLock::new(),
+            own_invite: Mutex::new(None),
             known: Mutex::default(),
             storing: Mutex::new(()),
             unsaved: Notify::new(),
@@ -506,6 +515,13 @@ impl Hub {
     /// The keys of every PC the owner took away.
     pub fn removed(&self) -> Vec<String> {
         self.known().removed.into_iter().collect()
+    }
+
+    /// Lets a page join from the address alone when `owns` can tell that the owner opened it.
+    /// `owns` may take its time. Only the first call counts, and without one every page needs an
+    /// invite.
+    pub fn know_owner_by(&self, owns: fn(Visit) -> bool) {
+        let _ = self.owns.set(owns);
     }
 
     /// Changes what the port lets in from now on. Closing it to browsers also ends the lines they

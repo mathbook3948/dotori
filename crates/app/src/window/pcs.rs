@@ -22,7 +22,9 @@ use gpui::px;
 
 use crate::home::Home;
 use crate::joining::shown_name;
+use crate::page::Page;
 use crate::pc_store::PcStore;
+use crate::pc_store::Web;
 use crate::peers;
 use crate::peers::Reach;
 use crate::peers::Route;
@@ -63,6 +65,8 @@ pub(crate) struct PcsView {
     guest_slid: Option<(usize, usize)>,
     flips: Option<usize>,
     web_flips: Option<usize>,
+    has_page: fn() -> bool,
+    web: Web,
     copied: Copied,
     pub(super) note: Option<Result<SharedString, SharedString>>,
     pub(super) ask: Option<Modal>,
@@ -107,6 +111,8 @@ impl PcsView {
             guest_slid: None,
             flips: None,
             web_flips: None,
+            has_page: || Page::of_this_build() != Page::Never,
+            web: Web::Waiting,
             copied: Copied::default(),
             note: None,
             ask: None,
@@ -134,6 +140,10 @@ impl PcsView {
             && (*until <= now() || store.invite().is_none())
         {
             self.invite = None;
+        }
+        self.web = store.web();
+        if let Ok(settings) = Settings::load(&self.home.settings()) {
+            self.settings.peers = settings.peers;
         }
         match peers::close_opened_reach(&self.home, now()) {
             Ok(Some(settings)) => {
@@ -263,13 +273,20 @@ impl PcsView {
         self.settings.opens_to_browsers()
     }
 
+    fn offers_web(&self) -> bool {
+        self.opens_to_browsers() || (self.has_page)()
+    }
+
     fn web_reach(&self) -> Option<&Reach> {
+        if !self.opens_to_browsers() || self.web != Web::Open {
+            return None;
+        }
         let route = peers::picked(self.via, &self.reaches)?;
         self.reaches.iter().find(|reach| reach.route == route)
     }
 
     fn picks_guest(&self) -> bool {
-        self.opens_to_browsers() && !self.reaches.is_empty()
+        self.web_reach().is_some()
     }
 
     fn guest(&self) -> Guest {

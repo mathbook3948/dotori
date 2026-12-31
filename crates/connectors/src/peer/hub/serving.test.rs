@@ -3,11 +3,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotori_link::Code;
 use dotori_link::Identity;
 use dotori_link::hex;
 use dotori_link::page;
 use dotori_link::wire::Hello;
 use dotori_link::wire::Start;
+use dotori_secret::Secret;
 use tokio_tungstenite::MaybeTlsStream;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -79,7 +81,11 @@ impl Pc {
     }
 
     async fn socket(&self, origin: Option<&str>) -> Option<Socket> {
-        let mut request = format!("ws://{}{LINE}", self.at)
+        self.socket_at(LINE, origin).await
+    }
+
+    async fn socket_at(&self, line: &str, origin: Option<&str>) -> Option<Socket> {
+        let mut request = format!("ws://{}{line}", self.at)
             .into_client_request()
             .expect("request");
         let own = format!("http://{}", self.at);
@@ -301,4 +307,90 @@ fn a_doorway_counts_all_addresses_together_and_each_alone() {
     assert!(doorway.enter(other).is_none());
     drop(first);
     assert!(doorway.enter(one).is_some());
+}
+
+impl Pc {
+    async fn ask(&self, method: &str, host: &str, origin: &str) -> String {
+        let mut stream = TcpStream::connect(self.at).await.expect("connected");
+        let asked = format!(
+            "{method} {OWN} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{origin}\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(asked.as_bytes()).await.expect("sent");
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.expect("answered");
+        answer
+    }
+
+    async fn own_code(&self) -> Option<Code> {
+        let at = self.at.to_string();
+        let answer = self.ask("POST", &at, &at).await;
+        Code::read(answer.split_once("\r\n\r\n")?.1)
+    }
+}
+
+async fn joined_at(pc: &Pc, line: &str, start: Start) -> Option<Identity> {
+    let identity = Identity::generate().expect("key");
+    let mut socket = pc.socket_at(line, None).await?;
+    let mut window =
+        page::Window::start(&identity, &hello(), &pc.public_key, start).expect("started");
+    send(&mut socket, &mut window).await;
+    while window.answered().is_none() {
+        let Some(Ok(Message::Binary(bytes))) = socket.next().await else {
+            return None;
+        };
+        window.hear(&bytes).ok()?;
+    }
+    send(&mut socket, &mut window).await;
+    assert!(over(&mut socket).await);
+    Some(identity)
+}
+
+#[tokio::test]
+async fn a_page_the_owner_opened_joins_without_an_invite_and_leaves_the_one_handed_out() {
+    let pc = Pc::start(true, true).await;
+    pc.hub
+        .know_owner_by(|visit| visit.from.ip() == visit.to.ip());
+    let handed_out = pc.keep.open_invite(now() + 600).expect("invite");
+    let code = pc.own_code().await.expect("a link");
+    assert_eq!(code.public_key, pc.public_key);
+
+    let own = Start::Join(code.secret);
+    assert!(joined_at(&pc, LINE, own).await.is_none());
+    for _ in 0..2 {
+        let identity = joined_at(&pc, OWN_LINE, own).await.expect("joined");
+        assert!(open(&pc, &identity, Start::Link).await.is_some());
+    }
+    assert!(pc.keep.invite().is_some());
+    let guest = Start::Join(handed_out);
+    assert!(joined_at(&pc, OWN_LINE, guest).await.is_none());
+    assert!(joined_at(&pc, LINE, guest).await.is_some());
+}
+
+#[tokio::test]
+async fn nobody_but_the_owners_own_page_is_given_the_link() {
+    let pc = Pc::start(true, true).await;
+    let at = pc.at.to_string();
+    assert!(pc.own_code().await.is_none(), "nothing tells the owner");
+    assert!(
+        joined_at(&pc, OWN_LINE, Start::Join(Secret::new([7; 16])))
+            .await
+            .is_none()
+    );
+
+    pc.hub.know_owner_by(|_| true);
+    let status = |answer: String| answer.split(' ').nth(1).map(str::to_owned);
+    for (method, host, origin, said) in [
+        ("POST", at.as_str(), at.as_str(), "200"),
+        ("GET", &at, &at, "405"),
+        ("POST", &at, "elsewhere.example", "403"),
+        ("POST", "elsewhere.example", "elsewhere.example", "403"),
+    ] {
+        let answer = pc.ask(method, host, origin).await;
+        assert_eq!(
+            status(answer).as_deref(),
+            Some(said),
+            "{method} {host} {origin}"
+        );
+    }
 }

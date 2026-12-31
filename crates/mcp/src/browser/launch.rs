@@ -549,6 +549,9 @@ impl Browser {
             if let Some(agent) = agent {
                 args.push(format!("--user-agent={}", agent.agent));
             }
+            if let Some(port) = self.config.closed_port {
+                args.push(format!("--host-resolver-rules=MAP *:{port} ^NOTFOUND"));
+            }
             args.extend([
                 String::from("about:blank"),
                 String::from("--headless=new"),

@@ -489,3 +489,37 @@ async fn the_parser_reads_and_writes_nothing_of_the_pc_and_reaches_no_network() 
     );
     drop(listener);
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_command_cannot_connect_to_the_port_kept_from_it() {
+    let probe = Probe::new("closed-port");
+    assert!(probe.ready().await);
+    let kept = std::net::TcpListener::bind("127.0.0.1:0").expect("listening");
+    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("listening");
+    let port = |listener: &std::net::TcpListener| listener.local_addr().expect("an address").port();
+    let sandbox = Sandbox::new(&Private {
+        folder: probe.dotori.clone(),
+        open: probe.work.clone(),
+    })
+    .closing(port(&kept));
+    let confinement = sandbox
+        .ready()
+        .await
+        .expect("ready")
+        .expect("a confinement");
+    let connects = |port: u16| {
+        let line = format!("/usr/bin/nc -z -G 2 127.0.0.1 {port}");
+        sandbox.command(confinement, &line, &probe.work)
+    };
+
+    for (listener, reached) in [(&free, true), (&kept, false)] {
+        let mut connecting = connects(port(listener));
+        let status = dotori_native::spawn_async(&mut connecting)
+            .expect("started")
+            .wait()
+            .await
+            .expect("ended");
+        assert_eq!(status.success(), reached);
+    }
+}

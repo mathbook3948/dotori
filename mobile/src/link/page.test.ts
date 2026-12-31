@@ -50,10 +50,14 @@ function rustLine(said: string[]): PageLine {
   };
 }
 
-function calling(tab: Tab = ALWAYS) {
+function calling(tab: Tab = ALWAYS, link: string | null = null) {
   const pings: string[] = [];
   const sent: string[] = [];
-  const dialed: { readonly ears: Ears; closed: boolean }[] = [];
+  const dialed: {
+    readonly path: string;
+    readonly ears: Ears;
+    closed: boolean;
+  }[] = [];
   const rust: PageRust = {
     newKey: () => "k",
     deviceOf: () => "web-1",
@@ -68,8 +72,9 @@ function calling(tab: Tab = ALWAYS) {
   const calls = webCalls(rust, {
     host: HOST,
     tab,
-    dial(ears) {
-      const socket = { ears, closed: false };
+    ask: () => Promise.resolve(link),
+    dial(path, ears) {
+      const socket = { path, ears, closed: false };
       dialed.push(socket);
       return {
         send: (bytes) => sent.push(new TextDecoder().decode(bytes)),
@@ -188,4 +193,19 @@ test("a tab lets go once another opens the line, and dials again when looked at"
   focus();
   await settle();
   expect(dialed.length).toBe(2);
+});
+
+test("a page the owner opened joins on the line kept for it", async () => {
+  const link = `http://${HOST}/own/#${"a".repeat(64)}`;
+  const { calls, dialed } = calling(ALWAYS, link);
+  expect(await calls.welcomed?.()).toBe(link);
+  void calls.join(DEVICE, link).catch(() => {});
+  void calls.join(DEVICE, `http://${HOST}/#${"a".repeat(64)}`).catch(() => {});
+  await settle();
+  expect(dialed.map(({ path }) => path)).toEqual(["/own/line", "/line"]);
+});
+
+test("a page that is not known to be the owner's is given nothing", async () => {
+  expect(await calling().calls.welcomed?.()).toBeNull();
+  expect(await calling(ALWAYS, "<p>").calls.welcomed?.()).toBeNull();
 });

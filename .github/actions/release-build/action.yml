@@ -43,12 +43,7 @@ runs:
         cargo about generate --config .github/assets/about.toml --output-file THIRD-PARTY-NOTICES.html .github/assets/about.hbs
     - name: Build the page dotori serves to browsers
       shell: bash
-      env:
-        WASM_BINDGEN: "0.2.130"
-      run: |
-        rustup target add wasm32-unknown-unknown
-        cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
-        mise run mobile-page
+      run: mise run mobile-page
     - name: Gather what every package carries
       shell: bash
       run: |

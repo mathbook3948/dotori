@@ -34,7 +34,7 @@ async fn a_pc_listens_while_the_others_may_reach_it_and_stops_when_turned_away()
         "a PC already listening stays where it is"
     );
 
-    listen_when_asked(&hub, Settings::load(&home.settings())).await;
+    listen_when_asked(&home, &hub, Settings::load(&home.settings())).await;
     assert_eq!(hub.listening(), None);
 
     listen_at(&hub, local(bound.port()))

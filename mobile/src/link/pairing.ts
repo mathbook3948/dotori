@@ -23,6 +23,7 @@ export type Pairing = {
   readonly kept: () => Promise<readonly Pc[]>;
   readonly keep: (pcs: readonly Pc[]) => Promise<void>;
   readonly join: (code: string) => Promise<Joined>;
+  readonly welcomed?: () => Promise<string | null>;
   readonly open: (pc: Pc) => Promise<Opened>;
   readonly seal: () => Promise<string>;
   readonly forget: () => Promise<void>;
