@@ -1860,6 +1860,7 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
     page: {
       part: "general",
       title: "General",
+      about: "",
       rows: [
         {
           id: "assistant",
@@ -1867,6 +1868,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: {
             kind: "text",
             text: "Dotori",
@@ -1882,6 +1885,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: "Spoken everywhere",
           group: "Voice",
           groupAbout: "How it talks",
+          hint: [],
+          status: null,
           value: {
             kind: "choice",
             chosen: "en",
@@ -1896,6 +1901,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "?", about: "" },
         },
         {
@@ -1904,6 +1911,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "link", text: "code", url: "https://example.com" },
         },
         {
@@ -1912,6 +1921,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "odd", about: "" },
         },
         {
@@ -1920,6 +1931,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "secret", set: false, blank: "sk-…" },
         },
         {
@@ -1928,6 +1941,8 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "shown", text: "KURE", about: "For Korean" },
         },
         {
@@ -1936,12 +1951,71 @@ test("a settings part reads as the PC words it, and an unknown row only shows", 
           under: null,
           group: "",
           groupAbout: "",
+          hint: [],
+          status: null,
           value: { kind: "opens", part: "index" },
         },
       ],
       empty: "",
       note: "Too long",
       late: true,
+    },
+  });
+});
+
+test("a settings part tells the steps of a messenger, what is wrong with it, and only pages of the web", () => {
+  const shown = {
+    kind: "settings_shown",
+    page: {
+      part: "messengers",
+      title: "Messengers",
+      about: "Answers there too",
+      rows: [
+        {
+          id: "slack",
+          label: "Slack",
+          status: { tone: "danger", text: "The token is wrong" },
+          hint: [{ text: "Ask " }, { text: "a.example", url: "tel:1" }, 3],
+          value: {
+            kind: "steps",
+            steps: [[{ text: "b.example", url: "https://b.example" }], "odd"],
+          },
+        },
+      ],
+    },
+  };
+
+  expect(heardEvent(JSON.stringify(shown), "1", read)).toEqual({
+    kind: "settings",
+    page: {
+      part: "messengers",
+      title: "Messengers",
+      about: "Answers there too",
+      rows: [
+        {
+          id: "slack",
+          label: "Slack",
+          under: null,
+          group: "",
+          groupAbout: "",
+          hint: [
+            { text: "Ask ", url: "" },
+            { text: "a.example", url: "" },
+          ],
+          status: {
+            tone: "danger",
+            text: "The token is wrong",
+            needsLogin: false,
+          },
+          value: {
+            kind: "steps",
+            steps: [[{ text: "b.example", url: "https://b.example" }], []],
+          },
+        },
+      ],
+      empty: "",
+      note: null,
+      late: false,
     },
   });
 });

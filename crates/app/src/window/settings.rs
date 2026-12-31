@@ -63,6 +63,7 @@ use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::settings::SlackForm;
 use crate::settings::TelegramForm;
+use crate::settings::messenger::Messenger;
 use crate::settings::served::Asked;
 use crate::settings::served::Served;
 use crate::site_icons;
@@ -536,14 +537,14 @@ impl SettingsView {
             ask: None,
             hidden,
             slack_on: slack.on,
-            slack_owner: field("U012AB3CD", slack.owner, cx),
+            slack_owner: field(Messenger::Slack.owner_example(), slack.owner, cx),
             slack_app_token,
             slack_bot_token,
             telegram_on: telegram.on,
-            telegram_owner: field("123456789", telegram.owner, cx),
+            telegram_owner: field(Messenger::Telegram.owner_example(), telegram.owner, cx),
             telegram_token,
             discord_on: discord.on,
-            discord_owner: field("123456789012345678", discord.owner, cx),
+            discord_owner: field(Messenger::Discord.owner_example(), discord.owner, cx),
             discord_token,
             connectors,
             script_connectors,

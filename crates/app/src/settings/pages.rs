@@ -141,7 +141,8 @@ impl Pages {
             | SettingsPart::Connectors
             | SettingsPart::Vault
             | SettingsPart::Profile
-            | SettingsPart::Desk => false,
+            | SettingsPart::Desk
+            | SettingsPart::Messengers => false,
         }
     }
 
@@ -162,6 +163,7 @@ impl Pages {
             (SettingsPart::Model, _) => self.set_model(row, value),
             (SettingsPart::Profile, _) => self.set_profile(row, value, was),
             (SettingsPart::Desk, _) => self.set_desk(row, value),
+            (SettingsPart::Messengers, _) => self.set_messenger(row, value),
             (SettingsPart::Connectors, row) if row.starts_with(SCRIPT_ASKS) => {
                 self.set_script_ask(&row[SCRIPT_ASKS.len()..], value)
             }
@@ -188,6 +190,7 @@ impl Pages {
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
             (Ok(settings), SettingsPart::Profile) => profile(settings),
             (Ok(settings), SettingsPart::Desk) => self.desk_rows(settings),
+            (Ok(settings), SettingsPart::Messengers) => self.messenger_rows(settings),
             (Ok(_), SettingsPart::About) => about(self.lookups.newest.known().as_ref()),
             _ => Vec::new(),
         };
@@ -200,6 +203,7 @@ impl Pages {
             Err(error) => SettingsPage {
                 part,
                 title: title(part),
+                about: about_of(part),
                 rows: Vec::new(),
                 empty: empty(part),
                 note: Some(error),
@@ -346,7 +350,15 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::Model
         | SettingsPart::About
         | SettingsPart::Profile
-        | SettingsPart::Desk => String::new(),
+        | SettingsPart::Desk
+        | SettingsPart::Messengers => String::new(),
+    }
+}
+
+fn about_of(part: SettingsPart) -> String {
+    match part {
+        SettingsPart::Messengers => (words().settings.elsewhere_about)(),
+        _ => String::new(),
     }
 }
 
@@ -360,6 +372,7 @@ fn title(part: SettingsPart) -> String {
         SettingsPart::Model => String::from(said.models),
         SettingsPart::Connectors => String::from(said.group_connections),
         SettingsPart::Vault => String::from(said.vault_title),
+        SettingsPart::Messengers => String::from(said.messengers),
         SettingsPart::About => String::from(said.about),
     }
 }
@@ -389,11 +402,13 @@ fn page(
         | SettingsPart::Vault
         | SettingsPart::About
         | SettingsPart::Profile
-        | SettingsPart::Desk => Vec::new(),
+        | SettingsPart::Desk
+        | SettingsPart::Messengers => Vec::new(),
     };
     SettingsPage {
         part,
         title: title(part),
+        about: about_of(part),
         rows,
         empty: empty(part),
         note,
@@ -525,6 +540,7 @@ fn set(
 
 mod desk;
 mod lookups;
+mod messengers;
 mod model;
 mod profile;
 mod rows;

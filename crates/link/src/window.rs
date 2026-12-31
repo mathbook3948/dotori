@@ -349,6 +349,8 @@ pub enum SettingsPart {
     /// What the settings window calls general: its look, the language, the time zone, the browser
     /// and what starts by itself.
     Desk,
+    /// The messengers the owner can talk to the assistant through.
+    Messengers,
 }
 
 /// What this PC's owner calls the assistant and how they dressed its character, by the names the
@@ -380,6 +382,9 @@ pub struct Persona {
 pub struct SettingsPage {
     pub part: SettingsPart,
     pub title: String,
+    /// What the part is for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     #[serde(default)]
     pub rows: Vec<SettingsRow>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -404,7 +409,21 @@ pub struct SettingsRow {
     /// What its group is for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group_about: String,
+    /// Words under the label that open pages, in place of `under`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hint: Vec<Piece>,
+    /// What is wrong with what it turns on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ConnectorStatus>,
     pub value: SettingsValue,
+}
+
+/// Some of the words of one sentence, which open the web address `url` when they have one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Piece {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// What a settings row holds and how a window changes it.
@@ -468,6 +487,8 @@ pub enum SettingsValue {
     /// The assistant's character as it is `worn`, with what the owner can dress it in. A dress is
     /// set by its four names in the order of [`Dress`], with a space between them.
     Character { worn: Dress, rows: Vec<DressRow> },
+    /// What the owner does outside dotori first, one step after another.
+    Steps { steps: Vec<Vec<Piece>> },
 }
 
 /// A color theme as a small picture of its light and dark side, each color as `#rrggbb`.

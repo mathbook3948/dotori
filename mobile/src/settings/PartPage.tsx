@@ -15,6 +15,8 @@ import { useWide } from "../room";
 import { palettes, placed, spacing, useScheme, type Scheme } from "../theme";
 import { VaultPage } from "../vault/VaultPage";
 import { words } from "../words";
+import { IndexPage } from "./IndexPage";
+import { MessengersPane } from "./MessengersPane";
 import { PartPane, type PanePart } from "./PartPane";
 import { RowChoice } from "./RowChoice";
 import { fieldOf } from "./field";
@@ -26,6 +28,7 @@ const PARTS: readonly SettingsPart[] = [
   "model",
   "connectors",
   "vault",
+  "messengers",
 ];
 
 const PANES: Readonly<Partial<Record<SettingsPart, PanePart>>> = {
@@ -43,6 +46,7 @@ const TITLES = {
   about: "partAbout",
   profile: "partProfile",
   desk: "partGeneral",
+  messengers: "partMessengers",
 } as const satisfies Readonly<Record<SettingsPart, keyof typeof words>>;
 
 function partNamed(named: string | undefined): SettingsPart {
@@ -58,6 +62,9 @@ export function PartPage() {
   }
   if (part === "connectors") {
     return <ConnectorsPage />;
+  }
+  if (part === "messengers") {
+    return wide ? <MessengersPane /> : <IndexPage />;
   }
   return wide ? (
     <PartPane part={PANES[part] ?? "desk"} />

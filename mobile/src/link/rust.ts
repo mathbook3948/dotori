@@ -17,6 +17,7 @@ import {
   type ConnectorNote,
   type ConnectorPreset,
   type ConnectorStatus,
+  type Piece,
   type ConnectorTone,
   Failure,
   Finds,
@@ -1135,6 +1136,7 @@ const PARTS: readonly SettingsPart[] = [
   "about",
   "profile",
   "desk",
+  "messengers",
 ];
 
 function partOf(said: unknown): SettingsPart {
@@ -1174,7 +1176,27 @@ function settingsValueOf(said: object): SettingsValue {
   if (kind === "opens") {
     return { kind, part: partOf(field(said, "part")) };
   }
+  if (kind === "steps") {
+    const steps = field(said, "steps");
+    return { kind, steps: Array.isArray(steps) ? steps.map(piecesOf) : [] };
+  }
   return drawnValueOf(said, kind) ?? wordsValueOf(said, kind);
+}
+
+function piecesOf(said: unknown): readonly Piece[] {
+  return Array.isArray(said)
+    ? said
+        .filter((piece) => typeof piece === "object" && piece !== null)
+        .map(pieceOf)
+    : [];
+}
+
+function pieceOf(piece: object): Piece {
+  const url = wordOf(piece, "url");
+  return {
+    text: wordOf(piece, "text"),
+    url: url.startsWith("https://") ? url : "",
+  };
 }
 
 function optionOf(option: object): SettingsOption {
@@ -1269,6 +1291,7 @@ function settingsPageOf(said: unknown): SettingsPage {
   return {
     part: partOf(field(page, "part")),
     title: wordOf(page, "title"),
+    about: wordOf(page, "about"),
     rows: listed(page, "rows").map((row) => {
       const value = field(row, "value");
       return {
@@ -1277,6 +1300,8 @@ function settingsPageOf(said: unknown): SettingsPage {
         under: wordOrNull(row, "under"),
         group: wordOf(row, "group"),
         groupAbout: wordOf(row, "group_about"),
+        hint: piecesOf(field(row, "hint")),
+        status: connectorStatusOf(field(row, "status")),
         value: settingsValueOf(
           typeof value === "object" && value !== null ? value : {},
         ),

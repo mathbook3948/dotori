@@ -348,7 +348,8 @@ export type SettingsPart =
   | "vault"
   | "about"
   | "profile"
-  | "desk";
+  | "desk"
+  | "messengers";
 
 export type SettingsOption = {
   readonly id: string;
@@ -392,7 +393,10 @@ export type SettingsValue =
       readonly kind: "character";
       readonly worn: Dress;
       readonly rows: readonly DressRow[];
-    };
+    }
+  | { readonly kind: "steps"; readonly steps: readonly (readonly Piece[])[] };
+
+export type Piece = { readonly text: string; readonly url: string };
 
 export type ThemeSide = {
   readonly canvas: string;
@@ -428,12 +432,15 @@ export type SettingsRow = {
   readonly under: string | null;
   readonly group: string;
   readonly groupAbout?: string;
+  readonly hint?: readonly Piece[];
+  readonly status?: ConnectorStatus | null;
   readonly value: SettingsValue;
 };
 
 export type SettingsPage = {
   readonly part: SettingsPart;
   readonly title: string;
+  readonly about?: string;
   readonly rows: readonly SettingsRow[];
   readonly empty: string;
   readonly note: string | null;

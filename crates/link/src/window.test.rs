@@ -87,6 +87,7 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
         page: SettingsPage {
             part: SettingsPart::General,
             title: String::from("General"),
+            about: String::new(),
             rows: vec![
                 SettingsRow {
                     id: String::from("assistant"),
@@ -94,6 +95,8 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     under: None,
                     group: String::new(),
                     group_about: String::new(),
+                    hint: Vec::new(),
+                    status: None,
                     value: SettingsValue::Text {
                         text: String::from("Dotori"),
                         longest: 20,
@@ -108,6 +111,8 @@ fn a_settings_part_and_a_change_to_it_travel_in_the_words_a_phone_reads() {
                     under: None,
                     group: String::new(),
                     group_about: String::new(),
+                    hint: Vec::new(),
+                    status: None,
                     value: SettingsValue::Opens {
                         part: SettingsPart::Instructions,
                     },

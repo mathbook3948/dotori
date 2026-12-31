@@ -288,6 +288,23 @@ test("a kept login opens where it stands, and is deleted from its row once asked
   await gone(page, "vault-item-secret:bank");
 });
 
+test("a messenger turned on shows how to link it, and one turned off folds away", async () => {
+  const page = await openedSection("messengers");
+  await page.getByTestId("setting-slack").click();
+  await page.getByTestId("setting-slack:owner").fill("U012AB3CD");
+  await page.getByTestId("setting-slack:bot").fill("example");
+  await page.keyboard.press("Tab");
+  expect(await page.getByRole("link", { name: "slack.example" }).count()).toBe(
+    1,
+  );
+  expect(await page.getByTestId("setting-slack:owner").inputValue()).toBe(
+    "U012AB3CD",
+  );
+  expect(await page.getByTestId("setting-slack:bot").inputValue()).toBe("");
+  await page.getByTestId("setting-slack").click();
+  await gone(page, "setting-slack:owner");
+});
+
 test("a connector is changed where it stands", async () => {
   const page = await openedSection("connectors");
   await page.getByTestId("connector-item-mcp:notion").click();

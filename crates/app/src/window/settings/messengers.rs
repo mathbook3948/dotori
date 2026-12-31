@@ -14,6 +14,7 @@ use gpui::px;
 use super::SettingsView;
 use super::fields::field_ringed;
 use super::fields::switch;
+use crate::settings::messenger::Messenger;
 use crate::window::focus::TabStopExt;
 use crate::window::form;
 use crate::window::input::TextInput;
@@ -23,17 +24,12 @@ use crate::window::theme::Theme;
 use crate::words::Linked;
 use crate::words::words;
 
-struct Messenger<'a> {
-    title: &'static str,
-    key: &'static str,
-    switch: &'static str,
-    about: String,
-    on: fn(&mut SettingsView) -> &mut bool,
-    steps: &'a [Linked],
-    owner_label: &'static str,
-    owner_hint: form::Note,
+struct Card<'a> {
+    messenger: Messenger,
+    on: bool,
+    turn: fn(&mut SettingsView) -> &mut bool,
     owner: &'a Entity<TextInput>,
-    tokens: Vec<(&'static str, &'a Entity<TextInput>)>,
+    tokens: Vec<&'a Entity<TextInput>>,
 }
 
 impl SettingsView {
@@ -43,23 +39,14 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let words = &words().settings;
-        let slack = Messenger {
-            title: "Slack",
-            key: "slack",
-            switch: "slack-switch",
-            about: (words.slack_about)(),
-            on: |view| &mut view.slack_on,
-            steps: words.slack_steps,
-            owner_label: words.slack_owner,
-            owner_hint: form::about(words.slack_owner_hint),
+        let slack = Card {
+            messenger: Messenger::Slack,
+            on: self.slack_on,
+            turn: |view| &mut view.slack_on,
             owner: &self.slack_owner,
-            tokens: vec![
-                (words.app_token, &self.slack_app_token),
-                (words.bot_token, &self.slack_bot_token),
-            ],
+            tokens: vec![&self.slack_app_token, &self.slack_bot_token],
         };
-        self.messenger_card(theme, window, cx, self.slack_on, slack)
+        self.messenger_card(theme, window, cx, slack)
     }
 
     pub(super) fn telegram_card(
@@ -68,21 +55,14 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let words = &words().settings;
-        let hint = linked(theme, "telegram-owner", words.telegram_owner_hint);
-        let telegram = Messenger {
-            title: "Telegram",
-            key: "telegram",
-            switch: "telegram-switch",
-            about: (words.telegram_about)(),
-            on: |view| &mut view.telegram_on,
-            steps: words.telegram_steps,
-            owner_label: words.telegram_owner,
-            owner_hint: form::about(hint),
+        let telegram = Card {
+            messenger: Messenger::Telegram,
+            on: self.telegram_on,
+            turn: |view| &mut view.telegram_on,
             owner: &self.telegram_owner,
-            tokens: vec![(words.bot_token, &self.telegram_token)],
+            tokens: vec![&self.telegram_token],
         };
-        self.messenger_card(theme, window, cx, self.telegram_on, telegram)
+        self.messenger_card(theme, window, cx, telegram)
     }
 
     pub(super) fn discord_card(
@@ -91,20 +71,14 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let words = &words().settings;
-        let discord = Messenger {
-            title: "Discord",
-            key: "discord",
-            switch: "discord-switch",
-            about: (words.discord_about)(),
-            on: |view| &mut view.discord_on,
-            steps: words.discord_steps,
-            owner_label: words.discord_owner,
-            owner_hint: form::about(words.discord_owner_hint),
+        let discord = Card {
+            messenger: Messenger::Discord,
+            on: self.discord_on,
+            turn: |view| &mut view.discord_on,
             owner: &self.discord_owner,
-            tokens: vec![(words.bot_token, &self.discord_token)],
+            tokens: vec![&self.discord_token],
         };
-        self.messenger_card(theme, window, cx, self.discord_on, discord)
+        self.messenger_card(theme, window, cx, discord)
     }
 
     fn messenger_card(
@@ -112,25 +86,30 @@ impl SettingsView {
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
-        on: bool,
-        messenger: Messenger<'_>,
+        shown: Card<'_>,
     ) -> gpui::Div {
-        let Messenger {
-            key,
-            switch: id,
-            on: kept,
+        let Card {
+            messenger,
+            on,
+            turn,
             ..
-        } = messenger;
+        } = shown;
+        let key = messenger.id();
+        let id = match messenger {
+            Messenger::Slack => "slack-switch",
+            Messenger::Telegram => "telegram-switch",
+            Messenger::Discord => "discord-switch",
+        };
         let card = channel_card(
             theme,
-            messenger.title,
-            messenger.about,
+            messenger.title(),
+            messenger.about(),
             self.link_line(theme, key, on),
             switch(theme, id, on, self.flipped(id))
                 .in_tab_order(theme)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.slid(id, 0);
-                    let on = kept(view);
+                    let on = turn(view);
                     *on = !*on;
                     view.note = None;
                     view.save_part(key, true, cx);
@@ -139,18 +118,21 @@ impl SettingsView {
         if !on {
             return card;
         }
+        let hint = linked(theme, &format!("{key}-owner"), messenger.owner_hint());
         let owner = field_ringed(
             theme,
             window,
             cx,
-            messenger.owner_label,
-            [messenger.owner_hint],
-            messenger.owner,
-            self.alarmed(messenger.owner),
+            messenger.owner_label(),
+            [form::about(hint)],
+            shown.owner,
+            self.alarmed(shown.owner),
         );
-        let mut card = card.child(guide(theme, key, messenger.steps)).child(owner);
-        for (label, token) in messenger.tokens {
-            card = card.child(self.secret_field(theme, window, cx, label, token));
+        let mut card = card
+            .child(guide(theme, key, messenger.steps()))
+            .child(owner);
+        for (token, input) in messenger.tokens().into_iter().zip(shown.tokens) {
+            card = card.child(self.secret_field(theme, window, cx, token.label, input));
         }
         card.children(self.missing_line(theme, key))
     }

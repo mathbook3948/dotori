@@ -861,6 +861,7 @@ pub(crate) mod choices;
 mod configs;
 mod drafts;
 mod forms;
+pub(crate) mod messenger;
 pub(crate) mod pages;
 pub(crate) mod served;
 mod store;

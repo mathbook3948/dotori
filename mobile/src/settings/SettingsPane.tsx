@@ -15,7 +15,14 @@ import { words } from "../words";
 import { ABOUT, settingFor } from "./where";
 
 export type Section =
-  "profile" | "desk" | "model" | "usage" | "connectors" | "vault" | "about";
+  | "profile"
+  | "desk"
+  | "model"
+  | "usage"
+  | "messengers"
+  | "connectors"
+  | "vault"
+  | "about";
 
 type Place = {
   readonly id: Section;
@@ -72,6 +79,12 @@ function shelves(assistant: string): readonly Shelf[] {
       id: "connections",
       name: words.shelfConnections,
       places: [
+        {
+          id: "messengers",
+          icon: "chatbubble-outline",
+          label: words.partMessengers,
+          to: settingFor("messengers"),
+        },
         {
           id: "connectors",
           icon: "extension-puzzle-outline",

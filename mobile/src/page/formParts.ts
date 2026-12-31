@@ -44,6 +44,9 @@ const TRACK_ROUND = 11;
 const TRACK_ROOM = 3;
 const TILE = size.swatch + 3 * 2 * spacing.ring;
 const PRESETS = 5;
+const STEP = 18;
+const STEP_TEXT = 11;
+const STEP_TOP = 1.5;
 
 function share(of: `${number}%`) {
   return { flexGrow: 0, flexShrink: 0, flexBasis: of, minWidth: 0 } as const;
@@ -209,6 +212,32 @@ export function formParts(scheme: Scheme) {
       color: palette.text,
       ...typography.body,
       fontWeight: "500",
+    },
+    formPageLink: { color: palette.link, textDecorationLine: "underline" },
+    formHead: { ...middle, gap: spacing.md },
+    formHeadSaid: { flex: 1, minWidth: 0, gap: spacing.xs },
+    formSteps: {
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderRadius: rounded.lg,
+      backgroundColor: palette.canvas,
+    },
+    formStep: { flexDirection: "row", gap: spacing.sm },
+    formStepNumber: {
+      ...round,
+      width: STEP,
+      height: STEP,
+      marginTop: STEP_TOP,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.selection,
+    },
+    formStepNumberText: {
+      color: palette.text,
+      ...typography.caption,
+      fontSize: STEP_TEXT,
+      lineHeight: STEP,
+      fontWeight: 600,
     },
     formSmallLink: {
       color: palette.link,

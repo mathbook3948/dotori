@@ -1,4 +1,5 @@
 import type {
+  Piece,
   SettingsOption,
   SettingsPage,
   SettingsPart,
@@ -47,6 +48,7 @@ const TITLES: Readonly<Record<SettingsPart, Said>> = {
   about: { ko: "정보", en: "About" },
   profile: { ko: "프로필", en: "Profile" },
   desk: { ko: "일반", en: "General" },
+  messengers: { ko: "메신저", en: "Messengers" },
 };
 
 const OPENED: readonly SettingsPart[] = [
@@ -349,6 +351,56 @@ function aboutRows(say: Say, bare: boolean): readonly SettingsRow[] {
   ];
 }
 
+function said(...texts: readonly string[]): readonly Piece[] {
+  return texts.map((each) => ({
+    text: each,
+    url: each.includes(".example") ? `https://${each}` : "",
+  }));
+}
+
+function messengerRows(
+  id: string,
+  name: string,
+  tokens: readonly string[],
+  kept: KeptSettings,
+  say: Say,
+): readonly SettingsRow[] {
+  const on = kept[id] === "on";
+  const about = say(
+    `DM과 ${name}의 채널에서 불러 보세요`,
+    `Message it, or mention it in a ${name} channel.`,
+  );
+  const needs: readonly SettingsRow[] = [
+    row(`${id}:steps`, "", {
+      kind: "steps",
+      steps: [
+        said(`${id}.example`, say("에서 앱을 만들어 주세요", " has the app.")),
+        said(say("토큰을 아래에 붙여 넣어 주세요", "Paste the token below.")),
+      ],
+    }),
+    {
+      ...row(
+        `${id}:owner`,
+        say("내 사용자 ID", "Your user ID"),
+        text(kept[`${id}:owner`] ?? "", NAME_LONGEST, "123456789"),
+      ),
+      hint: said(
+        say("내 메시지에만 답해요", "Only your messages get an answer."),
+      ),
+    },
+    ...tokens.map((token) =>
+      row(`${id}:${token}`, say("토큰", "Token"), {
+        kind: "secret",
+        set: (kept[`${id}:${token}`] ?? "") !== "",
+      }),
+    ),
+  ];
+  return [
+    { ...row(id, name, { kind: "switch", on }), under: about },
+    ...(on ? needs : []),
+  ];
+}
+
 function settingsRows(
   part: SettingsPart,
   kept: KeptSettings,
@@ -369,6 +421,12 @@ function settingsRows(
       return profileRows(kept, say);
     case "desk":
       return deskRows(kept, say);
+    case "messengers":
+      return [
+        ...messengerRows("slack", "Slack", ["app", "bot"], kept, say),
+        ...messengerRows("telegram", "Telegram", ["bot"], kept, say),
+        ...messengerRows("discord", "Discord", ["bot"], kept, say),
+      ];
     case "instructions":
       return [
         row("instructions", inKept(kept, TITLES.instructions), {
