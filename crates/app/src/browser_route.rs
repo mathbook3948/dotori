@@ -174,7 +174,7 @@ impl BrowserRoute {
         let past = picked
             .site
             .filter(|_| shut)
-            .and_then(|site| links.past_login(&site, &picked.pc));
+            .and_then(|site| links.past_login(&tab, &site, &picked.pc));
         let at = match (moved, past) {
             (None, None) => return ran,
             (Some(at), None) | (None, Some(at)) => at,

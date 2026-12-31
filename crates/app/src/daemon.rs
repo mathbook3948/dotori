@@ -839,7 +839,9 @@ pub(crate) async fn serve(
                 linked: linked.clone(),
                 store: store.clone(),
                 shown: browsers.shown(),
-                has_account: Arc::new(move |site| accounts::kept_on(&accounts, site)),
+                has_account: Arc::new(move |site, unasked| {
+                    accounts::kept_on(&accounts, site, unasked)
+                }),
             },
             runs_job,
         );

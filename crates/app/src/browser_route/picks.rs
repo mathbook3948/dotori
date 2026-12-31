@@ -26,6 +26,8 @@ use crate::places;
 const ON_A_PC: &str = "localhost";
 const TAB_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 
+type HasAccount = Arc<dyn Fn(&str, bool) -> bool + Send + Sync>;
+
 /// What the browser calls of a linked PC go by.
 #[derive(Clone)]
 pub(crate) struct BrowserLinks {
@@ -33,8 +35,9 @@ pub(crate) struct BrowserLinks {
     pub(crate) store: PcStore,
     /// The PC whose browser the owner's windows show.
     pub(crate) shown: watch::Receiver<Option<String>>,
-    /// Whether the vault keeps an account for a site, so any PC can log in to it.
-    pub(crate) has_account: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Whether the vault keeps an account for a site, so any PC can log in to it, and with `true`
+    /// whether one of them needs no OK of the owner's.
+    pub(crate) has_account: HasAccount,
 }
 
 #[derive(Clone, Debug)]
@@ -119,7 +122,7 @@ impl Picks {
         let pc = match (&named, &wish.site) {
             (Some(pc), _) => pc.clone(),
             (None, Some(site)) if wish.on_a_pc => links.for_server(tab, site, stood.as_ref())?,
-            (None, Some(site)) => links.for_site(site, stood.as_ref())?,
+            (None, Some(site)) => links.for_site(tab, site, stood.as_ref())?,
             (None, None) => links.for_open_page(tab, stood.as_ref())?,
         };
         let was_there = stood.as_ref().filter(|stood| stood.pc == pc);
@@ -184,7 +187,7 @@ impl BrowserLinks {
         Ok(self.linked.own.clone())
     }
 
-    fn for_site(&self, site: &Site, stood: Option<&Stood>) -> Result<String, String> {
+    fn for_site(&self, tab: &Tab, site: &Site, stood: Option<&Stood>) -> Result<String, String> {
         let known = self.known_on(site)?;
         let stays = stood.filter(|stood| stood.named && self.runs(&stood.pc));
         if let Some(stood) = stays
@@ -197,12 +200,12 @@ impl BrowserLinks {
             return Ok(pc);
         }
         if let Some(off) = self.logged_in(&known, false) {
-            if (self.has_account)(&site.name) {
+            if self.can_log_in(tab, site) {
                 return Ok(self.home());
             }
             return Err(format!(
                 "the owner is logged in to {} in the browser on {}, which is off or asleep \
-                 now, and the vault keeps no account to log in with on another PC; tell the owner \
+                 now, and the vault keeps no account you can log in with on another PC; tell the owner \
                  which PC to turn on, or name another PC in `pc` to open the site there logged out",
                 site.name,
                 self.linked.hub.name_of(&off)
@@ -221,6 +224,10 @@ impl BrowserLinks {
             .or_else(|| last(&known, |known| known.logged_in))
             .or_else(|| last(&known, |known| known.opened))
             .unwrap_or_else(|| self.home()))
+    }
+
+    fn can_log_in(&self, tab: &Tab, site: &Site) -> bool {
+        (self.has_account)(&site.name, *tab != Tab::Main)
     }
 
     fn logged_in(&self, known: &BTreeMap<String, Known>, running: bool) -> Option<String> {
@@ -242,7 +249,7 @@ impl BrowserLinks {
     /// How a call goes on that was asked for a login by `site` in the browser on `pc`: with the
     /// PC that has the site open, or the account the vault keeps, so the owner is not asked to
     /// log in to what they already are.
-    pub(super) fn past_login(&self, site: &Site, pc: &str) -> Option<String> {
+    pub(super) fn past_login(&self, tab: &Tab, site: &Site, pc: &str) -> Option<String> {
         let mut known = self.known_on(site).ok()?;
         known.remove(pc);
         let here = self.linked.hub.name_of(pc);
@@ -254,7 +261,7 @@ impl BrowserLinks {
                 self.open_on(&known)
                     .map(|pc| (pc, "past that, as it last opened"))
             });
-        let kept = (self.has_account)(&site.name);
+        let kept = self.can_log_in(tab, site);
         let with_account = format!(
             "The vault keeps an account for {}: log in on {here} with fill_login",
             site.name

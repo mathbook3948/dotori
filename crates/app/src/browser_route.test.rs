@@ -220,7 +220,9 @@ mod linked {
                 linked: linked.clone(),
                 store: store(),
                 shown: watch::Sender::new(None).subscribe(),
-                has_account: Arc::new(|site| site == "kept.example"),
+                has_account: Arc::new(|site, unasked| {
+                    site == "kept.example" || (site == "asks.example" && !unasked)
+                }),
             },
             Arc::new(move |key: String| {
                 let runs = running_job.as_deref() == Some(key.as_str());
@@ -669,7 +671,9 @@ mod linked {
             linked: a.clone(),
             store: sites.clone(),
             shown: watch::Sender::new(Some(b.own.clone())).subscribe(),
-            has_account: Arc::new(|site| site == "kept.example"),
+            has_account: Arc::new(|site, unasked| {
+                site == "kept.example" || (site == "asks.example" && !unasked)
+            }),
         };
         let picks = Picks::default();
         let run = |name: &str| Tab::Run(name.to_owned());
@@ -734,7 +738,13 @@ mod linked {
         );
 
         sites
-            .keep_sites_of(&b.own, &[visited("kept.example", 2, Some(2))])
+            .keep_sites_of(
+                &b.own,
+                &[
+                    visited("kept.example", 2, Some(2)),
+                    visited("asks.example", 2, Some(2)),
+                ],
+            )
             .expect("kept");
         b.hub.stop_listening();
         b.hub.hang_up_all();
@@ -752,6 +762,13 @@ mod linked {
             pick(&run("5"), open("kept.example")),
             Ok(a.own.clone()),
             "the vault can log in on another PC"
+        );
+        let asks = pick(&run("5"), open("asks.example")).expect_err("nobody to ask in a run");
+        assert!(asks.contains("sites-b"), "{asks}");
+        assert_eq!(
+            pick(&Tab::Main, open("asks.example")),
+            Ok(a.own.clone()),
+            "the main session can ask the owner for the account"
         );
         assert_eq!(pick(&run("5"), open("opened.example")), Ok(a.own.clone()));
         let page = pick(&run("4"), json!({})).expect_err("its page is on a PC that is off");
@@ -862,7 +879,7 @@ mod linked {
             linked: a.clone(),
             store: sites.clone(),
             shown: watch::Sender::new(None).subscribe(),
-            has_account: Arc::new(|_| false),
+            has_account: Arc::new(|_, _| false),
         };
         let on_b = |host: &str, at: i64, seen: Seen| {
             let seen = Visited {

@@ -98,13 +98,16 @@ pub(crate) struct Site {
     pub(crate) trusted: bool,
 }
 
-/// Whether the vault keeps an account for a page of `site`.
-pub(crate) fn kept_on(vault: &Vault, site: &str) -> bool {
+/// Whether the vault keeps an account for a page of `site`, one that logs in without asking the
+/// owner when `unasked`.
+pub(crate) fn kept_on(vault: &Vault, site: &str, unasked: bool) -> bool {
     vault.names().is_ok_and(|names| {
         names
             .iter()
-            .filter_map(|name| origin_of(name))
-            .any(|origin| site_of(origin).as_deref() == Some(site))
+            .filter(|name| {
+                origin_of(name).is_some_and(|origin| site_of(origin).as_deref() == Some(site))
+            })
+            .any(|name| !unasked || read(vault, name).is_some_and(|account| account.trusted))
     })
 }
 
