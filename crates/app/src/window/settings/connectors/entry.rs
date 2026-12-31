@@ -247,8 +247,7 @@ impl SettingsView {
                 window,
                 cx,
                 said.connector_client_secret,
-                (!form.keeps_client_secret(cx))
-                    .then(|| form::about(said.connector_client_secret_optional)),
+                (!form.keeps_client_secret(cx)).then(|| form::about(said.optional)),
                 &form.client_secret,
                 bad,
             ));

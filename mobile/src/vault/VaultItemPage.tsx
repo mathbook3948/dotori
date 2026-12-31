@@ -181,7 +181,7 @@ function SecretForm({
             label={words.loginName}
             value={username}
             onChangeText={setUsername}
-            placeholder={words.connectorOptional}
+            placeholder={words.optional}
             disabled={disabled}
           />
         ) : null}

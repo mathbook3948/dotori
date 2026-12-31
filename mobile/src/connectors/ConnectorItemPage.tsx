@@ -135,9 +135,7 @@ function tokenPlaceholderOf(item: EditProps<"mcp">["item"]): string | null {
   if (item.hasToken) {
     return words.secretKept;
   }
-  return item.tokenPage === null
-    ? words.connectorOptional
-    : words.connectorToken;
+  return item.tokenPage === null ? words.optional : words.connectorToken;
 }
 
 function clientSecretPlaceholderOf(
@@ -146,7 +144,7 @@ function clientSecretPlaceholderOf(
   if (item.clientId === "") {
     return null;
   }
-  return item.hasClientSecret ? words.secretKept : words.connectorOptional;
+  return item.hasClientSecret ? words.secretKept : words.optional;
 }
 
 function McpEdit({ item, options, note, busy, away }: EditProps<"mcp">) {

@@ -79,11 +79,7 @@ impl SettingsView {
             return;
         };
         let hosts = Self::text_field("api.example.com", Some(named.hosts.join(", ")), cx);
-        let id = Self::text_field(
-            words().settings.connector_client_secret_optional,
-            named.id.clone(),
-            cx,
-        );
+        let id = Self::text_field(words().settings.optional, named.id.clone(), cx);
         let value = masked_field(cx);
         let name = named.name.clone();
         self.edit_vault(
