@@ -65,7 +65,7 @@ pub fn program(path: &Path, script: &str) {
         use std::io::Write;
         #[expect(
             clippy::disallowed_methods,
-            reason = "sh is on every PATH and Unix has no console window to keep closed"
+            reason = "dotori_native::command would link that crate into its own tests twice, and sh is on every PATH"
         )]
         let mut shell = std::process::Command::new("sh");
         let mut writer = dotori_starts::spawn(
