@@ -29,10 +29,8 @@ ask() {
   echo "== $label ($button): asked $asked times"; cat out.txt
 }
 ask 1-write-by-build1 "Always Allow" built/p1 write pc vault
-ask 2-build1-reads "Always Allow" built/p1 read pc vault
-ask 3-build2-always "Always Allow" built/p2 read pc vault
-ask 4-build2-second-process "Always Allow" built/p2 read pc vault
-ask 5-build3-allow "Allow" built/p3 read pc vault
-ask 6-build3-second-process "Allow" built/p3 read pc vault
-ask 7-build1-after-always "Always Allow" built/p1 read pc
-security dump-keychain -a probe.keychain | head -150
+ask 2-allow-find "Allow" built/p2 read pc
+ask 3-allow-item "Allow" built/p2 item pc
+ask 4-allow-item-again "Allow" built/p2 item pc
+ask 5-always-item "Always Allow" built/p3 item pc
+ask 6-always-again "Always Allow" built/p3 read pc
