@@ -1115,6 +1115,7 @@ pub(crate) async fn serve(
             Ended::Stopped(_) => {
                 close_windows(&app).await;
                 handoff.quit();
+                pc_tools.end_commands().await;
                 let agent = agent.quit().await;
                 handoff.stop_all();
                 agent
@@ -1139,6 +1140,7 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
+    pc_tools.end_commands().await;
     let reached = linked
         .as_ref()
         .map(|linked| linked.hub.linked())

@@ -268,8 +268,14 @@ pub fn steady_daemon(home: &Path) -> Child {
 /// Starts a daemon whose calls leave a command running after half a second.
 #[cfg(unix)]
 pub fn impatient_daemon(home: &Path) -> Child {
+    daemon_that_waits(home, "500")
+}
+
+/// Starts a daemon whose calls leave a command running after `ms` milliseconds.
+#[cfg(unix)]
+pub fn daemon_that_waits(home: &Path, ms: &str) -> Child {
     let mut daemon = program(home);
-    daemon.env("DOTORI_SHELL_PATIENCE_MS", "500");
+    daemon.env("DOTORI_SHELL_PATIENCE_MS", ms);
     for_tests(daemon, home, "500")
 }
 

@@ -394,7 +394,11 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             if text.contains("<late_tool_result ") && text.contains("exit code: 0") {
                 return to_owner(CAME_LATE);
             }
-            if text.contains("<late_tool_result ") && text.contains("stopped while this command") {
+            if text.contains("<late_tool_result ")
+                && ["stopped while this command", "dotori on that PC quit"]
+                    .iter()
+                    .any(|why| text.contains(why))
+            {
                 return to_owner(STOPPED_UNDER);
             }
             if text.contains("<sub_session ") {

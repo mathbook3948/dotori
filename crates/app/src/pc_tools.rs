@@ -606,6 +606,11 @@ impl PcTools {
         }
     }
 
+    /// Ends the commands this PC left running, as dotori quits here.
+    pub(crate) async fn end_commands(&self) {
+        self.basic.commands.end_with_dotori().await;
+    }
+
     async fn ended_here(&self, id: &str) -> Result<ToolOutput, ToolError> {
         let ended = self.basic.commands.end_of(id).await;
         ended.map(ToolOutput::from).map_err(ToolError::from)

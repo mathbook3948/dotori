@@ -26,6 +26,8 @@ use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
 #[cfg(unix)]
+use support::daemon::daemon_that_waits;
+#[cfg(unix)]
 use support::daemon::impatient_daemon;
 #[cfg(unix)]
 use support::daemon::steady_daemon;
@@ -1335,6 +1337,10 @@ fn lets_main_go(home: &Path) {
 impl CutOff {
     /// The command runs, and the first PC still has the main session.
     async fn soon(name: &str) -> Self {
+        Self::soon_on(name, daemon).await
+    }
+
+    async fn soon_on(name: &str, starts: fn(&Path) -> tokio::process::Child) -> Self {
         let first = home(&format!("{name}-first"));
         let ran = first.with_extension("ran");
         let ends = first.with_extension("ends");
@@ -1358,14 +1364,14 @@ impl CutOff {
         add_part(&first, "pc", &serde_json::json!({ "name": "first-pc" }));
         chosen_now(&first);
         let first = Running {
-            daemon: daemon(&first),
+            daemon: starts(&first),
             home: first,
         };
         let mut window = Window::open(&first.home).await;
         window.greeted().await;
         let later = home(&format!("{name}-later"));
         let later = Running {
-            daemon: daemon(&later),
+            daemon: starts(&later),
             home: later,
         };
         takes_settings_from(&first.home, &later.home).await;
@@ -1605,6 +1611,51 @@ async fn a_long_command_whose_pc_restarted_after_the_main_session_left_it_is_tol
     pcs.there.reply(model::STOPPED_UNDER).await;
     assert_eq!(times(&pcs.ran), 1);
     std::fs::write(&pcs.ends, "").expect("written");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_quits_stops_a_long_command_once_the_call_has_waited_and_tells_the_next_pc() {
+    let mut cut = CutOff::soon_on("goes-on-quits", |home| daemon_that_waits(home, "6000")).await;
+
+    signal(&cut.first, "-TERM");
+    cut.there.reply(model::UNKNOWN).await;
+    cut.there.say("안녕").await;
+    cut.there.reply(model::OTHER).await;
+    time::timeout(Duration::from_secs(20), cut.first.daemon.wait())
+        .await
+        .expect("quits once the call has waited")
+        .expect("quit");
+
+    cut.there.reply(model::STOPPED_UNDER).await;
+    assert_eq!(told_it_quit(&cut.later.home), 1);
+    assert_eq!(times(&cut.ran), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pc_that_quits_stops_what_it_left_running_and_the_next_pc_hears_so_while_it_is_off() {
+    let mut pcs = GoesOn::on_two_pcs("goes-on-off").await;
+
+    signal(&pcs.first, "-TERM");
+    time::timeout(Duration::from_secs(20), pcs.first.daemon.wait())
+        .await
+        .expect("quits without waiting for the command")
+        .expect("quit");
+
+    pcs.there.reply(model::STOPPED_UNDER).await;
+    assert_eq!(told_it_quit(&pcs.later.home), 1);
+    std::fs::write(&pcs.ends, "").expect("written");
+    time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(times(&pcs.ran), 1, "the command went on without dotori");
+}
+
+#[cfg(unix)]
+fn told_it_quit(home: &Path) -> usize {
+    recorded(home)
+        .iter()
+        .filter(|line| line.contains("dotori on that PC quit"))
+        .count()
 }
 
 #[cfg(unix)]

@@ -363,7 +363,10 @@ impl Shell {
     fn take_last(&self, state: &mut AgentState, event: Event) {
         if !matches!(
             event,
-            Event::Received { .. } | Event::DeliveryDone { .. } | Event::ToolDone { .. }
+            Event::Received { .. }
+                | Event::DeliveryDone { .. }
+                | Event::ToolDone { .. }
+                | Event::ReturnedLate { record: true, .. }
         ) {
             return;
         }
