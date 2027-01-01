@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::*;
 use crate::tool::basic::BasicTools;
+use crate::tool::basic::Commands;
 use crate::tool::basic::RUN_SHELL;
 use crate::tool::basic::WithBasic;
 use crate::tool::document::fake::no_parser;
@@ -64,6 +65,8 @@ impl Probe {
                 documents: no_parser(),
                 folder: work.clone(),
                 limit: Duration::from_secs(20),
+                patience: Duration::from_secs(30),
+                commands: Commands::default(),
                 hidden_env: Vec::new(),
                 sandbox: Some(Arc::new(Sandbox::new(&private))),
                 vault: None,

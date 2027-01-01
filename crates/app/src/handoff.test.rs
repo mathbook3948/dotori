@@ -1214,6 +1214,7 @@ mod linked {
             channels: Vec::new(),
             model: Arc::new(Reads(read_tx)),
             toolbox: Arc::new(Nothing),
+            ends: crate::pc_tools::tests::alone("ends"),
             sub_sessions: Arc::clone(&pc.runner) as _,
             records,
         };

@@ -506,10 +506,14 @@ impl Hub {
 
     /// What the owner calls the PC whose records name it `device`, if they approved it.
     pub fn name_of_device(&self, device: &str) -> Option<String> {
+        self.key_of_device(device).map(|key| self.name_of(&key))
+    }
+
+    /// The key of the approved PC that calls its device `device`.
+    pub fn key_of_device(&self, device: &str) -> Option<String> {
         self.approved()
-            .iter()
+            .into_iter()
             .find(|key| self.device_of(key) == device)
-            .map(|key| self.name_of(key))
     }
 
     /// This PC's key, as the others know it.

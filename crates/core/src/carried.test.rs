@@ -521,6 +521,7 @@ fn picture(n: usize) -> Entry {
             }],
             waits_for_owner: false,
             next: None,
+            running: None,
         }),
     }
 }

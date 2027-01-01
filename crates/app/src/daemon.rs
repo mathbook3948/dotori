@@ -20,6 +20,7 @@ use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::record::sqlite::SqliteStore;
 use dotori_connectors::sandbox::Sandbox;
 use dotori_connectors::tool::basic::BasicTools;
+use dotori_connectors::tool::basic::Commands;
 use dotori_core::channel::Channel;
 use dotori_core::channel::Inbox;
 use dotori_core::conversation::Entry;
@@ -171,6 +172,7 @@ use sub_sessions::chosen_sub_sessions;
 const QUEUE: NonZeroUsize = NonZeroUsize::new(256).expect("non-zero");
 const SEEN: NonZeroUsize = NonZeroUsize::new(4096).expect("non-zero");
 const SHELL_LIMIT: Duration = Duration::from_secs(110);
+const SHELL_PATIENCE: Duration = Duration::from_secs(30);
 const TOOL_TIMEOUT: Duration = SHELL_LIMIT
     .saturating_add(JUDGE_FOR)
     .saturating_add(Duration::from_secs(10));
@@ -184,12 +186,20 @@ const WAIT_FOR_SETUP: Duration = Duration::from_secs(2);
 const JOB_SEEN_FOR: Duration = Duration::from_secs(30);
 
 fn gather_for() -> Duration {
-    std::env::var("DOTORI_GATHER_MS")
+    set_for_tests("DOTORI_GATHER_MS").unwrap_or(GATHER_FOR)
+}
+
+fn shell_patience() -> Duration {
+    set_for_tests("DOTORI_SHELL_PATIENCE_MS").unwrap_or(SHELL_PATIENCE)
+}
+
+fn set_for_tests(name: &str) -> Option<Duration> {
+    std::env::var(name)
         .ok()
         .filter(|_| cfg!(debug_assertions))
-        .and_then(|gather| gather.parse().ok())
-        .filter(|gather| *gather <= 60_000)
-        .map_or(GATHER_FOR, Duration::from_millis)
+        .and_then(|millis| millis.parse().ok())
+        .filter(|millis| *millis <= 60_000)
+        .map(Duration::from_millis)
 }
 
 /// Runs the agent without a tray, for the end-to-end test, until Ctrl-C or a terminate signal.
@@ -773,6 +783,10 @@ pub(crate) async fn serve(
                     .is_some_and(|linked| linked.hub.linked().iter().any(|(key, _)| key == pc))
             })
         },
+        key_of: {
+            let linked = linked.clone();
+            Box::new(move |device| linked.as_ref()?.hub.key_of_device(device))
+        },
         pc_named: {
             let linked = linked.clone();
             Box::new(move |pc| places::known(linked.as_ref()?, pc))
@@ -1043,6 +1057,7 @@ pub(crate) async fn serve(
         topics: Arc::clone(&topics),
         sub_sessions: Arc::clone(&sub_sessions),
         handoff: Arc::clone(&handoff),
+        pc_tools: Arc::clone(&pc_tools),
         linked: linked.clone(),
     };
     let config = AgentConfig {
@@ -1410,6 +1425,8 @@ fn basic(home: &Home, secrets: &[String], vault: &Arc<Vault>) -> BasicTools {
         documents: document::documents(home),
         folder: home.work(),
         limit: SHELL_LIMIT,
+        patience: shell_patience(),
+        commands: Commands::default(),
         hidden_env: secrets.to_vec(),
         sandbox: Some(Arc::new(
             Sandbox::new(&home.private())

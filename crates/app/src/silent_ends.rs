@@ -33,7 +33,14 @@ struct Request<'a> {
 struct Pending<'a> {
     cards: usize,
     jobs: usize,
+    commands: Vec<&'a str>,
     owner_calls: Vec<&'a str>,
+}
+
+impl Pending<'_> {
+    fn nothing(&self) -> bool {
+        self.cards == 0 && self.jobs == 0 && self.commands.is_empty()
+    }
 }
 
 /// Which entry of `entries`, a channel's conversation, ended a request of the default
@@ -64,6 +71,10 @@ pub(crate) fn ends<'a>(entries: &[&'a Entry]) -> Vec<(usize, &'a Address)> {
                 _ => {}
             },
             Entry::ToolReturned { call, result } => {
+                pending.commands.retain(|left| *left != call.as_str());
+                if result.as_ref().is_ok_and(|output| output.running.is_some()) {
+                    pending.commands.push(call.as_str());
+                }
                 let asked = pending.owner_calls.contains(&call.as_str());
                 if result.as_ref().is_ok_and(|output| asked || waited(output)) {
                     pending.cards += 1;
@@ -89,7 +100,7 @@ pub(crate) fn ends<'a>(entries: &[&'a Entry]) -> Vec<(usize, &'a Address)> {
                         }
                     }
                 }
-                let over = !calls && pending.cards == 0 && pending.jobs == 0;
+                let over = !calls && pending.nothing();
                 if over && !goes_on(&entries[n + 1..]) {
                     ends.extend(
                         requests

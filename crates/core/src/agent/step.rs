@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use crate::agent::cut::HELD_AT_STOP;
 use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::left_running;
 use crate::agent::cut::still_unknown;
 use crate::agent::cut::stops_dotori;
 use crate::agent::effect::Effect;
@@ -118,8 +119,16 @@ pub(crate) fn step(state: &mut AgentState, event: Event) -> Vec<Effect> {
             topic,
             call,
             result,
+            record,
             ack,
-        } => on_returned_late(state, &topic, call, result, ack),
+        } => {
+            let taken = on_returned_late(state, &topic, call, result, record);
+            let acknowledged = ack.map(|ack| Effect::Acknowledge(ack, taken.is_some()));
+            acknowledged
+                .into_iter()
+                .chain(taken.into_iter().flatten())
+                .collect()
+        }
         Event::TakenOver { left, ack } => on_taken_over(state, left, ack),
         Event::OpenJobs { ask } => {
             let conversations = state.topics.values().map(|ts| ts.conversation.as_slice());
@@ -429,7 +438,11 @@ fn on_retry(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
 }
 
 fn on_resumed(state: &mut AgentState, owed: Vec<Option<String>>) -> Vec<Effect> {
-    let mut effects = Vec::new();
+    let topics: Vec<Option<String>> = state.topics.keys().cloned().collect();
+    let mut effects: Vec<Effect> = topics
+        .iter()
+        .flat_map(|topic| await_ends(state, topic))
+        .collect();
     for topic in owed {
         let ts = state.topic_mut(&topic);
         if !matches!(ts.phase, Phase::Idle) {
@@ -610,10 +623,11 @@ fn on_tool_done(
         ts.conversation.push(Entry::ToolReturned { call, result });
         done
     };
+    let mut effects = await_ends(state, &topic);
     if !done {
-        return Vec::new();
+        return effects;
     }
-    let mut effects = match &mut state.topic_mut(&topic).phase {
+    effects.extend(match &mut state.topic_mut(&topic).phase {
         Phase::UsingTools {
             held, went, asked, ..
         } => {
@@ -626,7 +640,7 @@ fn on_tool_done(
             settle(state, &topic, held, went)
         }
         _ => Vec::new(),
-    };
+    });
     match state.topic(&topic).map(|ts| &ts.phase) {
         Some(Phase::UsingTools {
             call_again: true, ..
@@ -648,20 +662,39 @@ fn on_returned_late(
     topic: &Option<String>,
     call: ToolCallId,
     result: Result<ToolOutput, ToolError>,
-    ack: u64,
-) -> Vec<Effect> {
+    record: bool,
+) -> Option<Vec<Effect>> {
     if !state
         .topic(topic)
         .is_some_and(|ts| still_unknown(&ts.conversation, &call))
     {
-        return vec![Effect::Acknowledge(ack, false)];
+        return None;
     }
     let ts = state.topic_mut(topic);
+    ts.awaited.remove(&call);
     ts.conversation.push(Entry::ToolReturned { call, result });
-    ts.flushed = ts.conversation.len();
-    let mut effects = vec![Effect::Acknowledge(ack, true)];
+    if !record {
+        ts.flushed = ts.conversation.len();
+    }
+    let mut effects = await_ends(state, topic);
     effects.extend(absorb(state, topic, Arrival::Joins));
-    effects
+    Some(effects)
+}
+
+fn await_ends(state: &mut AgentState, topic: &Option<String>) -> Vec<Effect> {
+    if state.stopping {
+        return Vec::new();
+    }
+    let ts = state.topic_mut(topic);
+    left_running(&ts.conversation)
+        .into_iter()
+        .filter(|(call, _)| ts.awaited.insert(call.clone()))
+        .map(|(call, running)| Effect::AwaitEnd {
+            topic: topic.clone(),
+            call,
+            running,
+        })
+        .collect()
 }
 
 const FAILED: &str = "held back until the calls beside it were done, and one failed, so it may \

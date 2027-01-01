@@ -73,6 +73,9 @@ pub const STOPPED: &str = "그 명령은 실행하지 않았어요.";
 pub const UNKNOWN: &str = "실행하다가 멈췄어요. 끝났는지 확인해 볼게요.";
 /// The reply once the PC that ran a cut-off command says how it went.
 pub const CAME_LATE: &str = "확인했어요. 끝까지 실행됐어요.";
+/// The reply while a command goes on past its call, and the one once dotori stopped under it.
+pub const GOES_ON: &str = "실행하고 있어요. 끝나면 알려 드릴게요.";
+pub const STOPPED_UNDER: &str = "dotori가 꺼지면서 명령도 멈췄어요.";
 /// The reply after the owner declined the command.
 pub const SKIPPED: &str = "알겠어요, 실행하지 않을게요.";
 /// The reply to anything else.
@@ -262,6 +265,8 @@ fn embeddings(asked: &Value) -> Value {
     json!({ "data": data })
 }
 
+const STILL_RUNS: &str = "goes on by itself";
+
 /// What a summary asked at the end of the main conversation says before the message it stops at.
 const SUMMARY_STOPS_BEFORE: &str = "The summary stops before this message:";
 
@@ -376,6 +381,7 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 Some("read_document") => to_owner(&format!("{READ}{result}")),
                 Some("list_jobs") => to_owner(&format!("{HOW_FAR}{result}")),
                 Some("run_shell") if result.contains("exit code: 0") => to_owner(RAN),
+                Some("run_shell") if result.contains(STILL_RUNS) => to_owner(GOES_ON),
                 Some("run_shell") if result.contains(BLOCKED) => to_owner(STOPPED),
                 Some("run_shell") if result.contains("not known whether it was done") => {
                     to_owner(UNKNOWN)
@@ -387,6 +393,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
             let text = text_of(last);
             if text.contains("<late_tool_result ") && text.contains("exit code: 0") {
                 return to_owner(CAME_LATE);
+            }
+            if text.contains("<late_tool_result ") && text.contains("stopped while this command") {
+                return to_owner(STOPPED_UNDER);
             }
             if text.contains("<sub_session ") {
                 let files: Vec<&str> = text
@@ -417,6 +426,9 @@ pub fn answer(asked: &Value, script: &Script) -> Value {
                 }
                 if text.contains("declined") {
                     return to_owner(SKIPPED);
+                }
+                if text.contains(STILL_RUNS) {
+                    return to_owner(GOES_ON);
                 }
                 if text.contains("not known whether it was done") {
                     return to_owner(UNKNOWN);

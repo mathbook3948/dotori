@@ -9,6 +9,9 @@ use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::hub::join;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::peer::now;
+use dotori_connectors::tool::basic::Commands;
+#[cfg(unix)]
+use dotori_connectors::tool::basic::READ_COMMAND;
 use dotori_connectors::tool::basic::READ_FILE;
 use dotori_connectors::tool::basic::RUN_SHELL;
 use dotori_connectors::tool::basic::WRITE_FILE;
@@ -113,6 +116,8 @@ pub(crate) fn tools_of(name: &str) -> (PcTools, PathBuf) {
         documents: no_parser(),
         folder: folder.clone(),
         limit: Duration::from_secs(20),
+        patience: Duration::from_secs(30),
+        commands: Commands::default(),
         hidden_env: Vec::new(),
         reach: Reach::here(None),
         sandbox: None,
@@ -133,8 +138,15 @@ fn config(name: &str, listen: bool) -> HubConfig {
     }
 }
 
-async fn start(config: HubConfig, wanted: &[&str], silent: Duration, deaf: bool) -> Pc {
+async fn start(
+    config: HubConfig,
+    wanted: &[&str],
+    silent: Duration,
+    deaf: bool,
+    set: fn(&mut PcTools),
+) -> Pc {
     let (mut tools, folder) = tools_of(&config.name);
+    set(&mut tools);
     tools.silent = silent;
     let tools = Arc::new(tools);
     let (hub, mut heard) = Hub::start(config).await.expect("started");
@@ -187,10 +199,20 @@ async fn linked(
     silent: Duration,
     office_is_deaf: bool,
 ) -> (Pc, Pc) {
+    linked_with(prefix, home_wants, silent, office_is_deaf, |_| {}).await
+}
+
+async fn linked_with(
+    prefix: &str,
+    home_wants: &[&str],
+    silent: Duration,
+    office_is_deaf: bool,
+    set: fn(&mut PcTools),
+) -> (Pc, Pc) {
     let office_config = config(&format!("{prefix}-office"), true);
     let home_config = config(&format!("{prefix}-home"), false);
     approve_off(home_config.keep.as_ref(), "Attic", "ab");
-    let office = start(office_config.clone(), &[], silent, office_is_deaf).await;
+    let office = start(office_config.clone(), &[], silent, office_is_deaf, set).await;
     let code = Code {
         public_key: office_config.identity.public,
         secret: office_config.keep.open_invite(now() + 600).expect("invite"),
@@ -217,7 +239,7 @@ async fn linked(
     )
     .await
     .expect("joined");
-    let home = start(home_config, home_wants, silent, false).await;
+    let home = start(home_config, home_wants, silent, false, set).await;
     time::timeout(Duration::from_secs(30), async {
         while !places::is_reached(&home.linked, &office.linked.own) {
             time::sleep(Duration::from_millis(20)).await;
@@ -231,6 +253,11 @@ async fn linked(
 pub(crate) async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, Pc) {
     let silent = if office_is_deaf { SOON } else { SILENT };
     let (office, home) = linked(prefix, &["main"], silent, office_is_deaf).await;
+    until_main_is(&office, &home).await;
+    (office, home)
+}
+
+async fn until_main_is(office: &Pc, home: &Pc) {
     let mut holder = office.linked.keeper.watch("main").expect("watched");
     let key = home.linked.own.clone();
     time::timeout(
@@ -240,7 +267,6 @@ pub(crate) async fn office_and_home(prefix: &str, office_is_deaf: bool) -> (Pc, 
     .await
     .expect("the office PC learns which PC runs the main session in time")
     .expect("watched");
-    (office, home)
 }
 
 pub(crate) fn call(name: &str, input: Value) -> ToolCall {
@@ -426,6 +452,7 @@ async fn a_pc_the_main_session_left_still_hears_how_its_call_ended() {
     let ran = Answer::Ran {
         text: String::from("exit code: 0"),
         next: None,
+        running: None,
     };
     locked(&home.tools.jobs).put((left.linked.own.clone(), 7), Job::Done(answer_of(7, &ran)));
     let (answer, answered) = oneshot::channel();
@@ -479,7 +506,7 @@ async fn a_call_made_before_the_other_pc_knows_the_main_session_moved_is_done_on
 async fn a_name_two_pcs_share_means_neither() {
     let config = config("shared", false);
     approve_off(config.keep.as_ref(), "Shared", "cd");
-    let pc = start(config, &["main"], SOON, false).await;
+    let pc = start(config, &["main"], SOON, false, |_| {}).await;
 
     let error = pc
         .main()
@@ -1031,4 +1058,110 @@ async fn the_judge_reads_which_provider_runs_a_job_and_on_which_pc() {
     assert_eq!(judge.review(&None, &made_up, None).await, None);
     assert_eq!(model.told_pcs()[1].get("name"), None);
     assert!(model.told_pcs()[1]["system"].is_string());
+}
+
+#[cfg(unix)]
+fn until_there(ends: &str) -> String {
+    format!("echo begun; until [ -e {ends} ]; do sleep 0.05; done; echo done")
+}
+
+#[cfg(unix)]
+fn impatient(pc: &mut PcTools) {
+    pc.basic.patience = Duration::from_millis(300);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_long_command_on_another_pc_goes_on_and_any_pc_of_the_owner_hears_how_it_ended() {
+    let (office, home) = linked_with("long", &["main"], SILENT, false, impatient).await;
+    until_main_is(&office, &home).await;
+    let on_office = json!({ "pc": "long-office", "command": until_there("ends") });
+
+    let output = home.main().run(call(RUN_SHELL, on_office)).await;
+
+    let output = output.expect("goes on");
+    let running = output.running.expect("goes on");
+    assert_eq!(running.pc.as_ref(), Some(&office.linked.own));
+    let listed = home
+        .main()
+        .run(call(READ_COMMAND, json!({ "pc": "long-office" })))
+        .await
+        .expect("listed");
+    assert!(listed.text.contains(&running.id), "{}", listed.text);
+    std::fs::write(office.folder.join("ends"), "").expect("written");
+    for pc in [&home, &office] {
+        let end = pc.tools.end_of(running.clone()).await.expect("ended");
+        assert!(end.text.contains("exit code: 0"), "{}", end.text);
+        assert!(end.text.contains("done"), "{}", end.text);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_end_of_a_command_on_this_pc_is_told_to_a_pc_that_does_not_run_the_main_session() {
+    let (office, home) = linked_with("left-long", &["main"], SILENT, false, impatient).await;
+    until_main_is(&office, &home).await;
+    let here = json!({ "pc": "left-long-home", "command": until_there("ends") });
+    let output = home.main().run(call(RUN_SHELL, here)).await;
+    let running = output.expect("goes on").running.expect("goes on");
+
+    std::fs::write(home.folder.join("ends"), "").expect("written");
+    let end = office.tools.end_of(running).await.expect("ended");
+
+    assert!(end.text.contains("exit code: 0"), "{}", end.text);
+}
+
+#[tokio::test]
+async fn a_command_the_other_pc_does_not_know_or_whose_pc_was_taken_away_has_ended() {
+    let (office, home) = office_and_home("unknown", false).await;
+    let running = Running {
+        id: String::from("gone"),
+        pc: Some(office.linked.own.clone()),
+    };
+
+    let end = home.tools.end_of(running.clone()).await;
+    assert!(end.expect_err("unknown").next.is_some());
+
+    let taken = Running {
+        pc: Some(String::from("no such key")),
+        ..running
+    };
+    let end = home.tools.end_of(taken).await.expect_err("taken away");
+    assert!(end.detail.contains("took away"), "{end}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_pc_that_cannot_ask_for_the_end_gets_the_command_stopped_at_the_limit() {
+    let (office, home) = linked_with("older", &["main"], SILENT, false, |pc| {
+        impatient(pc);
+        pc.basic.limit = Duration::from_secs(1);
+    })
+    .await;
+    until_main_is(&office, &home).await;
+    let (answer, answered) = oneshot::channel();
+    locked(&home.tools.waiting).insert(
+        7,
+        Waiting {
+            pc: office.linked.own.clone(),
+            answer: Some(answer),
+            taken: true,
+            heard: Instant::now(),
+        },
+    );
+    let input = json!({ "command": until_there("never") }).to_string();
+
+    home.linked.hub.send(
+        &office.linked.own,
+        json!({ "kind": ASK, "id": 7, "what": What::Run, "tool": RUN_SHELL, "input": input }),
+    );
+
+    let answer = time::timeout(Duration::from_secs(20), answered)
+        .await
+        .expect("answered in time")
+        .expect("answered");
+    assert!(
+        matches!(&answer, Answer::Failed { .. }),
+        "stopped: {answer:?}"
+    );
 }

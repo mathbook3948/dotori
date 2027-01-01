@@ -26,6 +26,8 @@ use support::daemon::WAIT;
 use support::daemon::Window;
 use support::daemon::daemon;
 #[cfg(unix)]
+use support::daemon::impatient_daemon;
+#[cfg(unix)]
 use support::daemon::steady_daemon;
 use support::home::add_part;
 use support::home::chosen_now;
@@ -1434,6 +1436,195 @@ async fn a_pc_that_takes_the_main_session_back_tells_how_the_command_it_cut_off_
 
     cut.window.reply(model::CAME_LATE).await;
     assert_eq!(times(&cut.ran), 1);
+}
+
+/// Two PCs that leave a long command running, with one that goes on until `ends` is there on the
+/// first, which runs the main session.
+#[cfg(unix)]
+struct GoesOn {
+    first: Running,
+    later: Running,
+    there: Window,
+    ran: PathBuf,
+    ends: PathBuf,
+}
+
+#[cfg(unix)]
+impl GoesOn {
+    async fn on_two_pcs(name: &str) -> Self {
+        let first = home(&format!("{name}-first"));
+        let (ran, ends, script) = until_told(&first);
+        let model = model::start(Script {
+            pc: Some(String::from("first-pc")),
+            ..script
+        })
+        .await;
+        settings(&first, model);
+        add_part(&first, "peers", &serde_json::json!({}));
+        add_part(&first, "pc", &serde_json::json!({ "name": "first-pc" }));
+        chosen_now(&first);
+        let first = Running {
+            daemon: impatient_daemon(&first),
+            home: first,
+        };
+        let mut window = Window::open(&first.home).await;
+        window.greeted().await;
+        let later = home(&format!("{name}-later"));
+        let later = Running {
+            daemon: impatient_daemon(&later),
+            home: later,
+        };
+        takes_settings_from(&first.home, &later.home).await;
+        until("the PCs settle on the first", || {
+            holds_main(&first.home) && !holds_main(&later.home)
+        })
+        .await;
+        let mut there = Window::open(&later.home).await;
+        ready(&mut there).await;
+        window.say("확인 명령 실행해 줘").await;
+        window.reply(model::GOES_ON).await;
+        there.reply(model::GOES_ON).await;
+        Self {
+            first,
+            later,
+            there,
+            ran,
+            ends,
+        }
+    }
+
+    async fn main_moves(&self) {
+        lets_main_go(&self.first.home);
+        until("the main session moves", || holds_main(&self.later.home)).await;
+    }
+}
+
+/// A command that writes a line to the first file beside `home` when it starts and when it ends,
+/// which it does once the second file is there, and the script of a model that runs it.
+#[cfg(unix)]
+fn until_told(home: &Path) -> (PathBuf, PathBuf, Script) {
+    let (ran, ends) = (home.with_extension("ran"), home.with_extension("ends"));
+    for left in [&ran, &ends] {
+        let _ = std::fs::remove_file(left);
+    }
+    let script = Script {
+        command: format!(
+            "echo ran >> '{0}'; until [ -e '{1}' ]; do sleep 0.1; done; echo ended >> '{0}'",
+            ran.display(),
+            ends.display()
+        ),
+        purpose: String::from("확인 문구를 써요"),
+        think: Duration::from_millis(50),
+        ..Script::default()
+    };
+    (ran, ends, script)
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_command_goes_on_while_the_owner_is_answered_and_its_end_is_told() {
+    let home = home("goes-on");
+    let (ran, ends, script) = until_told(&home);
+    let model = model::start(script).await;
+    settings(&home, model);
+    let _running = Running {
+        daemon: impatient_daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    window.reply(model::GOES_ON).await;
+    window.say("잠깐 딴 얘기 하자").await;
+    window.reply(model::OTHER).await;
+
+    std::fs::write(&ends, "").expect("written");
+
+    window.reply(model::CAME_LATE).await;
+    assert_eq!(times(&ran), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_command_ends_with_dotori_and_the_next_start_tells_so() {
+    let home = home("goes-on-quit");
+    let (ran, ends, script) = until_told(&home);
+    let model = model::start(script).await;
+    settings(&home, model);
+    let mut running = Running {
+        daemon: impatient_daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    window.reply(model::GOES_ON).await;
+
+    signal(&running, "-TERM");
+    time::timeout(Duration::from_secs(20), running.daemon.wait())
+        .await
+        .expect("quits without waiting for the command")
+        .expect("quit");
+    running.daemon = impatient_daemon(&home);
+
+    Window::open(&home).await.reply(model::STOPPED_UNDER).await;
+    std::fs::write(&ends, "").expect("written");
+    time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(times(&ran), 1, "the command went on without dotori");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_command_goes_on_when_the_main_session_moves_and_its_end_is_told_there() {
+    let mut pcs = GoesOn::on_two_pcs("goes-on-move").await;
+    pcs.main_moves().await;
+
+    std::fs::write(&pcs.ends, "").expect("written");
+
+    pcs.there.reply(model::CAME_LATE).await;
+    assert!(holds_main(&pcs.later.home));
+    assert_eq!(times(&pcs.ran), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_command_whose_pc_restarted_after_the_main_session_left_it_is_told_as_ended() {
+    let mut pcs = GoesOn::on_two_pcs("goes-on-gone").await;
+    pcs.main_moves().await;
+
+    pcs.first.daemon.kill().await.expect("killed");
+    pcs.first.daemon = impatient_daemon(&pcs.first.home);
+
+    pcs.there.reply(model::STOPPED_UNDER).await;
+    assert_eq!(times(&pcs.ran), 1);
+    std::fs::write(&pcs.ends, "").expect("written");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_command_the_owner_allowed_on_a_card_is_told_once_it_ended() {
+    let home = home("goes-on-card");
+    let (ran, ends, script) = until_told(&home);
+    let command = script.command.clone();
+    let model = model::start(script).await;
+    settings(&home, model);
+    add_part(&home, "commands_ask", &serde_json::json!(true));
+    let _running = Running {
+        daemon: impatient_daemon(&home),
+        home: home.clone(),
+    };
+    let mut window = Window::open(&home).await;
+    window.greeted().await;
+    window.say("확인 명령 실행해 줘").await;
+    let card = window.asked_to_run(&command).await;
+    window.decide(card, true).await;
+    until("the command starts", || times(&ran) == 1).await;
+    time::sleep(Duration::from_secs(1)).await;
+
+    std::fs::write(&ends, "").expect("written");
+
+    window.reply(model::RAN).await;
+    assert_eq!(times(&ran), 2);
 }
 
 #[cfg(unix)]

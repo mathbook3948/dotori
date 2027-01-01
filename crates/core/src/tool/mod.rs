@@ -228,6 +228,24 @@ pub struct ToolOutput {
     /// How the model goes on from here, in dotori's own words. `text` may come from anywhere, so
     /// nothing in it is ever read as this.
     pub next: Option<String>,
+    /// What the call started and left running, whose end comes later as another result of the
+    /// same call. The record keeps it, so whichever PC runs the main session then asks for it.
+    pub running: Option<Running>,
+}
+
+/// Work a call left running on one of the owner's PCs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Running {
+    pub id: String,
+    /// The key of the PC it runs on, or `None` on a PC that has none yet.
+    pub pc: Option<String>,
+}
+
+/// Knows how the work that calls left running ends.
+pub trait Ends: Send + Sync + 'static {
+    /// Waits until `running` ended, however long that takes and also while its PC is away, and
+    /// gives what came of it. Work that ended with the dotori it ran in is an error.
+    fn end_of(&self, running: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
 }
 
 impl From<String> for ToolOutput {
@@ -237,6 +255,7 @@ impl From<String> for ToolOutput {
             attachments: Vec::new(),
             waits_for_owner: false,
             next: None,
+            running: None,
         }
     }
 }

@@ -9,6 +9,7 @@ use crate::conversation::Entry;
 use crate::conversation::ThreadRef;
 
 use super::absorb;
+use super::await_ends;
 
 /// Goes on with a turn another PC left. When the conversation, loaded from the record, has none
 /// of it, the turn joins whole, so no call it made is made again. When it has some of it, the
@@ -91,6 +92,7 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
     } else {
         Arrival::Joins
     };
+    effects.extend(await_ends(state, &topic));
     effects.extend(absorb(state, &topic, arrival));
     effects
 }

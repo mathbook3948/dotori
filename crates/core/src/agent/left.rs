@@ -71,7 +71,9 @@ pub(crate) fn turn_start(conversation: &[Entry]) -> usize {
                             .position(|entry| {
                                 matches!(
                                     entry,
-                                    Entry::Heard { .. } | Entry::SubSessionReturned { .. }
+                                    Entry::Heard { .. }
+                                        | Entry::SubSessionReturned { .. }
+                                        | Entry::ToolReturned { .. }
                                 )
                             });
                     return unread.map_or(index + 1, |unread| (*answered).min(index) + unread);

@@ -13,6 +13,7 @@ use dotori_connectors::peer::hub::Keep;
 use dotori_connectors::peer::hub::KeptInMemory;
 use dotori_connectors::peer::lease::Keeper;
 use dotori_connectors::tool::basic::BasicTools;
+use dotori_connectors::tool::basic::Commands;
 use dotori_core::BoxFuture;
 use dotori_core::conversation::Entry;
 use dotori_core::conversation::ThreadRef;
@@ -136,6 +137,8 @@ fn pc_tools(folder: &Path) -> PcTools {
         documents: no_parser(),
         folder: folder.to_path_buf(),
         limit: Duration::from_secs(20),
+        patience: Duration::from_secs(30),
+        commands: Commands::default(),
         hidden_env: Vec::new(),
         reach: Reach::here(None),
         sandbox: None,

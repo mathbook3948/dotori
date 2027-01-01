@@ -25,6 +25,7 @@ use crate::runtime::Wiring;
 use crate::sub_session::CUT_OFF;
 use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
+use crate::tool::Running;
 use crate::tool::ToolCall;
 use crate::tool::ToolSpec;
 use crate::tool::Toolbox;
@@ -1575,7 +1576,8 @@ fn what_the_pc_that_ran_a_cut_off_call_says_later_reaches_the_model_once() {
         topic: None,
         call: ToolCallId::new("t1"),
         result: Ok(ToolOutput::from("sent")),
-        ack: 1,
+        record: false,
+        ack: Some(1),
     };
 
     next.feed(late());
@@ -1597,6 +1599,148 @@ fn what_the_pc_that_ran_a_cut_off_call_says_later_reaches_the_model_once() {
         next.effects.as_slice(),
         [Effect::Acknowledge(1, false)]
     ));
+}
+
+fn left_running(id: &str) -> ToolOutput {
+    ToolOutput {
+        running: Some(Running {
+            id: id.to_owned(),
+            pc: Some(String::from("work-pc")),
+        }),
+        ..ToolOutput::from("still running")
+    }
+}
+
+fn awaited(h: &Harness) -> Vec<(&str, &str)> {
+    h.effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::AwaitEnd { call, running, .. } => Some((call.as_str(), running.id.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ends(call: &str) -> Event {
+    Event::ReturnedLate {
+        topic: None,
+        call: ToolCallId::new(call),
+        result: Ok(ToolOutput::from("built")),
+        record: true,
+        ack: None,
+    }
+}
+
+impl Harness {
+    fn leaves_running(&mut self, id: &str) {
+        let run = self.running_tool();
+        self.feed(Event::ToolDone {
+            run,
+            result: Ok(left_running(id)),
+            asked_owner: false,
+        });
+    }
+}
+
+#[test]
+fn what_a_call_left_running_ends_the_turn_and_calls_the_model_once_it_is_over() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+
+    h.leaves_running("c1");
+
+    assert_eq!(awaited(&h), [("t1", "c1")]);
+    assert_eq!(tool_results(h.the_model_call()), vec!["t1"]);
+    h.model_answers(Vec::new());
+    assert!(!h.state.topic(&None).expect("default").working());
+
+    h.feed(ends("t1"));
+
+    assert_eq!(tool_results(h.the_model_call()), vec!["t1", "t1"]);
+    let ts = h.state.topic(&None).expect("default");
+    assert!(ts.flushed < ts.conversation.len(), "no one recorded it yet");
+    h.model_answers(Vec::new());
+
+    h.feed(ends("t1"));
+
+    assert!(h.effects.is_empty(), "it ended once");
+}
+
+#[test]
+fn whoever_runs_the_main_session_next_waits_for_what_a_call_left_running() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+    h.leaves_running("c1");
+    h.model_answers(Vec::new());
+
+    let mut next = h.restarted();
+
+    assert_eq!(awaited(&next), [("t1", "c1")]);
+    assert!(next.model_calls().is_empty());
+    next.feed(ends("t1"));
+    assert_eq!(tool_results(next.the_model_call()), vec!["t1", "t1"]);
+
+    let after = next.restarted();
+
+    assert!(awaited(&after).is_empty());
+    assert_eq!(tool_results(after.the_model_call()), vec!["t1", "t1"]);
+}
+
+#[test]
+fn a_call_cut_off_by_a_move_that_then_left_something_running_is_waited_for() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+    let mut next = h.restarted();
+    next.model_answers(Vec::new());
+
+    next.feed(Event::ReturnedLate {
+        topic: None,
+        call: ToolCallId::new("t1"),
+        result: Ok(left_running("c1")),
+        record: false,
+        ack: Some(1),
+    });
+
+    assert_eq!(awaited(&next), [("t1", "c1")]);
+    next.model_answers(Vec::new());
+    next.feed(ends("t1"));
+    assert_eq!(tool_results(next.the_model_call()), vec!["t1", "t1", "t1"]);
+}
+
+#[test]
+fn an_end_that_comes_while_the_model_thinks_is_answered_after_a_restart() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+    h.leaves_running("c1");
+    h.feed(ends("t1"));
+    h.model_answers(Vec::new());
+    assert_eq!(h.model_calls().len(), 1, "called again for the end");
+
+    assert_eq!(h.restarted().model_calls().len(), 1);
+}
+
+#[test]
+fn what_follows_the_end_of_a_command_is_asked_where_the_command_was() {
+    let mut h = Harness::new();
+    h.owner_says_on_slack("C-team", "build it");
+    h.model_answers(vec![use_tool("t1")]);
+    h.leaves_running("c1");
+    h.model_answers(Vec::new());
+    h.owner_says("hello");
+    h.model_answers(Vec::new());
+
+    h.feed(ends("t1"));
+    h.model_answers(vec![use_tool("t2")]);
+
+    let origin = h.effects.iter().find_map(|effect| match effect {
+        Effect::RunTool { origin, .. } => origin.clone(),
+        _ => None,
+    });
+    assert_eq!(origin.expect("an origin").address.channel, slack());
 }
 
 fn restarted_with_a_late_result(call: Action, result: ToolOutput) -> Harness {
