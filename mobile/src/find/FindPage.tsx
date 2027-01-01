@@ -19,7 +19,8 @@ import { EMPTY_ICON } from "../page/look";
 import { useWide } from "../room";
 import { palettes, useScheme, type Scheme } from "../theme";
 import { words } from "../words";
-import { marked } from "./marked";
+import { FindCard } from "./FindCard";
+import { FoundText } from "./Found";
 import { arrivedFind, type Looked } from "./store";
 import { PAST } from "./where";
 import { find } from ".";
@@ -27,11 +28,14 @@ import { find } from ".";
 const ABOVE_BAR = ["top", "left", "right"] as const;
 
 export function FindPage() {
+  return useWide() ? <FindCard /> : <Narrow />;
+}
+
+function Narrow() {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const palette = palettes[scheme];
   const router = useRouter();
-  const wide = useWide();
   const insets = useSafeAreaInsets();
   const { looked } = useSyncExternalStore(find.subscribe, find.snapshot);
 
@@ -45,7 +49,7 @@ export function FindPage() {
       <KeyboardAvoidingView
         behavior="padding"
         keyboardVerticalOffset={-insets.bottom}
-        style={wide ? styles.findWide : styles.screen}
+        style={styles.screen}
       >
         <View style={styles.findBody}>
           <Found looked={looked} styles={styles} scheme={scheme} />
@@ -190,15 +194,7 @@ function Row({ hit, styles }: { readonly hit: Hit; readonly styles: Sheet }) {
         )}
       </View>
       <Text numberOfLines={2} style={styles.findHitText}>
-        {marked(hit.text, hit.marks).map((part) =>
-          part.marked ? (
-            <Text key={part.id} testID="find-mark" style={styles.findMark}>
-              {part.text}
-            </Text>
-          ) : (
-            part.text
-          ),
-        )}
+        <FoundText text={hit.text} marks={hit.marks} styles={styles} />
       </Text>
     </Pressable>
   );

@@ -6,12 +6,13 @@ import { Toggle } from "../chat/Toggle";
 import type { SettingsRow, SettingsValue } from "../link/link";
 import { CopyValue } from "../page/CopyValue";
 import { FormRow } from "../page/Form";
-import { CHIP_ICON } from "../page/formParts";
+import { boldWidth } from "../page/drawnWidth";
+import { CHIP_ICON, THEME_GAP } from "../page/formParts";
 import { Icon } from "../page/Icon";
 import { Press } from "../page/Press";
 import { Track } from "../page/Track";
 import { Picker, TypedPicker } from "../picking/Picker";
-import { palettes, useScheme } from "../theme";
+import { palettes, typography, useScheme } from "../theme";
 import { words } from "../words";
 import { CharacterRow, Themes } from "./Choices";
 import { Steps } from "./Steps";
@@ -229,7 +230,7 @@ function TrackRow({
 }) {
   const { row, wrong, away, onChange } = shown;
   return (
-    <FormRow label={row.label} under={row.under} wrong={wrong} holds="control">
+    <FormRow label={row.label} under={row.under} wrong={wrong} holds="track">
       <Track
         id={`setting-${row.id}`}
         chosen={chosen}
@@ -241,6 +242,15 @@ function TrackRow({
   );
 }
 
+function leastFor(themes: Of<"themes">["options"]): number {
+  const widest = Math.max(
+    ...themes.map((theme) =>
+      boldWidth(theme.label, typography.caption.fontSize),
+    ),
+  );
+  return widest * themes.length + THEME_GAP * (themes.length - 1);
+}
+
 function ThemesRow({
   shown,
   value,
@@ -250,7 +260,13 @@ function ThemesRow({
 }) {
   const { row, wrong, away, onChange } = shown;
   return (
-    <FormRow label={row.label} under={row.under} wrong={wrong} holds="part">
+    <FormRow
+      label={row.label}
+      under={row.under}
+      wrong={wrong}
+      holds="roomy"
+      least={leastFor(value.options)}
+    >
       <Themes
         id={`setting-${row.id}`}
         chosen={value.chosen}

@@ -5,6 +5,7 @@ import { useSheet } from "../chat/desk";
 import { finds, iconOf } from "../entries/filter";
 import type { SiteIcon, SkillList, SkillRow } from "../link/link";
 import { Arrived } from "../page/Arrived";
+import { WideEmpty } from "../entries/WideForm";
 import { EmptyPart } from "../page/Empty";
 import {
   Pane,
@@ -80,7 +81,6 @@ function Listed({
   readonly query: string;
   readonly icons: ReadonlyMap<string, SiteIcon>;
 }) {
-  const styles = useSheet();
   if (holdsNothing(list)) {
     return (
       <EmptyPart
@@ -104,9 +104,7 @@ function Listed({
   return (
     <>
       {found.length === 0 && broken.length === 0 ? (
-        <Text testID="skills-missed" style={styles.paneSaid}>
-          {words.noSkillFound}
-        </Text>
+        <WideEmpty testID="skills-missed" said={words.noSkillFound} />
       ) : null}
       {found.length === 0 ? null : (
         <Table columns={columns} ends={2}>

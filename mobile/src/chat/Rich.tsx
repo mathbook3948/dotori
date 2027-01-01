@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { Sought } from "../find/Found";
 import type { Block } from "../link/link";
 import { placed } from "../theme";
 import type { Sheet } from "./look";
@@ -124,7 +125,9 @@ function DrawnBlock({
     case "code":
       return (
         <View style={styles.codeBlock}>
-          <Text style={styles.codeText}>{block.text}</Text>
+          <Text style={styles.codeText}>
+            <Sought text={block.text} styles={styles} />
+          </Text>
         </View>
       );
     case "table":

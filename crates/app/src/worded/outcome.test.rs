@@ -81,3 +81,54 @@ fn a_shell_result_splits_into_how_it_ended_and_what_it_printed() {
 
     assert!(shell_shown(true, "sent to team@example.com").is_none());
 }
+
+#[test]
+fn what_came_of_a_card_is_worded_for_every_window() {
+    speak(Language::Korean);
+    let traffic = |channel: &str, place: &str, text: String| {
+        let event = ToWindow::Traffic {
+            channel: channel.to_owned(),
+            place: place.to_owned(),
+            who: String::from("dotori"),
+            text,
+            files: Vec::new(),
+            at: 0,
+            before_card: false,
+            came: None,
+        };
+        let ToWindow::Traffic { came, .. } = with_came(event) else {
+            panic!("still traffic");
+        };
+        came
+    };
+    let plugged = form::Came {
+        id: 5,
+        form: Form::Connector {
+            name: String::from("planner"),
+            address: String::from("https://mcp.example.com/mcp"),
+            token: false,
+        },
+        closed: form::Closed::Kept,
+    }
+    .told("The owner added it.");
+    let came = traffic(DECISION, "ask_owner_to_add", plugged.clone()).expect("worded");
+    assert_eq!(came.said, (words().chat.connector_kept)("planner"));
+    assert_eq!((came.card, came.connector), (Some(5), true));
+    assert_eq!(traffic("slack", "ask_owner_to_add", plugged), None);
+
+    let linked = Shown::Pressed {
+        title: String::from("로그인"),
+        pressed: String::from("로그인"),
+        link: false,
+        filled: vec![String::from("비밀번호")],
+        codes: false,
+        kept: Some(String::from("쇼핑몰")),
+        first: true,
+    };
+    let head = serde_json::to_string(&linked).expect("written");
+    let came = traffic(DECISION, OWNER_TOOLS[0], format!("{head}\nmore")).expect("worded");
+    assert_eq!(came.said, (words().chat.linked)("쇼핑몰"));
+    assert_eq!(came.under, words().chat.unlink_in_vault);
+    assert_eq!(came.card, None);
+    assert_eq!(traffic(DECISION, "run_shell", String::from("ran")), None);
+}

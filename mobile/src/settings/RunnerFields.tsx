@@ -8,18 +8,20 @@ import {
   WideInput,
   WideNote,
 } from "../entries/WideForm";
-import type { RunnerAccount, RunnerForm } from "../link/link";
+import type { RunnerAccount, RunnerForm, SettingsOption } from "../link/link";
 import { FormRow } from "../page/Form";
 import { PaneButton } from "../page/Pane";
 import { Press } from "../page/Press";
 import { Remove } from "../page/Table";
-import { Picker } from "../picking/Picker";
+import { TypedPicker } from "../picking/Picker";
 import { words } from "../words";
 import { RunnerLoginBox } from "./RunnerLoginBox";
 import { RunnerNoted } from "./RunnerNoted";
 import { OFF, ON } from "./store";
 
 const LABEL_LONGEST = 100;
+
+const MODEL_LONGEST = 200;
 
 export type Say = (row: string, value: string) => void;
 
@@ -37,18 +39,7 @@ export function RunnerFields({
   return (
     <WideFields>
       <Name label={form.label} away={away} say={say} />
-      <FormRow label={words.runnerModel} holds="field">
-        <Picker
-          id="runner-model"
-          label={words.runnerModel}
-          options={form.models}
-          chosen={form.model}
-          blank=""
-          narrow={false}
-          disabled={away}
-          onPick={(model) => say("model", model)}
-        />
-      </FormRow>
+      <Model form={form} away={away} say={say} />
       {accounts === null ? null : (
         <FormRow label={words.runnerAccount} holds="field">
           <Accounts form={form} accounts={accounts} away={away} say={say} />
@@ -78,6 +69,7 @@ export function RunnerFields({
       )}
       <WideButtons
         testID="runner-save"
+        near
         label={form.id === "" ? words.runnerAdd : words.runnerSave}
         disabled={away || form.login !== null}
         onPress={() => say("save", "")}
@@ -85,6 +77,10 @@ export function RunnerFields({
       />
     </WideFields>
   );
+}
+
+function labelOf(options: readonly SettingsOption[], id: string): string {
+  return options.find((option) => option.id === id)?.label ?? id;
 }
 
 function Name({
@@ -116,6 +112,50 @@ function Name({
       disabled={away}
       maxLength={LABEL_LONGEST}
     />
+  );
+}
+
+function Model({
+  form,
+  away,
+  say,
+}: {
+  readonly form: RunnerForm;
+  readonly away: boolean;
+  readonly say: Say;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const { model, models } = form;
+  const blank = labelOf(models, "");
+  const shown = model === "" ? "" : labelOf(models, model);
+
+  function keep() {
+    if (typed !== null && typed.trim() !== model) {
+      say("model", typed);
+    }
+    setTyped(null);
+  }
+
+  return (
+    <FormRow label={words.runnerModel} holds="field">
+      <TypedPicker
+        id="runner-model"
+        label={words.runnerModel}
+        options={models}
+        chosen={model}
+        blank={blank}
+        longest={MODEL_LONGEST}
+        disabled={away}
+        value={typed ?? shown}
+        onEnter={() => setTyped(model)}
+        onChange={setTyped}
+        onLeave={keep}
+        onPick={(picked) => {
+          setTyped(null);
+          say("model", picked);
+        }}
+      />
+    </FormRow>
   );
 }
 

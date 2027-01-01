@@ -1,17 +1,23 @@
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Icon } from "../page/Icon";
 import { tick } from "../feel";
 import type { Failure } from "../link/link";
+import { useWide } from "../room";
+import { settingFor } from "../settings/where";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
+import { CardButton } from "./CardButton";
+import { Fold } from "./Fold";
+import { clockName } from "./days";
 import { keptTogether } from "./keep";
-import { firstRows } from "./long";
 import { LongText } from "./LongText";
-import { ICON, type Sheet } from "./look";
+import { ICON, ICON_SMALL, type Sheet } from "./look";
 import { moving } from "./motion";
 import type { Failed } from "./store";
+import { useFirstRows } from "./useFirstRows";
 import { chat } from ".";
 
 const REASONS = {
@@ -22,6 +28,13 @@ const REASONS = {
   unfinished: "failedUnfinished",
   no_agent: "failedNoAgent",
   other: "failedOther",
+} as const satisfies Readonly<Record<Failure, keyof typeof words>>;
+
+const REASONS_HERE = {
+  ...REASONS,
+  key: "failedKeyHere",
+  missing: "failedMissingHere",
+  no_agent: "failedNoAgentHere",
 } as const satisfies Readonly<Record<Failure, keyof typeof words>>;
 
 export function FailedCard({
@@ -36,17 +49,22 @@ export function FailedCard({
   readonly scheme: Scheme;
 }) {
   const [open, setOpen] = useState(false);
+  const wide = useWide();
   if (!last || card.tried === "yes") {
     return (
       <View testID="failed-line" style={styles.failedLine}>
         <Mark scheme={scheme} />
         <Text style={styles.failedLineText}>{words.noAnswer}</Text>
+        {wide && card.at > 0 ? (
+          <Text style={styles.failedLineTime}>
+            {`\u00b7 ${clockName(new Date(card.at))}`}
+          </Text>
+        ) : null}
       </View>
     );
   }
 
   const retrying = card.tried === "sent";
-  const fixedOnPc = card.failure === "key";
 
   function retry() {
     tick();
@@ -63,7 +81,7 @@ export function FailedCard({
         <Text style={styles.askTitle}>{words.noAnswer}</Text>
       </View>
       <Text style={styles.askValue}>
-        {keptTogether(words[REASONS[card.failure]])}
+        {keptTogether(words[(wide ? REASONS_HERE : REASONS)[card.failure]])}
       </Text>
       <View style={styles.failedFoot}>
         {retrying ? (
@@ -77,39 +95,108 @@ export function FailedCard({
             <View style={styles.dot} />
             <View style={styles.dot} />
           </Animated.View>
-        ) : fixedOnPc ? null : (
-          <Pressable
-            testID="retry"
-            accessibilityRole="button"
-            onPress={retry}
-            style={styles.retryButton}
-          >
-            <Text style={styles.allowText}>{words.retry}</Text>
-          </Pressable>
+        ) : (
+          <Remedies failure={card.failure} styles={styles} onRetry={retry} />
         )}
         {card.detail === "" ? null : (
-          <Pressable
-            testID="failed-details"
-            accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
+          <Details
+            open={open}
+            styles={styles}
+            scheme={scheme}
             onPress={() => setOpen(!open)}
-            style={styles.details}
-          >
-            <Text style={styles.askNote}>{words.details}</Text>
-            <Icon
-              name={open ? "chevron-up" : "chevron-down"}
-              size={ICON}
-              color={palettes[scheme].muted}
-            />
-          </Pressable>
+          />
         )}
       </View>
       {open ? (
-        <View testID="failed-detail" style={styles.failedDetail}>
-          <Detail text={card.detail} styles={styles} scheme={scheme} />
+        <View style={styles.failedMore}>
+          <View testID="failed-detail" style={styles.failedDetail}>
+            <Detail text={card.detail} styles={styles} scheme={scheme} />
+          </View>
         </View>
       ) : null}
     </Animated.View>
+  );
+}
+
+function Remedies({
+  failure,
+  styles,
+  onRetry,
+}: {
+  readonly failure: Failure;
+  readonly styles: Sheet;
+  readonly onRetry: () => void;
+}) {
+  const wide = useWide();
+  const router = useRouter();
+  const retries = failure !== "key";
+  const sets = wide && (!retries || SET_RIGHT.has(failure));
+  return (
+    <View style={styles.failedButtons}>
+      {retries ? (
+        <CardButton
+          testID="retry"
+          label={words.retry}
+          look="retry"
+          styles={styles}
+          onPress={onRetry}
+        />
+      ) : null}
+      {sets ? (
+        <CardButton
+          testID="failed-settings"
+          label={words.openSettings}
+          look={retries ? "settings" : "retry"}
+          styles={styles}
+          onPress={() => router.navigate(settingFor("model"))}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const SET_RIGHT: ReadonlySet<Failure> = new Set(["missing", "no_agent"]);
+
+function Details({
+  open,
+  styles,
+  scheme,
+  onPress,
+}: {
+  readonly open: boolean;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly onPress: () => void;
+}) {
+  if (useWide()) {
+    return (
+      <View>
+        <Fold
+          testID="failed-details"
+          label={words.details}
+          open={open}
+          styles={styles}
+          scheme={scheme}
+          onPress={onPress}
+        />
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      testID="failed-details"
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={onPress}
+      style={styles.details}
+    >
+      <Text style={styles.askNote}>{words.details}</Text>
+      <Icon
+        name={open ? "chevron-up" : "chevron-down"}
+        size={ICON}
+        color={palettes[scheme].muted}
+      />
+    </Pressable>
   );
 }
 
@@ -122,6 +209,7 @@ function Detail({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const firstRows = useFirstRows();
   const shown = firstRows(text);
   return shown === null ? (
     <Text selectable style={styles.outputText}>
@@ -144,6 +232,7 @@ function Mark({ scheme }: { readonly scheme: Scheme }) {
     <Icon
       name="alert-circle-outline"
       size={ICON}
+      wideSize={ICON_SMALL}
       color={palettes[scheme].danger}
     />
   );

@@ -446,6 +446,7 @@ fn what_the_owner_types_on_a_form_card_goes_to_the_daemon_and_leaves_the_card(
             text: came.told("The owner gave the secret `todoist`."),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -532,6 +533,7 @@ fn what_came_of_a_form_card_read_back_is_no_wider_than_the_column(cx: &mut TestA
             text: came.told("The owner gave the secret `openai`."),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -578,6 +580,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             text: serde_json::to_string(&closed).expect("written"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         reply("The card closed."),
@@ -592,6 +595,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             ),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         Update::Event(ToWindow::Traffic {
@@ -601,6 +605,7 @@ fn every_kind_of_line_keeps_the_same_turn_of_space_below_it(cx: &mut TestAppCont
             text: String::from("hi"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         failed(Failure::Other, "later"),
@@ -640,6 +645,7 @@ fn a_login_card_came_to(cx: &mut TestAppContext, shown: dotori_mcp::card::Shown)
             text: serde_json::to_string(&shown).expect("written"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -1042,6 +1048,7 @@ fn deduplicated_decision_traffic_and_finished_job_advance_past_an_unclicked_ask(
             text: String::from("ran pwd"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         Update::Event(ToWindow::Working { busy: true }),
@@ -1716,6 +1723,7 @@ Enter the new date: (yy-mm-dd)";
             ),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -1766,6 +1774,7 @@ fn an_allowed_card_shows_what_came_of_it_and_the_result_is_not_repeated(cx: &mut
             text,
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         },
     ] {
@@ -3832,6 +3841,7 @@ fn a_failure_folds_once_anything_comes_after_it(cx: &mut TestAppContext) {
             text: String::from("hi"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         Update::Event(ToWindow::Ask {
@@ -3946,6 +3956,7 @@ fn a_routines_answer_says_where_its_run_also_sent_it(cx: &mut TestAppContext) {
             text: String::from(text),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         })
     };
@@ -4889,6 +4900,7 @@ fn a_file_a_channel_answered_with_opens_from_the_default_conversation(cx: &mut T
                 text: String::new(),
                 files: vec![report.to_string_lossy().into_owned()],
                 at: 1,
+                came: None,
                 before_card: false,
             }),
         }))
@@ -5246,6 +5258,7 @@ fn another_channels_line_waits_for_its_place_name_and_never_shows_an_id(cx: &mut
             text: String::from("이 메시지 보여?"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -5311,6 +5324,7 @@ fn dotoris_words_sent_to_another_channel_are_drawn_from_their_markdown(cx: &mut 
             text: String::from(text),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         })
     };
@@ -5417,6 +5431,7 @@ fn a_right_click_answers_what_a_routine_said_and_its_quote_leads_back(cx: &mut T
             text: String::from("<routine_delivery>chat</routine_delivery>\n오늘은 맑아요"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }),
         Update::Event(ToWindow::Live { at: 0 }),
@@ -5455,6 +5470,7 @@ fn a_right_click_answers_what_was_said_in_other_channels(cx: &mut TestAppContext
         text: String::from(text),
         at: 0,
         files: Vec::new(),
+        came: None,
         before_card: false,
     };
     for update in [
@@ -7271,6 +7287,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             text: String::from("로그인 버그 고쳐줘"),
             at: 2,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -7283,6 +7300,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             text: String::from("숨겨질 내부 릴레이"),
             at: 3,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");
@@ -7295,6 +7313,7 @@ fn topic_traffic_renders_peer_labels_and_hides_incoming_reply_relays(cx: &mut Te
             text: String::from("개발 쪽에서 고쳤대요"),
             at: 4,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }))
         .expect("sent");

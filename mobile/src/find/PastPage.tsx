@@ -1,20 +1,19 @@
-import { useRef, useSyncExternalStore } from "react";
-import { FlatList } from "react-native";
+import { useSyncExternalStore } from "react";
 import { ChatLine } from "../chat/ChatLine";
-import { dayName, daysOf } from "../chat/days";
-import { KEEPS_PLACE, sheets } from "../chat/look";
+import { dayName } from "../chat/days";
+import { sheets } from "../chat/look";
 import { chat } from "../chat";
-import type { PastLine } from "../link/link";
 import { Arrived } from "../page/Arrived";
 import { EmptyCard } from "../page/Empty";
 import { useHeadRoom, useListEnd } from "../page/end";
 import { Page } from "../page/Page";
-import { placed, useScheme } from "../theme";
+import { useScheme } from "../theme";
+import { Run, type Sight } from "./Run";
 import { arrivedPast, soughtLine, type Opened } from "./store";
 import { find } from ".";
 
 const NO_PICTURES: ReadonlyMap<string, string> = new Map();
-const SOUGHT_AT = 0.3;
+const SIGHT: Sight = { at: 0.3, under: 0 };
 
 export function PastPage() {
   const { opened } = useSyncExternalStore(find.subscribe, find.snapshot);
@@ -36,7 +35,7 @@ export function PastPage() {
           arrived.failed !== null ? (
             <EmptyCard testID="past-failed" said={arrived.failed} />
           ) : (
-            <Run opened={arrived} />
+            <Read opened={arrived} />
           )
         }
       />
@@ -44,137 +43,28 @@ export function PastPage() {
   );
 }
 
-type RunTrack = {
-  brought: boolean;
-  first: string;
-  height: number;
-  offset: number;
-  room: number;
-};
-
-function bringSought(
-  track: RunTrack,
-  at: number,
-  rows: FlatList<PastLine> | null,
-) {
-  if (at < 0 || track.brought) {
-    return;
-  }
-  track.brought = true;
-  rows?.scrollToIndex({
-    index: at,
-    viewPosition: SOUGHT_AT,
-    animated: false,
-  });
-}
-
-function fillShort(track: RunTrack) {
-  if (track.brought && track.room > 0 && track.height <= track.room) {
-    find.older();
-    find.newer();
-  }
-}
-
-function resizeRun(
-  track: RunTrack,
-  first: string,
-  height: number,
-  at: number,
-  rows: FlatList<PastLine> | null,
-) {
-  if (!KEEPS_PLACE && track.brought && first !== track.first) {
-    rows?.scrollToOffset({
-      offset: track.offset + height - track.height,
-      animated: false,
-    });
-  }
-  track.first = first;
-  track.height = height;
-  bringSought(track, at, rows);
-  fillShort(track);
-}
-
-function Run({ opened }: { readonly opened: Opened }) {
+function Read({ opened }: { readonly opened: Opened }) {
   const scheme = useScheme();
   const styles = sheets[scheme];
   const end = useListEnd();
   const head = useHeadRoom();
   const { rooms } = useSyncExternalStore(chat.subscribe, chat.snapshot);
-  const rows = useRef<FlatList<PastLine>>(null);
-  const track = useRef<RunTrack>({
-    brought: false,
-    first: "",
-    height: 0,
-    offset: 0,
-    room: 0,
-  });
-  const sought = soughtLine(opened);
-  const at = opened.lines.findIndex((said) => said.line.id === sought);
-  const days = daysOf(
-    opened.lines.map((said) => said.line),
-    new Date(),
-  );
-
   return (
-    <FlatList
-      ref={rows}
-      testID="past-lines"
-      style={[styles.pastRun, placed({ marginTop: head.lift })]}
-      data={opened.lines}
-      keyExtractor={(said) => said.line.id}
-      initialNumToRender={Math.max(opened.lines.length, 1)}
-      maintainVisibleContentPosition={
-        KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
-      }
-      onContentSizeChange={(_width, height) =>
-        resizeRun(
-          track.current,
-          opened.lines[0]?.line.id ?? "",
-          height,
-          at,
-          rows.current,
-        )
-      }
-      onLayout={(event) => {
-        track.current.room = event.nativeEvent.layout.height;
-        fillShort(track.current);
-      }}
-      onScroll={(event) => {
-        track.current.offset = event.nativeEvent.contentOffset.y;
-      }}
-      scrollEventThrottle={16}
-      onScrollToIndexFailed={(failed) => {
-        track.current.brought = false;
-        rows.current?.scrollToOffset({
-          offset: failed.averageItemLength * failed.index,
-          animated: false,
-        });
-      }}
-      onStartReached={() => {
-        if (track.current.brought) {
-          find.older();
-        }
-      }}
-      onEndReached={() => {
-        if (track.current.brought) {
-          find.newer();
-        }
-      }}
-      contentContainerStyle={[
-        styles.lines,
-        placed({ paddingTop: head.room, paddingBottom: end }),
-      ]}
-      renderItem={({ item }) => (
+    <Run
+      opened={opened}
+      sight={SIGHT}
+      look="lines"
+      lift={head.lift}
+      over={head.room}
+      under={end}
+      styles={styles}
+      line={({ line }, day, sought) => (
         <ChatLine
-          line={item.line}
-          day={days.get(item.line.id) ?? null}
+          line={line}
+          day={day}
           pictures={NO_PICTURES}
           rooms={rooms}
-          flash={
-            item.line.id === sought
-              ? { id: sought, line: sought, times: 1 }
-              : null
-          }
+          flash={sought ? { id: line.id, line: line.id, times: 1 } : null}
           styles={styles}
           scheme={scheme}
           still

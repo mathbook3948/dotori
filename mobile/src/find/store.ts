@@ -13,6 +13,7 @@ export type Looked = {
 export type Opened = {
   readonly id: string;
   readonly nth: number;
+  readonly query: string;
   readonly lines: readonly PastLine[];
   readonly older: string | null;
   readonly newer: string | null;
@@ -28,7 +29,9 @@ export type Finding = {
 export type FindStore = Store<Finding> & {
   readonly search: (query: string) => void;
   readonly more: () => void;
-  readonly open: (hit: Hit) => void;
+  readonly again: () => void;
+  readonly open: (hit: Hit, onArrived?: () => void) => void;
+  readonly leave: () => void;
   readonly older: () => void;
   readonly newer: () => void;
 };
@@ -50,6 +53,12 @@ export function arrivedPast(opened: Opened | null): Opened | null {
   return opened !== null && opened.arrived ? opened : null;
 }
 
+export function stretchOf({ opened }: Finding): Opened | null {
+  return opened !== null && opened.arrived && opened.failed === null
+    ? opened
+    : null;
+}
+
 export function soughtLine(opened: Opened): string {
   return `${opened.id}:${String(opened.nth)}`;
 }
@@ -58,6 +67,7 @@ export function findStore(link: Link): FindStore {
   let askedMore: string | null = null;
   let askedOlder: string | null = null;
   let askedNewer: string | null = null;
+  let landed: (() => void) | null = null;
 
   const finding = store<Finding>({ looked: BLANK, opened: null }, () => {
     const unhear = link.open(hear);
@@ -106,6 +116,11 @@ export function findStore(link: Link): FindStore {
         askedOlder = null;
         askedNewer = null;
         change({ opened: { ...opened, ...run, arrived: true } });
+        const land = landed;
+        landed = null;
+        if (run.failed === null) {
+          land?.();
+        }
       } else if (event.toward === "before" && event.id === opened.older) {
         askedOlder = null;
         change({
@@ -137,7 +152,10 @@ export function findStore(link: Link): FindStore {
     subscribe: finding.subscribe,
     snapshot: finding.snapshot,
     search(query) {
-      const { looked } = finding.snapshot();
+      const { looked, opened } = finding.snapshot();
+      if (opened !== null && opened.failed !== null) {
+        change({ opened: null });
+      }
       if (query.trim() === looked.query.trim()) {
         change({ looked: { ...looked, query } });
         return;
@@ -164,13 +182,21 @@ export function findStore(link: Link): FindStore {
         askedMore = from;
       }
     },
-    open(hit) {
+    again() {
+      const query = finding.snapshot().looked.query.trim();
+      if (query !== "" && finding.watched()) {
+        link.find(query, null);
+      }
+    },
+    open(hit, onArrived) {
+      landed = onArrived ?? null;
       askedOlder = null;
       askedNewer = null;
       change({
         opened: {
           id: hit.record,
           nth: hit.nth,
+          query: finding.snapshot().looked.query,
           lines: [],
           older: null,
           newer: null,
@@ -180,6 +206,12 @@ export function findStore(link: Link): FindStore {
       });
       if (finding.watched()) {
         link.past(hit.record, "around");
+      }
+    },
+    leave() {
+      landed = null;
+      if (finding.snapshot().opened !== null) {
+        change({ opened: null });
       }
     },
     older() {

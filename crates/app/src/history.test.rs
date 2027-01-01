@@ -104,6 +104,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 text: String::from("회의 언제야?"),
                 at: 20_000,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -113,6 +114,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 text: String::from("3시예요"),
                 at: 21_000,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -122,6 +124,7 @@ fn the_window_gets_back_what_was_said_here_and_elsewhere_with_its_time() {
                 text: String::from("주인님께만"),
                 at: 21_000,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
         ]
@@ -359,6 +362,7 @@ fn a_decision_no_card_was_shown_for_stays_a_line_of_its_own() {
             text: String::from(lapsed),
             at: 13_000,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }]
     );

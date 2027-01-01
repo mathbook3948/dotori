@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../page/Icon";
+import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { words } from "../words";
+import { Fold } from "./Fold";
 import { ICON_SMALL, type Sheet as Look } from "./look";
 import { partsOf } from "./long";
 import { chat } from ".";
@@ -23,6 +26,29 @@ export function LongText({
   readonly styles: Look;
   readonly scheme: Scheme;
 }) {
+  const wide = useWide();
+  const [open, setOpen] = useState(false);
+  if (wide) {
+    return (
+      <View style={styles.long}>
+        {open ? (
+          <WholeText text={text} look={look} styles={styles} />
+        ) : (
+          <Text testID="long-shown" selectable style={styles[look]}>
+            {shown}
+          </Text>
+        )}
+        <Fold
+          testID="long-open"
+          label={open ? words.showLess : words.showWhole}
+          open={open}
+          styles={styles}
+          scheme={scheme}
+          onPress={() => setOpen(!open)}
+        />
+      </View>
+    );
+  }
   return (
     <View style={styles.long}>
       <Text testID="long-shown" selectable style={styles[look]}>
@@ -58,7 +84,7 @@ export function WholeText({
   return (
     <View>
       {partsOf(text).map((part) => (
-        <Text key={part.id} style={styles[look]}>
+        <Text key={part.id} selectable style={styles[look]}>
           {part.text}
         </Text>
       ))}

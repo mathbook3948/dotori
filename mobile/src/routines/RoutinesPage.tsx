@@ -51,7 +51,8 @@ function SmallRoutinesPage() {
         <Confirm
           testID="routine-remove"
           ask={{
-            title: `${asking.name}: ${words.asks.removeRoutine.title}`,
+            name: asking.name,
+            title: words.asks.removeRoutine.title,
             yes: words.asks.removeRoutine.yes,
           }}
           onYes={() => routines.remove(asking.id)}

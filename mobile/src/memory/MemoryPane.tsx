@@ -13,7 +13,7 @@ import { Heading } from "./Heading";
 import { partIcon } from "./icons";
 import { itemsOf, RECENT, type Item } from "./listed";
 import { usePlace, type Place } from "./place";
-import { nothingKept } from "./store";
+import { nothingKept, withParts } from "./store";
 import { memory } from ".";
 
 const FIRST_FACTS = 24;
@@ -26,10 +26,9 @@ export function MemoryPane({
   readonly initialPart?: string | null;
   readonly initialFact?: string | null;
 }) {
-  const { query, list } = useSyncExternalStore(
-    memory.subscribe,
-    memory.snapshot,
-  );
+  const kept = useSyncExternalStore(memory.subscribe, memory.snapshot);
+  const { query } = kept;
+  const list = withParts(kept);
   const styles = useSheet();
   const place = usePlace(list, initialPart, initialFact);
   const holds = list !== null && !nothingKept(list);

@@ -16,6 +16,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
                 label: String::from("to"),
                 value: String::from("mina"),
                 code: false,
+                part: Some(AskPart::Lead),
             }],
             cut: false,
             answerable: true,
@@ -34,7 +35,7 @@ fn a_phone_reads_a_card_and_answers_it_in_these_words() {
             "face": {
                 "title": "asks",
                 "settled": "asked",
-                "rows": [{ "label": "to", "value": "mina" }],
+                "rows": [{ "label": "to", "value": "mina", "part": "lead" }],
                 "cut": false,
                 "answerable": true,
                 "pc": "work",

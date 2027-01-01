@@ -391,9 +391,10 @@ pub(crate) async fn serve(
     browser.bring_files_with(&pc_tools);
     let _ = routed.set(Arc::clone(&browser));
     let (app, door) = AppChannel::bind().map_err(|error| error.to_string())?;
-    app.shape(crate::greeting::shown);
+    app.shape(|event| crate::greeting::shown(event).map(crate::worded::outcome::with_came));
     let script_connectors = ScriptConnectors::of(&home);
     let _script_watch = Following(Arc::clone(&script_connectors).watch());
+    let mut card_logins = None;
     if let Some(windows) = peers.as_ref().and_then(|(hub, _)| hub.windows()) {
         app.serve_windows(windows);
         let store = PcStore::new(&home);
@@ -413,10 +414,14 @@ pub(crate) async fn serve(
             home.record(),
         )
         .with_topics(Arc::clone(&topics));
+        card_logins = Some(drawer.logins());
         app.keeping(Arc::new(drawer));
     }
     app.on_pc(here.clone());
     let app = Arc::new(app);
+    if let Some(logins) = card_logins {
+        logins.answer_cards_of(&app);
+    }
     tokio::spawn(silent_ends.show(app.working_changes(), Arc::clone(&app)));
     delegated.serve(Arc::clone(&app));
     app.persona(identity::persona());

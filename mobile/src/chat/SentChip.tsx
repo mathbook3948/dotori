@@ -9,7 +9,9 @@ import type { Got } from "../sent/store";
 import { SAVES, open, save, share } from "../sent/hand";
 import { palettes, placed, size, type Scheme } from "../theme";
 import { filled, words } from "../words";
+import { useWide } from "../room";
 import { SHARE_ICON } from "./acts";
+import { FileCard } from "./FileCard";
 import { ICON, type Sheet } from "./look";
 import { shownWidth, seenAmong, sizeAmong, type Room } from "./pictures";
 import { chat } from ".";
@@ -226,6 +228,33 @@ function SentFileCard({
 }) {
   const got = useSyncExternalStore(sent.subscribe, sent.snapshot);
   const image = isImage(file.name);
+  const wide = useWide();
+
+  function opens() {
+    sent.take(file, (uri) => {
+      if (!image) {
+        void open(uri);
+      }
+    });
+  }
+
+  if (wide) {
+    return (
+      <Pressable
+        testID="sent-file"
+        accessibilityRole="button"
+        accessibilityLabel={file.name}
+        onPress={opens}
+      >
+        <FileCard
+          name={file.name}
+          kind={stateOf(file, got)}
+          styles={styles}
+          scheme={scheme}
+        />
+      </Pressable>
+    );
+  }
   return (
     <View style={styles.sentFile}>
       <Pressable
@@ -233,13 +262,7 @@ function SentFileCard({
         accessibilityRole="button"
         accessibilityLabel={file.name}
         style={styles.sentFileOpen}
-        onPress={() => {
-          sent.take(file, (uri) => {
-            if (!image) {
-              void open(uri);
-            }
-          });
-        }}
+        onPress={opens}
       >
         <Icon
           name={image ? "image-outline" : "document-outline"}

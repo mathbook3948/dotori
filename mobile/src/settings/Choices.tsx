@@ -117,7 +117,7 @@ export function CharacterRow({
         >
           <Figure
             look={wornOf(value.worn)}
-            side={size.picture}
+            side={size.avatar}
             ground={palette.raised}
             scheme={scheme}
             moving={still}
@@ -133,18 +133,20 @@ export function CharacterRow({
         </Pressable>
       </FormRow>
       {open ? (
-        <View testID="wardrobe" style={styles.dressRows}>
+        <View testID="wardrobe">
           <View style={styles.formSeam} />
-          {value.rows.map((row) => (
-            <Dresses
-              key={row.id}
-              row={row}
-              first={row === value.rows[0]}
-              worn={value.worn}
-              disabled={disabled}
-              onChoose={onChoose}
-            />
-          ))}
+          <View style={styles.dressRows}>
+            {value.rows.map((row) => (
+              <Dresses
+                key={row.id}
+                row={row}
+                first={row === value.rows[0]}
+                worn={value.worn}
+                disabled={disabled}
+                onChoose={onChoose}
+              />
+            ))}
+          </View>
         </View>
       ) : null}
     </View>
@@ -166,7 +168,7 @@ function Dresses({
 }) {
   const styles = useSheet();
   return (
-    <FormRow label={row.name} holds="field">
+    <FormRow label={row.name} holds="tiles">
       <View
         role="radiogroup"
         style={[styles.dressChoices, first ? styles.dressPresets : null]}

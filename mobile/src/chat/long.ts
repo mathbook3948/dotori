@@ -2,13 +2,14 @@ const SHOWN = 8;
 const MOST = 12;
 const DRAWN = 40;
 const COLUMNS = 40;
+const COLUMNS_WIDE = 80;
 
 const WIDE =
   /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}/u;
 
 export type Part = { readonly id: string; readonly text: string };
 
-function* rowEnds(text: string): Generator<number> {
+function* rowEnds(text: string, columns = COLUMNS): Generator<number> {
   let taken = 0;
   let at = 0;
   let gap = 0;
@@ -18,8 +19,8 @@ function* rowEnds(text: string): Generator<number> {
       taken = 0;
     } else {
       const room = WIDE.test(letter) ? 2 : 1;
-      if (taken + room > COLUMNS) {
-        const end = gap > at - COLUMNS / 2 ? gap : at;
+      if (taken + room > columns) {
+        const end = gap > at - columns / 2 ? gap : at;
         yield end;
         taken = at - end;
       }
@@ -33,11 +34,15 @@ function* rowEnds(text: string): Generator<number> {
   yield at;
 }
 
-export function firstRows(text: string): string | null {
+export function firstRowsWide(text: string): string | null {
+  return firstRows(text, COLUMNS_WIDE);
+}
+
+export function firstRows(text: string, columns = COLUMNS): string | null {
   const said = text.trimEnd();
   let row = 0;
   let shown = 0;
-  for (const end of rowEnds(said)) {
+  for (const end of rowEnds(said, columns)) {
     row += 1;
     if (row === SHOWN) {
       shown = end;

@@ -81,7 +81,7 @@ export function paneParts(scheme: Scheme) {
       maxWidth: size.kept,
       borderTopWidth: 1,
       borderTopColor: palette.rim,
-      borderRadius: rounded.xl,
+      borderRadius: rounded.lg,
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 1),
       overflow: "hidden",

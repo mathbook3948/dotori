@@ -44,6 +44,7 @@ import {
   comesBack,
   signedIn,
 } from "./fakeConnectors";
+import { cardItem } from "../connectors/where";
 import {
   SAMPLE_ASK,
   SAMPLE_CONNECTOR_ICONS,
@@ -91,6 +92,9 @@ import {
   SAMPLE_FORM_ASK,
   SAMPLE_FORM_KEPT,
   SAMPLE_FORM_LATER,
+  SAMPLE_PLUG,
+  SAMPLE_PLUG_ASK,
+  SAMPLE_PLUG_KEPT,
   SAMPLE_FILES,
   SAMPLE_FILES_ASK,
   SAMPLE_FILES_TEXT,
@@ -826,6 +830,10 @@ export function fakeLink(
           tell({ kind: "form", form: SAMPLE_FORM });
           return;
         }
+        if (text === SAMPLE_PLUG_ASK) {
+          tell({ kind: "form", form: SAMPLE_PLUG });
+          return;
+        }
         if (browserAsked(text)) {
           lastAsked = text;
           return;
@@ -1304,8 +1312,19 @@ export function fakeLink(
         const item = `mcp:${step.name}`;
         return beginLogin(item, signedIn(connectors, item));
       }
+      if (step.kind === "card") {
+        return beginLogin(cardItem(step.id), connectors);
+      }
       if (step.kind === "cancel" || login === null) {
         return showConnectors({ ...connectors, login: null });
+      }
+      if (login.item === cardItem(SAMPLE_PLUG.id) && comesBack(step.address)) {
+        tell({
+          kind: "formClosed",
+          id: SAMPLE_PLUG.id,
+          said: SAMPLE_PLUG_KEPT,
+        });
+        tell({ kind: "working", busy: false });
       }
       return showConnectors(
         comesBack(step.address)

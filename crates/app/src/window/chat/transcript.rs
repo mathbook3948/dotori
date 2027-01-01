@@ -57,6 +57,7 @@ use crate::window::tokens::SMALL_BUTTON_SIDE;
 use crate::window::topped::Widest;
 use crate::window::topped::topped;
 use crate::worded::outcome::came;
+use crate::worded::outcome::page_card_said;
 use crate::words::words;
 
 use super::BOTTOM_GAP;
@@ -509,7 +510,7 @@ impl ChatView {
                 text,
                 ..
             } if channel == DECISION && OWNER_TOOLS.contains(&place.as_str()) => {
-                (self.card_result(theme, Shown::read(text)?.0), None)
+                (card_result(theme, &Shown::read(text)?.0), None)
             }
             ToWindow::Traffic { channel, text, .. }
                 if channel == DECISION && form::Came::read(text).is_some() =>
@@ -629,55 +630,23 @@ impl ChatView {
             }));
         div().child(topped(quoted, rems(0.5), px(QUOTE_LEAST), &widest, said))
     }
+}
 
-    fn card_result(&self, theme: &Theme, shown: Shown) -> Div {
-        let chip = |words: String| outcome(theme, lock(theme, 14.), prose(&words)).into_element();
-        let chat = &words().chat;
-        match shown {
-            Shown::Pressed {
-                pressed: label,
-                link: true,
-                ..
-            } => chip((chat.pressed)(&label)),
-            Shown::Pressed {
-                title,
-                pressed: label,
-                filled,
-                codes,
-                kept,
-                first,
-                ..
-            } => {
-                let said = if let Some(site) = &kept {
-                    (chat.linked)(site)
-                } else if filled.is_empty() {
-                    (chat.pressed)(&label)
-                } else if codes {
-                    String::from(chat.code_entered)
-                } else {
-                    (chat.filled)(&title)
-                };
-                let unlink = first.then(|| {
-                    div()
-                        .flex()
-                        .justify_center()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(chat.unlink_in_vault)
-                });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(chip(said))
-                    .children(unlink)
-            }
-            Shown::Closed { lapsed: false, .. } => chip(String::from(chat.chose_later)),
-            Shown::Closed { title, .. } => chip((chat.lapsed)(&title)),
-            Shown::LoggedIn { site } => chip((chat.logged_in_with_kept)(&site)),
-            Shown::Declined { site } => chip((chat.login_declined)(&site)),
-        }
-    }
+fn card_result(theme: &Theme, shown: &Shown) -> Div {
+    let (said, under) = page_card_said(shown);
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(outcome(theme, lock(theme, 14.), prose(&said)).into_element())
+        .children(under.map(|under| {
+            div()
+                .flex()
+                .justify_center()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(under)
+        }))
 }
 
 mod traffic;

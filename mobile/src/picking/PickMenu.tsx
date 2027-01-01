@@ -95,6 +95,8 @@ function Seek({ id, query }: { readonly id: string; readonly query: string }) {
       <TextInput
         testID={`${id}-search`}
         accessibilityLabel={words.findPick}
+        placeholder={words.findPick}
+        placeholderTextColor={palettes[useScheme()].muted}
         autoFocus
         autoCorrect={false}
         value={query}

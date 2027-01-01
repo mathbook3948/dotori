@@ -71,12 +71,14 @@ export function WideNote({
 
 export function WideButtons({
   testID,
+  near = false,
   label,
   disabled,
   onPress,
   onCancel,
 }: {
   readonly testID: string;
+  readonly near?: boolean;
   readonly label: string;
   readonly disabled: boolean;
   readonly onPress: () => void;
@@ -84,7 +86,7 @@ export function WideButtons({
 }) {
   const styles = useSheet();
   return (
-    <View style={styles.formButtons}>
+    <View style={near ? styles.formButtonsNear : styles.formButtons}>
       {onCancel === null ? null : (
         <Pressable
           testID={`${testID}-cancel`}

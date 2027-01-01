@@ -98,6 +98,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                         text: text.to_owned(),
                         files: Vec::new(),
                         at,
+                        came: None,
                         before_card: false,
                     }));
                     continue;
@@ -278,6 +279,7 @@ pub(crate) fn lines(records: &[Record]) -> Vec<ToWindow> {
                 text: words.text,
                 files: words.files,
                 at,
+                came: None,
                 before_card: words.before_card,
             }));
         }
@@ -334,6 +336,7 @@ pub(crate) fn heard(message: &Message, at: i64) -> ToWindow {
             text,
             files: message.content.traffic_files(&message.address.channel),
             at,
+            came: None,
             before_card: false,
         }
     }
@@ -369,6 +372,7 @@ pub(crate) fn told(
             text,
             files,
             at,
+            came: None,
             before_card: false,
         })
     }

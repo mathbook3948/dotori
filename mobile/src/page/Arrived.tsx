@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 import { View } from "react-native";
+import Animated from "react-native-reanimated";
+import { moving } from "../chat/motion";
 import { connection } from "../pc";
+import { useWide } from "../room";
 import { useScheme } from "../theme";
 import { words } from "../words";
 import { arrival } from "./arrival";
@@ -35,10 +38,10 @@ export function Arrived<T>({
 
 function Waiting({ styles }: { readonly styles: PageSheet }) {
   return (
-    <View
+    <Animated.View
       testID="page-waiting"
       accessibilityRole="progressbar"
-      style={styles.body}
+      style={[styles.body, useWide() ? moving.waited : null]}
     >
       <View style={styles.group}>
         {WAITING_ROWS.map((bar) => (
@@ -48,6 +51,6 @@ function Waiting({ styles }: { readonly styles: PageSheet }) {
           </View>
         ))}
       </View>
-    </View>
+    </Animated.View>
   );
 }

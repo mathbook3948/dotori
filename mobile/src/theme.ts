@@ -40,6 +40,7 @@ export function useScheme(): Scheme {
 }
 
 export type Place = {
+  readonly flexBasis?: number;
   readonly left?: number;
   readonly top?: number;
   readonly bottom?: number;
@@ -58,4 +59,12 @@ export function placed(place: Place): Place {
   return place;
 }
 
-export { contrast, inkOn, onPrimary, shaded, soft } from "./ink";
+export {
+  contrast,
+  inkOn,
+  onPrimary,
+  ownerMark,
+  raised,
+  shaded,
+  soft,
+} from "./ink";

@@ -6,6 +6,7 @@ import {
   TOPIC,
   type AddConnectorInput,
   type Ask,
+  AskPart,
   AskRow,
   Block,
   Came,
@@ -21,6 +22,7 @@ import {
   type Piece,
   type ConnectorTone,
   type LoginStep,
+  type Outcome,
   Failure,
   Finds,
   Glance,
@@ -168,18 +170,26 @@ function cardId(said: object): number | null {
   return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
 }
 
+const ASK_PARTS: ReadonlyMap<unknown, AskPart> = new Map(
+  (
+    ["tool", "lead", "name", "code_name", "about", "paths", "records"] as const
+  ).map((part) => [part, part]),
+);
+
 function rowOf(row: unknown, index: number): AskRow | null {
   if (typeof row !== "object" || row === null) {
     return null;
   }
   const label = field(row, "label");
   const value = field(row, "value");
+  const part = ASK_PARTS.get(field(row, "part"));
   return typeof label === "string" && typeof value === "string"
     ? {
         id: `${String(index)}:${label}`,
         label,
         value,
         code: field(row, "code") === true,
+        ...(part === undefined ? {} : { part }),
       }
     : null;
 }
@@ -209,7 +219,13 @@ function askOf(said: object): Ask | null {
     cut: field(face, "cut") === true,
     answerable: field(face, "answerable") !== false,
     pc: typeof pc === "string" ? pc : null,
+    ...atOf(said),
   };
+}
+
+function atOf(said: object): { readonly at?: number } {
+  const at = field(said, "at");
+  return typeof at === "number" && at > 0 ? { at } : {};
 }
 
 const TONES: ReadonlyMap<unknown, Tone> = new Map([
@@ -296,6 +312,7 @@ function failedOf(said: object): LinkEvent {
         ? "no_agent"
         : (FAILURES_HEARD.get(field(said, "failure")) ?? "other"),
     detail: typeof detail === "string" ? detail : "",
+    ...atOf(said),
   };
 }
 
@@ -346,6 +363,7 @@ function formOf(said: object): FormAsk | null {
     keep,
     later,
     onPc: field(face, "on_pc") === true,
+    ...(field(face, "connector") === true ? { connector: true } : {}),
   };
 }
 
@@ -405,6 +423,19 @@ export function roomOf(room: unknown): Room | null {
         thread: threadOf(field(room, "thread")),
       }
     : null;
+}
+
+function outcomeOf(came: unknown): Outcome | null {
+  if (typeof came !== "object" || came === null) {
+    return null;
+  }
+  const card = field(came, "card");
+  return {
+    said: wordOf(came, "said"),
+    under: wordOf(came, "under"),
+    card: typeof card === "number" ? card : null,
+    connector: field(came, "connector") === true,
+  };
 }
 
 function isHiddenTurn(said: object): boolean {
@@ -502,6 +533,7 @@ const ELSEWHERE: ReadonlySet<LinkEvent["kind"]> = new Set([
   "ran",
   "form",
   "formClosed",
+  "outcome",
   "failed",
   "retried",
 ]);
@@ -876,7 +908,8 @@ function eventOf(said: object, id: string, read: Read): LinkEvent | null {
     return cardEvent(said, read);
   }
   if (isHiddenTurn(said)) {
-    return { kind: "turn" };
+    const outcome = outcomeOf(field(said, "came"));
+    return outcome === null ? { kind: "turn" } : { kind: "outcome", outcome };
   }
   const line = lineOf(said, id, read);
   return line === null ? null : { kind: "line", line };
@@ -1581,6 +1614,9 @@ function findsOf(said: unknown): Finds {
               ...(wordOrNull(row, "topic") === null
                 ? {}
                 : { topic: wordOrNull(row, "topic") }),
+              ...(wordOrNull(row, "channel") === null
+                ? {}
+                : { channel: wordOrNull(row, "channel") }),
             },
           ];
     }),

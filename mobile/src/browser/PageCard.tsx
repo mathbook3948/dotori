@@ -2,9 +2,11 @@ import { useRouter } from "expo-router";
 import { Image, Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import { CardButton } from "../chat/CardButton";
 import { keptTogether } from "../chat/keep";
 import type { Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
+import { useWide } from "../room";
 import { words } from "../words";
 import type { PageAsk, Picture } from "./screen";
 import { BROWSER } from "./where";
@@ -19,6 +21,7 @@ export function PageCard({
   readonly styles: Sheet;
 }) {
   const router = useRouter();
+  const wide = useWide();
 
   function open() {
     tick();
@@ -44,15 +47,14 @@ export function PageCard({
           />
         )}
       </Pressable>
-      <View style={styles.askButtons}>
-        <Pressable
+      <View style={wide ? null : styles.askButtons}>
+        <CardButton
           testID="page-open"
-          accessibilityRole="button"
+          label={words.openBrowser}
+          look="main"
+          styles={styles}
           onPress={open}
-          style={styles.allowButton}
-        >
-          <Text style={styles.allowText}>{words.openBrowser}</Text>
-        </Pressable>
+        />
       </View>
     </Animated.View>
   );

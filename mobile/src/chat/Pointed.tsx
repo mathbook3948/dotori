@@ -37,25 +37,67 @@ export function Pointed({
     >
       <View style={owner ? styles.ownerRow : styles.assistantRow}>
         {children}
-        {hovered ? <Meta line={line} styles={styles} scheme={scheme} /> : null}
+        {hovered ? (
+          <Meta
+            text={line.text}
+            at={line.at}
+            owner={owner}
+            styles={styles}
+            scheme={scheme}
+          />
+        ) : null}
       </View>
     </View>
   );
 }
 
+export function PointedCard({
+  text,
+  at,
+  styles,
+  scheme,
+  children,
+}: {
+  readonly text: string;
+  readonly at: number;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+  readonly children: ReactNode;
+}) {
+  const { hovered, enter, leave } = useHover();
+  return (
+    <View onPointerEnter={enter} onPointerLeave={leave}>
+      {children}
+      {hovered && at > 0 ? (
+        <Meta
+          text={text}
+          at={at}
+          owner={false}
+          styles={styles}
+          scheme={scheme}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function Meta({
-  line,
+  text,
+  at,
+  owner,
   styles,
   scheme,
 }: {
-  readonly line: Line;
+  readonly text: string;
+  readonly at: number;
+  readonly owner: boolean;
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
   const [copied, setCopied] = useState(false);
 
   function copy() {
-    void setStringAsync(line.text).then(() => {
+    void setStringAsync(text).then(() => {
       setCopied(true);
       done();
     });
@@ -64,9 +106,9 @@ function Meta({
   return (
     <View
       testID="line-meta"
-      style={line.speaker === "owner" ? styles.lineMetaOwner : styles.lineMeta}
+      style={owner ? styles.lineMetaOwner : styles.lineMeta}
     >
-      {line.text.trim() === "" ? null : (
+      {text.trim() === "" ? null : (
         <Press
           testID="line-copy"
           label={words.copy}
@@ -82,7 +124,7 @@ function Meta({
           />
         </Press>
       )}
-      <Text style={styles.lineMetaText}>{clockName(new Date(line.at))}</Text>
+      <Text style={styles.lineMetaText}>{clockName(new Date(at))}</Text>
     </View>
   );
 }

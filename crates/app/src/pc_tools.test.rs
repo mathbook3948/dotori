@@ -106,11 +106,9 @@ fn vault_with_a_server(folder: &std::path::Path) -> Arc<Vault> {
 }
 
 pub(crate) fn tools_of(name: &str) -> (PcTools, PathBuf) {
-    let folder =
-        std::env::temp_dir().join(format!("dotori-pc-tools-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("made");
-    let folder = folder.canonicalize().expect("real");
+    let folder = dotori_testing::folder(&format!("pc-tools-{name}"))
+        .canonicalize()
+        .expect("real");
     let basic = BasicTools {
         documents: no_parser(),
         folder: folder.clone(),

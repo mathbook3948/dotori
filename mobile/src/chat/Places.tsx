@@ -26,6 +26,7 @@ import { persona } from "../persona";
 import { ROUTINES } from "../routines/where";
 import { SKILLS } from "../skills/where";
 import { menu } from "../menu";
+import { POINTED } from "../pointer";
 import { useWide } from "../room";
 import { Press } from "../page/Press";
 import { VeilBy, type Shown } from "../page/Veil";
@@ -42,6 +43,7 @@ import { TopicItem } from "./TopicItem";
 import { TopicMenu, type Channel, type More } from "./TopicMenu";
 import { TopicRows } from "./TopicRows";
 import { InstructionsSheet, TopicModals, type Removed } from "./TopicSheets";
+import { find } from "../find";
 import { chat } from ".";
 
 type Place = {
@@ -72,6 +74,7 @@ const PLACES: readonly Place[] = [
   },
 ];
 
+const SHADE = 24;
 const SLIDE = {
   duration: Number.parseInt(motion.greet.duration, 10),
   easing: Easing.out(Easing.cubic),
@@ -85,6 +88,9 @@ export type Siding = {
   readonly setMore: (more: More | null) => void;
   readonly show: () => void;
   readonly shut: () => void;
+  readonly leave: () => void;
+  readonly asks: boolean;
+  readonly begins: (act: () => void) => void;
   readonly dragged: (moved: number) => void;
   readonly dropped: (
     moved: number,
@@ -93,15 +99,23 @@ export type Siding = {
   ) => void;
 };
 
-export function useSiding(wide: number): Siding {
+export function useSiding(wide: number, onShut: () => void): Siding {
   const open = useSyncExternalStore(menu.subscribe, menu.snapshot);
   const shown = useSharedValue(menu.snapshot() ? 1 : 0);
   const [more, setMore] = useState<More | null>(null);
+  const desk = useWide();
 
   function slideShut() {
     Keyboard.dismiss();
     setMore(null);
     shown.set(withTiming(0, SLIDE));
+  }
+
+  function slideBack() {
+    slideShut();
+    if (desk && POINTED) {
+      onShut();
+    }
   }
 
   function show() {
@@ -110,10 +124,15 @@ export function useSiding(wide: number): Siding {
       glance.refresh();
     }
     shown.set(withTiming(1, SLIDE));
-    menu.open(slideShut);
+    menu.open(slideBack);
   }
 
   function shut() {
+    slideBack();
+    menu.close();
+  }
+
+  function leave() {
     slideShut();
     menu.close();
   }
@@ -126,6 +145,14 @@ export function useSiding(wide: number): Siding {
     setMore,
     show,
     shut,
+    leave,
+    asks: open || desk,
+    begins(act) {
+      if (desk) {
+        leave();
+      }
+      act();
+    },
     dragged(moved) {
       shown.set(slidTo(open, moved, wide));
     },
@@ -169,7 +196,18 @@ export function Places({
   readonly defaultUnread: boolean;
 }) {
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
-  const { open, shown, wide, more, setMore, shut, dragged, dropped } = siding;
+  const {
+    open,
+    shown,
+    wide,
+    more,
+    setMore,
+    shut,
+    leave,
+    begins,
+    dragged,
+    dropped,
+  } = siding;
   const [adding, setAdding] = useState(false);
   const [instructing, setInstructing] = useState<Channel | null>(null);
   const [removing, setRemoving] = useState<Removed | null>(null);
@@ -189,11 +227,12 @@ export function Places({
   });
 
   const slid = useAnimatedStyle(() => ({
-    transform: [{ translateX: (shown.get() - 1) * wide }],
+    transform: [{ translateX: (shown.get() - 1) * (wide + SHADE) }],
   }));
 
   function selectTopic(target: string | null) {
     if (chat.openTopic(target)) {
+      find.leave();
       tick();
       shut();
     }
@@ -212,7 +251,7 @@ export function Places({
     }
   }
 
-  const modalsActive = open && connected;
+  const modalsActive = siding.asks && connected;
 
   return (
     <>
@@ -244,7 +283,7 @@ export function Places({
                   name={look.name}
                   styles={styles}
                   scheme={scheme}
-                  onLeave={shut}
+                  onLeave={leave}
                 >
                   <TopicsSection
                     connected={connected}
@@ -256,7 +295,7 @@ export function Places({
                     defaultInstructions={defaultInstructions}
                     defaultUnread={defaultUnread}
                     opened={more?.topic.id}
-                    onAdd={() => setAdding(connected)}
+                    onAdd={() => begins(() => setAdding(connected))}
                     onSelect={selectTopic}
                     onMore={(target, at) => setMore({ topic: target, at })}
                     styles={styles}
@@ -275,8 +314,8 @@ export function Places({
           instructs={instructs}
           styles={styles}
           scheme={scheme}
-          onInstruct={setInstructing}
-          onRemove={setRemoving}
+          onInstruct={(target) => begins(() => setInstructing(target))}
+          onRemove={(target) => begins(() => setRemoving(target))}
           onClose={() => setMore(null)}
         />
       )}

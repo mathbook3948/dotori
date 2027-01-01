@@ -13,10 +13,19 @@ function alpha(strength: number): string {
     .padStart(2, "0");
 }
 
+export function raised(): Shade[] {
+  const color = `${SHADE}${alpha(0.1)}`;
+  return [
+    { offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color },
+    { offsetX: 0, offsetY: 2, blurRadius: 4, spreadDistance: -2, color },
+  ];
+}
+
 export type Shade = {
   readonly offsetX: number;
   readonly offsetY: number;
   readonly blurRadius: number;
+  readonly spreadDistance?: number;
   readonly color: string;
 };
 
@@ -77,6 +86,35 @@ export function inkOn(palette: Palette, fill: string): string {
   return contrast(palette.text, fill) >= contrast(palette.surface, fill)
     ? palette.text
     : palette.surface;
+}
+
+const MARK_SHOWS = 1.2;
+
+function mixed(ink: string, fill: string, strength: number): string {
+  const channels = [1, 3, 5].map((at) =>
+    Math.round(
+      Number.parseInt(fill.slice(at, at + 2), 16) * (1 - strength) +
+        Number.parseInt(ink.slice(at, at + 2), 16) * strength,
+    )
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return ["#", ...channels].join("");
+}
+
+export function ownerMark(
+  palette: Palette & {
+    readonly owner: string;
+    readonly "on-owner": string;
+    readonly selection: string;
+  },
+): string {
+  const words = palette["on-owner"];
+  const strength = Number.parseInt(palette.selection.slice(7), 16) / 255;
+  const lift = inkOn(palette, words);
+  const shows =
+    contrast(mixed(lift, palette.owner, strength), palette.owner) >= MARK_SHOWS;
+  return `${shows ? lift : words}${palette.selection.slice(7)}`;
 }
 
 const TEXTURE_SHADE = 0.2;

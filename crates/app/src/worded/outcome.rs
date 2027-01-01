@@ -1,10 +1,18 @@
 //! What came of a call the owner decided, read back from what the main session heard of it.
 
+use dotori_connectors::channel::DECISION;
+use dotori_link::form;
+use dotori_link::form::Form;
+use dotori_link::window::CameFace;
 use dotori_link::window::RanFace;
 use dotori_link::window::RanNote;
 use dotori_link::window::RanOutput;
 use dotori_link::window::RanTone;
+use dotori_link::window::ToWindow;
+use dotori_mcp::browser::OWNER_TOOLS;
+use dotori_mcp::card::Shown;
 
+use crate::asked::form_came;
 use crate::asked::readable_text;
 use crate::asked::shows_output;
 use crate::words::words;
@@ -108,6 +116,69 @@ pub(crate) fn ran_face(tool: &str, text: &str) -> RanFace {
             })
             .collect(),
     }
+}
+
+/// What came of a card about a web page, and what the owner may do about it later.
+pub(crate) fn page_card_said(shown: &Shown) -> (String, Option<&'static str>) {
+    let chat = &words().chat;
+    match shown {
+        Shown::Pressed {
+            title,
+            pressed,
+            link,
+            filled,
+            codes,
+            kept,
+            first,
+        } => {
+            let said = match kept {
+                _ if *link => (chat.pressed)(pressed),
+                Some(site) => (chat.linked)(site),
+                None if filled.is_empty() => (chat.pressed)(pressed),
+                None if *codes => String::from(chat.code_entered),
+                None => (chat.filled)(title),
+            };
+            (said, (*first && !link).then_some(chat.unlink_in_vault))
+        }
+        Shown::Closed { lapsed: false, .. } => (String::from(chat.chose_later), None),
+        Shown::Closed { title, .. } => ((chat.lapsed)(title), None),
+        Shown::LoggedIn { site } => ((chat.logged_in_with_kept)(site), None),
+        Shown::Declined { site } => ((chat.login_declined)(site), None),
+    }
+}
+
+/// `event` with what came of a card worded, when it tells the main session that.
+pub(crate) fn with_came(mut event: ToWindow) -> ToWindow {
+    if let ToWindow::Traffic {
+        channel,
+        place,
+        text,
+        came,
+        ..
+    } = &mut event
+        && channel == DECISION
+    {
+        *came = came_face(place, text);
+    }
+    event
+}
+
+fn came_face(tool: &str, text: &str) -> Option<CameFace> {
+    if OWNER_TOOLS.contains(&tool) {
+        let (said, under) = page_card_said(&Shown::read(text)?.0);
+        return Some(CameFace {
+            said,
+            under: under.map(String::from).unwrap_or_default(),
+            ..CameFace::default()
+        });
+    }
+    let (came, _) = form::Came::read(text)?;
+    Some(CameFace {
+        said: form_came(&came.form, &came.closed),
+        card: Some(came.id),
+        connector: matches!(came.form, Form::Connector { .. }),
+        ..CameFace::default()
+    })
 }
 
 fn decision_shown(text: &str) -> (Option<(&'static str, Tone)>, String) {

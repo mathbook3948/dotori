@@ -23,6 +23,9 @@ const ko = {
   expired: "요청이 만료됐어요. 다시 부탁해 보세요.",
   answerOnPc: "클릭할 위치를 PC 대화창의 사진에서 확인하고 승인해 주세요",
   showWhole: "전체 보기",
+  showLess: "접기",
+  relatedRecords: "함께 삭제할 기록 {count}개",
+  moreRecords: "{count}개 더 보기",
   cut: "전체 내용은 PC 대화창에서 확인해 보세요",
   noAnswer: "답변하지 못했어요",
   attach: "파일 첨부",
@@ -277,6 +280,13 @@ const ko = {
   tooLarge: "한 번에 24MB까지 보낼 수 있어요",
   retry: "다시 시도",
   details: "자세히",
+  openSettings: "설정 열기",
+  failedKeyHere:
+    "모델 서버가 API 키를 거절했어요. 설정에서 키를 다시 입력해 주세요.",
+  failedMissingHere:
+    "모델 서버에서 이 모델이나 주소를 찾지 못했어요. 설정에서 주소와 모델 이름을 확인해 보세요.",
+  failedNoAgentHere:
+    "대화에 사용할 코딩 에이전트를 어느 PC에서도 찾지 못했어요. PC에 설치하거나 설정에서 다른 AI를 선택해 주세요.",
   failedKey:
     "모델 서버가 API 키를 거절했어요. PC의 설정 창에서 키를 다시 입력해 주세요.",
   failedMissing:
@@ -400,6 +410,9 @@ const en: Words = {
   answerOnPc:
     "See where it clicks in the chat window on your PC, and approve it there.",
   showWhole: "Show all",
+  showLess: "Show less",
+  relatedRecords: "Records deleted with it: {count}",
+  moreRecords: "Show {count} more",
   cut: "See the full text in the chat window on your PC",
   noAnswer: "I couldn't answer",
   attach: "Attach files",
@@ -652,6 +665,13 @@ const en: Words = {
   tooLarge: "You can send up to 24 MB at once",
   retry: "Try again",
   details: "Details",
+  openSettings: "Open settings",
+  failedKeyHere:
+    "The model server didn't accept the key. Enter the key again in settings.",
+  failedMissingHere:
+    "The model server couldn't find this model or address. Check the address and model name in settings.",
+  failedNoAgentHere:
+    "No PC has the coding agent you chose for the chat. Install it on a PC, or choose another in settings.",
   failedKey:
     "The model server didn't accept the key. Enter the key again in the settings window on your PC.",
   failedMissing:

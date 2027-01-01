@@ -1,13 +1,17 @@
 import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { Icon } from "../page/Icon";
 import { tick } from "../feel";
-import { palettes, type Scheme } from "../theme";
+import { useWide } from "../room";
+import type { Scheme } from "../theme";
 import { words } from "../words";
+import { CardSignIn } from "./CardSignIn";
+import { Dots } from "./Dots";
+import { FormButtons } from "./FormButtons";
 import { keptTogether } from "./keep";
-import { ICON, type Sheet } from "./look";
+import type { Sheet } from "./look";
 import { moving } from "./motion";
+import { CardMark, SaidChip } from "./SaidChip";
 import type { Filling } from "./store";
 import { chat } from ".";
 
@@ -21,15 +25,17 @@ export function FormCard({
   readonly scheme: Scheme;
 }) {
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  const wide = useWide();
   const { form } = card;
-  const palette = palettes[scheme];
 
   if (card.said !== null) {
     return (
-      <View testID="form-came" style={styles.outcome}>
-        <Icon name="lock-closed-outline" size={ICON} color={palette.muted} />
-        <Text style={styles.outcomeText}>{keptTogether(card.said)}</Text>
-      </View>
+      <SaidChip
+        said={card.said}
+        connector={form.connector === true}
+        styles={styles}
+        scheme={scheme}
+      />
     );
   }
 
@@ -51,69 +57,106 @@ export function FormCard({
   return (
     <Animated.View
       testID="form"
-      style={[styles.ask, card.fresh ? moving.entering : null]}
+      style={[styles.raisedCard, card.fresh ? moving.entering : null]}
     >
-      <View style={styles.failedHead}>
-        <Icon name="lock-closed-outline" size={ICON} color={palette.muted} />
-        <Text style={styles.formTitle}>{keptTogether(form.title)}</Text>
-      </View>
-      {form.lines.length === 0 ? null : (
-        <Text style={styles.askNote}>
-          {keptTogether(form.lines.join("\n"))}
-        </Text>
-      )}
-      {form.fields.map((field) => (
-        <View key={field.id} style={styles.askRow}>
-          <Text style={styles.askLabel}>{field.label}</Text>
-          <TextInput
-            testID={`form-${field.id}`}
-            value={typed[field.id] ?? ""}
-            onChangeText={(text) => setTyped({ ...typed, [field.id]: text })}
-            secureTextEntry={field.hidden}
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType={field.hidden ? "password" : "username"}
-            editable={!card.sent}
-            style={styles.formInput}
-          />
+      <View style={styles.formTop}>
+        <View style={styles.failedHead}>
+          <CardMark connector={form.connector === true} scheme={scheme} />
+          <Text style={styles.raisedTitle}>{keptTogether(form.title)}</Text>
         </View>
-      ))}
-      {form.onPc ? (
+        {form.lines.length === 0 ? null : (
+          <Text style={styles.askNote}>
+            {keptTogether(form.lines.join("\n"))}
+          </Text>
+        )}
+      </View>
+      <Fields
+        card={card}
+        typed={typed}
+        styles={styles}
+        onType={(id, text) => setTyped({ ...typed, [id]: text })}
+        onDone={() => send(true)}
+      />
+      {form.onPc && !wide ? (
         <Text style={styles.askNote}>{keptTogether(words.signInOnPc)}</Text>
       ) : null}
-      {card.sent ? (
-        <Animated.View
-          testID="form-working"
-          accessibilityRole="progressbar"
-          accessibilityLabel={words.thinking}
-          style={[styles.dots, moving.breathing]}
-        >
-          <View style={styles.dot} />
-          <View style={styles.dot} />
-          <View style={styles.dot} />
-        </Animated.View>
-      ) : (
-        <View style={styles.askButtons}>
-          <Pressable
-            testID="form-later"
-            accessibilityRole="button"
-            onPress={() => send(false)}
-            style={styles.declineButton}
-          >
-            <Text style={styles.declineText}>{form.later}</Text>
-          </Pressable>
-          {form.onPc ? null : (
-            <Pressable
-              testID="form-keep"
-              accessibilityRole="button"
-              onPress={() => send(true)}
-              style={styles.allowButton}
-            >
-              <Text style={styles.allowText}>{form.keep}</Text>
-            </Pressable>
-          )}
-        </View>
-      )}
+      <End
+        card={card}
+        styles={styles}
+        wide={wide}
+        onLater={() => send(false)}
+        onKeep={() => send(true)}
+      />
     </Animated.View>
   );
+}
+
+function End({
+  card,
+  styles,
+  wide,
+  onLater,
+  onKeep,
+}: {
+  readonly card: Filling;
+  readonly styles: Sheet;
+  readonly wide: boolean;
+  readonly onLater: () => void;
+  readonly onKeep: () => void;
+}) {
+  if (card.sent) {
+    return (
+      <View testID="form-working">
+        <Dots styles={styles} />
+      </View>
+    );
+  }
+  const { onPc } = card.form;
+  return onPc && wide ? (
+    <CardSignIn card={card} styles={styles} onLater={onLater} />
+  ) : (
+    <FormButtons
+      form={card.form}
+      styles={styles}
+      onLater={onLater}
+      onKeep={onPc ? null : onKeep}
+    />
+  );
+}
+
+function Fields({
+  card,
+  typed,
+  styles,
+  onType,
+  onDone,
+}: {
+  readonly card: Filling;
+  readonly typed: Readonly<Record<string, string>>;
+  readonly styles: Sheet;
+  readonly onType: (id: string, text: string) => void;
+  readonly onDone: () => void;
+}) {
+  const { form } = card;
+  return form.fields.map((field) => (
+    <View key={field.id} style={styles.askRow}>
+      <Text style={styles.askLabel}>{field.label}</Text>
+      <TextInput
+        testID={`form-${field.id}`}
+        value={typed[field.id] ?? ""}
+        onChangeText={(text) => onType(field.id, text)}
+        secureTextEntry={field.hidden}
+        autoCapitalize="none"
+        autoCorrect={false}
+        textContentType={field.hidden ? "password" : "username"}
+        editable={!card.sent}
+        onSubmitEditing={() => {
+          if (field.id === form.fields.at(-1)?.id) {
+            onDone();
+          }
+        }}
+        style={styles.formInput}
+      />
+    </View>
+  ));
 }

@@ -118,7 +118,7 @@ function McpEdit({
     <>
       {wide ? null : <StatusBanner status={item.status} />}
       <McpForm
-        login={login}
+        login={wide ? login : null}
         initialDraft={{
           name: item.name,
           byProgram: item.byProgram,

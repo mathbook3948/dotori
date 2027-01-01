@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
 import type { Piece } from "../link/link";
+import { placed } from "../theme";
 import { Pieces } from "./Pieces";
 
 export function FormGroup({
@@ -18,7 +19,7 @@ export function FormGroup({
   return (
     <View style={styles.formGroup}>
       {title === "" ? null : (
-        <View>
+        <View style={styles.formNames}>
           <Text accessibilityRole="header" style={styles.formName}>
             {title}
           </Text>
@@ -54,6 +55,15 @@ export function FormNotes({
   );
 }
 
+const formLooks = {
+  field: { line: "formLine", label: "formLabelField", held: "formField" },
+  tiles: { line: "formLineTiles", label: "formLabelField", held: "formField" },
+  part: { line: "formLineBeside", label: "formLabel", held: "formField" },
+  track: { line: "formLineTrack", label: "formLabel", held: "formTrack" },
+  roomy: { line: "formLineTrack", label: "formLabel", held: "formRoomy" },
+  control: { line: "formLineBeside", label: "formLabel", held: "formEnd" },
+} as const;
+
 export function FormRow({
   label,
   under = null,
@@ -61,6 +71,7 @@ export function FormRow({
   wrong = null,
   warns,
   holds,
+  least = 0,
   children,
 }: {
   readonly label: string;
@@ -68,19 +79,22 @@ export function FormRow({
   readonly hint?: readonly Piece[] | undefined;
   readonly wrong?: string | null;
   readonly warns?: string | undefined;
-  readonly holds: "field" | "part" | "control";
+  readonly holds: keyof typeof formLooks;
+  readonly least?: number;
   readonly children: ReactNode;
 }) {
   const styles = useSheet();
+  const look = formLooks[holds];
   return (
     <View style={styles.formRow}>
-      <View style={holds === "field" ? styles.formLine : styles.formLineBeside}>
-        <Text
-          style={holds === "field" ? styles.formLabelField : styles.formLabel}
+      <View style={styles[look.line]}>
+        <Text style={styles[look.label]}>{label}</Text>
+        <View
+          style={[
+            styles[look.held],
+            least === 0 ? null : placed({ flexBasis: least }),
+          ]}
         >
-          {label}
-        </Text>
-        <View style={holds === "control" ? styles.formEnd : styles.formField}>
           {children}
         </View>
       </View>

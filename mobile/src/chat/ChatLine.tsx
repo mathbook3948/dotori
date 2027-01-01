@@ -8,7 +8,6 @@ import {
 import { Text, View } from "react-native";
 import {
   GestureDetector,
-  MouseButton,
   useLongPressGesture,
 } from "react-native-gesture-handler";
 import type { From, Line, Quote, Room, TopicInfo } from "../link/link";
@@ -23,6 +22,7 @@ import { persona } from "../persona";
 import { words } from "../words";
 import Animated from "react-native-reanimated";
 import type { Sheet } from "./look";
+import { MenuSpot } from "./MenuSpot";
 import { moving } from "./motion";
 import { actsOn, type Act } from "./acts";
 import { Pointed } from "./Pointed";
@@ -94,6 +94,18 @@ function LineContent({
   const blank = line.text.trim() === "";
   const whole = !blank && line.speaker !== "owner" && !isOneLine(line.blocks);
 
+  const under = useWide() && (line.speaker !== "owner" || line.origin !== null);
+  const files =
+    line.files.length === 0 ? null : (
+      <SentFiles
+        files={line.files}
+        speaker={line.speaker}
+        pictures={pictures}
+        styles={styles}
+        scheme={scheme}
+      />
+    );
+
   return (
     <View
       style={[
@@ -120,15 +132,7 @@ function LineContent({
           onQuote={onQuote}
         />
       )}
-      {line.files.length === 0 ? null : (
-        <SentFiles
-          files={line.files}
-          speaker={line.speaker}
-          pictures={pictures}
-          styles={styles}
-          scheme={scheme}
-        />
-      )}
+      {under ? null : files}
       <Bubble
         ref={ref}
         line={line}
@@ -137,6 +141,7 @@ function LineContent({
         pointed={pointed}
         styles={styles}
       />
+      {under ? files : null}
     </View>
   );
 }
@@ -216,20 +221,12 @@ export function ChatLine({
 
   const press = useLongPressGesture({
     runOnJS: true,
-    enabled: acts.length > 0,
-    minDuration: pointed ? 0 : HOLD_MS,
+    enabled: !pointed && acts.length > 0,
+    minDuration: HOLD_MS,
     maxDistance: STAY_STILL,
-    mouseButton: pointed ? MouseButton.RIGHT : undefined,
     onActivate(event) {
-      if (!pointed) {
-        lift();
-        held({ x: event.absoluteX, y: event.absoluteY });
-      }
-    },
-    onDeactivate(event) {
-      if (pointed) {
-        held({ x: event.absoluteX, y: event.absoluteY });
-      }
+      lift();
+      held({ x: event.absoluteX, y: event.absoluteY });
     },
   });
 
@@ -249,6 +246,7 @@ export function ChatLine({
         press={press}
         styles={styles}
         scheme={scheme}
+        onMenu={held}
       >
         {flash === null ? null : (
           <Animated.View
@@ -285,6 +283,7 @@ function Row({
   press,
   styles,
   scheme,
+  onMenu,
   children,
 }: {
   readonly line: Line;
@@ -295,12 +294,13 @@ function Row({
   readonly press: ReturnType<typeof useLongPressGesture>;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly onMenu: (spot: Point) => void;
   readonly children: ReactNode;
 }) {
   if (pointed) {
     return (
       <Pointed line={line} label={label} styles={styles} scheme={scheme}>
-        {children}
+        <MenuSpot onAsk={acts.length > 0 ? onMenu : null}>{children}</MenuSpot>
       </Pointed>
     );
   }

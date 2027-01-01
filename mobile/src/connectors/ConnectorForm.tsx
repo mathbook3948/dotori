@@ -217,7 +217,7 @@ function KindToggle({
   const styles = entrySheets[useScheme()];
   if (useWide()) {
     return (
-      <FormRow label={words.connectorKind} holds="control">
+      <FormRow label={words.connectorKind} holds="track">
         <Track
           id="connector-kind"
           chosen={byProgram ? PROGRAM : ADDRESS}

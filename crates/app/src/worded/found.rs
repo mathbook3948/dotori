@@ -120,6 +120,10 @@ fn hit(
         text,
         day: day(&said.line, zone, today),
         topic: said.topic.as_deref().and_then(|id| topics.get(id)).cloned(),
+        channel: match &said.line {
+            ToWindow::Traffic { channel, .. } => Some(channel.clone()),
+            _ => None,
+        },
     }
 }
 

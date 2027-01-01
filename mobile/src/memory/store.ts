@@ -21,6 +21,7 @@ export type Shown = {
 export type Kept = {
   readonly query: string;
   readonly list: MemoryList | null;
+  readonly parts: readonly MemoryPart[];
   readonly facts: Readonly<Record<string, Shown>>;
 };
 
@@ -38,11 +39,15 @@ export function nothingKept(list: MemoryList): boolean {
   return list.facts.length === 0 && list.query === "";
 }
 
+export function withParts({ list, parts }: Kept): MemoryList | null {
+  return list === null || list.parts.length > 0 ? list : { ...list, parts };
+}
+
 export function partOf(list: MemoryList, id: string): MemoryPart | null {
   return list.parts.find((part) => part.id === id) ?? null;
 }
 
-const NOTHING: Kept = { query: "", list: null, facts: {} };
+const NOTHING: Kept = { query: "", list: null, parts: [], facts: {} };
 
 type Change = (list: MemoryList) => MemoryList;
 
@@ -109,7 +114,7 @@ export function memoryStore(link: Link, opened: string | null): MemoryStore {
     if (event.kind === "memory") {
       const list = arrived(event.list);
       if (list.query === query.trim()) {
-        change({ list });
+        change({ list, ...(query === "" ? { parts: list.parts } : {}) });
       }
     } else if (event.kind === "fact" && event.id in facts) {
       show(event.id, { page: event.fact, gone: event.fact === null });

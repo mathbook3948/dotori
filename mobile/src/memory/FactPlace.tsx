@@ -64,7 +64,7 @@ export function FactPlace({
       {asking ? (
         <Confirm
           testID="fact-forget"
-          ask={words.asks.forgetFact}
+          ask={{ name: row.text, ...words.asks.forgetFact }}
           onYes={() => memory.forget(row.id)}
           onClose={() => setAsking(false)}
         />

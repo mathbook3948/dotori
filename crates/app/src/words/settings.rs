@@ -54,6 +54,7 @@ pub(crate) struct Settings {
     pub(crate) chat_model: &'static str,
     pub(crate) chat_by: &'static str,
     pub(crate) chat_by_model: &'static str,
+    pub(crate) chat_by_gone: &'static str,
     /// The model that does the background work: summaries, memory and site skills.
     pub(crate) summary_model: &'static str,
     /// The summary model's pick that follows the chat model, for a provider with no model of its
@@ -390,6 +391,7 @@ pub(crate) const KOREAN: Settings = Settings {
     chat_model: "대화 모델",
     chat_by: "대화에 사용할 AI",
     chat_by_model: "API 모델",
+    chat_by_gone: "이 PC에서 지금 사용할 수 없는 AI예요. 다시 선택해 주세요.",
     summary_model: "보조 모델",
     same_as_chat: "대화 모델과 동일",
     openai_compatible: "OpenAI 호환",
@@ -728,6 +730,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     chat_model: "Chat model",
     chat_by: "Chat powered by",
     chat_by_model: "API model",
+    chat_by_gone: "This PC can't use that AI right now. Choose another one.",
     summary_model: "Background model",
     same_as_chat: "Same as chat model",
     openai_compatible: "OpenAI compatible",

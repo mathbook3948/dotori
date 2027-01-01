@@ -1,5 +1,6 @@
 import { useIsFocused, useRouter } from "expo-router";
 import { View } from "react-native";
+import { find } from "../find";
 import { FIND } from "../find/where";
 import { Icon } from "../page/Icon";
 import { Press } from "../page/Press";
@@ -23,6 +24,12 @@ export function Strip({
   const router = useRouter();
   const front = useIsFocused();
   const palette = palettes[scheme];
+
+  function toFind() {
+    find.again();
+    router.navigate(FIND);
+  }
+
   if (!front) {
     return null;
   }
@@ -45,7 +52,7 @@ export function Strip({
       <Press
         testID="find"
         label={words.findMessages}
-        onPress={() => router.navigate(FIND)}
+        onPress={toFind}
         styles={styles}
         look="stripButton"
       >

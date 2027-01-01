@@ -1,12 +1,14 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import { CardButton } from "../chat/CardButton";
 import { keptTogether } from "../chat/keep";
 import { ICON, type Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
+import { Icon } from "../page/Icon";
 import { persona } from "../persona";
+import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { filled, words } from "../words";
 import type { LogInCard } from "./screen";
@@ -27,6 +29,7 @@ export function KeptLogin({
   const look = useSyncExternalStore(persona.subscribe, persona.snapshot);
   const [chosen, setChosen] = useState(0);
   const [trust, setTrust] = useState(false);
+  const wide = useWide();
   const several = card.accounts.length > 1;
   const choices: readonly Choice[] = card.accounts.map((account) => ({
     id: account.id,
@@ -48,7 +51,7 @@ export function KeptLogin({
       style={[styles.askOpen, moving.entering]}
     >
       <View style={styles.failedHead}>
-        <Ionicons
+        <Icon
           name="lock-closed-outline"
           size={ICON}
           color={palettes[scheme].text}
@@ -83,32 +86,34 @@ export function KeptLogin({
           }),
         )}
       </Text>
-      <Tick
-        testID="card-trust"
-        label={words.stopAsking}
-        on={trust}
-        muted
-        onPress={() => setTrust(!trust)}
-        styles={styles}
-        scheme={scheme}
-      />
-      <View style={styles.askButtons}>
-        <Pressable
-          testID="card-decline"
-          accessibilityRole="button"
-          onPress={() => answer(false)}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{words.decline}</Text>
-        </Pressable>
-        <Pressable
-          testID="card-allow"
-          accessibilityRole="button"
-          onPress={() => answer(true)}
-          style={styles.allowButton}
-        >
-          <Text style={styles.allowText}>{words.logIn}</Text>
-        </Pressable>
+      <View style={styles.keptFoot}>
+        <View style={wide ? styles.askSpace : null}>
+          <Tick
+            testID="card-trust"
+            label={words.stopAsking}
+            on={trust}
+            muted
+            onPress={() => setTrust(!trust)}
+            styles={styles}
+            scheme={scheme}
+          />
+        </View>
+        <View style={styles.askButtons}>
+          <CardButton
+            testID="card-decline"
+            label={words.decline}
+            look="other"
+            styles={styles}
+            onPress={() => answer(false)}
+          />
+          <CardButton
+            testID="card-allow"
+            label={words.logIn}
+            look="main"
+            styles={styles}
+            onPress={() => answer(true)}
+          />
+        </View>
       </View>
     </Animated.View>
   );

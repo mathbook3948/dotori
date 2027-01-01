@@ -57,9 +57,15 @@ function sheet(scheme: Scheme) {
     justifyContent: "center",
     borderRadius: rounded.lg,
   } as const;
+  const answerWide = {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.rise,
+    borderRadius: rounded.sm,
+  } as const;
   const dialog = {
     width: "100%",
-    maxHeight: "100%",
+    flexShrink: 1,
+    marginVertical: spacing.group,
     borderRadius: rounded.group,
     backgroundColor: palette.surface,
     boxShadow: soft(scheme, 2),
@@ -168,7 +174,7 @@ function sheet(scheme: Scheme) {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      padding: spacing.group,
+      paddingHorizontal: spacing.group,
     },
     sheetGripWide: { height: spacing.xl },
     sheetGrip: {
@@ -188,7 +194,11 @@ function sheet(scheme: Scheme) {
       boxShadow: soft(scheme, 2),
       ...rim,
     },
-    sheetWide: { ...dialog, maxWidth: size.form },
+    sheetWide: {
+      ...dialog,
+      maxWidth: size.form,
+      borderRadius: rounded.lg,
+    },
     sheetRoomy: { ...dialog, maxWidth: size.walk },
     sheetHead: {
       gap: spacing.xs,
@@ -211,6 +221,24 @@ function sheet(scheme: Scheme) {
     confirmYes: { ...answer, backgroundColor: palette.danger },
     confirmYesText: {
       color: inkOn(palette, palette.danger),
+      ...typography.body,
+      fontWeight: 600,
+    },
+    confirmHeadWide: { gap: spacing.sm, paddingHorizontal: spacing.xl },
+    confirmTitleWide: { color: palette.text, ...typography.title },
+    confirmName: { color: palette.muted, ...typography.body },
+    confirmButtonsWide: {
+      flexDirection: "row",
+      justifyContent: "flex-end",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.sm + spacing.md,
+      paddingBottom: spacing.xl,
+    },
+    confirmNoWide: { ...answerWide, backgroundColor: palette.bubble },
+    confirmYesWide: { ...answerWide, backgroundColor: palette.text },
+    confirmYesTextWide: {
+      color: palette.canvas,
       ...typography.body,
       fontWeight: 600,
     },
@@ -244,12 +272,6 @@ function sheet(scheme: Scheme) {
       marginTop: spacing.sm,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.xl,
-    },
-    emptyPart: {
-      alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.turn,
-      paddingTop: spacing.group * 2,
     },
     emptyText: {
       color: palette.muted,

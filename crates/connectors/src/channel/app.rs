@@ -861,6 +861,11 @@ impl AppChannel {
         self.hub.retry(topic);
     }
 
+    /// Takes what a sign-in gave for a form card, as if a window here had filled the card.
+    pub fn fill(&self, filled: Filled) {
+        self.hub.fill(filled);
+    }
+
     /// Tells every window that dotori is quitting, and every window that connects from now on,
     /// so each closes at once. Done once every window connection has ended.
     pub async fn quit(&self) {
@@ -1538,6 +1543,7 @@ impl AppWindow for AppChannel {
                 text: traffic.text,
                 files: traffic.files,
                 at: now_ms(),
+                came: None,
                 before_card: traffic.before_card,
             },
         );

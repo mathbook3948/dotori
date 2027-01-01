@@ -186,7 +186,8 @@ export function Remove({
         <Confirm
           testID={removes.testID}
           ask={{
-            title: `${removes.name}: ${words.asks[removes.asked].title}`,
+            name: removes.name,
+            title: words.asks[removes.asked].title,
             yes: words.asks[removes.asked].yes,
           }}
           onYes={removes.run}

@@ -65,6 +65,27 @@ fn a_phone_hears_what_a_search_found_with_its_marks_counted_as_it_counts() {
 }
 
 #[test]
+fn a_line_from_a_chat_app_is_found_with_the_app_it_came_from() {
+    speak(Language::Korean);
+    let record = scratch();
+    keep(
+        &record,
+        vec![heard(0, "app", "치과 가기"), heard(1, "slack", "치과 예약")],
+    );
+    let wanted = AtomicBool::new(true);
+    let no_topics = std::collections::HashMap::new();
+
+    let found = found(&record, &TimeZone::UTC, "치과", None, &wanted, &no_topics);
+
+    let channels: Vec<Option<&str>> = found
+        .hits
+        .iter()
+        .map(|hit| hit.channel.as_deref())
+        .collect();
+    assert_eq!(channels, [Some("slack"), None]);
+}
+
+#[test]
 fn nothing_typed_or_a_search_no_longer_wanted_finds_nothing() {
     speak(Language::Korean);
     let record = scratch();
