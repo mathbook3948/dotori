@@ -13,12 +13,13 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { usePanGesture } from "../fingers";
 import { Icon } from "../page/Icon";
 import type { Job, JobNow, Line, Quote, TopicInfo } from "../link/link";
 import { POINTED } from "../pointer";
@@ -491,6 +492,7 @@ export function Chat() {
   );
   const sliding = usePanGesture({
     runOnJS: true,
+    touchAction: "pan-y",
     enabled:
       !(wide && POINTED) && !siding.open && held === null && looked === null,
     activeOffsetX: START_SLIDE,

@@ -4,15 +4,13 @@ import { Image, Text, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
   useCompetingGestures,
-  usePanGesture,
-  usePinchGesture,
   useSimultaneousGestures,
-  useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
+import { usePanGesture, usePinchGesture, useTapGesture } from "../fingers";
 import { POINTER, type Sheet } from "../chat/look";
 import { tick } from "../feel";
 import { palettes, placed } from "../theme";
@@ -242,6 +240,7 @@ export function BrowserStage({
 
   const tap = useTapGesture({
     runOnJS: true,
+    touchAction: "none",
     onActivate(event) {
       click(context(), event.x, event.y);
     },
@@ -249,6 +248,7 @@ export function BrowserStage({
 
   const drag = usePanGesture({
     runOnJS: true,
+    touchAction: "none",
     maxPointers: 1,
     activateAfterLongPress: HOLD_TO_DRAG_MS,
     onActivate(event) {
@@ -264,6 +264,7 @@ export function BrowserStage({
 
   const slide = usePanGesture({
     runOnJS: true,
+    touchAction: "none",
     maxPointers: 1,
     onUpdate(event) {
       updateSlide(context(), event.x, event.y, event.changeX, event.changeY);
@@ -272,6 +273,7 @@ export function BrowserStage({
 
   const twoSlide = usePanGesture({
     runOnJS: true,
+    touchAction: "none",
     minPointers: 2,
     onUpdate(event) {
       scroll(context(), event.x, event.y, {
@@ -283,6 +285,7 @@ export function BrowserStage({
 
   const pinch = usePinchGesture({
     runOnJS: true,
+    touchAction: "none",
     onUpdate(event) {
       if (area !== null) {
         show(

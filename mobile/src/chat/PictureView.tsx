@@ -10,9 +10,6 @@ import {
   GestureDetector,
   useCompetingGestures,
   useExclusiveGestures,
-  usePanGesture,
-  usePinchGesture,
-  useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -29,6 +26,7 @@ import {
   type Area,
   type View as Shown,
 } from "../browser/touch";
+import { usePanGesture, usePinchGesture, useTapGesture } from "../fingers";
 import { Veil } from "../page/Veil";
 import { sent } from "../sent";
 import { SAVES, save, share } from "../sent/hand";
@@ -147,6 +145,7 @@ export function PictureView({
 
   const pinch = usePinchGesture({
     runOnJS: true,
+    touchAction: "none",
     onActivate() {
       track.current.pinching = true;
       track.current.drag = "none";
@@ -170,6 +169,7 @@ export function PictureView({
 
   const slide = usePanGesture({
     runOnJS: true,
+    touchAction: "none",
     maxPointers: 1,
     onActivate() {
       track.current.drag = dragStart(
@@ -202,6 +202,7 @@ export function PictureView({
 
   const twice = useTapGesture({
     runOnJS: true,
+    touchAction: "none",
     numberOfTaps: 2,
     onActivate(event) {
       if (area !== null) {
@@ -212,6 +213,7 @@ export function PictureView({
 
   const once = useTapGesture({
     runOnJS: true,
+    touchAction: "none",
     onActivate() {
       chat.lookAway();
     },

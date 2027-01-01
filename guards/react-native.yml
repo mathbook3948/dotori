@@ -616,3 +616,28 @@ rule:
         has:
           kind: identifier
           regex: ^Confirm$
+---
+id: gestures-say-what-the-browser-keeps
+language: tsx
+severity: error
+message: Take the gesture hooks from src/fingers.ts, which make every gesture name its `touchAction`. Without one the web build takes every finger on it away from the browser, and a list under it cannot scroll.
+note: Use "pan-y" for what sits in or over a list that scrolls up and down, and "none" for what follows the finger every way. A `touchAction` on GestureDetector is lost whenever the gesture is made again.
+files:
+  - mobile/**/*.ts
+  - mobile/**/*.tsx
+ignores:
+  - mobile/src/fingers.ts
+rule:
+  any:
+    - kind: import_specifier
+      regex: ^use(Pan|Pinch|LongPress|Tap|Fling)Gesture\b
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: react-native-gesture-handler
+    - kind: jsx_attribute
+      has:
+        kind: property_identifier
+        regex: ^touchAction$
