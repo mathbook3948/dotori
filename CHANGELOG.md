@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.20
 
+- In a wide browser window, dotori now does nearly everything its window on the PC does. You can set up messengers, sub-sessions and devices there, sign in to connectors, and choose whether a coding agent or an API model carries the conversation. Cards, search and dialogs look as they do on the PC. Paste a picture, drop files anywhere on the chat, type without clicking the message box first, and open the search with Ctrl+F or ⌘F. The microphone, and cards that point at a spot on the PC's screen, stay in the window on the PC.
+- A browser or phone linked to dotori can now also invite and unlink devices and change the messengers and their owner, as the window on the PC can. Link only devices you trust with that.
+- Several browser windows opened at once all connect. Some of them said the PC was not connected.
+- Pictures on a channel's card in the default chat show by themselves. They stayed blank until you pressed them.
+- What came of a card you answered stays under it on the phone and in a browser, also after you load the page again.
 - A connector that runs as a program and starts slowly now connects once it is ready. dotori ended it after 15 seconds and started it over each time, so on a slow PC it might never connect.
 - The recent memories in the left drawer are the ones the memory page lists. A memory whose last day had passed stayed in the drawer, and opening it there showed it above the first day with no heading. A memory that ends while you read it stays under its own day or heading.
+- PCs on 0.1.15 to 0.1.19 stay linked.
 
 ## 0.1.19
 
