@@ -12,6 +12,7 @@ use dotori_link::window::ConnectorList;
 use dotori_link::window::FactPage;
 use dotori_link::window::Finds;
 use dotori_link::window::Glance;
+use dotori_link::window::LoginStep;
 use dotori_link::window::MemoryList;
 use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
@@ -40,7 +41,10 @@ pub struct AddConnector {
     pub program: String,
     pub args: String,
     pub token: Secret<String>,
+    pub client_id: String,
+    pub client_secret: Secret<String>,
     pub ask: String,
+    pub signs_in: bool,
 }
 
 /// Input for editing an MCP connector from a window on another device.
@@ -56,6 +60,7 @@ pub struct ChangeConnector {
     pub client_id: String,
     pub client_secret: Secret<String>,
     pub ask: String,
+    pub signs_in: bool,
 }
 
 /// Reads and changes what this PC keeps for a window on another device.
@@ -151,6 +156,11 @@ pub trait Keeping: Send + Sync + 'static {
     fn add_connector(&self, input: &AddConnector) -> ConnectorList;
     /// Changes an MCP connector, then the page, saying why when that did not take.
     fn change_connector(&self, input: &ChangeConnector) -> ConnectorList;
+    /// Moves the sign-in to a connector on, then the page with how far it got.
+    fn connector_login(&self, step: LoginStep) -> ConnectorList;
+    /// Which turn the sign-in to a connector is at, and whether it is still going. Blocks a
+    /// little while the turn is `seen`.
+    fn connector_login_turn(&self, seen: Option<u64>) -> (u64, bool);
     /// Removes an MCP connector, then the page, saying why when that did not take.
     fn remove_connector(&self, name: &str) -> ConnectorList;
     /// Changes a script connector's ask policy, then the page, saying why when that did not take.
@@ -225,6 +235,7 @@ pub(super) enum Asked {
     Connectors,
     AddConnector(AddConnector),
     ChangeConnector(ChangeConnector),
+    ConnectorLogin(LoginStep),
     RemoveConnector {
         name: String,
     },
@@ -248,6 +259,7 @@ impl Asked {
             Self::Connectors
             | Self::AddConnector(_)
             | Self::ChangeConnector(_)
+            | Self::ConnectorLogin(_)
             | Self::RemoveConnector { .. }
             | Self::SetScriptConnectorAsk { .. }
             | Self::RemoveScriptConnector { .. } => Some(AskedPage::Connectors),
@@ -457,6 +469,59 @@ impl OpenSites {
     }
 }
 
+/// The sign-in to a connector as one window on another device follows it: whenever it gets
+/// further the page goes out again, until it ends or the window goes.
+pub(super) struct FollowedLogin {
+    out: mpsc::UnboundedSender<String>,
+    following: JoinSet<()>,
+}
+
+impl FollowedLogin {
+    pub(super) fn new(out: mpsc::UnboundedSender<String>) -> Self {
+        Self {
+            out,
+            following: JoinSet::new(),
+        }
+    }
+
+    /// Answers with `answering`, then follows the sign-in it began or found going.
+    pub(super) async fn beside(
+        &mut self,
+        keeping: &Arc<dyn Keeping>,
+        answering: impl Future<Output = ()>,
+    ) {
+        self.following = JoinSet::new();
+        let before = worked(keeping, |keeping| keeping.connector_login_turn(None)).await;
+        answering.await;
+        let Some((mut seen, _)) = before else {
+            return;
+        };
+        let (keeping, out) = (Arc::clone(keeping), self.out.clone());
+        self.following.spawn(async move {
+            loop {
+                let turned = worked(&keeping, move |keeping| {
+                    let (turn, going) = keeping.connector_login_turn(Some(seen));
+                    let list = (turn != seen).then(|| keeping.connectors());
+                    (turn, going, list)
+                });
+                let Some((turn, going, list)) = turned.await else {
+                    return;
+                };
+                if let Some(mut list) = list {
+                    list.late = true;
+                    if let Ok(line) = serde_json::to_string(&ToWindow::ConnectorsListed { list }) {
+                        let _ = out.send(line);
+                    }
+                }
+                if !going {
+                    return;
+                }
+                seen = turn;
+            }
+        });
+    }
+}
+
 fn say_icons(out: &mpsc::UnboundedSender<String>, icons: Vec<SiteIcon>) {
     if !icons.is_empty()
         && let Ok(line) = serde_json::to_string(&ToWindow::SiteIcons { icons })
@@ -604,6 +669,9 @@ pub(super) async fn answer(
         },
         Asked::ChangeConnector(input) => ToWindow::ConnectorsListed {
             list: keeping.change_connector(&input),
+        },
+        Asked::ConnectorLogin(step) => ToWindow::ConnectorsListed {
+            list: keeping.connector_login(step),
         },
         Asked::RemoveConnector { name } => ToWindow::ConnectorsListed {
             list: keeping.remove_connector(&name),

@@ -31,11 +31,15 @@ const OWN_DRAFT: Draft = {
   ask: "auto",
 };
 
+const DESK_DRAFT: Draft = { ...OWN_DRAFT, ask: "never" };
+
 const OWN_TARGET = { id: OWN_PRESET } as const;
 
-function draftOf(preset: ConnectorPreset | null): Draft {
+function draftOf(preset: ConnectorPreset | null, wide: boolean): Draft {
   return preset === null
-    ? OWN_DRAFT
+    ? wide
+      ? DESK_DRAFT
+      : OWN_DRAFT
     : {
         ...OWN_DRAFT,
         name: preset.id,
@@ -62,7 +66,9 @@ export function ConnectorFormPage() {
 
   const title =
     preset === null
-      ? words.connectorOwn
+      ? wide
+        ? words.connectorAdd
+        : words.connectorOwn
       : filled(words.connectorAddNamed, { name: preset.title });
 
   if (wide) {
@@ -109,6 +115,10 @@ export function ConnectorFormPage() {
   );
 }
 
+function tokenPlaceholderOf(preset: ConnectorPreset | null): string {
+  return preset?.pcOnly === false ? words.connectorToken : words.optional;
+}
+
 function NewForm({
   list,
   preset,
@@ -125,18 +135,12 @@ function NewForm({
   );
   const target = preset ?? OWN_TARGET;
 
-  function add({ name, byProgram, address, program, args, token, ask }: Draft) {
+  const wide = useWide();
+  const signsIn = wide && preset?.pcOnly === true;
+
+  function add(draft: Draft) {
     connectors.addMcp(
-      {
-        preset: preset?.id ?? null,
-        name,
-        byProgram,
-        address,
-        program,
-        args,
-        token,
-        ask,
-      },
+      { ...draft, preset: preset?.id ?? null, signsIn: wide },
       () => router.dismissTo(CONNECTORS),
     );
   }
@@ -144,17 +148,16 @@ function NewForm({
   return (
     <McpForm
       key={target.id}
-      initialDraft={draftOf(preset)}
+      initialDraft={draftOf(preset, wide)}
       picksKind={preset === null}
       hasWhere
-      tokenPlaceholder={
-        preset?.pcOnly === false ? words.connectorToken : words.optional
-      }
+      tokenPlaceholder={signsIn ? null : tokenPlaceholderOf(preset)}
       tokenPage={preset?.tokenPage ?? null}
       clientSecretPlaceholder={null}
       options={list.mcpAsks}
       askLabel={null}
       note={list.note?.item === ADD_ITEM ? list.note : null}
+      login={list.login?.item === ADD_ITEM ? list.login : null}
       busy={saving === ADD_ITEM}
       away={away}
       saveLabel={words.connectorAddButton}

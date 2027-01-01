@@ -817,6 +817,8 @@ export const SAMPLE_CONNECTORS: ConnectorList = {
   empty: "아직 연결한 커넥터가 없어요",
   noMatch: "일치하는 항목이 없어요",
   note: null,
+  login: null,
+  late: false,
 };
 
 function withMore<Row extends { readonly id: string; readonly name: string }>(

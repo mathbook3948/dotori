@@ -282,6 +282,7 @@ pub enum FromWindow {
     /// A window on another device asks for the connectors page, as [`ToWindow::ConnectorsListed`].
     Connectors,
     /// A window on another device adds an MCP connector, then hears [`ToWindow::ConnectorsListed`].
+    /// `signs_in` says the window can take the owner through a sign-in in the browser first.
     AddConnector {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset: Option<String>,
@@ -296,11 +297,18 @@ pub enum FromWindow {
         args: String,
         #[serde(default)]
         token: Secret<String>,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        client_secret: Secret<String>,
         ask: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        signs_in: bool,
     },
     /// A window on another device changes an MCP connector, then hears
     /// [`ToWindow::ConnectorsListed`]. Leaving `token` or `client_secret` empty keeps the existing
-    /// value while the connector still reaches the same place.
+    /// value while the connector still reaches the same place. `signs_in` is as for
+    /// [`FromWindow::AddConnector`].
     ChangeConnector {
         was: String,
         name: String,
@@ -319,7 +327,12 @@ pub enum FromWindow {
         #[serde(default)]
         client_secret: Secret<String>,
         ask: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        signs_in: bool,
     },
+    /// A window on another device moves the sign-in to a connector on, then hears
+    /// [`ToWindow::ConnectorsListed`] now and whenever the sign-in gets further.
+    ConnectorLogin { step: LoginStep },
     /// A window on another device removes an MCP connector, then hears
     /// [`ToWindow::ConnectorsListed`].
     RemoveConnector { name: String },
@@ -329,6 +342,25 @@ pub enum FromWindow {
     /// A window on another device removes a script connector, then hears
     /// [`ToWindow::ConnectorsListed`].
     RemoveScriptConnector { name: String },
+}
+
+/// What the owner does next in the sign-in to a connector.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LoginStep {
+    /// Signs in to the kept connector `name`, with the client the owner registered for it if they
+    /// typed one.
+    Start {
+        name: String,
+        #[serde(default)]
+        client_id: String,
+        #[serde(default)]
+        client_secret: Secret<String>,
+    },
+    /// Hands over the address the browser ended at, from a device this PC's way back is not on.
+    Back { address: Secret<String> },
+    /// Gives the sign-in up.
+    Cancel,
 }
 
 /// A part of this PC's settings a window on another device opens. `Index` lists the others.
@@ -349,6 +381,9 @@ pub enum SettingsPart {
     /// What the settings window calls general: its look, the language, the time zone, the browser
     /// and what starts by itself.
     Desk,
+    /// [`Self::Model`] with who carries the conversation to choose too, as the settings window
+    /// draws it.
+    DeskModel,
     /// The messengers the owner can talk to the assistant through.
     Messengers,
     /// The coding agents that run the sub-sessions on this PC.
@@ -1844,6 +1879,30 @@ pub enum ConnectorItem {
     },
 }
 
+/// The sign-in to a connector: how far it got, or why it ended without letting dotori in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorLogin {
+    /// The row it is for, or the form of a new connector.
+    pub item: String,
+    /// Whether it holds back what the owner sent from a form until it is done.
+    #[serde(default)]
+    pub from_form: bool,
+    #[serde(default)]
+    pub going: bool,
+    pub said: String,
+    /// Whether `said` tells of a failure.
+    #[serde(default)]
+    pub alarm: bool,
+    /// The page to sign in at, once the server named it, and the short form a window shows.
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub shown: String,
+    /// Whether it needs a client the owner registered.
+    #[serde(default)]
+    pub asks_client: bool,
+}
+
 /// The connectors page worded by this PC: every kept connector, the ready-made presets not yet
 /// taken, the approval choices for MCP and script connectors, empty and no-match copy, and why the
 /// last change did not take.
@@ -1862,6 +1921,11 @@ pub struct ConnectorList {
     pub no_match: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<ConnectorNote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<Box<ConnectorLogin>>,
+    /// Whether the page goes out because the sign-in got further, not as an answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
 }
 
 /// One named topic in the owner's topic switcher, with an optional one-line preview and unread

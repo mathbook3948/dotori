@@ -38,6 +38,7 @@ use super::rows::text;
 
 const MODEL: &str = "model";
 const MEMORY: &str = "memory";
+const CHAT_AGENT: &str = "chat_agent";
 
 pub(super) const CHAT_BY: &str = "chat_by";
 pub(super) const PROVIDER: &str = "provider";
@@ -81,6 +82,19 @@ fn chat_agent(settings: &Settings) -> Option<RunnerKind> {
     settings.chat_agent.filter(|kind| kind.agent().chats())
 }
 
+fn chat_agents(settings: &Settings) -> Vec<RunnerKind> {
+    let registered = settings
+        .sub_sessions
+        .iter()
+        .flat_map(|kept| &kept.providers);
+    let kinds: Vec<RunnerKind> = registered.map(|provider| provider.kind).collect();
+    RunnerKind::ALL
+        .into_iter()
+        .filter(|kind| kind.agent().chats())
+        .filter(|kind| chat_agent(settings) == Some(*kind) || kinds.contains(kind))
+        .collect()
+}
+
 fn key_blank(provider: Provider) -> &'static str {
     provider
         .key_example()
@@ -102,22 +116,64 @@ fn same_place(one: &str, other: &str) -> bool {
 impl Pages {
     /// The rows of the model part.
     pub(super) fn model_rows(&self, settings: &Settings) -> Vec<SettingsRow> {
+        let by = chat_agent(settings).map(|agent| {
+            row(
+                CHAT_BY,
+                words().settings.chat_by,
+                shown(agent.default_label()),
+            )
+        });
+        self.rows_under(by, settings)
+    }
+
+    /// The rows of the model part with who carries the conversation to choose, once there is a
+    /// coding agent that may.
+    pub(super) fn desk_model_rows(&self, settings: &Settings) -> Vec<SettingsRow> {
+        let said = &words().settings;
+        let agents = chat_agents(settings);
+        let by = (!agents.is_empty()).then(|| {
+            let mut options = vec![option("", said.chat_by_model)];
+            options.extend(
+                agents
+                    .into_iter()
+                    .map(|kind| option(kind.code(), &kind.default_label())),
+            );
+            row(
+                CHAT_BY,
+                said.chat_by,
+                SettingsValue::Choice {
+                    chosen: chat_agent(settings)
+                        .map_or_else(String::new, |kind| kind.code().to_owned()),
+                    options,
+                    blank: String::new(),
+                    longest: None,
+                },
+            )
+        });
+        self.rows_under(by, settings)
+    }
+
+    fn rows_under(&self, by: Option<SettingsRow>, settings: &Settings) -> Vec<SettingsRow> {
         let said = &words().settings;
         let memory = self.typed().drafts.memory(&settings.memory);
         let local = local_model(language::saved(&self.path));
-        grouped(said.model_title, "", self.chat_rows(settings))
-            .chain(grouped(
-                said.search_title,
-                &(said.search_about)(),
-                self.search_rows(&memory, local),
-            ))
-            .collect()
+        grouped(
+            said.model_title,
+            "",
+            by.into_iter().chain(self.chat_rows(settings)).collect(),
+        )
+        .chain(grouped(
+            said.search_title,
+            &(said.search_about)(),
+            self.search_rows(&memory, local),
+        ))
+        .collect()
     }
 
     fn chat_rows(&self, settings: &Settings) -> Vec<SettingsRow> {
         let said = &words().settings;
-        if let Some(agent) = chat_agent(settings) {
-            return vec![row(CHAT_BY, said.chat_by, shown(agent.default_label()))];
+        if chat_agent(settings).is_some() {
+            return Vec::new();
         }
         let mut rows = Vec::new();
         let form = self.typed().drafts.model(&settings.model).form;
@@ -290,6 +346,23 @@ impl Pages {
             key,
         )
         .is_ok_and(|asked| self.lookups.ask(asked))
+    }
+
+    /// Has the coding agent `value` names carry the conversation, or the model when it is empty.
+    pub(super) fn set_chat_by(&self, value: &str) -> Result<(), String> {
+        let settings = Settings::load(&self.path)?;
+        let agent = match value {
+            "" => None,
+            code => Some(
+                chat_agents(&settings)
+                    .into_iter()
+                    .find(|kind| kind.code() == code)
+                    .ok_or_else(|| code.to_owned())?,
+            ),
+        };
+        Settings::change_part(&self.path, CHAT_AGENT, |settings| {
+            settings.chat_agent = agent;
+        })
     }
 
     /// Sets a row of the model part.

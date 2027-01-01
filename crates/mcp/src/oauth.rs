@@ -18,6 +18,7 @@ use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 use tokio::time;
 
 pub use discovery::Challenge;
@@ -117,6 +118,8 @@ pub struct Started {
     pub authorize_url: WebAddress,
     listener: TcpListener,
     back: Back,
+    hand: mpsc::UnboundedSender<Result<String, String>>,
+    handed: mpsc::UnboundedReceiver<Result<String, String>>,
     verifier: Secret<String>,
     redirect_uri: String,
     token_endpoint: WebAddress,
@@ -133,6 +136,36 @@ struct Back {
     issuer: String,
     iss_required: bool,
     pages: Arc<Pages>,
+}
+
+/// The way back into a [`Started`] login for the address a browser on another device ended at,
+/// where nothing of this PC answers.
+#[derive(Clone, Debug)]
+pub struct WayBack {
+    back: Back,
+    redirect_uri: String,
+    hand: mpsc::UnboundedSender<Result<String, String>>,
+}
+
+impl WayBack {
+    /// Finishes the login with the address the browser ended at. False when it is not where this
+    /// login comes back to.
+    pub fn hand(&self, address: &str) -> bool {
+        let Ok(url) = Url::parse(address.trim()) else {
+            return false;
+        };
+        let mut place = url.clone();
+        place.set_query(None);
+        place.set_fragment(None);
+        if place.as_str() != self.redirect_uri {
+            return false;
+        }
+        match self.back.answer(&url) {
+            Ok(code) => self.hand.send(Ok(code)).is_ok(),
+            Err(Some(why)) => self.hand.send(Err(why)).is_ok(),
+            Err(None) => false,
+        }
+    }
 }
 
 /// What the browser is shown when it comes back from a sign-in. The app that asks for the
@@ -337,6 +370,7 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
             query.append_pair("scope", scope);
         }
     }
+    let (hand, handed) = mpsc::unbounded_channel();
     Ok(Started {
         authorize_url: WebAddress::parse(authorize.as_str()).map_err(failed)?,
         listener,
@@ -346,6 +380,8 @@ pub async fn start(servers: &[String], wanted: Wanted<'_>) -> Result<Started, No
             iss_required,
             pages: wanted.pages.cloned().unwrap_or_default(),
         },
+        hand,
+        handed,
         verifier,
         redirect_uri,
         token_endpoint,
@@ -420,8 +456,17 @@ async fn register(
 }
 
 impl Started {
+    /// The way to finish this login with the address a browser ended at.
+    pub fn way_back(&self) -> WayBack {
+        WayBack {
+            back: self.back.clone(),
+            redirect_uri: self.redirect_uri.clone(),
+            hand: self.hand.clone(),
+        }
+    }
+
     /// Waits up to `wait` for the browser to come back, then trades the code for tokens.
-    pub async fn finish(self, wait: Duration, now_ms: i64) -> Result<Credential, Unsigned> {
+    pub async fn finish(mut self, wait: Duration, now_ms: i64) -> Result<Credential, Unsigned> {
         let code = time::timeout(wait, self.code())
             .await
             .map_err(|_| Unsigned::new(Snag::Late, "the sign-in was not finished in time"))??;
@@ -467,7 +512,7 @@ impl Started {
         ))
     }
 
-    async fn code(&self) -> Result<String, Unsigned> {
+    async fn code(&mut self) -> Result<String, Unsigned> {
         let mut visits = tokio::task::JoinSet::new();
         loop {
             tokio::select! {
@@ -477,6 +522,9 @@ impl Started {
                     visits.spawn(self.back.clone().visit(stream));
                 }
                 Some(Ok(Some(done))) = visits.join_next() => {
+                    return done.map_err(|why| Unsigned::new(Snag::Ended, why));
+                }
+                Some(done) = self.handed.recv() => {
                     return done.map_err(|why| Unsigned::new(Snag::Ended, why));
                 }
             }

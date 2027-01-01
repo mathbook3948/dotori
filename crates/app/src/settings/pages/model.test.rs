@@ -3,6 +3,8 @@ use dotori_link::window::SettingsPage;
 use dotori_link::window::SettingsPart;
 
 use crate::settings::ModelSettings;
+use crate::settings::ProviderSettings;
+use crate::settings::SubSessionSettings;
 use crate::settings::served::Listed;
 
 use super::super::tests::pages;
@@ -370,6 +372,38 @@ fn a_coding_agent_chosen_on_the_pc_is_only_named() {
     assert_eq!(ids(&page)[..2], [CHAT_BY, "search:by"]);
     assert_eq!(row_of(&page, CHAT_BY).value, shown("Codex"));
     assert!(!pages.settle(SettingsPart::Model));
+}
+
+#[test]
+fn who_carries_the_conversation_is_chosen_from_the_agents_registered_here() {
+    let pages = pages();
+    let page = pages.page(SettingsPart::DeskModel);
+    assert!(!ids(&page).contains(&CHAT_BY));
+    Settings::change_part(&pages.path, "sub_sessions", |settings| {
+        settings.sub_sessions = Some(SubSessionSettings {
+            providers: vec![ProviderSettings {
+                id: String::from("codex"),
+                label: String::from("Codex"),
+                kind: RunnerKind::Codex,
+                command: None,
+                model: None,
+                account: None,
+                skip_permissions: false,
+            }],
+        });
+    })
+    .expect("saved");
+
+    let set = |value: &str| pages.set(SettingsPart::DeskModel, CHAT_BY, value, None);
+
+    let chosen = set("codex");
+    assert_eq!(kept(&pages).chat_agent, Some(RunnerKind::Codex));
+    assert_eq!(ids(&chosen)[..2], [CHAT_BY, "search:by"]);
+    assert!(set("pi").note.is_some());
+    assert_eq!(kept(&pages).chat_agent, Some(RunnerKind::Codex));
+    let back = set("");
+    assert_eq!(kept(&pages).chat_agent, None);
+    assert_eq!(ids(&back)[..2], [CHAT_BY, PROVIDER]);
 }
 
 #[test]

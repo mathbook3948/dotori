@@ -51,7 +51,7 @@ export function MemoryPane({
                 testID="memory-search"
                 value={query}
                 placeholder={words.searchMemory}
-                beside
+                place="beside"
                 onChange={memory.search}
               />
             ) : null}

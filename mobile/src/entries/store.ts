@@ -1,10 +1,15 @@
-import { asksInOrder } from "../link/asks";
+import { asksInOrder, type Change } from "../link/asks";
 import type { Link, LinkEvent, SiteIcon } from "../link/link";
 import { store, type Store } from "../store";
 
 type Listed = {
   readonly items: readonly { readonly id: string }[];
   readonly note: { readonly item: string | null } | null;
+  readonly late?: boolean;
+  readonly login?: {
+    readonly fromForm: boolean;
+    readonly going: boolean;
+  } | null;
 };
 
 export type Shelf<L> = {
@@ -37,6 +42,7 @@ export function keeper<L extends Listed>(
   listIn: (event: LinkEvent) => L | null,
 ): Keeper<L> {
   const asks = asksInOrder();
+  let held: Change | null = null;
   const shelf = store<Shelf<L>>(
     { list: null, icons: new Map(), opened: null, saving: null },
     () => {
@@ -60,16 +66,38 @@ export function keeper<L extends Listed>(
   }
 
   function heardList(list: L) {
-    const settled = asks.answered();
+    const settled = list.late === true ? null : asks.answered();
     if (settled === null) {
       const note: L["note"] = shelf.snapshot().list?.note ?? null;
       change({ list: { ...list, note } });
+      release(list);
+      return;
+    }
+    if (list.login?.going === true && list.login.fromForm) {
+      held ??= settled;
+      change({ list });
       return;
     }
     change({ list, saving: null });
     if (list.note === null) {
       settled.onSaved?.();
     }
+  }
+
+  function release(list: L) {
+    if (held === null || list.login?.going === true) {
+      return;
+    }
+    const { onSaved } = held;
+    letGo();
+    if ((list.login ?? null) === null) {
+      onSaved?.();
+    }
+  }
+
+  function letGo() {
+    held = null;
+    settle();
   }
 
   function hear(event: LinkEvent) {
@@ -116,15 +144,17 @@ export function keeper<L extends Listed>(
       },
       open(id) {
         asks.leave();
+        held = null;
         change({ opened: id, saving: null, list: unnoted() });
       },
       cancelPending() {
         asks.leave();
-        settle();
+        letGo();
       },
     },
     leave() {
       asks.leave();
+      held = null;
       change({ saving: null, list: unnoted() });
     },
     saves(went, id, onSaved) {

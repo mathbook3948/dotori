@@ -10,19 +10,22 @@ import { SettingsBody, SettingsHead, SettingsPane } from "./SettingsPane";
 import { WideRow } from "./WideRow";
 import { settings } from ".";
 
-export type PanePart = "profile" | "desk" | "model";
+export type PanePart = "profile" | "desk" | "desk_model";
 
 const TITLES = {
   profile: "partProfile",
   desk: "partGeneral",
-  model: "partModel",
+  desk_model: "partModel",
 } as const satisfies Readonly<Record<PanePart, keyof typeof words>>;
 
 export function PartPane({ part }: { readonly part: PanePart }) {
   const shown = settings.of(part);
   const page = useSyncExternalStore(shown.subscribe, shown.snapshot);
   return (
-    <SettingsPane testID="setting-page" section={part}>
+    <SettingsPane
+      testID="setting-page"
+      section={part === "desk_model" ? "model" : part}
+    >
       <SettingsHead>
         <PaneTop title={words[TITLES[part]]} closes={false} />
       </SettingsHead>
@@ -68,7 +71,7 @@ function Groups({
   readonly away: boolean;
 }) {
   const styles = useSheet();
-  const lined = page.part !== "model";
+  const lined = page.part !== "desk_model";
   const [changed, setChanged] = useState<string | null>(null);
   const known = page.rows.some((row) => row.id === changed);
   return (

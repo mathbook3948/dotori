@@ -229,6 +229,9 @@ fn connector_commands_round_trip_and_redact_secrets_in_debug() {
         args: String::new(),
         token: Secret::new(String::from("ghp-super-secret-token")),
         ask: String::from("auto"),
+        client_id: String::new(),
+        client_secret: Secret::default(),
+        signs_in: false,
     };
     let debug_add = format!("{add:?}");
     assert!(!debug_add.contains("ghp-super-secret-token"), "{debug_add}");
@@ -247,6 +250,7 @@ fn connector_commands_round_trip_and_redact_secrets_in_debug() {
         client_id: String::from("cid-1"),
         client_secret: Secret::new(String::from("csec-secret-value")),
         ask: String::from("changes"),
+        signs_in: false,
     };
     let debug_change = format!("{change:?}");
     assert!(!debug_change.contains("tok-secret-value"), "{debug_change}");
@@ -271,6 +275,11 @@ fn connector_commands_round_trip_and_redact_secrets_in_debug() {
         FromWindow::RemoveScriptConnector {
             name: String::from("gmail"),
         },
+        FromWindow::ConnectorLogin {
+            step: LoginStep::Back {
+                address: Secret::new(String::from("http://127.0.0.1:1/callback?code=c")),
+            },
+        },
     ] {
         let json = serde_json::to_value(&cmd).expect("cmd json");
         let back: FromWindow = serde_json::from_value(json).expect("cmd back");
@@ -294,6 +303,9 @@ fn connector_commands_round_trip_and_redact_secrets_in_debug() {
             args: String::new(),
             token: Secret::new(String::new()),
             ask: String::from("never"),
+            client_id: String::new(),
+            client_secret: Secret::default(),
+            signs_in: false,
         }
     );
 }
@@ -383,6 +395,14 @@ fn connectors_listed_round_trips_with_all_item_kinds_and_notes() {
                 field: Some(ConnectorField::Token),
                 text: String::from("Token required"),
             }),
+            login: Some(Box::new(ConnectorLogin {
+                item: String::from("mcp:github"),
+                going: true,
+                said: String::from("Finish signing in"),
+                url: String::from("https://example.com/authorize"),
+                ..ConnectorLogin::default()
+            })),
+            late: true,
         },
     };
 

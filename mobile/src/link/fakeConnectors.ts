@@ -4,6 +4,7 @@ import type {
   ConnectorField,
   ConnectorItem,
   ConnectorList,
+  ConnectorLogin,
   ConnectorNote,
   SettingsOption,
 } from "./link";
@@ -205,7 +206,7 @@ export function fakeAddConnector(
     input.preset === null
       ? undefined
       : SAMPLE_CONNECTOR_PRESETS.find((entry) => entry.id === input.preset);
-  if (preset !== undefined && preset.pcOnly && token === "") {
+  if (preset !== undefined && preset.pcOnly && token === "" && !input.signsIn) {
     return {
       kept: list,
       sent: refuse(
@@ -252,9 +253,9 @@ export function fakeAddConnector(
     hasToken: token !== "",
     asksToken: preset === undefined || !preset.pcOnly,
     tokenPage: preset?.tokenPage ?? null,
-    clientId: "",
-    hasClientSecret: false,
-    hasLogin: false,
+    clientId: input.clientId,
+    hasClientSecret: input.clientSecret !== "",
+    hasLogin: input.signsIn && token === "",
     ask,
     askLabel: askLabelFor(ask, en, false),
     icon: null,
@@ -531,4 +532,56 @@ export function fakeRemoveScriptConnector(
     note: null,
   };
   return { kept: next, sent: localizedConnectors(next, en) };
+}
+
+const LOGIN_PAGE = "https://login.example.com/authorize?client_id=dotori";
+const ENDED_AT = "http://127.0.0.1:";
+
+export function loginGoing(
+  item: string,
+  fromForm: boolean,
+  en: boolean,
+): ConnectorLogin {
+  return {
+    item,
+    fromForm,
+    going: true,
+    said: say(
+      en,
+      "브라우저에서 로그인을 마쳐 주세요",
+      "Finish signing in in your browser.",
+    ),
+    alarm: false,
+    url: LOGIN_PAGE,
+    shown: "login.example.com/authorize",
+    asksClient: false,
+  };
+}
+
+export function loginUnfound(login: ConnectorLogin, en: boolean) {
+  return {
+    ...login,
+    alarm: true,
+    said: say(
+      en,
+      "이 로그인에서 열린 주소가 아니에요. 마지막에 열린 주소를 그대로 붙여 넣어 주세요.",
+      "That isn't the address this sign-in ended at. Paste the last address the browser opened as it is.",
+    ),
+  };
+}
+
+export function comesBack(address: string): boolean {
+  return address.trim().startsWith(ENDED_AT);
+}
+
+export function signedIn(list: ConnectorList, item: string): ConnectorList {
+  return {
+    ...list,
+    login: null,
+    items: list.items.map((entry) =>
+      entry.kind === "mcp" && entry.id === item
+        ? { ...entry, hasLogin: true, status: null }
+        : entry,
+    ),
+  };
 }

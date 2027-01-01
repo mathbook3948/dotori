@@ -138,7 +138,7 @@ impl Pages {
     pub(crate) fn settle(&self, part: SettingsPart) -> bool {
         match part {
             SettingsPart::About => self.lookups.newest.settle(),
-            SettingsPart::Model => {
+            SettingsPart::Model | SettingsPart::DeskModel => {
                 Settings::load(&self.path).is_ok_and(|settings| self.list_models(&settings))
             }
             SettingsPart::Index
@@ -170,7 +170,8 @@ impl Pages {
         was: Option<&str>,
     ) -> SettingsPage {
         let set = match (part, row) {
-            (SettingsPart::Model, _) => self.set_model(row, value),
+            (SettingsPart::DeskModel, model::CHAT_BY) => self.set_chat_by(value),
+            (SettingsPart::Model | SettingsPart::DeskModel, _) => self.set_model(row, value),
             (SettingsPart::Profile, _) => self.set_profile(row, value, was),
             (SettingsPart::Desk, _) => self.set_desk(row, value),
             (SettingsPart::Messengers, _) => self.set_messenger(row, value),
@@ -198,6 +199,7 @@ impl Pages {
         let loaded = Settings::load(&self.path);
         let extra = match (&loaded, part) {
             (Ok(settings), SettingsPart::Model) => self.model_rows(settings),
+            (Ok(settings), SettingsPart::DeskModel) => self.desk_model_rows(settings),
             (Ok(_), SettingsPart::Vault) => self.kept(),
             (Ok(settings), SettingsPart::Connectors) => self.connectors(settings),
             (Ok(settings), SettingsPart::Profile) => profile(settings),
@@ -362,6 +364,7 @@ fn empty(part: SettingsPart) -> String {
         | SettingsPart::General
         | SettingsPart::Instructions
         | SettingsPart::Model
+        | SettingsPart::DeskModel
         | SettingsPart::About
         | SettingsPart::Profile
         | SettingsPart::Desk
@@ -385,7 +388,7 @@ fn title(part: SettingsPart) -> String {
         SettingsPart::General | SettingsPart::Desk => String::from(said.general),
         SettingsPart::Profile => String::from(said.profile),
         SettingsPart::Instructions => String::from(said.instructions_title),
-        SettingsPart::Model => String::from(said.models),
+        SettingsPart::Model | SettingsPart::DeskModel => String::from(said.models),
         SettingsPart::Connectors => String::from(said.group_connections),
         SettingsPart::Vault => String::from(said.vault_title),
         SettingsPart::Messengers => String::from(said.messengers),
@@ -416,6 +419,7 @@ fn page(
             },
         )],
         SettingsPart::Model
+        | SettingsPart::DeskModel
         | SettingsPart::Connectors
         | SettingsPart::Vault
         | SettingsPart::About

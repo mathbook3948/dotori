@@ -444,6 +444,7 @@ export function connectionStore(
       connectors: () => current?.connectors() ?? false,
       addConnector: (input) => current?.addConnector(input) ?? false,
       changeConnector: (input) => current?.changeConnector(input) ?? false,
+      connectorLogin: (step) => current?.connectorLogin(step) ?? false,
       removeConnector: (name) => current?.removeConnector(name) ?? false,
       setScriptConnectorAsk: (name, ask) =>
         current?.setScriptConnectorAsk(name, ask) ?? false,

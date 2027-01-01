@@ -34,6 +34,7 @@ mod character;
 mod check_tools;
 mod confirm;
 mod connector_add;
+mod connector_sign_in;
 mod connector_states;
 mod daemon;
 mod delegated;

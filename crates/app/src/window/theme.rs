@@ -113,13 +113,17 @@ pub(crate) fn named(name: &str) -> Option<(Theme, Theme)> {
 /// Draws every window of this process with the theme called `name` in `look` from the next
 /// frame. An unknown name keeps the default theme.
 pub(crate) fn choose(name: &str, look: Look) {
-    let index = THEMES
-        .iter()
-        .position(|(known, _, _)| *known == name)
-        .unwrap_or(0);
     *CHOSEN
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = (index, look);
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = (index_of(name), look);
+}
+
+/// Where the theme called `name` is among the themes; an unknown name is the default theme's.
+pub(crate) fn index_of(name: &str) -> usize {
+    THEMES
+        .iter()
+        .position(|(known, _, _)| *known == name)
+        .unwrap_or(0)
 }
 
 /// The theme and look the owner chose in the settings, which the settings window shows.

@@ -48,6 +48,7 @@ const TITLES: Readonly<Record<SettingsPart, Said>> = {
   about: { ko: "정보", en: "About" },
   profile: { ko: "프로필", en: "Profile" },
   desk: { ko: "일반", en: "General" },
+  desk_model: { ko: "모델", en: "Models" },
   messengers: { ko: "메신저", en: "Messengers" },
   sub_sessions: { ko: "서브 세션", en: "Sub-sessions" },
   devices: { ko: "기기", en: "Devices" },
@@ -220,6 +221,17 @@ function effortOptions(
     { id: chosen, label: chosen },
     ...options.slice(at),
   ];
+}
+
+function chatByRow(kept: KeptSettings, say: Say): SettingsRow {
+  return row(
+    "chat_by",
+    say("대화에 사용할 AI", "Chat powered by"),
+    choice(kept["chat_by"] ?? "", [
+      { id: "", label: say("API 모델", "API model") },
+      { id: "codex", label: "Codex" },
+    ]),
+  );
 }
 
 function chatRows(kept: KeptSettings, say: Say): readonly SettingsRow[] {
@@ -443,6 +455,17 @@ function settingsRows(
     case "model":
       return [
         ...grouped(say("언어 모델", "Language model"), chatRows(kept, say)),
+        ...grouped(
+          say("임베딩 모델", "Embedding model"),
+          searchRows(kept, say),
+        ),
+      ];
+    case "desk_model":
+      return [
+        ...grouped(say("언어 모델", "Language model"), [
+          chatByRow(kept, say),
+          ...((kept["chat_by"] ?? "") === "" ? chatRows(kept, say) : []),
+        ]),
         ...grouped(
           say("임베딩 모델", "Embedding model"),
           searchRows(kept, say),

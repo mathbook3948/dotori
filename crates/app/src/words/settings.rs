@@ -317,6 +317,7 @@ pub(crate) struct Settings {
     pub(crate) connector_login: &'static str,
     /// What a connector says while the owner signs in in the browser.
     pub(crate) connector_logging_in: &'static str,
+    pub(crate) connector_back_unfound: &'static str,
     pub(crate) connector_cancel: &'static str,
     pub(crate) connector_client_id: &'static str,
     pub(crate) connector_client_secret: &'static str,
@@ -675,6 +676,7 @@ pub(crate) const KOREAN: Settings = Settings {
     },
     connector_login: "로그인",
     connector_logging_in: "브라우저에서 로그인을 마쳐 주세요",
+    connector_back_unfound: "이 로그인에서 열린 주소가 아니에요. 마지막에 열린 주소를 그대로 붙여 넣어 주세요.",
     connector_cancel: "취소",
     connector_client_id: "클라이언트 ID",
     connector_client_secret: "클라이언트 보안 비밀",
@@ -1020,6 +1022,7 @@ pub(crate) const ENGLISH: Settings = Settings {
     },
     connector_login: "Sign in",
     connector_logging_in: "Finish signing in in your browser.",
+    connector_back_unfound: "That isn't the address this sign-in ended at. Paste the last address the browser opened as it is.",
     connector_cancel: "Cancel",
     connector_client_id: "Client ID",
     connector_client_secret: "Client secret",

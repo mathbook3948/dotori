@@ -1,5 +1,6 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -2130,6 +2131,7 @@ struct Shelf {
     looks: AtomicU32,
     icons_read: AtomicBool,
     icons_unread: AtomicBool,
+    login_turn: AtomicU64,
 }
 
 impl Keeping for Shelf {
@@ -2483,6 +2485,22 @@ impl Keeping for Shelf {
         list
     }
 
+    fn connector_login(
+        &self,
+        _step: dotori_link::window::LoginStep,
+    ) -> dotori_link::window::ConnectorList {
+        self.login_turn.store(1, Ordering::Relaxed);
+        self.connectors()
+    }
+
+    fn connector_login_turn(&self, seen: Option<u64>) -> (u64, bool) {
+        if seen == Some(1) {
+            self.login_turn.store(2, Ordering::Relaxed);
+        }
+        let turn = self.login_turn.load(Ordering::Relaxed);
+        (turn, turn == 1)
+    }
+
     fn remove_connector(&self, name: &str) -> dotori_link::window::ConnectorList {
         assert_ne!(name, BREAKS);
         let mut list = self.connectors();
@@ -2542,6 +2560,7 @@ fn shelf() -> Arc<Shelf> {
         looks: AtomicU32::new(0),
         icons_read: AtomicBool::new(false),
         icons_unread: AtomicBool::new(false),
+        login_turn: AtomicU64::new(0),
         routines: std::sync::Mutex::new(RoutineList {
             routines: vec![RoutineRow {
                 id: String::from("brief"),
@@ -3385,6 +3404,24 @@ async fn a_phone_hears_vault_icons_and_changes() {
 }
 
 #[tokio::test]
+async fn a_window_hears_how_far_the_sign_in_to_a_connector_gets() {
+    let home = home_with_phones().await;
+    home.channel.keeping(shelf());
+    let phone = Phone::new();
+    phone.join(&home).await;
+    let window = phone.open(&home).await.expect("opened");
+    assert!(window.say(&FromWindow::ConnectorLogin {
+        step: dotori_link::window::LoginStep::Cancel,
+    }));
+    for late in [false, true, true] {
+        let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
+            panic!("expected the connectors list");
+        };
+        assert_eq!(list.late, late);
+    }
+}
+
+#[tokio::test]
 async fn a_phone_hears_connector_icons_and_changes() {
     let home = home_with_phones().await;
     home.channel.keeping(shelf());
@@ -3421,6 +3458,9 @@ async fn a_phone_hears_connector_icons_and_changes() {
         args: String::new(),
         token: Secret::new(String::from("tok-1")),
         ask: String::from("never"),
+        client_id: String::new(),
+        client_secret: Secret::default(),
+        signs_in: false,
     }));
     let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
         panic!("expected connectors list after add");
@@ -3438,6 +3478,7 @@ async fn a_phone_hears_connector_icons_and_changes() {
         client_id: String::new(),
         client_secret: Secret::new(String::new()),
         ask: String::from("every"),
+        signs_in: false,
     }));
     let Some(ToWindow::ConnectorsListed { list }) = heard(&window).await else {
         panic!("expected connectors list after change");

@@ -22,6 +22,7 @@ use crate::asked::form_field_label as field_label;
 use crate::asked::form_lines as lines_under_the_title;
 use crate::asked::form_title as title;
 use crate::asked::short_url;
+use crate::connector_sign_in::Ask;
 use crate::window::icons::PLUG_ICON;
 use crate::window::parts;
 use crate::window::parts::Value;
@@ -169,7 +170,7 @@ impl ChatView {
     fn sign_in_form(&mut self, id: u64, address: String, cx: &mut Context<Self>) {
         let run = (!cfg!(test)).then(|| {
             sign_in::run(
-                sign_in::Ask {
+                Ask {
                     urls: vec![address],
                     earlier: None,
                     client: None,

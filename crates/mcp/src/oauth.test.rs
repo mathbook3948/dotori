@@ -225,6 +225,28 @@ async fn a_login_registers_dotori_and_trades_the_browsers_code_for_tokens_bound_
 }
 
 #[tokio::test]
+async fn a_browser_on_another_device_hands_back_where_it_ended() {
+    let (base, _seen) = serve(sign_in).await;
+    let started = start(&[format!("{base}/mcp")], Wanted::default())
+        .await
+        .expect("started");
+    let url = started.authorize_url.to_string();
+    let back = param(&url, "redirect_uri").expect("a way back");
+    let state = param(&url, "state").expect("a state");
+    let ended = format!("code=good&state={state}&iss={base}/auth");
+    let way = started.way_back();
+    assert!(!way.hand("not an address"));
+    assert!(!way.hand(&format!("{base}/callback?{ended}")), "elsewhere");
+    assert!(!way.hand(&format!("{back}?code=evil&state=other&iss={base}/auth")));
+    assert!(way.hand(&format!(" {back}?{ended} ")));
+    let credential = started
+        .finish(Duration::from_secs(10), 1_000)
+        .await
+        .expect("signed in");
+    assert_eq!(credential.access_token.expose(), "a1");
+}
+
+#[tokio::test]
 async fn the_way_back_shows_the_apps_pages_and_nothing_else() {
     let (base, _seen) = serve(sign_in).await;
     let pages = Arc::new(Pages {

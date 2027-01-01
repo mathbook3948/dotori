@@ -15,6 +15,7 @@ use dotori_link::window::FactPage;
 use dotori_link::window::Finds;
 use dotori_link::window::Glance;
 use dotori_link::window::Glimpse;
+use dotori_link::window::LoginStep;
 use dotori_link::window::MemoryList;
 use dotori_link::window::PastRun;
 use dotori_link::window::RoutineList;
@@ -41,6 +42,7 @@ use crate::skills::Skills;
 use crate::usage::Usage;
 use crate::when::near_day;
 
+use super::connector_logins::Logins;
 use super::connectors;
 use super::found;
 use super::memory;
@@ -106,12 +108,18 @@ pub(crate) struct Keeper {
     pages: Pages,
     icons: PathBuf,
     connector_icons: PathBuf,
+    logins: Logins,
     read_icons: fn(&Path, &[Source]) -> bool,
     record: PathBuf,
     topics: Option<Arc<crate::topics::Topics>>,
 }
 
 impl Keeper {
+    fn with_login(&self, mut list: ConnectorList) -> ConnectorList {
+        self.logins.show_in(&mut list);
+        list
+    }
+
     pub(crate) fn new(
         routines: Arc<Routines>,
         memory: Arc<Memory>,
@@ -122,6 +130,7 @@ impl Keeper {
         record: PathBuf,
     ) -> Self {
         Self {
+            logins: Logins::new(&pages),
             routines,
             memory,
             skills,
@@ -372,13 +381,13 @@ impl Keeping for Keeper {
     }
 
     fn connectors(&self) -> ConnectorList {
-        connectors::listed(
+        self.with_login(connectors::listed(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
             None,
-        )
+        ))
     }
 
     fn connector_icons(&self) -> Vec<SiteIcon> {
@@ -391,54 +400,68 @@ impl Keeping for Keeper {
     }
 
     fn add_connector(&self, input: &AddConnector) -> ConnectorList {
-        connectors::add_mcp(
+        self.logins.leave();
+        self.with_login(connectors::add_mcp(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
+            &self.logins,
             input,
-        )
+        ))
     }
 
     fn change_connector(&self, input: &ChangeConnector) -> ConnectorList {
-        connectors::change_mcp(
+        self.logins.leave();
+        self.with_login(connectors::change_mcp(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
+            &self.logins,
             input,
-        )
+        ))
+    }
+
+    fn connector_login(&self, step: LoginStep) -> ConnectorList {
+        self.logins.step(step);
+        self.connectors()
+    }
+
+    fn connector_login_turn(&self, seen: Option<u64>) -> (u64, bool) {
+        self.logins.turn(seen)
     }
 
     fn remove_connector(&self, name: &str) -> ConnectorList {
-        connectors::remove_mcp(
+        self.logins.removed(name);
+        self.with_login(connectors::remove_mcp(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
             name,
-        )
+        ))
     }
 
     fn set_script_connector_ask(&self, name: &str, ask: &str) -> ConnectorList {
-        connectors::set_script_ask(
+        self.with_login(connectors::set_script_ask(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
             name,
             ask,
-        )
+        ))
     }
 
     fn remove_script_connector(&self, name: &str) -> ConnectorList {
-        connectors::remove_script(
+        self.with_login(connectors::remove_script(
             self.pages.path(),
             self.pages.vault(),
             self.pages.store(),
             self.pages.script_connectors(),
             name,
-        )
+        ))
     }
 }
 
