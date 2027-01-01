@@ -14,6 +14,7 @@ use crate::agent::AgentState;
 use crate::agent::Beside;
 use crate::agent::CallId;
 use crate::agent::Effect;
+use crate::agent::Ended;
 use crate::agent::Event;
 use crate::agent::GatherId;
 use crate::agent::Left;
@@ -48,6 +49,7 @@ use crate::tool::in_topic;
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(30);
 const WORDS_GO_FIRST: Duration = Duration::from_secs(5);
+const REPLIES_GO_FIRST: Duration = Duration::from_secs(5);
 const NOT_STORED: &str = "it did not run, because dotori could not write to its record first";
 const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 
@@ -56,6 +58,8 @@ const BEFORE_THE_CACHE_ENDS: Duration = Duration::from_secs(30);
 pub(crate) struct Shell {
     rx: mpsc::Receiver<Event>,
     tx: mpsc::Sender<Event>,
+    ends: mpsc::UnboundedReceiver<Event>,
+    end: mpsc::UnboundedSender<Event>,
     shows: mpsc::UnboundedSender<ToShow>,
     app: Arc<dyn AppWindow>,
     working: HashMap<Option<String>, bool>,
@@ -69,6 +73,7 @@ pub(crate) struct Shell {
     gather_for: Duration,
     gathering: HashMap<Option<String>, (GatherId, Instant)>,
     tasks: JoinSet<()>,
+    calls: JoinSet<()>,
     senders: JoinSet<()>,
     keepers: JoinSet<()>,
     model_calls: HashMap<CallId, AbortHandle>,
@@ -94,6 +99,12 @@ enum ToKeep {
     Record(Box<Record>),
     /// Says that every record sent before is stored.
     Stored(oneshot::Sender<()>),
+}
+
+/// Who hears that the agent stopped, and then of what it had started.
+pub(crate) struct Stops {
+    pub(crate) left: oneshot::Sender<Vec<Left>>,
+    pub(crate) late: mpsc::UnboundedSender<Left>,
 }
 
 /// Who waits for the agent's answer to an event from outside, by the number its event carries.
@@ -129,6 +140,7 @@ impl Shell {
         let mut tasks = JoinSet::new();
         let mut senders = JoinSet::new();
         let mut keepers = JoinSet::new();
+        let (end, ends) = mpsc::unbounded_channel();
         let shows = spawn_show_worker(&mut keepers, Arc::clone(&ports.app));
         let window = Arc::clone(&ports.app);
         let records = spawn_record_writer(&mut keepers, ports.records);
@@ -141,12 +153,14 @@ impl Shell {
                 Arc::clone(&window),
                 tx.clone(),
             );
-            let outbox = spawn_outbox(&mut senders, Arc::clone(&channel), tx.clone());
+            let outbox = spawn_outbox(&mut senders, Arc::clone(&channel), end.clone());
             outboxes.insert(channel.id().clone(), outbox);
         }
         Self {
             rx,
             tx,
+            ends,
+            end,
             shows,
             app: window,
             working: HashMap::new(),
@@ -160,6 +174,7 @@ impl Shell {
             gather_for,
             gathering: HashMap::new(),
             tasks,
+            calls: JoinSet::new(),
             senders,
             keepers,
             model_calls: HashMap::new(),
@@ -170,9 +185,15 @@ impl Shell {
         }
     }
 
-    /// Runs until told to stop, and gives the turns that stopped before the model had its say.
-    pub(crate) async fn run(mut self, mut state: AgentState) -> Vec<Left> {
-        'events: while let Some(event) = self.rx.recv().await {
+    /// Runs until told to stop, and tells `stops` the turns that stopped before the model had its
+    /// say. Calls and deliveries under way then go on, and `stops` hears of each that ends.
+    pub(crate) async fn run(mut self, mut state: AgentState, stops: Stops) {
+        'events: loop {
+            let event = tokio::select! {
+                Some(event) = self.rx.recv() => event,
+                Some(event) = self.ends.recv() => event,
+                else => break,
+            };
             let before_card = match &event {
                 Event::DeliveryDone {
                     topic,
@@ -212,8 +233,9 @@ impl Shell {
                 self.went_before_card(&topic);
             }
             while self.tasks.try_join_next().is_some() {}
+            while self.calls.try_join_next().is_some() {}
         }
-        self.stop(state).await
+        self.stop(state, stops).await;
     }
 
     fn tell_working(&mut self, topic: &Option<String>, busy: bool) {
@@ -251,7 +273,7 @@ impl Shell {
         self.quiet.insert(topic.clone(), handle);
     }
 
-    async fn stop(mut self, mut state: AgentState) -> Vec<Left> {
+    async fn stop(mut self, mut state: AgentState, stops: Stops) {
         let busy_topics: Vec<Option<String>> = self
             .working
             .iter()
@@ -262,23 +284,42 @@ impl Shell {
             self.tell_working(&topic, false);
         }
         self.outboxes.clear();
-        let _ = time::timeout(self.tool_timeout, async {
+        let senders_end = Instant::now() + self.tool_timeout;
+        let _ = time::timeout(REPLIES_GO_FIRST.min(self.tool_timeout), async {
             loop {
                 tokio::select! {
                     sent = self.senders.join_next() => if sent.is_none() { break },
                     Some(event) = self.rx.recv() => self.take_last(&mut state, event),
+                    Some(event) = self.ends.recv() => self.take_last(&mut state, event),
                 }
             }
         })
         .await;
-        self.senders.shutdown().await;
         self.tasks.shutdown().await;
         self.rx.close();
         while let Some(event) = self.rx.recv().await {
             self.take_last(&mut state, event);
         }
+        while let Ok(event) = self.ends.try_recv() {
+            self.take_last(&mut state, event);
+        }
         locked(&self.acks).clear();
         self.record_new(&mut state);
+        let _ = self.stored().await;
+        let _ = stops.left.send(state.left(self.toolbox.as_ref()));
+        while !(self.senders.is_empty() && self.calls.is_empty()) {
+            tokio::select! {
+                Some(event) = self.ends.recv() => self.take_late(&mut state, event, &stops.late),
+                Some(_) = self.senders.join_next() => {}
+                Some(_) = self.calls.join_next() => {}
+                () = time::sleep_until(senders_end), if !self.senders.is_empty() => {
+                    self.senders.shutdown().await;
+                }
+            }
+        }
+        while let Ok(event) = self.ends.try_recv() {
+            self.take_late(&mut state, event, &stops.late);
+        }
         drop(self.shows);
         drop(self.records);
         let _ = time::timeout(self.tool_timeout, async {
@@ -286,11 +327,35 @@ impl Shell {
         })
         .await;
         self.keepers.shutdown().await;
-        state.left(self.toolbox.as_ref())
+    }
+
+    fn take_late(&self, state: &mut AgentState, event: Event, late: &mpsc::UnboundedSender<Left>) {
+        let ended = match &event {
+            Event::ToolDone { run, .. } => state
+                .tools
+                .get(run)
+                .map(|topic| (topic.clone(), Ended::Call)),
+            Event::DeliveryDone {
+                topic,
+                result: Err(_),
+                ..
+            } => Some((topic.clone(), Ended::Delivery)),
+            _ => None,
+        };
+        self.take_last(state, event);
+        self.record_new(state);
+        if let Some((topic, ended)) = ended
+            && let Some(left) = state.left_since(&topic, ended, self.toolbox.as_ref())
+        {
+            let _ = late.send(left);
+        }
     }
 
     fn take_last(&self, state: &mut AgentState, event: Event) {
-        if !matches!(event, Event::Received { .. } | Event::DeliveryDone { .. }) {
+        if !matches!(
+            event,
+            Event::Received { .. } | Event::DeliveryDone { .. } | Event::ToolDone { .. }
+        ) {
             return;
         }
         for effect in step(state, event) {
@@ -447,12 +512,12 @@ impl Shell {
                 origin,
             } => {
                 let toolbox = Arc::clone(&self.toolbox);
-                let tx = self.tx.clone();
+                let end = self.end.clone();
                 let timeout = self.tool_timeout;
                 let waits = self.toolbox.waits_for_owner(&call);
                 let words = waits.then(|| self.words_before_card(&topic)).flatten();
                 let stored = self.stored();
-                self.tasks.spawn(in_topic(
+                self.calls.spawn(in_topic(
                     topic,
                     asked_from(origin, async move {
                         if let Some((until, went)) = words {
@@ -473,13 +538,11 @@ impl Shell {
                         let asked_owner = result
                             .as_ref()
                             .is_ok_and(|output| waits || output.waits_for_owner);
-                        let _ = tx
-                            .send(Event::ToolDone {
-                                run,
-                                result,
-                                asked_owner,
-                            })
-                            .await;
+                        let _ = end.send(Event::ToolDone {
+                            run,
+                            result,
+                            asked_owner,
+                        });
                     }),
                 ));
             }
@@ -609,7 +672,7 @@ fn spawn_channel(
 fn spawn_outbox(
     tasks: &mut JoinSet<()>,
     channel: Arc<dyn Channel>,
-    tx: mpsc::Sender<Event>,
+    end: mpsc::UnboundedSender<Event>,
 ) -> mpsc::UnboundedSender<Delivery> {
     let (outbox, mut deliveries) = mpsc::unbounded_channel::<Delivery>();
     tasks.spawn(async move {
@@ -633,7 +696,7 @@ fn spawn_outbox(
                 before_card: delivery.before_card,
                 result,
             };
-            let _ = tx.send(event).await;
+            let _ = end.send(event);
         }
     });
     outbox

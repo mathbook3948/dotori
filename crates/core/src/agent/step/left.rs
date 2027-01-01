@@ -1,6 +1,8 @@
 use crate::agent::cut::MOVED;
+use crate::agent::cut::still_unknown;
 use crate::agent::effect::Effect;
 use crate::agent::left::Left;
+use crate::agent::left::is_cut;
 use crate::agent::left::rethreaded;
 use crate::agent::state::AgentState;
 use crate::agent::state::Arrival;
@@ -12,7 +14,8 @@ use super::absorb;
 
 /// Goes on with a turn another PC left. When the conversation, loaded from the record, has none
 /// of it, the turn joins whole, so no call it made is made again. When it has some of it, the
-/// turn already goes on here from there, and only messages and words not sent are added.
+/// turn already goes on here from there, and only messages, words not sent and what came of calls
+/// that were still running are added.
 pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec<Effect> {
     if state.stopping {
         return Vec::new();
@@ -60,6 +63,10 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
                 first
             }
             Entry::DeliveryFailed { detail, .. } => whole || (replied_here && detail == MOVED),
+            Entry::ToolReturned { call, .. } if !whole => {
+                let conversation = &state.topic_mut(&topic).conversation;
+                !is_cut(&entry) && still_unknown(conversation, call)
+            }
             _ => whole,
         };
         if joins {
@@ -83,9 +90,15 @@ pub(super) fn on_taken_over(state: &mut AgentState, left: Left, ack: u64) -> Vec
     if joining.is_empty() {
         return effects;
     }
+    let recorded = joining.len()
+        - joining
+            .iter()
+            .rev()
+            .take_while(|entry| is_cut(entry))
+            .count();
     let ts = state.topic_mut(&topic);
     ts.conversation.extend(joining);
-    ts.flushed = ts.conversation.len();
+    ts.flushed = before + recorded;
     let arrival = if heard {
         Arrival::Interrupts
     } else {

@@ -67,6 +67,10 @@ pub(super) const MAY_HAVE_RUN: &str = "The owner allowed this call, but it did n
     or may not have been done.";
 pub(super) const NOT_WRITTEN: &str = "The owner allowed this call, but it failed: it did not run, \
     because dotori could not write to its record first.";
+/// What a call returns that came to ask the owner only after the main session it was made in left
+/// this PC.
+pub(super) const NOT_ASKED: &str = "it did not run, because you moved to another PC before the \
+    owner was asked. Make the call again if it is still wanted.";
 pub(super) const CHANGED: &str = "The owner allowed this call, but it failed: the connector it \
     goes to is not connected or has changed since the card was shown, so it did not run. Make the \
     call again if it is still wanted.";
@@ -286,6 +290,13 @@ impl Asking {
     /// Whether decisions are taken here now, each time it changes.
     pub(crate) fn ready(&self) -> watch::Receiver<bool> {
         self.ready.subscribe()
+    }
+
+    /// Keeps the main session from leaving this PC while a card of it comes up. `None` once it
+    /// left.
+    pub(super) async fn turns_here(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let turns = self.turns.lock().await;
+        (self.book.get().is_none() || *self.ready.borrow()).then_some(turns)
     }
 
     pub(super) async fn keep(&self, topic: Option<String>, step: CardStep) -> bool {

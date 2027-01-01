@@ -23,6 +23,7 @@ use crate::runtime::caught::caught;
 use crate::runtime::config::validate;
 use crate::runtime::shell::Acks;
 use crate::runtime::shell::Shell;
+use crate::runtime::shell::Stops;
 use crate::runtime::shell::Waiting;
 use crate::sub_session::SubSessionReply;
 use crate::sub_session::SubSessionSpec;
@@ -36,8 +37,55 @@ static NEXT_ACK: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug)]
 pub struct Agent {
     tx: mpsc::Sender<Event>,
-    done: JoinHandle<Vec<Left>>,
+    runs: Runs,
+    left: oneshot::Receiver<Vec<Left>>,
+    late: mpsc::UnboundedReceiver<Left>,
     acks: Acks,
+}
+
+#[derive(Debug)]
+struct Runs(JoinHandle<()>);
+
+impl Runs {
+    async fn end(mut self) {
+        if let Err(error) = (&mut self.0).await
+            && error.is_panic()
+        {
+            panic::resume_unwind(error.into_panic());
+        }
+    }
+}
+
+impl Drop for Runs {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// An agent that stopped while tool calls and deliveries it had started may still go on. Another
+/// agent can run already. Dropping this ends them.
+#[derive(Debug)]
+#[must_use]
+pub struct Stopped {
+    /// The turns the model did not have its say in, all of them recorded, for the agent that runs
+    /// next to go on with.
+    pub left: Vec<Left>,
+    late: mpsc::UnboundedReceiver<Left>,
+    runs: Option<Runs>,
+}
+
+impl Stopped {
+    /// Waits for the next call or delivery to end, and gives its turn with what came of it, which
+    /// is recorded too. `None` once everything ended. A panic in the agent loop resumes here.
+    pub async fn late(&mut self) -> Option<Left> {
+        let late = self.late.recv().await;
+        if late.is_none()
+            && let Some(runs) = self.runs.take()
+        {
+            runs.end().await;
+        }
+        late
+    }
 }
 
 impl Agent {
@@ -95,23 +143,39 @@ impl Agent {
             }
         }
         let _ = tx.send(Event::Resumed { owed }).await;
-        let done = tokio::spawn(shell.run(state));
-        Ok(Self { tx, done, acks })
+        let (left_tx, left) = oneshot::channel();
+        let (late_tx, late) = mpsc::unbounded_channel();
+        let stops = Stops {
+            left: left_tx,
+            late: late_tx,
+        };
+        let runs = Runs(tokio::spawn(shell.run(state, stops)));
+        Ok(Self {
+            tx,
+            runs,
+            left,
+            late,
+            acks,
+        })
     }
 
     /// Stops taking input, waits for running tools, aborts sub-sessions and channels,
     /// gives queued replies up to the tool timeout to go out, then returns.
     /// A panic in the agent loop resumes here.
     pub async fn shutdown(self) {
-        self.stop(false).await;
+        let mut stopped = self.quit().await;
+        while stopped.late().await.is_some() {}
     }
 
-    /// Stops like `shutdown`, for when the main session moves to another PC: sub-sessions still
+    /// Stops as dotori quits on this PC, without waiting for running tools, so an agent on
+    /// another PC can go on at once. Sub-sessions are recorded as stopped.
+    pub async fn quit(self) -> Stopped {
+        self.stop(false).await
+    }
+
+    /// Stops like `quit`, for when the main session moves to another PC: sub-sessions still
     /// running are not recorded as stopped, since whoever runs them passes their results on.
-    /// Gives the turns the model did not have its say in, for the agent on the PC that runs the
-    /// main session next to go on with.
-    #[must_use]
-    pub async fn hand_off(self) -> Vec<Left> {
+    pub async fn hand_off(self) -> Stopped {
         self.stop(true).await
     }
 
@@ -143,12 +207,27 @@ impl Agent {
         }
     }
 
-    async fn stop(mut self, handing_off: bool) -> Vec<Left> {
-        let _ = self.tx.send(Event::Shutdown { handing_off }).await;
-        match (&mut self.done).await {
-            Ok(left) => left,
-            Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
-            Err(_) => Vec::new(),
+    async fn stop(self, handing_off: bool) -> Stopped {
+        let Self {
+            tx,
+            runs,
+            left,
+            late,
+            ..
+        } = self;
+        let _ = tx.send(Event::Shutdown { handing_off }).await;
+        let Ok(left) = left.await else {
+            runs.end().await;
+            return Stopped {
+                left: Vec::new(),
+                late,
+                runs: None,
+            };
+        };
+        Stopped {
+            left,
+            late,
+            runs: Some(runs),
         }
     }
 }
@@ -271,12 +350,6 @@ pub enum Delivered {
     NotOpen,
     /// The agent is gone or stopping, so another may take it later.
     Gone,
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        self.done.abort();
-    }
 }
 
 #[derive(Clone, Debug)]
