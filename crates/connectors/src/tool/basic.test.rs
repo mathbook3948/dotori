@@ -995,3 +995,30 @@ async fn a_command_that_goes_on_never_shows_a_secret() {
     }
     assert!(!format!("{:?}", tools.basic.commands).contains("tulip"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_command_stops_with_dotori_and_one_a_call_waits_for_once_the_wait_is_over() {
+    let (tools, _) = impatient();
+    let (_, id) = left_going(&tools, json!({ "command": "echo first; sleep 30" })).await;
+    let second = call(RUN_SHELL, &json!({ "command": "echo second; sleep 30" }));
+    let quick = call(RUN_SHELL, &json!({ "command": "sleep 0.1; echo quick" }));
+
+    let (second, quick, ()) = tokio::join!(
+        tools.basic.run_going_on(&second),
+        tools.basic.run_going_on(&quick),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            tools.basic.commands.end_with_dotori().await;
+        }
+    );
+
+    assert!(quick.expect("ran").text.contains("quick"));
+    let second = second.expect_err("stopped").detail;
+    let first = tools.basic.commands.end_of(&id).await;
+    let first = ToolError::from(first.expect_err("stopped")).detail;
+    for (said, wrote) in [(first, "first"), (second, "second")] {
+        assert!(said.contains("dotori on that PC quit"), "{said}");
+        assert!(said.contains(wrote), "{said}");
+    }
+}

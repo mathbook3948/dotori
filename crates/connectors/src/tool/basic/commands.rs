@@ -13,7 +13,6 @@ use std::time::Duration;
 use dotori_core::lock::locked;
 use dotori_core::tool::Told;
 use tokio::process::Child;
-use tokio::sync::Notify;
 use tokio::sync::watch;
 use tokio::time;
 use tokio::time::Instant;
@@ -29,13 +28,26 @@ const LINE_SHOWN: usize = 200;
 const STOPS_IN: Duration = Duration::from_secs(10);
 const ENDED_WITH_DOTORI: &str = "dotori on that PC stopped while this command ran, and a command \
     stops with it, so it most likely did not get to its end.";
+const QUIT: &str = "the command was stopped because dotori on that PC quit";
 const CHECK_FIRST: &str = "Check what it did before you run it again.";
 
 type Came = Result<String, String>;
 
 /// The commands of this PC that still run, and the last ones that ended.
 #[derive(Clone, Debug, Default)]
-pub struct Commands(Arc<Mutex<Vec<Started>>>);
+pub struct Commands(Arc<Mutex<Known>>);
+
+#[derive(Debug, Default)]
+struct Known {
+    started: Vec<Started>,
+    dotori_quits: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stop {
+    Asked,
+    WithDotori,
+}
 
 #[derive(Clone, Debug)]
 struct Started {
@@ -45,9 +57,10 @@ struct Started {
     given: Arc<Given>,
     stdout: Stream,
     stderr: Stream,
-    stop: Arc<Notify>,
+    stop: Arc<watch::Sender<Option<Stop>>>,
     tree: Weak<Mutex<Tree>>,
     came: watch::Receiver<Option<Came>>,
+    called: bool,
 }
 
 impl Started {
@@ -98,11 +111,18 @@ impl Waited {
         match came {
             Ok(Some(came)) => End::Came(came.map_err(Told::from)),
             Ok(None) => End::Came(Err(ended_with_dotori())),
-            Err(_) => {
+            Err(_) if self.commands.goes_on(&started.id) => {
                 self.started = None;
                 End::GoesOn {
                     so_far: started.so_far(),
                     id: started.id,
+                }
+            }
+            Err(_) => {
+                started.stop.send_replace(Some(Stop::WithDotori));
+                match started.end().await {
+                    Some(came) => End::Came(came.map_err(Told::from)),
+                    None => End::Came(Err(ended_with_dotori())),
                 }
             }
         }
@@ -115,7 +135,9 @@ impl Drop for Waited {
             if let Some(tree) = started.tree.upgrade() {
                 end(&tree);
             }
-            locked(&self.commands.0).retain(|kept| kept.id != started.id);
+            locked(&self.commands.0)
+                .started
+                .retain(|kept| kept.id != started.id);
         }
     }
 }
@@ -126,6 +148,14 @@ fn end(tree: &Mutex<Tree>) {
 
 fn ended_with_dotori() -> Told {
     Told::happened(ENDED_WITH_DOTORI).next(CHECK_FIRST)
+}
+
+async fn told_to(stopped: &mut watch::Receiver<Option<Stop>>) -> Stop {
+    let why = stopped.wait_for(Option::is_some).await.map(|why| *why);
+    match why {
+        Ok(Some(why)) => why,
+        _ => future::pending().await,
+    }
 }
 
 fn lasted(since: Instant) -> String {
@@ -150,7 +180,7 @@ impl Commands {
         let given = Arc::new(given);
         let stdout = Stream::of(child.stdout.take());
         let stderr = Stream::of(child.stderr.take());
-        let stop = Arc::new(Notify::new());
+        let (stop, mut stopped) = watch::channel(None);
         let tree = Arc::new(Mutex::new(Tree(child.id())));
         let (tell, came) = watch::channel(None);
         let hidden = given.hide(line, false);
@@ -165,9 +195,10 @@ impl Commands {
             given: Arc::clone(&given),
             stdout: stdout.clone(),
             stderr: stderr.clone(),
-            stop: Arc::clone(&stop),
+            stop: Arc::new(stop),
             tree: Arc::downgrade(&tree),
             came,
+            called: true,
         };
         tokio::spawn(async move {
             let over = async {
@@ -182,7 +213,10 @@ impl Commands {
                     "the command did not finish in {} seconds and was stopped",
                     limit.unwrap_or_default().as_secs()
                 )),
-                () = stop.notified() => Err(String::from("the command was stopped on request")),
+                why = told_to(&mut stopped) => Err(String::from(match why {
+                    Stop::Asked => "the command was stopped on request",
+                    Stop::WithDotori => QUIT,
+                })),
             };
             match ended {
                 Ok(_) => locked(&tree).0 = None,
@@ -202,23 +236,58 @@ impl Commands {
             };
             let _ = tell.send(Some(came));
         });
-        let mut all = locked(&self.0);
-        all.push(started.clone());
-        let mut ended = all.iter().filter(|kept| !kept.runs()).count();
-        all.retain(|kept| {
+        let mut known = locked(&self.0);
+        known.started.push(started.clone());
+        let mut ended = known.started.iter().filter(|kept| !kept.runs()).count();
+        known.started.retain(|kept| {
             let goes = ended > ENDED_KEPT && !kept.runs();
             ended -= usize::from(goes);
             !goes
         });
-        drop(all);
+        drop(known);
         Waited {
             commands: self.clone(),
             started: Some(started),
         }
     }
 
+    /// Ends the commands no call waits for, as dotori quits, and waits until they are gone. One a
+    /// call still waits for ends with its wait, so its result can go to the PC that runs the main
+    /// session next.
+    pub async fn end_with_dotori(&self) {
+        let left: Vec<Started> = {
+            let mut known = locked(&self.0);
+            known.dotori_quits = true;
+            let left = known.started.iter();
+            left.filter(|started| !started.called && started.runs())
+                .cloned()
+                .collect()
+        };
+        for started in &left {
+            started.stop.send_replace(Some(Stop::WithDotori));
+        }
+        let _ = time::timeout(STOPS_IN, async {
+            for started in left {
+                started.end().await;
+            }
+        })
+        .await;
+    }
+
+    fn goes_on(&self, id: &str) -> bool {
+        let mut known = locked(&self.0);
+        if known.dotori_quits {
+            return false;
+        }
+        for started in &mut known.started {
+            started.called &= started.id != id;
+        }
+        true
+    }
+
     fn find(&self, id: &str) -> Option<Started> {
         locked(&self.0)
+            .started
             .iter()
             .find(|started| started.id == id)
             .cloned()
@@ -242,6 +311,7 @@ impl Commands {
     pub(super) fn read(&self, id: Option<&str>) -> Result<String, Told> {
         let Some(id) = id else {
             let running: Vec<String> = locked(&self.0)
+                .started
                 .iter()
                 .filter(|started| started.runs())
                 .map(|started| {
@@ -272,7 +342,7 @@ impl Commands {
         if !started.runs() {
             return Ok(String::from("the command had already ended"));
         }
-        started.stop.notify_one();
+        started.stop.send_replace(Some(Stop::Asked));
         match time::timeout(STOPS_IN, started.end()).await {
             Ok(_) => Ok(String::from(
                 "the command is stopped, and what it wrote until then comes as its end",
