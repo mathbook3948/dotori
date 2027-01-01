@@ -3,10 +3,10 @@ import { Icon } from "../page/Icon";
 import type { Came, Note, Output } from "../link/link";
 import { palettes, type Scheme } from "../theme";
 import { keptTogether } from "./keep";
-import { firstRows } from "./long";
 import { LongText } from "./LongText";
 import { ICON_SMALL, type Sheet } from "./look";
 import { Rich } from "./Rich";
+import { useFirstRows } from "./useFirstRows";
 
 export function CameView({
   title,
@@ -19,6 +19,7 @@ export function CameView({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const firstRows = useFirstRows();
   const shown = firstRows(came.said);
   return (
     <View testID="came" style={styles.came}>
@@ -58,6 +59,7 @@ function OutputBox({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const firstRows = useFirstRows();
   const shown = firstRows(output.text);
   if (shown !== null) {
     return (

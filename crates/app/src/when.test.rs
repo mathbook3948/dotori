@@ -108,6 +108,7 @@ fn lines_without_a_time_show_none() {
         text: String::from("ping"),
         at,
         files: Vec::new(),
+        came: None,
         before_card: false,
     };
     let lines = [

@@ -1704,3 +1704,32 @@ test("a job card keeps what ran it when the job comes again without it", () => {
   expect(jobs.map((card) => card.job.ran)).toEqual([ran]);
   leave();
 });
+
+test("what came of a card stands where it was told, in place of the card", () => {
+  const { link, send } = recordingLink();
+  const store = chatStore(link);
+  const unsubscribe = store.subscribe(() => {});
+  send({
+    kind: "form",
+    form: {
+      id: 7,
+      title: "t",
+      lines: [],
+      fields: [],
+      keep: "k",
+      later: "l",
+      onPc: false,
+    },
+  });
+  const outcome = { said: "kept", under: "", card: 7, connector: true };
+  send({ kind: "outcome", outcome });
+  send({ kind: "outcome", outcome: { ...outcome, said: "yes", card: null } });
+  send({ kind: "outcome", outcome: { ...outcome, said: "no", card: null } });
+  const { cards, waitsOnOwner } = store.snapshot();
+  expect(
+    cards.map((card) => (card.kind === "settled" ? card.outcome.said : null)),
+  ).toEqual(["kept", "yes", "no"]);
+  expect(new Set(cards.map((card) => card.id)).size).toBe(3);
+  expect(waitsOnOwner).toBe(false);
+  unsubscribe();
+});

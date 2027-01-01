@@ -3,7 +3,7 @@ import type { ConnectorList, ConnectorLogin } from "../link/link";
 import { quietLink } from "../link/quiet";
 import { shortUrl, shownConnectors, shownPresets } from "./filter";
 import { connectorsStore } from "./store";
-import { ADD_ITEM } from "./where";
+import { ADD_ITEM, cardItem } from "./where";
 
 function harness() {
   const sent: string[] = [];
@@ -380,4 +380,23 @@ test("a sign-in that fails or is given up saves nothing", () => {
   heard({ ...SIGNING, going: false }, true);
   store.openAdd();
   expect(sent.filter((said) => said === "login:cancel").length).toBe(2);
+});
+
+test("a card's sign-in opens its page once", () => {
+  const { link, emit } = harness();
+  const pages: string[] = [];
+  const store = connectorsStore(link, (url) => pages.push(url));
+  store.subscribe(() => {});
+  store.login({ kind: "card", id: 5 });
+  const url = "https://login.example.com/authorize";
+  const login = { ...SIGNING, item: cardItem(5), url };
+  const other = { ...login, item: "mcp:notion" };
+  emit({
+    kind: "connectors",
+    list: { ...SAMPLE, login: other, late: false },
+  });
+  expect(pages).toEqual([]);
+  emit({ kind: "connectors", list: { ...SAMPLE, login, late: false } });
+  emit({ kind: "connectors", list: { ...SAMPLE, login, late: true } });
+  expect(pages).toEqual([url]);
 });

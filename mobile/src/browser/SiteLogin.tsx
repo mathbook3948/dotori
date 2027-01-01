@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import { CardButton } from "../chat/CardButton";
 import { keptTogether } from "../chat/keep";
 import type { Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
@@ -63,22 +64,20 @@ export function SiteLogin({
       ) : null}
       <Text style={styles.askNote}>{keptTogether(words.loginKept)}</Text>
       <View style={styles.askButtons}>
-        <Pressable
+        <CardButton
           testID="login-cancel"
-          accessibilityRole="button"
+          label={words.cancel}
+          look="other"
+          styles={styles}
           onPress={() => answer(false)}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{words.cancel}</Text>
-        </Pressable>
-        <Pressable
+        />
+        <CardButton
           testID="login-go"
-          accessibilityRole="button"
+          label={words.logIn}
+          look="main"
+          styles={styles}
           onPress={() => answer(true)}
-          style={styles.allowButton}
-        >
-          <Text style={styles.allowText}>{words.logIn}</Text>
-        </Pressable>
+        />
       </View>
     </Animated.View>
   );

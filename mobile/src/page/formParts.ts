@@ -35,18 +35,19 @@ const COUNT_LINE = 28;
 const BAR_GAP = 3;
 const PANE_EDGE = 40;
 const BADGE = 24;
+const BADGE_OUT = 5;
 const FACE_TOP = 24;
 const NAME = 24;
 const LINE = typography.body.lineHeight;
 const FIELD_ROW = LINE + 2 * spacing.sm;
 const THEME_TALL = 52;
-const THEME_GAP = 10;
+export const THEME_GAP = 10;
 const THEME_ROUND = 10;
 const THEME_BAR = 4;
 const LINE_BAR = "70%";
 const PRIMARY_BAR = "45%";
 const TRACK_ROUND = 11;
-const TRACK_ROOM = 3;
+export const TRACK_ROOM = 3;
 const TILE = size.swatch + 3 * 2 * spacing.ring;
 const PRESETS = 5;
 const ACCOUNT_ROUND = 12;
@@ -89,12 +90,20 @@ export function formParts(scheme: Scheme) {
     ...typography.body,
     fontWeight: 500,
   } as const;
-  const segment = {
-    minWidth: size.choice,
-    alignItems: "center",
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: rounded.md,
+  const formName = {
+    color: palette.text,
+    ...typography.title,
+    lineHeight: LINE,
+  } as const;
+  const emptySaid = {
+    color: palette.muted,
+    ...typography.body,
+    textAlign: "center",
+  } as const;
+  const formButtons = {
+    ...middle,
+    justifyContent: "flex-end",
+    gap: spacing.md,
   } as const;
   const menuRow = {
     ...middle,
@@ -200,7 +209,16 @@ export function formParts(scheme: Scheme) {
       paddingBottom: PANE_EDGE,
     },
     formGroup: { gap: spacing.md },
-    formName: { color: palette.text, ...typography.title },
+    emptyPart: {
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.turn,
+      paddingTop: spacing.group * 2,
+    },
+    emptyTitle: emptySaid,
+    emptyHint: emptySaid,
+    formNames: { gap: spacing.ring },
+    formName,
     formCard: {
       padding: spacing.xl,
       borderWidth: 1,
@@ -216,10 +234,23 @@ export function formParts(scheme: Scheme) {
     },
     formRow: { gap: spacing.rise },
     formLine: { ...formLine, paddingVertical: LINE_EDGE },
+    formLineTiles: { ...formLine, minHeight: 0 },
     formLineBeside: { ...formLine, alignItems: "center" },
+    formLineTrack: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      alignContent: "center",
+      justifyContent: "space-between",
+      minHeight: FIELD_ROW,
+      columnGap: spacing.xl,
+      rowGap: spacing.sm,
+    },
     formLabel,
     formLabelField: { ...formLabel, paddingTop: spacing.sm },
     formField: { flex: 1, minWidth: 0 },
+    formRoomy: { flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: "100%" },
+    formTrack: { minWidth: 0, maxWidth: "100%" },
     formEnd: { flex: 1, minWidth: 0, alignItems: "flex-end" },
     formNote: { color: palette.muted, ...fine },
     formAlarm: { color: palette.danger, ...fine },
@@ -251,11 +282,7 @@ export function formParts(scheme: Scheme) {
     },
     formPageLink: { color: palette.link, textDecorationLine: "underline" },
     formHead: { ...middle, gap: spacing.md },
-    formHeadName: {
-      color: palette.text,
-      ...typography.title,
-      lineHeight: LINE,
-    },
+    formHeadName: formName,
     formHeadSaid: { flex: 1, minWidth: 0, gap: spacing.xs },
     formSteps: {
       gap: spacing.sm,
@@ -288,7 +315,7 @@ export function formParts(scheme: Scheme) {
     },
     field,
     fieldOpen: { boxShadow: `0 0 0 1px ${palette.primary}` },
-    fieldPicker: { width: size.picker },
+    fieldPicker: { width: size.picker, maxWidth: "100%" },
     fieldInput: {
       flex: 1,
       minWidth: 0,
@@ -374,11 +401,18 @@ export function formParts(scheme: Scheme) {
       borderRadius: TRACK_ROUND,
       backgroundColor: palette.bubble,
     },
-    segment,
-    segmentOn: {
-      ...segment,
+    trackThumb: {
+      position: "absolute",
+      top: TRACK_ROOM,
+      bottom: TRACK_ROOM,
+      borderRadius: rounded.md,
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 0.4),
+    },
+    choice: {
+      alignItems: "center",
+      paddingVertical: spacing.xs,
+      borderRadius: rounded.md,
     },
     segmentText: {
       color: palette.muted,
@@ -418,6 +452,7 @@ export function formParts(scheme: Scheme) {
       color: palette.text,
       ...typography.heading,
       fontSize: NAME,
+      lineHeight: LINE,
       paddingTop: spacing.sm,
     },
     deskVersion: { color: palette.muted, ...typography.body },
@@ -431,7 +466,7 @@ export function formParts(scheme: Scheme) {
       alignItems: "flex-start",
       gap: INVITE_GAP,
       padding: spacing.lg,
-      borderRadius: rounded.xl,
+      borderRadius: rounded.lg,
       backgroundColor: palette.canvas,
     },
     inviteTile: {
@@ -607,12 +642,8 @@ export function formParts(scheme: Scheme) {
     tableWarn: { color: palette.warn, ...fine },
     tableBelow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
     fieldBad: { boxShadow: `0 0 0 1px ${palette.danger}` },
-    formButtons: {
-      ...middle,
-      justifyContent: "flex-end",
-      gap: spacing.md,
-      paddingTop: spacing.xs,
-    },
+    formButtons: { ...formButtons, paddingTop: spacing.xs },
+    formButtonsNear: formButtons,
     formSave: {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,
@@ -701,7 +732,10 @@ export function formParts(scheme: Scheme) {
       backgroundColor: palette.primary,
     },
     countEnds: { flexDirection: "row", justifyContent: "space-between" },
-    dressNow: { width: size.avatar, height: size.avatar },
+    dressNow: {
+      width: size.avatar + BADGE_OUT,
+      height: size.avatar + BADGE_OUT,
+    },
     dressBadge: {
       ...round,
       position: "absolute",

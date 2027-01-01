@@ -37,6 +37,7 @@ const SAID: ReadonlySet<LinkEvent["kind"]> = new Set<LinkEvent["kind"]>([
   "retried",
   "form",
   "formClosed",
+  "outcome",
   "job",
 ]);
 

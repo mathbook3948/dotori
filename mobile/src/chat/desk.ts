@@ -1,6 +1,7 @@
 import { useWide } from "../room";
 import {
   palettes,
+  raised,
   rounded,
   size,
   soft,
@@ -15,10 +16,14 @@ const TIGHT = spacing.rise;
 const BUBBLE_SIDE = 14;
 const ROW_SIDE = 10;
 const THREE = 3;
+const MARK = 16;
+const LINE_TALL = 20;
+const RADIO_RING = 5;
 const RING = 1;
 const FITS = -1;
 const KNOB = size["switch-tall"] - 2 * spacing.ring;
 const CHANNEL_END = spacing.sm - (size["channel-button"] - spacing.md) / 2;
+const EMPTY_LINE = 20;
 const BUTTON_TALL = typography.body.lineHeight + 2 * TIGHT;
 
 function desk(scheme: Scheme): Sheet {
@@ -34,6 +39,9 @@ function desk(scheme: Scheme): Sheet {
     paddingHorizontal: spacing.lg,
     borderRadius: rounded.sm,
   };
+  const tall = { lineHeight: typography.body.lineHeight };
+  const pill = { paddingHorizontal: ROW_SIDE, paddingVertical: spacing.ring };
+  const mark = { width: MARK, height: MARK };
   const dialogButton = { ...button, minHeight: BUTTON_TALL };
   const round = { width: size.send, height: size.send };
   const channelButton = {
@@ -57,12 +65,87 @@ function desk(scheme: Scheme): Sheet {
     ask: { ...phone.ask, ...card },
     askOpen: { ...phone.askOpen, ...card },
     askButtons: { ...phone.askButtons, justifyContent: "flex-end" },
+    askRow: { gap: spacing.xs },
+    askLabel: { ...phone.askLabel, ...tall },
+    originText: { ...phone.originText, ...tall },
+    originName: { ...phone.originName, ...tall },
+    page: { ...phone.page, borderRadius: 0 },
+    askNote: { ...phone.askNote, ...tall },
+    outputLabel: { ...phone.outputLabel, ...tall },
+    cameNote: { ...phone.cameNote, ...tall },
+    cameWarn: { ...phone.cameWarn, ...tall },
+    pill: { ...phone.pill, ...pill },
+    pillText: { ...phone.pillText, ...tall },
+    warnPill: { ...phone.warnPill, ...pill },
+    warnPillText: { ...phone.warnPillText, ...tall },
     declineButton: { ...phone.declineButton, ...button },
     allowButton: { ...phone.allowButton, ...button },
+    quietButton: { ...phone.quietButton, ...button },
+    laterButton: {
+      ...phone.laterButton,
+      ...button,
+    },
+    laterText: {
+      color: palette.muted,
+      ...typography.caption,
+      ...tall,
+      fontWeight: 400,
+    },
+    raisedCard: {
+      ...phone.raisedCard,
+      ...card,
+      ...rim,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.xl,
+      boxShadow: raised(),
+    },
+    formTop: { gap: spacing.ring },
+    raisedTitle: { ...phone.raisedTitle, ...typography.title },
+    formInput: { ...phone.formInput, borderRadius: rounded.sm },
+    loginInput: { ...phone.loginInput, borderRadius: rounded.sm },
+    keptFoot: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    tickRow: { ...phone.tickRow, paddingVertical: 0 },
+    tickOn: {
+      ...phone.tickOn,
+      ...mark,
+      borderRadius: spacing.xs,
+      backgroundColor: palette.text,
+    },
+    tickOff: { ...phone.tickOff, ...mark, borderRadius: spacing.xs },
+    radioOn: { ...phone.radioOn, ...mark, borderWidth: RADIO_RING },
+    radioOff: { ...phone.radioOff, ...mark },
+    accounts: {
+      ...phone.accounts,
+      backgroundColor: palette["warn-soft"],
+      gap: TIGHT,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+    },
+    cardLink: { ...phone.cardLink, ...typography.small },
+    came: { gap: TIGHT },
+    output: { gap: spacing.xs },
+    outputBox: { ...phone.outputBox, borderRadius: rounded.md },
+    outputBoxed: { ...phone.outputBoxed, borderRadius: rounded.md },
+    long: { gap: TIGHT },
+    failedMore: {
+      paddingTop: spacing.md,
+      borderTopWidth: RING,
+      borderTopColor: palette.line,
+    },
+    failedDetail: {
+      ...phone.outputBoxed,
+      borderRadius: rounded.md,
+    },
     job: { ...phone.job, ...card, ...rim },
     jobOpen: { ...phone.jobOpen, gap: ROW_SIDE },
     failed: { ...phone.failed, ...card },
-    failedLine: { ...phone.failedLine, ...turn, paddingVertical: 0 },
+    failedLine: {
+      ...phone.failedLine,
+      ...turn,
+      height: LINE_TALL,
+      gap: TIGHT,
+      paddingVertical: 0,
+    },
     retryButton: {
       ...phone.retryButton,
       height: BUTTON_TALL,
@@ -75,6 +158,7 @@ function desk(scheme: Scheme): Sheet {
       gap: ROW_SIDE,
       paddingVertical: ROW_SIDE,
     },
+    outcomeText: { ...phone.outcomeText, ...typography.body },
     linesWide: {
       ...phone.linesWide,
       paddingHorizontal: size.edge,
@@ -93,6 +177,16 @@ function desk(scheme: Scheme): Sheet {
       paddingVertical: 0,
       paddingBottom: spacing.turn,
     },
+    assistantSide: { ...phone.assistantSide, gap: spacing.sm },
+    sentFiles: { ...phone.sentFiles, marginBottom: 0 },
+    sentAway: { ...phone.sentAway, borderRadius: rounded.sm },
+    sentLarge: { ...phone.sentLarge, borderRadius: rounded.sm },
+    sentRoom: {
+      ...phone.sentRoom,
+      borderRadius: rounded.sm,
+      boxShadow: soft(scheme, 0.4),
+    },
+    sentPicture: { ...phone.sentPicture, borderRadius: rounded.sm },
     ownerSide: { ...phone.ownerSide, gap: spacing.sm },
     ownerBubble: { ...phone.ownerBubble, paddingHorizontal: BUBBLE_SIDE },
     assistantBubble: {
@@ -126,6 +220,8 @@ function desk(scheme: Scheme): Sheet {
       backgroundColor: palette.bubble,
       boxShadow: [],
     },
+    emptyTitle: { ...phone.emptyTitle, lineHeight: EMPTY_LINE },
+    emptyHint: { ...phone.emptyHint, ...typography.small },
     menuSpot: {
       ...phone.menuSpot,
       top: spacing.sm,
@@ -137,6 +233,7 @@ function desk(scheme: Scheme): Sheet {
     toLatestButton: { ...phone.toLatestButton, ...rim, ...round },
     composerAreaWide: {
       ...phone.composerAreaWide,
+      backgroundColor: palette.canvas,
       paddingHorizontal: spacing.lg + RING,
       paddingTop: spacing.sm + RING,
       paddingBottom: size.status + RING,
@@ -250,9 +347,9 @@ function desk(scheme: Scheme): Sheet {
     topicModalHead: {
       ...phone.topicModalHead,
       paddingTop: 0,
-      paddingBottom: spacing.sm,
+      paddingBottom: spacing.md,
     },
-    topicModalField: { ...phone.topicModalField, paddingBottom: spacing.xl },
+    topicModalField: { ...phone.topicModalField, paddingBottom: spacing.lg },
     topicAddInput: {
       ...phone.topicAddInput,
       paddingVertical: spacing.sm,

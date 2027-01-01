@@ -73,7 +73,11 @@ export function keeper<L extends Listed>(
       release(list);
       return;
     }
-    if (list.login?.going === true && list.login.fromForm) {
+    if (
+      settled.onSaved !== null &&
+      list.login?.going === true &&
+      list.login.fromForm
+    ) {
       held ??= settled;
       change({ list });
       return;

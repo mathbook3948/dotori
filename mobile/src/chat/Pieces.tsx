@@ -1,4 +1,5 @@
 import { Text } from "react-native";
+import { Sought } from "../find/Found";
 import type { Piece } from "./drawn";
 import type { Sheet } from "./look";
 import { openPage } from "./openPage";
@@ -26,7 +27,7 @@ function PieceText({
         link === null || owner ? null : styles.linkColor,
       ]}
     >
-      {piece.text}
+      <Sought text={piece.text} owner={owner} styles={styles} />
     </Text>
   );
 }

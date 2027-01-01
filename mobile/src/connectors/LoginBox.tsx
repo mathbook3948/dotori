@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useSheet } from "../chat/desk";
+import { Dots } from "../chat/Dots";
 import { keptTogether } from "../chat/keep";
 import { WideButtons, WideInput } from "../entries/WideForm";
 import type { ConnectorItem, ConnectorLogin } from "../link/link";
@@ -13,22 +14,34 @@ import { connectors } from ".";
 
 const CANCEL = { kind: "cancel" } as const;
 
-export function FormLogin({ login }: { readonly login: ConnectorLogin }) {
+export function FormLogin({
+  login,
+  onCard = false,
+}: {
+  readonly login: ConnectorLogin;
+  readonly onCard?: boolean;
+}) {
   return (
     <>
       <SignInPage login={login} />
-      <Signing login={login} />
+      <Signing login={login} onCard={onCard} />
       <WayBack login={login} />
     </>
   );
 }
 
-function Signing({ login }: { readonly login: ConnectorLogin }) {
+function Signing({
+  login,
+  onCard = false,
+}: {
+  readonly login: ConnectorLogin;
+  readonly onCard?: boolean;
+}) {
   const styles = useSheet();
   return (
     <View testID="connector-signing" style={styles.runnerLine}>
       <View style={styles.signingSaid}>
-        <Spinner />
+        {onCard ? <Dots styles={styles} /> : <Spinner />}
         <Text
           style={[styles.runnerSaid, login.alarm ? styles.formAlarm : null]}
         >

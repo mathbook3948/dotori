@@ -7,6 +7,7 @@ import { moves } from "../character/look";
 import { HEAD_BUTTON } from "../page/look";
 import {
   inkOn,
+  ownerMark,
   motion,
   palettes,
   soft,
@@ -16,9 +17,13 @@ import {
   typography,
   type Scheme,
 } from "../theme";
+import { findParts } from "../find/findParts";
 import { formParts } from "../page/formParts";
 import { paneParts } from "../page/paneParts";
+import { askParts } from "./askParts";
 import { deskParts } from "./deskParts";
+import { fileParts } from "./fileParts";
+import { jobParts } from "./jobParts";
 
 export const GLASS = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
@@ -136,6 +141,12 @@ function sheet(scheme: Scheme) {
     gap: spacing.sm,
     paddingHorizontal: spacing.xl,
   } as const;
+  const weight: { readonly fontWeight: 400 | 500 } = { fontWeight: 500 };
+  const declineText = {
+    color: palette.text,
+    ...typography.body,
+    fontWeight: 500,
+  } as const;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: palette.canvas },
     ask: { ...card, backgroundColor: palette.surface },
@@ -148,13 +159,27 @@ function sheet(scheme: Scheme) {
     askNote: { color: palette.muted, ...typography.caption },
     askButtons: { flexDirection: "row", gap: spacing.sm },
     declineButton: { ...answer, backgroundColor: palette.surface },
-    declineText: { color: palette.text, ...typography.body, fontWeight: 500 },
+    declineText,
     allowButton: { ...answer, backgroundColor: palette.text },
     allowText: {
       color: inkOn(palette, palette.text),
       ...typography.body,
       fontWeight: 600,
     },
+    laterButton: { ...answer, backgroundColor: palette.surface },
+    laterText: { ...declineText, ...weight },
+    quietButton: { ...answer, backgroundColor: palette.bubble },
+    raisedCard: { ...card, backgroundColor: palette.surface },
+    formTop: { gap: spacing.md },
+    raisedTitle: {
+      flex: 1,
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 600,
+    },
+    keptFoot: { gap: spacing.md },
+    failedButtons: { flexDirection: "row", gap: spacing.sm },
+    failedMore: {},
     job: {
       ...card,
       backgroundColor: palette.surface,
@@ -243,7 +268,8 @@ function sheet(scheme: Scheme) {
       paddingVertical: spacing.sm,
     },
     failedDetail: {
-      padding: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
       borderRadius: rounded.lg,
       backgroundColor: palette.canvas,
     },
@@ -404,6 +430,12 @@ function sheet(scheme: Scheme) {
       boxShadow: soft(scheme, 0.6),
     },
     outcomeText: { flex: 1, color: palette.text, ...typography.small },
+    outcomeUnder: {
+      color: palette.muted,
+      ...typography.caption,
+      marginTop: spacing.xs,
+      textAlign: "center",
+    },
     sentFiles: {
       flexDirection: "row",
       flexWrap: "wrap",
@@ -1145,11 +1177,6 @@ function sheet(scheme: Scheme) {
     },
     placeText: { color: palette.text, ...typography.title, fontWeight: 500 },
     placesFoot: { paddingBottom: spacing.sm },
-    findWide: {
-      flex: 1,
-      flexDirection: "column-reverse",
-      paddingTop: spacing.sm,
-    },
     findBar: {
       flexDirection: "row",
       alignItems: "center",
@@ -1186,6 +1213,7 @@ function sheet(scheme: Scheme) {
     findHitDay: { color: palette.muted, ...typography.caption },
     findHitText: { color: palette.text, ...typography.body },
     pastRun: { flex: 1 },
+    findMarkOwner: { backgroundColor: ownerMark(palette) },
     findMark: { backgroundColor: palette.selection },
     placesList: { flex: 1 },
     placesListContent: { gap: spacing.xs },
@@ -1213,6 +1241,16 @@ function sheet(scheme: Scheme) {
       ...bubble,
       backgroundColor: palette.surface,
       boxShadow: soft(scheme, 1),
+    },
+    dropRing: {
+      position: "absolute",
+      top: spacing.sm,
+      left: spacing.sm,
+      right: spacing.sm,
+      bottom: spacing.sm,
+      borderWidth: spacing.ring,
+      borderColor: palette.primary,
+      borderRadius: rounded.lg,
     },
     lineRow: { justifyContent: "center" },
     soughtBand: {
@@ -1540,8 +1578,12 @@ function sheet(scheme: Scheme) {
       textAlign: "right",
     },
     ...deskParts(scheme),
+    ...askParts(scheme),
+    ...jobParts(scheme),
+    ...fileParts(scheme),
     ...paneParts(scheme),
     ...formParts(scheme),
+    ...findParts(scheme),
     topicPlace: {},
     topicHead: {
       flexDirection: "row",

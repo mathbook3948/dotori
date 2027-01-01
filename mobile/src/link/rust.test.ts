@@ -424,8 +424,13 @@ const ASKED = JSON.stringify({
     title: "이 작업을 실행할까요?",
     settled: "작업 실행",
     rows: [
-      { label: "도구", value: "mail send" },
-      { label: "받는 사람", value: "mina@example.com", code: true },
+      { label: "도구", value: "mail send", part: "tool" },
+      {
+        label: "받는 사람",
+        value: "mina@example.com",
+        code: true,
+        part: "from a later version",
+      },
     ],
     cut: false,
     answerable: true,
@@ -441,7 +446,13 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
       title: "이 작업을 실행할까요?",
       settled: "작업 실행",
       rows: [
-        { id: "0:도구", label: "도구", value: "mail send", code: false },
+        {
+          id: "0:도구",
+          label: "도구",
+          value: "mail send",
+          code: false,
+          part: "tool",
+        },
         {
           id: "1:받는 사람",
           label: "받는 사람",
@@ -452,6 +463,7 @@ test("a call that waits for the owner reads as the card the PC worded", () => {
       cut: false,
       answerable: true,
       pc: "work",
+      at: 5,
     },
   });
 });
@@ -554,7 +566,7 @@ test("a model that could not answer reads with why, and trying again is one line
       "1",
       read,
     ),
-  ).toEqual({ kind: "failed", failure: "busy", detail: "529" });
+  ).toEqual({ kind: "failed", failure: "busy", detail: "529", at: 3 });
   expect(
     heardEvent(
       '{"kind":"model_failed","failure":"other","cause":"no_agent"}',
@@ -2672,6 +2684,10 @@ test("a usage limit that ended a job is read with its reset, or without one", ()
 });
 
 test("the sign-in to a connector crosses the line both ways", () => {
+  expect(JSON.parse(connectorLoginLine({ kind: "card", id: 5 }))).toEqual({
+    kind: "connector_login",
+    step: { kind: "card", id: 5 },
+  });
   expect(
     JSON.parse(
       connectorLoginLine({
@@ -2717,5 +2733,25 @@ test("the sign-in to a connector crosses the line both ways", () => {
       url: "https://login.example.com/authorize",
       asksClient: false,
     },
+  });
+});
+
+test("what came of a card reaches the talk worded, and an unworded one stays a turn", () => {
+  const said = {
+    kind: "traffic",
+    channel: "decision",
+    place: "ask_owner_to_add",
+    who: "dotori",
+    text: "The owner added it.",
+    at: 1,
+  };
+  const heard = (more: object) =>
+    heardEvent(JSON.stringify({ ...said, ...more }), "1", read);
+  expect(heard({})).toEqual({ kind: "turn" });
+  expect(
+    heard({ came: { said: "연결했어요", card: 5, connector: true } }),
+  ).toEqual({
+    kind: "outcome",
+    outcome: { said: "연결했어요", under: "", card: 5, connector: true },
   });
 });

@@ -51,6 +51,7 @@ impl Pages {
                         .into_iter()
                         .map(|zone| SettingsOption {
                             also: zone_cities(&zone.value).to_owned(),
+                            usual: zone.default,
                             ..option(&zone.value, &zone.label)
                         })
                         .collect(),

@@ -241,6 +241,7 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 text: String::from("hi"),
                 at: 0,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -250,6 +251,7 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 text: String::from("ok"),
                 at: 0,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
             ToWindow::Traffic {
@@ -259,6 +261,7 @@ async fn lines_from_before_dotori_started_are_named_and_decisions_and_routines_a
                 text: String::from("done"),
                 at: 0,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
         ],

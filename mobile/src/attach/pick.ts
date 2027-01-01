@@ -78,3 +78,17 @@ export async function files(): Promise<Draft[]> {
     ),
   );
 }
+
+export async function given(held: readonly File[]): Promise<Draft[]> {
+  const read = await Promise.allSettled(
+    held.map((file) =>
+      drafted(
+        file.name,
+        { uri: URL.createObjectURL(file), file },
+        isImage(file.name),
+        file.size,
+      ),
+    ),
+  );
+  return read.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
+}

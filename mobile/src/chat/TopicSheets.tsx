@@ -53,7 +53,8 @@ export function TopicModals({
         <Confirm
           testID="topic-remove"
           ask={{
-            title: `${removing.name}: ${words.asks.removeTopic.title}`,
+            name: removing.name,
+            title: words.asks.removeTopic.title,
             yes: words.asks.removeTopic.yes,
           }}
           onYes={() => onRemoveConfirm(removing)}
@@ -116,7 +117,15 @@ function TopicForm({
           onPress={() => sheetStore.leave(id, onClose)}
           style={styles.topicModalCancel}
         >
-          <Text style={styles.topicModalCancelText}>{words.cancel}</Text>
+          <Text
+            style={
+              wide
+                ? styles.topicModalCancelTextWide
+                : styles.topicModalCancelText
+            }
+          >
+            {words.cancel}
+          </Text>
         </Pressable>
         <Pressable
           testID={`${name}-submit`}

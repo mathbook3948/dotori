@@ -7,7 +7,7 @@ import type {
   LinkEvent,
   LoginStep,
 } from "../link/link";
-import { ADD_ITEM } from "./where";
+import { ADD_ITEM, cardItem } from "./where";
 
 const LOGIN = "login";
 
@@ -29,7 +29,7 @@ export function connectorsStore(
   link: Link,
   openPage: (url: string) => void,
 ): ConnectorsStore {
-  let opens = false;
+  let opens: string | null = null;
   const { shown, leave, saves, drops } = keeper(link, "connectors", listIn);
 
   function listIn(event: LinkEvent): ConnectorList | null {
@@ -37,15 +37,20 @@ export function connectorsStore(
       return null;
     }
     const { login } = event.list;
-    if (opens && login !== null && login.going && login.url !== "") {
-      opens = false;
+    if (
+      login !== null &&
+      login.item === opens &&
+      login.going &&
+      login.url !== ""
+    ) {
+      opens = null;
       openPage(login.url);
     }
     return event.list;
   }
 
   function step(next: LoginStep) {
-    opens = next.kind === "start";
+    opens = itemOf(next);
     if (next.kind === "cancel") {
       shown.cancelPending();
     }
@@ -72,11 +77,11 @@ export function connectorsStore(
     },
     login: step,
     addMcp(input, onSaved) {
-      opens = input.signsIn;
+      opens = input.signsIn ? ADD_ITEM : null;
       saves(link.addConnector(input), ADD_ITEM, onSaved);
     },
     changeMcp(id, input, onSaved) {
-      opens = input.signsIn;
+      opens = input.signsIn ? id : null;
       saves(link.changeConnector(input), id, onSaved);
     },
     removeMcp(id, name) {
@@ -89,4 +94,11 @@ export function connectorsStore(
       drops(link.removeScriptConnector(name), id);
     },
   };
+}
+
+function itemOf(step: LoginStep): string | null {
+  if (step.kind === "card") {
+    return cardItem(step.id);
+  }
+  return step.kind === "start" ? `mcp:${step.name}` : null;
 }

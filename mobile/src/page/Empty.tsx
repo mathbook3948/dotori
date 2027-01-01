@@ -1,8 +1,10 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
+import { useSheet } from "../chat/desk";
 import { keptTogether } from "../chat/keep";
 import { palettes, useScheme } from "../theme";
+import type { Glyph } from "./glyphs";
+import { Icon } from "./Icon";
 import { EMPTY_ICON, pageSheets } from "./look";
 
 export function EmptyCard({
@@ -28,19 +30,24 @@ export function EmptyPart({
   children,
 }: {
   readonly testID: string;
-  readonly icon: keyof typeof Ionicons.glyphMap;
+  readonly icon: Glyph;
   readonly title: string;
   readonly hint: string;
   readonly children?: ReactNode;
 }) {
   const scheme = useScheme();
-  const styles = pageSheets[scheme];
+  const styles = useSheet();
   return (
     <View testID={testID} style={styles.emptyPart}>
-      <Ionicons name={icon} size={EMPTY_ICON} color={palettes[scheme].muted} />
-      <Text style={styles.emptyText}>{keptTogether(title)}</Text>
+      <Icon
+        name={icon}
+        size={EMPTY_ICON}
+        wideSize={EMPTY_ICON}
+        color={palettes[scheme].muted}
+      />
+      <Text style={styles.emptyTitle}>{keptTogether(title)}</Text>
       {hint === "" ? null : (
-        <Text style={styles.emptyText}>{keptTogether(hint)}</Text>
+        <Text style={styles.emptyHint}>{keptTogether(hint)}</Text>
       )}
       {children}
     </View>

@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
 import { SvgXml } from "react-native-svg";
+import { Icon } from "../page/Icon";
 
 const marks: ReadonlyMap<string, string> = new Map([
   [
@@ -39,7 +39,7 @@ export function AgentMark({
 }) {
   const mark = agent === null ? undefined : marks.get(agent);
   return mark === undefined ? (
-    <Ionicons name="git-branch-outline" size={size} color={color} />
+    <Icon name="git-branch-outline" size={size} wideSize={size} color={color} />
   ) : (
     <SvgXml xml={mark} width={size} height={size} color={color} />
   );

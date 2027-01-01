@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
+import { CardButton } from "../chat/CardButton";
 import { keptTogether } from "../chat/keep";
 import type { Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
@@ -39,10 +40,19 @@ export function FillCardView({
     });
   }
 
+  function done(id: string) {
+    if (id === lastOf(card)) {
+      press(card.submit.id);
+    }
+  }
+
   return (
-    <Animated.View testID="fill-card" style={[styles.ask, moving.entering]}>
+    <Animated.View
+      testID="fill-card"
+      style={[styles.raisedCard, moving.entering]}
+    >
       <View>
-        <Text style={styles.formTitle}>{keptTogether(card.title)}</Text>
+        <Text style={styles.raisedTitle}>{keptTogether(card.title)}</Text>
         <Text style={styles.cardHost}>{card.host}</Text>
         {card.hint === null ? null : (
           <Text style={styles.askNote}>{keptTogether(card.hint)}</Text>
@@ -53,6 +63,7 @@ export function FillCardView({
           key={field.id}
           field={field}
           value={values[field.id] ?? ""}
+          onDone={() => done(field.id)}
           onChange={(text) => setValues({ ...values, [field.id]: text })}
           styles={styles}
         />
@@ -72,24 +83,17 @@ export function FillCardView({
         />
       ))}
       {card.keep === null ? null : (
-        <Tick
-          testID="card-keep"
-          label={filled(words.keepAccount, { host: card.host })}
+        <Keep
+          host={card.host}
           on={keepOn}
-          muted={false}
-          onPress={() => setKeepTicked(!keepOn)}
+          id={card.keep.id === null ? null : keepId}
+          onTick={() => setKeepTicked(!keepOn)}
+          onType={setKeepTyped}
+          onDone={() => press(card.submit.id)}
           styles={styles}
           scheme={scheme}
         />
       )}
-      {card.keep?.id !== null && card.keep !== null && keepOn ? (
-        <Field
-          field={{ id: "keep-id", label: words.keepId, secret: false }}
-          value={keepId}
-          onChange={setKeepTyped}
-          styles={styles}
-        />
-      ) : null}
       {card.links.length === 0 ? null : (
         <View style={styles.cardLinks}>
           {card.links.map((link) => (
@@ -105,28 +109,76 @@ export function FillCardView({
         </View>
       )}
       <View style={styles.askButtons}>
-        <Pressable
+        <CardButton
           testID="card-submit"
-          accessibilityRole="button"
+          label={card.submit.label}
+          look="main"
+          styles={styles}
           onPress={() => press(card.submit.id)}
-          style={styles.allowButton}
-        >
-          <Text style={styles.allowText}>{card.submit.label}</Text>
-        </Pressable>
+        />
       </View>
     </Animated.View>
   );
+}
+
+function Keep({
+  host,
+  on,
+  id,
+  onTick,
+  onType,
+  onDone,
+  styles,
+  scheme,
+}: {
+  readonly host: string;
+  readonly on: boolean;
+  readonly id: string | null;
+  readonly onTick: () => void;
+  readonly onType: (text: string) => void;
+  readonly onDone: () => void;
+  readonly styles: Sheet;
+  readonly scheme: Scheme;
+}) {
+  return (
+    <>
+      <Tick
+        testID="card-keep"
+        label={filled(words.keepAccount, { host })}
+        on={on}
+        muted={false}
+        onPress={onTick}
+        styles={styles}
+        scheme={scheme}
+      />
+      {on && id !== null ? (
+        <Field
+          field={{ id: "keep-id", label: words.keepId, secret: false }}
+          value={id}
+          onChange={onType}
+          onDone={onDone}
+          styles={styles}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function lastOf(card: FillCard): string | undefined {
+  return card.fields.at(-1)?.id;
 }
 
 function Field({
   field,
   value,
   onChange,
+  onDone,
   styles,
 }: {
   readonly field: CardField;
   readonly value: string;
   readonly onChange: (text: string) => void;
+  readonly onDone: () => void;
   readonly styles: Sheet;
 }) {
   return (
@@ -136,6 +188,7 @@ function Field({
         testID={`card-field-${field.id}`}
         value={value}
         onChangeText={onChange}
+        onSubmitEditing={onDone}
         secureTextEntry={field.secret}
         autoCapitalize="none"
         autoCorrect={false}

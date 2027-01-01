@@ -179,6 +179,7 @@ fn untimed(line: ToWindow) -> ToWindow {
             text,
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         },
         other => other,
@@ -307,6 +308,7 @@ async fn replies_and_traffic_reach_windows_and_a_late_window_gets_the_backlog() 
             text: String::from("ping"),
             at: 0,
             files: Vec::new(),
+            came: None,
             before_card: false,
         })
     );
@@ -1042,6 +1044,7 @@ async fn a_late_window_gets_the_last_name_of_each_place_before_the_lines() {
             text: String::from("hi"),
             at: 1,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }],
     );
@@ -1104,6 +1107,7 @@ async fn names_of_places_no_longer_shown_are_let_go() {
             text: String::from("hi"),
             at: 1,
             files: Vec::new(),
+            came: None,
             before_card: false,
         }],
     );
@@ -2154,6 +2158,7 @@ impl Keeping for Shelf {
                 marks: vec![Mark { from: 0, to: 1 }],
                 day: None,
                 topic: None,
+                channel: None,
             }],
             ..Finds::default()
         }
@@ -3045,6 +3050,7 @@ async fn every_window_line_earlier_or_live_is_shaped_before_any_window_sees_it()
                 text: String::from("before"),
                 at: 1,
                 files: Vec::new(),
+                came: None,
                 before_card: false,
             },
             ToWindow::Reply {
@@ -3768,6 +3774,7 @@ fn answers_the_default(text: &str, at: i64) -> ToWindow {
         text: text.to_owned(),
         at,
         files: Vec::new(),
+        came: None,
         before_card: false,
     }
 }

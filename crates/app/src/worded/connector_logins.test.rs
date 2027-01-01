@@ -15,6 +15,7 @@ fn reply(base: &str, line: &str, body: &str) -> (u16, String, String) {
     let none = String::new();
     let path = line.split(' ').nth(1).unwrap_or_default();
     match path {
+        "/open" => (200, none, String::from("{}")),
         "/mcp" => (
             401,
             format!(
@@ -39,6 +40,32 @@ fn reply(base: &str, line: &str, body: &str) -> (u16, String, String) {
             })
             .to_string(),
         ),
+        "/registers" => (
+            401,
+            format!(
+                "www-authenticate: Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource/registers\"\r\n"
+            ),
+            none,
+        ),
+        "/.well-known/oauth-protected-resource/registers" => (
+            200,
+            none,
+            json!({ "resource": format!("{base}/registers"), "authorization_servers": [format!("{base}/own")] })
+                .to_string(),
+        ),
+        "/.well-known/oauth-authorization-server/own" => (
+            200,
+            none,
+            json!({
+                "issuer": format!("{base}/own"),
+                "authorization_endpoint": format!("{base}/own/authorize"),
+                "token_endpoint": format!("{base}/auth/token"),
+                "registration_endpoint": format!("{base}/own/register"),
+                "code_challenge_methods_supported": ["S256"],
+            })
+            .to_string(),
+        ),
+        "/own/register" => (201, none, json!({ "client_id": "given" }).to_string()),
         "/auth/token" if body.contains("code=good") => (
             200,
             none,
@@ -254,4 +281,64 @@ fn a_kept_connector_signs_in_again_with_the_client_the_owner_types() {
     assert!(kept.login().is_some());
     kept.logins.removed("notes");
     assert_eq!(kept.login(), None);
+}
+
+fn card(kept: &Kept, app: &AppChannel, id: u64, address: String) {
+    let form = Form::Connector {
+        name: String::from("notes"),
+        address,
+        token: false,
+    };
+    app.form(None, id, form.clone(), crate::asked::form_face(&form));
+    kept.logins.step(LoginStep::Card { id });
+}
+
+#[tokio::test]
+async fn a_sign_in_for_a_card_answers_the_card() {
+    let base = server();
+    let kept = kept("login-card");
+    let (app, _) = AppChannel::bind().expect("bound");
+    let app = Arc::new(app);
+    let mut fills = app.fills();
+    kept.logins.step(LoginStep::Card { id: 5 });
+    assert_eq!(kept.login(), None);
+    kept.logins.answer_cards_of(&app);
+    kept.logins.step(LoginStep::Card { id: 5 });
+    assert_eq!(kept.login(), None);
+
+    card(&kept, &app, 5, format!("{base}/registers"));
+    let going = kept.opened();
+    assert_eq!((going.item.as_str(), going.from_form), ("form-5", false));
+    kept.back(ended_at(&going.url, "good"));
+    kept.until(|login| login.is_none());
+    let (id, values) = fills.recv().await.expect("the card is answered");
+    let values = values.expect("not put off");
+    let login = values.get(form::SIGNED_IN).expect("a sign-in");
+    assert_eq!(id, 5);
+    assert!(Credential::read(login.expose()).is_some());
+
+    card(&kept, &app, 6, format!("{base}/open"));
+    kept.until(|login| login.is_none());
+    let (id, values) = fills.recv().await.expect("the card is answered");
+    assert_eq!((id, values.map(|values| values.len())), (6, Some(0)));
+
+    card(&kept, &app, 7, format!("{base}/mcp"));
+    let ended = kept
+        .until(|login| login.is_some_and(|login| !login.going))
+        .expect("an end");
+    assert!(ended.alarm && !ended.asks_client);
+    assert_eq!(ended.said, words().chat.connector_needs_client_id);
+    let close = |id| app.form_closed(None, id, form::Closed::Later, String::new());
+    close(7);
+    assert_eq!(kept.login(), None);
+
+    card(&kept, &app, 8, format!("{base}/registers"));
+    kept.opened();
+    let (seen, going) = kept.logins.turn(None);
+    assert!(going);
+    close(8);
+    let (turn, going) = kept.logins.turn(Some(seen));
+    assert!(turn != seen && !going);
+    assert!(fills.try_recv().is_err());
+    assert_eq!(kept.servers(), []);
 }

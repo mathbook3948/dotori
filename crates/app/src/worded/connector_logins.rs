@@ -7,11 +7,16 @@ use std::sync::Arc;
 use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
+use std::sync::Weak;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_connectors::channel::app::AppChannel;
 use dotori_core::lock::locked;
+use dotori_link::form;
+use dotori_link::form::Form;
 use dotori_link::window::ConnectorItem;
 use dotori_link::window::ConnectorList;
 use dotori_link::window::ConnectorLogin;
@@ -53,6 +58,9 @@ enum Goal {
         name: String,
         client: Option<OwnClient>,
     },
+    Card {
+        id: u64,
+    },
 }
 
 impl Goal {
@@ -60,18 +68,26 @@ impl Goal {
         match self {
             Self::Add(_) => ADD_ITEM.to_owned(),
             Self::Change { was: name, .. } | Self::Again { name, .. } => mcp_id(name),
+            Self::Card { id } => format!("form-{id}"),
         }
     }
 
     fn is_for(&self, connector: &str) -> bool {
         match self {
-            Self::Add(_) => false,
+            Self::Add(_) | Self::Card { .. } => false,
             Self::Change { was: name, .. } | Self::Again { name, .. } => name == connector,
         }
     }
 
     fn is_form(&self) -> bool {
-        !matches!(self, Self::Again { .. })
+        matches!(self, Self::Add(_) | Self::Change { .. })
+    }
+
+    fn card(&self) -> Option<u64> {
+        match self {
+            Self::Card { id } => Some(*id),
+            Self::Add(_) | Self::Change { .. } | Self::Again { .. } => None,
+        }
     }
 }
 
@@ -88,7 +104,20 @@ enum Login {
     #[default]
     None,
     Going(Going),
-    Ended(ConnectorLogin),
+    Ended {
+        login: ConnectorLogin,
+        card: Option<u64>,
+    },
+}
+
+impl Login {
+    fn card(&self) -> Option<u64> {
+        match self {
+            Self::None => None,
+            Self::Going(going) => going.goal.card(),
+            Self::Ended { card, .. } => *card,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +129,7 @@ struct State {
 
 struct Shared {
     pages: Pages,
+    cards: OnceLock<Weak<AppChannel>>,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -115,10 +145,20 @@ impl Logins {
         Self {
             shared: Arc::new(Shared {
                 pages: pages.clone(),
+                cards: OnceLock::new(),
                 state: Mutex::default(),
                 changed: Condvar::new(),
             }),
         }
+    }
+
+    /// Signs in for the form cards that `app` shows from now on.
+    pub(crate) fn answer_cards_of(&self, app: &Arc<AppChannel>) {
+        let _ = self.shared.cards.set(Arc::downgrade(app));
+    }
+
+    fn cards(&self) -> Option<Arc<AppChannel>> {
+        self.shared.cards.get()?.upgrade()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -149,6 +189,7 @@ impl Logins {
                 client_id,
                 client_secret,
             } => self.again(name, client_id.trim(), client_secret.expose().trim()),
+            LoginStep::Card { id } => self.card(id),
             LoginStep::Back { address } => {
                 let mut state = self.state();
                 if let Login::Going(going) = &mut state.login
@@ -177,7 +218,7 @@ impl Logins {
         let gone = match &state.login {
             Login::None => false,
             Login::Going(going) => going.goal.is_for(name),
-            Login::Ended(ended) => ended.item == mcp_id(name),
+            Login::Ended { login, .. } => login.item == mcp_id(name),
         };
         drop(state);
         if gone {
@@ -190,6 +231,7 @@ impl Logins {
     pub(crate) fn turn(&self, seen: Option<u64>) -> (u64, bool) {
         let going = |state: &State| matches!(state.login, Login::Going(_));
         let mut state = self.state();
+        self.leave_closed_card(&mut state);
         if seen == Some(state.turn) && going(&state) {
             (state, _) = self
                 .shared
@@ -204,6 +246,7 @@ impl Logins {
     /// until what relays it has connected again.
     pub(crate) fn show_in(&self, list: &mut ConnectorList) {
         let mut state = self.state();
+        self.leave_closed_card(&mut state);
         state
             .signed_in
             .retain(|_, at| at.elapsed() < RECONNECTS_WITHIN);
@@ -217,7 +260,7 @@ impl Logins {
         list.login = match &state.login {
             Login::None => None,
             Login::Going(going) => Some(Box::new(shown(going))),
-            Login::Ended(ended) => Some(Box::new(ended.clone())),
+            Login::Ended { login, .. } => Some(Box::new(login.clone())),
         };
     }
 
@@ -236,6 +279,36 @@ impl Logins {
         });
         let ask = Ask::again(&server, pages.vault(), client.clone());
         self.begin(Goal::Again { name, client }, ask);
+    }
+
+    fn leave_closed_card(&self, state: &mut State) {
+        if let Some(id) = state.login.card()
+            && self.cards().and_then(|app| app.waiting_form(id)).is_none()
+        {
+            state.login = Login::None;
+            state.turn += 1;
+        }
+    }
+
+    fn card(&self, id: u64) {
+        let Some((
+            _,
+            Form::Connector {
+                address,
+                token: false,
+                ..
+            },
+        )) = self.cards().and_then(|app| app.waiting_form(id))
+        else {
+            return;
+        };
+        let ask = Ask {
+            urls: vec![address],
+            earlier: None,
+            client: None,
+            scope: None,
+        };
+        self.begin(Goal::Card { id }, ask);
     }
 
     fn begin(&self, goal: Goal, ask: Ask) {
@@ -288,17 +361,23 @@ impl Logins {
         };
         let item = login.goal.item();
         let from_form = login.goal.is_form();
+        let card = login.goal.card();
         let kept = self.keep(login.goal, done);
         match kept {
             Ok(name) => {
-                state.signed_in.insert(name, Instant::now());
+                state
+                    .signed_in
+                    .extend(name.map(|name| (name, Instant::now())));
             }
             Err(ended) => {
-                state.login = Login::Ended(ConnectorLogin {
-                    item,
-                    from_form,
-                    ..ended
-                });
+                state.login = Login::Ended {
+                    login: ConnectorLogin {
+                        item,
+                        from_form,
+                        ..ended
+                    },
+                    card,
+                };
             }
         }
         self.turned(state);
@@ -308,7 +387,7 @@ impl Logins {
         &self,
         goal: Goal,
         done: Result<Credential, NotStarted>,
-    ) -> Result<String, ConnectorLogin> {
+    ) -> Result<Option<String>, ConnectorLogin> {
         let said = &words().settings;
         let (path, vault) = (self.shared.pages.path(), self.shared.pages.vault());
         let (was, draft) = match goal {
@@ -330,8 +409,9 @@ impl Logins {
                         failed((said.connector_login_failed)(Snag::Other))
                     },
                 )?;
-                return Ok(name);
+                return Ok(Some(name));
             }
+            Goal::Card { id } => return self.answer(id, done).map(|()| None),
             Goal::Add(draft) => (None, *draft),
             Goal::Change { was, draft } => (Some(was), *draft),
         };
@@ -355,11 +435,34 @@ impl Logins {
             None => connector_add::keep(path, vault, draft, login),
         };
         match kept {
-            Ok(_) | Err(Refused::Gone) => Ok(name),
+            Ok(_) | Err(Refused::Gone) => Ok(Some(name)),
             Err(Refused::Taken) => Err(failed((said.connector_name_taken)(&name))),
             Err(Refused::Vault(error)) => Err(failed(vault_failed(true, &error))),
             Err(Refused::Settings(error)) => Err(failed(error)),
         }
+    }
+
+    fn answer(&self, id: u64, done: Result<Credential, NotStarted>) -> Result<(), ConnectorLogin> {
+        let values = match done {
+            Ok(credential) => BTreeMap::from([(
+                String::from(form::SIGNED_IN),
+                Secret::new(credential.text()),
+            )]),
+            Err(NotStarted::NotNeeded) => BTreeMap::new(),
+            Err(NotStarted::NeedsClientId) => {
+                return Err(failed(words().chat.connector_needs_client_id));
+            }
+            Err(NotStarted::Failed(unsigned)) => {
+                eprintln!("dotori: a connector on a card did not sign in: {unsigned}");
+                return Err(failed((words().settings.connector_not_added)(
+                    unsigned.snag,
+                )));
+            }
+        };
+        if let Some(app) = self.cards() {
+            app.fill((id, Some(values)));
+        }
+        Ok(())
     }
 }
 
@@ -383,8 +486,8 @@ fn shown(going: &Going) -> ConnectorLogin {
     let line = match url {
         _ if going.unfound => said.connector_back_unfound,
         Some(_) => said.connector_logging_in,
-        None if going.goal.is_form() => said.connector_checking,
-        None => said.connector_logging_in,
+        None if matches!(going.goal, Goal::Again { .. }) => said.connector_logging_in,
+        None => said.connector_checking,
     };
     ConnectorLogin {
         item: going.goal.item(),

@@ -9,6 +9,7 @@ import {
   type From,
   type Job,
   type JobNow,
+  type Outcome,
   type Carried,
   type Line,
   type Link,
@@ -61,12 +62,15 @@ export type Asking = {
   readonly from: From | null;
 };
 
+type FailedEvent = Extract<LinkEvent, { readonly kind: "failed" }>;
+
 export type Failed = {
   readonly fresh: boolean;
   readonly kind: "failed";
   readonly id: string;
   readonly failure: Failure;
   readonly detail: string;
+  readonly at: number;
   readonly tried: Tried;
   readonly after: number;
   readonly from: From | null;
@@ -83,6 +87,15 @@ export type Filling = {
   readonly from: From | null;
 };
 
+export type Settled = {
+  readonly fresh: boolean;
+  readonly kind: "settled";
+  readonly id: string;
+  readonly outcome: Outcome;
+  readonly after: number;
+  readonly from: From | null;
+};
+
 export type Handed = {
   readonly fresh: boolean;
   readonly kind: "job";
@@ -92,7 +105,7 @@ export type Handed = {
   readonly from: null;
 };
 
-export type Card = Asking | Failed | Filling | Handed;
+export type Card = Asking | Failed | Filling | Settled | Handed;
 
 export function roomKey(channel: string, place: string): string {
   return `${channel}\n${place}`;
@@ -180,11 +193,15 @@ function formId(id: number): string {
   return `form-${String(id)}`;
 }
 
-function failedId(lines: readonly Line[], cards: readonly Card[]): string {
+function besideId(
+  kind: Card["kind"],
+  lines: readonly Line[],
+  cards: readonly Card[],
+): string {
   const beside = cards.filter(
-    (card) => card.kind === "failed" && card.after === lines.length,
+    (card) => card.kind === kind && card.after === lines.length,
   );
-  return `failed-${lines.at(-1)?.id ?? ""}-${String(beside.length + 1)}`;
+  return `${kind}-${lines.at(-1)?.id ?? ""}-${String(beside.length + 1)}`;
 }
 
 function itemsOf(lines: readonly Line[], cards: readonly Card[]): Item[] {
@@ -616,6 +633,24 @@ export function chatStore(
     }
   }
 
+  function settled(outcome: Outcome, from: From | null) {
+    advanceTurn();
+    const { card: of } = outcome;
+    const cards =
+      of === null
+        ? chat.cards
+        : chat.cards.filter((card) => card.id !== formId(of));
+    const chip: Card = {
+      kind: "settled",
+      fresh: false,
+      id: besideId("settled", chat.lines, cards),
+      outcome,
+      after: chat.lines.length,
+      from,
+    };
+    change({ ...chat, cards: [...cards, chip] });
+  }
+
   function triedAgain(from: From | null): readonly Card[] {
     return chat.cards.map((card) =>
       card.kind === "failed" &&
@@ -626,13 +661,14 @@ export function chatStore(
     );
   }
 
-  function failed(failure: Failure, detail: string, from: From | null) {
+  function failed({ failure, detail, at = 0 }: FailedEvent, from: From | null) {
     const card: Card = {
       kind: "failed",
       fresh: !quiet,
-      id: failedId(chat.lines, chat.cards),
+      id: besideId("failed", chat.lines, chat.cards),
       failure,
       detail,
+      at,
       tried: "no",
       after: chat.lines.length,
       from,
@@ -674,7 +710,7 @@ export function chatStore(
     } else if (event.kind === "ran") {
       answered(event.id, "done", event.came);
     } else if (event.kind === "failed") {
-      failed(event.failure, event.detail, from);
+      failed(event, from);
     } else if (event.kind === "job") {
       handed(event.job);
     } else if (event.kind === "jobNow") {
@@ -693,6 +729,8 @@ export function chatStore(
       formed(event.form, from);
     } else if (event.kind === "formClosed") {
       formClosed(event.id, event.said);
+    } else if (event.kind === "outcome") {
+      settled(event.outcome, from);
     } else if (event.kind === "retried") {
       retried(from);
     } else if (event.kind === "again" || event.kind === "recalling") {

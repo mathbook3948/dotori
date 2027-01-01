@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import type { Finds, Hit, PastLine } from "../link/link";
 import { quietLink } from "../link/quiet";
 import { arrival } from "../page/arrival";
-import { arrivedFind, arrivedPast, findStore, soughtLine } from "./store";
+import {
+  arrivedFind,
+  arrivedPast,
+  findStore,
+  soughtLine,
+  stretchOf,
+} from "./store";
 
 function finding() {
   const said: string[] = [];
@@ -78,6 +84,47 @@ test("only the answer to what is typed now shows, and more is added after it", (
   ]);
   expect(store.snapshot().looked.next).toBeNull();
   expect(asked).toEqual(["find:t:", "find:tea:", "find:tea:b"]);
+});
+
+test("a found line that arrived tells so once, and leaving it keeps the search", () => {
+  const { link, said: asked, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  store.search("tea");
+  let arrived = 0;
+  store.open(hit("m"), () => {
+    arrived += 1;
+  });
+  expect(stretchOf(store.snapshot())).toBeNull();
+  const run = { lines: [said("m")], older: null, newer: null, failed: null };
+  send({ kind: "past", id: "m", toward: "around", run });
+  send({ kind: "past", id: "m", toward: "around", run });
+  expect(arrived).toBe(1);
+  expect(stretchOf(store.snapshot())?.query).toBe("tea");
+  store.leave();
+  expect(stretchOf(store.snapshot())).toBeNull();
+  expect(store.snapshot().looked.query).toBe("tea");
+  store.again();
+  expect(asked).toEqual(["find:tea:", "past:m:around", "find:tea:"]);
+});
+
+test("a found line that could not be read is no place to turn to", () => {
+  const { link, send } = finding();
+  const store = findStore(link);
+  store.subscribe(() => {});
+  let arrived = false;
+  store.open(hit("m"), () => {
+    arrived = true;
+  });
+  send({
+    kind: "past",
+    id: "m",
+    toward: "around",
+    run: { lines: [], older: null, newer: null, failed: "gone" },
+  });
+  expect(arrived).toBe(false);
+  expect(stretchOf(store.snapshot())).toBeNull();
+  expect(store.snapshot().opened?.failed).toBe("gone");
 });
 
 test("clearing the field shows nothing and ends the search on the PC", () => {

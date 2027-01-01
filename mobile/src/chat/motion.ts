@@ -58,6 +58,13 @@ export const moving = css.create({
     animationDuration: "160ms",
     animationFillMode: "both",
   },
+  waited: {
+    animationName: fadeIn,
+    animationDelay: motion.sheet.duration,
+    animationDuration: motion["message-enter"].duration,
+    animationTimingFunction: motion["message-enter"].timingFunction,
+    animationFillMode: "both",
+  },
   sought: {
     animationName: glow,
     animationDelay: motion.glide.duration,
@@ -70,6 +77,11 @@ export const moving = css.create({
     animationDuration: "220ms",
     animationTimingFunction: "ease-out",
     animationFillMode: "both",
+  },
+  thumb: {
+    transitionProperty: ["left", "width"],
+    transitionDuration: motion.switch.duration,
+    transitionTimingFunction: motion.switch.timingFunction,
   },
   knobOff: {
     transform: [{ translateX: 0 }],

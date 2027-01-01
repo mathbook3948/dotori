@@ -35,6 +35,11 @@ export function deskParts(scheme: Scheme) {
       right: 0,
       backgroundImage: `linear-gradient(${palette.canvas} calc(100% - ${String(spacing.turn)}px), ${palette.canvas}00)`,
     },
+    topicModalCancelTextWide: {
+      color: palette.text,
+      ...typography.body,
+      fontWeight: 500,
+    },
     sendText: {
       color: palette.canvas,
       ...typography.body,

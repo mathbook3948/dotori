@@ -144,6 +144,11 @@ impl Keeper {
         }
     }
 
+    /// The sign-ins to connectors that windows on other devices take the owner through.
+    pub(crate) fn logins(&self) -> Logins {
+        self.logins.clone()
+    }
+
     pub(crate) fn with_topics(mut self, topics: Arc<crate::topics::Topics>) -> Self {
         self.topics = Some(topics);
         self

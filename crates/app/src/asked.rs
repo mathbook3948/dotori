@@ -11,6 +11,7 @@ use dotori_link::form::Entry;
 use dotori_link::form::Form;
 use dotori_link::form::Lent;
 use dotori_link::window::AskFace;
+use dotori_link::window::AskPart;
 use dotori_link::window::AskRow;
 use dotori_link::window::FormFace;
 use dotori_link::window::FormField;
@@ -590,6 +591,20 @@ pub(crate) fn short_face(tool: &str, input: &str, pc: Option<&str>) -> AskFace {
     faced(tool, asked_fields(tool, input, false), input, pc)
 }
 
+fn part(tool: &str, key: &str) -> Option<AskPart> {
+    match key {
+        PURPOSE | FACTS_SHOWN | COUNTED | act_shown::ACT => Some(AskPart::Lead),
+        _ if tool == FORGET => Some(AskPart::Records),
+        SKILL_NAME | connector_shown::NAME => Some(AskPart::CodeName),
+        routine_shown::NAME => Some(AskPart::Name),
+        SKILL_DESCRIPTION | connector_shown::DESCRIPTION | routine_shown::DESCRIPTION => {
+            Some(AskPart::About)
+        }
+        SKILL_SOURCE | SKILL_FILES => Some(AskPart::Paths),
+        _ => None,
+    }
+}
+
 fn faced(
     tool: &str,
     (fields, cut): (Vec<(String, String)>, bool),
@@ -600,12 +615,14 @@ fn faced(
         label: String::from(words().chat.tool_row),
         value: tool.replacen("__", " ", 1),
         code: false,
+        part: Some(AskPart::Tool),
     });
     let rows = named
         .into_iter()
         .chain(fields.into_iter().map(|(key, value)| AskRow {
             label: field_label(&key).to_owned(),
             code: is_code(&key),
+            part: part(tool, &key),
             value,
         }))
         .collect();
@@ -796,5 +813,6 @@ pub(crate) fn form_face(form: &Form) -> FormFace {
         keep: keep.to_owned(),
         later: later.to_owned(),
         on_pc: matches!(form, Form::Connector { token: false, .. }),
+        connector: matches!(form, Form::Connector { .. }),
     }
 }

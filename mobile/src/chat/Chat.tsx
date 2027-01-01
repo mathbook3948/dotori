@@ -33,6 +33,7 @@ import {
 } from "../theme";
 import { filled, words } from "../words";
 import { tick } from "../feel";
+import { DropRoom } from "./DropRoom";
 import { ChatHead } from "./ChatHead";
 import { Composer, type ComposerHandle } from "./Composer";
 import { LineMenu } from "./LineMenu";
@@ -67,6 +68,8 @@ import {
 } from "./store";
 import { connection } from "../pc";
 import { liftSplash } from "../splash";
+import { Stretch } from "../find/Stretch";
+import { useStretch } from "../find/useStretch";
 import { chat } from ".";
 import { Talks, type TalkHandle } from "./Talks";
 import { STAY_STILL } from "./pull";
@@ -198,6 +201,7 @@ function ToWaitingButton({
 
 function ToLatestButton({
   away,
+  far,
   alone,
   latest,
   styles,
@@ -206,6 +210,7 @@ function ToLatestButton({
   onPress,
 }: {
   readonly away: boolean;
+  readonly far: boolean;
   readonly alone: boolean;
   readonly latest: LatestValue;
   readonly styles: Sheet;
@@ -214,10 +219,13 @@ function ToLatestButton({
   readonly onPress: () => void;
 }) {
   const wide = useWide();
-  const latestShown = useAnimatedStyle(() => ({
-    opacity: GLASS ? 1 : latest.get(),
-    transform: [{ translateY: (1 - latest.get()) * RISE }],
-  }));
+  const latestShown = useAnimatedStyle(() => {
+    const up = far ? 1 : latest.get();
+    return {
+      opacity: GLASS ? 1 : up,
+      transform: [{ translateY: (1 - up) * RISE }],
+    };
+  });
   const latestFace = useAnimatedStyle(() => ({
     opacity: GLASS ? latest.get() : 1,
   }));
@@ -263,6 +271,7 @@ function ChatJumps({
   items,
   seen,
   away,
+  far,
   under,
   latest,
   styles,
@@ -274,6 +283,7 @@ function ChatJumps({
   readonly items: readonly Item[];
   readonly seen: ReadonlySet<string> | null;
   readonly away: boolean;
+  readonly far: boolean;
   readonly under: number;
   readonly latest: LatestValue;
   readonly styles: Sheet;
@@ -301,7 +311,8 @@ function ChatJumps({
         />
       )}
       <ToLatestButton
-        away={away}
+        away={away || far}
+        far={far}
         alone={first === undefined}
         latest={latest}
         styles={styles}
@@ -473,8 +484,10 @@ export function Chat() {
   const [over, setOver] = useState(0);
   const { width } = useWindowDimensions();
   const wide = useWide();
+  const { stretch, toLatest, toItem, toQuoted } = useStretch(feed, lines);
   const siding = useSiding(
     wide ? size.drawer : Math.min(PLACES_WIDTH, width * PLACES_SHARE),
+    () => composer.current?.type(),
   );
   const sliding = usePanGesture({
     runOnJS: true,
@@ -518,15 +531,6 @@ export function Chat() {
     siding.show();
   }
 
-  function toItem(item: string) {
-    tick();
-    feed.current?.toItem(item);
-  }
-
-  function toQuoted(quote: Quote) {
-    feed.current?.toQuoted(quote);
-  }
-
   function wentAway(from: string, far: boolean) {
     setAway((was) => awayAfter(was, from, far));
   }
@@ -537,99 +541,116 @@ export function Chat() {
       style={styles.screen}
       edges={["left", "right"]}
     >
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={-insets.bottom}
-        style={styles.screen}
-      >
-        <GestureDetector gesture={sliding}>
-          <View ref={area} style={styles.lineArea}>
-            <BlurTargetView ref={behind} style={styles.talks}>
-              <Talks
-                ref={feed}
-                talk={talk}
-                leaving={leaving}
+      <DropRoom sheet={styles}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          keyboardVerticalOffset={-insets.bottom}
+          style={styles.screen}
+        >
+          <GestureDetector gesture={sliding}>
+            <View ref={area} style={styles.lineArea}>
+              <BlurTargetView ref={behind} style={styles.talks}>
+                <Talks
+                  ref={feed}
+                  talk={talk}
+                  leaving={leaving}
+                  over={over}
+                  under={under}
+                  thinking={thinking}
+                  pulling={pulling}
+                  pictures={pictures}
+                  rooms={rooms}
+                  sought={sought}
+                  styles={styles}
+                  scheme={scheme}
+                  onArrived={arrived}
+                  onFar={showLatest}
+                  onAway={wentAway}
+                  onSeen={(of, ids) => setSeen({ of, ids })}
+                  onHold={hold}
+                  onQuote={toQuoted}
+                />
+                <Stretch
+                  opened={stretch}
+                  over={over}
+                  under={under}
+                  pictures={pictures}
+                  rooms={rooms}
+                  styles={styles}
+                  scheme={scheme}
+                  onQuote={toQuoted}
+                  onHold={hold}
+                />
+              </BlurTargetView>
+              <ChatTop
                 over={over}
-                under={under}
-                thinking={thinking}
-                pulling={pulling}
-                pictures={pictures}
-                rooms={rooms}
-                sought={sought}
+                topicName={topicName}
+                topicUnread={topicUnread}
                 styles={styles}
                 scheme={scheme}
-                onArrived={arrived}
-                onFar={showLatest}
-                onAway={wentAway}
-                onSeen={(of, ids) => setSeen({ of, ids })}
-                onHold={hold}
-                onQuote={toQuoted}
-              />
-            </BlurTargetView>
-            <ChatTop
-              over={over}
-              topicName={topicName}
-              topicUnread={topicUnread}
-              styles={styles}
-              scheme={scheme}
-              expanded={siding.open}
-              behind={behind}
-              onOpenMenu={openMenu}
-              onMeasured={setOver}
-            />
-            <ChatJumps
-              items={shown.items}
-              seen={seen?.of === shown.id ? seen.ids : null}
-              away={away === shown.id}
-              under={under}
-              latest={latest}
-              styles={styles}
-              scheme={scheme}
-              behind={behind}
-              onWaiting={toItem}
-              onLatest={() => feed.current?.toLatest()}
-            />
-            <SafeAreaView
-              edges={["bottom"]}
-              style={styles.composerFloat}
-              onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
-            >
-              <Composer
-                ref={composer}
-                replying={replying}
-                drafts={drafts}
-                tooLarge={tooLarge}
-                ready={phase === "open"}
+                expanded={siding.open}
                 behind={behind}
+                onOpenMenu={openMenu}
+                onMeasured={setOver}
+              />
+              <ChatJumps
+                items={shown.items}
+                seen={seen?.of === shown.id ? seen.ids : null}
+                away={away === shown.id}
+                far={stretch !== null}
+                under={under}
+                latest={latest}
                 styles={styles}
                 scheme={scheme}
+                behind={behind}
+                onWaiting={(item) => {
+                  tick();
+                  toItem(item);
+                }}
+                onLatest={toLatest}
               />
-            </SafeAreaView>
-          </View>
-        </GestureDetector>
-      </KeyboardAvoidingView>
-      <ChatOverlays
-        siding={siding}
-        openedJob={openedJob}
-        unfolded={unfolded}
-        jobs={jobs}
-        stoppingJobs={stoppingJobs}
-        clock={clock}
-        held={held}
-        looked={looked}
-        connected={phase === "open"}
-        topic={topic}
-        topics={topics}
-        defaultUnread={defaultUnread}
-        arranges={arranges}
-        instructs={instructs}
-        defaultInstructions={defaultInstructions}
-        styles={styles}
-        scheme={scheme}
-        behind={behind}
-        onQuote={toQuoted}
-        onReply={() => composer.current?.type()}
-      />
+              <SafeAreaView
+                edges={["bottom"]}
+                style={styles.composerFloat}
+                onLayout={(event) => setUnder(event.nativeEvent.layout.height)}
+              >
+                <Composer
+                  ref={composer}
+                  replying={replying}
+                  drafts={drafts}
+                  tooLarge={tooLarge}
+                  ready={phase === "open"}
+                  behind={behind}
+                  styles={styles}
+                  scheme={scheme}
+                />
+              </SafeAreaView>
+            </View>
+          </GestureDetector>
+        </KeyboardAvoidingView>
+        <ChatOverlays
+          siding={siding}
+          openedJob={openedJob}
+          unfolded={unfolded}
+          jobs={jobs}
+          stoppingJobs={stoppingJobs}
+          clock={clock}
+          held={held}
+          looked={looked}
+          connected={phase === "open"}
+          topic={topic}
+          topics={topics}
+          defaultUnread={defaultUnread}
+          arranges={arranges}
+          instructs={instructs}
+          defaultInstructions={defaultInstructions}
+          styles={styles}
+          scheme={scheme}
+          behind={behind}
+          onQuote={toQuoted}
+          onReply={() => composer.current?.type()}
+        />
+      </DropRoom>
     </SafeAreaView>
   );
 }

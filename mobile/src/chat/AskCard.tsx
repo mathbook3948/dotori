@@ -1,18 +1,25 @@
-import { Pressable, Text, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { tick } from "../feel";
 import type { AskRow } from "../link/link";
+import { useWide } from "../room";
 import type { Scheme } from "../theme";
-import { words } from "../words";
+import { filled, words } from "../words";
+import { AskDesk } from "./AskDesk";
+import { AskValue } from "./AskValue";
 import { CameView } from "./CameView";
+import { CardButton } from "./CardButton";
+import { Fold } from "./Fold";
 import { keptTogether } from "./keep";
-import { firstRows } from "./long";
-import { LongText, WholeText } from "./LongText";
 import type { Sheet } from "./look";
 import { moving } from "./motion";
 import { OnPc } from "./OnPc";
+import { foldsRecords, recordsOf } from "./records";
 import type { Asking } from "./store";
 import { chat } from ".";
+
+const NONE: readonly AskRow[] = [];
 
 export function AskCard({
   card,
@@ -24,6 +31,8 @@ export function AskCard({
   readonly scheme: Scheme;
 }) {
   const { ask, answer } = card;
+  const wide = useWide();
+  const [unfolded, setUnfolded] = useState(false);
   const open = answer === "waiting" || answer === "sent";
   return (
     <Animated.View
@@ -37,51 +46,43 @@ export function AskCard({
         {keptTogether(open ? ask.title : ask.settled)}
         <OnPc testID="ask-pc" pc={ask.pc} styles={styles} />
       </Text>
-      {ask.rows.map((row) => (
+      {wide ? (
+        <AskDesk
+          ask={ask}
+          open={open}
+          unfolded={unfolded}
+          styles={styles}
+          scheme={scheme}
+        />
+      ) : null}
+      {(wide ? NONE : ask.rows).map((row) => (
         <View key={row.id} style={styles.askRow}>
           <Text style={styles.askLabel}>{row.label}</Text>
-          <Value row={row} whole={open} styles={styles} scheme={scheme} />
+          <AskValue row={row} whole={open} styles={styles} scheme={scheme} />
         </View>
       ))}
       {ask.cut ? (
         <Text style={styles.askNote}>{keptTogether(words.cut)}</Text>
       ) : null}
-      <Ending card={card} styles={styles} scheme={scheme} />
+      <Ending card={card} styles={styles} scheme={scheme}>
+        {wide ? (
+          <View style={styles.askSpace}>
+            {foldsRecords(ask) ? (
+              <Fold
+                testID="ask-details"
+                label={filled(words.relatedRecords, {
+                  count: String(recordsOf(ask).length),
+                })}
+                open={unfolded}
+                styles={styles}
+                scheme={scheme}
+                onPress={() => setUnfolded(!unfolded)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </Ending>
     </Animated.View>
-  );
-}
-
-function Value({
-  row,
-  whole,
-  styles,
-  scheme,
-}: {
-  readonly row: AskRow;
-  readonly whole: boolean;
-  readonly styles: Sheet;
-  readonly scheme: Scheme;
-}) {
-  const look = row.code ? "askCode" : "askValue";
-  const shown = firstRows(row.value);
-  if (shown === null) {
-    return (
-      <Text style={styles[look]}>
-        {row.code ? row.value : keptTogether(row.value)}
-      </Text>
-    );
-  }
-  return whole ? (
-    <WholeText text={row.value} look={look} styles={styles} />
-  ) : (
-    <LongText
-      title={row.label}
-      text={row.value}
-      shown={shown}
-      look={look}
-      styles={styles}
-      scheme={scheme}
-    />
   );
 }
 
@@ -89,10 +90,12 @@ function Ending({
   card,
   styles,
   scheme,
+  children,
 }: {
   readonly card: Asking;
   readonly styles: Sheet;
   readonly scheme: Scheme;
+  readonly children: ReactNode;
 }) {
   const { ask, answer, came } = card;
   if (answer === "declined") {
@@ -152,22 +155,21 @@ function Ending({
 
   return (
     <View style={styles.askButtons}>
-      <Pressable
+      {children}
+      <CardButton
         testID="decline"
-        accessibilityRole="button"
+        label={words.decline}
+        look="other"
+        styles={styles}
         onPress={() => decide(false)}
-        style={styles.declineButton}
-      >
-        <Text style={styles.declineText}>{words.decline}</Text>
-      </Pressable>
-      <Pressable
+      />
+      <CardButton
         testID="allow"
-        accessibilityRole="button"
+        label={words.allow}
+        look="main"
+        styles={styles}
         onPress={() => decide(true)}
-        style={styles.allowButton}
-      >
-        <Text style={styles.allowText}>{words.allow}</Text>
-      </Pressable>
+      />
     </View>
   );
 }

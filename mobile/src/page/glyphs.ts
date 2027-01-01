@@ -33,6 +33,7 @@ export const ON_THE_PC: Partial<Record<Glyph, keyof typeof icons>> = {
   "ellipsis-horizontal-circle-outline": "more",
   "extension-puzzle-outline": "plug",
   "folder-outline": "folder",
+  "git-branch-outline": "runner",
   "git-network-outline": "runner",
   "globe-outline": "globe",
   "hardware-chip-outline": "chip",

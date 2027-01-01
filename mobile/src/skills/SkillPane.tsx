@@ -93,7 +93,8 @@ export function SkillPane() {
         <Confirm
           testID="skill-remove"
           ask={{
-            title: `${page.name}: ${words.asks.removeSkill.title}`,
+            name: page.name,
+            title: words.asks.removeSkill.title,
             yes: words.asks.removeSkill.yes,
           }}
           onYes={() => {

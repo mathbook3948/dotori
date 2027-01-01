@@ -357,6 +357,8 @@ pub enum LoginStep {
         #[serde(default)]
         client_secret: Secret<String>,
     },
+    /// Signs in to the connector the form card `id` asks to add, and answers the card with it.
+    Card { id: u64 },
     /// Hands over the address the browser ended at, from a device this PC's way back is not on.
     Back { address: Secret<String> },
     /// Gives the sign-in up.
@@ -840,7 +842,8 @@ pub struct Finds {
 
 /// One line a search found: the record `id` that holds it and its place `nth` among that
 /// record's lines, who said it, its words on one line cut near the first match, where the
-/// matches are in `text`, and the day it was said.
+/// matches are in `text`, the day it was said, and the channel it came through when it was not
+/// said in the conversation itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hit {
     pub id: String,
@@ -852,6 +855,8 @@ pub struct Hit {
     pub day: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 /// A stretch of a text, counted in UTF-16 code units as a phone counts them.
@@ -1213,19 +1218,42 @@ pub struct AskFace {
     pub pc: Option<String>,
 }
 
-/// One row of an [`AskFace`]: what it is, its value, and whether the value is code, as a command
-/// or a file's text, drawn in a fixed-width face.
+/// One row of an [`AskFace`]: what it is, its value, whether the value is code, as a command or a
+/// file's text, drawn in a fixed-width face, and its part in the card, if it is more than a field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskRow {
     pub label: String,
     pub value: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<AskPart>,
+}
+
+/// What a row of an [`AskFace`] is to its card, for a window wide enough to lay the card out as
+/// the PC does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskPart {
+    /// The tool of another server, as the server and the tool with a space between.
+    Tool,
+    /// What the call is for, said without a label.
+    Lead,
+    /// The name of what the call makes or changes.
+    Name,
+    /// A name written in code, as a skill's.
+    CodeName,
+    /// What the thing named is for.
+    About,
+    /// Paths, one on each line.
+    Paths,
+    /// Records the call takes along, one on each line, folded under their count.
+    Records,
 }
 
 /// A form card worded as a window shows it: its title, the lines under it, the fields the owner
-/// types into, its two buttons, and whether the owner answers it only on the PC, as a connector
-/// that signs in through the PC's browser.
+/// types into, its two buttons, whether the owner answers it only on the PC, as a connector that
+/// signs in through the PC's browser, and whether it connects a connector.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormFace {
     pub title: String,
@@ -1235,6 +1263,8 @@ pub struct FormFace {
     pub later: String,
     #[serde(default)]
     pub on_pc: bool,
+    #[serde(default)]
+    pub connector: bool,
 }
 
 /// One field of a [`FormFace`]: the name its value goes back under, its label, and whether what
@@ -1257,6 +1287,21 @@ pub struct RanFace {
     pub body: String,
     #[serde(default)]
     pub outputs: Vec<RanOutput>,
+}
+
+/// What came of a card the owner answered, worded as the conversation keeps it, for a window that
+/// cannot word it itself, such as a phone's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameFace {
+    pub said: String,
+    /// The form card this came of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub connector: bool,
+    /// What the owner may do about it later.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub under: String,
 }
 
 /// How a call ended, in the owner's words, and how loudly it reads.
@@ -1466,6 +1511,8 @@ pub enum ToWindow {
         at: i64,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         before_card: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        came: Option<CameFace>,
     },
     /// A line of the topic `topic`, called `name`, that the default conversation shows too, so
     /// the owner can answer that topic's cards there. Its card has the id it has in the topic, so

@@ -78,11 +78,15 @@ export type KnownPc = {
 
 export const CARRIED_MOST = 24 * 1024 * 1024;
 
+export type AskPart =
+  "tool" | "lead" | "name" | "code_name" | "about" | "paths" | "records";
+
 export type AskRow = {
   readonly id: string;
   readonly label: string;
   readonly value: string;
   readonly code: boolean;
+  readonly part?: AskPart;
 };
 
 export type Ask = {
@@ -93,6 +97,7 @@ export type Ask = {
   readonly cut: boolean;
   readonly answerable: boolean;
   readonly pc: string | null;
+  readonly at?: number;
 };
 
 export type Tone = "quiet" | "warn" | "danger";
@@ -137,6 +142,7 @@ export type FormAsk = {
   readonly keep: string;
   readonly later: string;
   readonly onPc: boolean;
+  readonly connector?: boolean;
 };
 
 export type Thread =
@@ -195,6 +201,7 @@ export type Hit = {
   readonly marks: readonly Mark[];
   readonly day: string | null;
   readonly topic?: string | null;
+  readonly channel?: string | null;
 };
 
 export type Finds = {
@@ -636,6 +643,13 @@ export type ConnectorItem =
       readonly status: string;
     };
 
+export type Outcome = {
+  readonly said: string;
+  readonly under: string;
+  readonly card: number | null;
+  readonly connector: boolean;
+};
+
 export type ConnectorLogin = {
   readonly item: string;
   readonly fromForm: boolean;
@@ -654,6 +668,7 @@ export type LoginStep =
       readonly clientId: string;
       readonly clientSecret: string;
     }
+  | { readonly kind: "card"; readonly id: number }
   | { readonly kind: "back"; readonly address: string }
   | { readonly kind: "cancel" };
 
@@ -834,6 +849,7 @@ export type LinkEvent =
       readonly kind: "failed";
       readonly failure: Failure;
       readonly detail: string;
+      readonly at?: number;
     }
   | { readonly kind: "retried" }
   | { readonly kind: "turn" }
@@ -889,6 +905,7 @@ export type LinkEvent =
       readonly id: number;
       readonly said: string;
     }
+  | { readonly kind: "outcome"; readonly outcome: Outcome }
   | {
       readonly kind: "topics";
       readonly list: readonly TopicInfo[];

@@ -29,7 +29,7 @@ export function Press({
   readonly disabled?: boolean;
   readonly styles: Sheet;
   readonly look: Pressed;
-  readonly over?: "over" | "overDanger" | "overRow";
+  readonly over?: "over" | "overDanger" | "overMain" | "overRow";
   readonly lit?: boolean;
   readonly onPress: (event: GestureResponderEvent) => void;
   readonly children: ReactNode;
@@ -54,6 +54,12 @@ export function Press({
 }
 
 type Pressed =
+  | "allowButton"
+  | "declineButton"
+  | "foldButton"
+  | "laterButton"
+  | "quietButton"
+  | "retryButton"
   | "iconButton"
   | "inviteRevoke"
   | "lineMetaCopy"

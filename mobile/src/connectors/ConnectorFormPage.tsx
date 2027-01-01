@@ -157,7 +157,7 @@ function NewForm({
       options={list.mcpAsks}
       askLabel={null}
       note={list.note?.item === ADD_ITEM ? list.note : null}
-      login={list.login?.item === ADD_ITEM ? list.login : null}
+      login={wide && list.login?.item === ADD_ITEM ? list.login : null}
       busy={saving === ADD_ITEM}
       away={away}
       saveLabel={words.connectorAddButton}

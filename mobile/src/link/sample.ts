@@ -319,6 +319,21 @@ export const SAMPLE_FORM: FormAsk = {
   onPc: false,
 };
 
+export const SAMPLE_PLUG_ASK = "노션 연결해 줘";
+
+export const SAMPLE_PLUG: FormAsk = {
+  id: 3,
+  title: "notion 커넥터를 연결할까요?",
+  lines: ["https://mcp.example.com/mcp"],
+  fields: [],
+  keep: "연결",
+  later: "나중에",
+  onPc: true,
+  connector: true,
+};
+
+export const SAMPLE_PLUG_KEPT = "notion 커넥터를 연결했어요";
+
 export const SAMPLE_FORM_KEPT = "todoist 토큰을 금고에 저장했어요";
 
 export const SAMPLE_FORM_LATER = "나중에 하기로 했어요";

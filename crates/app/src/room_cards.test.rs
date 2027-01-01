@@ -1033,6 +1033,7 @@ async fn an_answer_or_a_message_after_the_failure_takes_the_button_off_and_adds_
             text: String::from("hi"),
             at: 1,
             files: Vec::new(),
+            came: None,
             before_card: false,
         },
     ];

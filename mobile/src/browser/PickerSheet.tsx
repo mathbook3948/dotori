@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { CardButton } from "../chat/CardButton";
 import type { Sheet } from "../chat/look";
 import { moving } from "../chat/motion";
 import { tick } from "../feel";
@@ -13,12 +14,16 @@ function cancelPick() {
   browser.pickCancel();
 }
 
+function nothing() {
+  return;
+}
+
 function PickerButtons({
   styles,
   declineLabel,
-  onDecline,
+  onDecline = nothing,
   allowLabel,
-  onAllow,
+  onAllow = nothing,
 }: {
   readonly styles: Sheet;
   readonly declineLabel: string | null;
@@ -29,24 +34,22 @@ function PickerButtons({
   return (
     <View style={styles.askButtons}>
       {declineLabel === null ? null : (
-        <Pressable
+        <CardButton
           testID="picker-cancel"
-          accessibilityRole="button"
+          label={declineLabel}
+          look="other"
+          styles={styles}
           onPress={onDecline}
-          style={styles.declineButton}
-        >
-          <Text style={styles.declineText}>{declineLabel}</Text>
-        </Pressable>
+        />
       )}
       {allowLabel === null ? null : (
-        <Pressable
+        <CardButton
           testID="picker-put"
-          accessibilityRole="button"
+          label={allowLabel}
+          look="main"
+          styles={styles}
           onPress={onAllow}
-          style={styles.allowButton}
-        >
-          <Text style={styles.allowText}>{allowLabel}</Text>
-        </Pressable>
+        />
       )}
     </View>
   );

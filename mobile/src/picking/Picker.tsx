@@ -82,6 +82,7 @@ export function TypedPicker(
   picks: Picks & {
     readonly longest: number;
     readonly value: string;
+    readonly onEnter?: () => void;
     readonly onChange: (value: string) => void;
     readonly onLeave: () => void;
   },
@@ -95,6 +96,7 @@ export function TypedPicker(
         testID={picks.id}
         accessibilityLabel={picks.label}
         value={picks.value}
+        onFocus={picks.onEnter}
         onChangeText={picks.onChange}
         onBlur={picks.onLeave}
         onSubmitEditing={picks.onLeave}

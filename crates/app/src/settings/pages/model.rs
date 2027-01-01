@@ -357,7 +357,7 @@ impl Pages {
                 chat_agents(&settings)
                     .into_iter()
                     .find(|kind| kind.code() == code)
-                    .ok_or_else(|| code.to_owned())?,
+                    .ok_or_else(|| words().settings.chat_by_gone.to_owned())?,
             ),
         };
         Settings::change_part(&self.path, CHAT_AGENT, |settings| {

@@ -104,6 +104,7 @@ fn routine(place: &str, who: &str, text: &str) -> ToWindow {
         text: text.into(),
         at: 0,
         files: Vec::new(),
+        came: None,
         before_card: false,
     }
 }
@@ -257,6 +258,7 @@ fn a_routine_result_is_shown_under_the_routine_s_name_without_its_delivery_tag()
         text: String::from("슬랙 답"),
         at: 0,
         files: Vec::new(),
+        came: None,
         before_card: false,
     });
 
@@ -440,6 +442,7 @@ fn passed(place: &str, text: &str) -> ToWindow {
         text: String::from(text),
         at: 1,
         files: Vec::new(),
+        came: None,
         before_card: false,
     }
 }

@@ -1,4 +1,5 @@
 import { Text, useWindowDimensions, View } from "react-native";
+import { Sought } from "../find/Found";
 import { SPACE_EM } from "../font";
 import { placed, typography } from "../theme";
 import type { Part, Unit, Written } from "./drawn";
@@ -30,7 +31,11 @@ function CodeText({
   readonly styles: Sheet;
 }) {
   if (link === null) {
-    return <Text style={styles.inlineCodeText}>{text}</Text>;
+    return (
+      <Text style={styles.inlineCodeText}>
+        <Sought text={text} styles={styles} />
+      </Text>
+    );
   }
   return (
     <Text
@@ -39,7 +44,7 @@ function CodeText({
       onPress={() => openPage(link)}
       style={[styles.inlineCodeText, styles.link, styles.linkColor]}
     >
-      {text}
+      <Sought text={text} styles={styles} />
     </Text>
   );
 }

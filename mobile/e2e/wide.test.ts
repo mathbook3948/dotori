@@ -3,11 +3,15 @@ import type { Page } from "playwright";
 import { build, DESKTOP, PHONE, start, type Web } from "../tools/web";
 import {
   SAMPLE_ASK,
+  SAMPLE_FAILURE_ASK,
+  SAMPLE_FORM,
+  SAMPLE_FORM_ASK,
   SAMPLE_JOB_ASK,
+  SAMPLE_LONG_ASK,
   SAMPLE_ROUTINES,
 } from "../src/link/sample";
 import { tokens } from "../src/theme.gen";
-import { said, say, settledBox } from "../tools/touch";
+import { read, said, say, settledBox } from "../tools/touch";
 
 const { size } = tokens;
 
@@ -90,7 +94,10 @@ test("a right click opens the line's menu at the pointer, and replying goes on i
   const page = await opened("/");
   await say(page, "hi");
   const box = await page.getByTestId("said").first().boundingBox();
-  const at = { x: (box?.x ?? 0) + 6, y: (box?.y ?? 0) + 6 };
+  const at = {
+    x: Math.round((box?.x ?? 0) + 6),
+    y: Math.round((box?.y ?? 0) + 6),
+  };
   await page.mouse.click(at.x, at.y, { button: "right" });
   const menu = await settledBox(page.getByTestId("held-menu"));
   expect(menu.x).toBeCloseTo(at.x, 0);
@@ -99,6 +106,51 @@ test("a right click opens the line's menu at the pointer, and replying goes on i
   await page.getByTestId("replying").waitFor();
   await page.keyboard.type("yes");
   expect(await page.getByTestId("composer").inputValue()).toBe("yes");
+});
+
+function carrying(name: string, text: boolean): string {
+  return `(() => {
+    const held = new DataTransfer();
+    held.items.add(new File(["words"], ${JSON.stringify(name)}));
+    if (${String(text)}) held.setData("text/plain", "words");
+    return held;
+  })()`;
+}
+
+test("a file dropped on the talk and a picture pasted into it wait to be sent", async () => {
+  const page = await opened("/");
+  const dropped = {
+    dataTransfer: await page.evaluateHandle(carrying("plan.pdf", false)),
+  };
+  await page.getByTestId("head").dispatchEvent("dragenter", dropped);
+  await page.getByTestId("drop-room").dispatchEvent("dragleave", dropped);
+  await gone(page, "drop-room");
+  await page.getByTestId("head").dispatchEvent("dragenter", dropped);
+  await page.getByTestId("drop-room").dispatchEvent("drop", dropped);
+  await gone(page, "drop-room");
+  await page.getByTestId("draft").waitFor();
+  const paste = (name: string, text: boolean) =>
+    page.evaluate(
+      `document.querySelector('[data-testid="composer"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: ${carrying(name, text)}, bubbles: true, cancelable: true }))`,
+    );
+  expect(await paste("words.png", true)).toBe(true);
+  expect(await paste("shot.png", false)).toBe(false);
+  await page.getByTestId("draft-picture").waitFor();
+  expect(await page.getByTestId("draft").count()).toBe(2);
+});
+
+test("letters typed with nothing else taking them go to the composer", async () => {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("places").waitFor();
+  await page.keyboard.press("Escape");
+  await gone(page, "places");
+  await page.keyboard.type("a");
+  await page.getByTestId("menu").focus();
+  await page.keyboard.type("bc");
+  expect(await page.getByTestId("composer").inputValue()).toBe("abc");
+  await page.keyboard.press("Control+f");
+  await page.getByTestId("find-input").waitFor();
 });
 
 test("words of a line can be selected with the mouse", async () => {
@@ -322,6 +374,11 @@ test("a runner is added from the menu of kinds, signed in, and changed where it 
   await page.getByTestId("pick-codex").click();
   const form = page.getByTestId("runner-form");
   await form.getByTestId("runner-name").fill("Night shift");
+  await form.getByTestId("runner-model").fill("own-model");
+  await form.getByTestId("runner-name").focus();
+  await form
+    .locator('[data-testid="runner-model"][value="own-model"]')
+    .waitFor();
   await form.getByTestId("runner-account-add").click();
   expect(await form.getByTestId("runner-code").innerText()).toBe("ABCD-1234");
   await form.getByTestId("runner-login-cancel").click();
@@ -380,20 +437,96 @@ test("Escape keeps the instructions being written, as leaving the field does", a
   expect(await field.inputValue()).toBe("Answer in short.");
 });
 
-test("a sheet is a dialog in the middle, and Escape closes it alone", async () => {
+test("a dialog opens in the middle in place of the drawer, and Escape closes it alone", async () => {
+  const page = await opened("/");
+  await page.getByTestId("menu").click();
+  await page.getByTestId("topic-add").click();
+  await page.getByTestId("topic-add-input").waitFor();
+  await gone(page, "places");
+  const field = await boxOf(page, "topic-add-input");
+  expect(field.width).toBeLessThan(size.walk);
+  expect(await middle(page, "topic-add-input")).toBe(DESKTOP.width / 2);
+  await page.keyboard.press("Escape");
+  await gone(page, "topic-add-input");
+  expect(await page.getByTestId("composer").isVisible()).toBe(true);
+});
+
+test("a job opens in its card, and folds again", async () => {
   const page = await opened("/");
   await page.getByTestId("composer").fill(SAMPLE_JOB_ASK);
   await page.keyboard.press("Enter");
   await page.getByTestId("job").click();
-  await page.getByTestId("job-sheet").waitFor();
-  await page.getByTestId("job-close").click({ trial: true });
-  const sheet = await boxOf(page, "job-sheet");
-  expect(sheet.width).toBeLessThanOrEqual(size.walk);
-  expect(await middle(page, "job-sheet")).toBe(DESKTOP.width / 2);
-  expect(sheet.y + sheet.height).toBeLessThan(DESKTOP.height);
-  await page.keyboard.press("Escape");
-  await gone(page, "job-sheet");
-  expect(await page.getByTestId("job").isVisible()).toBe(true);
+  await page.getByTestId("job-details").waitFor();
+  expect(await page.getByTestId("job-sheet").count()).toBe(0);
+  await page.getByTestId("job").click();
+  await gone(page, "job-details");
+});
+
+async function asks(text: string) {
+  const page = await opened("/");
+  await page.getByTestId("composer").fill(text);
+  await page.keyboard.press("Enter");
+  return page;
+}
+
+test("a long result unfolds in its card, and the card shows its time under the mouse", async () => {
+  const page = await asks(SAMPLE_LONG_ASK);
+  const allow = page.getByTestId("allow");
+  const buttons = [await settledBox(page.getByTestId("decline"))];
+  buttons.push(await settledBox(allow));
+  const card = await boxOf(page, "ask");
+  expect(buttons[0]?.x).toBeGreaterThan(card.x + card.width / 2);
+  await allow.click();
+  await page.getByTestId("long-open").first().waitFor();
+  const before = await boxOf(page, "ask");
+  await page.getByTestId("long-open").last().click();
+  expect(await page.getByTestId("long-sheet").count()).toBe(0);
+  expect((await boxOf(page, "ask")).height).toBeGreaterThan(before.height);
+});
+
+test("a failed answer offers to try again, and its details open in the card", async () => {
+  const page = await asks(SAMPLE_FAILURE_ASK);
+  await page.getByTestId("failed-details").click();
+  await page.getByTestId("failed-detail").waitFor();
+  await page.getByTestId("retry").click({ trial: true });
+  expect(await page.getByTestId("failed-settings").count()).toBe(0);
+});
+
+test("Enter in the last field of a card keeps what is typed", async () => {
+  const page = await asks(SAMPLE_FORM_ASK);
+  const [field] = SAMPLE_FORM.fields;
+  await page.getByTestId(`form-${field?.id}`).fill("t0ken");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("form-came").waitFor();
+});
+
+test("the search picks a line by the arrow keys and shows it in the chat's place", async () => {
+  const page = await opened("/");
+  await page.getByTestId("find").click();
+  await page.getByTestId("find-input").fill("점심에");
+  await page.getByTestId("find-hit").first().waitFor();
+  const card = await boxOf(page, "find-card");
+  expect(card.x + card.width / 2).toBe(DESKTOP.width / 2);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("stretch").waitFor();
+  await gone(page, "find-card");
+  expect(await read(page.getByTestId("find-mark").first())).toBe("점심에");
+  expect(await page.getByTestId("composer").isVisible()).toBe(true);
+  await page.getByTestId("to-latest").click();
+  await gone(page, "stretch");
+});
+
+test("the parts of the memory stay beside a search", async () => {
+  const page = await openedPlace("memory");
+  const parts = page.getByTestId(/^memory-part-/);
+  await parts.first().waitFor();
+  const shown = await parts.count();
+  expect(shown).toBeGreaterThan(0);
+  await page.getByTestId("memory-search").fill("zzz");
+  await page.waitForTimeout(300);
+  expect(await parts.count()).toBe(shown);
 });
 
 test("Enter sends, and Shift and Enter start a new line", async () => {
@@ -591,4 +724,21 @@ test("a connector that signs in first is added once the sign-in is done", async 
     .fill("http://127.0.0.1:4000/callback?code=1");
   await page.getByTestId("connector-back-enter").click();
   await page.getByTestId("connector-item-mcp:linear").waitFor();
+});
+
+test("a card that asks to connect signs in from the page and closes once that is done", async () => {
+  const page = await opened("/");
+  await page.getByTestId("composer").fill("노션 연결해 줘");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("form-keep").click();
+  await page.getByTestId("connector-url").waitFor();
+  expect(await page.getByTestId("form-later").count()).toBe(0);
+  await page.getByTestId("connector-signing-cancel").click();
+  await page.getByTestId("form-keep").click();
+  await page
+    .getByTestId("connector-back-input")
+    .fill("http://127.0.0.1:4000/callback?code=1");
+  await page.getByTestId("connector-back-enter").click();
+  await page.getByTestId("form-came").waitFor();
+  await gone(page, "connector-signing");
 });

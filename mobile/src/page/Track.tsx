@@ -1,6 +1,12 @@
 import { Pressable, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSheet } from "../chat/desk";
+import { moving } from "../chat/motion";
 import type { SettingsOption } from "../link/link";
+import { placed } from "../theme";
+import { boldWidth } from "./drawnWidth";
+import { TRACK_ROOM } from "./formParts";
+import { laidOut } from "./laidOut";
 
 export function Track({
   id,
@@ -16,9 +22,20 @@ export function Track({
   readonly options: readonly SettingsOption[];
 }) {
   const styles = useSheet();
+  const choices = laidOut(options, boldWidth);
+  const now = choices.find((option) => option.id === chosen);
   return (
     <View role="radiogroup" style={styles.track}>
-      {options.map((option) => (
+      {now === undefined ? null : (
+        <Animated.View
+          style={[
+            styles.trackThumb,
+            moving.thumb,
+            placed({ left: TRACK_ROOM + now.left, width: now.width }),
+          ]}
+        />
+      )}
+      {choices.map((option) => (
         <Pressable
           key={option.id}
           testID={`${id}-${option.id}`}
@@ -26,7 +43,7 @@ export function Track({
           aria-checked={option.id === chosen}
           disabled={disabled}
           onPress={() => onChoose(option.id)}
-          style={option.id === chosen ? styles.segmentOn : styles.segment}
+          style={[styles.choice, placed({ width: option.width })]}
         >
           <Text
             numberOfLines={1}
