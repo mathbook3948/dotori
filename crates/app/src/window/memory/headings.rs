@@ -44,6 +44,7 @@ const ICON: f32 = 16.;
 /// The name of a day over the facts dotori learned on it.
 pub(super) fn day(theme: &Theme, name: String) -> Div {
     div()
+        .debug_selector(|| String::from("memory-day"))
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.muted)

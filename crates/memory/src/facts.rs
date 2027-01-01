@@ -531,8 +531,36 @@ impl Memory {
         self.ranked_facts(&mut state, query, limit, None, Among::All)
     }
 
-    /// The facts learned most recently, newest first.
+    /// The facts learned most recently, newest first. Facts that ended are found too.
     pub fn latest_facts(&self, limit: u64) -> Result<Vec<FoundFact>, String> {
+        self.latest(
+            "MATCH (f:Fact) WHERE NOT EXISTS { MATCH (:Fact)-[:ABSORBS]->(f) } \
+             RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
+            Parameters::new(),
+            limit,
+        )
+    }
+
+    /// The facts learned most recently among those that still hold, newest first, as
+    /// [`Self::whole_map`] lists them.
+    pub fn latest_holding_facts(&self, limit: u64) -> Result<Vec<FoundFact>, String> {
+        self.latest(
+            concat!(
+                "MATCH (f:Fact) WHERE ",
+                graph::live!(),
+                " RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count"
+            ),
+            Parameters::from([graph::now()]),
+            limit,
+        )
+    }
+
+    fn latest(
+        &self,
+        query: &str,
+        mut parameters: Parameters,
+        limit: u64,
+    ) -> Result<Vec<FoundFact>, String> {
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -540,11 +568,8 @@ impl Memory {
         let Some(graph) = self.caught_up(&mut state)? else {
             return Ok(Vec::new());
         };
-        let found = graph.execute(
-            "MATCH (f:Fact) WHERE NOT EXISTS { MATCH (:Fact)-[:ABSORBS]->(f) } \
-             RETURN f.id ORDER BY f.created_ms DESC, f.id DESC LIMIT $count",
-            &Parameters::from([("count", graph::count_value(limit))]),
-        )?;
+        parameters.insert("count", graph::count_value(limit));
+        let found = graph.execute(query, &parameters)?;
         graph.found_facts(&graph::ids(&found)?)
     }
 

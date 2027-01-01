@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A connector that runs as a program and starts slowly now connects once it is ready. dotori ended it after 15 seconds and started it over each time, so on a slow PC it might never connect.
+- The recent memories in the left drawer are the ones the memory page lists. A memory whose last day had passed stayed in the drawer, and opening it there showed it above the first day with no heading. A memory that ends while you read it stays under its own day or heading.
 
 ## 0.1.19
 

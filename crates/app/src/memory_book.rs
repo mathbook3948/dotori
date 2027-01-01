@@ -195,9 +195,16 @@ impl Book {
     }
 }
 
+/// Puts `fact` among `facts`, which are newest first, where the time it was learned puts it.
+pub(crate) fn put_in<'a>(facts: &mut Vec<&'a Noted>, fact: &'a Noted) {
+    let order = |fact: &'a Noted| (fact.learned_ms, fact.id.as_str());
+    let at = facts.partition_point(|other| order(other) > order(fact));
+    facts.insert(at, fact);
+}
+
 /// `facts`, newest first, by the day dotori learned them, each day named from `today`.
 pub(crate) fn by_day<'a>(
-    facts: &'a [Noted],
+    facts: impl IntoIterator<Item = &'a Noted>,
     zone: &TimeZone,
     today: Date,
 ) -> Vec<(String, Vec<&'a Noted>)> {

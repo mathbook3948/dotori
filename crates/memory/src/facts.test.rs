@@ -666,6 +666,9 @@ async fn the_viewer_lists_newest_facts_with_evidence_and_neighbors() {
         [new.as_str(), old.as_str()]
     );
     assert!(memory.latest_facts(0).expect("listed none").is_empty());
+    let holding = memory.latest_holding_facts(10).expect("listed");
+    assert_eq!(holding.len(), 1);
+    assert_eq!(holding[0].id, new);
 
     let detail = memory
         .fact_detail(&new)

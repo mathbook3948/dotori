@@ -26,6 +26,9 @@ function withAside(items: readonly Item[], aside: Aside | null) {
     return items;
   }
   const at = items.findIndex((item) => item.id === aside.after);
+  if (at < 0) {
+    return items;
+  }
   return [
     ...items.slice(0, at + 1),
     factItem(aside.row),

@@ -73,6 +73,10 @@ test("a fact no part lists any more shows under the one that led to it", () => {
   expect(idsOf(LIST, "recent", "a")).toEqual(["head-day-0", "a", "old", "b"]);
 });
 
+test("a fact no part lists never shows above the first heading", () => {
+  expect(idsOf(LIST, "recent", "gone")).toEqual(["head-day-0", "a", "b"]);
+});
+
 test("a fact is looked for in the recent ones first, then in each part", () => {
   expect(partHolding(LIST, "b")).toBe("recent");
   expect(partHolding(LIST, "c")).toBe("work");
