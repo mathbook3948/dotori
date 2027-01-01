@@ -16,6 +16,7 @@ mod reply;
 #[cfg(test)]
 #[path = "samples.test.rs"]
 pub(crate) mod samples;
+mod sight;
 mod transcript;
 
 pub use reply::bring_files;

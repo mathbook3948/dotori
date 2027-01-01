@@ -20,6 +20,7 @@ use serde_json::json;
 use sha2::Digest;
 use sha2::Sha256;
 
+use crate::Given;
 use crate::Tool;
 use crate::ToolFuture;
 
@@ -498,7 +499,7 @@ impl Tool for ReadSkill {
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
-        Box::pin(async move { self.show(&arguments) })
+        Box::pin(async move { self.show(&arguments).map(Given::from) })
     }
 }
 

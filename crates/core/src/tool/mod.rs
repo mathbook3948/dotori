@@ -248,6 +248,19 @@ pub trait Ends: Send + Sync + 'static {
     fn end_of(&self, running: Running) -> BoxFuture<'_, Result<ToolOutput, ToolError>>;
 }
 
+impl ToolOutput {
+    /// Says `text` after what it already says of how the model goes on.
+    pub fn add_next(&mut self, text: &str) {
+        match &mut self.next {
+            Some(next) => {
+                next.push('\n');
+                next.push_str(text);
+            }
+            None => self.next = Some(text.to_owned()),
+        }
+    }
+}
+
 impl From<String> for ToolOutput {
     fn from(text: String) -> Self {
         Self {

@@ -36,6 +36,7 @@ use dotori_core::runtime::Forgets;
 use dotori_core::sub_session::SubSessionRunner;
 use dotori_core::sub_session::open_here;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::Given;
 use dotori_mcp::Tool;
 use dotori_mcp::daemon_channel::Browse;
 use dotori_mcp::daemon_channel::Browser;
@@ -289,7 +290,7 @@ pub(crate) async fn serve(
             let routed = Arc::clone(&routed);
             Box::pin(async move {
                 match routed.get() {
-                    Some(route) => route.for_sub_session(browse).await,
+                    Some(route) => route.for_sub_session(browse).await.map(Given::from),
                     None => Err(String::from("dotori is still starting; try again")),
                 }
             })
@@ -469,7 +470,7 @@ pub(crate) async fn serve(
     let hidden = vault::secret_names(&relay_settings, &vault);
     let logins = vault::connector_logins(&vault, &store);
     let (wanted, wrong) = relay_settings.relays(vault::lookup(&vault), true, &hidden, &logins);
-    let mut connected = RelaySet::default();
+    let mut connected = RelaySet::keeping_pictures(home.work());
     let failed = connected.connect(wanted).await;
     connector_states::write(&store, Relayer::Daemon, &connected.states());
     let _states_follower =

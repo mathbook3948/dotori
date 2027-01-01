@@ -1,3 +1,6 @@
+use dotori_core::tool::Told;
+
+use crate::worded::Worded as _;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
@@ -378,7 +381,7 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
 
     let tools = browser.tools();
     let result = tools[0]
-        .call(json!({ "code": "console.log('hi'); return 1 + 1;" }))
+        .words(json!({ "code": "console.log('hi'); return 1 + 1;" }))
         .await
         .expect("ran");
     assert!(
@@ -386,7 +389,7 @@ async fn a_playwright_script_fills_clicks_and_reads_the_page() {
         "{result}"
     );
     let failed = tools[0]
-        .call(json!({ "code": "await page.goto('http://127.0.0.1:9/');" }))
+        .words(json!({ "code": "await page.goto('http://127.0.0.1:9/');" }))
         .await
         .expect_err("refused");
     assert!(
@@ -458,7 +461,7 @@ async fn a_page_is_read_and_a_move_to_a_refused_address_is_undone() {
     drop(running);
 
     let tools = browser.tools();
-    let read = tools[1].call(json!({})).await.expect("tool read");
+    let read = tools[1].words(json!({})).await.expect("tool read");
     assert!(read.contains("Title: \nURL: about:blank"), "{read}");
 
     let config = browser.config.clone();
@@ -726,13 +729,18 @@ async fn a_browser_that_ends_as_it_starts_says_why_and_keeps_what_it_said() {
 
 async fn pictured(browser: &Arc<Browser>, work: &Path, arguments: Value) -> (String, Vec<u8>) {
     let tool = ScreenshotTool::new(Arc::clone(browser), work.to_owned());
-    let told = crate::Tool::call(&tool, arguments)
+    let given = crate::Tool::call(&tool, arguments)
         .await
         .expect("a picture");
-    let (_, saved) = told.split_once(" is saved at ").expect("a place");
-    let end = saved.find(".png").expect("a PNG file") + 4;
-    let png = std::fs::read(&saved[..end]).expect("the picture");
-    (told, png)
+    let (told, _) = Told::read(&given.text).into_parts();
+    let [path] = given.pictures.as_slice() else {
+        panic!("the picture goes to the model: {given:?}");
+    };
+    assert!(
+        told.contains(&format!(" is saved at {}.", path.display())),
+        "{told}"
+    );
+    (told, std::fs::read(path).expect("the picture"))
 }
 
 fn png_size(png: &[u8]) -> (u32, u32) {
@@ -871,7 +879,7 @@ async fn no_page_reaches_the_port_kept_from_the_browser_on_linux_with_google_chr
             let code = format!("await page.goto('http://{host}:{port}/');");
             let reached = tokio::select! {
                 arrived = listener.accept() => arrived.is_ok(),
-                _ = tools[0].call(json!({ "code": code })) => false,
+                _ = tools[0].words(json!({ "code": code })) => false,
             };
             assert_eq!(reached, !closed, "{host}");
         }
@@ -1170,9 +1178,9 @@ async fn asking_the_owner_ends_when_they_hand_back_the_browser_they_took() {
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(config(), screen, heard);
     let tools = browser.owner_tools();
-    assert!(tools[0].call(json!({ "reason": " " })).await.is_err());
+    assert!(tools[0].words(json!({ "reason": " " })).await.is_err());
 
-    let asked = tools[0].call(json!({ "reason": "Log in to the bank" }));
+    let asked = tools[0].words(json!({ "reason": "Log in to the bank" }));
     tokio::pin!(asked);
     assert!(
         time::timeout(Duration::from_millis(200), &mut asked)
@@ -1206,7 +1214,7 @@ async fn closing_the_window_before_the_browser_is_the_owners_ends_that_ask() {
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(config(), screen, heard);
     let tools = browser.owner_tools();
-    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    let asked = tools[0].words(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(asked);
     assert!(
         time::timeout(Duration::from_millis(100), &mut asked)
@@ -1247,7 +1255,7 @@ async fn closing_the_window_while_the_browser_is_still_coming_ends_the_ask_and_t
     let (_, main) = browser.open(&Tab::Main).await.expect("running");
     let busy = Arc::clone(&main.acting).lock_owned().await;
     let tools = browser.owner_tools();
-    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    let asked = tools[0].words(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(asked);
     assert!(
         time::timeout(Duration::from_millis(200), &mut asked)
@@ -1294,7 +1302,7 @@ async fn an_ask_the_owner_puts_off_ends_and_leaves_the_window() {
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(config(), screen, heard);
     let tools = browser.owner_tools();
-    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    let asked = tools[0].words(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(asked);
     assert!(
         time::timeout(Duration::from_millis(100), &mut asked)
@@ -1334,7 +1342,7 @@ async fn closing_every_window_while_holding_the_browser_ends_the_ask_but_says_so
     let (asks, heard) = mpsc::unbounded_channel();
     let browser = Browser::with_screen(config(), screen, heard);
     let tools = browser.owner_tools();
-    let asked = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    let asked = tools[0].words(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(asked);
     assert!(
         time::timeout(Duration::from_millis(100), &mut asked)
@@ -1358,7 +1366,7 @@ async fn an_ask_never_handed_back_ends_and_leaves_the_window() {
     let tools = browser.owner_tools();
 
     let said = tools[0]
-        .call(json!({ "reason": "Pass the picture check" }))
+        .words(json!({ "reason": "Pass the picture check" }))
         .await
         .expect("asked");
 
@@ -1370,7 +1378,7 @@ async fn an_ask_never_handed_back_ends_and_leaves_the_window() {
 async fn asking_the_owner_again_ends_the_ask_before() {
     let browser = browser();
     let tools = browser.owner_tools();
-    let first = tools[0].call(json!({ "reason": "Pass the picture check" }));
+    let first = tools[0].words(json!({ "reason": "Pass the picture check" }));
     tokio::pin!(first);
     assert!(
         time::timeout(Duration::from_millis(100), &mut first)
@@ -1378,7 +1386,7 @@ async fn asking_the_owner_again_ends_the_ask_before() {
             .is_err()
     );
 
-    let second = tools[0].call(json!({ "reason": "Log in to the bank" }));
+    let second = tools[0].words(json!({ "reason": "Log in to the bank" }));
     tokio::pin!(second);
     assert!(
         time::timeout(Duration::from_millis(100), &mut second)
@@ -1787,7 +1795,7 @@ async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redire
     let tools = browser.tools();
 
     let fetched = tools[0]
-        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+        .words(json!({ "code": "await page.goto('https://shop.test/');\n\
             return await page.evaluate(async () => {\n\
               const tried = (url) => fetch(url).then((answer) => answer.text(), () => 'refused');\n\
               return [await tried('https://inside.test/secret'), await tried('https://shop.test/away')];\n\
@@ -1804,25 +1812,25 @@ async fn a_name_that_leads_to_this_pc_is_refused_for_a_page_a_fetch_and_a_redire
     );
 
     let opened = tools[0]
-        .call(json!({ "code": "await page.goto('https://inside.test/secret');" }))
+        .words(json!({ "code": "await page.goto('https://inside.test/secret');" }))
         .await;
     let redirected = tools[0]
-        .call(json!({ "code": "await page.goto('https://shop.test/away');" }))
+        .words(json!({ "code": "await page.goto('https://shop.test/away');" }))
         .await;
     let moved = tools[0]
-        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+        .words(json!({ "code": "await page.goto('https://shop.test/');\n\
             await page.evaluate(() => { location.href = 'https://inside.test/secret'; });\n\
             await page.waitForTimeout(1000);" }))
         .await;
     let read = tools[1]
-        .call(json!({ "url": "https://inside.test/secret" }))
+        .words(json!({ "url": "https://inside.test/secret" }))
         .await;
     let popped = tools[0]
-        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+        .words(json!({ "code": "await page.goto('https://shop.test/');\n\
             await page.getByRole('link', { name: 'Inside' }).click();\n\
             await page.waitForTimeout(1000);" }))
         .await;
-    let popup = tools[1].call(json!({})).await;
+    let popup = tools[1].words(json!({})).await;
     for shown in [opened, redirected, moved, read, popped, popup] {
         let shown = format!("{shown:?}");
         assert!(!shown.contains("router secret"), "{shown}");
@@ -1875,28 +1883,28 @@ async fn an_inside_site_the_owner_named_opens_with_where_it_redirects_and_no_oth
         ) })
     };
 
-    let read = tools[1].call(json!({ "url": "http://10.9.8.7/" })).await;
+    let read = tools[1].words(json!({ "url": "http://10.9.8.7/" })).await;
     assert!(
         read.as_ref().is_ok_and(|page| page.contains("board")),
         "{read:?}"
     );
-    let next = tools[0].call(click("Next")).await;
+    let next = tools[0].words(click("Next")).await;
     assert!(
         next.as_ref().is_ok_and(|page| page.contains("next page")),
         "{next:?}"
     );
-    let led = tools[0].call(click("Log in")).await;
+    let led = tools[0].words(click("Log in")).await;
     assert!(
         led.as_ref().is_ok_and(|page| page.contains("account page")),
         "{led:?}"
     );
 
-    let linked = tools[0].call(click("Router")).await;
+    let linked = tools[0].words(click("Router")).await;
     let named_by_nobody = tools[1]
-        .call(json!({ "url": "http://10.9.8.8/secret" }))
+        .words(json!({ "url": "http://10.9.8.8/secret" }))
         .await;
     let fetched = tools[0]
-        .call(json!({ "code": "await page.goto('https://shop.test/');\n\
+        .words(json!({ "code": "await page.goto('https://shop.test/');\n\
             return await page.evaluate(() => fetch('http://10.9.8.7/secret', { mode: 'no-cors' }).then(() => 'reached', () => 'refused'));" }))
         .await;
     assert!(named_by_nobody.is_err(), "{named_by_nobody:?}");
@@ -1979,25 +1987,25 @@ async fn a_server_on_this_pc_opens_and_works_when_asked_and_no_page_opens_one() 
     };
 
     let read = tools[1]
-        .call(json!({ "url": format!("http://127.0.0.1:{app}/") }))
+        .words(json!({ "url": format!("http://127.0.0.1:{app}/") }))
         .await;
     holds(&read, "Title: App");
     let next = tools[0]
-        .call(on_the_app("getByRole('link', { name: 'Next' })"))
+        .words(on_the_app("getByRole('link', { name: 'Next' })"))
         .await;
     holds(&next, "next page");
     let loaded = tools[0]
-        .call(on_the_app("getByRole('button', { name: 'Load' })"))
+        .words(on_the_app("getByRole('button', { name: 'Load' })"))
         .await;
     holds(&loaded, "kept");
     let redirected = tools[0]
-        .call(on_the_app("getByRole('link', { name: 'Log in' })"))
+        .words(on_the_app("getByRole('link', { name: 'Log in' })"))
         .await;
     holds(&redirected, "led page");
 
     let mut unasked = vec![
         tools[0]
-            .call(on_the_app("getByRole('link', { name: 'Admin' })"))
+            .words(on_the_app("getByRole('link', { name: 'Admin' })"))
             .await,
     ];
     for code in [
@@ -2006,14 +2014,14 @@ async fn a_server_on_this_pc_opens_and_works_when_asked_and_no_page_opens_one() 
          await page.waitForTimeout(700);",
         "await page.goto('https://shop.test/away');",
     ] {
-        unasked.push(tools[0].call(json!({ "code": code })).await);
+        unasked.push(tools[0].words(json!({ "code": code })).await);
     }
     let script = format!(
         "await page.goto('https://shop.test/');\n\
          await page.evaluate(() => {{ location.href = 'http://localhost:{admin}/'; }});\n\
          await page.waitForTimeout(700);"
     );
-    unasked.push(tools[0].call(json!({ "code": script })).await);
+    unasked.push(tools[0].words(json!({ "code": script })).await);
     assert!(
         !format!("{unasked:?}").contains("admin panel"),
         "{unasked:?}"
@@ -2071,13 +2079,13 @@ async fn a_page_an_opened_server_led_to_may_come_back_to_it_but_not_frame_it() {
         ) })
     };
 
-    let back = tools[0].call(click("Log in")).await;
+    let back = tools[0].words(click("Log in")).await;
     assert!(
         back.as_ref()
             .is_ok_and(|page| page.contains("logged in here")),
         "a login elsewhere comes back to the server: {back:?}"
     );
-    let out = tools[0].call(click("Out")).await;
+    let out = tools[0].words(click("Out")).await;
     assert!(
         out.as_ref().is_ok_and(|page| page.contains("outside")),
         "{out:?}"
@@ -2103,7 +2111,7 @@ async fn dotoris_own_server_shows_the_browser_nothing() {
     let _serving = tokio::spawn(own.serve(listener));
 
     let asked = browser.tools()[0]
-        .call(json!({ "code": format!(
+        .words(json!({ "code": format!(
             "await page.goto('http://127.0.0.1:{port}/mcp');\n\
              return await page.evaluate(() => fetch('/mcp', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}}' }}).then((got) => got.status, () => 'refused'));"
         ) }))
@@ -2135,7 +2143,7 @@ async fn a_page_from_the_cache_still_loads_and_one_from_this_pc_never_does() {
     let tools = browser.tools();
 
     let kept = tools[0]
-        .call(
+        .words(
             json!({ "code": "await page.goto('http://plain.test/kept');\n\
             await page.goto('http://plain.test/plain');\n\
             await page.goto('http://plain.test/kept');\n\
@@ -2158,13 +2166,15 @@ async fn a_page_from_the_cache_still_loads_and_one_from_this_pc_never_does() {
         shown.push(format!(
             "{:?}",
             tools[0]
-                .call(json!({ "code": "await page.goto('http://inside.plain.test/kept-secret');" }))
+                .words(
+                    json!({ "code": "await page.goto('http://inside.plain.test/kept-secret');" })
+                )
                 .await
         ));
         shown.push(format!(
             "{:?}",
             tools[1]
-                .call(json!({ "url": "http://inside.plain.test/kept-secret" }))
+                .words(json!({ "url": "http://inside.plain.test/kept-secret" }))
                 .await
         ));
     }
@@ -2207,7 +2217,7 @@ async fn a_page_cannot_have_a_document_loaded_before_it_is_opened() {
     let tools = browser.tools();
 
     let opened = tools[0]
-        .call(
+        .words(
             json!({ "code": "await page.goto('https://shop.test/links');\n\
             await page.waitForTimeout(1500);\n\
             return await page.title();" }),
@@ -2253,7 +2263,7 @@ async fn a_page_its_service_worker_makes_loads_and_the_worker_never_reaches_this
     let tools = browser.tools();
 
     let answered = tools[0]
-        .call(json!({ "code": "await page.goto('http://plain.test/');\n\
+        .words(json!({ "code": "await page.goto('http://plain.test/');\n\
             for (let n = 0; n < 50 && (await page.title()) !== 'Ready'; n++) {\n\
               await page.waitForTimeout(100);\n\
             }\n\
@@ -2947,7 +2957,7 @@ impl Watched {
                 .iter()
                 .find(|each| each.name() == tool)
                 .expect("a tool");
-            tool.call_in(tab, input).await
+            tool.words_in(tab, input).await
         })
     }
 
@@ -3003,7 +3013,7 @@ fn the_tools_that_reach_the_owner_are_kept_apart_from_the_shared_ones() {
 #[tokio::test]
 async fn a_card_with_no_window_to_show_it_is_refused_before_the_browser_starts() {
     let tools = browser().owner_tools();
-    let refused = tools[1].call(login_card()).await.expect_err("refused");
+    let refused = tools[1].words(login_card()).await.expect_err("refused");
 
     assert!(refused.contains("No dotori chat window"), "{refused}");
 }
@@ -3325,7 +3335,7 @@ async fn a_code_stays_hidden_while_its_page_is_open_whichever_tab_is_read() {
         .expect("opened");
     let read = async || {
         window.browser.tools()[1]
-            .call_in(run.clone(), json!({}))
+            .words_in(run.clone(), json!({}))
             .await
             .expect("read")
     };
@@ -4605,7 +4615,7 @@ async fn ordinary_javascript_runs_beside_the_page() {
     drop(running);
     let tools = browser.tools();
     let result = tools[0]
-        .call(json!({ "code": ORDINARY_JS }))
+        .words(json!({ "code": ORDINARY_JS }))
         .await
         .expect("ran");
     assert!(
@@ -4629,13 +4639,13 @@ async fn ordinary_javascript_runs_beside_the_page() {
 
     let started = std::time::Instant::now();
     tools[0]
-        .call(json!({ "code": "while (true) {}" }))
+        .words(json!({ "code": "while (true) {}" }))
         .await
         .expect_err("stopped");
     assert!(started.elapsed() < Duration::from_secs(15));
 
     let refused = tools[0]
-        .call(json!({ "code": "await page.$$('a');" }))
+        .words(json!({ "code": "await page.$$('a');" }))
         .await
         .expect_err("refused");
     assert!(
@@ -6138,13 +6148,13 @@ async fn two_runs_browse_at_once_each_in_a_tab_of_its_own() {
     let tools = browser.tools();
     let (code, read) = (&tools[0], &tools[1]);
 
-    let slow = code.call_in(
+    let slow = code.words_in(
         run.clone(),
         json!({ "code": "await page.waitForTimeout(3000); return await page.title();" }),
     );
     let quick = async {
         let started = Instant::now();
-        let read = read.call_in(Tab::Main, json!({})).await;
+        let read = read.words_in(Tab::Main, json!({})).await;
         (read, started.elapsed())
     };
     let (slow, (quick, took)) = tokio::join!(slow, quick);
@@ -6158,7 +6168,7 @@ async fn two_runs_browse_at_once_each_in_a_tab_of_its_own() {
     let slow = slow.expect("ran");
     assert!(slow.starts_with("Returned: Mail"), "{slow}");
     let again = read
-        .call_in(run, json!({}))
+        .words_in(run, json!({}))
         .await
         .expect("read the other tab");
     assert!(again.contains("Title: Mail"), "{again}");

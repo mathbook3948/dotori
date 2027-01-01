@@ -1,5 +1,6 @@
 use serde_json::Value;
 use serde_json::json;
+use std::path::Path;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
@@ -7,6 +8,7 @@ use dotori_core::tool::ToolName;
 
 use super::*;
 use crate::ToolFuture;
+use crate::worded::Worded as _;
 
 struct Echo;
 
@@ -26,7 +28,7 @@ impl Tool for Echo {
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(async move {
             match arguments.get("text").and_then(Value::as_str) {
-                Some(text) => Ok(text.to_owned()),
+                Some(text) => Ok(Given::from(text)),
                 None => Err(String::from("no text")),
             }
         })
@@ -376,7 +378,7 @@ impl Tool for Other {
     }
 
     fn call(&self, _: Value) -> ToolFuture<'_> {
-        Box::pin(async { Ok(String::new()) })
+        Box::pin(async { Ok(Given::default()) })
     }
 }
 
@@ -496,8 +498,115 @@ async fn dotori_relays_its_own_server_in_the_stateless_version() {
     let tools = set.tools();
     assert_eq!(tools[0].name(), "self__run_echo");
     assert_eq!(
-        tools[0].call(json!({ "text": "다시" })).await.as_deref(),
+        tools[0].words(json!({ "text": "다시" })).await.as_deref(),
         Ok("다시")
+    );
+}
+
+struct Shows(Vec<PathBuf>);
+
+impl Tool for Shows {
+    fn name(&self) -> ToolName {
+        ToolName::own("run_shows")
+    }
+
+    fn description(&self) -> &str {
+        "Shows pictures."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _arguments: Value) -> ToolFuture<'_> {
+        Box::pin(async move {
+            Ok(Given {
+                text: String::from("Here."),
+                pictures: self.0.clone(),
+            })
+        })
+    }
+}
+
+fn a_png(folder: &Path) -> (PathBuf, Vec<u8>) {
+    let path = folder.join("made.png");
+    image::DynamicImage::new_rgb8(2, 2)
+        .save(&path)
+        .expect("a picture");
+    let bytes = std::fs::read(&path).expect("read");
+    (path, bytes)
+}
+
+async fn showing(tool: impl Tool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
+    let address = listener.local_addr().expect("address");
+    let server = Server::new(Secret::new(String::from("secret")), vec![Arc::new(tool)]);
+    tokio::spawn(server.serve(listener));
+    format!("http://{address}{PATH}")
+}
+
+#[tokio::test]
+async fn an_answer_carries_each_picture_and_says_of_a_lost_one_that_it_was_not_seen() {
+    let folder = dotori_testing::folder("answer-pictures");
+    let (path, bytes) = a_png(&folder);
+    let gone = folder.join("gone.png");
+    let url = showing(Shows(vec![path.clone(), gone.clone()])).await;
+    let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_shows","arguments":{}}});
+
+    let response = post(&url, &call).send().await.expect("sent");
+
+    let body: Value = response.json().await.expect("json");
+    let content = &body["result"]["content"];
+    assert_eq!(content[0], json!({ "type": "text", "text": "Here." }));
+    assert_eq!(
+        content[1],
+        json!({
+            "type": "image",
+            "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+            "mimeType": "image/png",
+            "_meta": { KEPT: path.to_string_lossy() },
+        })
+    );
+    let (happened, next) = Told::read(content[2]["text"].as_str().expect("words")).into_parts();
+    assert_eq!(happened, "");
+    assert_eq!(next, Some(crate::picture::unseen(&gone)));
+}
+
+#[tokio::test]
+async fn a_connectors_picture_is_kept_for_the_model_to_see() {
+    let folder = dotori_testing::folder("connector-pictures");
+    let (path, bytes) = a_png(&folder);
+    let url = showing(Shows(vec![path])).await;
+    let config = || crate::relay::RelayConfig {
+        name: String::from("self"),
+        reach: crate::relay::Reach::Http {
+            url: url.clone(),
+            auth: crate::relay::Auth::Token(Secret::new(String::from("secret"))),
+        },
+    };
+    let work = folder.join("work");
+    let mut keeping = crate::relay::RelaySet::keeping_pictures(work.clone());
+    let mut naming = crate::relay::RelaySet::default();
+    assert!(keeping.connect(vec![config()]).await.is_empty());
+    assert!(naming.connect(vec![config()]).await.is_empty());
+
+    let kept = keeping.tools()[0].call(json!({})).await.expect("called");
+    let named = naming.tools()[0].call(json!({})).await.expect("called");
+
+    let [picture] = kept.pictures.as_slice() else {
+        panic!("one picture: {kept:?}");
+    };
+    assert!(picture.starts_with(&work), "{picture:?}");
+    assert_eq!(std::fs::read(picture).expect("kept"), bytes);
+    assert_eq!(
+        kept.text,
+        format!("Here.\n[image: image/png, saved at {}]", picture.display())
+    );
+    assert!(named.pictures.is_empty());
+    assert!(
+        named.text.ends_with("a picture you have not seen]"),
+        "{}",
+        named.text
     );
 }
 
@@ -521,7 +630,7 @@ impl Tool for WhichTab {
     }
 
     fn call_in(&self, tab: Tab, _arguments: Value) -> ToolFuture<'_> {
-        Box::pin(async move { Ok(format!("{tab:?}")) })
+        Box::pin(async move { Ok(format!("{tab:?}").into()) })
     }
 }
 
@@ -606,7 +715,7 @@ impl Tool for InRuns {
     }
 
     fn call(&self, _arguments: Value) -> ToolFuture<'_> {
-        Box::pin(async { Ok(String::from("ran")) })
+        Box::pin(async { Ok(Given::from("ran")) })
     }
 }
 

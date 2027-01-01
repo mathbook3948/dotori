@@ -1569,8 +1569,36 @@ fn file_at(path: &str, image: Option<ImageFormat>, pc: Option<&str>) -> Attachme
 }
 
 #[test]
+fn a_picture_the_model_does_not_see_is_told_of_as_not_seen() {
+    let shot = file_at("/home/me/shot.png", Some(ImageFormat::Png), None);
+    let conversation = vec![sent_with("look", vec![shot])];
+    for (now, why) in [
+        (Now::Same(None), "because it could not be read"),
+        (Now::Unseen, "because the model did not take it"),
+    ] {
+        let turns = build(
+            &conversation,
+            &[],
+            &Files::with(vec![("/home/me/shot.png", now)]),
+            "anthropic",
+            &TimeZone::UTC,
+            Room::DEFAULT,
+        );
+        let Turn::User(parts) = &turns[0] else {
+            panic!("a user turn")
+        };
+        let Some(Part::Note(note)) = parts.last() else {
+            panic!("a note last")
+        };
+        assert!(note.contains("You have not seen this picture"), "{note}");
+        assert!(note.contains(why), "{note}");
+    }
+}
+
+#[test]
 fn files_go_inside_the_message_and_pictures_right_after_it() {
     let picture = Arc::new(Picture {
+        path: std::path::PathBuf::from("/made.png"),
         media_type: "image/png",
         data: String::from("AAAA"),
     });
@@ -1657,6 +1685,7 @@ fn pictures_sent(count: usize, bytes: usize) -> (Vec<Entry>, Files) {
         seen.push((
             path,
             Now::Same(Some(Arc::new(Picture {
+                path: std::path::PathBuf::from("/made.png"),
                 media_type: "image/png",
                 data: format!("{}{n:02}", "A".repeat(bytes - 2)),
             }))),
@@ -1730,6 +1759,7 @@ fn pictured(id: &str, path: &str) -> Entry {
 
 fn seen_as(data: &str) -> Now {
     Now::Same(Some(Arc::new(Picture {
+        path: std::path::PathBuf::from("/made.png"),
         media_type: "image/png",
         data: data.to_owned(),
     })))

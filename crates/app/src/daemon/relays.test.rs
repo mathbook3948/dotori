@@ -81,7 +81,7 @@ impl Tool for FakeMcpTool {
     }
 
     fn call(&self, _arguments: serde_json::Value) -> dotori_mcp::ToolFuture<'_> {
-        Box::pin(async { Ok(String::from("mcp")) })
+        Box::pin(async { Ok("mcp".into()) })
     }
 }
 

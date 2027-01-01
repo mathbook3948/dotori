@@ -189,7 +189,7 @@ pub(crate) async fn serve(home: Home) -> Result<(), String> {
     )));
     let owner_base: Vec<Arc<dyn Tool>> = owner_tools.into_iter().chain(browsing).collect();
     let hidden = vault::secret_names(&settings, &vault);
-    let mut connected = RelaySet::default();
+    let mut connected = RelaySet::keeping_pictures(home.work());
     for problem in connect_relays(&mut connected, &settings, &vault, &store, &hidden).await {
         eprintln!("dotori: an MCP server is left out: {problem}");
     }
@@ -270,7 +270,7 @@ fn together(base: &[Arc<dyn Tool>], relays: &RelaySet) -> Vec<Arc<dyn Tool>> {
 async fn listed_elsewhere(daemon: &Door) -> Option<Vec<Listed>> {
     let asked = ask(daemon, "dotori", Ask::Connectors);
     let listed = time::timeout(LIST_WAIT, asked).await.ok()?.ok()?;
-    serde_json::from_str(&listed).ok()
+    serde_json::from_str(&listed.text).ok()
 }
 
 struct Relays {

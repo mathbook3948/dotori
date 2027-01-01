@@ -28,6 +28,7 @@ use crate::llm::http;
 use crate::llm::http::Retry;
 use crate::llm::listing;
 use crate::llm::reply::cache_line;
+use crate::llm::sight::Sight;
 
 const PROVIDER: &str = "openai-compatible";
 const PARALLEL: &str = "parallel_tool_calls";
@@ -80,6 +81,7 @@ pub struct OpenAiCompatible {
     client: Client,
     retry: Retry,
     capacity: Capacity,
+    sight: Sight,
     parallel: AtomicBool,
     cache_control: AtomicBool,
     reasoning: AtomicBool,
@@ -122,6 +124,7 @@ impl OpenAiCompatible {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
             capacity: Capacity::new(config.context_window),
+            sight: Sight::of(&config.model),
             config,
             client,
             retry: http::RETRY,
@@ -203,22 +206,33 @@ impl OpenAiCompatible {
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let files = files::look(&request, self.room()).await;
-        parse(
-            &self
+        let mut showing = self.sight.showing(&files);
+        let answer = loop {
+            let answer = self
                 .post_with(Work::Reply, |extras, room| {
-                    body(&self.config, &request, &files, extras, room)
+                    body(&self.config, &request, &showing.files, extras, room)
                 })
-                .await?,
-        )
+                .await;
+            if !showing.again(&answer) {
+                break answer?;
+            }
+        };
+        parse(&answer)
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request, self.room()).await;
-        let answer = self
-            .post_with(Work::Summary, |extras, room| {
-                summary_body(&self.config, &request, &files, extras, room)
-            })
-            .await?;
+        let mut showing = self.sight.showing(&files);
+        let answer = loop {
+            let answer = self
+                .post_with(Work::Summary, |extras, room| {
+                    summary_body(&self.config, &request, &showing.files, extras, room)
+                })
+                .await;
+            if !showing.again(&answer) {
+                break answer?;
+            }
+        };
         if request.branch.is_some()
             && let Some(tokens) = tokens(&answer)
         {

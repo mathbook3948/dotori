@@ -1,3 +1,4 @@
+use crate::worded::Worded as _;
 use std::sync::Mutex;
 
 use serde_json::json;
@@ -26,7 +27,7 @@ impl Connectors for OneConnector {
     }
 
     fn call(&self, called: Called) -> ToolFuture<'static> {
-        Box::pin(async move { Ok(format!("{} got {}", called.name, called.arguments)) })
+        Box::pin(async move { Ok(format!("{} got {}", called.name, called.arguments).into()) })
     }
 }
 
@@ -35,11 +36,13 @@ async fn channel(asked: Arc<Asked>) -> Door {
     let searched = Arc::clone(&asked);
     let search: Searcher = Arc::new(move |search: Search| {
         searched.searches.lock().expect("held").push(search.clone());
-        Box::pin(async move { Ok(format!("[record r0001] {} x{}", search.query, search.limit)) })
+        Box::pin(
+            async move { Ok(format!("[record r0001] {} x{}", search.query, search.limit).into()) },
+        )
     });
     let browse: Browser = Arc::new(move |browse: Browse| {
         asked.browses.lock().expect("held").push(browse.clone());
-        Box::pin(async move { Ok(format!("ran {} on the browser's PC", browse.name)) })
+        Box::pin(async move { Ok(format!("ran {} on the browser's PC", browse.name).into()) })
     });
     tokio::spawn(serve(
         doorway.admit().expect("admitting"),
@@ -77,7 +80,7 @@ impl Tool for Local {
     }
 
     fn call(&self, _arguments: Value) -> ToolFuture<'_> {
-        Box::pin(async { Ok(String::from("read here")) })
+        Box::pin(async { Ok(Given::from("read here")) })
     }
 }
 
@@ -95,7 +98,10 @@ async fn the_channel_answers_only_a_dialer_that_proves_the_secret() {
     let right = raw(&door, search).await;
 
     assert!(wrong.is_err());
-    assert_eq!(right, "{\"Ok\":\"[record r0001] 회의 x10\"}\n");
+    assert_eq!(
+        right,
+        "{\"Ok\":{\"text\":\"[record r0001] 회의 x10\",\"pictures\":[]}}\n"
+    );
     assert_eq!(asked.searches.lock().expect("held").len(), 1);
 }
 
@@ -134,7 +140,7 @@ async fn a_browser_tools_calls_go_through_the_daemon_with_their_tab() {
         .call_in(Tab::Run(String::from("run")), json!({ "url": "b" }))
         .await;
 
-    let ran = Ok(String::from("ran read_page on the browser's PC"));
+    let ran = Ok(Given::from("ran read_page on the browser's PC"));
     assert_eq!([main, run], [ran.clone(), ran]);
     let browse = |tab: Tab, url: &str| Browse {
         name: String::from("read_page"),
@@ -162,7 +168,7 @@ async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
     let (began, begun) = tokio::sync::oneshot::channel();
     let held = Mutex::new(Some((Dropped(Some(tx)), began)));
     let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
-    let search: Searcher = Arc::new(|_| Box::pin(async { Ok(String::new()) }));
+    let search: Searcher = Arc::new(|_| Box::pin(async { Ok(Given::default()) }));
     let browse: Browser = Arc::new(move |_| {
         let (guard, began) = held.lock().expect("held").take().expect("one call");
         Box::pin(async move {
@@ -182,7 +188,7 @@ async fn a_browser_call_its_caller_gave_up_on_is_dropped() {
         channel: door,
         only_in_runs: false,
     };
-    let call = tokio::spawn(async move { tool.call(json!({})).await });
+    let call = tokio::spawn(async move { tool.words(json!({})).await });
     begun.await.expect("began");
 
     call.abort();
@@ -200,13 +206,13 @@ async fn a_connector_on_another_pc_is_listed_and_called_through_the_daemon() {
     let listed = ask(&door, "listing the connectors", Ask::Connectors)
         .await
         .expect("listed");
-    let mut listed: Vec<Listed> = serde_json::from_str(&listed).expect("a list");
+    let mut listed: Vec<Listed> = serde_json::from_str(&listed.text).expect("a list");
     let tool = OnAnotherPc::new(listed.remove(0), door).expect("a tool");
 
     assert_eq!(tool.name().to_string(), "notes__add");
     assert!(tool.only_in_runs());
     assert_eq!(
-        tool.call(json!({ "text": "milk" })).await,
+        tool.words(json!({ "text": "milk" })).await,
         Ok(String::from(r#"notes__add got {"text":"milk"}"#))
     );
 }

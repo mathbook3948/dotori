@@ -1,8 +1,10 @@
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use dotori_core::tool::Told;
 use dotori_secret::Secret;
 use http_body_util::BodyExt;
 use http_body_util::Full;
@@ -36,9 +38,11 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 use tokio::time;
 
+use crate::Given;
 use crate::Tab;
 use crate::Tool;
 use crate::call_marked;
+use crate::picture;
 
 /// The path the server answers on for the main session. A run with a browser tab of its own,
 /// such as a sub-session, is given the path with its name after a slash.
@@ -54,6 +58,9 @@ const NAME_HEADER: &str = "mcp-name";
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO_KEY: &str = "io.modelcontextprotocol/serverInfo";
+/// The key in the `_meta` of a picture in an answer under which this server names the file that
+/// keeps it.
+pub const KEPT: &str = "dotori/kept";
 const SUBSCRIPTION_KEY: &str = "io.modelcontextprotocol/subscriptionId";
 const KEEP_ALIVE: Duration = Duration::from_secs(25);
 const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -473,11 +480,32 @@ impl Server {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let (text, failed) = match call_marked(tool.as_ref(), tab, arguments).await {
-            Ok(text) => (text, false),
-            Err(text) => (text, true),
+        let (given, failed) = match call_marked(tool.as_ref(), tab, arguments).await {
+            Ok(given) => (given, false),
+            Err(text) => (Given::from(text), true),
         };
-        Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
+        let mut content = vec![json!({ "type": "text", "text": given.text })];
+        for path in given.pictures {
+            content.push(shown(path).await);
+        }
+        Ok(json!({ "content": content, "isError": failed }))
+    }
+}
+
+async fn shown(path: PathBuf) -> Value {
+    let asked = path.clone();
+    let read = tokio::task::spawn_blocking(move || picture::read(&asked)).await;
+    match read.ok().flatten() {
+        Some(picture) => json!({
+            "type": "image",
+            "data": picture.data,
+            "mimeType": picture.media_type,
+            "_meta": { KEPT: path.to_string_lossy() },
+        }),
+        None => json!({
+            "type": "text",
+            "text": Told::happened("").next(picture::unseen(&path)).text(),
+        }),
     }
 }
 

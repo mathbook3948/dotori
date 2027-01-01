@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -37,12 +39,14 @@ use dotori_core::tool::ToolError;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::Given;
 use dotori_mcp::SAVED;
 use dotori_mcp::ToolFuture;
 use dotori_mcp::browser::SCREENSHOT;
 use dotori_mcp::daemon_channel::Called;
 use dotori_mcp::daemon_channel::Connectors;
 use dotori_mcp::daemon_channel::Listed;
+use dotori_mcp::picture;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -90,6 +94,9 @@ const WAITS: &str = "waits_for_end";
 const TAKEN_AWAY: &str = "the owner took away the PC this command ran on, so it is not known how \
                           it ended";
 const ASK_AGAIN: Duration = Duration::from_secs(5);
+const KEPT_THERE: &str = "You have not seen this picture, because that PC's dotori is too old to \
+                          show it to you; the owner has to update dotori there first. Do not \
+                          describe it.";
 const SOMETHING_ELSE: &str = "the other PC answered something else";
 const RULE_CHANGED: &str = "Nothing was done, because the owner changed this connector or when it \
                             asks them on that PC just now. Make the call again.";
@@ -159,6 +166,8 @@ enum Answer {
         next: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         running: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<AttachmentForm>>,
     },
     Failed {
         text: String,
@@ -413,7 +422,7 @@ impl PcTools {
         }
         let call = pc_connectors::without_pc(call);
         let asked = self.ask(&holder.pc, What::Run, &call, asker, Some(holder));
-        ran(asked.await)
+        self.ran(&holder.pc, asked.await)
     }
 
     fn place(&self, call: &ToolCall) -> Result<Place, String> {
@@ -549,7 +558,14 @@ impl PcTools {
         let key = place.at();
         let ran = match &key {
             None => rest.run(pc_files::without_pc(call)).await,
-            Some(key) => ran(self.ask(key, What::Run, &call, Asker::Main, None).await),
+            Some(key) => {
+                let picture = call.name == SCREENSHOT;
+                let asked = self.ask(key, What::Run, &call, Asker::Main, None).await;
+                match picture {
+                    true => self.captured(key, asked),
+                    false => self.ran(key, asked),
+                }
+            }
         };
         let Some(linked) = self
             .linked
@@ -562,10 +578,7 @@ impl PcTools {
         if output.text.contains(SAVED) {
             let pc = linked.hub.name_of(key.as_deref().unwrap_or(&linked.own));
             let at = format!("The file is on {pc}. Name that PC with its path.");
-            output.next = Some(match output.next {
-                Some(next) => format!("{next}\n{at}"),
-                None => at,
-            });
+            output.add_next(&at);
         }
         Ok(output)
     }
@@ -600,8 +613,8 @@ impl PcTools {
                 } else {
                     What::RunWithVault
                 };
-                let ran = ran(self.ask(&key, what, &call, Asker::Main, None).await)?;
-                Ok(on_pc(ran, Some(key)))
+                let asked = self.ask(&key, what, &call, Asker::Main, None).await;
+                self.ran(&key, asked)
             }
         }
     }
@@ -633,7 +646,7 @@ impl PcTools {
                     return Err(ToolError::new(String::from(TAKEN_AWAY)));
                 }
                 Err(why) if why != TOO_OLD => time::sleep(ASK_AGAIN).await,
-                answered => return ran(answered),
+                answered => return self.ran(pc, answered),
             }
         }
     }
@@ -881,11 +894,92 @@ impl PcTools {
         }
         match self.runs_job.get() {
             Some(runs_job) if runs_job(pc.to_owned()).await => {
-                self.run_connector(call, under).await.into()
+                self.told(self.run_connector(call, under).await)
             }
             _ => {
                 refused("only a PC that runs a delegated job may use a connector for a sub-session")
             }
+        }
+    }
+
+    fn told(&self, ran: Result<ToolOutput, ToolError>) -> Answer {
+        match ran {
+            Ok(output) => {
+                for file in &output.attachments {
+                    self.give(&file.path);
+                }
+                Answer::Ran {
+                    text: output.text,
+                    next: output.next,
+                    running: output.running.map(|running| running.id),
+                    files: Some(output.attachments.iter().map(AttachmentForm::of).collect()),
+                }
+            }
+            Err(error) => Answer::Failed {
+                text: error.detail,
+                next: error.next,
+            },
+        }
+    }
+
+    fn captured(
+        &self,
+        key: &str,
+        answered: Result<Answer, String>,
+    ) -> Result<ToolOutput, ToolError> {
+        let too_old = matches!(answered, Ok(Answer::Ran { files: None, .. }));
+        let mut output = self.ran(key, answered)?;
+        if too_old {
+            output.add_next(KEPT_THERE);
+        }
+        Ok(output)
+    }
+
+    fn ran(&self, key: &str, answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
+        match answered.map_err(ToolError::new)? {
+            Answer::Ran {
+                text,
+                next,
+                running,
+                files,
+            } => {
+                let pc = self.linked.get().map(|linked| linked.hub.name_of(key));
+                let attachments = files.into_iter().flatten().map(|file| Attachment {
+                    pc: pc.clone(),
+                    ..file.into_attachment()
+                });
+                Ok(ToolOutput {
+                    next,
+                    attachments: attachments.collect(),
+                    running: running.map(|id| Running {
+                        id,
+                        pc: Some(key.to_owned()),
+                    }),
+                    ..ToolOutput::from(text)
+                })
+            }
+            Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
+            Answer::Looked(_) | Answer::File(_) => {
+                Err(ToolError::new(String::from(SOMETHING_ELSE)))
+            }
+        }
+    }
+
+    async fn brought(&self, mut output: ToolOutput) -> Given {
+        let mut pictures = Vec::new();
+        for file in std::mem::take(&mut output.attachments) {
+            let here = match &file.pc {
+                Some(pc) => self.picture(pc, &file).await,
+                None => Some(PathBuf::from(&file.path)),
+            };
+            match here {
+                Some(here) => pictures.push(here),
+                None => output.add_next(&picture::unseen(Path::new(&file.path))),
+            }
+        }
+        Given {
+            text: Told::from(output).text(),
+            pictures,
         }
     }
 
@@ -899,21 +993,20 @@ impl PcTools {
         match what {
             Some(What::End) => {
                 let input: Value = serde_json::from_str(&call.input).unwrap_or_default();
-                self.ended_here(input["id"].as_str().unwrap_or_default())
-                    .await
-                    .into()
+                let id = input["id"].as_str().unwrap_or_default();
+                self.told(self.ended_here(id).await)
             }
             Some(What::Look) if on_a_pc(&call.name) || self.has_connector(&call.name) => {
                 Answer::Looked(self.ground.look(&call))
             }
             Some(What::Run | What::RunWithVault) if on_a_pc(&call.name) => {
-                self.run_basic(&call, waits_for_end).await.into()
+                self.told(self.run_basic(&call, waits_for_end).await)
             }
             Some(What::Run) if call.name.contains("__") => {
-                self.run_connector(call, under).await.into()
+                self.told(self.run_connector(call, under).await)
             }
             Some(What::Run) if may_name_a_pc(&call.name) => match self.source.get() {
-                Some(source) => source.tools.run(pc_files::without_pc(call)).await.into(),
+                Some(source) => self.told(source.tools.run(pc_files::without_pc(call)).await),
                 None => failed(String::from("that PC's dotori is still starting")),
             },
             Some(What::Lend) => {
@@ -958,38 +1051,6 @@ fn failed(text: String) -> Answer {
 
 fn file_answer(found: Result<Attachment, String>) -> Answer {
     found.map_or_else(failed, |file| Answer::File(AttachmentForm::of(&file)))
-}
-
-impl From<Result<ToolOutput, ToolError>> for Answer {
-    fn from(ran: Result<ToolOutput, ToolError>) -> Self {
-        match ran {
-            Ok(output) => Self::Ran {
-                text: output.text,
-                next: output.next,
-                running: output.running.map(|running| running.id),
-            },
-            Err(error) => Self::Failed {
-                text: error.detail,
-                next: error.next,
-            },
-        }
-    }
-}
-
-fn ran(answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
-    match answered.map_err(ToolError::new)? {
-        Answer::Ran {
-            text,
-            next,
-            running,
-        } => Ok(ToolOutput {
-            next,
-            running: running.map(|id| Running { id, pc: None }),
-            ..ToolOutput::from(text)
-        }),
-        Answer::Failed { text, next } => Err(ToolError { detail: text, next }),
-        Answer::Looked(_) | Answer::File(_) => Err(ToolError::new(String::from(SOMETHING_ELSE))),
-    }
 }
 
 fn answer_of(id: u64, answer: &Answer) -> Value {
@@ -1037,11 +1098,10 @@ impl Connectors for ForSubSessions {
                 name: called.name,
                 input: called.arguments.to_string(),
             };
-            tools
-                .run_for_sub_session(call)
-                .await
-                .map(|output| Told::from(output).text())
-                .map_err(|error| Told::from(error).text())
+            match tools.run_for_sub_session(call).await {
+                Ok(output) => Ok(tools.brought(output).await),
+                Err(error) => Err(Told::from(error).text()),
+            }
         })
     }
 }

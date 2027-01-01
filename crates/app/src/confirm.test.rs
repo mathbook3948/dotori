@@ -236,6 +236,54 @@ async fn a_declined_call_never_runs() {
     assert_eq!(counting.0.load(Ordering::SeqCst), 0);
 }
 
+struct Scan(std::path::PathBuf);
+
+impl Tool for Scan {
+    fn name(&self) -> ToolName {
+        ToolName::relayed("mail", "scan").expect("a relayed name")
+    }
+
+    fn description(&self) -> &str {
+        "Shows a letter."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _: Value) -> dotori_mcp::ToolFuture<'_> {
+        Box::pin(async move {
+            Ok(dotori_mcp::Given {
+                text: String::from("Scanned."),
+                pictures: vec![self.0.clone()],
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_picture_of_an_allowed_call_reaches_the_main_session() {
+    let path = dotori_testing::folder("allowed-picture").join("letter.png");
+    std::fs::write(&path, b"\x89PNG\r\n\x1a\nmade up").expect("written");
+    let (asking, app) = asking_over(Arc::new(Guarded::new(
+        vec![Arc::new(Scan(path.clone())) as Arc<dyn Tool>],
+        Arc::new(Counting(AtomicUsize::new(0))) as Arc<dyn Toolbox>,
+    )));
+    let mut published = app.published();
+    asking.run(call("mail__scan")).await.expect("waits");
+    let ToWindow::Ask { id, .. } = shown(&published.recv().await.expect("asked").line) else {
+        panic!("an ask first");
+    };
+
+    let outcome = asking.decide(id, true).await.expect("waiting");
+
+    let incoming = incoming(&outcome).expect("a message");
+    assert_eq!(
+        incoming.content.attachments(),
+        [attachment::describe(&path).expect("there")]
+    );
+}
+
 #[test]
 fn a_decision_passed_on_by_another_pc_reads_back() {
     let from = |message: Value| Heard {
@@ -283,7 +331,7 @@ impl Tool for Mail {
     }
 
     fn call(&self, arguments: Value) -> dotori_mcp::ToolFuture<'_> {
-        Box::pin(async move { Ok(format!("sent {arguments}")) })
+        Box::pin(async move { Ok(format!("sent {arguments}").into()) })
     }
 }
 
@@ -328,7 +376,7 @@ impl Tool for Inbox {
     }
 
     fn call(&self, _: Value) -> dotori_mcp::ToolFuture<'_> {
-        Box::pin(async move { Ok(String::from("no new mail")) })
+        Box::pin(async move { Ok("no new mail".into()) })
     }
 
     fn only_reads(&self) -> bool {
@@ -362,6 +410,7 @@ fn what_came_of_a_call_arrives_as_data_not_as_the_owner() {
         call: None,
         tool: String::from("mail__send"),
         text: String::from("The owner declined this call, so it did not run."),
+        files: Vec::new(),
         topic: None,
     };
 
@@ -545,6 +594,7 @@ fn a_decision_names_the_card_and_the_call_it_tells_about() {
         call: Some(ToolCallId::new("toolu-9")),
         tool: String::from("mail__send"),
         text: String::from("The owner declined this call, so it did not run."),
+        files: Vec::new(),
         topic: None,
     };
 
@@ -763,7 +813,7 @@ impl Tool for Swapping {
     }
 
     fn call(&self, arguments: Value) -> dotori_mcp::ToolFuture<'_> {
-        Box::pin(async move { Ok(arguments.to_string()) })
+        Box::pin(async move { Ok(arguments.to_string().into()) })
     }
 }
 

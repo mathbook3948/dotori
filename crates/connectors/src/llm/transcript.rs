@@ -15,6 +15,7 @@ use dotori_core::llm::Added;
 use dotori_core::llm::Attached;
 use dotori_core::llm::Branch;
 use dotori_core::llm::ModelTrace;
+use dotori_core::message::Attachment;
 use dotori_core::tool::without_tag;
 use dotori_mcp::browser::READ;
 use dotori_mcp::browser::RUN;
@@ -23,6 +24,7 @@ use dotori_mcp::skills::headed;
 use jiff::tz::TimeZone;
 use serde_json::value::RawValue;
 
+use crate::channel::DECISION;
 use crate::llm::BRANCH_SUMMARY;
 use crate::llm::files::Files;
 use crate::llm::files::MOST_PICTURE_BYTES;
@@ -252,6 +254,17 @@ pub(crate) fn retold(turns: &[Turn]) -> Option<String> {
     ))
 }
 
+fn unseen(picture: &Attachment, why: &str) -> Part {
+    Part::Note(tagged(
+        "picture_not_seen",
+        &[("path", &picture.path)],
+        &format!(
+            "You have not seen this picture, because {why}. Do not describe it or guess what it \
+             shows. If it matters, say that you could not see it."
+        ),
+    ))
+}
+
 /// A tool result as a note, for a model that does not hold the call it answers.
 pub(crate) fn result_note(outcome: &Outcome) -> String {
     let mut attributes = vec![("id", outcome.id.as_str())];
@@ -435,7 +448,11 @@ impl Builder {
         files: &Files,
         shown: &HashSet<(usize, usize)>,
     ) {
-        let made = matches!(entry, Entry::ToolReturned { .. });
+        let made = match entry {
+            Entry::ToolReturned { .. } => true,
+            Entry::Heard { message, .. } => message.address.channel.as_str() == DECISION,
+            _ => false,
+        };
         for (k, attachment) in files_of(entry).iter().enumerate() {
             match files.now(attachment) {
                 Some(Now::Same(Some(picture))) if shown.contains(&(index, k)) => {
@@ -468,6 +485,10 @@ impl Builder {
                     &[("path", &attachment.path)],
                     PICTURE_AWAY,
                 ))),
+                Some(Now::Unseen) => self.notes.push(unseen(attachment, "the model did not take it")),
+                Some(Now::Same(None)) if attachment.image.is_some() => {
+                    self.notes.push(unseen(attachment, "it could not be read"));
+                }
                 Some(Now::Same(None)) | None => {}
             }
         }

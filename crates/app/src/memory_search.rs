@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use dotori_mcp::Given;
 use dotori_mcp::daemon_channel::Browser;
 use dotori_mcp::daemon_channel::Connectors;
 use dotori_mcp::daemon_channel::Search;
@@ -54,7 +55,10 @@ async fn answer(
         dotori_link::door::open(Name::DaemonChannel).map_err(|error| error.to_string())?;
     let search: Searcher = Arc::new(move |search: Search| {
         let memory = Arc::clone(&memory);
-        Box::pin(async move { memory.search(search.query, search.limit).await })
+        Box::pin(async move {
+            let found = memory.search(search.query, search.limit).await;
+            found.map(Given::from)
+        })
     });
     tokio::spawn(dotori_mcp::daemon_channel::serve(
         doorway.admit().map_err(|error| error.to_string())?,

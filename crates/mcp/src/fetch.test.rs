@@ -1,3 +1,4 @@
+use crate::worded::Worded as _;
 use std::net::IpAddr;
 
 use super::*;
@@ -143,11 +144,11 @@ fn a_long_page_comes_in_parts() {
 async fn a_local_address_is_refused_before_any_request() {
     let fetch = WebFetch::new().expect("built");
     let refused = fetch
-        .call(json!({ "url": "http://127.0.0.1:9/" }))
+        .words(json!({ "url": "http://127.0.0.1:9/" }))
         .await
         .expect_err("refused");
     assert!(refused.contains("not a public address"), "{refused}");
-    let missing = fetch.call(json!({})).await.expect_err("needs a url");
+    let missing = fetch.words(json!({})).await.expect_err("needs a url");
     assert!(missing.contains("url"), "{missing}");
 }
 

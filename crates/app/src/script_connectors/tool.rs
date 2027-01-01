@@ -202,7 +202,7 @@ impl Tool for ScriptTool {
                         .map_err(|error| error.to_string())??;
                     }
                     self.connectors.set_error(&self.connector, None);
-                    Ok(format_value(&result.value))
+                    Ok(format_value(&result.value).into())
                 }
                 Err(error) => {
                     self.connectors

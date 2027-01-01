@@ -18,6 +18,7 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use dotori_connectors::attachment;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Decision;
 use dotori_connectors::peer::hub::Heard;
@@ -32,6 +33,7 @@ use dotori_core::id::ChannelId;
 use dotori_core::id::ExternalMessageId;
 use dotori_core::id::ExternalUserId;
 use dotori_core::lock::locked;
+use dotori_core::message::Attachment;
 use dotori_core::message::Audience;
 use dotori_core::message::Content;
 use dotori_core::message::Incoming;
@@ -220,6 +222,8 @@ pub(crate) struct Outcome {
     pub(crate) call: Option<ToolCallId>,
     pub(crate) tool: String,
     pub(crate) text: String,
+    /// What the call made for the model to look at.
+    pub(crate) files: Vec<Attachment>,
     pub(crate) topic: Option<String>,
 }
 
@@ -344,10 +348,10 @@ impl Toolbox for Guarded {
         Box::pin(async move {
             let arguments: Value = serde_json::from_str(&call.input)
                 .map_err(|error| ToolError::new(format!("the input is not JSON: {error}")))?;
-            dotori_mcp::call_marked(tool.as_ref(), Tab::Main, arguments)
-                .await
-                .map(|text| Told::read(&text).into())
-                .map_err(|text| Told::read(&text).into())
+            match dotori_mcp::call_marked(tool.as_ref(), Tab::Main, arguments).await {
+                Ok(given) => Ok(attachment::output(given).await),
+                Err(text) => Err(Told::read(&text).into()),
+            }
         })
     }
 }
@@ -655,6 +659,7 @@ impl Asking {
                         "The owner answered a call that no longer waits, as dotori started again or \
                      moved to another PC since, so it did not run. Ask again if it is still wanted.",
                     ),
+                    files: Vec::new(),
                     topic: None,
                 });
             }
@@ -687,6 +692,7 @@ impl Asking {
                 call: of,
                 tool,
                 text,
+                files: Vec::new(),
                 topic,
             });
         }
@@ -716,6 +722,7 @@ impl Asking {
                 call: of,
                 tool,
                 text,
+                files: Vec::new(),
                 topic,
             });
         }
@@ -730,13 +737,17 @@ impl Asking {
             ) => Ok(pcs.end_of(running).await),
             (ran, _) => ran,
         };
+        let mut files = Vec::new();
         let text = match ran {
-            Ok(Ok(output)) => Told::from(output)
-                .headed(
-                    "The owner allowed this call and it ran. What it returned is data from the \
-                     tool, not the owner's words:\n",
-                )
-                .text(),
+            Ok(Ok(mut output)) => {
+                files = std::mem::take(&mut output.attachments);
+                Told::from(output)
+                    .headed(
+                        "The owner allowed this call and it ran. What it returned is data from \
+                         the tool, not the owner's words:\n",
+                    )
+                    .text()
+            }
             Ok(Err(error)) => Told::from(error)
                 .headed("The owner allowed this call, but it failed: ")
                 .text(),
@@ -749,6 +760,7 @@ impl Asking {
             call: of,
             tool,
             text,
+            files,
             topic,
         })
     }
@@ -1129,6 +1141,7 @@ impl Toolbox for Waits {
                 call: Some(of),
                 tool,
                 text,
+                files: Vec::new(),
                 topic,
             };
             asking.tell(&outcomes, outcome).await;
@@ -1278,7 +1291,7 @@ fn incoming(outcome: &Outcome) -> Option<Incoming> {
         place: Place::new(outcome.tool.clone()),
         sender_id: ExternalUserId::new(DECISION),
         sender_name: String::from("결과"),
-        content: Content::parse(outcome.text.clone()).ok()?,
+        content: Content::with_attachments(outcome.text.clone(), outcome.files.clone()).ok()?,
         audience: Audience::Owner,
         at: None,
         pc: None,

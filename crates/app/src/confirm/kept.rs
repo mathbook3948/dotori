@@ -398,9 +398,17 @@ impl Asking {
 
     /// Writes down `outcome` for the next main session, as no main session here hears it.
     pub(crate) async fn keep_outcome(&self, outcome: &Outcome) {
+        let mut text = outcome.text.clone();
+        for file in &outcome.files {
+            text.push_str(&format!(
+                "\nYou have not seen the picture {}, because this conversation moved on without \
+                 it. Do not describe it.",
+                file.path
+            ));
+        }
         let step = CardStep::Done {
             card: outcome.id,
-            text: outcome.text.clone(),
+            text,
         };
         self.keep(outcome.topic.clone(), step).await;
     }
@@ -476,6 +484,7 @@ impl Asking {
             call: (asked.by != By::Form.kept().0).then(|| asked.call.id.clone()),
             tool: asked.call.name.clone(),
             text,
+            files: Vec::new(),
             topic: topic.clone(),
         };
         match (card.answered, card.done) {
@@ -669,6 +678,7 @@ impl Asking {
                 call: None,
                 tool: card.call.name,
                 text,
+                files: Vec::new(),
                 topic,
             };
             asking.tell(&outcomes, outcome).await;
@@ -779,6 +789,7 @@ impl Asking {
                     call: Some(call.id),
                     tool: call.name,
                     text: String::from(text),
+                    files: Vec::new(),
                     topic,
                 };
                 self.await_end(unknown, None);

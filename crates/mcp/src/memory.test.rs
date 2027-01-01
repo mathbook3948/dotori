@@ -1,3 +1,4 @@
+use crate::worded::Worded as _;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -34,7 +35,7 @@ async fn channel(asked: Arc<Mutex<Vec<Search>>>) -> Door {
             if search.query == "fail" {
                 Err(String::from("the index could not catch up"))
             } else {
-                Ok(format!("[record r0001] {} x{}", search.query, search.limit))
+                Ok(format!("[record r0001] {} x{}", search.query, search.limit).into())
             }
         })
     });
@@ -54,11 +55,11 @@ async fn search_memory_forwards_to_the_channel_and_shows_its_hits() {
     let tool = MemorySearch::new(channel(Arc::clone(&asked)).await);
 
     let found = tool
-        .call(json!({ "query": "회의" }))
+        .words(json!({ "query": "회의" }))
         .await
         .expect("searched");
     let limited = tool
-        .call(json!({ "query": "meeting", "limit": 3 }))
+        .words(json!({ "query": "meeting", "limit": 3 }))
         .await
         .expect("searched");
 
@@ -83,7 +84,7 @@ async fn search_memory_forwards_to_the_channel_and_shows_its_hits() {
 async fn a_failed_search_is_a_tool_error_with_the_daemons_reason() {
     let tool = MemorySearch::new(channel(Arc::default()).await);
 
-    let failed = tool.call(json!({ "query": "fail" })).await;
+    let failed = tool.words(json!({ "query": "fail" })).await;
 
     assert_eq!(failed, Err(String::from("the index could not catch up")));
 }
@@ -93,8 +94,8 @@ async fn search_memory_checks_its_arguments_before_asking() {
     let asked: Arc<Mutex<Vec<Search>>> = Arc::default();
     let tool = MemorySearch::new(channel(Arc::clone(&asked)).await);
 
-    let no_query = tool.call(json!({ "limit": 3 })).await;
-    let too_many = tool.call(json!({ "query": "회의", "limit": 51 })).await;
+    let no_query = tool.words(json!({ "limit": 3 })).await;
+    let too_many = tool.words(json!({ "query": "회의", "limit": 51 })).await;
 
     assert_eq!(no_query, Err(String::from("`query` is required")));
     assert_eq!(too_many, Err(String::from("`limit` must be from 1 to 50")));
@@ -112,7 +113,7 @@ async fn search_memory_says_when_dotori_cannot_be_reached() {
     drop(listener);
 
     let failed = tool
-        .call(json!({ "query": "회의" }))
+        .words(json!({ "query": "회의" }))
         .await
         .expect_err("no daemon");
 
