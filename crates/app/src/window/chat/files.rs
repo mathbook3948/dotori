@@ -244,26 +244,24 @@ impl ChatView {
     /// The picture at `path` as it is drawn at `size`. One the window does not have at that size
     /// yet is read because it is drawn, so no size is drawn that nothing reads.
     pub(super) fn drawn(&self, path: &Path, size: Size, cx: &Context<Self>) -> attach::Shown {
-        let shown = self.shown(path, size);
-        if matches!(shown, attach::Shown::Picture(None)) {
-            let path = path.to_path_buf();
+        let wanted = (path.to_path_buf(), size);
+        if attach::is_picture(path) && !self.thumbs.contains_key(&wanted) {
             cx.spawn(async move |view, cx| {
-                let _ = view.update(cx, |view, cx| view.load_thumb(path, size, cx));
+                let _ = view.update(cx, |view, cx| view.load_thumb(wanted, cx));
             })
             .detach();
         }
-        shown
+        self.shown(path, size)
     }
 
-    fn load_thumb(&mut self, path: PathBuf, size: Size, cx: &mut Context<Self>) {
-        let wanted = (path, size);
+    fn load_thumb(&mut self, wanted: (PathBuf, Size), cx: &mut Context<Self>) {
         if self.thumbs.contains_key(&wanted) {
             return;
         }
         let stamp = self.stamps.get(&wanted.0).copied();
         self.thumbs.insert(wanted.clone(), attach::Thumb::Loading);
         cx.spawn(async move |view, cx| {
-            let read = wanted.0.clone();
+            let (read, size) = wanted.clone();
             let thumb = cx
                 .background_spawn(async move { attach::thumbnail(&read, size) })
                 .await;
