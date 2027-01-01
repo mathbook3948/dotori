@@ -161,7 +161,6 @@ impl ChatView {
             drafts: Vec::new(),
             sent_files: HashMap::new(),
             looked_at: 0,
-            sent_sizes: HashSet::new(),
             thumbs: HashMap::new(),
             stamps: HashMap::new(),
             spots: HashMap::new(),

@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Line, LinkEvent } from "../link/link";
 import { plainName } from "./name";
-import { UNASKED_MOST, picturesIn, sentStore, type SentStore } from "./store";
+import {
+  UNASKED_LINES,
+  UNASKED_MOST,
+  picturesIn,
+  sentStore,
+  type SentStore,
+} from "./store";
 
 const ONE = "AAAA";
 
@@ -139,6 +145,22 @@ test("the newest pictures come first and ones this phone sent are not asked for"
   expect(picturesIn([line("1", "a.png"), line("2", "b.txt")])).toEqual([
     { id: "/1/a.png", name: "a.png" },
   ]);
+});
+
+test("an old picture comes by itself once its line is in sight, also after the line to the PC dropped", () => {
+  const { store, asked, says, closes, comesBack } = rig();
+  open(store);
+  const old = line("old", "a.png");
+  says([
+    old,
+    ...Array.from({ length: UNASKED_LINES }, (_, n) => line(String(n))),
+  ]);
+  expect(asked).toEqual([]);
+  store.see([old]);
+  expect(asked).toEqual(["/old/a.png@0"]);
+  closes();
+  comesBack();
+  expect(asked).toEqual(["/old/a.png@0", "/old/a.png@0"]);
 });
 
 test("a large picture waits until the owner asks for it", () => {

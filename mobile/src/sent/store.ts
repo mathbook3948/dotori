@@ -24,6 +24,7 @@ export type Got = {
 
 export type SentStore = Store<Got> & {
   readonly take: (file: SentFile, then: (uri: string) => void) => void;
+  readonly see: (lines: readonly Line[]) => void;
 };
 
 type Wanted = {
@@ -70,6 +71,7 @@ export function sentStore(
     start,
   );
   let seen: readonly Line[] | null = null;
+  let inSight: readonly Line[] = [];
   let left: ReadonlySet<string> = new Set();
   let queue: readonly Wanted[] = [];
   let active: Active | null = null;
@@ -204,15 +206,22 @@ export function sentStore(
   }
 
   function lookAtLines() {
-    const { lines, pictures } = chat.snapshot();
+    const { lines } = chat.snapshot();
     if (!linked || lines === seen) {
       return;
     }
     seen = lines;
+    const ids = new Set(lines.map((line) => line.id));
+    inSight = inSight.filter((line) => ids.has(line.id));
+    fetchNew([...picturesIn(inSight), ...picturesIn(lines)]);
+  }
+
+  function fetchNew(files: readonly SentFile[]) {
+    const { pictures } = chat.snapshot();
     const { uris, coming, away } = got.snapshot();
     const known = (id: string) =>
       [pictures, uris, coming, away, left].some((ids) => ids.has(id));
-    const fresh = picturesIn(lines).filter(
+    const fresh = files.filter(
       (file, n, all) =>
         !known(file.id) && all.findIndex((one) => one.id === file.id) === n,
     );
@@ -284,6 +293,12 @@ export function sentStore(
   return {
     subscribe: got.subscribe,
     snapshot: got.snapshot,
+    see(lines) {
+      inSight = lines;
+      if (linked) {
+        fetchNew(picturesIn(lines));
+      }
+    },
     take(file, then) {
       const uri = got.snapshot().uris.get(file.id);
       if (uri !== undefined) {
