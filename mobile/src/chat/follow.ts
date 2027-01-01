@@ -265,17 +265,18 @@ export function loadOlder(
   port: ScrollPort,
   items: readonly Item[],
   from: number,
+  { atOnce, ahead }: { readonly atOnce: number; readonly ahead: number },
 ): void {
   if (
     !track.settled ||
     from === 0 ||
     track.loading ||
-    track.offset > track.viewHeight
+    track.offset > track.viewHeight * ahead
   ) {
     return;
   }
   track.loading = true;
-  port.setTop(items[Math.max(0, from - SHOWN_MORE)]?.id ?? null);
+  port.setTop(items[Math.max(0, from - atOnce)]?.id ?? null);
 }
 
 export function jumpToLatest(track: ScrollTrack, port: ScrollPort): void {

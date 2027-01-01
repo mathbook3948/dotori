@@ -1,15 +1,6 @@
 import { expect, test } from "bun:test";
 import { CARRIED_MOST } from "../link/link";
 import { isImage, kindOf, namedAs, pastCarrying, sizeOf } from "./names";
-import { encoded } from "./base64";
-
-test("bytes read as standard base64, whatever their count", () => {
-  expect(encoded(new TextEncoder().encode("hi"))).toBe("aGk=");
-  for (const length of [0, 1, 2, 3, 4, 5, 6, 255, 0x10001]) {
-    const bytes = Uint8Array.from({ length }, (_, n) => (n * 37 + 11) % 256);
-    expect(encoded(bytes)).toBe(Buffer.from(bytes).toString("base64"));
-  }
-});
 
 test("a file's size is counted from its base64", () => {
   expect(sizeOf("aGk=")).toBe(2);

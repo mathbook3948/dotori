@@ -11,6 +11,7 @@ import type { Line, Quote, Room } from "../link/link";
 import { connection } from "../pc";
 import { useWide } from "../room";
 import { sent } from "../sent";
+import { stayPut } from "../staying/store";
 import { palettes, placed, type Scheme } from "../theme";
 import { CardView } from "./CardView";
 import { ChatFoot } from "./ChatFoot";
@@ -34,7 +35,7 @@ import {
   type ScrollPort,
   type ScrollTrack,
 } from "./follow";
-import { KEEPS_PLACE, TOUCHES_STEER, WINDOW, type Sheet } from "./look";
+import { KEEPS_PLACE, OLDER, TOUCHES_STEER, WINDOW, type Sheet } from "./look";
 import { TopicHead } from "./OriginHead";
 import {
   lastOwn,
@@ -147,7 +148,7 @@ function ChatFeed({
   readonly sought: Sought | null;
   readonly styles: Sheet;
   readonly scheme: Scheme;
-  readonly onStartReached: () => void;
+  readonly onStartReached: (() => void) | undefined;
   readonly onSeen: (seen: ReadonlySet<string>) => void;
   readonly onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   readonly onBeginSteer: () => void;
@@ -294,6 +295,7 @@ function TalkView({
   const { id, lines, items, record, days } = talk;
   const list = useRef<FlatList<Item>>(null);
   const track = useRef<ScrollTrack | null>(null);
+  const still = useRef<{ readonly older: () => void }>(null);
   const [top, setTop] = useState<string | null>(null);
   const [away, setAway] = useState(false);
   const [known, setKnown] = useState(0);
@@ -331,6 +333,18 @@ function TalkView({
       setTop,
     };
   }
+
+  function older() {
+    loadOlder(currentTrack(), port(), items, from, OLDER);
+  }
+
+  useImperativeHandle(still, () => ({
+    older() {
+      if (currentTrack().aimed) {
+        older();
+      }
+    },
+  }));
 
   useImperativeHandle(ref, () => ({
     toLatest: () => jumpToLatest(currentTrack(), port()),
@@ -378,6 +392,7 @@ function TalkView({
   }
 
   function resized(event: LayoutChangeEvent) {
+    stayPut(list.current, () => still.current?.older());
     handleResize(
       currentTrack(),
       port(),
@@ -412,7 +427,7 @@ function TalkView({
         sought={sought}
         styles={styles}
         scheme={scheme}
-        onStartReached={() => loadOlder(currentTrack(), port(), items, from)}
+        onStartReached={KEEPS_PLACE ? older : undefined}
         onScroll={scrolled}
         onBeginSteer={() => beginSteer(currentTrack())}
         onEndDrag={() => endDrag(currentTrack(), port())}

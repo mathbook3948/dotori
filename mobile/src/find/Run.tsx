@@ -3,13 +3,13 @@ import { FlatList } from "react-native";
 import { daysOf } from "../chat/days";
 import { KEEPS_PLACE, type Sheet } from "../chat/look";
 import type { PastLine } from "../link/link";
+import { stayPut } from "../staying/store";
 import { placed } from "../theme";
 import { soughtLine, type Opened } from "./store";
 import { find } from ".";
 
 type RunTrack = {
   brought: boolean;
-  first: string;
   height: number;
   offset: number;
   room: number;
@@ -46,19 +46,11 @@ function fillShort(track: RunTrack) {
 
 function resizeRun(
   track: RunTrack,
-  first: string,
   height: number,
   at: number,
   rows: FlatList<PastLine> | null,
   sight: Sight,
 ) {
-  if (!KEEPS_PLACE && track.brought && first !== track.first) {
-    rows?.scrollToOffset({
-      offset: track.offset + height - track.height,
-      animated: false,
-    });
-  }
-  track.first = first;
   track.height = height;
   bringSought(track, at, rows, sight);
   fillShort(track);
@@ -103,7 +95,6 @@ export function Run({
   const rows = useRef<FlatList<PastLine>>(null);
   const track = useRef<RunTrack>({
     brought: false,
-    first: "",
     height: 0,
     offset: 0,
     room: 0,
@@ -129,16 +120,10 @@ export function Run({
         KEEPS_PLACE ? { minIndexForVisible: 0 } : undefined
       }
       onContentSizeChange={(_width, height) =>
-        resizeRun(
-          track.current,
-          opened.lines[0]?.line.id ?? "",
-          height,
-          at,
-          rows.current,
-          sight,
-        )
+        resizeRun(track.current, height, at, rows.current, sight)
       }
       onLayout={(event) => {
+        stayPut(rows.current);
         track.current.room = event.nativeEvent.layout.height;
         fillShort(track.current);
       }}

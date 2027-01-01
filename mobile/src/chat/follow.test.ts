@@ -130,7 +130,7 @@ test("loadOlder expands the visible window and jumpToQuoted seeks into it", () =
   );
   track.offset = 100;
 
-  loadOlder(track, spy.port, items, from);
+  loadOlder(track, spy.port, items, from, { atOnce: 20, ahead: 1 });
   expect(track.loading).toBe(true);
   expect(spy.tops.at(-1)).toBe("l1");
 

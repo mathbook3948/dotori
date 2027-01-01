@@ -2229,6 +2229,31 @@ test("older lines of a long record fill in above as it is scrolled up, without m
   expect(moved).toBeLessThanOrEqual(WHEEL + 2);
 }, 20_000);
 
+test("a list thrown to its very top keeps the line it shows while older ones fill in above", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?backlog=300", { scheme: "light", scale: 1 });
+  const top = saying(page, "241. 내일 아침 일곱 시에 깨워 줄래?");
+  await top.waitFor({ state: "attached" });
+  const first = await page.getByTestId("line").count();
+  const list = page.getByTestId("lines");
+  while ((await list.evaluate((node) => node.scrollTop)) === 0) {
+    await Bun.sleep(20);
+  }
+  const before = await list.evaluate((node) => {
+    node.scrollTop = 0;
+    return node.querySelector('[data-testid="line"]')?.getBoundingClientRect()
+      .top;
+  });
+  while ((await page.getByTestId("line").count()) === first) {
+    await Bun.sleep(20);
+  }
+  await Bun.sleep(300);
+  const moved = ((await top.boundingBox())?.y ?? 0) - (before ?? 0);
+  expect(Math.abs(moved)).toBeLessThanOrEqual(2);
+}, 20_000);
+
 async function slack(line: Locator): Promise<number> {
   return await line.evaluate((element) => {
     const said = element.querySelector('[data-testid="said"]');
