@@ -131,6 +131,9 @@ function Remedies({
   const router = useRouter();
   const retries = failure !== "key";
   const sets = wide && (!retries || SET_RIGHT.has(failure));
+  if (!retries && !sets) {
+    return null;
+  }
   return (
     <View style={styles.failedButtons}>
       {retries ? (
