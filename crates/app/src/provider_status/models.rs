@@ -21,6 +21,7 @@ use crate::settings::RunnerKind;
 
 use super::account_command;
 use super::agent;
+use super::ask_open_code;
 use super::detach;
 use super::program;
 use super::run;
@@ -119,9 +120,7 @@ fn pi_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec
 }
 
 fn open_code_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
-    let mut command = account_command(RunnerKind::OpenCode, &program, account, hidden);
-    command.args(["--standalone", "models"]);
-    let output = match run(command, MODELS) {
+    let output = match ask_open_code(&program, account, hidden, &["models"], MODELS) {
         Ok(output) => output,
         Err(error) => {
             eprintln!("dotori: opencode models: {error}");

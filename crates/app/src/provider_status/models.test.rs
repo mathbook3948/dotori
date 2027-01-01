@@ -124,6 +124,29 @@ mod unix {
     }
 
     #[test]
+    fn opencode_1_which_knows_no_standalone_tells_its_login_and_models_too() {
+        let root = dotori_testing::folder("opencode-1");
+        let agent = root.join("opencode");
+        dotori_testing::program(
+            &agent,
+            concat!(
+                "#!/bin/sh\n",
+                "case \"$1\" in\n",
+                "  auth) printf '1 credentials\\n0 environment variables\\n';;\n",
+                "  models) echo 'opencode/a';;\n",
+                "  *) echo 'Commands:' >&2; exit 1;;\n",
+                "esac\n",
+            ),
+        );
+
+        let status = open_code(&agent, None, &[], String::from("1.19.6"));
+        assert!(matches!(status, Status::Ready { .. }), "{status:?}");
+        let listed = open_code_models(agent, None, &[]);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].value, "opencode/a");
+    }
+
+    #[test]
     fn pi_lists_the_models_a_provider_registered() {
         let root = dotori_testing::folder("pi");
         let agent = root.join("pi");
