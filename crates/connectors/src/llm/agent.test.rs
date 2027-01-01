@@ -84,8 +84,17 @@ fn said_hello(reply: &ModelReply) -> String {
     trace.ids[0].clone()
 }
 
+fn made_picture(folder: &std::path::Path) -> Arc<Picture> {
+    let path = folder.join("made.png");
+    image::DynamicImage::new_rgb8(2, 2)
+        .save(&path)
+        .expect("a picture");
+    Arc::new(dotori_mcp::picture::read(&path).expect("read"))
+}
+
 #[tokio::test]
 async fn claude_code_calls_dotoris_tools_over_its_own_channel() {
+    let folder = tempfile::tempdir().expect("a folder");
     let (mut live, heard) = fake(
         Protocol::Claude,
         Box::new(|message| match message["type"].as_str() {
@@ -118,7 +127,7 @@ async fn claude_code_calls_dotoris_tools_over_its_own_channel() {
     live.take(Step::Answer {
         results: vec![(id, Ok(String::from("Queued.")))],
         notes: Vec::new(),
-        later: Vec::new(),
+        pictures: vec![made_picture(folder.path())],
     });
     let ended = live.next().await.expect("the turn ends");
     assert!(ended.actions.is_empty());
@@ -131,6 +140,14 @@ async fn claude_code_calls_dotoris_tools_over_its_own_channel() {
     let reply = &answered["response"]["mcp_response"];
     assert_eq!(reply["id"], 4);
     assert_eq!(reply["result"]["content"][0]["text"], "Queued.");
+    let shown = &reply["result"]["content"][1];
+    assert_eq!(shown["type"], "image");
+    assert_eq!(shown["mimeType"], "image/png");
+    assert_eq!(
+        shown["data"],
+        made_picture(folder.path()).data,
+        "the agent sees it before it goes on"
+    );
 }
 
 #[tokio::test]
@@ -183,7 +200,7 @@ async fn codex_gets_dotoris_tools_in_place_of_its_own() {
     live.take(Step::Answer {
         results: vec![(id, Err(String::from("No such thread.")))],
         notes: Vec::new(),
-        later: Vec::new(),
+        pictures: Vec::new(),
     });
     let ended = live.next().await.expect("the turn ends");
     assert_eq!(ended.unsent.as_deref(), Some("Said it."));
@@ -372,7 +389,7 @@ fn results_answer_the_held_calls_with_what_came_meanwhile() {
         Some(Step::Answer {
             results: vec![(String::from("x"), Ok(String::from("Queued.")))],
             notes: vec![String::from("b")],
-            later: Vec::new(),
+            pictures: Vec::new(),
         })
     );
     let other = [
@@ -394,10 +411,42 @@ async fn a_call_still_waiting_hears_what_came_meanwhile_with_its_result() {
     live.take(Step::Answer {
         results: vec![(String::from("x"), Ok(String::from("Queued.")))],
         notes: vec![String::from("b")],
-        later: Vec::new(),
+        pictures: Vec::new(),
     });
-    assert_eq!(answered.await, Ok(Ok(String::from("Queued.\n\nb"))));
+    assert_eq!(answered.await, Ok(Ok(Given::from("Queued.\n\nb"))));
     assert_eq!(live.later, Vec::new());
+}
+
+#[tokio::test]
+async fn pictures_go_with_the_last_call_that_did_not_fail_and_else_wait_for_the_turn_to_end() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let picture = made_picture(folder.path());
+    let failed = || Err(String::from("No."));
+    for (second, heard) in [(Ok(String::from("Here.")), true), (failed(), false)] {
+        let mut live = idle(Vec::new());
+        let (mut answers, mut results) = (Vec::new(), Vec::new());
+        for (id, result) in [("x", failed()), ("y", second), ("z", failed())] {
+            let (answer, answered) = oneshot::channel();
+            let id = String::from(id);
+            live.held.push(Held {
+                id: id.clone(),
+                answer,
+            });
+            answers.push(answered);
+            results.push((id, result));
+        }
+
+        live.take(Step::Answer {
+            results,
+            notes: Vec::new(),
+            pictures: vec![Arc::clone(&picture)],
+        });
+
+        let given = answers.remove(1).await.expect("answered");
+        let shown = given.map(|given| given.pictures).unwrap_or_default();
+        assert_eq!(shown.contains(&picture.path), heard);
+        assert_eq!(live.later.is_empty(), heard);
+    }
 }
 
 #[tokio::test]
@@ -421,7 +470,7 @@ async fn what_came_while_the_agent_gave_up_on_its_call_is_its_next_prompt() {
     live.take(Step::Answer {
         results: vec![(String::from("x"), Ok(String::from("Queued.")))],
         notes: vec![String::from("b")],
-        later: Vec::new(),
+        pictures: Vec::new(),
     });
     let reply = live.next().await.expect("a turn");
     assert_eq!(asked.try_recv(), Ok(vec![Piece::Text(String::from("b"))]));

@@ -17,6 +17,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::time;
 
+use crate::Given;
 use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
@@ -85,7 +86,7 @@ pub trait Connectors: Send + Sync + 'static {
 }
 
 /// Answers each connection [`Door`] `proven` admits until the future is dropped. Each sends one
-/// JSON line of an ask and gets one JSON line back, `{"Ok": text}` or `{"Err": why}`, before it
+/// JSON line of an ask and gets one JSON line back, `{"Ok": given}` or `{"Err": why}`, before it
 /// is closed. A line with anything but an ask is closed without an answer.
 pub async fn serve(
     mut proven: Proven,
@@ -132,9 +133,9 @@ async fn answer(
             answered = browse(asked) => answered,
             _ = lines.next() => return,
         },
-        Ask::Connectors => {
-            serde_json::to_string(&connectors.listed()).map_err(|error| error.to_string())
-        }
+        Ask::Connectors => serde_json::to_string(&connectors.listed())
+            .map(Given::from)
+            .map_err(|error| error.to_string()),
         Ask::Connector(called) => tokio::select! {
             answered = connectors.call(called) => answered,
             _ = lines.next() => return,
@@ -150,7 +151,7 @@ async fn answer(
 
 /// Asks the daemon at its channel's `door`. `what` names the asking tool in the error when the
 /// daemon cannot be reached.
-pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<String, String> {
+pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<Given, String> {
     let unreachable = |error: std::io::Error| format!("{what} cannot reach dotori: {error}");
     let stream = door.dial().await.map_err(unreachable)?;
     let (read, mut write) = stream.into_split();
@@ -169,7 +170,7 @@ pub async fn ask(door: &Door, what: &str, ask: Ask) -> Result<String, String> {
             "{what} cannot reach dotori: the channel closed without an answer"
         ));
     };
-    serde_json::from_str::<Result<String, String>>(&reply)
+    serde_json::from_str::<Result<Given, String>>(&reply)
         .map_err(|error| format!("{what} got an answer it cannot read: {error}"))?
 }
 

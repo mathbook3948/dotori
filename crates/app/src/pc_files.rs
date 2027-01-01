@@ -165,10 +165,15 @@ impl PcTools {
     /// The file at `path` on this PC, which the linked PCs may fetch from now on.
     pub(super) async fn lend(&self, path: &str) -> Result<Attachment, String> {
         let found = self.own_file(path).await?;
+        self.give(path);
+        Ok(found)
+    }
+
+    /// Lets the linked PCs fetch the file at `path` on this PC from now on.
+    pub(super) fn give(&self, path: &str) {
         if let Some(relay) = self.relay() {
             relay.lend(path);
         }
-        Ok(found)
     }
 
     /// Copies the file at `path` of the PC `from` to this one, for a call that names it here.
@@ -317,7 +322,8 @@ impl PcTools {
         coming.join_all().await.into_iter().flatten().collect()
     }
 
-    async fn picture(&self, pc: &str, file: &Attachment) -> Option<PathBuf> {
+    /// The copy here of the picture `file`, brought from the PC named `pc` when there is none.
+    pub(super) async fn picture(&self, pc: &str, file: &Attachment) -> Option<PathBuf> {
         let (linked, relay) = (self.linked()?, self.relay()?);
         let key = places::known(linked, pc)?.public_key;
         if let Some(kept) = relay.has_copy(&key, file) {

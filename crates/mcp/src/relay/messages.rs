@@ -1,10 +1,17 @@
 //! The JSON-RPC messages dotori and a relayed server trade: what dotori adds to a request,
 //! how it reads an answer or a failure, and what the model sees of a result.
 
+use std::path::Path;
+use std::path::PathBuf;
+
 use base64::Engine as _;
+use dotori_core::message::ImageFormat;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::Given;
+use crate::SAVED;
+use crate::downloads;
 use crate::oauth;
 
 use super::MODERN;
@@ -320,37 +327,35 @@ pub(super) fn mirrored_value(arguments: &Value, path: &[String]) -> Option<Strin
     }
 }
 
-/// What the model sees of a tool's result.
-pub(crate) fn result_text(result: &Value) -> String {
-    let mut parts: Vec<String> = result
+/// What the model sees of a tool's result. Its pictures are kept in the attachments folder of
+/// `work`, and only named without one.
+pub(crate) fn seen(result: &Value, work: Option<&Path>) -> Given {
+    let blocks = result
         .get("content")
         .and_then(Value::as_array)
-        .map(|blocks| blocks.iter().filter_map(block_text).collect())
-        .unwrap_or_default();
-    let said_in_text = result
-        .get("content")
-        .and_then(Value::as_array)
-        .is_some_and(|blocks| {
-            blocks
-                .iter()
-                .any(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-        });
+        .map_or(&[][..], Vec::as_slice);
+    let mut pictures = Vec::new();
+    let mut parts: Vec<String> = blocks
+        .iter()
+        .filter_map(|block| block_text(block, work, &mut pictures))
+        .collect();
+    let said_in_text = blocks
+        .iter()
+        .any(|block| block.get("type").and_then(Value::as_str) == Some("text"));
     if !said_in_text && let Some(structured) = result.get("structuredContent") {
         parts.push(structured.to_string());
     }
-    parts.join("\n")
+    Given {
+        text: parts.join("\n"),
+        pictures,
+    }
 }
 
-fn block_text(block: &Value) -> Option<String> {
+fn block_text(block: &Value, work: Option<&Path>, pictures: &mut Vec<PathBuf>) -> Option<String> {
     let text = |key: &str| block.get(key).and_then(Value::as_str);
-    let size = |data: Option<&str>| data.map_or(0, |data| data.len() / 4 * 3);
     Some(match text("type")? {
         "text" => text("text")?.to_owned(),
-        kind @ ("image" | "audio") => format!(
-            "[{kind}: {}, about {} bytes]",
-            text("mimeType").unwrap_or("unknown type"),
-            size(text("data"))
-        ),
+        kind @ ("image" | "audio") => binary(kind, text("mimeType"), text("data"), work, pictures),
         "resource_link" => {
             let named = text("title").or(text("name")).unwrap_or_default();
             let about = text("description")
@@ -361,18 +366,48 @@ fn block_text(block: &Value) -> Option<String> {
         "resource" => {
             let resource = block.get("resource")?;
             let field = |key: &str| resource.get(key).and_then(Value::as_str);
+            let uri = field("uri").unwrap_or_default();
             match field("text") {
-                Some(inner) => format!("[{}]\n{inner}", field("uri").unwrap_or_default()),
-                None => format!(
-                    "[{}: {}, about {} bytes]",
-                    field("uri").unwrap_or_default(),
-                    field("mimeType").unwrap_or("unknown type"),
-                    size(field("blob"))
-                ),
+                Some(inner) => format!("[{uri}]\n{inner}"),
+                None => binary(uri, field("mimeType"), field("blob"), work, pictures),
             }
         }
         other => format!("[{other} content]"),
     })
+}
+
+fn binary(
+    named: &str,
+    media_type: Option<&str>,
+    data: Option<&str>,
+    work: Option<&Path>,
+    pictures: &mut Vec<PathBuf>,
+) -> String {
+    let data = data.unwrap_or_default();
+    let kind = media_type.unwrap_or("unknown type");
+    if let Some(path) = work.and_then(|work| kept(data, work)) {
+        let told = format!("[{named}: {kind}, {SAVED} {}]", path.display());
+        pictures.push(path);
+        return told;
+    }
+    let size = data.len() / 4 * 3;
+    let unseen = if named == "image" || kind.starts_with("image/") {
+        ", a picture you have not seen"
+    } else {
+        ""
+    };
+    format!("[{named}: {kind}, about {size} bytes{unseen}]")
+}
+
+fn kept(data: &str, work: &Path) -> Option<PathBuf> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    let format = ImageFormat::sniff(&bytes)?;
+    let extension = format.media_type().strip_prefix("image/")?;
+    downloads::connector_picture(work, extension, &bytes)
+        .inspect_err(|error| eprintln!("dotori: {error}"))
+        .ok()
 }
 
 pub(super) fn only_reads(tool: &Value) -> bool {
@@ -400,12 +435,11 @@ pub(super) fn answer_to_server(message: &Value) -> Option<Value> {
     })
 }
 
-pub(super) fn finished(result: &Value) -> Result<String, String> {
-    let text = result_text(result);
+pub(super) fn finished(result: &Value, work: Option<&Path>) -> Result<Given, String> {
     if result.get("isError").and_then(Value::as_bool) == Some(true) {
-        return Err(text);
+        return Err(seen(result, None).text);
     }
-    Ok(text)
+    Ok(seen(result, work))
 }
 
 pub(super) fn event_message(event: &str) -> Option<Value> {

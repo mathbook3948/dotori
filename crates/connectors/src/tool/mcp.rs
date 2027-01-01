@@ -1,5 +1,6 @@
 //! The tools of an MCP server over Streamable HTTP, as core's toolbox.
 
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -12,12 +13,16 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::Given;
+use dotori_mcp::server::KEPT;
 use dotori_secret::Secret;
 use reqwest::Client;
 use reqwest::header::ACCEPT;
 use reqwest::header::CONTENT_TYPE;
 use serde_json::Value;
 use serde_json::json;
+
+use crate::attachment;
 
 const VERSION: &str = "2025-11-25";
 const SESSION: &str = "mcp-session-id";
@@ -216,30 +221,40 @@ impl McpTools {
             )
             .await
             .map_err(ToolError::new)?;
-        let text = result
-            .get("content")
-            .and_then(Value::as_array)
-            .map(|content| {
-                content
-                    .iter()
-                    .filter_map(|part| match part.get("type").and_then(Value::as_str) {
-                        Some("text") => part.get("text").and_then(Value::as_str).map(str::to_owned),
-                        Some(other) => Some(format!("[{other} content left out]")),
-                        None => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
+        let given = given(&result);
         if result
             .get("isError")
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            Err(ToolError::from(Told::read(&text)))
+            Err(ToolError::from(Told::read(&given.text)))
         } else {
-            Ok(ToolOutput::from(Told::read(&text)))
+            Ok(attachment::output(given).await)
         }
+    }
+}
+
+fn given(result: &Value) -> Given {
+    let mut texts = Vec::new();
+    let mut pictures = Vec::new();
+    let content = result.get("content").and_then(Value::as_array);
+    for part in content.into_iter().flatten() {
+        let kept = part
+            .get("_meta")
+            .and_then(|meta| meta.get(KEPT))
+            .and_then(Value::as_str);
+        match (part.get("type").and_then(Value::as_str), kept) {
+            (Some("text"), _) => {
+                texts.extend(part.get("text").and_then(Value::as_str).map(str::to_owned));
+            }
+            (Some("image"), Some(path)) => pictures.push(PathBuf::from(path)),
+            (Some(other), _) => texts.push(format!("[{other} content you have not seen]")),
+            (None, _) => {}
+        }
+    }
+    Given {
+        text: texts.join("\n"),
+        pictures,
     }
 }
 

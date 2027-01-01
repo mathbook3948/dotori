@@ -92,7 +92,7 @@ impl Tool for Forget {
                 done = self.erase_records(ids, &arguments, &mut said).await;
             }
             match done {
-                Ok(()) => Ok(said.join(" ")),
+                Ok(()) => Ok(said.join(" ").into()),
                 Err(error) if said.is_empty() => Err(error),
                 Err(error) => {
                     said.push(format!("Then erasing stopped: {error}"));

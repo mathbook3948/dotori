@@ -10,6 +10,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::Given;
 use crate::Tool;
 use crate::ToolFuture;
 
@@ -100,7 +101,7 @@ impl Tool for Relayed {
 }
 
 impl Remote {
-    pub(super) async fn call(&self, remote_name: &str, arguments: Value) -> Result<String, String> {
+    pub(super) async fn call(&self, remote_name: &str, arguments: Value) -> Result<Given, String> {
         self.call_round(remote_name, &arguments, None).await
     }
 
@@ -109,7 +110,7 @@ impl Remote {
         remote_name: &str,
         arguments: &Value,
         answered: Option<(Value, Option<Value>)>,
-    ) -> Result<String, String> {
+    ) -> Result<Given, String> {
         let result = self
             .send_round(remote_name, arguments, answered)
             .await
@@ -163,21 +164,30 @@ impl Remote {
         remote_name: &str,
         arguments: &Value,
         result: Value,
-    ) -> Result<String, String> {
+    ) -> Result<Given, String> {
         match result.get("resultType").and_then(Value::as_str) {
             Some("input_required") => {
                 let questions = asking::questions(result.get("inputRequests"), &[])?;
-                Ok(self.ask_owner(
-                    remote_name,
-                    arguments,
-                    result.get("requestState").cloned(),
-                    questions,
-                    None,
-                ))
+                Ok(self
+                    .ask_owner(
+                        remote_name,
+                        arguments,
+                        result.get("requestState").cloned(),
+                        questions,
+                        None,
+                    )
+                    .into())
             }
             Some("task") => self.follow(remote_name, arguments, result, &[]).await,
-            _ => finished(&result),
+            _ => self.finished(result).await,
         }
+    }
+
+    async fn finished(&self, result: Value) -> Result<Given, String> {
+        let work = self.work.clone();
+        tokio::task::spawn_blocking(move || finished(&result, work.as_deref()))
+            .await
+            .map_err(|error| error.to_string())?
     }
 
     fn ask_owner(
@@ -210,7 +220,7 @@ impl Remote {
         arguments: &Value,
         first: Value,
         answered: &[String],
-    ) -> Result<String, String> {
+    ) -> Result<Given, String> {
         let Some(task_id) = first
             .get("taskId")
             .and_then(Value::as_str)
@@ -229,7 +239,10 @@ impl Remote {
                 .and_then(Value::as_str)
                 .unwrap_or("working")
             {
-                "completed" => return finished(task.get("result").unwrap_or(&Value::Null)),
+                "completed" => {
+                    let result = task.get_mut("result").map(Value::take);
+                    return self.finished(result.unwrap_or_default()).await;
+                }
                 "failed" => {
                     return Err(task
                         .pointer("/error/message")
@@ -241,13 +254,9 @@ impl Remote {
                 "input_required" => {
                     let open = asking::questions(task.get("inputRequests"), answered)?;
                     if !open.is_empty() {
-                        return Ok(self.ask_owner(
-                            remote_name,
-                            arguments,
-                            None,
-                            open,
-                            Some(task_id),
-                        ));
+                        return Ok(self
+                            .ask_owner(remote_name, arguments, None, open, Some(task_id))
+                            .into());
                     }
                 }
                 _ => {}
@@ -277,7 +286,7 @@ impl Remote {
         }
     }
 
-    async fn answered(&self, arguments: &Value) -> Result<String, String> {
+    async fn answered(&self, arguments: &Value) -> Result<Given, String> {
         let id = arguments
             .get("request")
             .and_then(Value::as_str)

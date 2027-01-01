@@ -549,3 +549,19 @@ async fn a_spend_limit_tells_no_reset_even_with_a_full_window() {
         }
     );
 }
+
+#[test]
+fn codex_gets_a_tools_pictures_beside_its_text() {
+    let answer = tool_answer(Some(json!({ "result": { "isError": false, "content": [
+        { "type": "text", "text": "Taken." },
+        { "type": "image", "data": "AAAA", "mimeType": "image/png", "_meta": {} },
+    ] } })));
+
+    assert_eq!(
+        answer,
+        json!({ "success": true, "contentItems": [
+            { "type": "inputText", "text": "Taken." },
+            { "type": "inputImage", "imageUrl": "data:image/png;base64,AAAA" },
+        ] })
+    );
+}

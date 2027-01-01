@@ -24,8 +24,10 @@ use dotori_core::llm::SummaryRequest;
 use dotori_core::llm::TaskRequest;
 use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolSpec;
+use dotori_mcp::Given;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
+use dotori_mcp::picture::Picture;
 use dotori_mcp::server::Server;
 use dotori_secret::Secret;
 use serde_json::Value;
@@ -187,7 +189,7 @@ impl AgentModel {
                     input,
                     answer,
                 } if name == request.tool.name.as_str() => {
-                    let _ = answer.send(Ok(String::from(DONE)));
+                    let _ = answer.send(Ok(Given::from(DONE)));
                     return Ok(input.to_string());
                 }
                 Event::Called { answer, .. } => {
@@ -250,7 +252,7 @@ enum Event {
     Called {
         name: String,
         input: Value,
-        answer: oneshot::Sender<Result<String, String>>,
+        answer: oneshot::Sender<Result<Given, String>>,
     },
     /// Its turn ended, with its last words or why it failed.
     Ended(Result<String, String>),
@@ -260,18 +262,18 @@ enum Event {
 enum Step {
     /// A new turn for an agent that is waiting.
     Prompt(Vec<Piece>),
-    /// The results of the calls the agent waits on, each with its id, and pictures that wait
-    /// for its turn to end.
+    /// The results of the calls the agent waits on, each with its id, and the notes and pictures
+    /// it gets with them.
     Answer {
         results: Vec<(String, Result<String, String>)>,
         notes: Vec<String>,
-        later: Vec<Piece>,
+        pictures: Vec<Arc<Picture>>,
     },
 }
 
 struct Held {
     id: String,
-    answer: oneshot::Sender<Result<String, String>>,
+    answer: oneshot::Sender<Result<Given, String>>,
 }
 
 struct Live {
@@ -521,7 +523,7 @@ impl Live {
         }
         let mut results = Vec::new();
         let mut notes = Vec::new();
-        let mut later = Vec::new();
+        let mut pictures = Vec::new();
         for part in parts {
             match part {
                 Part::Result(outcome) if held.contains(&outcome.id.as_str()) => {
@@ -533,7 +535,7 @@ impl Live {
                 }
                 Part::Result(outcome) => notes.push(transcript::result_note(outcome)),
                 Part::Note(text) => notes.push(text.clone()),
-                Part::Image(_) => later.push(piece(part)),
+                Part::Image(picture) => pictures.push(Arc::clone(picture)),
             }
         }
         if results.len() != held.len() {
@@ -542,7 +544,7 @@ impl Live {
         Some(Step::Answer {
             results,
             notes,
-            later,
+            pictures,
         })
     }
 
@@ -555,10 +557,12 @@ impl Live {
             Step::Answer {
                 results,
                 notes,
-                later,
+                pictures,
             } => {
                 let last = results.len().checked_sub(1);
+                let shows = results.iter().rposition(|(_, result)| result.is_ok());
                 let mut unheard = notes;
+                let mut unseen = pictures;
                 for (at, (held, (_, mut result))) in self.held.drain(..).zip(results).enumerate() {
                     let carries = Some(at) == last;
                     if carries {
@@ -568,12 +572,27 @@ impl Live {
                             text.push_str(note);
                         }
                     }
-                    if held.answer.send(result).is_ok() && carries {
-                        unheard.clear();
+                    let shown = Some(at) == shows;
+                    let given = result.map(|text| Given {
+                        text,
+                        pictures: unseen
+                            .iter()
+                            .filter(|_| shown)
+                            .map(|picture| picture.path.clone())
+                            .collect(),
+                    });
+                    if held.answer.send(given).is_ok() {
+                        if carries {
+                            unheard.clear();
+                        }
+                        if shown {
+                            unseen.clear();
+                        }
                     }
                 }
                 self.later.extend(unheard.into_iter().map(Piece::Text));
-                self.later.extend(later);
+                self.later
+                    .extend(unseen.iter().map(|picture| image(picture)));
             }
         }
     }
@@ -654,12 +673,16 @@ fn retold(turns: &[Turn]) -> Vec<Piece> {
 
 fn piece(part: &Part) -> Piece {
     match part {
-        Part::Image(picture) => Piece::Image {
-            media_type: picture.media_type.to_owned(),
-            data: picture.data.clone(),
-        },
+        Part::Image(picture) => image(picture),
         Part::Note(text) => Piece::Text(text.clone()),
         Part::Result(outcome) => Piece::Text(transcript::result_note(outcome)),
+    }
+}
+
+fn image(picture: &Picture) -> Piece {
+    Piece::Image {
+        media_type: picture.media_type.to_owned(),
+        data: picture.data.clone(),
     }
 }
 

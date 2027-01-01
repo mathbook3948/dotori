@@ -36,6 +36,7 @@ use crate::llm::reply;
 use crate::llm::reply::Trace;
 use crate::llm::reply::Use;
 use crate::llm::reply::cache_line;
+use crate::llm::sight::Sight;
 use crate::llm::transcript;
 use crate::llm::transcript::Part;
 use crate::llm::transcript::Turn;
@@ -96,6 +97,7 @@ pub struct Anthropic {
     client: Client,
     retry: Retry,
     capacity: Capacity,
+    sight: Sight,
 }
 
 impl Anthropic {
@@ -110,6 +112,7 @@ impl Anthropic {
             config,
             client,
             retry: http::RETRY,
+            sight: Sight::default(),
         })
     }
 
@@ -129,22 +132,33 @@ impl Anthropic {
 
     async fn call(&self, request: ModelRequest) -> Result<ModelReply, ModelError> {
         let files = files::look(&request, self.room()).await;
-        parse(
-            &self
+        let mut showing = self.sight.showing(&files);
+        let answer = loop {
+            let answer = self
                 .post_sized(Work::Reply, |room| {
-                    body(&self.config, &request, &files, room)
+                    body(&self.config, &request, &showing.files, room)
                 })
-                .await?,
-        )
+                .await;
+            if !showing.again(&answer) {
+                break answer?;
+            }
+        };
+        parse(&answer)
     }
 
     async fn summary(&self, request: SummaryRequest) -> Result<String, ModelError> {
         let files = files::look_branch(&request, self.room()).await;
-        let answer = self
-            .post_sized(Work::Summary, |room| {
-                summary_body(&self.config, &request, &files, room)
-            })
-            .await?;
+        let mut showing = self.sight.showing(&files);
+        let answer = loop {
+            let answer = self
+                .post_sized(Work::Summary, |room| {
+                    summary_body(&self.config, &request, &showing.files, room)
+                })
+                .await;
+            if !showing.again(&answer) {
+                break answer?;
+            }
+        };
         if request.branch.is_some()
             && let Some(tokens) = tokens(&answer)
         {

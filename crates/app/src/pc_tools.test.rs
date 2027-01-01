@@ -426,6 +426,7 @@ async fn a_pc_the_main_session_left_still_hears_how_its_call_ended() {
     let ran = Answer::Ran {
         text: String::from("exit code: 0"),
         next: None,
+        files: Vec::new(),
     };
     locked(&home.tools.jobs).put((left.linked.own.clone(), 7), Job::Done(answer_of(7, &ran)));
     let (answer, answered) = oneshot::channel();
@@ -533,9 +534,18 @@ const LIST: &str = "notes__list";
 struct Notes {
     pc: String,
     ran: Mutex<Vec<ToolCall>>,
+    shows: Mutex<Vec<Attachment>>,
 }
 
 impl Notes {
+    fn shows_a_picture(&self, on: &Pc) -> Attachment {
+        let path = on.folder.join("taken.png");
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\nmade up").expect("written");
+        let taken = dotori_connectors::attachment::describe(&path).expect("there");
+        locked(&self.shows).push(taken.clone());
+        taken
+    }
+
     fn inputs(&self) -> Vec<Value> {
         locked(&self.ran)
             .iter()
@@ -566,7 +576,12 @@ impl Toolbox for Notes {
             _ => "kept on",
         };
         locked(&self.ran).push(call);
-        Box::pin(async move { Ok(ToolOutput::from(format!("{did} {}", self.pc))) })
+        Box::pin(async move {
+            Ok(ToolOutput {
+                attachments: locked(&self.shows).clone(),
+                ..ToolOutput::from(format!("{did} {}", self.pc))
+            })
+        })
     }
 }
 
@@ -574,6 +589,7 @@ async fn connects_notes(pc: &Pc, ask: &str) -> Arc<Notes> {
     let notes = Arc::new(Notes {
         pc: pc.linked.hub.name_of(&pc.linked.own),
         ran: Mutex::default(),
+        shows: Mutex::default(),
     });
     let home = Home::closed(pc.folder.join("home")).expect("a home");
     let settings: Settings = serde_json::from_value(json!({
@@ -698,13 +714,25 @@ async fn a_page_only_one_pc_has_is_captured_once_the_call_names_it() {
             .expect_err("no PC is named");
         assert!(refused.next.expect("how").contains("capture-office"));
     }
-    main.run(call(
-        SCREENSHOT,
-        json!({ "url": "http://localhost:3000/", "pc": "capture-office" }),
-    ))
-    .await
-    .expect("captured there");
-    assert_eq!(there.inputs().len(), 1);
+    let capture = || {
+        call(
+            SCREENSHOT,
+            json!({ "url": "http://localhost:3000/", "pc": "capture-office" }),
+        )
+    };
+    let by_an_old_dotori = main.run(capture()).await.expect("captured there");
+    let taken = there.shows_a_picture(&office);
+    let captured = main.run(capture()).await.expect("captured there");
+
+    assert!(
+        by_an_old_dotori
+            .next
+            .expect("how to go on")
+            .contains("You have not seen this picture")
+    );
+    let on = Some(String::from("capture-office"));
+    assert_eq!(captured.attachments, [Attachment { pc: on, ..taken }]);
+    assert_eq!(there.inputs().len(), 2);
     assert!(here.inputs().is_empty());
 }
 
@@ -907,6 +935,24 @@ async fn a_sub_session_has_only_the_connectors_that_ask_nobody_and_only_during_a
         .expect("ran there");
     assert_eq!(ran.text, "kept on job-home");
 
+    let taken = notes.shows_a_picture(&home);
+    let called = Called {
+        name: String::from(ADD),
+        arguments: json!({ "text": "milk" }),
+    };
+    let given = ForSubSessions(Arc::clone(&office.tools))
+        .call(called)
+        .await
+        .expect("ran there");
+    let [picture] = given.pictures.as_slice() else {
+        panic!("the picture comes along: {given:?}");
+    };
+    assert!(picture.starts_with(&office.folder), "{picture:?}");
+    assert_eq!(
+        std::fs::read(picture).expect("here"),
+        std::fs::read(taken.path).expect("there")
+    );
+
     let settings = home.folder.join("home");
     let settings = Home::closed(settings).expect("a home").settings();
     let mut asks = Settings::load(&settings).expect("read");
@@ -918,7 +964,7 @@ async fn a_sub_session_has_only_the_connectors_that_ask_nobody_and_only_during_a
     .await;
     let refused = office.tools.run_for_sub_session(add()).await;
     assert!(refused.is_err());
-    assert_eq!(notes.inputs().len(), 1);
+    assert_eq!(notes.inputs().len(), 2);
 }
 
 #[tokio::test]

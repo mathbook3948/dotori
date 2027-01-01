@@ -24,6 +24,7 @@ use reqwest::redirect;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::Given;
 use crate::SAVED;
 use crate::Tool;
 use crate::ToolFuture;
@@ -336,7 +337,7 @@ impl Tool for WebFetch {
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
-        Box::pin(self.fetch(arguments))
+        Box::pin(async move { self.fetch(arguments).await.map(Given::from) })
     }
 }
 

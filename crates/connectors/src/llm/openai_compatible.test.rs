@@ -306,6 +306,39 @@ async fn a_server_that_turns_down_parallel_calls_is_asked_again_without_them_fro
 }
 
 #[tokio::test]
+async fn a_model_that_takes_no_pictures_is_told_it_has_not_seen_one() {
+    const REFUSED: &str = r#"{"error":{"message":"unknown variant `image_url`, expected `text`"}}"#;
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("made.png");
+    image::DynamicImage::new_rgb8(2, 2)
+        .save(&path)
+        .expect("a picture");
+    let Entry::Heard {
+        thread,
+        mut message,
+    } = heard("look")
+    else {
+        panic!("a heard message")
+    };
+    let sent = vec![crate::attachment::describe(&path).expect("there")];
+    message.content = Content::with_attachments("look", sent).expect("a file");
+    let asked = request(vec![Entry::Heard { thread, message }]);
+    let (base_url, mut requests) =
+        mock::serve(vec![(400, REFUSED), (200, TOOL_REPLY), (200, TOOL_REPLY)]).await;
+    let connector =
+        OpenAiCompatible::new(OpenAiCompatibleConfig::new(base_url, "text-only")).expect("client");
+
+    connector.complete(asked.clone()).await.expect("answered");
+    connector.complete(asked).await.expect("answered");
+
+    for shows in [true, false, false] {
+        let body = requests.recv().await.expect("request").body;
+        assert_eq!(body.contains("\"image_url\""), shows, "{body}");
+        assert_eq!(body.contains("You have not seen this picture"), !shows);
+    }
+}
+
+#[tokio::test]
 async fn another_refusal_is_not_sent_again() {
     let (base_url, _requests) = mock::serve(vec![
         (
