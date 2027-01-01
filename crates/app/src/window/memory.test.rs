@@ -379,8 +379,10 @@ fn a_fact_sorted_while_it_is_read_stays_open_where_it_was(cx: &mut TestAppContex
         assert_eq!(view.shown, Shown::Of(Area::Other));
         assert_eq!(view.book.area_of(&id), Some(Area::People));
         assert_eq!(view.opened(), Some(id.as_str()));
-        let aside = view.aside.as_ref().expect("kept in its place");
-        assert_eq!(aside.after.as_deref(), Some(before.as_str()));
+        let sections = view.sections(Area::Other);
+        assert_eq!(sections.len(), 1);
+        let drawn: Vec<&str> = sections[0].1.iter().map(|fact| fact.id.as_str()).collect();
+        assert_eq!(drawn[..2], [before.as_str(), id.as_str()]);
     });
 }
 
@@ -731,8 +733,8 @@ fn an_earlier_fact_is_not_listed_and_opens_under_the_one_that_replaced_it(cx: &m
             Some(older.clone()),
             "a refresh keeps the fact being read"
         );
-        let aside = view.aside.as_ref().expect("the earlier fact");
-        assert_eq!(aside.after.as_deref(), Some(latest.as_str()));
+        let drawn: Vec<&str> = view.newest().iter().map(|fact| fact.id.as_str()).collect();
+        assert_eq!(drawn[..2], [latest.as_str(), older.as_str()]);
     });
 }
 
@@ -806,6 +808,86 @@ fn a_fact_whose_last_day_passed_shows_it_and_is_kept_at_a_click(cx: &mut TestApp
         assert!(!detail.passed);
         assert_eq!(detail.fact.valid_to_ms, None);
     });
+}
+
+fn with_a_passed_plan(name: &str) -> (Home, String, String) {
+    let (home, holding) = seeded(name);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let plan = runtime.block_on(async {
+        let writer = std::sync::Arc::new(Memory::new(MemoryConfig {
+            record: home.record(),
+            graph: home.graph(),
+            dictionaries: home.dictionaries(),
+            embedding: None,
+            follows: false,
+            read_only: false,
+        }));
+        let plan = writer
+            .add_fact(NewFact {
+                text: String::from("지어낸 전시를 보러 간다"),
+                valid_from_ms: 1_000,
+                source: FactSource::Extracted,
+                about: Vec::new(),
+                mentions: Vec::new(),
+                evidence: vec![String::from("r0001")],
+                style: 0,
+            })
+            .await
+            .expect("added");
+        writer
+            .tidy_facts(
+                1,
+                Vec::new(),
+                Tidying {
+                    passes: vec![(plan.clone(), 5_000)],
+                    ..Tidying::default()
+                },
+            )
+            .await
+            .expect("tidied");
+        writer.end_passed_facts(5_000).await.expect("swept");
+        plan
+    });
+    drop(runtime);
+    (home, holding, plan)
+}
+
+#[gpui::test]
+fn the_drawer_lists_only_the_facts_the_page_lists(cx: &mut TestAppContext) {
+    let (home, holding, _) = with_a_passed_plan("drawer-passed");
+    let keeper = cx.update(|cx| crate::window::side::keeper(&home, cx));
+    let listed: Vec<String> = keeper
+        .read()
+        .remembered
+        .into_iter()
+        .map(|fact| fact.id)
+        .collect();
+    assert_eq!(listed, [holding]);
+}
+
+#[gpui::test]
+fn a_passed_fact_asked_for_opens_under_the_day_it_was_learned(cx: &mut TestAppContext) {
+    let (home, holding, plan) = with_a_passed_plan("passed-sought");
+    let (view, cx) =
+        cx.add_window_view(|_, cx| MemoryView::new(&home, true, ScrollHandle::new(), cx));
+    cx.simulate_resize(gpui::size(px(880.), px(640.)));
+    cx.run_until_parked();
+
+    view.update(cx, |view, cx| view.reveal(plan.clone(), cx));
+    cx.run_until_parked();
+
+    let day = cx.debug_bounds("memory-day").expect("the day");
+    let passed = cx
+        .debug_bounds(format!("memory-fact-{plan}").leak())
+        .expect("the passed fact");
+    let holding = cx
+        .debug_bounds(format!("memory-fact-{holding}").leak())
+        .expect("the fact that holds");
+    assert!(day.bottom() <= passed.top(), "under the day");
+    assert!(passed.bottom() <= holding.top(), "newest first");
 }
 
 #[gpui::test]

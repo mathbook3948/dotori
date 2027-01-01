@@ -31,8 +31,10 @@ use jiff::tz::TimeZone;
 
 use crate::home::Home;
 use crate::memory_book::Book;
+use crate::memory_book::Heading;
 use crate::memory_book::Noted;
 use crate::memory_book::by_day;
+use crate::memory_book::put_in;
 use crate::when;
 use crate::window::fold::Folding;
 use crate::window::icons::NOTEBOOK_ICON;
@@ -138,12 +140,18 @@ impl Asks for MemoryView {
 
 enum Wanted {
     Newest,
-    Fact(String),
+    Fact { id: String, led_by: Option<String> },
 }
 
 struct Aside {
-    after: Option<String>,
     fact: Noted,
+    seat: Seat,
+}
+
+#[derive(Clone)]
+enum Seat {
+    After(String),
+    Under(Option<Heading>),
 }
 
 struct Open {
@@ -259,7 +267,7 @@ impl MemoryView {
         self.loading = true;
         self.failed = None;
         let kept = match &self.wanted {
-            Some(Wanted::Fact(id)) => Some(id.clone()),
+            Some(Wanted::Fact { id, .. }) => Some(id.clone()),
             Some(Wanted::Newest) => None,
             None => self.aside.as_ref().map(|aside| aside.fact.id.clone()),
         };
@@ -297,12 +305,10 @@ impl MemoryView {
             found,
             ended,
         } = loaded;
-        let left = self.open.get().and_then(|open| {
-            let ids: Vec<&str> = self.listed().map(|fact| fact.id.as_str()).collect();
-            let at = ids.iter().position(|id| *id == open.id)?;
-            let after = at.checked_sub(1).map(|before| ids[before].to_owned());
-            Some((open.id.clone(), after))
-        });
+        let left = self
+            .open
+            .get()
+            .and_then(|open| Some((open.id.clone(), self.seat_of(&open.id)?)));
         self.mark = mark;
         self.loaded = true;
         self.book = book;
@@ -315,18 +321,18 @@ impl MemoryView {
         match self.wanted.take() {
             Some(Wanted::Newest) => {
                 if let Some(id) = self.book.recent.first().map(|fact| fact.id.clone()) {
-                    self.open_wanted(id, None, cx);
+                    self.open_wanted(id, None, None, cx);
                 }
             }
-            Some(Wanted::Fact(id)) => self.open_wanted(id, ended, cx),
+            Some(Wanted::Fact { id, led_by }) => self.open_wanted(id, led_by, ended, cx),
             None => {
-                let held = self.aside.take().map(|aside| (aside.fact.id, aside.after));
-                if let Some((id, after)) = held.or(left)
+                let held = self.aside.take().map(|aside| (aside.fact.id, aside.seat));
+                if let Some((id, seat)) = held.or(left)
                     && !self.lists(&id)
                 {
                     self.aside = ended
                         .or_else(|| self.book.fact(&id).cloned())
-                        .map(|fact| Aside { after, fact });
+                        .map(|fact| Aside { fact, seat });
                 }
             }
         }
@@ -351,6 +357,26 @@ impl MemoryView {
             .chain(self.aside.as_ref().map(|aside| &aside.fact))
     }
 
+    fn seat_of(&self, id: &str) -> Option<Seat> {
+        if let Some(found) = &self.found {
+            let at = found.iter().position(|fact| fact.id == id)?;
+            return Some(match at.checked_sub(1) {
+                Some(before) => Seat::After(found[before].id.clone()),
+                None => Seat::Under(None),
+            });
+        }
+        let Shown::Of(area) = self.shown else {
+            return Some(Seat::Under(None));
+        };
+        let section = self
+            .book
+            .chapter(area)?
+            .sections
+            .iter()
+            .find(|section| section.facts.iter().any(|fact| fact.id == id))?;
+        Some(Seat::Under(section.heading.clone()))
+    }
+
     fn lists(&self, id: &str) -> bool {
         self.listed().any(|fact| fact.id == id)
     }
@@ -359,27 +385,32 @@ impl MemoryView {
     /// that holds it when the one shown does not. A search that leaves the fact out is cleared,
     /// and one that lists it is kept.
     pub(crate) fn reveal(&mut self, id: String, cx: &mut Context<Self>) {
-        self.wanted = Some(Wanted::Fact(id));
+        self.wanted = Some(Wanted::Fact { id, led_by: None });
         self.reload(cx);
     }
 
-    fn open_wanted(&mut self, id: String, ended: Option<Noted>, cx: &mut Context<Self>) {
-        let from = self.open.get().map(|open| open.id.clone());
-        let after = match self.aside.take() {
-            Some(aside) if aside.fact.id == id => {
-                self.aside = Some(aside);
-                None
-            }
-            Some(aside) if Some(&aside.fact.id) == from.as_ref() => aside.after,
-            _ => from,
+    fn open_wanted(
+        &mut self,
+        id: String,
+        led_by: Option<String>,
+        ended: Option<Noted>,
+        cx: &mut Context<Self>,
+    ) {
+        let seat = match (self.aside.take(), led_by) {
+            (_, None) => None,
+            (Some(aside), Some(led_by)) if aside.fact.id == led_by => Some(aside.seat),
+            (_, Some(led_by)) => Some(Seat::After(led_by)),
         };
         if !self.lists(&id) {
             if let Some(fact) = ended {
-                self.aside = Some(Aside { after, fact });
-            } else if let Some(area) = self.book.area_of(&id) {
-                if self.found.take().is_some() {
-                    self.query.update(cx, |query, cx| query.set_text("", cx));
+                if seat.is_none() {
+                    self.leave_search(cx);
+                    self.shown = Shown::Recent;
                 }
+                let seat = seat.unwrap_or(Seat::Under(None));
+                self.aside = Some(Aside { fact, seat });
+            } else if let Some(area) = self.book.area_of(&id) {
+                self.leave_search(cx);
                 if !self.lists(&id) {
                     let recent = self.book.recent.iter().any(|fact| fact.id == id);
                     self.shown = if recent {
@@ -397,11 +428,19 @@ impl MemoryView {
         }
     }
 
+    fn leave_search(&mut self, cx: &mut Context<Self>) {
+        if self.found.take().is_some() {
+            self.query.update(cx, |query, cx| query.set_text("", cx));
+        }
+    }
+
     fn follow(&mut self, id: String, cx: &mut Context<Self>) {
         if self.open.opens(&id) {
             return;
         }
-        self.reveal(id, cx);
+        let led_by = self.open.get().map(|open| open.id.clone());
+        self.wanted = Some(Wanted::Fact { id, led_by });
+        self.reload(cx);
     }
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
@@ -517,30 +556,15 @@ impl MemoryView {
     }
 
     fn body(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let aside = self
-            .aside
-            .iter()
-            .filter(|aside| {
-                !aside
-                    .after
-                    .as_ref()
-                    .is_some_and(|after| self.listed().any(|fact| &fact.id == after))
-            })
-            .map(|aside| self.fact_row(theme, &aside.fact, true, cx))
-            .collect::<Vec<_>>();
         let part = div().flex().flex_col().gap_8();
-        let part = if aside.is_empty() {
-            part
-        } else {
-            part.child(div().flex().flex_col().children(aside))
-        };
         if let Some(found) = &self.found {
-            return part.child(self.rows(theme, found, true, cx));
+            return part.child(self.rows(theme, self.matches(found), true, cx));
         }
         match self.shown {
             Shown::Recent => {
                 let zone = TimeZone::system();
-                let days = by_day(&self.book.recent, &zone, when::today(&zone));
+                let facts = self.newest();
+                let days = by_day(facts, &zone, when::today(&zone));
                 part.children(days.into_iter().map(|(day, facts)| {
                     div()
                         .flex()
@@ -551,25 +575,93 @@ impl MemoryView {
                 }))
             }
             Shown::Of(area) => {
-                let sections = self
-                    .book
-                    .chapter(area)
-                    .map(|chapter| chapter.sections.as_slice())
-                    .unwrap_or_default();
-                part.children(sections.iter().map(|section| {
-                    let head = match &section.heading {
+                let sections = self.sections(area);
+                let alone = sections.len() == 1;
+                part.children(sections.into_iter().map(|(heading, facts)| {
+                    let head = match heading {
                         Some(heading) => Some(self.heading(theme, heading, cx)),
-                        None => (sections.len() > 1).then(|| headings::rest(theme)),
+                        None => (!alone).then(|| headings::rest(theme)),
                     };
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
                         .children(head)
-                        .child(self.rows(theme, &section.facts, false, cx))
+                        .child(self.rows(theme, facts, false, cx))
                 }))
             }
         }
+    }
+
+    fn beside_what_led_to_it<'a>(&'a self, facts: &mut Vec<&'a Noted>) -> bool {
+        let Some(Aside {
+            fact,
+            seat: Seat::After(led_by),
+        }) = &self.aside
+        else {
+            return false;
+        };
+        let Some(at) = facts.iter().position(|other| other.id == *led_by) else {
+            return false;
+        };
+        facts.insert(at + 1, fact);
+        true
+    }
+
+    fn matches<'a>(&'a self, found: &'a [Noted]) -> Vec<&'a Noted> {
+        let mut facts: Vec<&Noted> = found.iter().collect();
+        if !self.beside_what_led_to_it(&mut facts)
+            && let Some(aside) = &self.aside
+        {
+            facts.insert(0, &aside.fact);
+        }
+        facts
+    }
+
+    fn newest(&self) -> Vec<&Noted> {
+        let mut facts: Vec<&Noted> = self.book.recent.iter().collect();
+        if !self.beside_what_led_to_it(&mut facts)
+            && let Some(aside) = &self.aside
+        {
+            put_in(&mut facts, &aside.fact);
+        }
+        facts
+    }
+
+    fn sections(&self, area: Area) -> Vec<(Option<&Heading>, Vec<&Noted>)> {
+        let mut sections: Vec<(Option<&Heading>, Vec<&Noted>)> = self
+            .book
+            .chapter(area)
+            .into_iter()
+            .flat_map(|chapter| &chapter.sections)
+            .map(|section| (section.heading.as_ref(), section.facts.iter().collect()))
+            .collect();
+        let beside = sections
+            .iter_mut()
+            .any(|(_, facts)| self.beside_what_led_to_it(facts));
+        let Some(aside) = self.aside.as_ref().filter(|_| !beside) else {
+            return sections;
+        };
+        let heading = match &aside.seat {
+            Seat::Under(heading) => heading.as_ref(),
+            Seat::After(_) => None,
+        };
+        let id = heading.map(|heading| &heading.id);
+        match sections
+            .iter_mut()
+            .find(|(known, _)| known.map(|known| &known.id) == id)
+        {
+            Some((_, facts)) => put_in(facts, &aside.fact),
+            None => {
+                let at = if heading.is_some() {
+                    sections.iter().filter(|(known, _)| known.is_some()).count()
+                } else {
+                    sections.len()
+                };
+                sections.insert(at, (heading, vec![&aside.fact]));
+            }
+        }
+        sections
     }
 
     fn rows<'a>(
@@ -579,16 +671,11 @@ impl MemoryView {
         names_subject: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut rows = div().flex().flex_col();
-        for fact in facts {
-            rows = rows.child(self.fact_row(theme, fact, names_subject, cx));
-            if let Some(aside) = &self.aside
-                && aside.after.as_ref() == Some(&fact.id)
-            {
-                rows = rows.child(self.fact_row(theme, &aside.fact, names_subject, cx));
-            }
-        }
-        rows
+        div().flex().flex_col().children(
+            facts
+                .into_iter()
+                .map(|fact| self.fact_row(theme, fact, names_subject, cx)),
+        )
     }
 }
 

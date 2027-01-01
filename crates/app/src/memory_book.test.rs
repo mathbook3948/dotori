@@ -249,3 +249,45 @@ fn the_newest_facts_are_read_by_day() {
     assert_eq!(days[1].1.len(), 2);
     assert_eq!(days[0].0, near_day(today, today));
 }
+
+#[test]
+fn a_fact_put_in_later_goes_to_the_day_it_was_learned() {
+    let noted = |id: &str, day: i64| Noted {
+        id: id.to_owned(),
+        text: id.to_owned(),
+        learned_ms: day * DAY,
+        subject: None,
+    };
+    let listed = [noted("a", 100), noted("b", 99), noted("c", 97)];
+    let held = [
+        noted("d", 101),
+        noted("e", 99),
+        noted("f", 98),
+        noted("g", 1),
+    ];
+    let mut facts: Vec<&Noted> = listed.iter().collect();
+    for fact in &held {
+        put_in(&mut facts, fact);
+    }
+    let today = Timestamp::from_millisecond(100 * DAY)
+        .expect("a time")
+        .to_zoned_datetime(TimeZone::UTC)
+        .date();
+
+    let days: Vec<Vec<&str>> = by_day(facts, &TimeZone::UTC, today)
+        .into_iter()
+        .map(|(_, facts)| facts.into_iter().map(|fact| fact.id.as_str()).collect())
+        .collect();
+
+    assert_eq!(
+        days,
+        [
+            vec!["d"],
+            vec!["a"],
+            vec!["e", "b"],
+            vec!["f"],
+            vec!["c"],
+            vec!["g"]
+        ]
+    );
+}

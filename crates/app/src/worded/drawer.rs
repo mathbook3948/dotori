@@ -191,7 +191,7 @@ impl Keeper {
         routines.truncate(LISTED);
         let remembered = self
             .memory
-            .latest_facts(FACTS as u64)
+            .latest_holding_facts(FACTS as u64)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|fact| {
