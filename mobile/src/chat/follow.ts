@@ -260,6 +260,12 @@ export function handleResize(
   trySettle(track, port, shownItems, over, under, top);
 }
 
+export function mayLoadOlder(track: ScrollTrack): boolean {
+  return (
+    track.aimed || track.contentHeight - track.viewHeight <= AWAY_FROM_LATEST
+  );
+}
+
 export function loadOlder(
   track: ScrollTrack,
   port: ScrollPort,

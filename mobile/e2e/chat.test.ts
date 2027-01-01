@@ -2229,18 +2229,30 @@ test("older lines of a long record fill in above as it is scrolled up, without m
   expect(moved).toBeLessThanOrEqual(WHEEL + 2);
 }, 20_000);
 
-test("a list thrown to its very top keeps the line it shows while older ones fill in above", async () => {
-  if (web === null) {
-    throw new Error("the web build did not start");
-  }
-  const page = await web.open("/?backlog=300", { scheme: "light", scale: 1 });
-  const top = saying(page, "241. 내일 아침 일곱 시에 깨워 줄래?");
-  await top.waitFor({ state: "attached" });
-  const first = await page.getByTestId("line").count();
+async function unanchored(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const known = CSS.supports.bind(CSS);
+    Reflect.set(
+      CSS,
+      "supports",
+      (name: string, value: string) =>
+        name !== "overflow-anchor" && known(name, value),
+    );
+    addEventListener("DOMContentLoaded", () => {
+      document.head.insertAdjacentHTML(
+        "beforeend",
+        "<style>*{overflow-anchor:none!important}</style>",
+      );
+    });
+  });
+}
+
+async function thrownUp(page: Page) {
   const list = page.getByTestId("lines");
   while ((await list.evaluate((node) => node.scrollTop)) === 0) {
     await Bun.sleep(20);
   }
+  const first = await page.getByTestId("line").count();
   const before = await list.evaluate((node) => {
     node.scrollTop = 0;
     return node.querySelector('[data-testid="line"]')?.getBoundingClientRect()
@@ -2250,8 +2262,55 @@ test("a list thrown to its very top keeps the line it shows while older ones fil
     await Bun.sleep(20);
   }
   await Bun.sleep(300);
-  const moved = ((await top.boundingBox())?.y ?? 0) - (before ?? 0);
-  expect(Math.abs(moved)).toBeLessThanOrEqual(2);
+  return before ?? 0;
+}
+
+const OLDEST_SHOWN = "241. 내일 아침 일곱 시에 깨워 줄래?";
+
+for (const [browser, before] of [
+  ["a browser that anchors a list", undefined],
+  ["Safari, which does not", unanchored],
+] as const) {
+  test(`a list thrown to its very top keeps the line it shows while older ones fill in above, in ${browser}`, async () => {
+    if (web === null) {
+      throw new Error("the web build did not start");
+    }
+    const page = await web.open(
+      "/?backlog=300",
+      { scheme: "light", scale: 1 },
+      before,
+    );
+    const top = saying(page, OLDEST_SHOWN);
+    await top.waitFor({ state: "attached" });
+    const was = await thrownUp(page);
+    const moved = ((await top.boundingBox())?.y ?? 0) - was;
+    expect(Math.abs(moved)).toBeLessThanOrEqual(2);
+  }, 20_000);
+}
+
+test("a quote leads back to a line that is not loaded yet, in Safari too", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open(
+    "/?channels=60&backlog=300",
+    { scheme: "light", scale: 1 },
+    unanchored,
+  );
+  const quoted = saying(page, OLDEST_SHOWN);
+  await quoted.waitFor({ state: "attached" });
+  await thrownUp(page);
+  const bubble = await quoted.getByTestId("said").boundingBox();
+  const y = (bubble?.y ?? 0) + (bubble?.height ?? 0) / 2;
+  await slide(page, { x: (bubble?.x ?? 0) + 40, y }, -FULL_PULL);
+  await say(page, "answer");
+  await toTopic(page, "topic-row-work");
+  await toTopic(page, "topic-default");
+  expect(await quoted.count()).toBe(0);
+  await saying(page, "answer").getByTestId("quote").click();
+  expect(await soon(() => inView(page, quoted))).toBe(true);
+  await Bun.sleep(500);
+  expect(await inView(page, quoted)).toBe(true);
 }, 20_000);
 
 async function slack(line: Locator): Promise<number> {

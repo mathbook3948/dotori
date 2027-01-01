@@ -30,6 +30,7 @@ import {
   jumpToLatest,
   jumpToQuoted,
   loadOlder,
+  mayLoadOlder,
   sliceItems,
   topAfter,
   type ScrollPort,
@@ -340,7 +341,7 @@ function TalkView({
 
   useImperativeHandle(still, () => ({
     older() {
-      if (currentTrack().aimed) {
+      if (mayLoadOlder(currentTrack())) {
         older();
       }
     },
