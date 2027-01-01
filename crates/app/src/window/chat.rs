@@ -236,7 +236,6 @@ pub(crate) struct ChatView {
     drafts: Vec<PathBuf>,
     sent_files: HashMap<PathBuf, files::Held>,
     looked_at: usize,
-    sent_sizes: HashSet<(PathBuf, attach::Size)>,
     thumbs: HashMap<(PathBuf, attach::Size), attach::Thumb>,
     stamps: HashMap<PathBuf, attach::Stamp>,
     spots: HashMap<u64, attach::Thumb>,
@@ -664,7 +663,6 @@ impl Render for ChatView {
         }
         let theme = Theme::of(window);
         self.look_at_sent(cx);
-        self.load_thumbs(cx);
         self.load_spots(cx);
         let now = now(cx);
         self.entered

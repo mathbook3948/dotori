@@ -45,17 +45,17 @@ pub(super) enum Held {
     Gone,
 }
 
-fn files_in(lines: &[ToWindow]) -> Vec<(PathBuf, Size)> {
+fn files_in(lines: &[ToWindow]) -> HashSet<PathBuf> {
     lines
         .iter()
         .filter_map(|line| match line.itself() {
-            ToWindow::Reply { files, .. } => Some((files, Size::among(files))),
-            ToWindow::Owner { files, .. } | ToWindow::Traffic { files, .. } => {
-                Some((files, Size::Small))
-            }
+            ToWindow::Reply { files, .. }
+            | ToWindow::Owner { files, .. }
+            | ToWindow::Traffic { files, .. } => Some(files),
             _ => None,
         })
-        .flat_map(|(files, size)| files.iter().map(move |file| (PathBuf::from(file), size)))
+        .flatten()
+        .map(PathBuf::from)
         .collect()
 }
 
@@ -132,17 +132,16 @@ impl ChatView {
         self.look_for(files_in(lines), cx);
     }
 
-    fn look_for(&mut self, named: Vec<(PathBuf, Size)>, cx: &mut Context<Self>) {
+    fn look_for(&mut self, named: HashSet<PathBuf>, cx: &mut Context<Self>) {
         let mut paths = HashSet::new();
-        for (path, size) in named {
+        for path in named {
             let held = self
                 .sent_files
                 .entry(path.clone())
                 .or_insert_with(|| Held::Here(path.clone()));
             if !matches!(held, Held::Sought | Held::Coming) {
-                paths.insert(path.clone());
+                paths.insert(path);
             }
-            self.sent_sizes.insert((path, size));
         }
         if paths.is_empty() {
             return;
@@ -242,47 +241,46 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn load_thumbs(&mut self, cx: &mut Context<Self>) {
-        let sent = self.sent_sizes.iter().filter_map(|(path, size)| {
-            let Some(Held::Here(at)) = self.sent_files.get(path) else {
-                return None;
-            };
-            self.stamps.contains_key(at).then_some((at, *size))
-        });
-        let wanted: Vec<(PathBuf, Size)> = self
-            .drafts
-            .iter()
-            .map(|path| (path, Size::Small))
-            .chain(sent)
-            .filter(|(path, _)| attach::is_picture(path))
-            .map(|(path, size)| (path.clone(), size))
-            .filter(|picture| !self.thumbs.contains_key(picture))
-            .collect();
-        for (path, size) in wanted {
-            let stamp = self.stamps.get(&path).copied();
-            self.thumbs
-                .insert((path.clone(), size), attach::Thumb::Loading);
+    /// The picture at `path` as it is drawn at `size`. One the window does not have at that size
+    /// yet is read because it is drawn, so no size is drawn that nothing reads.
+    pub(super) fn drawn(&self, path: &Path, size: Size, cx: &Context<Self>) -> attach::Shown {
+        let wanted = (path.to_path_buf(), size);
+        if attach::is_picture(path) && !self.thumbs.contains_key(&wanted) {
             cx.spawn(async move |view, cx| {
-                let read = path.clone();
-                let thumb = cx
-                    .background_spawn(async move { attach::thumbnail(&read, size) })
-                    .await;
-                let _ = view.update(cx, |view, cx| {
-                    let now = view.stamps.get(&path).copied();
-                    if stamp.is_none() || stamp == now {
-                        view.thumbs.insert(
-                            (path, size),
-                            thumb.map_or(attach::Thumb::Unreadable, attach::Thumb::Ready),
-                        );
-                        cx.notify();
-                    }
-                });
+                let _ = view.update(cx, |view, cx| view.load_thumb(wanted, cx));
             })
             .detach();
         }
+        self.shown(path, size)
     }
 
-    pub(super) fn shown(&self, path: &Path, size: Size) -> attach::Shown {
+    fn load_thumb(&mut self, wanted: (PathBuf, Size), cx: &mut Context<Self>) {
+        if self.thumbs.contains_key(&wanted) {
+            return;
+        }
+        let stamp = self.stamps.get(&wanted.0).copied();
+        self.thumbs.insert(wanted.clone(), attach::Thumb::Loading);
+        cx.spawn(async move |view, cx| {
+            let (read, size) = wanted.clone();
+            let thumb = cx
+                .background_spawn(async move { attach::thumbnail(&read, size) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if stamp == view.stamps.get(&wanted.0).copied() {
+                    view.thumbs.insert(
+                        wanted,
+                        thumb.map_or(attach::Thumb::Unreadable, attach::Thumb::Ready),
+                    );
+                } else {
+                    view.thumbs.remove(&wanted);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn shown(&self, path: &Path, size: Size) -> attach::Shown {
         if attach::is_picture(path) {
             attach::Thumb::shown(self.thumbs.get(&(path.to_path_buf(), size)))
         } else {
@@ -382,6 +380,7 @@ impl ChatView {
                     Some(_) => None,
                 };
                 let shown = match (&here, held) {
+                    (Some(here), _) if self.stamps.contains_key(here) => self.drawn(here, size, cx),
                     (Some(here), _) => self.shown(here, size),
                     (None, Some(Held::Sought | Held::Coming)) if attach::is_picture(&path) => {
                         attach::Shown::Picture(None)

@@ -200,7 +200,7 @@ impl ChatView {
                             self.drafts.iter().enumerate().map(|(at, path)| {
                                 let taken = path.clone();
                                 let view = cx.entity().downgrade();
-                                let shown = self.shown(path, attach::Size::Small);
+                                let shown = self.drawn(path, attach::Size::Small, cx);
                                 let picture = matches!(shown, attach::Shown::Picture(_));
                                 let looked = path.clone();
                                 attach::chip(

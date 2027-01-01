@@ -5039,6 +5039,53 @@ fn pictures_sent_together_take_the_same_room_before_and_after_they_come(cx: &mut
 }
 
 #[gpui::test]
+fn pictures_on_a_card_of_another_topic_are_read_at_the_size_they_are_drawn(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx, wired) = open(cx);
+    wired.updates.send(Update::Connected).expect("sent");
+    let dir = files_folder("topic-card");
+    let shots = ["a.png", "b.png", "c.png"].map(|name| picture_file(&dir, name, 160, 90));
+    let card = |files: &[std::path::PathBuf]| {
+        Update::Event(ToWindow::From {
+            topic: String::from("garden"),
+            name: String::from("정원"),
+            line: Box::new(ToWindow::Traffic {
+                channel: String::from(crate::topics::TOPIC),
+                place: String::from("req:default:garden:1"),
+                who: String::from("dotori"),
+                text: String::from("찍었어요"),
+                files: files
+                    .iter()
+                    .map(|file| file.to_string_lossy().into_owned())
+                    .collect(),
+                at: 1,
+                came: None,
+                before_card: false,
+            }),
+        })
+    };
+    let (one, together) = shots.split_first().expect("some");
+    wired
+        .updates
+        .send(card(std::slice::from_ref(one)))
+        .expect("sent");
+    wired.updates.send(card(together)).expect("sent");
+    drawn(cx);
+    view.read_with(cx, |view, _| {
+        let sizes = [attach::Size::Large, attach::Size::Tile, attach::Size::Tile];
+        for (shot, size) in shots.iter().zip(sizes) {
+            let thumb = view.thumbs.get(&(shot.clone(), size));
+            assert!(
+                matches!(thumb, Some(attach::Thumb::Ready(_))),
+                "{}: {thumb:?}",
+                shot.display()
+            );
+        }
+    });
+}
+
+#[gpui::test]
 fn a_picture_sent_again_after_it_changed_is_drawn_anew(cx: &mut TestAppContext) {
     let (view, cx, wired) = open(cx);
     wired.updates.send(Update::Connected).expect("sent");

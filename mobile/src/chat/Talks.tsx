@@ -10,6 +10,7 @@ import {
 import type { Line, Quote, Room } from "../link/link";
 import { connection } from "../pc";
 import { useWide } from "../room";
+import { sent } from "../sent";
 import { palettes, placed, type Scheme } from "../theme";
 import { CardView } from "./CardView";
 import { ChatFoot } from "./ChatFoot";
@@ -167,6 +168,11 @@ function ChatFeed({
 
   function saw({ viewableItems }: Watched) {
     onSeen(new Set(viewableItems.map(({ item }) => item.id)));
+    sent.see(
+      viewableItems.flatMap(({ item }) =>
+        item.kind === "line" ? [item.line] : [],
+      ),
+    );
   }
 
   return (
