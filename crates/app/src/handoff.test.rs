@@ -1990,3 +1990,17 @@ fn a_usage_limit_reaches_another_pc_and_an_older_one_reads_a_failure() {
         );
     }
 }
+
+#[test]
+fn a_missing_model_reaches_another_pc_and_an_older_one_reads_a_failure() {
+    let reply = SubSessionReply::from(SubSessionOutcome::NoModel(String::from("gone")));
+    let mut sent = message(&spec("Build"), &reply);
+    assert_eq!(sent["finished"], json!(false));
+    assert_eq!(heard(&sent).expect("a result").1.outcome, reply.outcome);
+
+    sent.as_object_mut().expect("an object").remove("no_model");
+    assert_eq!(
+        heard(&sent).expect("a result").1.outcome,
+        SubSessionOutcome::Failed(String::from("gone"))
+    );
+}

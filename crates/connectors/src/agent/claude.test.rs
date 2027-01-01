@@ -592,3 +592,25 @@ async fn a_failure_that_is_not_the_plans_limit_stays_a_failure() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_model_the_login_does_not_have_is_told_apart_from_other_failures() {
+    let spoke = |error: Value| {
+        json!({
+            "type": "assistant",
+            "error": error,
+            "message": { "role": "assistant", "content": [] },
+        })
+    };
+    let gone = spoke(json!("model_not_found"));
+    let reply = turned(vec![gone.clone(), refused("No such model")]).await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::NoModel(String::from("claude failed: No such model"))
+    );
+    let reply = turned(vec![gone, spoke(Value::Null), refused("Busy")]).await;
+    assert_eq!(
+        reply.outcome,
+        SubSessionOutcome::Failed(String::from("claude failed: Busy"))
+    );
+}

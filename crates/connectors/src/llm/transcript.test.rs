@@ -2136,3 +2136,21 @@ fn files_from_before_a_summary_keep_their_path_and_pc() {
         )
     );
 }
+
+#[test]
+fn a_job_whose_model_is_missing_is_told_apart_from_other_failures() {
+    let entry = Entry::SubSessionReturned {
+        spec: SubSessionSpec {
+            title: String::from("Check"),
+            ..SubSessionSpec::default()
+        },
+        outcome: SubSessionOutcome::NoModel(String::from("gone")),
+        session: None,
+        files: dotori_core::sub_session::ResultFiles::default(),
+        ran: None,
+    };
+    assert_eq!(
+        super::notes::note(&entry, &TimeZone::UTC, None),
+        "<sub_session title=\"Check\" status=\"no_model\">\ngone\n</sub_session>"
+    );
+}

@@ -2236,7 +2236,13 @@ test("a handed job reads as its card, and how it goes as its news", () => {
         { id: "4", at: 30, said: "Wrote notes.md" },
       ],
       count: 5,
-      ended: { at: 40, finished: true, stopped: false, limit: null },
+      ended: {
+        at: 40,
+        finished: true,
+        stopped: false,
+        noModel: false,
+        limit: null,
+      },
       ran: {
         pc: "work",
         agent: "claude-code",
@@ -2258,7 +2264,13 @@ test("a handed job reads as its card, and how it goes as its news", () => {
       started: 10,
       steps: [],
       count: 0,
-      ended: { at: 45, finished: false, stopped: true, limit: null },
+      ended: {
+        at: 45,
+        finished: false,
+        stopped: true,
+        noModel: false,
+        limit: null,
+      },
       ran: null,
     },
   });

@@ -15,6 +15,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 use std::time::Instant;
 
+use dotori_connectors::agent::offered_models;
+
 use crate::settings::RunnerKind;
 
 use super::account_command;
@@ -582,61 +584,15 @@ fn ask_acp(
             "mcpServers": [],
         }),
     )?;
-    Some(listed_acp_models(&opened))
-}
-
-fn listed_acp_models(result: &serde_json::Value) -> Vec<Model> {
-    let listed = result
-        .pointer("/models/availableModels")
-        .and_then(serde_json::Value::as_array);
-    if let Some(listed) = listed {
-        return named_models(listed, "modelId");
-    }
-    let Some(options) = result
-        .get("configOptions")
-        .and_then(serde_json::Value::as_array)
-    else {
-        return Vec::new();
-    };
-    let Some(option) = options
-        .iter()
-        .find(|option| option.get("category").and_then(serde_json::Value::as_str) == Some("model"))
-    else {
-        return Vec::new();
-    };
-    let Some(offered) = option.get("options").and_then(serde_json::Value::as_array) else {
-        return Vec::new();
-    };
-    named_models(
-        offered.iter().flat_map(|entry| match entry.get("options") {
-            Some(serde_json::Value::Array(grouped)) => grouped.as_slice(),
-            _ => std::slice::from_ref(entry),
-        }),
-        "value",
+    Some(
+        offered_models(&opened)
+            .into_iter()
+            .map(|offered| Model {
+                value: offered.id,
+                label: offered.name,
+            })
+            .collect(),
     )
-}
-
-fn named_models<'a>(rows: impl IntoIterator<Item = &'a serde_json::Value>, id: &str) -> Vec<Model> {
-    let mut models: Vec<Model> = Vec::new();
-    for row in rows {
-        let text = |name: &str| {
-            row.get(name)
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-        };
-        let Some(value) = text(id) else {
-            continue;
-        };
-        if models.iter().any(|kept| kept.value == value) {
-            continue;
-        }
-        models.push(Model {
-            value: value.to_owned(),
-            label: text("name").unwrap_or(value).to_owned(),
-        });
-    }
-    models
 }
 
 #[cfg(test)]

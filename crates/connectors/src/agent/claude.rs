@@ -30,6 +30,7 @@ use super::wire::unix_ms;
 
 const STOP_ID: &str = "dotori-stop";
 const INIT_ID: &str = "dotori-init";
+const NO_MODEL: &str = "model_not_found";
 
 /// A session with `claude --print`, which takes its instructions and tools on the command line.
 pub(crate) struct Session {
@@ -116,7 +117,13 @@ impl Session {
                 Some("rate_limit_event") => turn.limit = message.get("rate_limit_info").cloned(),
                 Some("result") => {
                     let limit = turn.limit.as_ref();
-                    let said = result(&agent, &message, limit, wire.stopping())?;
+                    let said =
+                        result(&agent, &message, limit, wire.stopping()).map_err(|ended| {
+                            match ended {
+                                Ended::Failed(why) if turn.no_model => Ended::NoModel(why),
+                                ended => ended,
+                            }
+                        })?;
                     if !said.is_empty() {
                         turn.said = said;
                     }
@@ -124,7 +131,10 @@ impl Session {
                         return Ok(turn.said);
                     }
                 }
-                Some("assistant") => turn.called(asker, &message),
+                Some("assistant") => {
+                    turn.no_model = message.get("error").and_then(Value::as_str) == Some(NO_MODEL);
+                    turn.called(asker, &message);
+                }
                 Some("user") => turn.returned(&message),
                 _ => {}
             }
@@ -138,6 +148,7 @@ struct Turn {
     unread: HashMap<String, Telling>,
     tells_queue: bool,
     limit: Option<Value>,
+    no_model: bool,
     said: String,
 }
 

@@ -1586,6 +1586,9 @@ pub(crate) fn message(
     if matches!(outcome, SubSessionOutcome::Stopped(_)) {
         message["stopped"] = json!(true);
     }
+    if matches!(outcome, SubSessionOutcome::NoModel(_)) {
+        message["no_model"] = json!(true);
+    }
     if let Some(limit) = JobLimit::of(outcome) {
         message["limit"] = json!(limit);
     }
@@ -1614,6 +1617,8 @@ pub(crate) fn heard(message: &Value) -> Option<(SubSessionSpec, SubSessionReply)
         SubSessionOutcome::Finished(said)
     } else if message.get("stopped").and_then(Value::as_bool) == Some(true) {
         SubSessionOutcome::Stopped(said)
+    } else if message.get("no_model").and_then(Value::as_bool) == Some(true) {
+        SubSessionOutcome::NoModel(said)
     } else {
         let limit = message
             .get("limit")

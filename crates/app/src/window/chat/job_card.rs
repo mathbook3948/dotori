@@ -64,6 +64,7 @@ impl Going {
                     at: 0,
                     finished: false,
                     stopped: false,
+                    no_model: false,
                     limit: None,
                 });
                 Self::Ended(Some(now.clone()), end)
@@ -115,6 +116,9 @@ fn ended(end: &JobEnd, now: i64, zone: &TimeZone) -> String {
     }
     if end.stopped {
         return String::from(chat.job_stopped);
+    }
+    if end.no_model {
+        return String::from(chat.job_no_model);
     }
     let Some(limit) = end.limit else {
         return String::from(chat.job_failed);

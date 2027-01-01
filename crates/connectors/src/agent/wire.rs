@@ -33,6 +33,8 @@ pub(crate) const CUT: &str = "\n\n[The rest of this answer was cut at 1 MiB.]";
 /// Why a conversation ended early.
 pub(crate) enum Ended {
     Failed(String),
+    /// The agent does not have the model it was told to use.
+    NoModel(String),
     /// The agent told that its plan had no usage left, and when it has some again, in
     /// milliseconds since the Unix epoch, if it told that.
     Limited {
