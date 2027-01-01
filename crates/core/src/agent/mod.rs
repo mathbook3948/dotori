@@ -19,5 +19,6 @@ pub(crate) use ids::SummaryId;
 pub use left::Left;
 pub(crate) use left::turn_start;
 pub(crate) use state::AgentState;
+pub(crate) use state::Ended;
 pub(crate) use state::heard_once;
 pub(crate) use step::step;

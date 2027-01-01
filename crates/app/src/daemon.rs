@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -8,6 +9,8 @@ use std::time::Instant;
 
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::task::JoinError;
+use tokio::task::JoinSet;
 use tokio::time;
 
 use dotori_connectors::channel::app::AppChannel;
@@ -1055,7 +1058,11 @@ pub(crate) async fn serve(
     store.open_door(&door)?;
     eprintln!("dotori: running");
     ready();
+    let mut still_ending = JoinSet::new();
     let stopped = loop {
+        while let Some(ended) = still_ending.try_join_next() {
+            ended_late(ended);
+        }
         tokio::select! {
             () = answers_next(linked.as_ref(), caught.as_deref()) => {}
             stopped = &mut stop => {
@@ -1089,19 +1096,23 @@ pub(crate) async fn serve(
         route.elsewhere();
         handoff.serve(None);
         *forget_agent.lock().expect("unpoisoned") = None;
-        match &ended {
+        let mut agent = match &ended {
             Ended::Stopped(_) => {
                 close_windows(&app).await;
                 handoff.quit();
-                agent.shutdown().await;
+                let agent = agent.quit().await;
                 handoff.stop_all();
+                agent
             }
-            Ended::Lost => {
-                route.leave(agent.hand_off().await).await;
-                if let Some(linked) = &linked {
-                    main_session::ask_backlog(linked, &app);
-                }
-            }
+            Ended::Lost => agent.hand_off().await,
+        };
+        route.leave(mem::take(&mut agent.left)).await;
+        {
+            let route = Arc::clone(&route);
+            still_ending.spawn(async move { route.leave_late(agent).await });
+        }
+        if let (Ended::Lost, Some(linked)) = (&ended, &linked) {
+            main_session::ask_backlog(linked, &app);
         }
         asking.let_go().await;
         for outcome in decision.unheard().await {
@@ -1113,8 +1124,26 @@ pub(crate) async fn serve(
             Ended::Lost => eprintln!("dotori: another PC runs the assistant now"),
         }
     };
-    if let Some(linked) = &linked {
-        pass_cards_on(linked, &asking, copied.as_deref()).await;
+    let reached = linked
+        .as_ref()
+        .map(|linked| linked.hub.linked())
+        .unwrap_or_default();
+    if let Some(linked) = &linked
+        && !reached.is_empty()
+    {
+        pass_cards_on(linked, &asking, &reached).await;
+        stored_there(&reached, copied.as_deref()).await;
+        linked.keeper.release_all();
+    }
+    let mut any_late = false;
+    while let Some(ended) = still_ending.join_next().await {
+        any_late |= ended_late(ended);
+    }
+    if !reached.is_empty() && (any_late || route.has_words()) {
+        let _ = tokio::join!(
+            stored_there(&reached, copied.as_deref()),
+            time::timeout(RECORD_STORED, route.passed_on())
+        );
     }
     if let Err(error) = store.close_door(&door) {
         eprintln!("dotori: windows may still try to reach this dotori: {error}");
@@ -1132,8 +1161,14 @@ pub(crate) async fn serve(
     stopped
 }
 
-async fn pass_cards_on(linked: &Linked, asking: &Asking, copies: Option<&Copies>) {
-    let reached = linked.hub.linked();
+fn ended_late(ended: Result<bool, JoinError>) -> bool {
+    ended.unwrap_or_else(|error| match error.try_into_panic() {
+        Ok(panic) => std::panic::resume_unwind(panic),
+        Err(_) => false,
+    })
+}
+
+async fn pass_cards_on(linked: &Linked, asking: &Asking, reached: &[(String, String)]) {
     let main = linked.main_pc();
     let next = reached
         .iter()
@@ -1143,8 +1178,11 @@ async fn pass_cards_on(linked: &Linked, asking: &Asking, copies: Option<&Copies>
         return;
     };
     asking.pass_on(next).await;
+}
+
+async fn stored_there(pcs: &[(String, String)], copies: Option<&Copies>) {
     if let Some(copies) = copies {
-        let _ = time::timeout(RECORD_STORED, copies.stored_by(&reached)).await;
+        let _ = time::timeout(RECORD_STORED, copies.stored_by(pcs)).await;
     }
 }
 

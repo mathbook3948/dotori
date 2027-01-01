@@ -18,5 +18,6 @@ pub use handle::Forgets;
 pub use handle::Retries;
 pub use handle::Returns;
 pub use handle::SpawnError;
+pub use handle::Stopped;
 pub use handle::Takeovers;
 pub use ports::Ports;

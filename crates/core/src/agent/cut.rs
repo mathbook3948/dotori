@@ -164,7 +164,7 @@ fn made<'a>(conversation: &'a [Entry], call: &ToolCallId) -> Option<(usize, &'a 
         })
 }
 
-fn is_cut_off(result: &Result<ToolOutput, ToolError>) -> bool {
+pub(super) fn is_cut_off(result: &Result<ToolOutput, ToolError>) -> bool {
     matches!(result, Err(error) if error.detail == CUT_OFF_CALL)
 }
 

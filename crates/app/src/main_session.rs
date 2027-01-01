@@ -40,6 +40,7 @@ use dotori_core::runtime::Delivered;
 use dotori_core::runtime::Left;
 use dotori_core::runtime::MOVED;
 use dotori_core::runtime::Retries;
+use dotori_core::runtime::Stopped;
 use dotori_core::runtime::Takeovers;
 use dotori_core::tool::Origin;
 use dotori_core::tool::Told;
@@ -54,6 +55,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
+use tokio::time;
 
 use crate::desktop::Heed;
 use crate::judge;
@@ -72,6 +74,7 @@ const TURN_LEFT: &str = "turn_left";
 const TURN_TAKEN: &str = "turn_taken";
 
 const HANDED_KEPT: usize = 256;
+const PASSED_ON_LOOK_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
 struct Said {
@@ -276,6 +279,29 @@ impl Route {
             .map(|left| (uuid::Uuid::now_v7().to_string(), left));
         self.left.lock().expect("unpoisoned").extend(named);
         self.pass_left().await;
+    }
+
+    /// Keeps, as `leave` does, each turn `stopped` tells of until all it had started ended. Says
+    /// whether there was any.
+    pub(crate) async fn leave_late(&self, mut stopped: Stopped) -> bool {
+        let mut any = false;
+        while let Some(left) = stopped.late().await {
+            any = true;
+            self.leave(vec![left]).await;
+        }
+        any
+    }
+
+    /// Whether words of the owner wait here for the agent on another PC.
+    pub(crate) fn has_words(&self) -> bool {
+        !self.waiting.lock().expect("unpoisoned").is_empty()
+    }
+
+    /// Waits until nothing said or left unfinished here is kept for the agent on another PC.
+    pub(crate) async fn passed_on(&self) {
+        while self.has_words() || !self.left.lock().expect("unpoisoned").is_empty() {
+            time::sleep(PASSED_ON_LOOK_EVERY).await;
+        }
     }
 
     async fn takes_left(&self, left: Left) -> bool {

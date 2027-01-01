@@ -1963,6 +1963,89 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
 }
 
 #[test]
+fn another_agent_goes_on_while_a_tool_of_the_one_that_stopped_still_runs() {
+    block_on(async {
+        let store = Arc::new(MemoryStore {
+            append_delay: Duration::from_millis(50),
+            ..MemoryStore::default()
+        });
+        let (app, probe) = FakeChannel::new("app");
+        let (started_tx, mut started) = mpsc::unbounded_channel();
+        let (release_tx, release) = oneshot::channel::<()>();
+        let release = Arc::new(Mutex::new(Some(release)));
+        let (seen_tx, _seen) = mpsc::unbounded_channel();
+        let mut first = ports(app, Vec::new());
+        first.records = Arc::clone(&store) as _;
+        first.model = Arc::new(tool_then_report(seen_tx));
+        first.toolbox = Arc::new(FnToolbox(Box::new(move |_| {
+            let release = release.lock().expect("unpoisoned").take();
+            let started = started_tx.clone();
+            Box::pin(async move {
+                let _ = started.send(());
+                if let Some(release) = release {
+                    let _ = release.await;
+                }
+                Ok(ToolOutput::from("done"))
+            })
+        })));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), first)
+            .await
+            .expect("valid");
+        owner_says(&probe, "m1", "read it");
+        next(&mut started).await;
+
+        let mut stopped = agent.hand_off().await;
+
+        assert_eq!(stopped.left.len(), 1);
+        let (app, mut probe) = FakeChannel::new("app");
+        let mut next_ports = ports(app, Vec::new());
+        next_ports.records = Arc::clone(&store) as _;
+        next_ports.model = Arc::new(model(|request| {
+            let results: Vec<&str> = request
+                .conversation
+                .iter()
+                .filter_map(|entry| match entry {
+                    Entry::ToolReturned { result, .. } => Some(match result {
+                        Ok(output) => output.text.as_str(),
+                        Err(_) => "unknown",
+                    }),
+                    _ => None,
+                })
+                .collect();
+            say(last_heard(&request), &results.join(", "))
+        }));
+        let agent = Agent::spawn(config(Duration::from_secs(5)), next_ports)
+            .await
+            .expect("valid");
+        assert_eq!(next(&mut probe.delivered).await.1, "unknown");
+        owner_says(&probe, "m2", "are you there?");
+        assert_eq!(next(&mut probe.delivered).await.1, "unknown");
+
+        release_tx.send(()).expect("the tool still runs");
+
+        let late = stopped.late().await.expect("what came of the call");
+        assert!(
+            stored(&store)
+                .iter()
+                .any(|entry| matches!(entry, Entry::ToolReturned { result: Ok(_), .. })),
+            "it is stored before another agent takes it as recorded"
+        );
+        assert!(stopped.late().await.is_none());
+        assert_eq!(agent.takeovers().take(late).await, Delivered::Taken);
+        assert_eq!(next(&mut probe.delivered).await.1, "unknown, done");
+        agent.shutdown().await;
+        let done = stored(&store)
+            .iter()
+            .filter(|entry| matches!(entry, Entry::ToolReturned { result: Ok(_), .. }))
+            .count();
+        assert_eq!(
+            done, 1,
+            "the agent that ran the call recorded what came of it"
+        );
+    });
+}
+
+#[test]
 fn a_message_that_comes_while_the_agent_stops_is_recorded_and_the_next_agent_answers_it() {
     block_on(async {
         let store = Arc::new(MemoryStore::default());
@@ -1974,7 +2057,7 @@ fn a_message_that_comes_while_the_agent_stops_is_recorded_and_the_next_agent_ans
             .expect("valid");
         owner_says(&probe, "m1", "are you there?");
 
-        let mut left = agent.hand_off().await;
+        let mut left = agent.hand_off().await.left;
 
         assert!(
             matches!(&stored(&store)[..], [Entry::Heard { message, .. }] if message.id.as_str() == "m1"),
@@ -2014,7 +2097,7 @@ fn what_an_agent_heard_last_is_recorded_even_when_a_delivery_took_all_the_time_t
         time::sleep(limit * 3).await;
         owner_says(&probe, "m2", "still?");
 
-        let left = agent.hand_off().await;
+        let left = agent.hand_off().await.left;
 
         assert!(
             stored(&store).iter().any(

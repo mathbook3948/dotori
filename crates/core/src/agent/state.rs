@@ -65,10 +65,6 @@ impl TopicState {
             Phase::Thinking { .. } | Phase::Replied { .. } | Phase::UsingTools { .. }
         )
     }
-
-    pub(crate) fn waiting_tools(&self) -> bool {
-        matches!(&self.phase, Phase::Stopping { waiting } if !waiting.is_empty())
-    }
 }
 
 /// Everything the agent knows. Owned by the single consumer of the queue, so it needs no lock.
@@ -168,12 +164,31 @@ impl AgentState {
             .collect()
     }
 
-    /// The turns the model did not have its say in, for another agent to go on with.
+    /// The turns the model did not have its say in, also those whose calls still run, for another
+    /// agent to go on with.
     pub(crate) fn left(&self, toolbox: &dyn Toolbox) -> Vec<Left> {
-        self.owed(toolbox)
-            .into_iter()
-            .filter_map(|topic| Some(Left::of(&topic, self.topic(&topic)?)))
+        self.topics
+            .iter()
+            .map(|(topic, ts)| (Left::of(topic, ts, toolbox), ts))
+            .filter(|(left, ts)| left.waits_on_calls() || owed(&ts.conversation, toolbox))
+            .map(|(left, _)| left)
             .collect()
+    }
+
+    /// The turn in `topic` again, after something in it ended once the agent had stopped, when
+    /// that is for the agent that runs now to know.
+    pub(crate) fn left_since(
+        &self,
+        topic: &Option<String>,
+        ended: Ended,
+        toolbox: &dyn Toolbox,
+    ) -> Option<Left> {
+        let ts = self.topic(topic)?;
+        let tells = match ended {
+            Ended::Call => true,
+            Ended::Delivery => owed(&ts.conversation, toolbox),
+        };
+        tells.then(|| Left::of(topic, ts, toolbox))
     }
 
     pub(crate) fn new(wiring: Wiring, seen_capacity: NonZeroUsize) -> Self {
@@ -210,10 +225,6 @@ impl AgentState {
             }
             ts
         })
-    }
-
-    pub(crate) fn any_waiting_tools(&self) -> bool {
-        self.topics.values().any(TopicState::waiting_tools)
     }
 }
 
@@ -307,10 +318,17 @@ pub(crate) enum Phase {
         went: bool,
         asked: bool,
     },
-    /// Shutdown waits for running tools, so their results are recorded.
+    /// The agent stopped. Tools that still run go on without it, and their results are recorded.
     Stopping {
         waiting: HashMap<ToolRunId, ToolCallId>,
     },
+}
+
+/// What went on after the agent stopped, and then ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    Call,
+    Delivery,
 }
 
 /// What a model call came back with.

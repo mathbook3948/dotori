@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use super::*;
 use crate::BoxFuture;
 use crate::agent::CUT_OFF_CALL;
+use crate::agent::Ended;
 use crate::agent::Left;
 use crate::agent::MOVED;
 use crate::agent::heard_once;
@@ -1413,9 +1414,9 @@ fn held_words_are_not_sent_when_dotori_stops_before_the_calls_end() {
     h.model_answers_holding_words(vec![say(thread, "Kept it"), use_tool("t1")]);
 
     h.shut_down();
+    assert!(h.stopped());
     h.tool_returns(Ok(String::from("kept")));
 
-    assert!(h.stopped());
     assert!(h.deliveries().is_empty());
     assert_eq!(
         not_delivered(&h.state.topic(&None).expect("default").conversation),
@@ -1424,21 +1425,20 @@ fn held_words_are_not_sent_when_dotori_stops_before_the_calls_end() {
 }
 
 #[test]
-fn shutdown_waits_for_running_tools() {
+fn the_agent_stops_at_once_and_still_records_what_its_running_tools_return() {
     let mut h = Harness::new();
     h.owner_says("read the notes");
     h.model_answers(vec![use_tool("t1")]);
 
     h.shut_down();
-    assert!(!h.stopped());
+    assert!(h.stopped());
 
     h.owner_says("are you there");
     assert!(h.effects.is_empty());
 
     h.tool_returns(Ok(String::from("notes")));
 
-    assert!(h.stopped());
-    assert!(h.model_calls().is_empty());
+    assert!(h.effects.is_empty());
     assert_eq!(
         tool_results(&h.state.topic(&None).expect("default").conversation),
         vec!["t1"]
@@ -1451,6 +1451,7 @@ fn what_the_owner_says_while_dotori_stops_is_kept_for_the_next_start() {
     h.owner_says("read the notes");
     h.model_answers(vec![use_tool("t1")]);
     h.shut_down();
+    assert!(h.stopped());
 
     h.owner_says("are you there");
     h.owner_says_on_slack_alone("C1", "and here");
@@ -1460,8 +1461,6 @@ fn what_the_owner_says_while_dotori_stops_is_kept_for_the_next_start() {
         heard(&h.state.topic(&None).expect("default").conversation),
         vec!["read the notes", "are you there", "and here"]
     );
-    h.tool_returns(Ok(String::from("notes")));
-    assert!(h.stopped());
 }
 
 #[test]
@@ -3274,8 +3273,8 @@ fn a_turn_loaded_from_the_record_takes_only_the_message_it_lacks() {
     assert_eq!(heard(conversation), ["read the notes", "and the list"]);
     assert_eq!(
         tool_results(conversation),
-        ["t1"],
-        "one result for the call"
+        ["t1", "t1"],
+        "what came of the call follows the result that says it is not known"
     );
 }
 
@@ -3319,6 +3318,65 @@ fn words_that_did_not_go_out_because_the_main_session_moved_are_for_the_next_age
                 .iter()
                 .any(|entry| matches!(entry, Entry::DeliveryFailed { text, .. } if text == "hi"))
         );
+    }
+}
+
+#[test]
+fn a_turn_whose_call_still_runs_goes_on_elsewhere_and_hears_later_what_came_of_the_call() {
+    let mut here = Harness::new();
+    here.owner_says("read the notes");
+    here.model_answers(vec![use_tool("t1")]);
+    let loaded = here
+        .state
+        .topic(&None)
+        .expect("default")
+        .conversation
+        .clone();
+    here.feed(Event::Shutdown { handing_off: true });
+    let mut left = here.state.left(&Cards);
+    let left = left.pop().expect("the turn is left");
+    here.tool_returns(Ok(String::from("the notes")));
+    let late = here
+        .state
+        .left_since(&None, Ended::Call, &Cards)
+        .expect("what came of the call");
+
+    for known in [Vec::new(), loaded] {
+        let whole = known.is_empty();
+        let mut there = Harness::resumed(known.into_iter().map(|entry| (entry, false)).collect());
+        there.feed(Event::TakenOver {
+            left: left.clone(),
+            ack: 1,
+        });
+        if whole {
+            assert_eq!(tool_results(there.the_model_call()), ["t1"]);
+            there.model_answers(Vec::new());
+            there.gather_fires();
+            let ts = there.state.topic(&None).expect("default");
+            assert!(
+                matches!(
+                    &ts.conversation[ts.flushed..],
+                    [Entry::ToolReturned { .. }, Entry::Acted { .. }]
+                ),
+                "only what the other PC did not record is for this one to record: {:?}",
+                &ts.conversation[ts.flushed..]
+            );
+        } else {
+            assert!(there.model_calls().is_empty(), "the record had all of it");
+        }
+
+        there.feed(Event::TakenOver {
+            left: late.clone(),
+            ack: 2,
+        });
+        assert_eq!(tool_results(there.the_model_call()), ["t1", "t1"]);
+        there.model_answers(Vec::new());
+
+        there.feed(Event::TakenOver {
+            left: late.clone(),
+            ack: 3,
+        });
+        assert!(there.model_calls().is_empty(), "it is heard once");
     }
 }
 

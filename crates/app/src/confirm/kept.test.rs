@@ -516,6 +516,20 @@ async fn a_card_moves_with_the_main_session_but_a_command_for_the_first_pc_does_
 }
 
 #[tokio::test]
+async fn a_call_that_comes_to_ask_after_the_main_session_left_shows_no_card() {
+    let store = store(HERE);
+    let pc = pc(&store, HERE);
+    pc.asking.restore().await;
+    pc.asking.let_go().await;
+
+    let refused = pc.asking.run(call("run_shell")).await;
+
+    assert_eq!(refused, Err(ToolError::new(String::from(NOT_ASKED))));
+    assert!(pc.asking.waiting_cards().is_empty());
+    assert!(pc.steps().await.is_empty());
+}
+
+#[tokio::test]
 async fn a_call_that_ends_after_the_main_session_moved_is_told_there() {
     let (first, other) = (store(HERE), store(THERE));
     let mut here = pc(&first, HERE);
