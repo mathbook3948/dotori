@@ -217,7 +217,11 @@ pub(crate) fn read(
 }
 
 fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version: String) -> Status {
-    let output = match ask_open_code(program, account, hidden, &["auth", "list"], LIMIT) {
+    let mut command = account_command(RunnerKind::OpenCode, program, account, hidden);
+    command
+        .args(open_code_alone(&version))
+        .args(["auth", "list"]);
+    let output = match run(command, LIMIT) {
         Ok(output) => output,
         Err(error) => {
             eprintln!("dotori: opencode auth list: {error}");
@@ -240,23 +244,13 @@ fn open_code(program: &Path, account: Option<&Path>, hidden: &[String], version:
     }
 }
 
-fn ask_open_code(
-    program: &Path,
-    account: Option<&Path>,
-    hidden: &[String],
-    asked: &[&str],
-    limit: Duration,
-) -> std::io::Result<Output> {
-    let answer = |first: &[&str]| {
-        let mut command = account_command(RunnerKind::OpenCode, program, account, hidden);
-        command.args(first).args(asked);
-        run(command, limit)
-    };
-    let output = answer(&["--standalone"])?;
-    if output.status.success() {
-        return Ok(output);
+fn open_code_alone(version: &str) -> &'static [&'static str] {
+    let first_version = version.trim_start_matches('v').starts_with("1.");
+    if first_version {
+        &[]
+    } else {
+        &["--standalone"]
     }
-    answer(&[])
 }
 
 fn open_code_signed_out(said: &str) -> bool {

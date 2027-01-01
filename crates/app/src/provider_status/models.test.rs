@@ -92,9 +92,10 @@ mod unix {
             &agent,
             concat!(
                 "#!/bin/sh\n",
-                "case \"$2\" in\n",
-                "  auth) echo 'OpenCode  Personal  stored';;\n",
-                "  models) printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
+                "case \"${2:-$1}\" in\n",
+                "  --version) echo 'opencode v2.0.0';;\n",
+                "  auth) [ \"$1\" = --standalone ] || exit 1; echo 'OpenCode  Personal  stored';;\n",
+                "  models) [ \"$1\" = --standalone ] || exit 1; printf 'opencode-go/a\\nopencode-go/b\\nopencode-go/a\\n';;\n",
                 "esac\n",
             ),
         );
@@ -132,6 +133,7 @@ mod unix {
             concat!(
                 "#!/bin/sh\n",
                 "case \"$1\" in\n",
+                "  --version) echo 1.19.6;;\n",
                 "  auth) printf '1 credentials\\n0 environment variables\\n';;\n",
                 "  models) echo 'opencode/a';;\n",
                 "  *) echo 'Commands:' >&2; exit 1;;\n",

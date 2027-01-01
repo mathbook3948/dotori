@@ -21,11 +21,12 @@ use crate::settings::RunnerKind;
 
 use super::account_command;
 use super::agent;
-use super::ask_open_code;
 use super::detach;
+use super::open_code_alone;
 use super::program;
 use super::run;
 use super::signal_group;
+use super::version;
 
 const MODELS: Duration = Duration::from_secs(20);
 const ACP_VERSION: u64 = 1;
@@ -120,7 +121,12 @@ fn pi_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec
 }
 
 fn open_code_models(program: PathBuf, account: Option<&Path>, hidden: &[String]) -> Vec<Model> {
-    let output = match ask_open_code(&program, account, hidden, &["models"], MODELS) {
+    let Ok(version) = version(RunnerKind::OpenCode, &program, account, hidden) else {
+        return Vec::new();
+    };
+    let mut command = account_command(RunnerKind::OpenCode, &program, account, hidden);
+    command.args(open_code_alone(&version)).arg("models");
+    let output = match run(command, MODELS) {
         Ok(output) => output,
         Err(error) => {
             eprintln!("dotori: opencode models: {error}");
