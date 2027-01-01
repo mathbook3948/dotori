@@ -1965,7 +1965,10 @@ fn two_topics_run_concurrently_and_tools_see_their_own_topic() {
 #[test]
 fn another_agent_goes_on_while_a_tool_of_the_one_that_stopped_still_runs() {
     block_on(async {
-        let store = Arc::new(MemoryStore::default());
+        let store = Arc::new(MemoryStore {
+            append_delay: Duration::from_millis(50),
+            ..MemoryStore::default()
+        });
         let (app, probe) = FakeChannel::new("app");
         let (started_tx, mut started) = mpsc::unbounded_channel();
         let (release_tx, release) = oneshot::channel::<()>();
@@ -2021,6 +2024,12 @@ fn another_agent_goes_on_while_a_tool_of_the_one_that_stopped_still_runs() {
         release_tx.send(()).expect("the tool still runs");
 
         let late = stopped.late().await.expect("what came of the call");
+        assert!(
+            stored(&store)
+                .iter()
+                .any(|entry| matches!(entry, Entry::ToolReturned { result: Ok(_), .. })),
+            "it is stored before another agent takes it as recorded"
+        );
         assert!(stopped.late().await.is_none());
         assert_eq!(agent.takeovers().take(late).await, Delivered::Taken);
         assert_eq!(next(&mut probe.delivered).await.1, "unknown, done");

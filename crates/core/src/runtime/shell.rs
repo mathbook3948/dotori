@@ -309,7 +309,7 @@ impl Shell {
         let _ = stops.left.send(state.left(self.toolbox.as_ref()));
         while !(self.senders.is_empty() && self.calls.is_empty()) {
             tokio::select! {
-                Some(event) = self.ends.recv() => self.take_late(&mut state, event, &stops.late),
+                Some(event) = self.ends.recv() => self.take_late(&mut state, event, &stops.late).await,
                 Some(_) = self.senders.join_next() => {}
                 Some(_) = self.calls.join_next() => {}
                 () = time::sleep_until(senders_end), if !self.senders.is_empty() => {
@@ -318,7 +318,7 @@ impl Shell {
             }
         }
         while let Ok(event) = self.ends.try_recv() {
-            self.take_late(&mut state, event, &stops.late);
+            self.take_late(&mut state, event, &stops.late).await;
         }
         drop(self.shows);
         drop(self.records);
@@ -329,7 +329,12 @@ impl Shell {
         self.keepers.shutdown().await;
     }
 
-    fn take_late(&self, state: &mut AgentState, event: Event, late: &mpsc::UnboundedSender<Left>) {
+    async fn take_late(
+        &self,
+        state: &mut AgentState,
+        event: Event,
+        late: &mpsc::UnboundedSender<Left>,
+    ) {
         let ended = match &event {
             Event::ToolDone { run, .. } => state
                 .tools
@@ -347,6 +352,7 @@ impl Shell {
         if let Some((topic, ended)) = ended
             && let Some(left) = state.left_since(&topic, ended, self.toolbox.as_ref())
         {
+            let _ = self.stored().await;
             let _ = late.send(left);
         }
     }

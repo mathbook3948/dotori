@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::task::JoinError;
 use tokio::task::JoinSet;
 use tokio::time;
 
@@ -1059,6 +1060,9 @@ pub(crate) async fn serve(
     ready();
     let mut still_ending = JoinSet::new();
     let stopped = loop {
+        while let Some(ended) = still_ending.try_join_next() {
+            ended_late(ended);
+        }
         tokio::select! {
             () = answers_next(linked.as_ref(), caught.as_deref()) => {}
             stopped = &mut stop => {
@@ -1131,14 +1135,11 @@ pub(crate) async fn serve(
         stored_there(&reached, copied.as_deref()).await;
         linked.keeper.release_all();
     }
-    let mut ended_late = false;
+    let mut any_late = false;
     while let Some(ended) = still_ending.join_next().await {
-        ended_late |= ended.unwrap_or_else(|error| match error.try_into_panic() {
-            Ok(panic) => std::panic::resume_unwind(panic),
-            Err(_) => false,
-        });
+        any_late |= ended_late(ended);
     }
-    if !reached.is_empty() && (ended_late || route.has_words()) {
+    if !reached.is_empty() && (any_late || route.has_words()) {
         let _ = tokio::join!(
             stored_there(&reached, copied.as_deref()),
             time::timeout(RECORD_STORED, route.passed_on())
@@ -1158,6 +1159,13 @@ pub(crate) async fn serve(
         );
     }
     stopped
+}
+
+fn ended_late(ended: Result<bool, JoinError>) -> bool {
+    ended.unwrap_or_else(|error| match error.try_into_panic() {
+        Ok(panic) => std::panic::resume_unwind(panic),
+        Err(_) => false,
+    })
 }
 
 async fn pass_cards_on(linked: &Linked, asking: &Asking, reached: &[(String, String)]) {
