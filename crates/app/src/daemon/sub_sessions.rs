@@ -129,7 +129,7 @@ fn no_model(why: &str, ran: &Ran) -> String {
          job handed to it ends like this until they choose another. Tell the owner now, in plain \
          words and once, that {provider} on {pc} cannot use the chosen model and that they can \
          change it under {} in the settings of that PC. Hand {provider} no job until they say it \
-         is changed. Until then use another provider or do the work yourself.",
+         is changed or ask for {provider} again. Until then use another provider or do the work yourself.",
         words().settings.sub_sessions
     )
 }
