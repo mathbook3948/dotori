@@ -73,6 +73,14 @@ test("a job says its latest step while it runs, and how it ended after", () => {
     running: false,
     stoppable: false,
   });
+  const gone = {
+    ...NOW,
+    ended: { at: 11_000, finished: false, noModel: true },
+  };
+  expect(going(JOB, gone, 99_000)).toMatchObject({
+    said: words.jobNoModel,
+    ink: "danger",
+  });
   const recorded = { ...JOB, ended: { at: 5, finished: true } };
   expect(going(recorded, undefined, 0).took).toBeNull();
   const resumed = { ...NOW, started: 2000, ended: null };

@@ -79,6 +79,9 @@ pub enum SubSessionOutcome {
     Failed(String),
     /// Ended on request before it finished.
     Stopped(String),
+    /// Never got to work, as the agent does not have the model the owner chose for it. It ends
+    /// like this each time until the owner chooses another.
+    NoModel(String),
     /// Ended because the agent's plan had no usage left, as the agent itself told apart from
     /// other failures. `resets` is when it has some again, in milliseconds since the Unix epoch,
     /// when the agent told that too.
@@ -94,6 +97,7 @@ impl SubSessionOutcome {
             Self::Finished(text)
             | Self::Failed(text)
             | Self::Stopped(text)
+            | Self::NoModel(text)
             | Self::Limited { why: text, .. } => text,
         }
     }

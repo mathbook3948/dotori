@@ -389,6 +389,7 @@ pub(crate) struct Chat {
     pub(crate) job_stopping: &'static str,
     pub(crate) job_failed: &'static str,
     /// The coding agent's plan had no usage left, and no time to come is known when it has some.
+    pub(crate) job_no_model: &'static str,
     pub(crate) job_limited: &'static str,
     pub(crate) job_limited_today: fn(&str) -> String,
     pub(crate) job_limited_tomorrow: fn(&str) -> String,
@@ -774,6 +775,7 @@ pub(crate) const KOREAN: Chat = Chat {
     job_stopped: "중지했어요",
     job_stopping: "중지하고 있어요",
     job_failed: "완료하지 못했어요",
+    job_no_model: "고른 모델을 쓸 수 없어요. 설정에서 바꿔 주세요.",
     job_limited: "사용 한도에 걸렸어요",
     job_limited_today: |clock| format!("사용 한도에 걸렸어요. {clock}에 풀려요."),
     job_limited_tomorrow: |clock| format!("사용 한도에 걸렸어요. 내일 {clock}에 풀려요."),
@@ -1167,6 +1169,7 @@ pub(crate) const ENGLISH: Chat = Chat {
     job_stopped: "Stopped",
     job_stopping: "Stopping",
     job_failed: "Couldn't finish",
+    job_no_model: "The chosen model isn't available. Change it in settings.",
     job_limited: "Hit the usage limit",
     job_limited_today: |clock| format!("Hit the usage limit. It resets at {clock}."),
     job_limited_tomorrow: |clock| format!("Hit the usage limit. It resets tomorrow at {clock}."),

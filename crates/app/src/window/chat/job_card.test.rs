@@ -21,6 +21,7 @@ fn a_job_reads_as_waiting_running_or_ended_by_what_was_heard() {
         at: 61_000,
         finished: true,
         stopped: false,
+        no_model: false,
         limit: None,
     };
     assert_eq!(Going::of(None, Some(end)), Going::Ended(None, end));
@@ -63,6 +64,7 @@ fn a_stopped_job_reads_muted_and_only_active_jobs_are_stoppable() {
             at: 2_000,
             finished: false,
             stopped: true,
+            no_model: false,
             limit: None,
         },
     );
@@ -76,6 +78,7 @@ fn a_stopped_job_reads_muted_and_only_active_jobs_are_stoppable() {
             at: 2_000,
             finished: false,
             stopped: false,
+            no_model: false,
             limit: None,
         },
     );
@@ -96,6 +99,7 @@ fn a_usage_limit_says_when_it_resets_until_it_did() {
             at: now,
             finished: false,
             stopped: false,
+            no_model: false,
             limit: Some(dotori_link::window::JobLimit { resets }),
         };
         ended(&end, now, &zone)
@@ -115,4 +119,14 @@ fn a_usage_limit_says_when_it_resets_until_it_did() {
         said(Some(now + 48 * hour)),
         (chat.job_limited_on)(&day, &clock(22, 13))
     );
+}
+
+#[test]
+fn a_missing_model_says_what_to_change() {
+    let end = crate::delegated::end(
+        5,
+        &dotori_core::sub_session::SubSessionOutcome::NoModel(String::from("gone")),
+    );
+    let said = ended(&end, 9, &TimeZone::UTC);
+    assert_eq!(said, words().chat.job_no_model);
 }

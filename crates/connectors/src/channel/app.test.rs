@@ -3092,6 +3092,7 @@ fn job(id: &str, started: i64, count: u32, ended: bool) -> dotori_link::window::
             at: started + 1,
             finished: true,
             stopped: false,
+            no_model: false,
             limit: None,
         }),
         ran: None,

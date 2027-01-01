@@ -23,6 +23,7 @@ use crate::peers;
 use crate::settings::RunnerKind;
 use crate::settings::Settings;
 use crate::tools;
+use crate::words::words;
 
 const STUCK_AFTER: Duration = Duration::from_secs(30 * 60);
 
@@ -111,10 +112,26 @@ impl Providers {
         .run_reached(spec, inbox)
         .await;
         SubSessionReply {
+            outcome: match reply.outcome {
+                SubSessionOutcome::NoModel(why) => SubSessionOutcome::NoModel(no_model(&why, &ran)),
+                outcome => outcome,
+            },
             ran: Some(ran),
             ..reply
         }
     }
+}
+
+fn no_model(why: &str, ran: &Ran) -> String {
+    let (provider, pc) = (&ran.provider, &ran.pc);
+    format!(
+        "{why}. The owner chose this model for the provider {provider} on the PC {pc}, so every \
+         job handed to it ends like this until they choose another. Tell the owner now, in plain \
+         words and once, that {provider} on {pc} cannot use the chosen model and that they can \
+         change it under {} in the settings of that PC. Hand {provider} no job until they say it \
+         is changed. Until then use another provider or do the work yourself.",
+        words().settings.sub_sessions
+    )
 }
 
 impl SubSessionRunner for Providers {
