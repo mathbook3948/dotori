@@ -71,6 +71,7 @@ import {
   FULL_PULL,
   dragRow,
   drawnAs,
+  finger,
   hold,
   holdThenPull,
   middleOf,
@@ -444,6 +445,45 @@ test.each(["touchend", "touchcancel"] as const)(
   },
   30_000,
 );
+
+test("a finger on what was said scrolls the chat up and down, and pulls a line aside to answer it", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?backlog=60", { scheme: "dark", scale: 1 });
+  const line = page.getByTestId("said").nth(-4);
+  await line.waitFor();
+  const on = async () => {
+    const box = await settledBox(line);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const latest = await scrolledTo(page);
+  await finger(page, await on(), { y: 200 });
+  expect(await soon(async () => (await scrolledTo(page)) < latest - 100)).toBe(
+    true,
+  );
+  const up = await scrolledTo(page);
+  await finger(page, await on(), { y: -150 });
+  expect(await soon(async () => (await scrolledTo(page)) > up + 50)).toBe(true);
+  expect(await page.getByTestId("replying").count()).toBe(0);
+  await finger(page, await on(), { x: -FULL_PULL });
+  await page.getByTestId("replying").waitFor();
+});
+
+test("the words of a held line and what opens over them are not picked as text by a finger", async () => {
+  const page = await opened("dark");
+  await say(page, "hello");
+  const picked = async (words: Locator) =>
+    await words.evaluate((drawn) => getComputedStyle(drawn).userSelect);
+  const { x, y } = await middleOf(page, 1);
+  await finger(page, { x, y }, {}, 800);
+  await page.getByTestId("lifted").waitFor();
+  expect(await picked(page.getByTestId("lifted").getByText("hello?"))).toBe(
+    "none",
+  );
+  expect(await picked(page.getByTestId("held-menu"))).toBe("none");
+  expect(await picked(page.getByTestId("composer"))).toBe("text");
+});
 
 test("the menu button and the glass under the assistant's picture start at one height", async () => {
   const page = await opened("light");
@@ -1747,6 +1787,34 @@ test("a channel held and dragged stays where it is let go, and a pull left still
   const row = await settledBox(page.getByTestId("topic-row-trip"));
   await slide(page, { x: row.x + row.width / 2, y: row.y + 10 }, -200);
   await page.getByTestId("places").waitFor({ state: "detached" });
+}, 15_000);
+
+test("a finger scrolls the channels until it holds one, which then moves under it", async () => {
+  if (web === null) {
+    throw new Error("the web build did not start");
+  }
+  const page = await web.open("/?channels=5&places=1", {
+    scheme: "light",
+    scale: 1,
+  });
+  await page.setViewportSize({ width: PHONE.width, height: 420 });
+  const work = page.getByTestId("topic-row-work");
+  await work.waitFor();
+  const scrolled = async () =>
+    await page.getByTestId("places-list").evaluate((list) => list.scrollTop);
+  const on = async () => {
+    const box = await settledBox(work);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  await finger(page, await on(), { y: -70 });
+  expect(await soon(async () => (await scrolled()) > 0)).toBe(true);
+  expect(await rowOrder(page)).toEqual(["work", "trip"]);
+  const before = await scrolled();
+  await finger(page, await on(), { y: 90 }, 500);
+  await Bun.sleep(400);
+  expect(await rowOrder(page)).toEqual(["trip", "work"]);
+  expect(await scrolled()).toBe(before);
 }, 15_000);
 
 test("a routine opened from far down its page is brought into view", async () => {

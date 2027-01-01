@@ -1,16 +1,13 @@
 import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import {
-  GestureDetector,
-  useLongPressGesture,
-  usePanGesture,
-} from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useLongPressGesture, usePanGesture } from "../fingers";
 import type { Glyph } from "../page/glyphs";
 import { Icon } from "../page/Icon";
 import { tick } from "../feel";
@@ -72,6 +69,7 @@ export function Pulled({
 
   const pan = usePanGesture({
     runOnJS: true,
+    touchAction: "pan-y",
     enabled: onPulled !== null,
     activeOffsetX: -START_PULL,
     failOffsetX: START_PULL,

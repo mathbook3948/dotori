@@ -1,12 +1,18 @@
-import { useState, useSyncExternalStore } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from "react";
 import { View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { usePanGesture } from "../fingers";
 import { arranging } from "../arranging";
 import { draggedBy, movedTo } from "../arranging/order";
 import { shiftOf } from "../arranging/store";
@@ -61,6 +67,7 @@ function useRowDrag(
 
   return usePanGesture({
     runOnJS: true,
+    touchAction: "pan-y",
     enabled,
     activateAfterLongPress: HOLD_MS,
     onActivate() {
@@ -169,6 +176,7 @@ export function TopicRows({
   onMore,
 }: Rows & { readonly arranges: boolean }) {
   const now = useSyncExternalStore(arranging.subscribe, arranging.snapshot);
+  const rows = useRef<ComponentRef<typeof View>>(null);
   const dragged = useSharedValue(0);
   const [height, setHeight] = useState(0);
   const shown = now?.items ?? topics;
@@ -176,7 +184,12 @@ export function TopicRows({
   const movable = connected && arranges && shown.length > 1 && height > 0;
 
   return (
-    <View key={order.id} testID="topic-rows">
+    <View
+      key={order.id}
+      ref={rows}
+      testID="topic-rows"
+      onLayout={() => arranging.stills(rows.current)}
+    >
       {shown.map((item) => (
         <TopicRow
           key={item.id}

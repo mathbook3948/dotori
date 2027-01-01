@@ -314,10 +314,27 @@ test("the page takes the look and the theme picked for the PC", async () => {
       .getByTestId("setting-page")
       .last()
       .evaluate((node) => getComputedStyle(node).backgroundColor);
+  const around = async () =>
+    await page.evaluate(() => {
+      const { backgroundColor, colorScheme } = getComputedStyle(document.body);
+      const bars = [
+        ...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]"),
+      ];
+      return {
+        backgroundColor,
+        colorScheme,
+        bars: [...new Set(bars.map((bar) => bar.content))],
+      };
+    });
   const light = await canvas();
   await page.getByTestId("setting-look-dark").click();
   await expect.poll(canvas).not.toBe(light);
   const dark = await canvas();
+  expect(await around()).toEqual({
+    backgroundColor: dark,
+    colorScheme: "dark",
+    bars: [tokens.colors.acorn.dark.canvas],
+  });
   await page.getByTestId("setting-theme-forest").click();
   await page.waitForEvent("load");
   await page.getByTestId("setting-page").last().waitFor();

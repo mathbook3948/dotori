@@ -226,3 +226,12 @@ invalid:
   - 'function Page() { const ask = words.asks.removeSkill; return <Card ask={ask} />; }'
   - 'function Page() { return <Card ask={words.asks.removeSkill} />; }'
   - 'function Page() { return <Confirm ask={shut} onYes={() => say(words.asks.removeSkill.yes)} />; }'
+---
+id: gestures-say-what-the-browser-keeps
+valid:
+  - 'import { usePanGesture } from "../fingers";'
+  - 'import { GestureDetector, useCompetingGestures } from "react-native-gesture-handler";'
+invalid:
+  - 'import { GestureDetector, usePanGesture } from "react-native-gesture-handler";'
+  - 'import { useTapGesture as useTap } from "react-native-gesture-handler";'
+  - '<GestureDetector gesture={pan} touchAction="pan-y"><View /></GestureDetector>'

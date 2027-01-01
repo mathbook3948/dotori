@@ -173,3 +173,32 @@ export async function settledBox(locator: Locator) {
   }
   throw new Error("the element never came to rest");
 }
+
+export async function finger(
+  page: Page,
+  from: { readonly x: number; readonly y: number },
+  by: { readonly x?: number; readonly y?: number },
+  rests = 0,
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (share: number) => [
+    { x: from.x + (by.x ?? 0) * share, y: from.y + (by.y ?? 0) * share },
+  ];
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: at(0),
+  });
+  await page.waitForTimeout(rests);
+  for (let step = 1; step <= STEPS; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: at(step / STEPS),
+    });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+}

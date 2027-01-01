@@ -12,7 +12,22 @@ export type ArrangingStore<T> = Store<Arranging<T> | null> & {
   readonly lift: (items: readonly T[], id: string) => boolean;
   readonly move: (places: number) => boolean;
   readonly land: (landMs: number, kept: boolean) => void;
+  readonly stills: (rows: object | null) => void;
 };
+
+type Moved = { readonly preventDefault: () => void };
+
+type Touched = {
+  readonly addEventListener: (
+    kind: "touchmove",
+    then: (event: Moved) => void,
+    how: { readonly passive: false },
+  ) => void;
+};
+
+function isTouched(rows: object): rows is Touched {
+  return "addEventListener" in rows;
+}
 
 export function shiftOf<T extends { readonly id: string }>(
   arranging: Arranging<T>,
@@ -34,6 +49,12 @@ export function arrangingStore<T extends { readonly id: string }>(
     }
     held.change(null);
   });
+
+  function stayStill(event: Moved) {
+    if (held.snapshot() !== null) {
+      event.preventDefault();
+    }
+  }
 
   return {
     subscribe: held.subscribe,
@@ -73,6 +94,11 @@ export function arrangingStore<T extends { readonly id: string }>(
         }
         held.change(null);
       }, landMs);
+    },
+    stills(rows) {
+      if (rows !== null && isTouched(rows)) {
+        rows.addEventListener("touchmove", stayStill, { passive: false });
+      }
     },
   };
 }

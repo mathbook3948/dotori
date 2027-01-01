@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useRouter, type Href } from "expo-router";
 import { FlatList, Keyboard, Pressable, Text, View } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { usePanGesture } from "../fingers";
 import type { Glyph } from "../page/glyphs";
 import { Icon } from "../page/Icon";
 import { tick } from "../feel";
@@ -214,6 +215,7 @@ export function Places({
 
   const pan = usePanGesture({
     runOnJS: true,
+    touchAction: "pan-y",
     enabled: open,
     activeOffsetX: -START_SLIDE,
     failOffsetX: START_SLIDE,

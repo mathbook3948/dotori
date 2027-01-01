@@ -3,6 +3,7 @@ import { chmod, cp, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { tokens } from "../src/theme.gen";
 import { FACES, FONTS } from "./faces";
+import { GROUND } from "./ground";
 
 const TARGET = "wasm32-unknown-unknown";
 const STAMP = "made-from.txt";
@@ -20,7 +21,7 @@ app.src = document.querySelector("meta[name=dotori-app]").content;
 document.body.append(app);
 `;
 
-const { light, dark } = tokens.colors.acorn;
+const { light } = tokens.colors.acorn;
 
 const TOUCH_ICON = 180;
 const INSTALLED_ICONS = [192, 512];
@@ -53,8 +54,7 @@ const LOOKS = [
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-title" content="dotori">',
-  `<meta name="theme-color" media="(prefers-color-scheme: light)" content="${light.canvas}">`,
-  `<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${dark.canvas}">`,
+  GROUND,
 ].join("");
 
 const APP = /<script src="([^"]+)" defer><\/script>/;

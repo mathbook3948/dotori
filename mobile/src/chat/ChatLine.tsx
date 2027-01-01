@@ -5,11 +5,9 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Text, View } from "react-native";
-import {
-  GestureDetector,
-  useLongPressGesture,
-} from "react-native-gesture-handler";
+import { Text, View, type GestureResponderEvent } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import { useLongPressGesture } from "../fingers";
 import type { From, Line, Quote, Room, TopicInfo } from "../link/link";
 import { headOf, headSaid, type Head } from "./origin";
 import { OriginHead, TopicHead } from "./OriginHead";
@@ -37,6 +35,12 @@ import { chat } from ".";
 function unquoted() {}
 
 function unheld() {}
+
+function keepHeld(event: GestureResponderEvent) {
+  if (chat.snapshot().held !== null) {
+    event.preventDefault();
+  }
+}
 
 function lineSummary(
   line: Line,
@@ -108,6 +112,7 @@ function LineContent({
 
   return (
     <View
+      onTouchEnd={keepHeld}
       style={[
         line.speaker === "owner" ? styles.ownerSide : styles.assistantSide,
         whole ? styles.assistantWhole : null,
@@ -221,6 +226,7 @@ export function ChatLine({
 
   const press = useLongPressGesture({
     runOnJS: true,
+    touchAction: "pan-y",
     enabled: !pointed && acts.length > 0,
     minDuration: HOLD_MS,
     maxDistance: STAY_STILL,

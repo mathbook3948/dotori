@@ -3,7 +3,6 @@ import { Modal, View, useWindowDimensions } from "react-native";
 import {
   GestureDetector,
   GestureHandlerRootView,
-  usePanGesture,
 } from "react-native-gesture-handler";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
@@ -13,6 +12,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { usePanGesture } from "../fingers";
 import { STAY_STILL } from "../chat/pull";
 import { START_SLIDE, landsOpen, slidTo } from "../chat/slide";
 import { tick } from "../feel";
@@ -152,6 +152,7 @@ export function SheetHead({
   const wide = useWide();
   const pan = usePanGesture({
     runOnJS: true,
+    touchAction: "none",
     enabled: !wide,
     activeOffsetY: START_SLIDE,
     failOffsetY: -START_SLIDE,
