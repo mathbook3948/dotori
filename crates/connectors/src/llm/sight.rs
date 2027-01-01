@@ -12,15 +12,43 @@ use dotori_core::lock::locked;
 
 use crate::llm::files::Files;
 use crate::llm::files::Place;
+use crate::llm::http::overloaded;
 
 const PICTURE_WORDS: [&str; 4] = ["image", "picture", "vision", "multimodal"];
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Sight {
+    names: Vec<String>,
     refused: Mutex<HashSet<Place>>,
 }
 
 impl Sight {
+    /// Of the model named `model`, whose name says nothing about why a request failed.
+    pub(crate) fn of(model: &str) -> Self {
+        let whole = model.to_lowercase();
+        let bare = whole.rsplit('/').next().unwrap_or_default();
+        let bare = bare.split(':').next().unwrap_or_default().to_owned();
+        Self {
+            names: [whole, bare]
+                .into_iter()
+                .filter(|name| !name.is_empty())
+                .collect(),
+            refused: Mutex::default(),
+        }
+    }
+
+    fn over_a_picture(&self, error: &ModelError) -> bool {
+        let detail = self
+            .names
+            .iter()
+            .fold(error.detail.to_lowercase(), |detail, name| {
+                detail.replace(name.as_str(), "")
+            });
+        !matches!(error.failure, Failure::Key | Failure::Unreachable)
+            && !overloaded(error)
+            && PICTURE_WORDS.iter().any(|word| detail.contains(word))
+    }
+
     /// `files` for one request, without the pictures turned down before.
     pub(crate) fn showing(&self, files: &Files) -> Showing<'_> {
         Showing {
@@ -50,7 +78,7 @@ impl Showing<'_> {
             }
             Err(error) => {
                 let shown = self.files.shown();
-                if shown.is_empty() || !over_a_picture(error) {
+                if shown.is_empty() || !self.sight.over_a_picture(error) {
                     return false;
                 }
                 eprintln!("dotori: the model took no picture: {}", error.detail);
@@ -60,12 +88,6 @@ impl Showing<'_> {
             }
         }
     }
-}
-
-fn over_a_picture(error: &ModelError) -> bool {
-    let detail = error.detail.to_lowercase();
-    !matches!(error.failure, Failure::Key | Failure::Unreachable)
-        && PICTURE_WORDS.iter().any(|word| detail.contains(word))
 }
 
 #[cfg(test)]

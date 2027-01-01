@@ -55,9 +55,12 @@ fn a_picture_the_model_does_not_take_is_left_out_from_then_on() {
             Failure::Missing,
             "No endpoints found that support image input",
         ),
-        (Failure::Busy, "this server has no multimodal projector"),
+        (
+            Failure::Busy,
+            "the server answered 500 Internal Server Error: no multimodal projector after 3 attempts",
+        ),
     ] {
-        let sight = Sight::default();
+        let sight = Sight::of("example/vision-9b:free");
         let why = turned_down(failure, detail);
 
         assert_eq!(asked(&sight, &["/a.png"], &why), (vec![1, 0], true));
@@ -72,10 +75,23 @@ fn a_picture_the_model_does_not_take_is_left_out_from_then_on() {
 
 #[test]
 fn another_failure_hides_no_picture() {
-    let sight = Sight::default();
+    let sight = Sight::of("example/vision-9b:free");
     for (failure, detail) in [
         (Failure::Other, "the prompt is too long"),
         (Failure::Key, "no key for the image model"),
+        (Failure::Other, "example/vision-9b:free takes no such tool"),
+        (
+            Failure::Busy,
+            "the server answered 500 Internal Server Error: Vision-9B crashed",
+        ),
+        (
+            Failure::Busy,
+            "the server answered 503 Service Unavailable: vision models are overloaded",
+        ),
+        (
+            Failure::Busy,
+            "the server answered 429 Too Many Requests: too many images per minute",
+        ),
     ] {
         let why = turned_down(failure, detail);
         assert_eq!(asked(&sight, &["/a.png"], &why), (vec![1], false));

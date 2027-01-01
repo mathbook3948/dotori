@@ -426,7 +426,7 @@ async fn a_pc_the_main_session_left_still_hears_how_its_call_ended() {
     let ran = Answer::Ran {
         text: String::from("exit code: 0"),
         next: None,
-        files: Vec::new(),
+        files: Some(Vec::new()),
     };
     locked(&home.tools.jobs).put((left.linked.own.clone(), 7), Job::Done(answer_of(7, &ran)));
     let (answer, answered) = oneshot::channel();
@@ -720,20 +720,32 @@ async fn a_page_only_one_pc_has_is_captured_once_the_call_names_it() {
             json!({ "url": "http://localhost:3000/", "pc": "capture-office" }),
         )
     };
-    let by_an_old_dotori = main.run(capture()).await.expect("captured there");
     let taken = there.shows_a_picture(&office);
     let captured = main.run(capture()).await.expect("captured there");
 
-    assert!(
-        by_an_old_dotori
-            .next
-            .expect("how to go on")
-            .contains("You have not seen this picture")
-    );
     let on = Some(String::from("capture-office"));
     assert_eq!(captured.attachments, [Attachment { pc: on, ..taken }]);
-    assert_eq!(there.inputs().len(), 2);
+    assert_eq!(captured.next, None);
+    assert_eq!(there.inputs().len(), 1);
     assert!(here.inputs().is_empty());
+}
+
+#[tokio::test]
+async fn a_capture_by_a_dotori_too_old_to_show_it_is_told_of_as_not_seen() {
+    let (office, home) = office_and_home("unseen", false).await;
+    let captured = |ran: Value| {
+        let answer = serde_json::from_value(json!({ "ran": ran })).expect("an answer");
+        let key = &office.linked.own;
+        let output = home.tools.captured(key, Ok(answer)).expect("captured");
+        output.next.unwrap_or_default()
+    };
+
+    for next in [Value::Null, json!("Go on.")] {
+        let old = captured(json!({ "text": "/work/page.png", "next": next }));
+        assert!(old.contains("You have not seen this picture"), "{old}");
+    }
+    let newer = json!({ "text": "/work/page.png", "next": "It broke.", "files": [] });
+    assert_eq!(captured(newer), "It broke.");
 }
 
 #[tokio::test]

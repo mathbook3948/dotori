@@ -169,7 +169,8 @@ impl PcTools {
         Ok(found)
     }
 
-    /// Lets the linked PCs fetch the file at `path` on this PC from now on.
+    /// Lets the linked PCs fetch the file at `path` on this PC from now on. Nothing is checked
+    /// here, so `path` is never one a model named: a tool made the file, or the caller checked it.
     pub(super) fn give(&self, path: &str) {
         if let Some(relay) = self.relay() {
             relay.lend(path);

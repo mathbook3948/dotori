@@ -99,10 +99,10 @@ impl OpenAi {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
             capacity: Capacity::new(config.context_window),
+            sight: Sight::of(&config.model),
             config,
             client,
             retry: http::RETRY,
-            sight: Sight::default(),
         })
     }
 

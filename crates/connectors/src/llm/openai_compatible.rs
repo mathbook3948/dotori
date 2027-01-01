@@ -124,10 +124,10 @@ impl OpenAiCompatible {
         let client = http::client().map_err(|detail| ConnectorError { detail })?;
         Ok(Self {
             capacity: Capacity::new(config.context_window),
+            sight: Sight::of(&config.model),
             config,
             client,
             retry: http::RETRY,
-            sight: Sight::default(),
             parallel: AtomicBool::new(true),
             cache_control: AtomicBool::new(true),
             reasoning: AtomicBool::new(true),

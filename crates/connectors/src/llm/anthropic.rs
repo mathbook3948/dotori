@@ -109,10 +109,10 @@ impl Anthropic {
                     .context_window
                     .or_else(|| default_context_window(&config.model)),
             ),
+            sight: Sight::of(&config.model),
             config,
             client,
             retry: http::RETRY,
-            sight: Sight::default(),
         })
     }
 

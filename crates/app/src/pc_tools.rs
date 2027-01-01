@@ -155,8 +155,8 @@ enum Answer {
     Ran {
         text: String,
         next: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        files: Vec<AttachmentForm>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<AttachmentForm>>,
     },
     Failed {
         text: String,
@@ -550,12 +550,10 @@ impl PcTools {
             Some(key) => {
                 let picture = call.name == SCREENSHOT;
                 let asked = self.ask(key, What::Run, &call, Asker::Main, None).await;
-                self.ran(key, asked).map(|mut output| {
-                    if picture && output.attachments.is_empty() && output.next.is_none() {
-                        output.add_next(KEPT_THERE);
-                    }
-                    output
-                })
+                match picture {
+                    true => self.captured(key, asked),
+                    false => self.ran(key, asked),
+                }
             }
         };
         let Some(linked) = self
@@ -854,7 +852,7 @@ impl PcTools {
                 Answer::Ran {
                     text: output.text,
                     next: output.next,
-                    files: output.attachments.iter().map(AttachmentForm::of).collect(),
+                    files: Some(output.attachments.iter().map(AttachmentForm::of).collect()),
                 }
             }
             Err(error) => Answer::Failed {
@@ -864,11 +862,24 @@ impl PcTools {
         }
     }
 
+    fn captured(
+        &self,
+        key: &str,
+        answered: Result<Answer, String>,
+    ) -> Result<ToolOutput, ToolError> {
+        let too_old = matches!(answered, Ok(Answer::Ran { files: None, .. }));
+        let mut output = self.ran(key, answered)?;
+        if too_old {
+            output.add_next(KEPT_THERE);
+        }
+        Ok(output)
+    }
+
     fn ran(&self, key: &str, answered: Result<Answer, String>) -> Result<ToolOutput, ToolError> {
         match answered.map_err(ToolError::new)? {
             Answer::Ran { text, next, files } => {
                 let pc = self.linked.get().map(|linked| linked.hub.name_of(key));
-                let attachments = files.into_iter().map(|file| Attachment {
+                let attachments = files.into_iter().flatten().map(|file| Attachment {
                     pc: pc.clone(),
                     ..file.into_attachment()
                 });
