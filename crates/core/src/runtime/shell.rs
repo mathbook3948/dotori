@@ -64,7 +64,7 @@ pub(crate) struct Shell {
     outboxes: HashMap<ChannelId, mpsc::UnboundedSender<Delivery>>,
     model: Arc<dyn Model>,
     toolbox: Arc<dyn Toolbox>,
-    ends: Arc<dyn Ends>,
+    left_running: Arc<dyn Ends>,
     sub_sessions: Arc<dyn SubSessionRunner>,
     acks: Acks,
     tool_timeout: Duration,
@@ -156,7 +156,7 @@ impl Shell {
             outboxes,
             model: ports.model,
             toolbox: ports.toolbox,
-            ends: ports.ends,
+            left_running: ports.ends,
             sub_sessions: ports.sub_sessions,
             acks,
             tool_timeout,
@@ -491,10 +491,10 @@ impl Shell {
                 call,
                 running,
             } => {
-                let ends = Arc::clone(&self.ends);
+                let left_running = Arc::clone(&self.left_running);
                 let tx = self.tx.clone();
                 self.tasks.spawn(async move {
-                    let result = caught(|| ends.end_of(running))
+                    let result = caught(|| left_running.end_of(running))
                         .await
                         .unwrap_or_else(|detail| Err(ToolError::new(detail)));
                     let _ = tx

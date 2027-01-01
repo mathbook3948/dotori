@@ -149,7 +149,8 @@ pub(crate) fn still_unknown(conversation: &[Entry], call: &ToolCallId) -> bool {
     last_result(conversation, call).is_some_and(|result| !is_last(result))
 }
 
-fn last_result<'a>(
+/// The latest result of `call` in `conversation`.
+pub(crate) fn last_result<'a>(
     conversation: &'a [Entry],
     call: &ToolCallId,
 ) -> Option<&'a Result<ToolOutput, ToolError>> {

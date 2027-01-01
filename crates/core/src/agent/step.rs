@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use crate::agent::cut::HELD_AT_STOP;
 use crate::agent::cut::STOPS_DOTORI;
+use crate::agent::cut::last_result;
 use crate::agent::cut::left_running;
 use crate::agent::cut::still_unknown;
 use crate::agent::cut::stops_dotori;
@@ -664,10 +665,10 @@ fn on_returned_late(
     result: Result<ToolOutput, ToolError>,
     record: bool,
 ) -> Option<Vec<Effect>> {
-    if !state
-        .topic(topic)
-        .is_some_and(|ts| still_unknown(&ts.conversation, &call))
-    {
+    if !state.topic(topic).is_some_and(|ts| {
+        still_unknown(&ts.conversation, &call)
+            && last_result(&ts.conversation, &call) != Some(&result)
+    }) {
         return None;
     }
     let ts = state.topic_mut(topic);

@@ -1668,6 +1668,28 @@ fn what_a_call_left_running_ends_the_turn_and_calls_the_model_once_it_is_over() 
 }
 
 #[test]
+fn hearing_twice_that_a_call_left_something_running_calls_the_model_once() {
+    let mut h = Harness::new();
+    h.owner_says("build it");
+    h.model_answers(vec![use_tool("t1")]);
+    h.leaves_running("c1");
+    h.model_answers(Vec::new());
+
+    h.feed(Event::ReturnedLate {
+        topic: None,
+        call: ToolCallId::new("t1"),
+        result: Ok(left_running("c1")),
+        record: false,
+        ack: Some(7),
+    });
+
+    assert!(h.model_calls().is_empty());
+    assert!(awaited(&h).is_empty());
+    h.feed(ends("t1"));
+    assert_eq!(tool_results(h.the_model_call()), vec!["t1", "t1"]);
+}
+
+#[test]
 fn whoever_runs_the_main_session_next_waits_for_what_a_call_left_running() {
     let mut h = Harness::new();
     h.owner_says("build it");
