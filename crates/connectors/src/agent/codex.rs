@@ -562,32 +562,39 @@ async fn dynamic_tools(server: &Server) -> Value {
 
 fn tool_answer(reply: Option<Value>) -> Value {
     let reply = reply.unwrap_or_default();
-    let (failed, text) = match reply.get("result") {
+    let (failed, text, pictures) = match reply.get("result") {
         Some(result) => {
-            let text = result
+            let content = result
                 .get("content")
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
-                .unwrap_or_default()
+                .unwrap_or_default();
+            let text = content
                 .iter()
                 .filter_map(|part| part.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("\n");
             let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
-            (failed, text)
+            (failed, text, content.iter().filter_map(picture).collect())
         }
         None => {
             let why = reply
                 .pointer("/error/message")
                 .and_then(Value::as_str)
                 .unwrap_or("The call did not finish.");
-            (true, why.to_owned())
+            (true, why.to_owned(), Vec::new())
         }
     };
-    json!({
-        "success": !failed,
-        "contentItems": [{ "type": "inputText", "text": text }],
-    })
+    let mut items = vec![json!({ "type": "inputText", "text": text })];
+    items.extend(pictures);
+    json!({ "success": !failed, "contentItems": items })
+}
+
+fn picture(part: &Value) -> Option<Value> {
+    let field = |key: &str| part.get(key).and_then(Value::as_str);
+    (field("type")? == "image").then_some(())?;
+    let url = format!("data:{};base64,{}", field("mimeType")?, field("data")?);
+    Some(json!({ "type": "inputImage", "imageUrl": url }))
 }
 
 fn quoted(word: &str) -> String {

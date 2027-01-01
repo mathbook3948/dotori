@@ -11,7 +11,11 @@ use dotori_core::message::ImageFormat;
 use dotori_core::message::Missed;
 use dotori_core::sub_session::ResultFile;
 use dotori_core::sub_session::ResultFiles;
+use dotori_core::tool::Told;
+use dotori_core::tool::ToolOutput;
 use dotori_document::received;
+use dotori_mcp::Given;
+use dotori_mcp::picture;
 use dotori_reach::Reach;
 use serde::Deserialize;
 use serde::Serialize;
@@ -150,6 +154,32 @@ fn described(path: &Path, mut file: File) -> io::Result<Attachment> {
         image: ImageFormat::sniff(&head),
         pc: None,
     })
+}
+
+/// What a tool gave, with its pictures as files the model is shown. One that cannot be read is told
+/// of as not seen.
+pub async fn output(given: Given) -> ToolOutput {
+    let Given { text, pictures } = given;
+    let mut output = ToolOutput::from(Told::read(&text));
+    if pictures.is_empty() {
+        return output;
+    }
+    let looked = tokio::task::spawn_blocking(move || {
+        pictures
+            .into_iter()
+            .map(|path| match describe(&path) {
+                Ok(file) if file.image.is_some() => Ok(file),
+                _ => Err(picture::unseen(&path)),
+            })
+            .collect::<Vec<_>>()
+    });
+    for picture in looked.await.unwrap_or_default() {
+        match picture {
+            Ok(file) => output.attachments.push(file),
+            Err(unseen) => output.add_next(&unseen),
+        }
+    }
+    output
 }
 
 /// When the file was last changed, in milliseconds since the Unix epoch, or 0 where the system

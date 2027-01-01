@@ -24,6 +24,7 @@ mod installed;
 pub mod intranet;
 pub mod memory;
 pub mod oauth;
+pub mod picture;
 mod playwright;
 pub mod relay;
 pub mod routine;
@@ -46,6 +47,8 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 
+pub use picture::Given;
+
 /// What a tool says right before the path of a file it saved on the PC it ran on.
 pub const SAVED: &str = "saved at";
 
@@ -54,8 +57,8 @@ pub fn on_this_machine(address: &str) -> bool {
     reqwest::Url::parse(address.trim()).is_ok_and(|url| dotori_http::on_this_machine(&url))
 }
 
-/// A future a tool returns.
-pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
+/// A future a tool returns. A failed call gives only text.
+pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Given, String>> + Send + 'a>>;
 
 /// One tool the server offers. An `Err` is shown to the model as a failed call, not as a
 /// protocol error.
@@ -96,13 +99,16 @@ pub trait Tool: Send + Sync + 'static {
 
 /// Calls `tool` from `tab`'s run, with every `<next>` tag that is not dotori's own written as text,
 /// so what the call gives reads with [`dotori_core::tool::Told::read`].
-pub async fn call_marked(tool: &dyn Tool, tab: Tab, arguments: Value) -> Result<String, String> {
+pub async fn call_marked(tool: &dyn Tool, tab: Tab, arguments: Value) -> Result<Given, String> {
     let given = tool.call_in(tab, arguments).await;
     if tool.marks_next() {
         return given;
     }
     given
-        .map(|text| quoted(&text))
+        .map(|given| Given {
+            text: quoted(&given.text),
+            ..given
+        })
         .map_err(|text| quoted(&text))
 }
 
@@ -126,3 +132,7 @@ impl Tab {
         fits.then(|| Self::Run(name.to_owned()))
     }
 }
+
+#[cfg(test)]
+#[path = "worded.test.rs"]
+mod worded;

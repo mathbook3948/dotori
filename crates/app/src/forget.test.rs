@@ -172,7 +172,7 @@ async fn forgetting_removes_the_record_and_its_place_in_search() {
         .await
         .expect("forgot");
 
-    assert!(said.starts_with("Erased 1 record"), "{said}");
+    assert!(said.text.starts_with("Erased 1 record"), "{said:?}");
     let left = store.load().await.expect("loaded");
     assert_eq!(left.len(), 1);
     let after = search
@@ -243,7 +243,7 @@ async fn only_the_carriers_the_owner_saw_go_with_the_record() {
 
     let said = forget.call(shown).await.expect("forgot");
 
-    assert!(said.starts_with("Erased 2 record"), "{said}");
+    assert!(said.text.starts_with("Erased 2 record"), "{said:?}");
     let left = store.load().await.expect("loaded");
     assert_eq!(left.len(), 2, "the other message and the later result stay");
 }
@@ -308,7 +308,7 @@ async fn a_fact_is_shown_on_the_card_and_erased_alone_with_the_owners_ok() {
 
     let said = forget.call(shown).await.expect("erased");
 
-    assert!(said.starts_with("Erased 1 fact"), "{said}");
+    assert!(said.text.starts_with("Erased 1 fact"), "{said:?}");
     let left = memory
         .search_facts(String::from("회의"), 10)
         .await
@@ -443,7 +443,7 @@ async fn a_fact_named_twice_is_shown_and_erased_once_and_the_models_own_lines_ar
         .call(json!({ "facts": [facts[0], facts[0]] }))
         .await
         .expect("erased");
-    assert!(said.starts_with("Erased 1 fact"), "{said}");
+    assert!(said.text.starts_with("Erased 1 fact"), "{said:?}");
 }
 
 #[tokio::test]

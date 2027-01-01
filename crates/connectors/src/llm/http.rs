@@ -131,6 +131,7 @@ fn system_gave_up(error: &(dyn Error + 'static)) -> bool {
         .any(|error| error.kind() == io::ErrorKind::TimedOut)
 }
 
+const ANSWERED: &str = " answered ";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Sends `request` once to see whether the provider answers and takes the key. Only a refused key
@@ -183,6 +184,16 @@ fn passing(status: StatusCode) -> bool {
     matches!(status.as_u16(), 408 | 409 | 429 | 500..=599)
 }
 
+/// Whether `error` says that the provider was too busy for any request, not that something in this
+/// one broke it.
+pub(crate) fn overloaded(error: &ModelError) -> bool {
+    let status = error
+        .detail
+        .split_once(ANSWERED)
+        .and_then(|(_, rest)| rest.get(..3));
+    error.failure == Failure::Busy && !matches!(status, Some("500" | "501"))
+}
+
 fn status_detail(provider: &str, status: StatusCode, body: &str) -> String {
     match serde_json::from_str::<ErrorBody>(body) {
         Ok(ErrorBody { error }) => {
@@ -192,13 +203,13 @@ fn status_detail(provider: &str, status: StatusCode, body: &str) -> String {
                 .flatten()
                 .filter(|part| !part.is_empty())
                 .collect();
-            format!("{provider} answered {status}: {}", said.join(" "))
+            format!("{provider}{ANSWERED}{status}: {}", said.join(" "))
                 .trim_end()
                 .to_owned()
         }
         Err(_) => {
             let body: String = body.trim().chars().take(BODY_SHOWN).collect();
-            format!("{provider} answered {status}: {body}")
+            format!("{provider}{ANSWERED}{status}: {body}")
         }
     }
 }

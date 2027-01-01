@@ -17,6 +17,9 @@ use dotori_core::tool::ToolOutput;
 use image::GenericImageView;
 use image::RgbaImage;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
@@ -310,6 +313,7 @@ fn the_album_keeps_no_more_bytes_than_a_request_carries_and_drops_the_least_used
     let mega = |n: u64| {
         let key = (format!("/shot-{n}.png"), n, n);
         let picture = Arc::new(Picture {
+            path: PathBuf::from("/made.png"),
             media_type: "image/png",
             data: "A".repeat(4 * 1024 * 1024),
         });

@@ -28,7 +28,7 @@ impl Tool for Echo {
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
         Box::pin(async move {
             match arguments.get("text").and_then(Value::as_str) {
-                Some(text) => Ok(text.to_owned()),
+                Some(text) => Ok(Given::from(text)),
                 None => Err(String::from("no text")),
             }
         })
@@ -36,10 +36,14 @@ impl Tool for Echo {
 }
 
 async fn start() -> String {
+    serve(Echo).await
+}
+
+async fn serve(tool: impl Tool) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let address = listener.local_addr().expect("address");
     tokio::spawn(
-        Server::new(Secret::new(String::from("secret")), vec![Arc::new(Echo)]).serve(listener),
+        Server::new(Secret::new(String::from("secret")), vec![Arc::new(tool)]).serve(listener),
     );
     format!("http://{address}{PATH}")
 }
@@ -73,6 +77,54 @@ async fn the_servers_tools_become_specs_and_run() {
         "no text"
     );
     assert!(tools.run(call("not json")).await.is_err());
+}
+
+struct Shows(Vec<PathBuf>);
+
+impl Tool for Shows {
+    fn name(&self) -> ToolName {
+        ToolName::own("run_echo")
+    }
+
+    fn description(&self) -> &str {
+        "Shows pictures."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({ "type": "object" })
+    }
+
+    fn call(&self, _arguments: Value) -> ToolFuture<'_> {
+        Box::pin(async move {
+            Ok(Given {
+                text: String::from("Taken."),
+                pictures: self.0.clone(),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_tools_picture_reaches_the_model_and_a_lost_one_is_told_of_as_not_seen() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("made.png");
+    image::DynamicImage::new_rgb8(2, 2)
+        .save(&path)
+        .expect("a picture");
+    let gone = folder.path().join("gone.png");
+    let url = serve(Shows(vec![path.clone(), gone.clone()])).await;
+    let tools = McpTools::connect(url, Secret::new(String::from("secret")))
+        .await
+        .expect("connected");
+
+    let ran = tools.run(call("{}")).await.expect("ran");
+
+    assert_eq!(ran.text.trim_end(), "Taken.");
+    assert_eq!(
+        ran.attachments,
+        [attachment::describe(&path).expect("there")]
+    );
+    assert_eq!(ran.next, Some(dotori_mcp::picture::unseen(&gone)));
 }
 
 #[tokio::test]

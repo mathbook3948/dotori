@@ -11,6 +11,7 @@ mod link;
 mod messages;
 mod states;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicU64;
@@ -196,6 +197,7 @@ pub struct RelaySet {
     states: States,
     wanted: Vec<RelayConfig>,
     generation: u64,
+    work: Option<PathBuf>,
 }
 
 /// Servers to connect again, planned by [`RelaySet::plan_retry`]. It holds no part of the set, so
@@ -247,8 +249,8 @@ struct Tried {
 }
 
 impl Try {
-    fn new(config: RelayConfig, states: &States) -> Self {
-        let connecting = Remote::connect(config.clone(), states.clone());
+    fn new(config: RelayConfig, states: &States, work: Option<PathBuf>) -> Self {
+        let connecting = Remote::connect(config.clone(), states.clone(), work);
         Self {
             config,
             connecting: std::sync::Mutex::new(Box::pin(connecting)),
@@ -295,6 +297,15 @@ impl std::fmt::Debug for RelaySet {
 }
 
 impl RelaySet {
+    /// A set whose servers' pictures the model sees: each is kept in the attachments folder of
+    /// `work`. In the default set they are only named.
+    pub fn keeping_pictures(work: PathBuf) -> Self {
+        Self {
+            work: Some(work),
+            ..Self::default()
+        }
+    }
+
     /// Lets go of the servers that must stop before a replacement starts: those no longer in
     /// `configs`, and a command server whose setup changed, which would clash with its own
     /// replacement. A changed HTTP server stays until its replacement answers. Returns whether
@@ -350,7 +361,7 @@ impl RelaySet {
                 config,
                 ..self.starting.swap_remove(at)
             },
-            None => Try::new(config, &self.states),
+            None => Try::new(config, &self.states, self.work.clone()),
         }
     }
 
@@ -591,10 +602,15 @@ struct Remote {
     skipped: Vec<String>,
     pending: asking::Pending,
     icon: std::sync::Mutex<Option<String>>,
+    work: Option<PathBuf>,
 }
 
 impl Remote {
-    async fn connect(config: RelayConfig, states: States) -> Result<Self, Unconnected> {
+    async fn connect(
+        config: RelayConfig,
+        states: States,
+        work: Option<PathBuf>,
+    ) -> Result<Self, Unconnected> {
         if ToolName::relayed(&config.name, "x").is_none() {
             return Err(Unconnected::from(String::from(
                 "a server's name uses only letters, digits, _ and -",
@@ -609,6 +625,7 @@ impl Remote {
             skipped: Vec::new(),
             pending: asking::Pending::default(),
             icon: std::sync::Mutex::new(None),
+            work,
         };
         let (wants_login, listed) = tokio::join!(remote.wants_unused_login(), remote.listed());
         if wants_login {

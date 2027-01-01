@@ -25,7 +25,7 @@ impl Tool for Named {
     }
 
     fn call(&self, _: Value) -> ToolFuture<'_> {
-        Box::pin(async { Ok(String::from("done")) })
+        Box::pin(async { Ok("done".into()) })
     }
 }
 
@@ -194,7 +194,7 @@ impl Connectors for Elsewhere {
     }
 
     fn call(&self, called: Called) -> ToolFuture<'static> {
-        Box::pin(async move { Ok(format!("{} there", called.name)) })
+        Box::pin(async move { Ok(format!("{} there", called.name).into()) })
     }
 }
 
@@ -203,8 +203,8 @@ async fn a_run_has_the_connectors_of_the_other_pcs_beside_the_tools_here() {
     let (door, doorway) = dotori_link::door::open(Name::DaemonChannel).expect("opened");
     tokio::spawn(serve_daemon(
         doorway.admit().expect("admitting"),
-        Arc::new(|_| Box::pin(async { Ok(String::new()) })),
-        Arc::new(|_| Box::pin(async { Ok(String::new()) })),
+        Arc::new(|_| Box::pin(async { Ok(dotori_mcp::Given::default()) })),
+        Arc::new(|_| Box::pin(async { Ok(dotori_mcp::Given::default()) })),
         Arc::new(Elsewhere),
     ));
     let (shared, tools) = shared(true, &["read_page"]).await;
@@ -231,9 +231,9 @@ async fn a_run_has_the_connectors_of_the_other_pcs_beside_the_tools_here() {
     let address = shared.address().await.expect("running");
     assert_eq!(address.tools, ["read_page", "notes__add"]);
     let listed = tools.read().await;
-    assert_eq!(listed[0].call(json!({})).await.as_deref(), Ok("done"));
+    assert_eq!(listed[0].call(json!({})).await, Ok("done".into()));
     assert_eq!(
-        listed[1].call(json!({})).await.as_deref(),
-        Ok("notes__add there")
+        listed[1].call(json!({})).await,
+        Ok("notes__add there".into())
     );
 }

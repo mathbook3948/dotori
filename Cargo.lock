@@ -2045,6 +2045,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "image",
  "md-5",
  "native-tls",
  "psl",

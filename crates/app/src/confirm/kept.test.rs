@@ -7,6 +7,8 @@ use std::sync::atomic::Ordering;
 use dotori_connectors::channel::app::AppChannel;
 use dotori_connectors::channel::app::Published;
 use dotori_connectors::tool::basic::RUN_SHELL;
+use dotori_core::message::Attachment;
+use dotori_core::message::ImageFormat;
 use dotori_core::record::RecordError;
 use dotori_core::tool::ToolCallId;
 use dotori_core::tool::ToolError;
@@ -555,6 +557,13 @@ async fn a_call_that_ends_after_the_main_session_moved_is_told_there() {
         call: Some(ToolCallId::new("toolu_1")),
         tool: String::from(SEND),
         text: String::from("sent at last"),
+        files: vec![Attachment {
+            path: String::from("/work/letter.png"),
+            size: 1,
+            modified_ms: 1,
+            image: Some(ImageFormat::Png),
+            pc: None,
+        }],
         topic: None,
     };
     here.asking.tell(&here.outcomes, outcome).await;
@@ -563,7 +572,11 @@ async fn a_call_that_ends_after_the_main_session_moved_is_told_there() {
         there.asking.arrived(step);
     }
 
-    assert_eq!(there.hears().await.text, "sent at last");
+    let told = there.hears().await.text;
+    assert!(
+        told.starts_with("sent at last\nYou have not seen the picture /work/letter.png"),
+        "{told}"
+    );
 }
 
 #[tokio::test]

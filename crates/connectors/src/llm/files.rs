@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use dotori_core::carried::MOST_PICTURES;
 use dotori_core::carried::Room;
 use dotori_core::carried::carried;
@@ -20,24 +19,18 @@ use dotori_core::llm::SummaryRequest;
 use dotori_core::lock::locked;
 use dotori_core::message::Attachment;
 use dotori_core::message::ImageFormat;
-use image::DynamicImage;
-use image::ImageReader;
-use image::Limits;
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
+use dotori_mcp::picture;
+pub(crate) use dotori_mcp::picture::Picture;
+use dotori_mcp::picture::encode;
 
 use crate::attachment;
 
-const LONGEST_SIDE: u32 = 1568;
-const MOST_BYTES: usize = 3_750_000;
-const MOST_ON_DISK: u64 = 50 * 1024 * 1024;
-const DECODE_MEMORY: u64 = 512 * 1024 * 1024;
-const JPEG_QUALITY: u8 = 85;
 const MOST_HEAVY: usize = 256;
 const TOUCHED_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 const _: () = assert!(
-    dotori_desktop::LONG_EDGE <= LONGEST_SIDE && dotori_desktop::MOST_BYTES <= MOST_BYTES,
+    dotori_desktop::LONG_EDGE <= picture::LONGEST_SIDE
+        && dotori_desktop::MOST_BYTES <= picture::MOST_BYTES,
     "a picture of a window must reach the model as the helper made it"
 );
 
@@ -54,7 +47,8 @@ pub(crate) struct Files {
     now: HashMap<Place, Now>,
 }
 
-type Place = (Option<String>, String);
+/// The PC and path a file is named with.
+pub(crate) type Place = (Option<String>, String);
 
 fn place_of(file: &Attachment) -> Place {
     (file.pc.clone(), file.path.clone())
@@ -70,24 +64,37 @@ pub(crate) enum Now {
     Gone,
     /// A picture on another PC that could not be brought here.
     Away,
-}
-
-/// A picture ready for a request: the bytes as base64 and their media type.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Picture {
-    pub(crate) media_type: &'static str,
-    pub(crate) data: String,
-}
-
-impl Picture {
-    pub(crate) fn data_url(&self) -> String {
-        format!("data:{};base64,{}", self.media_type, self.data)
-    }
+    /// A picture the model's provider did not take.
+    Unseen,
 }
 
 impl Files {
     pub(crate) fn now(&self, attachment: &Attachment) -> Option<&Now> {
         self.now.get(&place_of(attachment))
+    }
+
+    /// The pictures the model sees.
+    pub(crate) fn shown(&self) -> Vec<Place> {
+        self.now
+            .iter()
+            .filter(|(_, now)| matches!(now, Now::Same(Some(_))))
+            .map(|(place, _)| place.clone())
+            .collect()
+    }
+
+    /// These files, with each picture at a place in `hidden` kept from the model.
+    pub(crate) fn unseen(&self, hidden: impl Fn(&Place) -> bool) -> Self {
+        let now = self.now.iter().map(|(place, now)| {
+            let now = match now {
+                Now::Same(Some(_)) if hidden(place) => Now::Unseen,
+                now => now.clone(),
+            };
+            (place.clone(), now)
+        });
+        Self {
+            pc: self.pc.clone(),
+            now: now.collect(),
+        }
     }
 
     /// What the owner calls the PC the conversation is read on, while they have more than one.
@@ -128,6 +135,7 @@ impl Files {
             dotori_core::message::Content::with_attachments(message.content.as_str(), vec![shot])
                 .expect("a file");
         let picture = Picture {
+            path: PathBuf::from("/shot.png"),
             media_type: "image/png",
             data: String::from("AAAA"),
         };
@@ -387,68 +395,6 @@ fn picture(
     let picture = Arc::new(picture);
     album.put(key, Arc::clone(&picture));
     Seen::Fits(picture)
-}
-
-/// The file as it is when it is small enough, otherwise scaled down and written again: as JPEG
-/// when it was one or is still too heavy as PNG, else as PNG so transparency stays.
-pub(crate) fn encode(path: &Path, format: ImageFormat) -> Option<Picture> {
-    if fs::metadata(path).ok()?.len() > MOST_ON_DISK {
-        return None;
-    }
-    let bytes = fs::read(path).ok()?;
-    if ImageFormat::sniff(&bytes) != Some(format) {
-        return None;
-    }
-    let (width, height) = reader(&bytes)?.into_dimensions().ok()?;
-    if width.max(height) <= LONGEST_SIDE && bytes.len() <= MOST_BYTES {
-        return Some(Picture {
-            media_type: format.media_type(),
-            data: STANDARD.encode(&bytes),
-        });
-    }
-    let decoded = reader(&bytes)?.decode().ok()?;
-    let scaled = if width.max(height) > LONGEST_SIDE {
-        decoded.resize(LONGEST_SIDE, LONGEST_SIDE, FilterType::Triangle)
-    } else {
-        decoded
-    };
-    if format != ImageFormat::Jpeg
-        && let Some(png) = png(&scaled).filter(|png| png.len() <= MOST_BYTES)
-    {
-        return Some(Picture {
-            media_type: ImageFormat::Png.media_type(),
-            data: STANDARD.encode(png),
-        });
-    }
-    let jpeg = jpeg(&scaled)?;
-    (jpeg.len() <= MOST_BYTES).then(|| Picture {
-        media_type: ImageFormat::Jpeg.media_type(),
-        data: STANDARD.encode(jpeg),
-    })
-}
-
-fn reader(bytes: &[u8]) -> Option<ImageReader<Cursor<&[u8]>>> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(DECODE_MEMORY);
-    reader.limits(limits);
-    Some(reader)
-}
-
-fn png(picture: &DynamicImage) -> Option<Vec<u8>> {
-    let mut out = Cursor::new(Vec::new());
-    picture.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
-}
-
-fn jpeg(picture: &DynamicImage) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
-        .encode_image(&DynamicImage::ImageRgb8(picture.to_rgb8()))
-        .ok()?;
-    Some(out)
 }
 
 #[cfg(test)]

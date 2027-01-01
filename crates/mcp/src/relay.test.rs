@@ -1,3 +1,4 @@
+use crate::worded::Worded as _;
 use dotori_core::clock::now_ms;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -30,7 +31,7 @@ async fn process_of(set: &RelaySet, tool: &str) -> String {
         .iter()
         .find(|found| found.name() == tool)
         .expect("the tool")
-        .call(json!({}))
+        .words(json!({}))
         .await
         .expect("called")
 }
@@ -74,11 +75,14 @@ async fn a_command_servers_tools_are_relayed_under_its_name() {
     assert_eq!(names, ["mail__echo", "mail__send_mail"]);
     assert!(tools[0].description().contains("from mail"));
     let said = tools[0]
-        .call(json!({ "word": "도토리" }))
+        .words(json!({ "word": "도토리" }))
         .await
         .expect("called");
     assert_eq!(said, "echo {\"word\":\"도토리\"}");
-    let refused = tools[1].call(json!({})).await.expect_err("an error result");
+    let refused = tools[1]
+        .words(json!({}))
+        .await
+        .expect_err("an error result");
     assert_eq!(refused, "refused");
 }
 
@@ -144,7 +148,7 @@ fn the_shown_icon_scales_or_is_the_largest_and_is_one_a_window_can_fetch() {
 #[tokio::test]
 async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_it() {
     let config = Fake::Mail.named("mail");
-    let remote = Remote::connect(config, States::default())
+    let remote = Remote::connect(config, States::default(), None)
         .await
         .expect("connected");
 
@@ -152,7 +156,7 @@ async fn a_call_the_server_died_on_is_not_sent_again_but_the_next_one_restarts_i
     let again = remote.call("echo", json!({})).await.expect("restarted");
 
     assert_eq!(died, "the server stopped");
-    assert_eq!(again, "echo {}");
+    assert_eq!(again.text, "echo {}");
 }
 
 #[tokio::test]
@@ -272,7 +276,7 @@ async fn an_http_servers_tools_are_relayed_with_its_token_and_session() {
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(tools[0].name(), "search__find");
-    assert_eq!(tools[0].call(json!({})).await.expect("called"), "found it");
+    assert_eq!(tools[0].words(json!({})).await.expect("called"), "found it");
     let mut heads = Vec::new();
     while let Ok(head) = seen.try_recv() {
         heads.push(head.to_ascii_lowercase());
@@ -421,7 +425,7 @@ async fn a_server_that_stays_the_same_is_not_asked_again_and_one_that_fails_keep
         .collect();
     assert_eq!(names, ["search__find"]);
     assert_eq!(
-        set.tools()[0].call(json!({})).await.expect("still works"),
+        set.tools()[0].words(json!({})).await.expect("still works"),
         "found it"
     );
 }
@@ -438,10 +442,10 @@ async fn a_stateless_server_is_asked_without_a_handshake_and_every_kind_of_conte
         ["docs__look_up", "docs__answer_question"],
         "a tool only an app sees stays hidden"
     );
-    let said = tools[0].call(json!({})).await.expect("called");
+    let said = tools[0].words(json!({})).await.expect("called");
     assert_eq!(
         said,
-        "found\n[image: image/png, about 3 bytes]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
+        "found\n[image: image/png, about 3 bytes, a picture you have not seen]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
     );
 }
 
@@ -452,8 +456,8 @@ async fn a_stateless_server_that_starts_slower_than_the_probe_wait_is_still_aske
 
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(
-        tools[0].call(json!({})).await.expect("called"),
-        "found\n[image: image/png, about 3 bytes]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
+        tools[0].words(json!({})).await.expect("called"),
+        "found\n[image: image/png, about 3 bytes, a picture you have not seen]\n[link a.txt file:///a.txt]\n[file:///b.txt]\ninside b"
     );
 }
 
@@ -463,7 +467,10 @@ async fn an_older_server_that_starts_slower_than_the_probe_wait_turns_the_probe_
     let (tools, failed) = relay(vec![Fake::PingsFirstAnswersLate.named("old")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
+    assert_eq!(
+        tools[0].words(json!({})).await.expect("called"),
+        "pinged {}"
+    );
 }
 
 #[tokio::test]
@@ -480,7 +487,10 @@ async fn an_older_server_that_pings_before_it_answers_gets_its_pong() {
     let (tools, failed) = relay(vec![Fake::PingsFirst.named("old")]).await;
 
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(tools[0].call(json!({})).await.expect("called"), "pinged {}");
+    assert_eq!(
+        tools[0].words(json!({})).await.expect("called"),
+        "pinged {}"
+    );
 }
 
 async fn modern_http_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
@@ -579,7 +589,7 @@ async fn a_stateless_http_server_gets_its_routing_headers_and_a_tool_with_a_bad_
     );
     while seen.try_recv().is_ok() {}
     let said = tools[0]
-        .call(json!({ "region": "서울", "place": { "days": 3 } }))
+        .words(json!({ "region": "서울", "place": { "days": 3 } }))
         .await
         .expect("called");
     assert_eq!(said, "sunny");
@@ -762,7 +772,7 @@ async fn a_login_whose_token_was_turned_away_is_refreshed_once_and_kept() {
         )]
     );
     assert_eq!(
-        set.tools()[0].call(json!({})).await.expect("called"),
+        set.tools()[0].words(json!({})).await.expect("called"),
         "3 unread"
     );
     let now =
@@ -944,15 +954,15 @@ async fn an_answer_the_server_could_not_take_can_be_given_again() {
             .expect("the tool")
     };
     let told = named("travel__book")
-        .call(json!({ "where": "Jeju" }))
+        .words(json!({ "where": "Jeju" }))
         .await
         .expect("told");
     assert!(told.contains("`q1`"), "{told}");
     let given = json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": { "date": "2026-12-24" } } } });
 
-    let lost = named("travel__answer_question").call(given.clone()).await;
+    let lost = named("travel__answer_question").words(given.clone()).await;
     assert!(lost.is_err(), "{lost:?}");
-    let again = named("travel__answer_question").call(given).await;
+    let again = named("travel__answer_question").words(given).await;
 
     assert_eq!(again.as_deref(), Ok("booked"));
     assert_eq!(answers.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -1003,7 +1013,7 @@ async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_
         .find(|tool| tool.name() == "travel__answer_question")
         .expect("the answer tool");
 
-    let told = book.call(json!({ "where": "Jeju" })).await.expect("told");
+    let told = book.words(json!({ "where": "Jeju" })).await.expect("told");
     assert!(told.contains("Which day?"), "{told}");
     assert!(told.contains("`q1`"), "{told}");
     assert!(!told.contains("s1"), "the server's state stays with dotori");
@@ -1014,7 +1024,7 @@ async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_
     );
 
     let wrong = answer
-        .call(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": {} } } }))
+        .words(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": {} } } }))
         .await
         .expect_err("refused");
     assert!(wrong.contains("date"), "{wrong}");
@@ -1024,7 +1034,7 @@ async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_
     );
 
     let done = answer
-        .call(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": { "date": "2026-12-24" } } } }))
+        .words(json!({ "request": "q1", "answers": { "when": { "action": "accept", "content": { "date": "2026-12-24" } } } }))
         .await
         .expect("finished");
     assert_eq!(done, "booked 2026-12-24 with s1");
@@ -1036,7 +1046,7 @@ async fn a_question_the_server_asks_goes_to_the_owner_and_their_answer_finishes_
 
     assert!(
         answer
-            .call(json!({ "request": "q1", "answers": {} }))
+            .words(json!({ "request": "q1", "answers": {} }))
             .await
             .is_err(),
         "a question is answered once"
@@ -1104,7 +1114,7 @@ async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task(
         .find(|tool| tool.name() == "films__answer_question")
         .expect("the answer tool");
 
-    let told = render.call(json!({})).await.expect("told");
+    let told = render.words(json!({})).await.expect("told");
     assert!(told.contains("Go on?"), "{told}");
     let called = calls(&mut seen, "tools/call").await;
     assert_eq!(
@@ -1113,7 +1123,7 @@ async fn a_task_is_followed_to_its_result_and_its_question_answered_on_the_task(
     );
 
     let done = answer
-        .call(json!({ "request": "q1", "answers": { "go": { "action": "accept", "content": { "go": true } } } }))
+        .words(json!({ "request": "q1", "answers": { "go": { "action": "accept", "content": { "go": true } } } }))
         .await
         .expect("finished");
     assert_eq!(
@@ -1294,7 +1304,7 @@ async fn a_server_that_refused_a_token_is_connected_again_once_a_call_passes() {
     )];
     assert_eq!(set.states(), connected);
     set.tools()[0]
-        .call(json!({}))
+        .words(json!({}))
         .await
         .expect_err("turned away");
     assert_eq!(
@@ -1304,7 +1314,7 @@ async fn a_server_that_refused_a_token_is_connected_again_once_a_call_passes() {
 
     kept.write("connector:g#1", &signed("fresh").text())
         .expect("kept");
-    set.tools()[0].call(json!({})).await.expect("let in");
+    set.tools()[0].words(json!({})).await.expect("let in");
 
     assert_eq!(set.states(), connected);
 }
@@ -1346,7 +1356,7 @@ async fn a_call_the_server_turns_away_after_connecting_turns_the_state_into_need
     );
     changes.borrow_and_update();
 
-    let told = set.tools()[0].call(json!({})).await;
+    let told = set.tools()[0].words(json!({})).await;
 
     assert!(told.expect_err("turned away").contains("needs a login"));
     assert_eq!(
@@ -1689,7 +1699,7 @@ async fn a_pc_that_does_not_refresh_never_spends_the_shared_refresh_token() {
     .expect("kept");
 
     set.keep_fresh().await;
-    let turned_away = set.tools()[0].call(json!({})).await;
+    let turned_away = set.tools()[0].words(json!({})).await;
 
     assert!(turned_away.is_err(), "{turned_away:?}");
     let now = kept_login(&kept);
@@ -1699,7 +1709,7 @@ async fn a_pc_that_does_not_refresh_never_spends_the_shared_refresh_token() {
     kept.write("connector:mail#1", &mail_login(&base, "fresh", None).text())
         .expect("kept");
     assert_eq!(
-        set.tools()[0].call(json!({})).await.expect("called"),
+        set.tools()[0].words(json!({})).await.expect("called"),
         "3 unread",
         "the token the refreshing PC sends over is used at once"
     );
@@ -1845,5 +1855,5 @@ async fn a_character_that_comes_in_two_pieces_of_an_event_stream_is_read_whole()
     .await;
 
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(tools[0].call(json!({})).await.expect("called"), said);
+    assert_eq!(tools[0].words(json!({})).await.expect("called"), said);
 }

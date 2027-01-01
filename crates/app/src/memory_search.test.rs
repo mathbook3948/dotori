@@ -54,8 +54,8 @@ async fn search_memory_in_the_mcp_server_finds_through_the_daemons_memory() {
     .call(json!({ "query": "회의" }))
     .await;
 
-    assert_eq!(forwarded, direct);
-    assert_eq!(forwarded, "Nothing is recorded yet.");
+    assert_eq!(forwarded.text, direct);
+    assert_eq!(forwarded.text, "Nothing is recorded yet.");
     assert!(
         refused
             .as_ref()

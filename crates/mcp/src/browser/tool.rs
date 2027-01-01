@@ -14,6 +14,7 @@ use serde_json::Value;
 use serde_json::json;
 use tokio::time;
 
+use crate::Given;
 use crate::Tab;
 use crate::Tool;
 use crate::ToolFuture;
@@ -611,7 +612,7 @@ impl Tool for BrowserTool {
     }
 
     fn call_in(&self, tab: Tab, arguments: Value) -> ToolFuture<'_> {
-        Box::pin(self.act(tab, arguments))
+        Box::pin(async move { self.act(tab, arguments).await.map(Given::from) })
     }
 }
 

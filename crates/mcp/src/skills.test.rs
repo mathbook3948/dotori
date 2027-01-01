@@ -1,3 +1,4 @@
+use crate::worded::Worded as _;
 use std::path::PathBuf;
 
 use super::*;
@@ -446,7 +447,7 @@ fn the_indexed_line_of_a_long_description_is_cut() {
 }
 
 async fn read_with(root: &std::path::Path, arguments: Value) -> Result<String, String> {
-    ReadSkill::new(root.to_path_buf()).call(arguments).await
+    ReadSkill::new(root.to_path_buf()).words(arguments).await
 }
 
 #[tokio::test]

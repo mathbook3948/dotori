@@ -13,6 +13,7 @@ use dotori_connectors::tool::document::Parser;
 use dotori_connectors::tool::document::READ_DOCUMENT;
 use dotori_connectors::tool::document::ReadDocument;
 use dotori_core::tool::ToolName;
+use dotori_mcp::Given;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
 use dotori_reach::Reach;
@@ -91,7 +92,7 @@ impl Tool for DocumentTool {
     }
 
     fn call(&self, arguments: Value) -> ToolFuture<'_> {
-        Box::pin(self.tool.call(arguments))
+        Box::pin(async move { self.tool.call(arguments).await.map(Given::from) })
     }
 }
 

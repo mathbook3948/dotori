@@ -239,7 +239,7 @@ async function call(tool, input, { fetch, vault, state }) {
         .call(json!({}))
         .await
         .expect("granted connector runs");
-    assert!(out.contains("\"ok\": 1"));
+    assert!(out.text.contains("\"ok\": 1"));
     assert_eq!(store.state("demo").unwrap().get("ran"), Some(&json!(true)));
 
     let write_draft = sample_draft("demo_w", false, "async function call() { return {}; }");

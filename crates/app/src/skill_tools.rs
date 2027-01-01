@@ -20,6 +20,7 @@ use dotori_core::tool::ToolName;
 use dotori_core::tool::ToolOutput;
 use dotori_core::tool::ToolSpec;
 use dotori_core::tool::Toolbox;
+use dotori_mcp::Given;
 use dotori_mcp::Tool;
 use dotori_mcp::ToolFuture;
 use dotori_mcp::routine::Web;
@@ -569,6 +570,7 @@ impl Tool for SkillTool {
             tokio::task::spawn_blocking(move || keeper.save(tool, &draft))
                 .await
                 .map_err(|error| error.to_string())?
+                .map(Given::from)
         })
     }
 }
